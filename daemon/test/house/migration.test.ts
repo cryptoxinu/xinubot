@@ -5,7 +5,7 @@ import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
 
 const COLUMNS =
-  'id, thread_id, run_id, kind, state, body, created_by, action_id, labels, resolved_by, resolved_at, created_at';
+  'id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback, resolved_by, resolved_at, created_at';
 
 const all = (db: DatabaseSync, sql: string): Record<string, unknown>[] =>
   db
@@ -31,6 +31,7 @@ const cardsOf = (db: DatabaseSync): Record<string, unknown> => {
       db,
       "SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'cards' ORDER BY name",
     ),
+    views: all(db, 'SELECT * FROM views ORDER BY id'),
     triggers: all(db, "SELECT name, tbl_name, sql FROM sqlite_schema WHERE type = 'trigger' ORDER BY name"),
     // As it is written, but for the name that SQLite quotes after a change and the one kind that is new.
     rules: String(table?.['sql']).replace('"cards"', 'cards').replace(", 'house'", '').replace(/\s+/g, ' '),
@@ -64,11 +65,18 @@ test('house.migration: a filled table of cards is the same after it was made ane
           n % 2 === 0 ? 'bot' : 'engine',
           n % 4 === 0 ? `act_${n}` : null,
           JSON.stringify({ spaces: ['work'], private: n % 5 === 0, untrusted: false, privateSources: [] }),
+          n % 6 === 0 ? `In words: ${n}` : null,
           isSettled && n % 2 === 0 ? `dev_${n}` : null,
           isSettled ? 1_700_000_000_000 + n : null,
           1_600_000_000_000 - n,
         );
       }
+    // A view stays through it all, and goes with its card also when the table is another one.
+    db.exec(
+      `INSERT INTO views (id, bot, space, thread_id, card_id, rev, title, body, labels, origin, created_at)
+       SELECT 'vw_' || substr(id, 5), 'main', 'work', thread_id, id, 1, 'A view', '{}', '{}', 'trusted', 1
+       FROM cards WHERE kind = 'view'`,
+    );
     // With gaps, as a purge leaves them.
     db.exec('DELETE FROM cards WHERE rowid % 11 = 0');
     return cardsOf(db);
@@ -81,6 +89,10 @@ test('house.migration: a filled table of cards is the same after it was made ane
     assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
     assert.deepEqual(all(db, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
     assert.deepEqual(all(db, "SELECT name FROM sqlite_schema WHERE sql LIKE '%cards_next%'"), []);
+    const [{ n: views } = { n: 0 }] = all(db, 'SELECT count(*) AS n FROM views');
+    assert.ok(Number(views) > 3);
+    db.exec("DELETE FROM cards WHERE kind = 'view'");
+    assert.deepEqual(all(db, 'SELECT id FROM views'), []);
     db.exec('PRAGMA foreign_keys = ON');
     const add = (id: string, thread: string, kind: string): unknown =>
       db

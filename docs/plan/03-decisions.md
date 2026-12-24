@@ -475,31 +475,34 @@ that review is partly a model's judgement. Here the model has no authority to lo
 
 ## D14. Real Chrome, visible, one profile per space, driven in process over a pipe
 
-**Decision (amended, R-061 to R-063).** The browser is the installed Google Chrome, started with a visible window and
+**Decision (amended, R-061 to R-063, spike E3).** The browser is the installed Google Chrome with a visible window,
 controlled by the automation library (Playwright) inside `xinud` over a CDP pipe. Pages are read as accessibility
-snapshots with element references produced by our own thin layer. Each space has one persistent profile folder and one
-Chrome instance, both owned by the agent. An instance starts on demand and stops ten minutes after its last lease. The
-tab limits are global across both. At launch a site has one account per space.
+snapshots with element references that our own thin layer checks. One profile folder for each space, owned by the agent,
+and one open Chrome for each installation. It starts on demand and stops two minutes after its last use, which also
+frees what public pages leave behind. The tab limits are global.
 
 **Positions.** Track F (W3): use a separate agent-browser command-line tool for its compact snapshots. Track A and
 lane R3: drive the automation library directly.
 
-**Audit position.** Accepts driving the library directly, on conditions: rendering while the host is locked is still
-E3's to prove, signed-in profiles are kept apart, and only the instances in use stay alive.
+**Audit position.** Accepts driving the library directly, on conditions: rendering while the host is locked was
+E3's to prove, and is proven, signed-in profiles are kept apart, and only the instances in use stay alive.
 
 **Verdict.** Direct, with the audit's conditions built in as above. It needs no extra daemon and no TCP debugging port,
 and a TCP port is unacceptable on a host with other accounts. The compact reference-snapshot idea is kept. A visible
 real browser with a long-lived profile also behaves as an ordinary browser does. It does not promise to get past a site
 that refuses automated access.
 
-**One way out.** Chrome starts with the daemon's filtering proxy as its only route, with QUIC off and WebRTC limited to
-the proxy. Spike E3 and the security tests prove that a page cannot reach the network any other way.
+**One way out.** The daemon's filtering proxy is the only route. The library's defaults do not ensure that: WebRTC, and
+the local names it looks up, went past the proxy until the flags of `spike-results/E3.md` were set. ST-60 runs the
+hostile page against every new version of Chrome or of the library.
 
-**Checked 2026-12-23 (V1).** The automation library drives a persistent Chrome profile over a pipe, and its
-accessibility snapshot gives element references that are valid for that snapshot.
+**Nothing hides the automation.** `navigator.webdriver` stays `true`.
 
-**Revisit when.** Spike E3 shows that the pipe transport, locked rendering or the egress proof does not hold on the
-host. There is no fallback to a TCP debugging port; that case is a change request.
+**Shown by E3 (2026-12-24).** On the host, locked and with its lid closed, pages render, can be driven and can be
+streamed, with no debugging socket. Three tabs stay under 1.2 GB only while advertising hosts are blocked.
+
+**Revisit when** ST-60 finds a route, the pipe is withdrawn, or Chrome in the installation's own account (Q11 of E3)
+behaves otherwise. There is no fallback to a TCP debugging port; that case is a change request.
 
 ## D15. The owner solves challenges
 

@@ -65,15 +65,18 @@ export interface CardParts {
   taintSource?: string;
 }
 /** The card and what it is made of: names of devices are in it, so it carries their labels. */
-export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: Labels } {
+export function houseCard(r: Reader, c: CardParts): { body: HouseCard; labels: Labels; fallback: string } {
   const all = readParts(r);
   const parts = c.parts.flatMap((id) => all.find((p) => p.id === id) ?? []);
   const rooms = readRooms(r);
   const undo = c.undo === undefined || c.undo.before.length === 0 ? undefined : c.undo;
+  const line = c.line.slice(0, LONGEST);
   return {
+    // For an app that does not know the kind yet.
+    fallback: line,
     labels: labelsOf(parts, c.taintSource !== undefined, c.space),
     body: {
-      line: c.line.slice(0, LONGEST),
+      line,
       parts: parts.slice(0, MOST).map((p) => cardPart(p, rooms, c.ability)),
       ...(parts.length > MOST ? { more: parts.length - MOST } : {}),
       ...(undo === undefined ? {} : { undo }),

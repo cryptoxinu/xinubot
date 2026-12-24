@@ -18,9 +18,10 @@ public enum CardKind: OpenEnum {
   case notice
   case modelPicker
   case house
+  case view
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .house]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .house, .view]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -40,6 +41,7 @@ public enum CardKind: OpenEnum {
     case "notice": self = .notice
     case "model_picker": self = .modelPicker
     case "house": self = .house
+    case "view": self = .view
     default: self = .unknown(rawValue)
     }
   }
@@ -62,6 +64,7 @@ public enum CardKind: OpenEnum {
     case .notice: "notice"
     case .modelPicker: "model_picker"
     case .house: "house"
+    case .view: "view"
     case .unknown(let value): value
     }
   }
@@ -1119,6 +1122,19 @@ public struct HouseCard: Codable, Sendable, Equatable {
   }
 }
 
+/// A view that a bot made (R-401). The view itself is read with GET /views/{id}.
+public struct ViewCard: Codable, Sendable, Equatable {
+  public var viewId: ViewId
+  public var rev: Int
+  public var page: Bool?
+
+  public init(viewId: ViewId, rev: Int, page: Bool? = nil) {
+    self.viewId = viewId
+    self.rev = rev
+    self.page = page
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -1150,6 +1166,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case notice(NoticeCard)
     case modelPicker(ModelPickerCard)
     case house(HouseCard)
+    case view(ViewCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1170,6 +1187,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .notice: "notice"
       case .modelPicker: "model_picker"
       case .house: "house"
+      case .view: "view"
       case .unknown(let tag, _): tag
       }
     }
@@ -1219,6 +1237,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
     case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
     case "house": self.body = .house(try values.decode(HouseCard.self, forKey: .body))
+    case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1251,6 +1270,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .notice(let value): try values.encode(value, forKey: .body)
     case .modelPicker(let value): try values.encode(value, forKey: .body)
     case .house(let value): try values.encode(value, forKey: .body)
+    case .view(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

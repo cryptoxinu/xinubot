@@ -397,6 +397,19 @@ public struct RecordChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// Ids only: an open app reads the new revision and moves the blocks that are named here.
+public struct ViewChanged: Codable, Sendable, Equatable {
+  public var viewId: ViewId
+  public var rev: Int
+  public var blocks: [BlockId]
+
+  public init(viewId: ViewId, rev: Int, blocks: [BlockId]) {
+    self.viewId = viewId
+    self.rev = rev
+    self.blocks = blocks
+  }
+}
+
 public struct PausedOrResumed: Codable, Sendable, Equatable {
   public var by: String
   public var nextExpectedAt: Millis?
@@ -502,6 +515,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
     case recordChanged(RecordChanged)
+    case viewChanged(ViewChanged)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
     case withheld(Withheld)
@@ -541,6 +555,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
       case .recordChanged: "record.changed"
+      case .viewChanged: "view.changed"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
       case .withheld: "withheld"
@@ -601,6 +616,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
+    case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
@@ -648,6 +664,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
+    case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)

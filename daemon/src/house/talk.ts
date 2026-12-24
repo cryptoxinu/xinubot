@@ -146,9 +146,9 @@ export class HouseTalk {
   }
   #put(t: Tx, { threadId, runId }: Place, c: CardParts): string {
     const space = String(t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']);
-    const { body, labels } = houseCard(t, { ...c, space });
+    const card = houseCard(t, { ...c, space });
     const at = { threadId, ...(runId === undefined ? {} : { runId }) };
-    return t.putCard({ kind: 'house', createdBy: 'engine', ...at, labels, body });
+    return t.putCard({ kind: 'house', createdBy: 'engine', ...at, ...card });
   }
 
   // Its buttons.

@@ -56,6 +56,8 @@ holds for good.
 - **L90b.** Sources and `view.changed`. The tap `record`, offline. The blocks `map`, `board`, `tree` and `drawing`
   and the control `timer`. Keeping: the pin, the tile on Home, the App Shortcut, and the drawing of
   the widget and of the Mac window in the package (L25c and L35b ship them in Phase 5).
+  One typed field by which a bot says the order of its labels, where code knows none (R-405, point 6: "Run 1, Run 2",
+  clocks, weeks without a year); until then such rows have no change.
   Versions, "Simpler", "Bring back". Sharing between bots of a space. The bot's own examples. The model's look.
 - **L90c.** The free page of R-421 to R-425.
 
@@ -105,9 +107,9 @@ function registerViewSource(name, querySchema, read, changedOn): void           
    host leaves an unknown block out and says "A part needs a newer app" in its place.
 3. `Value` of the form `{ rule, of, where }` is worked out by code from the rows of the view; the number is stored
    beside the rule and sent to the apps as a number, so that both apps and every place show the same one.
-4. A number in a `text` that equals a countable value of the view, or differs from one by less than 1 in its last
-   digit, is replaced by the worked-out value. A number that contradicts one (the same noun, another count) is a
-   fault of that text.
+4. A number that the bot wrote in free words is never changed, cut or refused. Code vouches for typed figures only; a
+   literal total beside the one complete list of its unit is asked about once, and a sentence never (R-405, changed on
+   2026-12-24).
 5. A cut for a place is made by code and carries the line of R-406, point 3, written from the hidden rows: their
    count and up to two of their titles or the range of their values. A row marked `keep` (what was not checked, what
    failed) is never cut.

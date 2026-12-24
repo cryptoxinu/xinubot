@@ -253,7 +253,8 @@ differ.
 | Model calls and child processes in an idle hour | 0 |
 | Fixed prefix of every bot; of a desktop session with a vendor adapter; always-loaded tools | 7,000 tokens, any part over its own figure reported; 11,500; 20 |
 | Cache-read share from turn 3 of the fixed trace | at or over 70 percent, or "unknown" where not reported |
-| Chrome 10 minutes after the last lease; tabs per run and in total; restart at the memory limit | none; 3 and 8; seen or tested |
+| Chrome 3 minutes after its last use; tabs per run and in total; restart at the memory limit | none; 3 and 3; seen or tested |
+| Chrome's main process, and the size of each profile folder, once a day and before each stop (spike E3) | measured lines: a rise over the seven days is reported to the designer; the folder stays under its quota |
 | Live runtime sessions, where L32 is built | 2 |
 | 100 kills on a test build | 0 repeated effects and 0 lost messages |
 | Reconnect and gap replay (real phone and Mac client, plus 1,000 scripted drops); inbox after reconnecting | 0 lost, 0 repeated; right within 2 seconds |

@@ -1,0 +1,88 @@
+{
+  "wish": "After the second fold. When is the third?",
+  "words": [
+    "recipe",
+    "bake",
+    "bread",
+    "cook",
+    "steps",
+    "timer",
+    "countdown",
+    "project",
+    "progress",
+    "photo",
+    "picture",
+    "next",
+    "experiment"
+  ],
+  "view": {
+    "title": "Bake 7",
+    "lead": "fold",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "fold",
+        "label": "Third fold",
+        "value": "15:10",
+        "until": "2027-03-13T15:10",
+        "note": "Wet hands, four sides"
+      },
+      {
+        "type": "timeline",
+        "id": "plan",
+        "events": [
+          {
+            "id": "e1",
+            "at": "2027-03-13T13:10",
+            "title": "Mixed the dough",
+            "detail": "500 g flour, 75% water",
+            "state": "done"
+          },
+          {
+            "id": "e2",
+            "at": "2027-03-13T14:30",
+            "title": "Second fold",
+            "detail": "Good bubbles",
+            "state": "done"
+          },
+          { "id": "e3", "at": "2027-03-13T15:10", "title": "Third fold", "state": "next" },
+          { "id": "e4", "at": "2027-03-13T17:30", "title": "Shape, then into the fridge", "state": "next" }
+        ]
+      },
+      {
+        "type": "chart",
+        "id": "rise",
+        "title": "The starter’s rise",
+        "kind": "line",
+        "x": ["8:00", "9:00", "10:00", "11:00", "12:00"],
+        "series": [
+          { "name": "Bake 7", "values": [1, 1.08, 1.38, 1.82, 2.1] },
+          { "name": "Bake 6", "values": [1, 1.04, 1.2, 1.5, 1.78], "quiet": true }
+        ],
+        "unit": "×"
+      },
+      {
+        "type": "list",
+        "id": "earlier",
+        "title": "Earlier bakes",
+        "unit": "×",
+        "rows": [
+          {
+            "id": "b6",
+            "title": "Bake 6",
+            "detail": "Dense. Proved too cold",
+            "end": 1.8,
+            "endNote": "peak"
+          },
+          { "id": "b5", "title": "Bake 5", "detail": "Open crumb, your best", "end": 2.2, "endNote": "peak" }
+        ]
+      },
+      {
+        "type": "text",
+        "id": "cold",
+        "kind": "warning",
+        "text": "The kitchen is at 19°. Below 20° the third fold can wait another 20 minutes."
+      }
+    ]
+  }
+}

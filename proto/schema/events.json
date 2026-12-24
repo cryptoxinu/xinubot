@@ -298,6 +298,17 @@
         "rev": { "type": "integer", "minimum": 0 }
       }
     },
+    "ViewChanged": {
+      "description": "Ids only: an open app reads the new revision and moves the blocks that are named here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId", "rev", "blocks"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "blocks": { "type": "array", "items": { "$ref": "views.json#/$defs/BlockId" } }
+      }
+    },
     "PausedOrResumed": {
       "type": "object",
       "additionalProperties": false,
@@ -387,6 +398,7 @@
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
+    "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },

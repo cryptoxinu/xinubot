@@ -112,6 +112,45 @@ import XinuStore
     await isClean(other)
   }
 
+  /// The system's service for notices can stand still. The keys must not wait for it, and neither must the next pairing.
+  @Test func aRemovalDoesNotWaitForTheNotices() async throws {
+    defer { clean() }
+    let (vault, notifier) = (SoftwareVault(), SilentNotifier())
+    let keys = KeyRef(with: mac.publicKey)
+    _ = vault.makeDeviceKey(keys)
+    let identities = MemoryIdentityStore(
+      Identity(
+        host: mac.host, daemonPub: mac.publicKey, deviceId: "dev_1", epoch: 1, keys: keys))
+    let client = Client(
+      platform: Platform(
+        keys: vault, mirror: MemoryVault(), notifier: notifier, links: TestLinks(),
+        session: TestSession()),
+      identities: identities, transport: { _ in nil }, clock: QuickClock())
+    let wiping = Task { await client.wipe(revoked: true) }
+    try await eventually("the welcome") {
+      if case .unpaired = client.phase { true } else { false }
+    }
+    #expect(client.wasRevoked)
+    #expect(throws: (any Error).self) { try vault.signers(keys) }
+    // It answers after all, and then the old notices go.
+    notifier.answer()
+    await wiping.value
+    try await eventually("gone") { notifier.withdrawn == ["old"] }
+  }
+
+  /// A reminder that was set for later would still show its words on a phone that was removed.
+  @Test func aRemovalTakesWhatWasScheduled() async throws {
+    defer { clean() }
+    let phone = try await pairedWithWork()
+    phone.notifier.show(Notice(id: "shown", title: "", body: "canary"))
+    phone.notifier.schedule(
+      Notice(id: "later", title: "", body: "canary"), .at(.distantFuture))
+    await phone.client.wipe()
+    try await eventually("nothing is left") {
+      phone.notifier.delivered().isEmpty && phone.notifier.pending().isEmpty
+    }
+  }
+
   @Test func aSecondCodeMeansUnpairFirst() async throws {
     defer { clean() }
     let phone = try await pairedWithWork()

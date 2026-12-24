@@ -133,8 +133,7 @@ export class House {
   #notice(t: Tx, line: string, parts: string[]): void {
     const threadId = noticeThread(t, ['personal']);
     if (threadId === null) return;
-    const { body, labels } = houseCard(t, { line, parts });
-    t.putCard({ kind: 'house', threadId, createdBy: 'engine', labels, body });
+    t.putCard({ kind: 'house', threadId, createdBy: 'engine', ...houseCard(t, { line, parts }) });
   }
 
   /**
