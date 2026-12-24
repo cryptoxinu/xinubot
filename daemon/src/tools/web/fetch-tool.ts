@@ -168,14 +168,20 @@ async function shown(
     }
     if (x.status === 'not_read') {
       const why = x.reason === 'needs_script' && o.localOnly ? { note: LOCAL_ONLY } : {};
-      return { status: 'not_read', requestedUrl, reason: x.reason, browser: p.hasBrowser(), ...why };
+      return {
+        ...{ status: 'not_read', requestedUrl, reason: x.reason, browser: p.hasBrowser(), ...why },
+        // Until then the site is not asked again.
+        ...(x.until === undefined ? {} : { until: new Date(x.until).toISOString() }),
+      };
     }
     const n = read.indexOf(x);
-    const { finalUrl, title, via, note, text } = x.page;
+    const { finalUrl, title, via, note, text, publishedAt, author } = x.page;
     const { piece, nextOffset } = pieceOf(text, o.offset, shares[n] ?? 0);
     if (piece !== '') texts.push(bounded(refs[n] ?? '', piece));
     return {
       ...{ status: 'ok', ref: refs[n] ?? '', url: finalUrl, title },
+      ...(publishedAt === undefined ? {} : { publishedAt }),
+      ...(author === undefined ? {} : { author }),
       ...(requestedUrl === finalUrl ? {} : { requestedUrl }),
       ...(piece === '' ? {} : { block: texts.length }),
       ...(nextOffset === undefined ? {} : { nextOffset }),
@@ -234,8 +240,13 @@ export type FetchItem =
       nextOffset?: number;
       cached: boolean;
       via: 'local' | `reader:${string}`;
+      /** What is not shown of the page, or what kind of page it is. */
+      note?: string;
+      publishedAt?: string;
+      author?: string;
     }
-  | { status: 'not_read'; requestedUrl: string; reason: string; browser: boolean }
+  /** `until`: the time, in ISO form, before which the site is not asked again. */
+  | { status: 'not_read'; requestedUrl: string; reason: string; browser: boolean; until?: string }
   | {
       status: 'error';
       requestedUrl: string;
@@ -249,15 +260,21 @@ export const pageForOwner =
     const reader = p.store().readTx((r) => isLocalOnly(r, space)) ? undefined : p.reader(space);
     const x = await p.pages.open({ space, url, signal, ...(reader === undefined ? {} : { reader }) });
     if (x.status === 'not_read')
-      return { status: 'not_read', requestedUrl: url, reason: x.reason, browser: p.hasBrowser() };
+      return {
+        ...{ status: 'not_read', requestedUrl: url, reason: x.reason, browser: p.hasBrowser() },
+        ...(x.until === undefined ? {} : { until: new Date(x.until).toISOString() }),
+      };
     if (x.status === 'error') {
       const { code, message, retryable } = x.error;
       return { status: 'error', requestedUrl: url, error: { code, message, retryable } };
     }
-    const { finalUrl, title, via, text } = x.page;
+    const { finalUrl, title, via, text, note, publishedAt, author } = x.page;
     const { piece, nextOffset } = pieceOf(text, 0, CALL_CHARS);
     return {
       ...{ status: 'ok', requestedUrl: url, finalUrl, title, text: piece, cached: x.cached, via },
+      ...(note === undefined ? {} : { note }),
+      ...(publishedAt === undefined ? {} : { publishedAt }),
+      ...(author === undefined ? {} : { author }),
       ...(nextOffset === undefined ? {} : { nextOffset }),
     };
   };

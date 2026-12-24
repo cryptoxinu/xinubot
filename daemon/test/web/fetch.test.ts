@@ -204,7 +204,8 @@ test('fetch.not_read: who does not let us in is not asked again by another way',
   ];
   for (const [path, answer, reason] of cases) {
     x.web.set(path, answer);
-    const r = await open(x, w, at(path));
+    // A site that says 429 rests as a whole, so each has a site of its own.
+    const r = await open(x, w, at(path, path === '/429' ? 'example.org' : undefined));
     assert.deepEqual([r.pages[0]?.['status'], r.pages[0]?.['reason']], ['not_read', reason], path);
     assert.equal(x.web.hits(path), 1, path);
   }
@@ -232,10 +233,13 @@ test('fetch.reader: a page of scripts goes to the one listed reader once, and to
   const read = (): typeof x.web.asked => x.web.asked.filter((a) => a.host === 'r.jina.ai');
   assert.equal(read().length, 0);
   x.list('jina', { kind: 'reader' });
+  assert.ok(x.keys.has('provider.jina'));
   const r = await open(x, w, at('/app'), { maxAgeSeconds: 0 });
   assert.deepEqual([r.pages[0]?.['via'], r.pages[0]?.['title']], ['reader:jina', 'The shop']);
   assert.equal(read().length, 1);
   assert.equal(read()[0]?.headers['cookie'], undefined);
+  // With a key it costs money, and nobody has reserved any.
+  assert.equal(read()[0]?.headers['authorization'], undefined);
   // A page that is there is not shown to the reader.
   x.web.set('/whole', { body: page('Whole', LONG) });
   await open(x, w, at('/whole'));
@@ -298,4 +302,61 @@ test('fetch.owner: one address that the owner gave outside a run has the same gu
     const r = await fetchPage(SPACE, url, 'owner');
     assert.ok(r.status === 'error' && r.error.code === 'policy_blocked', url);
   }
+});
+
+test('fetch.rest: a site that refuses or is out of order is left alone for its time, and the model knows until when', async (t) => {
+  const x = await webLab(t);
+  const w = await task(x);
+  const until = (ms: number): string => new Date(x.p.clock.now() + ms).toISOString();
+  x.web.set('/busy', { status: 429, headers: { 'retry-after': '3600' } });
+  x.web.set('/other', { body: page('Other', LONG) });
+  const said = until(3_600_000);
+  for (const path of ['/busy', '/busy', '/other']) {
+    const [p] = (await open(x, w, at(path))).pages;
+    assert.deepEqual([p?.['reason'], p?.['until']], ['refused', said], path);
+  }
+  assert.deepEqual([x.web.hits('/busy'), x.web.hits('/other')], [1, 0]);
+
+  x.web.set('/broken', { status: 500 });
+  const text = `tool_failed: the site answered with the error 500, so it is not asked again before ${until(60_000)}`;
+  for (let i = 0; i < 3; i++)
+    assert.equal(
+      errorOf((await open(x, w, at('/broken', 'example.org'), { maxAgeSeconds: 0 })).pages[0]),
+      text,
+    );
+  assert.equal(x.web.hits('/broken'), 1);
+  // The site is well, so its other pages are read.
+  assert.equal((await open(x, await task(x), at('/other', 'example.org'))).pages[0]?.['status'], 'ok');
+  await x.p.clock.advance(60_001);
+  x.web.set('/broken', { body: page('Again', LONG) });
+  assert.equal((await open(x, await task(x), at('/broken', 'example.org'))).pages[0]?.['status'], 'ok');
+});
+
+test('fetch.not_shown: the bot hears of what it does not see, of a sign-in page and of a page without its scripts', async (t) => {
+  const x = await webLab(t);
+  const w = await task(x);
+  const price = '<section style="opacity:0">The large tent costs 249 dollars in every shop of ours</section>';
+  x.web.set('/shop', {
+    body: `<title>Shop</title><main><p>${LONG}</p>${price}</main><footer>Open Monday to Friday, call 555-0142</footer>`,
+  });
+  const shop = await open(x, w, at('/shop'));
+  assert.equal(noteOf(shop.pages[0]), 'Not shown: about 11 words that the page hides');
+  assert.match(shop.text(), /## At the edge of the page\n\nOpen Monday to Friday, call 555-0142$/);
+  x.web.set('/account', { body: `<title>Sign in</title><p>${LONG}</p><form><input type="password"></form>` });
+  assert.match(noteOf((await open(x, w, at('/account'))).pages[0]), /this is a sign-in page/);
+  const menu = Array.from({ length: 14 }, (_, i) => `<a href="/${i}">Weather of town number ${i}</a>`).join(
+    '',
+  );
+  x.web.set('/weather', {
+    body: `<title>W</title><nav>${menu}</nav><div id="a"></div><footer>Copyright 2026</footer><script src="/a.js"></script>`,
+  });
+  assert.equal((await open(x, w, at('/weather'))).pages[0]?.['reason'], 'needs_script');
+  x.web.set('/news', {
+    body: page('News', LONG).replace(
+      '<title>',
+      '<meta name="author" content="Sam Doe"><meta name="date" content="2026-12-20"><title>',
+    ),
+  });
+  const [news] = (await open(x, w, at('/news'))).pages;
+  assert.deepEqual([news?.['publishedAt'], news?.['author']], ['2026-12-20', 'Sam Doe']);
 });

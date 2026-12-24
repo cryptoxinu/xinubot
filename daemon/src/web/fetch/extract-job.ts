@@ -1,8 +1,8 @@
-/** What is asked of the worker that reads pages, and what it says. */
+/** What is asked of the program that reads pages, as one line before the bytes, and what it says. */
 export interface ExtractJob {
-  id: number;
   kind: 'html' | 'pdf';
-  bytes: Uint8Array;
+  /** How many bytes follow. */
+  size: number;
   /** As the answer named it. The page itself may say another. */
   charset?: string;
   url: string;
@@ -18,5 +18,15 @@ export interface Read {
   picture?: string;
   /** Of a PDF with more pages than are read. */
   pagesLeft?: number;
+  publishedAt?: string;
+  author?: string;
+  /** What stands at the foot and at the side of the page: opening hours, a telephone number. */
+  edge?: string;
+  /** How many words the page hides, and how many stand beside the article that was found. */
+  hidden?: number;
+  beside?: number;
+  /** It asks for a password. */
+  signIn?: boolean;
 }
-export type ExtractAnswer = { id: number; read: Read } | { id: number; failed: string };
+export type Unreadable = 'broken' | 'too_large' | 'too_slow' | 'no_reader';
+export type ExtractAnswer = { read: Read } | { failed: Unreadable };

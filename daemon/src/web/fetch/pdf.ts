@@ -7,7 +7,7 @@ import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { Read } from './extract-job.ts';
 import { visible } from './visible.ts';
 
-// We are in a worker already. Given this, it starts none and looks for no file.
+// We are in a program of our own already. Given this, it starts no thread and looks for no file.
 (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = pdfjsWorker;
 
 /** How the letters of some scripts are numbered. The bundler copies the folder beside the bundle. */

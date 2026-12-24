@@ -75,7 +75,11 @@ test('origins.ask: with the guards of a page, and with the name of its row in th
   const none = (): never => assert.fail('a reviewed source needs no thread and keeps nothing');
   const pages = new PageFetcher({
     http: new Http({ dialer: () => dialer, clock, ca: web.ca }),
-    ...{ cache: new WebCache({ store: none, blobs: none, clock }), clock, extractor: new Extractor(clock) },
+    ...{
+      cache: new WebCache({ store: none, blobs: none, clock }),
+      clock,
+      extractor: new Extractor({ clock, records: null }),
+    },
   });
   const sources = reviewedSources(pages, [ROW]);
   const signal = new AbortController().signal;

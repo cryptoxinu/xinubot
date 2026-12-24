@@ -1,22 +1,25 @@
 import { Readability } from '@mozilla/readability';
 import { parseHTML } from 'linkedom';
 import type { Read } from './extract-job.ts';
+import { MOST_DEPTH, Markdown } from './markdown.ts';
 import type { Document, Element, Node } from './tree.ts';
 import { visible } from './visible.ts';
 
 /** Never seen by a reader of the page, or not text. */
 const DROPPED =
   'script,style,noscript,template,iframe,frame,object,embed,svg,canvas,audio,video,map,link,input,select,textarea,' +
-  'button,dialog:not([open]),[hidden]';
+  'button';
+const HIDDEN = '[hidden],dialog:not([open])';
+const MENU = 'nav,[role="navigation"]';
+const EDGE = 'footer,aside,[role="contentinfo"]';
+/** Of the edge of a page, so that a hundred addresses of shops do not hide the text. */
+const MOST_EDGE = 2000;
 const AROUND = 'nav,footer,aside,[role="navigation"],[role="contentinfo"]';
-const BLOCKS = new Set(
-  (
-    'ADDRESS ARTICLE ASIDE BLOCKQUOTE BODY DD DETAILS DIV DL DT FIELDSET FIGCAPTION FIGURE FOOTER FORM H1 H2 H3 H4 H5 ' +
-    'H6 HEADER HR LI MAIN NAV OL P PRE SECTION SUMMARY TABLE TBODY TFOOT THEAD TR UL CENTER'
-  ).split(' '),
-);
-/** A page that is nested deeper is made to break whoever reads it. */
-const MOST_DEPTH = 250;
+/**
+ * A page with more is not read. Measured with 256 MB and seven kinds of pages: the costliest took 7 seconds at 60,000 on
+ * a busy Mac, and ran out of memory at 90,000.
+ */
+export const MOST_ELEMENTS = 60_000;
 /** Beyond this even the parser takes too long. Tags that a page may leave open do not count. */
 const MOST_OPEN = 5000;
 const LEFT_OPEN = new Set(
@@ -30,6 +33,10 @@ const MOST_RULES = 2000;
 const SHARE = 0.25;
 const ENOUGH = 200;
 const TITLE = 300;
+const AUTHOR = 100;
+const MOST_JSON = 200_000;
+/** A label of a button up to so many words says what to press and nothing about the page. */
+const LABEL_WORDS = 3;
 
 /** Declarations that take a text out of sight, however they are spelled. */
 export function hides(declarations: string): boolean {
@@ -89,162 +96,19 @@ function hiddenBy(css: string): string[] {
   return found;
 }
 
-const linkOf = (el: Element, base: string): string | null => {
-  const u = URL.parse(el.getAttribute('href') ?? '', base);
-  if (u === null || !/^https?:$/.test(u.protocol) || u.href.length > 2048) return null;
-  return u.href.replaceAll(/[()]/g, (c) => (c === '(' ? '%28' : '%29'));
-};
-
-/** A tree as Markdown with whole addresses. What only decorates is left out, for it costs and says nothing. */
-class Markdown {
-  readonly #base: string;
-  readonly #own: string;
-  #out: string[] = [];
-
-  constructor(base: string, own: string) {
-    this.#base = base;
-    this.#own = own;
-  }
-
-  static of(root: Element, base: string, own: string): string {
-    const m = new Markdown(base, own);
-    m.#block(root, 0);
-    return m.#out
-      .map((s) => s.replaceAll(/[ \t]+\n/g, '\n').trimEnd())
-      .filter((s) => s.trim() !== '')
-      .join('\n\n')
-      .replaceAll(/\n{3,}/g, '\n\n')
-      .replaceAll(')[', ') [');
-  }
-
-  /** The words of one line. */
-  #inline(node: Node, depth: number): string {
-    if (depth > MOST_DEPTH) return '';
-    if (node.nodeType === 3) return (node.textContent ?? '').replaceAll(/\s+/g, ' ');
-    if (node.nodeType !== 1) return '';
-    const el = node as Element;
-    const inner = (): string => [...el.childNodes].map((c) => this.#inline(c, depth + 1)).join('');
-    switch (el.tagName) {
-      case 'BR':
-        return '\n';
-      case 'IMG':
-        return '';
-      case 'CODE':
-      case 'KBD':
-        return /[`\n]/.test(el.textContent ?? '') ? (el.textContent ?? '') : `\`${el.textContent ?? ''}\``;
-      case 'A': {
-        const [text, url] = [inner(), linkOf(el, this.#base)];
-        const words = text.replaceAll(/[[\]\n]/g, ' ').trim();
-        // A place on this very page is no other address.
-        if (words === '' || url === null || url.split('#')[0] === this.#own) return text;
-        return `[${words}](${url})`;
-      }
-      default:
-        return BLOCKS.has(el.tagName) ? ` ${inner()} ` : inner();
-    }
-  }
-
-  #block(el: Element, depth: number): void {
-    if (depth > MOST_DEPTH) return;
-    const line = (): string =>
-      this.#inline(el, depth)
-        .replaceAll(/ *\n */g, '\n')
-        .replaceAll(/ {2,}/g, ' ')
-        .trim();
-    const { tagName } = el;
-    if (/^H[1-6]$/.test(tagName)) {
-      const text = line().replaceAll('\n', ' ');
-      if (text !== '') this.#out.push(`${'#'.repeat(Number(tagName[1]))} ${text}`);
-      return;
-    }
-    switch (tagName) {
-      case 'PRE':
-        this.#out.push(`\`\`\`\n${(el.textContent ?? '').replaceAll('```', "'''").trimEnd()}\n\`\`\``);
-        return;
-      case 'UL':
-      case 'OL':
-        this.#out.push(this.#list(el, depth));
-        return;
-      case 'TABLE':
-        return this.#table(el, depth);
-      case 'BLOCKQUOTE': {
-        const inner = this.#aside(el, depth);
-        this.#out.push(inner.replaceAll(/^/gm, '> '));
-        return;
-      }
-      default:
-        this.#mixed(el, depth);
-    }
-  }
-  /** Blocks as blocks, and the words between them as paragraphs. */
-  #mixed(el: Element, depth: number): void {
-    let words = '';
-    const flush = (): void => {
-      const text = words
-        .replaceAll(/ *\n */g, '\n')
-        .replaceAll(/ {2,}/g, ' ')
-        .trim();
-      if (text !== '') this.#out.push(text);
-      words = '';
-    };
-    for (const c of el.childNodes) {
-      const child = c as Element;
-      if (c.nodeType === 1 && (BLOCKS.has(child.tagName) || holdsBlock(child))) {
-        flush();
-        this.#block(child, depth + 1);
-      } else words += this.#inline(c, depth + 1);
-    }
-    flush();
-  }
-  /** What a part gives, taken out of the row. */
-  #aside(el: Element, depth: number): string {
-    const before = this.#out;
-    this.#out = [];
-    this.#mixed(el, depth + 1);
-    const text = this.#out.join('\n\n');
-    this.#out = before;
-    return text;
-  }
-  #list(el: Element, depth: number): string {
-    const items = [...el.children].map((li, i) => {
-      const text = this.#aside(li, depth)
-        .replaceAll(/\n{2,}/g, '\n')
-        .replaceAll('\n', '\n  ');
-      return text === '' ? '' : `${el.tagName === 'OL' ? `${i + 1}.` : '-'} ${text}`;
-    });
-    return items.filter((x) => x !== '').join('\n');
-  }
-  #table(el: Element, depth: number): void {
-    const rows = [...el.querySelectorAll('tr')];
-    const nested = el.querySelector('table') !== null;
-    const cells = rows.map((r) => [...r.children].filter((c) => /^T[DH]$/.test(c.tagName)));
-    // One column, or a table in a table, is there for the looks.
-    if (nested || Math.max(0, ...cells.map((c) => c.length)) < 2) return this.#mixed(el, depth);
-    const caption = el.querySelector('caption');
-    if (caption !== null) this.#mixed(caption, depth + 1);
-    const lines = cells
-      .filter((c) => c.length > 0)
-      .map(
-        (c) =>
-          `| ${c.map((x) => this.#inline(x, depth).replaceAll(/\s+/g, ' ').replaceAll('|', '/').trim()).join(' | ')} |`,
-      );
-    this.#out.push(lines.join('\n'));
-  }
-}
 const treeOf = (html: string): Document => (parseHTML(html) as unknown as { document: Document }).document;
-const holdsBlock = (el: Element): boolean =>
-  el.children.length > 0 &&
-  el.querySelector('p,div,ul,ol,table,pre,h1,h2,h3,h4,blockquote,section,article') !== null;
-
-/** Every step of the reading takes longer with the depth, so that such a page would hold up the others. */
-function hasTooManyOpen(html: string): boolean {
-  let open = 0;
-  for (const [, end, name = ''] of html.matchAll(/<(\/?)([a-z][\w-]*)/gi)) {
-    if (LEFT_OPEN.has(name.toLowerCase())) continue;
+/**
+ * Looks at the tags before anything is built of them. Every step of the reading takes longer with the depth, and memory
+ * with the number, and a program without memory just ends.
+ */
+function checkSize(html: string): void {
+  let [open, elements] = [0, 0];
+  for (const [, end, name = ''] of html.matchAll(/<(\/?)([a-z][\w-]*|!--)/gi)) {
+    if (end === '' && ++elements > MOST_ELEMENTS) throw new Error('too many elements');
+    if (name === '!--' || LEFT_OPEN.has(name.toLowerCase())) continue;
     open = end === '' ? open + 1 : Math.max(0, open - 1);
-    if (open > MOST_OPEN) return true;
+    if (open > MOST_OPEN) throw new Error('nested too deep');
   }
-  return false;
 }
 function isTooDeep(root: Node | null): boolean {
   let level: Node[] = root === null ? [] : [root];
@@ -255,6 +119,7 @@ function isTooDeep(root: Node | null): boolean {
   return false;
 }
 
+const wordsIn = (s: string | null): number => s?.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
 const sizeOf = (s: string): number => s.replaceAll(/\s+/g, '').length;
 
 /** Whether the page itself says that the rest is for those who pay, in the words that search engines read. */
@@ -263,7 +128,7 @@ const isForPayers = (blocks: string[]): boolean =>
 
 /** The text of a page and what its card needs. `url` is where it was read. */
 export function readHtml(html: string, url: string): Read {
-  if (hasTooManyOpen(html)) throw new Error('nested too deep');
+  checkSize(html);
   const document = treeOf(
     /<html[\s>]/i.test(html) ? html : `<!doctype html><html><body>${html}</body></html>`,
   );
@@ -298,33 +163,125 @@ export function readHtml(html: string, url: string): Read {
   ).slice(0, TITLE);
   const scripts = all('script').filter((s) => !/json/.test(s.getAttribute('type') ?? '')).length;
   const payers = isForPayers(all('script[type="application/ld+json"]').map((s) => s.textContent ?? ''));
+  const about = [...all('script[type="application/ld+json"]')].flatMap((s) => factsIn(s.textContent ?? ''));
+  const publishedAt = dayOf(
+    meta('article:published_time', 'datePublished', 'date', 'dc.date', 'parsely-pub-date') ||
+      (about.find((a) => a.date !== '')?.date ?? ''),
+  );
+  const named = [meta('author', 'article:author', 'parsely-author'), ...about.map((a) => a.author)];
+  const author = named.find((a) => a !== '' && !/^https?:/i.test(a))?.slice(0, AUTHOR);
   const facts = {
     ...{ title, site: meta('og:site_name').slice(0, TITLE), scripts, payers },
+    ...(publishedAt === undefined ? {} : { publishedAt }),
+    ...(author === undefined ? {} : { author }),
+    ...(all('input[type="password"]').length > 0 ? { signIn: true } : {}),
     ...(icon === undefined ? {} : { icon }),
     ...(picture === undefined ? {} : { picture }),
   };
 
   const sheets = all('style').map((s) => s.textContent ?? '');
+  for (const b of all('button')) if (saysMore(b)) asText(document, b);
+  for (const cell of all('td,th'))
+    if ((cell.textContent ?? '').trim() === '' && cell.querySelector('img,svg,picture') !== null)
+      cell.textContent = '[picture]';
   for (const el of all(DROPPED)) el.remove();
-  for (const el of all('[style]')) if (hides(el.getAttribute('style') ?? '')) el.remove();
-  for (const s of hiddenBy(sheets.join('\n'))) for (const el of all(s)) el.remove();
+  let hidden = 0;
+  const hide = (el: Element): void => {
+    // Menus that open at a touch are on most pages. What lay in something that is gone counts once.
+    if (el.closest(MENU) === null && el.closest('html') !== null) hidden += wordsIn(el.textContent);
+    el.remove();
+  };
+  for (const el of all(HIDDEN)) hide(el);
+  for (const el of all('[style]')) if (hides(el.getAttribute('style') ?? '')) hide(el);
+  for (const s of hiddenBy(sheets.join('\n'))) for (const el of all(s)) hide(el);
   const { body } = document;
   if ((body as Element | null) === null) return { ...facts, text: '' };
   const own = url.split('#')[0] ?? url;
   const whole = (root: Element): string => visible(Markdown.of(root, base, own));
+  const edges = all(EDGE).filter((el) => el.closest(MENU) === null);
 
   let text = '';
   const copy = document.cloneNode(true);
   for (const el of copy.querySelectorAll(AROUND)) el.remove();
   const rest = whole(copy.body);
-  const article = articleOf(document.cloneNode(true));
+  // What is found where little stands beside the menu and the footer is the menu.
+  const article = sizeOf(rest) < ENOUGH ? null : articleOf(document.cloneNode(true));
   if (article !== null) {
     const d = treeOf(`<!doctype html><html><body>${article}</body></html>`);
     const found = whole(d.body);
     if (sizeOf(found) >= ENOUGH && sizeOf(found) >= SHARE * sizeOf(rest)) text = found;
   }
-  if (text === '') text = sizeOf(rest) >= ENOUGH ? rest : whole(body);
-  return { ...facts, text };
+  const beside = text === '' ? 0 : Math.max(0, wordsIn(rest) - wordsIn(text));
+  // With scripts, a menu and a footer alone are the frame of a page that is not there yet.
+  const isAll = text === '' && sizeOf(rest) < ENOUGH && scripts === 0;
+  if (text === '') text = isAll ? whole(body) : rest;
+  const edge = isAll ? '' : edgeOf(edges.map(whole), text);
+  return {
+    ...{ ...facts, text },
+    ...(edge === '' ? {} : { edge }),
+    ...(hidden === 0 ? {} : { hidden }),
+    ...(beside === 0 ? {} : { beside }),
+  };
+}
+
+/** The lines at the foot and the side that say something, each once: not those that only lead somewhere. */
+function edgeOf(parts: readonly string[], text: string): string {
+  const says = (line: string): boolean =>
+    /[\p{L}\p{N}]/u.test(line.replaceAll(/\[[^\]]*\]\([^)]*\)|^\d+\./g, ''));
+  const lines = new Set(
+    parts.flatMap((p) => p.split('\n')).filter((l) => says(l) && !text.includes(l.trim())),
+  );
+  return [...lines].join('\n').slice(0, MOST_EDGE);
+}
+
+/** A price or a question on a button is a part of the page. */
+const saysMore = (button: Element): boolean =>
+  /\d/.test(button.textContent ?? '') ||
+  wordsIn(button.textContent) > LABEL_WORDS ||
+  button.closest('h1,h2,h3,h4,h5,h6,summary,dt') !== null;
+function asText(d: Document, el: Element): void {
+  const span = d.createElement('span');
+  const [style, css, id] = ['style', 'class', 'id'].map((name) => el.getAttribute(name));
+  for (const [name, v] of Object.entries({ style, class: css, id }))
+    if (v != null) span.setAttribute(name, v);
+  if (el.getAttribute('hidden') !== null) span.setAttribute('hidden', '');
+  span.append(' ', ...el.childNodes, ' ');
+  el.replaceWith(span);
+}
+
+const dayOf = (said: string): string | undefined => {
+  const at = Date.parse(said);
+  if (Number.isNaN(at)) return undefined;
+  const iso = new Date(at).toISOString();
+  return /\d:\d/.test(said) ? iso : iso.slice(0, 'YYYY-MM-DD'.length);
+};
+/** When and by whom, in the words that search engines read. */
+function factsIn(json: string): { date: string; author: string }[] {
+  if (json.length > MOST_JSON) return [];
+  let top: unknown;
+  try {
+    top = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  const objects = (v: unknown): Record<string, unknown>[] =>
+    (Array.isArray(v) ? v : [v]).filter((x) => typeof x === 'object' && x !== null) as Record<
+      string,
+      unknown
+    >[];
+  const line = (v: unknown): string =>
+    typeof v === 'string' ? visible(v).replaceAll(/\s+/g, ' ').trim() : '';
+  return objects(top)
+    .flatMap((o) => [o, ...objects(o['@graph'])])
+    .map((o) => ({
+      date: line(o['datePublished']),
+      author:
+        line(o['author']) ||
+        objects(o['author'])
+          .map((a) => line(a['name']))
+          .filter(Boolean)
+          .join(', '),
+    }));
 }
 
 function articleOf(d: Document): string | null {

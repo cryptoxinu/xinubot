@@ -85,33 +85,6 @@ export interface Ladder {
   ask(q: Question): Promise<Answer>;
 }
 
-/** What became of one address, in the order of the call. */
-export type FetchItem =
-  | {
-      status: 'ok';
-      requestedUrl: string;
-      finalUrl: string;
-      ref: string;
-      title: string;
-      text: string;
-      nextOffset?: number;
-      cached: boolean;
-      via: 'local' | `reader:${string}`;
-      note?: string;
-    }
-  | {
-      status: 'not_read';
-      requestedUrl: string;
-      reason: 'challenge' | 'refused' | 'needs_script' | 'paywall';
-      /** Whether a browser may be tried on it. */
-      browser: boolean;
-    }
-  | {
-      status: 'error';
-      requestedUrl: string;
-      error: { code: string; message: string; retryable: boolean };
-    };
-
 export type Outcome = 'ok' | 'payment' | 'rate_limit' | 'auth' | 'server' | 'timeout';
 /** Thrown by a provider or a reader. The breaker goes by `outcome`, which comes from a status and never from a body. */
 export class SourceFailure extends Error {

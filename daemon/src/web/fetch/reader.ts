@@ -13,18 +13,17 @@ const MOST_BYTES = 10_000_000;
  * no cookie, no key of the site, and not who asks. Null when it has nothing.
  */
 export async function askReader(
-  p: SourceParts & { breaker: CircuitBreaker },
+  p: Pick<SourceParts, 'http' | 'clock'> & { breaker: CircuitBreaker },
   url: string,
   o: { signal: AbortSignal; runId?: string },
 ): Promise<Pick<Read, 'title' | 'text'> | null> {
   const name = `reader:${READER}`;
-  // It works without a key, only slower.
-  const key = await p.key(READER);
-  if (!p.breaker.allow(name, key ?? '').ok) return null;
+  // It works without a key, only slower. With one it costs money, for which nothing is reserved here.
+  if (!p.breaker.allow(name, '').ok) return null;
   try {
     const got = await p.http.ask({
       ...{ url: new URL(PLACE + url), signal: o.signal, totalMs: TOTAL_MS, maxBytes: MOST_BYTES },
-      headers: { accept: 'application/json', ...(key === null ? {} : { authorization: `Bearer ${key}` }) },
+      headers: { accept: 'application/json' },
       asker: { credentialId: name, ...(o.runId === undefined ? {} : { runId: o.runId }) },
     });
     const failure = failureOf(got.status, got.headers, p.clock.now());
@@ -33,7 +32,7 @@ export async function askReader(
       if (outcome === null) p.breaker.unused(name);
       else
         p.breaker.report(name, outcome, {
-          ...{ key: key ?? '' },
+          ...{ key: '' },
           ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
         });
       return null;

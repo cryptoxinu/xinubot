@@ -10,8 +10,8 @@ const PROGRAMS = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
-  // Reads web pages in a thread of its own.
-  { entry: 'daemon/src/web/fetch/extract-worker.ts', out: 'extract-worker.mjs' },
+  // Reads web pages, away from the daemon.
+  { entry: 'daemon/src/web/fetch/page-reader.ts', out: 'page-reader.mjs' },
 ];
 
 const FILES = [

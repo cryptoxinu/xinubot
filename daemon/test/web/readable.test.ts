@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decoded } from '../../src/web/fetch/decode.ts';
-import { Extractor } from '../../src/web/fetch/extractor.ts';
 import { readHtml } from '../../src/web/fetch/readable.ts';
 import { charsetOf, kindOf } from '../../src/web/fetch/signals.ts';
-import { FakeClock } from '../support/fake-clock.ts';
-import { page } from '../support/fixture-web.ts';
-import { pdfOf } from '../support/hostile-pages.ts';
 import { LONG } from '../support/pages.ts';
 
 const URL_ = 'https://example.com/a/page';
@@ -88,30 +84,65 @@ test('readable.encodings: read as a browser reads them', () => {
   assert.equal(kindOf('application/octet-stream', Buffer.from('%PDF-1.4')), 'pdf');
 });
 
-test('extractor.life: there while there is work, for half a minute longer, and again after a page that broke it', async () => {
-  const clock = new FakeClock(0);
-  const e = new Extractor(clock);
-  assert.equal(e.running, false);
-  const bytes = (s: string): Uint8Array => Uint8Array.from(Buffer.from(s));
-  const [html, pdf] = await Promise.all([
-    e.read({ kind: 'html', bytes: bytes(page('One', LONG)), url: URL_ }),
-    e.read({ kind: 'pdf', bytes: Uint8Array.from(pdfOf(['Hello there'])), url: URL_ }),
-  ]);
-  assert.equal(html.title, 'One');
-  assert.match(pdf.text, /Hello there/);
-  await clock.advance(29_000);
-  assert.equal(e.running, true);
-  await clock.advance(2_000);
-  assert.equal(e.running, false);
+test('readable.left_out: the foot, the side and a price on a button are read, and what is hidden is counted', () => {
+  const read = (body: string, head = '') =>
+    readHtml(`<html><head>${head}</head><body>${body}</body></html>`, URL_);
+  const main = `<main><h1>Tents</h1><p>${LONG}</p><p>${LONG}</p></main>`;
+  const shop = read(
+    `<nav><a href="/a">Home</a></nav>${main}<aside>Call 555-0142 <a href="/x">More</a></aside>
+     <footer><p>Open Monday to Friday 9 to 18</p><ul><li><a href="/jobs">Jobs</a></li></ul></footer>`,
+  );
+  assert.equal(shop.edge, 'Call 555-0142 [More](https://example.com/x)\nOpen Monday to Friday 9 to 18');
 
-  // A page that takes too long takes its worker with it, and the next one gets a new one.
-  const slow = e.read({ kind: 'html', bytes: bytes('<p>'.repeat(200_000)), url: URL_ });
-  const failed = assert.rejects(slow, { code: 'unsupported' });
-  await new Promise((r) => setImmediate(r));
-  await clock.advance(10_001);
-  await failed;
-  const next = await e.read({ kind: 'html', bytes: bytes(page('Two', LONG)), url: URL_ });
-  assert.equal(next.title, 'Two');
-  await e.stop();
-  assert.equal(e.running, false);
+  // The frame of a page that its scripts have not built yet is no page.
+  const menu = Array.from({ length: 14 }, (_, i) => `<a href="/${i}">Weather of town number ${i}</a>`).join(
+    ' ',
+  );
+  const frame = `<nav>${menu}</nav><div id="root"></div><footer>Copyright of the weather people</footer>`;
+  assert.ok(read(`${frame}<script src="/app.js"></script>`).text.length < 50);
+  assert.match(read(frame).text, /town number 13/);
+
+  const faded = read(
+    `${main}<section style="opacity:0">The large tent costs 249 dollars in every shop of ours</section>`,
+  );
+  assert.equal(faded.hidden, 11);
+  assert.ok(!faded.text.includes('249'));
+  assert.equal(
+    read(`${main}<nav><ul hidden><li>One two three four five six seven</li></ul></nav>`).hidden,
+    undefined,
+  );
+
+  const pressed = read(`<main><h1>Tent</h1><p>${LONG}</p><button>Buy now for $249</button><button>Add</button>
+    <h3><button>Does it leak?</button></h3><button hidden>Send 100 mails</button></main>`).text;
+  assert.match(pressed, /Buy now for \$249/);
+  assert.match(pressed, /### Does it leak\?/);
+  assert.doesNotMatch(pressed, /Add|100 mails/);
+});
+
+test('readable.facts: when and by whom, joined cells, pictures in cells and a sign-in page', () => {
+  const read = (body: string, head = '') =>
+    readHtml(`<html><head>${head}</head><body>${body}</body></html>`, URL_);
+  const meta =
+    '<meta property="article:published_time" content="2026-12-20T08:00:00Z"><meta name="author" content="Sam Doe">';
+  assert.deepEqual(
+    [read('<p>a</p>', meta).publishedAt, read('<p>a</p>', meta).author],
+    ['2026-12-20T08:00:00.000Z', 'Sam Doe'],
+  );
+  const graph = {
+    '@graph': [{ '@type': 'NewsArticle', datePublished: '2026-12-19', author: [{ name: 'Kim Roe' }] }],
+  };
+  const json = read('<p>a</p>', `<script type="application/ld+json">${JSON.stringify(graph)}</script>`);
+  assert.deepEqual([json.publishedAt, json.author], ['2026-12-19', 'Kim Roe']);
+  assert.equal(read('<p>a</p>', '<meta name="date" content="soon">').publishedAt, undefined);
+
+  const table = read(`<table><tr><th>Name</th><th>Dry</th><th>Price</th></tr>
+    <tr><td rowspan="2">Tent</td><td><img src="/yes.png" alt="SEND"></td><td>5</td></tr>
+    <tr><td colspan="2">sold out</td></tr><tr><td colspan="9999">end</td></tr></table>`).text.split('\n');
+  assert.deepEqual(table.slice(0, 3), [
+    '| Name | Dry | Price |',
+    '| Tent | [picture] | 5 |',
+    '| Tent | sold out | sold out |',
+  ]);
+  assert.ok((table[3]?.length ?? 0) < 500);
+  assert.equal(read('<form><input type="password"></form>').signIn, true);
 });

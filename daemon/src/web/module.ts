@@ -152,14 +152,14 @@ export function webModule(o: WebOptions): DaemonModule {
       h.provide('citations', citations);
 
       const search = searchTool({
-        ...{ store, ladder, searches, citations },
+        ...{ store, ladder, searches, citations, addresses },
         ...{ redactor: () => h.port('redactor'), labels: () => h.port('labels') },
         listed: (space, kind) =>
           sources
             .filter((s) => s.kind === kind && listedIn(h.store, space, s.name, 'search') !== null)
             .map(({ name }) => ({ name, origin: ORIGINS[name] ?? '' })),
       });
-      extractor = new Extractor(clock);
+      extractor = new Extractor({ clock, records: join(o.folder, 'run', 'processes') });
       const pages = new PageFetcher({ http, cache, clock, extractor });
       const made = new PageCards({ cache, pages, shrink: shrinkWith(pictures, () => h.optional('sandbox')) });
       pages.onRead = (order, page) => made.read(order, page);
