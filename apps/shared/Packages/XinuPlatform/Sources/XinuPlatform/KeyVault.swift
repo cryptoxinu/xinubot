@@ -29,18 +29,35 @@ public enum KeyVaultError: Error, Equatable {
   case keychain(Int32)
 }
 
+/// Names one pairing of this device with one daemon. Everything kept here belongs to exactly one.
+public typealias PairingId = String
+
+/// Names the two keys of one device id, and with them the pairing they were made for.
+public struct KeyRef: Codable, Hashable, Sendable, CustomStringConvertible {
+  public let pairing: PairingId
+  public let id: String
+
+  /// Keys for a new pairing, or further ones for the pairing that is named.
+  public init(for pairing: PairingId = UUID().uuidString) {
+    self.pairing = pairing
+    id = UUID().uuidString
+  }
+
+  public var description: String { "\(pairing).\(id)" }
+}
+
 /// The two signing keys of this device.
 public protocol KeyVault: Sendable {
   var biometry: Biometry { get }
   /// "enclave", or "software" in a test build.
   var approvalKeyKind: String { get }
-  /// A new key waits beside the present one until `keepNewKeys`, so a pairing that fails changes nothing.
-  func makeDeviceKey() throws -> any DeviceSigner
-  func makeApprovalKey() throws -> any ApprovalSigner
-  /// The new approval key takes the place of the old one, and so does a new device key if one was made.
-  func keepNewKeys() throws
-  func dropNewKeys() throws
+  /// New keys lie beside the present ones. They count from the moment the saved pairing names them, so a pairing that
+  /// fails changes nothing.
+  func makeDeviceKey(_ ref: KeyRef) throws -> any DeviceSigner
+  func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner
   /// `approval` is nil when there is none or when it is dead.
-  func signers() throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
-  func destroy() throws
+  func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
+  func destroy(_ ref: KeyRef) throws
+  /// Removes all keys but these. Nil removes all.
+  func destroy(allBut ref: KeyRef?) throws
 }

@@ -23,8 +23,8 @@ public actor SyncEngine {
   private let notifier: any Notifier
   private let live: LiveTexts
   /// Called when the daemon's own signature says that this device was revoked.
-  private let onRevoked: @Sendable () async -> Void
-  private let onEpoch: @Sendable (Int) async -> Void
+  let onRevoked: @Sendable () async -> Void
+  let onEpoch: @Sendable (Int) async -> Void
   private let clock: any Clock<Duration>
 
   private var loop: Task<Void, Never>?

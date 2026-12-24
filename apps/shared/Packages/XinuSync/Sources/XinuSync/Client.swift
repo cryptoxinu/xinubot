@@ -16,6 +16,10 @@ public final class Client {
     case locked
     case open(Workspace)
     case broken
+    /// The pairing has ended and what it left is being removed.
+    case removing
+    /// Something of it could not be removed. No new pairing begins before that is done.
+    case notRemoved
   }
 
   public static let awayLimit: TimeInterval = 5 * 60
@@ -53,17 +57,21 @@ public final class Client {
   }
 
   public func start() async {
-    guard case .starting = phase else { return }
+    guard watching == nil else { return }
     watching = Task { [weak self, events = platform.session.events] in
       for await event in events { await self?.take(event) }
     }
     do {
-      guard try identities.load() != nil else {
-        phase = .unpaired
-        return
+      switch try identities.load() {
+      case .paired(let identity):
+        // Of a pairing that was cut off, or of the device id before this one. They speak for nobody.
+        try? platform.keys.destroy(allBut: identity.keys)
+        phase = .locked
+        await unlock()
+      case .leaving(let revoked): await remove(revoked)
+      // A first pairing that was cut off may have left keys. Nothing else may be here without a pairing either.
+      case nil: await remove(false)
       }
-      phase = .locked
-      await unlock()
     } catch { phase = .broken }
   }
 
@@ -75,19 +83,26 @@ public final class Client {
     hasAsked = true
     defer { asking = false }
     guard await platform.session.authenticateOwner(reason: "Open Xinu Bot") else { return }
-    do { try await openWorkspace() } catch { phase = .broken }
+    do { try await openWorkspace() } catch {
+      if case .locked = phase { phase = .broken }
+    }
   }
 
-  private func openWorkspace() async throws {
-    guard let identity = try identities.load(), let transport = transport(identity.host) else {
-      phase = .unpaired
+  private func openWorkspace(former: DeviceId? = nil) async throws {
+    guard let identity = try identities.identity(), let transport = transport(identity.host) else {
+      throw KeyVaultError.noKeys
+    }
+    let store = try Store(platform.mirror.open(identity.pairing), of: identity.pairing)
+    try await store.speak(as: identity.deviceId, former: former, at: now().millis)
+    let workspace = try Workspace(
+      platform: platform, store: store, identity: identity, transport: transport, clock: clock,
+      now: now, onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
+      onRevoked: { [weak self] in await self?.revoked(identity.keys) })
+    // A wipe may have begun while the store was opened.
+    guard isPresent(identity.keys) else {
+      await workspace.close()
       return
     }
-    let workspace = try Workspace(
-      platform: platform, store: Store(platform.mirror.open()), identity: identity,
-      transport: transport, clock: clock, now: now,
-      onEpoch: { [weak self] in await self?.epochChanged($0) },
-      onRevoked: { [weak self] in await self?.wipe(revoked: true) })
     leftAt = nil
     phase = .open(workspace)
     await workspace.open()
@@ -135,63 +150,114 @@ public final class Client {
 
   // MARK: Pairing
 
-  public func beginPairing(_ reason: PairingReason) {
+  /// One pairing at a time, and a first one only where nothing of an earlier one is left. Returns whether it began.
+  @discardableResult
+  public func beginPairing(_ reason: PairingReason) -> Bool {
+    guard pairing == nil else { return false }
+    var current: Identity?
+    switch (reason, phase) {
+    case (.first, .unpaired): break
+    case (.newKeys, .open), (.afterRestore, .open):
+      current = try? identities.identity()
+      guard current != nil else { return false }
+    default: return false
+    }
     pairing = Pairing(
-      reason, vault: platform.keys, identities: identities, transport: transport, clock: clock,
-      now: now, onDone: { [weak self] in try await self?.paired($0, before: $1, reason) })
+      reason, current: current, vault: platform.keys, transport: transport, clock: clock, now: now,
+      onDone: { [weak self] in try await self?.accept($1, from: $0) })
+    return true
   }
 
   public func endPairing() async {
-    await pairing?.cancel()
-    pairing = nil
+    guard let ending = pairing else { return }
+    await ending.cancel()
+    if pairing === ending { pairing = nil }
   }
 
-  private func paired(
-    _ identity: Identity, before old: DeviceId?, _ reason: PairingReason
-  ) async throws {
+  /// Both sides have said yes. Saving the identity is the one step that counts: before it nothing has changed, and
+  /// after it the next opening does what is left, also when the app was ended in between.
+  private func accept(_ identity: Identity, from pairing: Pairing) async throws {
+    let present = try identities.load()
+    guard self.pairing === pairing, follows(identity, present) else {
+      throw PairingFailure.declined
+    }
+    var former: DeviceId?
+    if case .paired(let old) = present { former = old.deviceId }
+    try identities.save(.paired(identity))
     wasRevoked = false
+    // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
+    try? platform.keys.destroy(allBut: identity.keys)
     if case .open(let workspace) = phase { await workspace.close() }
-    if reason != .first {
-      let store = try Store(platform.mirror.open())
-      if reason == .afterRestore {
-        try await store.setNeedsLedger(true)
-      } else {
-        try await store.becomeAnotherDevice()
-      }
-      try await store.askForSnapshot()
-      try store.close()
+    do { try await openWorkspace(former: former) } catch {
+      if isPresent(identity.keys) { phase = .broken }
     }
-    try await openWorkspace()
-    if reason == .newKeys, let old, case .open(let workspace) = phase {
-      // It ends the old approval key too. Until the Mac has taken it, it waits in the outbox.
-      try await workspace.outbox.enqueue(
-        Mutation(kind: .other, route: "POST /devices/\(old)/revoke"))
-    }
-    pairing = nil
+    self.pairing = nil
   }
 
-  private func epochChanged(_ epoch: Int) {
-    guard var identity = try? identities.load() else { return }
+  /// A first pairing follows on nothing. New keys follow on the same pairing with the same daemon.
+  private func follows(_ identity: Identity, _ present: PairingRecord?) -> Bool {
+    switch present {
+    case nil: true
+    case .paired(let old): old.pairing == identity.pairing && old.daemonPub == identity.daemonPub
+    case .leaving: false
+    }
+  }
+
+  /// A late word from an earlier link changes nothing.
+  private func isPresent(_ keys: KeyRef) -> Bool { (try? identities.identity())?.keys == keys }
+
+  private func epochChanged(_ epoch: Int, for keys: KeyRef) {
+    guard isPresent(keys), var identity = try? identities.identity() else { return }
     identity.epoch = epoch
-    try? identities.save(identity)
+    // The snapshot names the epoch again, so a write that fails is made up for at the next one.
+    try? identities.save(.paired(identity))
+  }
+
+  private func revoked(_ keys: KeyRef) async {
+    if isPresent(keys) { await wipe(revoked: true) }
   }
 
   // MARK: Wipe
 
-  /// Removes store, keys, files and notifications. The keys go first: without them nothing here can speak for the
-  /// owner, whatever fails later.
+  /// Ends the pairing and removes keys, store, files and notifications. It needs no network. First the record says that
+  /// the pairing is over, so a wipe that is cut off goes on at the next start.
   public func wipe(revoked: Bool = false) async {
-    try? platform.keys.destroy()
-    try? identities.clear()
+    if case .removing = phase { return }
+    // The second try of a removal that the daemon asked for.
+    let revoked = revoked || (try? identities.load()) == .leaving(revoked: true)
+    pairing?.abandon()
+    pairing = nil
+    let before = phase
+    phase = .removing
+    do { try identities.save(.leaving(revoked: revoked)) } catch {
+      phase = .notRemoved
+      if case .open(let workspace) = before { await workspace.close() }
+      return
+    }
+    if case .open(let workspace) = before {
+      // The engine is the caller when the daemon ended the pairing, so it is not waited for then.
+      if !revoked { await workspace.pauseSync() }
+      // The folder goes below. This empties the store also where that fails.
+      try? await workspace.store.erase()
+      let closing = Task { await workspace.close() }
+      if !revoked { await closing.value }
+    }
+    await remove(revoked)
+  }
+
+  /// Each step can be done again. The keys go first: without them nothing here can speak for the owner.
+  private func remove(_ revoked: Bool) async {
+    phase = .removing
     await platform.notifier.withdraw(platform.notifier.delivered())
     await platform.notifier.setBadge(0)
-    if case .open(let workspace) = phase {
-      phase = .unpaired
-      try? await workspace.store.erase()
-      // The engine may be the caller, so it is not waited for.
-      Task { await workspace.close() }
+    let steps: [() throws -> Void] = [
+      { try self.platform.keys.destroy(allBut: nil) }, { try self.platform.mirror.destroy() },
+    ]
+    let failed = steps.count { (try? $0()) == nil }
+    guard failed == 0, (try? identities.clear()) != nil else {
+      phase = .notRemoved
+      return
     }
-    try? platform.mirror.destroy()
     wasRevoked = revoked
     phase = .unpaired
   }

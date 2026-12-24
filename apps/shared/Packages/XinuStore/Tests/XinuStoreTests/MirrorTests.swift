@@ -9,7 +9,7 @@ import XinuProtocol
   let store: Store
 
   init() async throws {
-    store = try Store(.memory)
+    store = try Store(.memory, of: "one")
     try await store.replace(with: snapshot())
   }
 
@@ -59,12 +59,12 @@ import XinuProtocol
   @Test func storeOnDiskIsLeftOutOfBackups() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let store = try Store(StoreLocation(folder: folder))
+    let store = try Store(StoreLocation(folder: folder), of: "one")
     try store.close()
     let values = try folder.resourceValues(forKeys: [.isExcludedFromBackupKey])
     #expect(values.isExcludedFromBackup == true)
     #expect(throws: StoreError.sealingUnavailable) {
-      _ = try Store(StoreLocation(folder: folder, key: Data([1])))
+      _ = try Store(StoreLocation(folder: folder, key: Data([1])), of: "one")
     }
   }
 }
@@ -75,7 +75,7 @@ import XinuProtocol
 
   /// A thread with the canary in message, card, composer, outbox and a file.
   private func filled() async throws -> Store {
-    let store = try Store(StoreLocation(folder: folder))
+    let store = try Store(StoreLocation(folder: folder), of: "one")
     try await store.replace(with: snapshot(threads: [threadRecord(), threadRecord(otherThread)]))
     let card = CardRecord(
       id: ulid("crd", 1), threadId: thread, state: .open, createdBy: .bot,

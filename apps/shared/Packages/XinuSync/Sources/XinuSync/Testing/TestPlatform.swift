@@ -60,7 +60,9 @@
     public let folder: URL
     public init(folder: URL) { self.folder = folder }
     public var persistent: Bool { true }
-    public func open() -> StoreLocation { StoreLocation(folder: folder) }
+    public func open(_ pairing: PairingId) -> StoreLocation {
+      StoreLocation(folder: folder.appending(path: pairing))
+    }
     public func lock() {}
     public func destroy() throws {
       if FileManager.default.fileExists(atPath: folder.path) {

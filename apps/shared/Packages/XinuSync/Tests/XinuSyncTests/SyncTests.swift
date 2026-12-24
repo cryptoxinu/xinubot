@@ -258,7 +258,7 @@ import XinuStore
       return
     }
     #expect(device.identities.load() == nil)
-    #expect(throws: (any Error).self) { try device.vault.signers() }
+    #expect(throws: (any Error).self) { try device.vault.signers(device.keys) }
     #expect(device.notifier.delivered().isEmpty)
   }
 
@@ -282,7 +282,7 @@ import XinuStore
     let ledger = try #require(after.firstIndex(of: "/sync/ledger"))
     #expect(after[..<ledger].allSatisfy { $0.hasPrefix("/sync?") })
     #expect(await daemon.ledgers.map { $0.map(\.id) } == [["tmb_1"]])
-    #expect(device.identities.load()?.epoch == 2)
+    #expect(try device.identities.identity()?.epoch == 2)
   }
 }
 

@@ -12,6 +12,7 @@ final class PairingUITests: DemoCase {
     see("pairing.failure", line)
     seeText(words, line)
     wait(for: "keys", 0, line)
+    wait(for: "spare", 0, line)
     tap("pairing.cancel", line)
     see("welcome.pair", line)
   }
@@ -34,6 +35,7 @@ final class PairingUITests: DemoCase {
     tap("pairing.cancel")
     see("welcome.pair")
     wait(for: "keys", 0)
+    wait(for: "spare", 0)
   }
 
   func testNoOnThePhone() {
@@ -79,5 +81,31 @@ final class PairingUITests: DemoCase {
     review()
     approve()
     stays("decisions", 1)
+  }
+
+  /// What is here belongs to the first Mac. Another one is told apart before it gets a word, and removing comes first.
+  func testAnotherMacNeedsAnEmptyPhone() {
+    start("talks", trouble: "other-face")
+    tap("key.pair_again")
+    tap("demo.other_code")
+    seeText("This is another Mac")
+    picture("another-mac")
+    XCTAssertEqual(fact("keys"), 1)
+    tap("pairing.remove")
+    let remove = app.buttons["Remove everything"].firstMatch
+    XCTAssertTrue(remove.waitForExistence(timeout: Self.patience))
+    remove.tap()
+    see("welcome.pair")
+    wait(for: "keys", 0)
+    XCTAssertFalse(element("bot.sage").exists)
+  }
+
+  func testDataThatStaysBlocksPairing() {
+    start("unpaired", trouble: "stuck-data")
+    see("rest.remove")
+    picture("old-data")
+    XCTAssertFalse(element("welcome.pair").exists)
+    tap("rest.remove")
+    see("welcome.pair")
   }
 }

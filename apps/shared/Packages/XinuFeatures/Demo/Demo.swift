@@ -1,5 +1,6 @@
 #if DEBUG
   import Foundation
+  import Synchronization
   import XinuCards
   import XinuFeatures
   import XinuPlatform
@@ -53,10 +54,13 @@
       /// The code on the Mac has been used, or its time is over.
       public static let oldCode = Trouble(rawValue: 64)
 
+      /// What an earlier pairing left goes only at the second try.
+      public static let stuckData = Trouble(rawValue: 128)
+
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "off-network": .offNetwork, "lost-answers": .lostAnswers, "other-face": .otherFace,
-        "old-code": .oldCode,
+        "old-code": .oldCode, "stuck-data": .stuckData,
       ]
 
       public init(_ text: String) {
@@ -67,8 +71,11 @@
     }
 
     public let daemon: FakeDaemon
+    /// Only its code is ever seen.
+    public let otherMac = FakeDaemon(host: "other.example.net")
     public let client: Client
     public let vault: SoftwareVault
+    let identities = MemoryIdentityStore()
     public let notifier = TestNotifier()
     public let links = TestLinks()
     private static let device = "dev_01JZ0000000000000000000001"
@@ -82,19 +89,22 @@
       let daemon = FakeDaemon()
       self.daemon = daemon
       vault = SoftwareVault(biometry: biometry)
-      let identities = MemoryIdentityStore()
       if scenario != .unpaired {
-        let signer = vault.makeDeviceKey()
-        let approval = try vault.makeApprovalKey()
-        try vault.keepNewKeys()
+        let keys = KeyRef()
+        let signer = vault.makeDeviceKey(keys)
+        let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)
         identities.save(
-          Identity(
-            host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: Self.device, epoch: 1))
+          .paired(
+            Identity(
+              host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: Self.device, epoch: 1,
+              keys: keys)))
       }
       client = Client(
         platform: Platform(
-          keys: vault, mirror: mirror, notifier: notifier, links: links, session: session),
+          keys: vault,
+          mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
+          notifier: notifier, links: links, session: session),
         identities: identities, transport: { _ in daemon.transport }, clock: clock)
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
@@ -102,7 +112,7 @@
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
-      if trouble.contains(.otherFace) { vault.state.withLock { $0.facesChanged = true } }
+      if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }
@@ -116,6 +126,24 @@
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }
+    }
+  }
+
+  /// Fails to remove its folder once.
+  private final class StuckVault: MirrorVault {
+    private let inner: any MirrorVault
+    private let tries = Mutex(0)
+    init(inner: any MirrorVault) { self.inner = inner }
+    var persistent: Bool { inner.persistent }
+    func open(_ pairing: PairingId) throws -> StoreLocation { try inner.open(pairing) }
+    func lock() { inner.lock() }
+    func destroy() throws {
+      let isFirst = tries.withLock {
+        $0 += 1
+        return $0 == 1
+      }
+      if isFirst { throw CocoaError(.fileWriteNoPermission) }
+      try inner.destroy()
     }
   }
 #endif

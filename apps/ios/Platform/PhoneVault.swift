@@ -1,7 +1,7 @@
 import Foundation
 import XinuPlatform
 
-/// The folder of the store. The phone can read it only while it is unlocked, and no backup holds it.
+/// The folder that holds the store of the pairing. The phone can read it only while it is unlocked, and no backup holds it.
 struct PhoneVault: MirrorVault {
   let folder: URL
 
@@ -9,7 +9,7 @@ struct PhoneVault: MirrorVault {
 
   var persistent: Bool { true }
 
-  func open() throws -> StoreLocation {
+  func open(_ pairing: PairingId) throws -> StoreLocation {
     // The database and its journal take over the protection of the folder they are made in.
     try FileManager.default.createDirectory(
       at: folder, withIntermediateDirectories: true,
@@ -17,7 +17,7 @@ struct PhoneVault: MirrorVault {
     try FileManager.default.setAttributes(
       [.protectionKey: FileProtectionType.complete],
       ofItemAtPath: folder.path(percentEncoded: false))
-    return StoreLocation(folder: folder)
+    return StoreLocation(folder: folder.appending(path: pairing, directoryHint: .isDirectory))
   }
 
   /// The system drops the file key by itself when the phone locks. The client closes the store before that.

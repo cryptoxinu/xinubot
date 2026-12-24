@@ -35,6 +35,8 @@
         try? JSONDecoder().decode(DecisionRequest.self, from: $0.body)
       }
       let (missing, doubled) = await compare()
+      let keys = demo.vault.state.withLock { Array($0.device.keys) }
+      let present = try? demo.identities.identity()?.keys
       let facts: [(String, Int)] = [
         ("messages", owner.count), ("different", Set(owner.compactMap(\.clientOpId)).count),
         ("decisions", resolved),
@@ -47,7 +49,7 @@
         ("uploads", await demo.daemon.uploads), ("links", demo.links.opened.withLock { $0.count }),
         ("network", demo.links.networkApp.withLock { $0 }),
         ("faces", demo.vault.state.withLock { $0.prompts.count }),
-        ("keys", demo.vault.state.withLock { $0.device == nil ? 0 : 1 }),
+        ("keys", keys.count { $0 == present }), ("spare", keys.count { $0 != present }),
       ]
       return facts.map { "\($0)=\($1)" }.joined(separator: " ")
     }
@@ -73,11 +75,13 @@
   extension Demo {
     /// Stands in for the camera: one tap reads what the camera would have read.
     public var scanner: CodeScanner {
-      CodeScanner { [daemon] found in
+      CodeScanner { [daemon, otherMac] found in
         ZStack {
           Color.black
           VStack(spacing: Space.l) {
             Button("Read the code") { found(daemon.qr) }.accessibilityIdentifier("demo.code")
+            Button("Read the code of another Mac") { found(otherMac.qr) }
+              .accessibilityIdentifier("demo.other_code")
             Button("Read a link") { found("https://pair.example/code") }
               .accessibilityIdentifier("demo.link")
           }

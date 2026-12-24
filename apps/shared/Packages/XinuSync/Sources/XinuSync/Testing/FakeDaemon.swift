@@ -19,6 +19,7 @@
     /// Answers an owner's message, as the engine would.
     public typealias Script = @Sendable (FakeDaemon, MessageRecord, RunId) async -> Void
 
+    public nonisolated let host: String
     public nonisolated let code: String
     public nonisolated let publicKey: String
     private let pair: P256.Signing.PrivateKey
@@ -52,6 +53,8 @@
     public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
     public private(set) var seen: [Seen] = []
+    /// Greetings carry nothing but a random number, so they are only counted.
+    public private(set) var greetings = 0
 
     private var devices: [String: String] = [:]
     private var approvalKeys: [String: String] = [:]
@@ -78,7 +81,10 @@
     private var active: [RunId: RunState] = [:]
     private var working: [RunId: Task<Void, Never>] = [:]
 
-    public init(now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(
+      host: String = "mac.example.net", now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+      self.host = host
       pair = P256.Signing.PrivateKey()
       publicKey = base64url(pair.publicKey.x963Representation)
       code = Wire.nonce()
@@ -90,7 +96,7 @@
     /// What the QR code of the Mac holds.
     public nonisolated var qr: String {
       let code = PairingCode(
-        host: "mac.example.net", daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
+        host: host, daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
       return (try? canonicalJson(code)) ?? ""
     }
 
@@ -101,6 +107,9 @@
       devices[id] = signPub
       if let approvePub, let keyId = Wire.keyId(approvePub) { approvalKeys[keyId] = approvePub }
     }
+
+    /// The Mac shows a code again, after an earlier one was used.
+    public func showCode() { claim = nil }
 
     /// As after a restore: another epoch, and nothing before the ledger.
     public func restore(for device: DeviceId) {
@@ -243,7 +252,10 @@
         throw TransportError.hostSilent
       }
       let path = request.path.replacingOccurrences(of: "/v1", with: "", options: .anchored)
-      if path == "/hello" { return try hello(request) }
+      if path == "/hello" {
+        greetings += 1
+        return try hello(request)
+      }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
       let device = request.headers["X-Xinu-Device"] ?? ""
       seen.append(
@@ -586,10 +598,7 @@
         guard claim == nil, pairing.code == code,
           verifySignature(signed.body, signed.signature, pairing.signPub)
         else { throw refusal(.notFound) }
-        let isRepair = pairing.rePair.map { $0.epoch < epoch } ?? false
-        guard isRepair || !devices.values.contains(pairing.signPub) else {
-          throw refusal(.conflict)
-        }
+        guard !devices.values.contains(pairing.signPub) else { throw refusal(.conflict) }
         let device = id("dev")
         claim = (pairing.signPub, pairing.approvePub, device, false)
         return try json(

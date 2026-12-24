@@ -6,6 +6,7 @@ import XinuSync
 /// Says why nothing is live, and what helps. Each state has its own sentence.
 struct LinkBanner: View {
   let workspace: Workspace
+  @Environment(Client.self) private var client: Client?
   /// A short reconnect is not worth a word.
   @State private var isSlow = false
   private static let patience: Duration = .seconds(3)
@@ -48,17 +49,24 @@ struct LinkBanner: View {
     switch workspace.link {
     case .offNetwork:
       button("Open network app") { await workspace.openNetworkApp() }
-    case .hostSilent, .daemonDown, .notVerified, .clock:
+    case .hostSilent, .daemonDown, .clock:
       button("Try again") { await workspace.retry() }
+    case .notVerified:
+      VStack(alignment: .trailing, spacing: Space.s) {
+        button("Try again") { await workspace.retry() }
+        button("Pair again", id: "link.pair_again") { client?.beginPairing(.newKeys) }
+      }
     default: EmptyView()
     }
   }
 
-  private func button(_ title: LocalizedStringKey, _ act: @escaping () async -> Void) -> some View {
+  private func button(
+    _ title: LocalizedStringKey, id: String = "link.action", _ act: @escaping () async -> Void
+  ) -> some View {
     Button(title) { Task { await act() } }
       .font(.footnote.weight(.semibold))
       .buttonStyle(.bordered).buttonBorderShape(.capsule)
-      .accessibilityIdentifier("link.action")
+      .accessibilityIdentifier(id)
   }
 
   private var lastContact: String? {
@@ -88,7 +96,7 @@ struct LinkBanner: View {
       )
     case .notVerified:
       (
-        "This host did not prove that it is your Mac. Nothing was sent.",
+        "This computer did not prove that it is your Mac. Nothing was sent, and what is here stays locked to your Mac. If you restored it from a backup, pair again.",
         "exclamationmark.octagon.fill", Tint.bad
       )
     case .paused:

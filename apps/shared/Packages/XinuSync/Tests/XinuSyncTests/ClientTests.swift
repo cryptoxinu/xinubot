@@ -65,13 +65,13 @@ private func newClient(
     await here.scanned(daemon.qr, deviceName: "Test phone")
     await here.answer(match: false)
     #expect(here.step == .failed(.declined))
-    #expect(vault.state.withLock { $0.device == nil && $0.newApproval == nil })
+    #expect(vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty })
     await daemon.turn { $0.macSaysYes = false }
     let (_, there) = try await pairing()
     await there.scanned(daemon.qr, deviceName: "Test phone")
     await there.answer(match: true)
     #expect(there.step == .failed(.declined))
-    #expect(vault.state.withLock { $0.device == nil && $0.newApproval == nil })
+    #expect(vault.state.withLock { $0.device.isEmpty && $0.approval.isEmpty })
   }
 
   @Test func aHostWithAnotherKeyNeverSeesTheCode() async throws {
@@ -113,8 +113,8 @@ private func newClient(
       Mutation(kind: .other, route: "POST /pause"), id: UUID(), at: now)
     try await first.store.enqueue(
       Mutation(kind: .decision, route: "POST /actions/x/decision"), id: UUID(), at: now)
-    let old = try device.vault.signers()
-    device.vault.state.withLock { $0.facesChanged = true }
+    let old = try device.vault.signers(device.keys)
+    device.vault.state.withLock { $0.changeFaces() }
     await daemon.turn {
       $0.refusals["/pause"] = ErrorBody(
         code: .conflict, message: "", retryable: false)
@@ -126,7 +126,9 @@ private func newClient(
     #expect(pairing.step == .done)
     guard case .open(let second) = device.client.phase else { return }
     #expect(second.canApprove && second.deviceId != "dev_1")
-    let new = try device.vault.signers()
+    let keys = try #require(try device.identities.identity()).keys
+    #expect(keys.pairing == device.keys.pairing && keys != device.keys)
+    let new = try device.vault.signers(keys)
     #expect(new.approval?.keyId != old.approval?.keyId && new.device.keyId != old.device.keyId)
     try await eventually("the old device is revoked") {
       await daemon.seen.contains { $0.path == "/devices/dev_1/revoke" }
@@ -143,14 +145,14 @@ private func newClient(
     let clock: @Sendable () -> Date = { time.withLock { $0 } }
     let daemon = FakeDaemon(now: clock)
     let vault = SoftwareVault()
-    await daemon.enrol("dev_1", signPub: vault.makeDeviceKey().publicKey)
-    _ = try vault.makeApprovalKey()
-    try vault.keepNewKeys()
+    let keys = KeyRef()
+    await daemon.enrol("dev_1", signPub: vault.makeDeviceKey(keys).publicKey)
+    _ = try vault.makeApprovalKey(keys)
     let session = TestSession()
     let client = newClient(
       daemon, vault: vault,
       identities: MemoryIdentityStore(
-        Identity(host: "h", daemonPub: daemon.publicKey, deviceId: "dev_1", epoch: 1)),
+        Identity(host: "h", daemonPub: daemon.publicKey, deviceId: "dev_1", epoch: 1, keys: keys)),
       session: session, now: clock)
     session.set(opens: false)
     await client.start()
@@ -234,7 +236,7 @@ private func newClient(
     await daemon.add(card: card)
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
-    device.vault.state.withLock { $0.facesChanged = true }
+    device.vault.state.withLock { $0.changeFaces() }
     await #expect(throws: WorkspaceError.cannotApprove) {
       try await workspace.decide(verify(card), .once, reason: "", thread: nil, card: nil)
     }

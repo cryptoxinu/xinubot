@@ -9,22 +9,42 @@ public struct Identity: Codable, Sendable, Equatable {
   public var daemonPub: String
   public var deviceId: DeviceId
   public var epoch: Int
+  /// The keys of this device id. They name the pairing too.
+  public let keys: KeyRef
   /// The last audit entry this device saw (lane L09b compares it).
   public var auditN: Int?
   public var auditHash: String?
 
-  public init(host: String, daemonPub: String, deviceId: DeviceId, epoch: Int) {
+  public init(host: String, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
     self.host = host
     self.daemonPub = daemonPub
     self.deviceId = deviceId
     self.epoch = epoch
+    self.keys = keys
   }
+
+  public var pairing: PairingId { keys.pairing }
+}
+
+/// The one record that decides what this device is. It changes in a single write, so after a crash the pairing is there
+/// whole or not at all.
+public enum PairingRecord: Codable, Sendable, Equatable {
+  case paired(Identity)
+  /// The pairing has ended and its data is being removed. Nothing opens and nothing is paired before that is done.
+  case leaving(revoked: Bool)
 }
 
 public protocol IdentityStore: Sendable {
-  func load() throws -> Identity?
-  func save(_ identity: Identity) throws
+  func load() throws -> PairingRecord?
+  func save(_ record: PairingRecord) throws
   func clear() throws
+}
+
+extension IdentityStore {
+  /// The present pairing, or nil.
+  public func identity() throws -> Identity? {
+    if case .paired(let identity) = try load() { identity } else { nil }
+  }
 }
 
 /// One value in the data-protection Keychain, on this device only.
@@ -66,6 +86,19 @@ struct KeychainItem: Sendable {
     guard status == errSecSuccess else { throw KeyVaultError.keychain(status) }
   }
 
+  /// The accounts of all entries of a service.
+  static func accounts(service: String, group: String?) throws -> [String] {
+    var query = KeychainItem(service: service, account: "", group: group).query
+    query[kSecAttrAccount as String] = nil
+    query[kSecMatchLimit as String] = kSecMatchLimitAll
+    query[kSecReturnAttributes as String] = true
+    var found: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &found)
+    if status == errSecItemNotFound { return [] }
+    guard status == errSecSuccess else { throw KeyVaultError.keychain(status) }
+    return (found as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
+  }
+
   func delete() throws {
     let status = SecItemDelete(query as CFDictionary)
     guard status == errSecSuccess || status == errSecItemNotFound else {
@@ -81,9 +114,9 @@ public struct KeychainIdentityStore: IdentityStore {
     item = KeychainItem(service: service, account: "identity", group: group)
   }
 
-  public func load() throws -> Identity? {
-    try item.read().map { try JSONDecoder().decode(Identity.self, from: $0) }
+  public func load() throws -> PairingRecord? {
+    try item.read().map { try JSONDecoder().decode(PairingRecord.self, from: $0) }
   }
-  public func save(_ identity: Identity) throws { try item.write(JSONEncoder().encode(identity)) }
+  public func save(_ record: PairingRecord) throws { try item.write(JSONEncoder().encode(record)) }
   public func clear() throws { try item.delete() }
 }

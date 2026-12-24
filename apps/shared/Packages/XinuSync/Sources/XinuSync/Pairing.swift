@@ -11,7 +11,8 @@ public enum PairingReason: Sendable, Equatable {
   /// The enrolled face changed. The daemon adds an approval key only together with a new device, so both keys are new
   /// and the old device is revoked afterwards. Outbox, ledger and audit head stay.
   case newKeys
-  /// The daemon came back from a backup with a new key. The device key stays, so that it knows what it took (R-135).
+  /// The daemon came back from a backup with a new key. Only a proof by the old key could say that it is the same one,
+  /// and lane L34 adds that. Until then the answer is `anotherMac`.
   case afterRestore
 }
 
@@ -19,6 +20,8 @@ public enum PairingFailure: Error, Equatable {
   case notACode
   /// The host that answered is not the one whose code was scanned.
   case wrongKey
+  /// The code names another Mac than the one this device belongs to.
+  case anotherMac
   case unreachable
   /// Declined on one of the two screens, or the time ran out.
   case declined
@@ -43,30 +46,34 @@ public final class Pairing {
   public let reason: PairingReason
 
   @ObservationIgnored private let vault: any KeyVault
-  @ObservationIgnored private let identities: any IdentityStore
+  /// The pairing that gets new keys. Nil for the first one.
+  @ObservationIgnored private let current: Identity?
   @ObservationIgnored private let transport: @Sendable (String) -> (any Transport)?
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
-  /// The new identity, and the device that this one was before.
-  @ObservationIgnored private let onDone: @MainActor (Identity, DeviceId?) async throws -> Void
+  /// Makes the new identity the one that counts, or refuses.
+  @ObservationIgnored private let onDone: @MainActor (Pairing, Identity) async throws -> Void
   @ObservationIgnored private var claim: Claim?
+  /// The owner left. Whatever is still on its way ends without effect.
+  @ObservationIgnored private var isOver = false
 
   private struct Claim {
     let daemon: Daemon
     let host: String
     let deviceId: DeviceId
     let keyHash: String
+    let keys: KeyRef
   }
 
   init(
-    _ reason: PairingReason, vault: any KeyVault, identities: any IdentityStore,
+    _ reason: PairingReason, current: Identity?, vault: any KeyVault,
     transport: @escaping @Sendable (String) -> (any Transport)?, clock: any Clock<Duration>,
     now: @escaping @Sendable () -> Date,
-    onDone: @escaping @MainActor (Identity, DeviceId?) async throws -> Void
+    onDone: @escaping @MainActor (Pairing, Identity) async throws -> Void
   ) {
     self.reason = reason
+    self.current = current
     self.vault = vault
-    self.identities = identities
     self.transport = transport
     self.clock = clock
     self.now = now
@@ -82,39 +89,46 @@ public final class Pairing {
       step = .failed(.notACode)
       return
     }
+    // Nobody else gets a word, a greeting included.
+    guard
+      reason == .first || reason == .newKeys && current.map({ code.names($0.daemonPub) }) == true
+    else {
+      step = .failed(.anotherMac)
+      return
+    }
     step = .claiming
+    let keys = current.map { KeyRef(for: $0.pairing) } ?? KeyRef()
     do {
-      try await claim(code, transport, name: deviceName, kind: kind)
-    } catch { fail(error) }
+      try await claim(code, transport, keys, name: deviceName, kind: kind)
+    } catch { fail(error, keys) }
   }
 
   private func claim(
-    _ code: PairingCode, _ transport: any Transport, name: String, kind: DeviceKind
+    _ code: PairingCode, _ transport: any Transport, _ keys: KeyRef, name: String,
+    kind: DeviceKind
   ) async throws {
     // The code is spent only at the host that owns the key in it.
     let daemonPub = try await Daemon.hello(transport)
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
-    let old = try identities.load()
-    let signer =
-      try reason == .afterRestore ? vault.signers().device : vault.makeDeviceKey()
-    let approval = try vault.makeApprovalKey()
+    try checkOwnerIsHere()
+    let signer = try vault.makeDeviceKey(keys)
+    let approval = try vault.makeApprovalKey(keys)
     let body = PairingClaim(
       code: code.code, daemonKeyHash: code.daemonKeyHash, name: name, deviceKind: kind,
       signPub: signer.publicKey, approvePub: approval.publicKey,
-      approveKeyKind: vault.approvalKeyKind,
-      rePair: reason == .afterRestore
-        ? old.map { PairingClaim.RePair(deviceId: $0.deviceId, epoch: $0.epoch) } : nil)
+      approveKeyKind: vault.approvalKeyKind, rePair: nil)
     let daemon = Daemon(
       transport: transport, signer: signer, deviceId: signer.keyId, daemonPub: daemonPub, now: now)
     let answer: PairCompleteAnswer = try await daemon.call(
       "POST", "/pair/complete", try signed(body, by: signer))
+    try checkOwnerIsHere()
     // The digits are worked out here; the ones in the answer must be the same.
     guard let deviceId = answer.deviceId, answer.daemonPub == daemonPub,
       let digits = Wire.sixDigits(daemonPub: daemonPub, signPub: signer.publicKey),
       answer.sixDigits == digits
     else { throw PairingFailure.wrongKey }
     claim = Claim(
-      daemon: daemon, host: code.host, deviceId: deviceId, keyHash: code.daemonKeyHash)
+      daemon: daemon, host: code.host, deviceId: deviceId, keyHash: code.daemonKeyHash, keys: keys)
     step = .match(digits: digits)
   }
 
@@ -133,7 +147,7 @@ public final class Pairing {
       try await tell(claim, signed(reply, by: claim.daemon.signer))
       guard match else { throw PairingFailure.declined }
       try await finish(claim, waitForTheMac(claim))
-    } catch { fail(error) }
+    } catch { fail(error, claim.keys) }
   }
 
   /// The Mac takes one answer. When the word that it did gets lost, the next try is refused, and that is as good.
@@ -151,6 +165,7 @@ public final class Pairing {
   private func waitForTheMac(_ claim: Claim) async throws -> PairStatus {
     let end = now().addingTimeInterval(300)
     while now() < end {
+      try checkOwnerIsHere()
       do {
         let status: PairStatus = try await claim.daemon.get("/pair/status")
         guard status.daemonPub == claim.daemon.daemonPub else { throw PairingFailure.wrongKey }
@@ -164,23 +179,23 @@ public final class Pairing {
   }
 
   private func finish(_ claim: Claim, _ status: PairStatus) async throws {
-    // From here the daemon knows the new keys. The old ones end now and not before.
-    let old = try identities.load()
-    try vault.keepNewKeys()
+    try checkOwnerIsHere()
     var identity = Identity(
       host: claim.host, daemonPub: status.daemonPub, deviceId: status.deviceId,
-      epoch: status.epoch)
-    if reason != .first, let old {
-      identity.auditN = old.auditN
-      identity.auditHash = old.auditHash
-    }
-    try identities.save(identity)
-    try await onDone(identity, reason == .first ? nil : old?.deviceId)
+      epoch: status.epoch, keys: claim.keys)
+    identity.auditN = current?.auditN
+    identity.auditHash = current?.auditHash
+    try await onDone(self, identity)
     step = .done
   }
 
-  private func fail(_ error: any Error) {
-    if reason == .first { try? vault.destroy() } else { try? vault.dropNewKeys() }
+  private func checkOwnerIsHere() throws {
+    if isOver { throw PairingFailure.declined }
+  }
+
+  private func fail(_ error: any Error, _ keys: KeyRef) {
+    // What stays here after an error is removed at the next start. No pairing names it.
+    try? vault.destroy(keys)
     claim = nil
     step = .failed(Self.failure(error))
   }
@@ -199,10 +214,10 @@ public final class Pairing {
 
   /// The owner left the screen before the end.
   public func cancel() async {
-    switch step {
-    case .match: await answer(match: false)
-    case .claiming: fail(PairingFailure.declined)
-    default: break
-    }
+    if case .match = step { await answer(match: false) }
+    abandon()
   }
+
+  /// Ends it here without a word to anybody.
+  func abandon() { isOver = true }
 }

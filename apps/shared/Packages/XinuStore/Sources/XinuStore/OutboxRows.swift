@@ -77,19 +77,23 @@ extension Store {
       let waiting = try Int.fetchOne(
         db, sql: "SELECT count(*) FROM outbox WHERE state IN ('queued', 'sending', 'held')")!
       guard waiting < OutboxLimits.items else { throw OutboxError.full }
-      let epoch = try XinuStore.link(db).epoch
-      var body = mutation.body
-      body["clientOpId"] = .string(id.uuidString.lowercased())
-      try db.execute(
-        sql: """
-          INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id)
-          VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
-          """,
-        arguments: [
-          id.uuidString.lowercased(), epoch, mutation.kind.rawValue, mutation.route,
-          try encoded(body), now, mutation.expiresAt, mutation.threadId, mutation.cardId,
-        ])
+      try put(mutation, id: id, at: now, db)
     }
+  }
+
+  private func put(_ mutation: Mutation, id: UUID, at now: Millis, _ db: Database) throws {
+    let epoch = try XinuStore.link(db).epoch
+    var body = mutation.body
+    body["clientOpId"] = .string(id.uuidString.lowercased())
+    try db.execute(
+      sql: """
+        INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at, expires_at, thread_id, card_id)
+        VALUES (?, ?, ?, ?, ?, 'queued', ?, ?, ?, ?)
+        """,
+      arguments: [
+        id.uuidString.lowercased(), epoch, mutation.kind.rawValue, mutation.route,
+        try encoded(body), now, mutation.expiresAt, mutation.threadId, mutation.cardId,
+      ])
   }
 
   public func outbox() async throws -> [OutboxItem] {
@@ -147,15 +151,27 @@ extension Store {
     }
   }
 
+  /// Says at each opening which device id speaks. When it is a new one, the store follows in one step, also when the
+  /// app was ended right after the new id was saved.
+  ///
   /// The daemon knows a repeat by the device that sent it. Under a new device id it would take what is on its way for
-  /// something new, so the owner decides about that. What the old approval key signed is worth nothing any more.
-  public func becomeAnotherDevice() async throws {
+  /// something new, so the owner decides about that. What the old approval key signed is worth nothing any more. Revoking
+  /// the old device ends that key too; until the Mac has taken it, it waits here. A store in memory does not know the
+  /// device before, so `former` names it.
+  public func speak(as device: DeviceId, former: DeviceId? = nil, at now: Millis) async throws {
     try await db.write { db in
+      let before = try String.fetchOne(db, sql: "SELECT device FROM link") ?? former
+      guard before != device else { return }
+      try db.execute(sql: "UPDATE link SET device = ?", arguments: [device])
+      guard let before else { return }
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'expired' WHERE kind = 'decision' AND state IN ('queued', 'sending', 'held');
           UPDATE outbox SET state = 'held' WHERE state = 'sending';
+          UPDATE link SET needs_snapshot = 1;
           """)
+      try put(
+        Mutation(kind: .other, route: "POST /devices/\(before)/revoke"), id: UUID(), at: now, db)
     }
   }
 

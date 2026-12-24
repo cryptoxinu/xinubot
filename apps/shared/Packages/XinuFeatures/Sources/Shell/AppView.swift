@@ -21,6 +21,8 @@ public struct AppView: View {
       .cover(item: pairing) { item in
         PairingScreen(pairing: item.pairing, scanner: scanner) {
           Task { await client.endPairing() }
+        } remove: {
+          Task { await client.wipe() }
         }
         .tint(Tint.accent)
       }
@@ -38,12 +40,12 @@ public struct AppView: View {
 
   @ViewBuilder private var phase: some View {
     switch client.phase {
-    case .starting: Cover()
+    case .starting, .removing: Cover()
     case .unpaired:
       WelcomeScreen(wasRevoked: client.wasRevoked) { client.beginPairing(.first) }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      WorkspaceView(workspace: workspace) { client.beginPairing(.newKeys) }
+      WorkspaceView(workspace: workspace).environment(client)
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
@@ -57,6 +59,22 @@ public struct AppView: View {
           Task { await client.wipe() }
         }
       }
+    case .notRemoved:
+      Steps {
+        Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle).imageScale(
+          .large
+        )
+        .foregroundStyle(Tint.warn).accessibilityHidden(true)
+        Text("Some of the old data is still here").font(.title2.bold())
+          .accessibilityAddTraits(.isHeader)
+        Text(
+          "Everything from the last pairing has to go before this \(Compat.deviceWord) can be paired again. If this stays, restart the \(Compat.deviceWord) and open the app once more."
+        )
+        .foregroundStyle(Tint.quiet)
+      } buttons: {
+        MainButton("Try again", id: "rest.remove") { Task { await client.wipe() } }
+      }
+      .accessibilityElement(children: .contain).accessibilityIdentifier("rest")
     }
   }
 }
@@ -88,14 +106,13 @@ struct LockScreen: View {
 /// Roster and thread side by side where there is room, and the layer above them for sheets and questions.
 struct WorkspaceView: View {
   let workspace: Workspace
-  let pairAgain: () -> Void
+  @Environment(Client.self) private var client: Client?
   @State private var stage: Stage
   @State private var roster: RosterModel
   @State private var opened: ThreadId?
 
-  init(workspace: Workspace, pairAgain: @escaping () -> Void) {
+  init(workspace: Workspace) {
     self.workspace = workspace
-    self.pairAgain = pairAgain
     let catalog = Catalog(registrations)
     catalog.check()
     _stage = State(initialValue: Stage(host: workspace, catalog: catalog))
@@ -129,7 +146,7 @@ struct WorkspaceView: View {
           .font(.footnote).foregroundStyle(Tint.quiet)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      Button("Pair again", action: pairAgain)
+      Button("Pair again") { client?.beginPairing(.newKeys) }
         .font(.footnote.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
         .accessibilityIdentifier("key.pair_again")
     }

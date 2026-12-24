@@ -37,6 +37,7 @@ public final class Workspace {
   @ObservationIgnored public let now: @Sendable () -> Date
   @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored private let vault: any KeyVault
+  @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let links: any LinkOpener
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
 
@@ -46,10 +47,11 @@ public final class Workspace {
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
   ) throws {
-    let signers = try platform.keys.signers()
+    let signers = try platform.keys.signers(identity.keys)
     self.store = store
     self.now = now
     vault = platform.keys
+    keys = identity.keys
     links = platform.links
     deviceId = identity.deviceId
     canApprove = signers.approval != nil
@@ -94,7 +96,7 @@ public final class Workspace {
 
   func pauseSync() async { await engine.stop() }
   func resumeSync() async {
-    canApprove = (try? vault.signers().approval) != nil
+    canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
   }
   func set(active: Bool) async { await engine.set(presence: active ? .active : .idle) }
@@ -170,7 +172,7 @@ public final class Workspace {
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {
-    let approval = try vault.signers().approval
+    let approval = try vault.signers(keys).approval
     canApprove = approval != nil
     guard let approval else { throw WorkspaceError.cannotApprove }
     let epoch = try await store.link().epoch
@@ -270,6 +272,8 @@ public final class Workspace {
       )
     // Lane L35a sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
+    // It is published beside the release and goes to no route. Lane L33 builds that step.
+    case .release: throw GateError.notOffered
     }
   }
 

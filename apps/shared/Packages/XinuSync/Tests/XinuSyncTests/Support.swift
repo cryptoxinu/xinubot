@@ -44,6 +44,7 @@ func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], a
 @MainActor
 struct Device {
   let vault: SoftwareVault
+  let keys: KeyRef
   let notifier = TestNotifier()
   let session = TestSession()
   let identities: MemoryIdentityStore
@@ -51,12 +52,13 @@ struct Device {
 
   init(_ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault()) async throws {
     vault = SoftwareVault()
-    let signer = vault.makeDeviceKey()
-    let approval = try vault.makeApprovalKey()
-    try vault.keepNewKeys()
+    keys = KeyRef()
+    let signer = vault.makeDeviceKey(keys)
+    let approval = try vault.makeApprovalKey(keys)
     await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
     identities = MemoryIdentityStore(
-      Identity(host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: id, epoch: 1))
+      Identity(
+        host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
     client = Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),

@@ -14,5 +14,5 @@ import XinuPlatform
 
 @Test func memoryVaultKeepsNothingOnDisk() {
   #expect(!MemoryVault().persistent)
-  #expect(MemoryVault().open().folder == nil)
+  #expect(MemoryVault().open("one").folder == nil)
 }

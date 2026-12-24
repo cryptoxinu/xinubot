@@ -12,7 +12,7 @@ private let hour: Millis = 3_600_000
   let store: Store
 
   init() async throws {
-    store = try Store(.memory)
+    store = try Store(.memory, of: "one")
     try await store.replace(with: snapshot())
   }
 
@@ -36,12 +36,12 @@ private let hour: Millis = 3_600_000
   @Test func aRestartKeepsTheList() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
-    let first = try Store(StoreLocation(folder: folder))
+    let first = try Store(StoreLocation(folder: folder), of: "one")
     try await first.replace(with: snapshot())
     try await first.enqueue(Mutation(kind: .message, route: route), id: UUID(), at: 0)
     let id = try await first.nextToSend(at: 1)?.id
     try first.close()
-    let second = try Store(StoreLocation(folder: folder))
+    let second = try Store(StoreLocation(folder: folder), of: "one")
     #expect(try await second.nextToSend(at: 2)?.id == id)
   }
 
@@ -94,11 +94,37 @@ private let hour: Millis = 3_600_000
   }
 }
 
+@Suite struct OwnerOfTheStore {
+  @Test func aStoreOpensOnlyForItsPairing() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let first = try Store(StoreLocation(folder: folder), of: "one")
+    try await first.enqueue(Mutation(kind: .message, route: route), id: UUID(), at: 0)
+    try first.close()
+    #expect(throws: StoreError.anotherPairing) {
+      try Store(StoreLocation(folder: folder), of: "two")
+    }
+    #expect(try await Store(StoreLocation(folder: folder), of: "one").outbox().count == 1)
+  }
+
+  @Test func aNewDeviceIdCountsOnceAndNeedsNoRoom() async throws {
+    let store = try Store(.memory, of: "one")
+    try await store.speak(as: "dev_1", at: 0)
+    #expect(try await store.outbox().isEmpty)
+    for _ in 0..<OutboxLimits.items {
+      try await store.enqueue(Mutation(kind: .message, route: route), id: UUID(), at: 0)
+    }
+    for _ in 0..<2 { try await store.speak(as: "dev_2", at: 0) }
+    let revokes = try await store.outbox().map(\.mutation.route).filter { $0 != route }
+    #expect(revokes == ["POST /devices/dev_1/revoke"])
+  }
+}
+
 @Suite struct ComposerTests {
   let store: Store
 
   init() async throws {
-    store = try Store(.memory)
+    store = try Store(.memory, of: "one")
     try await store.replace(with: snapshot())
   }
 

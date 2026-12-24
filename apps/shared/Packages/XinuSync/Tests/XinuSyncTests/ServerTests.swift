@@ -71,7 +71,7 @@
       defer { server.stop() }
       let app = App(Cuts())
       let first = try await app.pair(.first, try await server.code())
-      app.vault.state.withLock { $0.facesChanged = true }
+      app.vault.state.withLock { $0.changeFaces() }
       let second = try await app.pair(.newKeys, try await server.code())
       #expect(second.canApprove && second.deviceId != first.deviceId)
       try await soon("the old device is revoked") {

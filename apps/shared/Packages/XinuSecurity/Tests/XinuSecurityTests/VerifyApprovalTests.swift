@@ -90,21 +90,21 @@ private func card(
 
 @Suite struct Gate {
   let vault = SoftwareVault()
+  let keys = KeyRef()
 
   private func gate(at date: Date = start, epoch: Int = 4) throws -> ApprovalGate {
     ApprovalGate(
-      signer: try vault.makeApprovalKey(), deviceId: "dev_1", epoch: epoch, now: { date })
+      signer: try vault.makeApprovalKey(keys), deviceId: "dev_1", epoch: epoch, now: { date })
   }
 
   @Test func signsApprovalAndGrantUnderOnePrompt() async throws {
     // A review of 61 seconds: the grant is dated when it is signed.
-    _ = vault.makeDeviceKey()
+    _ = vault.makeDeviceKey(keys)
     let later = start.addingTimeInterval(61)
     let signed = try await gate(at: later).decide(
       verify(card()), .always, covering: [.tainted], despite: false, reason: "Send")
     #expect(vault.state.withLock { $0.prompts } == ["Send"])
-    try vault.keepNewKeys()
-    let key = try #require(try vault.signers().approval).publicKey
+    let key = try #require(try vault.signers(keys).approval).publicKey
     #expect(verifySignature(signed.authority.body, signed.authority.signature, key))
     let authority = try #require(signed.grant)
     #expect(verifySignature(authority.body, authority.signature, key))
@@ -142,13 +142,12 @@ private func card(
   }
 
   @Test func aNewFaceEndsTheKey() throws {
-    _ = vault.makeDeviceKey()
-    _ = try vault.makeApprovalKey()
-    #expect(throws: KeyVaultError.noKeys) { try vault.signers() }
-    try vault.keepNewKeys()
-    #expect(try vault.signers().approval != nil)
-    vault.state.withLock { $0.facesChanged = true }
-    #expect(try vault.signers().approval == nil)
+    _ = vault.makeDeviceKey(keys)
+    _ = try vault.makeApprovalKey(keys)
+    #expect(throws: KeyVaultError.noKeys) { try vault.signers(KeyRef(for: keys.pairing)) }
+    #expect(try vault.signers(keys).approval != nil)
+    vault.state.withLock { $0.changeFaces() }
+    #expect(try vault.signers(keys).approval == nil)
   }
 }
 

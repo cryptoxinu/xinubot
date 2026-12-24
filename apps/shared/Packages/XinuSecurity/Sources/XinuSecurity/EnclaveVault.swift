@@ -7,18 +7,23 @@ import XinuSigning
 
 /// Both signing keys in the Secure Enclave. The Keychain holds only the sealed blobs that the Enclave gave out.
 public struct EnclaveVault: KeyVault {
-  private let device: KeychainItem
-  private let approval: KeychainItem
-  private let faces: KeychainItem
-  private let newDevice: KeychainItem
-  private let newApproval: KeychainItem
+  private let service: String
+  private let group: String?
 
   public init(service: String, group: String? = nil) {
-    device = KeychainItem(service: service, account: "device-key", group: group)
-    approval = KeychainItem(service: service, account: "approval-key", group: group)
-    faces = KeychainItem(service: service, account: "approval-key-faces", group: group)
-    newDevice = KeychainItem(service: service, account: "device-key-new", group: group)
-    newApproval = KeychainItem(service: service, account: "approval-key-new", group: group)
+    self.service = service
+    self.group = group
+  }
+
+  /// The kinds of entries for each pair of keys. `faces` is the enrolment that the approval key was made under.
+  private enum Part: String, CaseIterable {
+    case device = "device-key"
+    case approval = "approval-key"
+    case faces = "approval-key-faces"
+  }
+
+  private func item(_ part: Part, _ ref: KeyRef) -> KeychainItem {
+    KeychainItem(service: service, account: "\(part.rawValue).\(ref)", group: group)
   }
 
   public var approvalKeyKind: String { "enclave" }
@@ -35,56 +40,54 @@ public struct EnclaveVault: KeyVault {
     }
   }
 
-  public func makeDeviceKey() throws -> any DeviceSigner {
+  public func makeDeviceKey(_ ref: KeyRef) throws -> any DeviceSigner {
     let access = try accessControl(
       kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, .privateKeyUsage)
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
-    try newDevice.write(key.dataRepresentation)
+    try item(.device, ref).write(key.dataRepresentation)
     return EnclaveDeviceSigner(key: key)
   }
 
-  public func makeApprovalKey() throws -> any ApprovalSigner {
+  public func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
     guard biometry != .none else { throw KeyVaultError.noBiometry }
     let access = try accessControl(
       kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet])
     let key = try SecureEnclave.P256.Signing.PrivateKey(accessControl: access)
-    try newApproval.write(key.dataRepresentation)
+    try item(.approval, ref).write(key.dataRepresentation)
+    if let state = Self.enrolledState() { try item(.faces, ref).write(state) }
     return EnclaveApprovalSigner(key: key, access: access)
   }
 
-  public func signers() throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?) {
-    guard let sealed = try device.read() else { throw KeyVaultError.noKeys }
+  public func signers(_ ref: KeyRef) throws -> (
+    device: any DeviceSigner, approval: (any ApprovalSigner)?
+  ) {
+    guard let sealed = try item(.device, ref).read() else { throw KeyVaultError.noKeys }
     let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
-    return (EnclaveDeviceSigner(key: key), try approvalSigner())
+    return (EnclaveDeviceSigner(key: key), try approvalSigner(ref))
   }
 
-  private func approvalSigner() throws -> (any ApprovalSigner)? {
+  private func approvalSigner(_ ref: KeyRef) throws -> (any ApprovalSigner)? {
     // The Enclave refuses a key of an earlier enrolment only when it signs. Comparing the enrolment says so before the
     // owner has read a whole sheet.
-    guard let sealed = try approval.read(), try faces.read() == Self.enrolledState() else {
-      return nil
-    }
+    guard let sealed = try item(.approval, ref).read(),
+      try item(.faces, ref).read() == Self.enrolledState()
+    else { return nil }
     let access = try accessControl(
       kSecAttrAccessibleWhenUnlockedThisDeviceOnly, [.privateKeyUsage, .biometryCurrentSet])
     let key = try SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: sealed)
     return EnclaveApprovalSigner(key: key, access: access)
   }
 
-  public func keepNewKeys() throws {
-    guard let sealed = try newApproval.read() else { throw KeyVaultError.noKeys }
-    try approval.write(sealed)
-    if let state = Self.enrolledState() { try faces.write(state) }
-    if let sealed = try newDevice.read() { try device.write(sealed) }
-    try dropNewKeys()
+  public func destroy(_ ref: KeyRef) throws {
+    for part in Part.allCases { try item(part, ref).delete() }
   }
 
-  public func dropNewKeys() throws {
-    try newApproval.delete()
-    try newDevice.delete()
-  }
-
-  public func destroy() throws {
-    for item in [approval, faces, newApproval, newDevice, device] { try item.delete() }
+  public func destroy(allBut ref: KeyRef?) throws {
+    for account in try KeychainItem.accounts(service: service, group: group)
+    where Part.allCases.contains(where: { account.hasPrefix($0.rawValue + ".") }) {
+      if let ref, account.hasSuffix(".\(ref)") { continue }
+      try KeychainItem(service: service, account: account, group: group).delete()
+    }
   }
 
   private static func enrolledState() -> Data? {

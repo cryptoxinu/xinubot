@@ -17,8 +17,10 @@ public struct StoreLocation: Sendable {
 public protocol MirrorVault: Sendable {
   /// False when nothing may be kept on disk.
   var persistent: Bool { get }
-  func open() throws -> StoreLocation
+  /// The place of this pairing's store. Two pairings never share one.
+  func open(_ pairing: PairingId) throws -> StoreLocation
   func lock()
+  /// Removes the stores of all pairings, or throws.
   func destroy() throws
 }
 
@@ -26,7 +28,7 @@ public protocol MirrorVault: Sendable {
 public struct MemoryVault: MirrorVault {
   public init() {}
   public var persistent: Bool { false }
-  public func open() -> StoreLocation { .memory }
+  public func open(_ pairing: PairingId) -> StoreLocation { .memory }
   public func lock() {}
   public func destroy() {}
 }

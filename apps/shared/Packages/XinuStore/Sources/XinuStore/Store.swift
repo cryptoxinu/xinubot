@@ -8,6 +8,8 @@ public enum StoreError: Error, Equatable {
   case hole(expected: Int, got: Int)
   /// The location asks for a sealed database, which lane L35a adds. It is never opened unsealed instead.
   case sealingUnavailable
+  /// The database was made for another pairing. It is never opened under this one.
+  case anotherPairing
 }
 
 /// The database of this device: a mirror of the daemon's log, and four tables that outlive it (`outbox`, `ledger`,
@@ -17,7 +19,7 @@ public final class Store: Sendable {
   /// Files the owner attached and pictures that were fetched. Nil in memory.
   let files: URL?
 
-  public init(_ location: StoreLocation) throws {
+  public init(_ location: StoreLocation, of pairing: PairingId) throws {
     guard location.key == nil else { throw StoreError.sealingUnavailable }
     var configuration = Configuration()
     configuration.prepareDatabase { db in
@@ -37,6 +39,13 @@ public final class Store: Sendable {
       db = try DatabaseQueue(configuration: configuration)
     }
     try Self.migrator.migrate(db)
+    try db.write { db in
+      try db.execute(
+        sql: "UPDATE link SET pairing = ? WHERE pairing IS NULL", arguments: [pairing])
+      guard try String.fetchOne(db, sql: "SELECT pairing FROM link") == pairing else {
+        throw StoreError.anotherPairing
+      }
+    }
   }
 
   /// Every file made in the folder later, the journal included, takes over its protection.
@@ -85,7 +94,7 @@ public final class Store: Sendable {
           CREATE TABLE composer (thread_id TEXT PRIMARY KEY, base_rev INTEGER NOT NULL, dirty INTEGER NOT NULL,
             json TEXT NOT NULL, other TEXT);
           CREATE TABLE link (
-            id INTEGER PRIMARY KEY CHECK (id = 1), last_seq INTEGER NOT NULL, state_seq INTEGER NOT NULL,
+            id INTEGER PRIMARY KEY CHECK (id = 1), pairing TEXT, device TEXT, last_seq INTEGER NOT NULL, state_seq INTEGER NOT NULL,
             ledger_n INTEGER NOT NULL, epoch INTEGER NOT NULL, next_expected_at INTEGER, last_contact INTEGER,
             paused INTEGER NOT NULL DEFAULT 0, needs_snapshot INTEGER NOT NULL DEFAULT 1,
             needs_ledger INTEGER NOT NULL DEFAULT 0, inbox TEXT);
