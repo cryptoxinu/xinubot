@@ -67,7 +67,10 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
-    let handlers: [String: any NamespaceHandling] = [:]
+    let handlers: [String: any NamespaceHandling] = [
+      "vault": VaultSealer(
+        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
+    ]
     let desk = UpdateDesk(
       .init(
         state: state, placer: outside.placer, clock: clock, version: config.version,

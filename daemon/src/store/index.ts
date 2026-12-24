@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, rmSync, statSync } from 'node:fs';
-import type { Json } from '@xinu/proto';
+import type { Json, MessageBlock } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
@@ -11,9 +11,17 @@ import { openDatabase } from './driver-node-sqlite.ts';
 import { type EventQuery, type NewEvent, append, readEvents } from './events.ts';
 import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 export { THREAD_OF_PROPOSAL } from './inbox.ts';
-import { type NewMessage, type OwnerMessage, acceptOwnerMessage, putMessage } from './messages.ts';
+import {
+  type NewMessage,
+  type OwnerMessage,
+  type ViewTap,
+  acceptOwnerMessage,
+  acceptViewTap,
+  putMessage,
+} from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
+import { readAgain, rewriteEvents, rewriteMessage } from './rewrite.ts';
 import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
 import {
   type EventRow,
@@ -37,7 +45,7 @@ export type { DataDir } from './datadir.ts';
 export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts';
 export type { NewEvent } from './events.ts';
 export type { InboxCounts } from './inbox.ts';
-export type { NewMessage, OwnerMessage } from './messages.ts';
+export type { NewMessage, OwnerMessage, ViewTap } from './messages.ts';
 export type { ClientOp, OpAnswer, TransientOp } from './ops.ts';
 export type { EventRow, OwnerStateRow } from './tx.ts';
 
@@ -48,7 +56,15 @@ export interface Tx {
   clean(text: string): string;
   append(e: NewEvent): EventRow;
   acceptOwnerMessage(m: OwnerMessage): { messageId: string; runId: string; seq: number };
+  /** A tap on a view that asks the bot: the word of a program, and a run that the owner has started. */
+  acceptViewTap(m: ViewTap): { messageId: string; runId: string; seq: number };
   putMessage(m: NewMessage): void;
+  /** Changes what a stored message says, with an event for each block that is another one. */
+  rewriteMessage(id: string, blocks: readonly MessageBlock[]): void;
+  /** Gives a message of the owner to a run once more, and says which. Null: its thread is archived. */
+  readAgain(id: string): string | null;
+  /** Takes content out of the stored events that hold this text, and gives their numbers. */
+  rewriteEvents(holding: string, change: (payload: Json) => Json): number[];
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
@@ -105,6 +121,8 @@ const SETTINGS = [
   ['foreign_keys', 'ON', 1],
   ['busy_timeout', String(BUSY_MS), BUSY_MS],
   ['trusted_schema', 'OFF', 0],
+  // What a row held before is overwritten, not only given up.
+  ['secure_delete', 'ON', 1],
   ['recursive_triggers', 'ON', 1],
 ] as const;
 
@@ -196,7 +214,11 @@ function txOf(o: Open): Tx {
     clean: (words) => o.redactor.redact(words, 'store').text,
     append: live(append),
     acceptOwnerMessage: operation(acceptOwnerMessage),
+    acceptViewTap: operation(acceptViewTap),
     putMessage: operation(putMessage),
+    rewriteMessage: operation(rewriteMessage),
+    readAgain: operation(readAgain),
+    rewriteEvents: operation(rewriteEvents),
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),

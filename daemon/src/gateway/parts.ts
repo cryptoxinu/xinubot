@@ -1,5 +1,8 @@
 import type { Json, RouteId } from '@xinu/proto';
+import type { FileWords } from '../bots/file-words.ts';
 import type { Host } from '../host.ts';
+import type { Intake } from '../vault/intake.ts';
+import type { OwnerWords } from './accept.ts';
 import type { Mutations } from '../routes.ts';
 import type { Devices } from './devices.ts';
 import type { Offers } from './offers.ts';
@@ -19,6 +22,9 @@ export interface Parts {
   ownerSigned: OwnerSignedBodies;
   pairing: Pairing;
   presence: PresenceBook;
+  intake: Intake;
+  words: OwnerWords;
+  files: FileWords;
   sync: Sync;
   /** While an unfinished update waits for the owner: the routes that answer (L86). Every other one says so. */
   only: ReadonlySet<RouteId> | null;

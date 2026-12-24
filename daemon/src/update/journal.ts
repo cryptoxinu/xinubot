@@ -35,8 +35,8 @@ export interface UpdateJournal {
   from: string;
   to: string;
   digest: string;
-  /** Of the database, as the build before knows it. */
-  schemaVersion: number;
+  /** How many the build before ships. None is ever taken away, so another count is another schema. */
+  migrations: number;
   /** The parts that were off before: they are no fault of the new build. */
   off: string[];
   /** What macOS allowed before, by namespace. */
@@ -68,7 +68,7 @@ const isUpdate = (v: unknown): v is UpdateJournal =>
   v['v'] === 1 &&
   (v['step'] === 'preparing' || v['step'] === 'installing') &&
   [v['from'], v['to'], v['digest']].every(isText) &&
-  [v['startedAt'], v['schemaVersion']].every(isCount) &&
+  [v['startedAt'], v['migrations']].every(isCount) &&
   [v['off'], v['allowed']].every(Array.isArray);
 const isBack = (v: unknown): v is BackJournal =>
   isObject(v) &&

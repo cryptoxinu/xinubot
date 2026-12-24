@@ -6,6 +6,7 @@ import type {
   DecisionRequest,
   Json,
   JsonObject,
+  MessageBlock,
   Operation,
 } from '@xinu/proto';
 import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
@@ -13,6 +14,8 @@ import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { type CardPatch, type SqlDriver, type Tx, cardRecord } from '../../store/index.ts';
+import type { Taken } from '../../vault/intake.ts';
+import { isBlind, spaceOf } from '../accept.ts';
 import { CardPushes } from '../card-pushes.ts';
 import { readMeta, writeMeta } from '../meta.ts';
 import { onCardAnswer } from '../mount.ts';
@@ -32,9 +35,13 @@ const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !==
 /** The two answers that an expired card still takes, once (R-129). */
 const AFTER_EXPIRY: Partial<Record<CardRecord['kind'], string>> = { draft: 'reopen', approval: 'ask_again' };
 
-/** Whether the card takes this answer no more. */
+/** Whether the card takes this answer no more. A button that a notice keeps works after its "OK" too (R-155). */
 function isSettled(card: CardRecord, answer: Json): boolean {
   if (card.state === 'open') return false;
+  if (card.kind === 'notice' && noticeActs.get(card.body.code)?.alsoSettled === true) {
+    const said = noticeAction(card, answer);
+    if (said !== undefined && said !== 'ack') return false;
+  }
   const action = isObject(answer) ? answer['action'] : undefined;
   return card.state !== 'expired' || action === undefined || action !== AFTER_EXPIRY[card.kind];
 }
@@ -64,11 +71,21 @@ const wrongForm = (): never => {
  * `{ option }`, one of those on the card, or `{ text }`. Words that are an option choose it; others are the owner's own,
  * where the card allows them. So who sends words need not know the card, nor send others when it sends them again.
  */
+const optionIn = (card: CardRecord, words: string): string | undefined =>
+  card.kind === 'question' ? card.body.options?.find((o) => o.trim() === words.trim()) : undefined;
+/** What the owner says in their own words on a question, which goes through the vault's intake like a message. */
+function ownWords(card: CardRecord, answer: Json): string | null {
+  if (card.kind !== 'question' || !card.body.allowFreeText || !isObject(answer)) return null;
+  if (Object.keys(answer).length !== 1) return null;
+  const { text } = answer;
+  return typeof text === 'string' && text.trim() !== '' && optionIn(card, text) === undefined ? text : null;
+}
+
 function answerQuestion(_t: Tx, card: CardRecord, answer: Json): ReturnType<CardAnswer> {
   if (card.kind !== 'question' || !isObject(answer) || Object.keys(answer).length !== 1) return wrongForm();
   const { option, text } = answer;
   const words = typeof text === 'string' ? text.trim() : '';
-  const chosen = card.body.options?.find((o) => (option === undefined ? o.trim() === words : o === option));
+  const chosen = option === undefined ? optionIn(card, words) : card.body.options?.find((o) => o === option);
   const own = words !== '' && card.body.allowFreeText ? (text as string) : undefined;
   const said = chosen ?? own;
   return said === undefined || said.length > 100_000
@@ -89,10 +106,10 @@ function answerNotice(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'f
   if (card.kind !== 'notice' || action === undefined) return wrongForm();
   if (action === 'ack' || action === 'keep') return 'final';
   if (action === 'open') return 'stays';
-  const act = noticeActs.get(card.body.code);
-  if (act === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
-  act(t, card, action, c);
-  return 'final';
+  const does = noticeActs.get(card.body.code);
+  if (does === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
+  const became = does.act(t, card, action, c) ?? 'final';
+  return card.state === 'open' ? became : 'stays';
 }
 
 type Settled = Record<string, { by: string; at: number }>;
@@ -100,7 +117,7 @@ type Answered = { cardId: string; threadId: string; stays?: AnswerRef };
 
 /** Everything the owner does on a card. */
 export function mountCards(p: Parts): void {
-  const h = p.host;
+  const { host: h, words } = p;
   onCardAnswer('question', answerQuestion);
   onCardAnswer('notice', answerNotice);
 
@@ -121,22 +138,39 @@ export function mountCards(p: Parts): void {
     await p.owners.need(cardAnswers.moduleOf(card.kind));
     const action = noticeAction(card, answer);
     if (card.kind !== 'notice' || action === undefined || action === 'open') return;
-    if (action === 'undo' || action === 'raise') await p.owners.need(noticeActs.moduleOf(card.body.code));
+    if (action !== 'ack' && action !== 'keep') await p.owners.need(noticeActs.moduleOf(card.body.code));
     await p.owners.need(acknowledged.moduleOf(card.body.code));
   }
 
+  /** Waits for who works the answer, and takes out of the owner's own words what belongs in the vault. */
+  async function answers(
+    { params, body }: RouteInput<CardAnswerRequest>,
+    c: CallContext,
+    how?: Parameters<typeof words.take>[2],
+  ): Promise<Taken | undefined> {
+    const card = h().store.readTx((r) => visibleCard(r, params['id'] ?? '', c.deviceId));
+    await owner(card, body.answer);
+    const text = isSettled(card, body.answer) ? null : ownWords(card, body.answer);
+    if (text === null) return undefined;
+    const blocks: MessageBlock[] = [{ type: 'text', text, inputKind: 'typed' }];
+    return words.take(c, { threadId: card.threadId, op: body.clientOpId, blocks }, how);
+  }
+
   mount<RouteInput<CardAnswerRequest>, Answered>('POST /cards/{id}/answer', {
-    prepare: ({ params, body }, c) =>
-      owner(
-        h().store.readTx((r) => visibleCard(r, params['id'] ?? '', c.deviceId)),
-        body.answer,
-      ),
-    handle(t, { params, body }, c) {
+    prepare: (q, c) => answers(q, c),
+    undo: (prepared) => words.undo(prepared as Taken | undefined),
+    again(e, q, c, prepared) {
+      const how = words.retry(e, prepared as Taken | undefined);
+      return how === null ? null : answers(q, c, how);
+    },
+    handle(t, { params, body }, c, prepared) {
+      const taken = prepared as Taken | undefined;
       const card = visibleCard(t, params['id'] ?? '', c.deviceId);
       if (c.kind === 'cli' && card.kind !== 'question' && card.kind !== 'notice') {
         throw new XinuError('policy_blocked', 'a command line answers questions and notices only');
       }
-      const answer = body.answer;
+      const said = taken?.blocks[0];
+      const answer = said?.type === 'text' ? { text: said.text } : body.answer;
       if (isSettled(card, answer)) refuseSettled(card);
       const fn = cardAnswers.get(card.kind);
       if (fn === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
@@ -149,9 +183,13 @@ export function mountCards(p: Parts): void {
       const outcome = fn(t, card, answer, c);
       p.devices.ownerActed(t, c.deviceId);
       const isFinal = outcome === 'final' || (typeof outcome === 'object' && 'final' in outcome);
-      const patch = typeof outcome === 'object' && 'final' in outcome ? { body: outcome.final } : {};
+      const ranges = said?.type === 'text' && said.ranges !== undefined ? { answerRanges: said.ranges } : {};
+      const patch =
+        typeof outcome === 'object' && 'final' in outcome ? { body: { ...outcome.final, ...ranges } } : {};
+      if (taken !== undefined) words.write(t, spaceOf(t, card.threadId, c.deviceId), taken);
       if (isFinal && typeof item === 'string') settleItem(t, card, item, c.deviceId, patch);
       else if (isFinal) t.updateCard(card.id, { ...patch, state: 'resolved', resolvedBy: c.deviceId });
+      if (taken !== undefined) words.note(t, { cardId: card.id }, card.threadId, taken);
       if (isFinal && card.kind === 'notice')
         acknowledged.get(card.body.code)?.(t, visibleCard(t, card.id, c.deviceId));
       return {
@@ -160,6 +198,7 @@ export function mountCards(p: Parts): void {
           ...{ cardId: card.id, threadId: card.threadId },
           ...(typeof outcome === 'object' && 'stays' in outcome ? { stays: outcome.stays } : {}),
         },
+        blind: taken !== undefined && isBlind(taken),
       };
     },
     // A run may wait for it.

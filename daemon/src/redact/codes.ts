@@ -41,6 +41,10 @@ function signsIn(m: RegExpExecArray): boolean {
   return SIGNING_IN.test(`${before}${m[0]}${after}`);
 }
 
+/** "The confirmation code for the hotel is 77120934": the number of a booking, which one shows at a desk. */
+const BOOKED =
+  /^confirmation[ -]codes?\W+(?:for|of|from|at) (?:[\p{L}'’-]+ ){0,3}(?:hotel|hostel|flight|airline|booking|reservation|restaurant|trip|car|table|room|train|cruise)(?!\p{L})/iu;
+
 /** `Your code`, `Your Acme code`, `Code` at the start of a sentence: what stands before the word in such a message. */
 const OPENS =
   /(?:^|[\n.!?:;,()[\]"'“”*>–—-])\s{0,3}$|(?<!\p{L})(?:[Yy]our|[Mm]y|[Tt]h(?:e|is)|[Nn]ew|[Dd]ein|[Ii]hr|[Tt]u|[Ss]u|[Vv]otre|[Tt]on) (?:\p{Lu}[\p{L}\d.&-]{0,20} ){0,2}$/u;
@@ -56,6 +60,7 @@ export const CODE_PATTERNS: readonly Pattern[] = [
       // The number comes right after the word and "is" or a colon.
       const said = new RegExp(`^\\s{0,3}(?:${IS}(?!\\p{L})|[:=])[^\\p{L}]*$`, 'iu').test(gap);
       if (YEAR.test(s) && !said) return false;
+      if (BOOKED.test(m[0])) return false;
       if (m.groups?.['order'] !== undefined) return said && m.groups['own'] !== undefined;
       if (m.groups?.['own'] !== undefined || signsIn(m)) return true;
       return said && OPENS.test(m.input.slice(Math.max(0, m.index - NEAR), m.index));

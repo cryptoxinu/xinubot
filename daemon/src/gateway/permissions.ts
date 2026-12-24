@@ -35,6 +35,9 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /cards/{id}/notify': 'write',
   'POST /cards/{id}/seen': 'talk',
   'POST /drafts/{id}/prepare': 'write',
+  'GET /views/{id}': 'read',
+  // It starts a run with nothing typed, so a command line is not let through.
+  'POST /views/{id}/act': 'write',
   // A deny needs no key; any other decision does, and the gateway looks for it in the body.
   'POST /actions/{id}/decision': 'less',
   'POST /actions/{id}/resolve': 'key',
@@ -116,6 +119,10 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /push/register': 'write',
   'WS /computer/{id}': 'write',
   'POST /secrets/{name}': 'write',
+  // Each rewrites or removes what the owner said, so it is a tap in an app.
+  'POST /vault/items/{id}/put-back': 'write',
+  'POST /vault/items/{id}/forget': 'write',
+  'POST /vault/save': 'write',
   'GET /devices': 'read',
   'POST /devices/enrol': 'key',
   'POST /devices/{id}/revoke': 'less',

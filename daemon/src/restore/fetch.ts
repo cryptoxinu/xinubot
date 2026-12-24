@@ -24,7 +24,7 @@ import { flushFolder } from '../bots/git/objects.ts';
 import { DISK_FLOOR } from '../engine/disk.ts';
 import { XinuError, diskError } from '../errors.ts';
 import { readCopy } from '../ledger/copy.ts';
-import { shippedMigrations } from '../store/migrate.ts';
+import { newestSchema } from '../store/migrate.ts';
 import type { Found, RestoreFiles } from './journal.ts';
 
 /** The plain parts in `restore/staging/`. */
@@ -65,7 +65,7 @@ export async function fetchSet(o: {
     throw new XinuError('not_found', 'this folder holds no backup', { reason: 'no_backup' });
   const m = await manifestOf(place, set);
   // Before anything large is fetched for nothing.
-  if (m.schemaVersion > shippedMigrations().length) isNewer();
+  if (m.schemaVersion > newestSchema()) isNewer();
   const { claim } = await readHolder(place);
   const copy = await ledgerOf(place);
   mkdirSync(parts.blobs, { recursive: true, mode: 0o700 });
@@ -130,7 +130,7 @@ export async function fetchSnapshot(o: {
   clone(from.database, parts.database);
   clone(from.pack, parts.pack);
   const facts = await worker.do('clean', { path: parts.database });
-  if (facts.schemaVersion > shippedMigrations().length) isNewer();
+  if (facts.schemaVersion > newestSchema()) isNewer();
   for (const { sha256 } of facts.blobs) {
     const path = join(from.blobs, sha256);
     if (!existsSync(path)) throw trouble('blob_missing');

@@ -82,21 +82,21 @@ Trial data only. No real account is connected.
 | L34 | Backup, restore and the revocation ledger | todo | | | | | | | | Its gate holds one full restore on a clean account before any real data |
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
 | L20a | Mail: read and draft | todo | | | | | | | | Opens after L34. The first real account needs a backup set that passed the light test and a retyped part of the recovery key; the owner's full drill is due within 7 days. Runs S11 |
-| L15 | Importer | todo | | | | | | | | After L20a |
-| L42a | Freedom inside a balance: the free list | todo | | | | | | | | Opens when L01 to L07 are merged. The auditor reads the brief first |
+| L15 | Importer | todo | | | | | | | | After L20a. Needs the owner's folder or zip of the earlier assistant; the adapter also one export. No form, one list to tick (R-514) |
+| L42a | Freedom inside a balance: the free list | done | | | | | Full suite on GitHub, Swift tests of the host, cards and screens, 2026-12-24 | | | Two looks of an auditor, closed. Open: points 2, 3 and 6 under "Later" in its lane file; the sheet of a folder (L28); an address without `https:` |
 | L53 | Everything on: the manifest and the "Permissions" guide | todo | | | | | |  | | Before L42b: the choice "Full access" is offered only once this lane is merged |
 | L42b | Freedom inside a balance: full access | todo | | | | | | | | |
 | L42c | Freedom inside a balance: mandates | todo | | | | | | | | Before L19a |
 | L19a | Scheduler | todo | | | | | | | | In Phase 2 since R-458, after L42c. Takes the six things of `CHANGES.md`, entry 318, before it is built |
-| L91a | Reminders that hold, and the one place that speaks | todo | | | | | | | | After L19a. Part of the Phase 2 gate (R-458). The auditor writes the 300 wordings |
-| L90a | Screens that bots compose: the kit | todo | | | | | | | | After L07, L09b and L35a. Part of the Phase 2 gate (R-427). The auditor writes the 200 wishes; a person lays each built view beside its drawing |
+| L91a | Reminders that hold, and the one place that speaks | todo | | | | | | | | After L19a. Part of the Phase 2 gate (R-458). The auditor writes the 300 wordings. Reminders: hours for the parts of a day, a bare hour, changes by words and one mixed set of wordings (R-494 to R-497) |
+| L90a | Screens that bots compose: the kit | open | | | | | Part 1 (the format, the check, the examples): full suite on GitHub, Swift tests of the kit, cards and screens, 2026-12-24 | | | Part 1 is in: three looks of an auditor, closed. Part 2 (the drawing in the apps) follows. After L07, L09b and L35a. Part of the Phase 2 gate (R-427). The auditor writes the 200 wishes; a person lays each built view beside its drawing |
 | L92a | The house in the daemon | todo | | | | | | | | Opens when L07 and L11 are merged; waits for no spike, no app and no device: everything is built against simulated devices on loopback. One driver, `matter`, with the fake house (E24). Not part of the Phase 2 gate. The auditor writes the 200 sentences of `house.commands` |
 | L92i | The house: Rooms on the iPhone and the Mac | todo | | | | | | | | After L92a, L09a and the lane of the new look; the Mac page after L35a, as its own pull request. The first slice in which he taps a tile, against the simulated house |
 | L92j | The house: his own house | todo | | | | | | | | After L92a, E24 and E25. Changes the merged L08 in its own pull request. Its gate holds OJ62 and OJ64 in his house |
 | L45a | Workbooks and documents: read | todo | | | | | | | |  |
 | L48a | Files and pictures: in the apps | todo | | | | | | | |  |
 | L48b | Files and pictures: reading | todo | | | | | | | |  |
-| L87 | Long work, and "not yet" | todo | | | | | | | | After L03, L05, L07 and L14 (R-338, R-339) |
+| L87 | Long work, and "not yet" | todo | | | | | | | | After L03, L05, L07 and L14 (R-338, R-339). The engine already holds the leg; this lane turns its end into a boundary, on both ways of running (R-506) |
 | L89b | Tasks: run by the plan | todo | | | | | | | | After L89a, L14 and L87. The rule block is the field `task` that L05 holds for it (R-388) |
 | L85b | The host stays up and comes back: the build | todo | | | | | | | | Needs L85a. Part of the Phase 2 gate: no real account on a host that does not come back |
 | E21 | Spotlight from the sandboxed Mac app | todo | | | | | | n/a | | Half a day, when L35a exists; decides whether L47b is built |
@@ -105,7 +105,7 @@ Trial data only. No real account is connected.
 | L70b | Hosted installation: join, recover and leave | todo | | | | | | | | Runs S30 on invented data. Real data waits for R-256 |
 | L71 | The isolation suite | open | | | | | | | | The harness is merged (35 cases, 29 wait for their lane and are skipped, never passed). It comes before L70a; cases land with each slice; the host rows run before any hosted person's real data |
 | E15 | The vault's keys and its reader | open | | | | | Server part done, owner part open: `spike-results/E15.md` | n/a | | L80a may open on Q1, to be confirmed after a restart; L81 waits for the owner's part (`CHANGES.md`, entry 350): about 40 minutes with the host and an iPhone, `spikes/E15/OWNER-STEPS.md`. Made-up values only |
-| L80a | The vault: the item, the envelope, intake by code, the chip | todo | | | | | | | | Must pass its audit before the first real account. The sets and the trial recogniser are in `evals/vault-intake/` |
+| L80a | The vault: the item, the envelope, intake by code, the chip | done | | | | | | | | Audited four times; the last round (V30 to V33) was read by the orchestrator. Its hidden set: 4.6 of 100 secrets missed, 7 of those 8 handed on to the reader; 0.7 of 100 clean messages wrong. Owed to L11, L80b, L81 and L90b: `lanes/L80-vault-and-intake.md`, "Owed". No real value goes in before L80b and L81a have passed too. The sets and the trial recogniser are in `evals/vault-intake/` |
 | L80b | The vault: the reader and the late catch | todo | | | | | | | | Must pass its audit before the first real account. Its gate is a set the auditor writes and the builder never sees |
 | L81a | The vault: keys, list, item, showing, the choice | todo | | | | | | | | Must pass its audit before the first real account; R-275's rehearsal runs here with one made-up item |
 | L81b | The vault: backup, restore, a lost device | todo | | | | | | | | Adds one item to L34's drill |
@@ -117,29 +117,30 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | L13b | The outbound path | todo | | | | | | | | The first code that can send anything |
-| L27b | Skills: proposals from elsewhere, the designer, the learn loop | todo | | | | | | | | After L27a and L19a (R-341, R-387). The scheduled learn loop is built last in the slice |
+| L27b | Skills: proposals from elsewhere, the designer, the learn loop | todo | | | | | | | | After L27a and L19a (R-341, R-387). The scheduled learn loop is built last in the slice and is offered, not hidden (R-513) |
 | L19b | Triggers | todo | | | | | | | | |
 | L20b | Mail: send and watch | todo | | | | | | | | |
 | L21 | Calendar and contacts | todo | | | | | | | | |
 | L22 | Slack | todo | | | | | | | | Built against the fake and a test workspace; a real one is connected when it is there (R-146) |
 | L23 | Texting and Apple data | todo | | | | | | | | |
-| L24 | Trackers | todo | | | | | | | | |
-| L91b | What is noticed | todo | | | | | | | | After L24. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
-| L91c | Tracking by talking | todo | | | | | | | | After L24 and L91a |
+| L24 | Trackers: rows | todo | | | | | | | | First in the phase, after L12 and L45a (R-508). L91c, L43a, L41a, L46a, L51a, L90b and L25c need only this lane |
+| L93 | Trackers: the three that fill themselves | todo | | | | | | | | After L24, L13b, L19b, L20b and L21 |
+| L91b | What is noticed | todo | | | | | | | | After L93. Its gate is the simulated month on a set the auditor writes and the builder never sees (R-459) |
+| L91c | Tracking by talking | todo | | | | | | | | After L24 and L91a. Capture answers at order 30 and its rows are the owner's (R-509, R-510) |
 | L92b | The house: rules | todo | | | | | | | | After L92a, L92i, L19b and L91a. No second engine: a rule of the house is an automation of L19. Part of the gate "Daily" |
 | L92c | The house: guarded things | todo | | | | | | | | After L92a, L92i and L81a. Until it is merged a lock is shown and locked, not unlocked. Its gate holds ST-318: text from outside gets a refusal and no card |
 | L92d | The house: the helped way | todo | | | | | | | | After L92a, L92i, L16 and L36a: makers' accounts, the secure form, and the drivers `hue`, `shelly` and `hass`, each only when a house needs it |
 | E10 | File jobs by library on the locked host | todo | | | | | | n/a | | Phase 3 prerequisite: must be `done` before L50a. Fixture files only; no app of a vendor is started or probed |
 | L50a | File jobs: the frame and a checked new PDF | todo | | | | | |  | | After L45b, which is designed apart |
 | L50b | File jobs: blacking out, drafts and the hand-off | todo | | | | | |  | | The rows for vendor apps stay switched off (R-192) |
-| L41a | Systems a bot builds | todo | | | | | | | | After L19a and L42c. The auditor reads the brief first |
+| L41a | Systems a bot builds | todo | | | | | | | | After L19a, L42c and L87. The auditor reads the brief first. A paper book alone needs no sheet; the two sentences of the owner are its journeys OJ74 and OJ75 (R-504, R-505) |
 | L90b | Screens that bots compose: kept and live | todo | | | | | | | | After L90a, L19a and L24. Part of the gate "Daily". The model's look ships only if its measure passes (R-408) |
 | L41b | Pages and small apps of a system | todo | | | | | | | | In Phase 3 since R-427, after L41a and L90b. Its page is a view of the kit |
 | L89c | Tasks: routines, a tool, sharing | todo | | | | | | | | After L89b, L19a and L41a. When a routine speaks is section 28 of the rulings |
 | L28a | Connectors (MCP) | todo | | | | | | | | |
 | L36b | Connections: directory | todo | | | | | | | | |
 | L37a | Telegram: the connected bot | todo | | | | | | | | |
-| L38a | The wiki: pages from mail | todo | | | | | | | | The auditor reads the revised brief before the first test is written |
+| L38a | The wiki: pages from mail | todo | | | | | | | | The auditor reads the revised brief before the first test is written. Offered once, no form, no page for a trip (R-512) |
 | L38b | The wiki: the owner's part | todo | | | | | | | | Last in the phase. Starts when L38a has passed its audit |
 | L42d | Freedom inside a balance: replies inside their thread | todo | | | | | | | | After L13b and L20b |
 | L36c | Connections: cloud files, read | todo | | | | | | | |  |
@@ -157,20 +158,21 @@ E16 must be `done` before L54, and E12 before L52a. L54 and L17 are built and ga
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | E16 | The view, measured on real Chrome | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L54. May run as soon as E3 is done. Needs the host, an iPhone and a Mac for about an hour |
-| L54 | The view of a bot's computer | todo | | | | | |  | | First in the phase, built and gated together with L17. Moves to Phase 3 with it if the E5 condition holds |
+| L54 | The view of a bot's computer | todo | | | | | |  | | First in the phase, built and gated together with L17. Moves to Phase 3 with it if the E5 condition holds. Its signed body is whole from the first build, with `scope` and `record` (R-500, R-501) |
 | L17 | Browser service | todo | | | | | | | | Moves to Phase 3 if the E5 condition holds. The browser is the first computer of the view; this lane builds no view of its own |
-| L89d | Tasks: sites | todo | | | | | | | | After L17. Built on the fake sites. A site whose terms forbid automated use stays by hand until question 56 of `01-product.md` is answered (R-387) |
-| L18a | Credential broker: a signed fill and "Ask me" | todo | | | | | | | | Ships only after its audit. Its brief is revised as a whole before it opens; a kept login lies in the vault (R-194, R-195) |
+| L89d | Tasks: sites | todo | | | | | | | | After L17 and L90a. Built on the fake sites. A site whose terms forbid automated use stays by hand until question 56 of `01-product.md` is answered (R-387). Proves its part of S26 with the cars at their open rate (R-503) |
+| L18a | Credential broker: the stage, a signed fill, keeping | todo | | | | | | | | Brief revised as a whole (R-490 to R-493). Opens with a pull request of its own for `runs.origin`. Gives out a stage only; what is kept is released by L82a |
 | E12 | The system's doors to Apple Passwords | todo | | | | | | n/a | | Phase 4 prerequisite: must be `done` before L52a. Needs the owner for 30 minutes with an iPhone and a Mac, and logins made for the test |
 | L52a | The owner's passwords: fill, keep, repair | todo | | | | | | | | No file is ever read. Keeping needs the vault's lane that takes an item in |
-| L18b | Credential broker: a login on "Always", and codes | todo | | | | | | | | Ships only after its own audit; until then "Always" is treated as "Ask me" |
+| L18b | Credential broker: codes read for a sign-in | todo | | | | | | | | After L82a. No sheet in Settings: the source is offered once on the card of a sign-in (R-492) |
 | L52b | The owner's passwords: bring several over | todo | | | | | |  | | Built only if E12 showed that only the chosen entries arrive; otherwise `dropped` |
 | L51a | Documents: compose to PDF | todo | | | | | |  | | After L45b and L50a. Starts with one contract taken through every step |
-| L43a | Money: views | todo | | | | | | | | A provider spike first |
+| E28 | A provider that only reads, for money | todo | | | | | | n/a | | Needs the owner's word on which broker and banks he uses. Before the connections of L43a, and again before L43b |
+| L43a | Money: views | todo | | | | | | | | After L24 and L45a. Rows from his words and from export files and the view need no spike; only the connections wait for E28 (R-507) |
 | L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
-| L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here |
+| L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here. A sign-in goes the one way of R-499; "Book this" on a row of a comparison starts here (R-502) |
 | L82a | The vault: the release, the card, a page, the log | todo | | | | | | | | Built against L18a as amended; ST-207 runs on a signed build |
-| L89e | Tasks: accounts and codes | todo | | | | | | | | After L89d, L18a and L82a. ST-247 runs here |
+| L89e | Tasks: accounts and codes | todo | | | | | | | | After L89d, L18a and L82a. ST-247 runs here. S26 passes here but for its step 6, which is L89f's (R-503) |
 | L89f | Tasks: learned steps | todo | | | | | | | | After L89d |
 | L82b | The vault: a service, a command, a person, a file; scrubbing | todo | | | | | | | | |
 | L83 | Paying with a card | todo | | | | | | | | Replaces L43c. One real purchase with the owner at its gate |
@@ -250,7 +252,7 @@ The checks are in `06-verification.md`, section 6. The designer records the resu
 | 9 | Nothing to sign apart: accepted risk 14 (`04-security.md`, section 6), that a password passes through the daemon while it is typed into a page, is one sentence on the first sheet that fills or keeps a login (R-194) | L18a, L52a |
 | 10 | For each of the container tier and the vendor runtimes: a real task that failed without it | L31, E2, L32 |
 | 11 | A person's reading of each vendor's current terms, with the date | E2, L32 |
-| 12 | For each kept login the owner wants used without asking: the choice "Always" in the vault (R-195). A mailbox or chat as the source of an account's codes is named on a sheet of its own | L18b, the vault |
+| 12 | For each kept login the owner wants used without asking: the choice "Always", set in passing on the card that asks (R-195, R-316). For an account's codes: one Face ID on the line "Next time, read the code from ...", which the card of a sign-in shows once (R-492). No sheet to fill in | L82a, L18b |
 | 13 | A review of 30 drafts on the phone, five for each of six audiences, once at each of two gates. For channels not connected yet, pasted samples are needed first | The Phase 2 gate and the Phase 3 gate |
 | 14 | Which outside services come first in the directory, and a real sign-in to each | L36b |
 | 15 | The first evening, done once with a watch | The Phase 2 gate |

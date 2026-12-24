@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { Json, JsonObject, ReleaseEntry, UpdateSeen, UpdateState, UpdateStatus } from '@xinu/proto';
 import { buildBundles } from '../../../tools/src/build.ts';
 import { systemClock } from '../../src/clock.ts';
+import { newestSchema } from '../../src/store/migrate.ts';
 import { claimOf } from '../../src/update/provenance.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import type { FakeHelperOptions, FixtureMap, PermissionMap } from './fake-helper.ts';
@@ -367,7 +368,7 @@ export async function newerSchema(t: TestContext, version: string, sick = false)
   mkdirSync(outDir);
   await buildBundles({ kind: 'development', outDir });
   const migrations = join(outDir, 'migrations');
-  const next = String(readdirSync(migrations).filter((f) => f.endsWith('.sql')).length + 1).padStart(4, '0');
+  const next = String(newestSchema() + 1).padStart(4, '0');
   writeFileSync(
     join(migrations, `${next}_planted.sql`),
     'CREATE TABLE planted (id TEXT PRIMARY KEY) STRICT;\n',

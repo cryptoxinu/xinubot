@@ -18,8 +18,9 @@ import type {
 import { XinuError } from '../errors.ts';
 import type { AuditSink, CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import type { EffectFacts, StoreAccess } from './facts.ts';
 
-export type { SignedAuthority };
+export type { EffectFacts, SignedAuthority, StoreAccess };
 
 /** One of the values of `accounts.kind`. */
 export type AccountKind = string;
@@ -31,8 +32,8 @@ export type Risk =
   | 'new_bot'
   | 'enable_script'
   | 'install_extension'
-  | 'bulk_or_permanent_delete'
-  | 'shell_floor'
+  | 'bulk_trash'
+  | 'permanent_delete'
   | 'lint_failed_twice'
   | 'desktop_commit'
   | 'unclassified_control';
@@ -62,7 +63,7 @@ export type Sink =
   | { kind: 'listed_search'; names: string; query: string };
 
 /** Kept in `actions.facts` and judged again at dispatch. */
-export interface StoredFacts {
+export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
   risks: Risk[];
   address?: AddressFacts;
@@ -114,6 +115,8 @@ export interface Decision {
   earlier: string[];
   grantId?: string;
   choices: ApprovalDecision[];
+  /** What was read of the place it writes to. The engine keeps it in the facts of the action, not in the decision. */
+  store?: StoreAccess;
 }
 
 export type ApprovalOutcome =
@@ -165,7 +168,10 @@ export class RefusedNow extends XinuError {
   }
 }
 
-/** What `NewAction.facts` takes of a proposed action: everything that the second judgement reads. */
+/**
+ * What `NewAction.facts` takes of a proposed action: everything that the second judgement reads. `store` is left out: it
+ * comes with the decision, from the reader, and never from the tool.
+ */
 export function storedFacts(p: ProposedAction): StoredFacts {
   return {
     ...{ subject: p.subject, risks: p.risks, effect: p.effect },
@@ -180,13 +186,18 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.ownRecords === undefined ? {} : { ownRecords: p.ownRecords }),
     ...(p.apps === undefined ? {} : { apps: p.apps }),
     ...(p.canShare === undefined ? {} : { canShare: p.canShare }),
+    ...(p.reach === undefined ? {} : { reach: p.reach }),
+    ...(p.keepsEarlier === undefined ? {} : { keepsEarlier: p.keepsEarlier }),
   };
 }
 
 /** What the engine needs of the policy engine (L06). */
 export interface DispatchGate {
-  /** Synchronous, inside the dispatch transaction. Throws unless this action may go now, and uses its authority up. */
-  verifyAndConsume(t: Tx, actionId: string): void;
+  /**
+   * Synchronous, inside the dispatch transaction. Throws unless this action may go now, and uses its authority up. `fresh`:
+   * who has access to the place it writes to, read just before; missing, nobody knows.
+   */
+  verifyAndConsume(t: Tx, actionId: string, fresh?: StoreAccess): void;
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;
 }
 

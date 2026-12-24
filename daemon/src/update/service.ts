@@ -232,7 +232,7 @@ export class Updates {
     const health = this.#h.port('hostStatus').health();
     const j: UpdateJournal = {
       ...{ v: 1, step: 'preparing', startedAt: this.#h.clock.now() },
-      ...{ from: version(), to: r.version, digest: r.sha256, schemaVersion: shippedMigrations().length },
+      ...{ from: version(), to: r.version, digest: r.sha256, migrations: shippedMigrations().length },
       off: this.#h.health().flatMap((p) => (p.state === 'degraded' ? [p.module] : [])),
       allowed: (health?.namespaces ?? []).flatMap((n) => (n.permission === 'ok' ? [n.name] : [])),
     };
@@ -384,7 +384,7 @@ export class Updates {
     FAULT: await faultAt('before_update_settled');
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
-      const newSchema = shippedMigrations().length !== j.schemaVersion;
+      const newSchema = shippedMigrations().length !== j.migrations;
       this.#say(t, { state: 'good', version: j.to });
       this.#audit(t, { what: 'good', version: j.to, from: j.from, newSchema, lost });
       rows.putKept(t, { version: j.from, until: now + KEPT_MS, newSchema }, now);

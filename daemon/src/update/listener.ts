@@ -7,10 +7,9 @@ import { XinuError } from '../errors.ts';
 import { RestoreFiles } from '../restore/journal.ts';
 import { snapshotOf } from '../restore/fetch.ts';
 import { type DataDir, dataDir } from '../store/datadir.ts';
-import { shippedMigrations } from '../store/migrate.ts';
 import { UpdateFiles, type UpdateJournal } from './journal.ts';
 import { isTaken } from './service.ts';
-import { type SnapshotNote, cloneFile, schemaOf, snapshotNote } from './snapshot.ts';
+import { type SnapshotNote, cloneFile, isReadable, snapshotNote } from './snapshot.ts';
 
 /**
  * A newer build has changed the database and did not come up, so this one, which runs again, cannot read it. Nothing is
@@ -36,11 +35,10 @@ export function waitsFor(root: string): Waits | null {
   const back = files.back();
   if (journal?.step !== 'installing' || (back !== null && back.step !== 'asked')) return null;
   const { database } = dataDir(root);
-  const schema = schemaOf(database);
-  if (schema === null || schema <= shippedMigrations().length) return null;
+  if (isReadable(database) !== false) return null;
   if (new RestoreFiles(root).journal() !== null) return null;
   const note = snapshotNote(root);
-  if (note === null || note.schemaVersion > shippedMigrations().length) return null;
+  if (note === null || isReadable(snapshotOf(root).database) !== true) return null;
   return { root, database, journal, note };
 }
 

@@ -1898,7 +1898,15 @@ command is no condition: `sudo` is refused, and any other job is judged by what 
   unchanged; they are kept with the version, and the daemon fetches them. Anything worked out needs a sheet (R-282);
 - a page a bot makes for the owner alone (R-270);
 - adding to a store that is the owner's own (R-269) where it can be taken back: a reminder, a note, an event with no
-  other person.
+  other person;
+- a change to a plain document in a folder the owner opened for writing, when the earlier version is kept (added
+  2026-12-24, CHANGES 430). The owner signed that folder for writing. It holds under three conditions: the file is of a
+  kind that nothing runs, obeys or loads from, nobody else has the folder, and what is kept stays marked as outside
+  content (L42, rule 7). Nobody else has it when Xinu Host answers that it is on a disk of this Mac, that no service
+  copies it, that it is shared with nobody and that no other account can read it; no answer means that the bot asks. A
+  folder that a service copies is not the owner's alone by itself. For iCloud the owner can say once, in the act that
+  opens the folder, that bots may edit there without asking although it is copied. In a folder of any other service a
+  bot always asks, as only iCloud says which folder in it is shared. A shared folder is never free.
 
 **No question is not no check.** A write through a connector stays on the path of every effect: who has access is
 read fresh before it, and the action is judged again at dispatch. New free reminders, automations and systems are
@@ -3053,10 +3061,41 @@ the vault without a word from them and without a question, in every way it can a
    said where it matters: when it is about to be used, and once in a brief.
 4. **In doubt it keeps.** A wrong catch costs one tap: "Put back" on the chip writes the owner's text into the
    message again, runs the turn again with it and removes the item. For 10 minutes the helper can do that from its
-   own memory; after that the device opens the item with Face ID. A value that was put back is not taken again.
+   own memory; after that the device opens the item with Face ID. **Amended 2026-12-24:** what was put back is left
+   alone in that message at that place, and where the same sentence is said again in the same thread. Anywhere else the
+   same value is taken like any other, and no part of a note that was put back counts as put back. The net on requests
+   to a provider keeps to the same narrow exemption.
 5. **It is used unasked too.** A page that wants a login that is there gets it, a form that wants the passport number
    gets it, under the owner's choice for that item (R-316). No bot asks "do you have a login for this?" when the
    vault has one.
+6. **Two items rather than one too few** (2026-12-24). A value is a new version of an item only when the message names
+   the same site, network or user name in the owner's own words, never by a title that code made. A version that a
+   message or a card still names is not pruned. In doubt there are two items: a doubled one is a small nuisance, a lost
+   password is not.
+7. **Files under `home/`** (2026-12-24). The same rules run before every write there. What the owner writes on a route,
+   and the changed words of a proposal they accept, go through the intake: the value to the vault, the stand-in into the
+   file, one quiet line in the chat ("I moved a password from SOUL.md to the vault.") with Undo. A file that was changed
+   by hand is handled at the next look, before anybody is asked about it; where the value stands in a commit made by
+   hand, the history is written anew as a purge does it, and when that fails the line says that an older commit still
+   holds it. A text that a bot or a package brings is refused when it holds a value. A value from a file is always an item
+   of its own and is compared with none, as any program of the account can write a file and would learn from the
+   answer what the vault holds. A prompt reads such a file through the recogniser as well, so between the edit and
+   the look it holds "a password" and no value. In a skill or an automation the lines that the owner added or changed are
+   read like a message; of the rest only what proves itself by its form or its assignment counts, without the usual
+   examples. **Amended after the second audit:** the owner's own work in the git folder of `home/` is never deleted: with
+   any branch, tag, stash, worktree or staged text beside `main` and ours the history is not written anew, and one line
+   names what still holds a value. A commit made by hand, and a staged text that stands in no commit when the index is
+   made anew, keep a name of ours for good, also when nobody is asked about them any more, and go along into every new
+   history without the value that was sealed; a merge goes along with both of its sides. A value in them that no vault
+   holds stays, as it would else be lost. A commit that cannot be copied, because git has lost a part of it, stops the
+   new history, and one line says which it is. While git is in the middle of a merge, a rebase or the like, nobody moves
+   its branch or index.
+   Where it is written anew, settings, hooks and the owner's own messages and names stay,
+   and the old folder goes only after the new one was read back. An edit by hand that has waited 15 minutes for the vault
+   says so once. A bot is refused only for lines that are new; the refusal names the line and says what to do: the
+   stand-in of the item, or a question to the owner.
+8. **A correction** (2026-12-24). "No sorry, 9043" in the same thread, within five minutes, is the next version of exactly
+   the item that the message before it gave, by its id, and never an item of its own.
 
 **R-312. Recognition: code first, then a reader on the host, then the model that answers.**
 
@@ -3069,18 +3108,38 @@ the vault without a word from them and without a question, in every way it can a
    like, then "is", a colon or nothing,
    then the value: a word that is no word of a sentence, digits alone or in groups, or what speech makes of them
    ("four four seven one", "capital t r zero"). A number with a unit, a time or a word such as "invoice" or
-   "employee" before it is none.
+   "employee" before it is none. **Classes added 2026-12-24:** a value of several plain words, to the end of its clause
+   and never cut in half; values around star and pound; the numbers of a dial; gift cards and programmes; set-up and
+   recovery keys; the number by which somebody gets in, though no lock is named. And their opposites: the policy or the
+   manager of a password, the year of a rule, the number of an error, a contact on a board, the telephone number of a
+   firm beside the lock it looks after. The words are known in English, German, Spanish, French, Italian, Portuguese
+   and Dutch; codes that are spoken as words in English alone.
 3. **A pair,** as people write a login: `name / value`, an address and then a value, a message that is one value.
-   Where one secret stands in a message, every other value in it that was made to be a secret is taken too.
+   Where one secret stands in a message, every other value in it that was made to be a secret is taken too. In a text
+   with the marks of Markdown the cells of a table, names in the type of a program and "X / Y" are no pairs.
+   **The message before** (2026-12-24): a message that gives nothing by itself is read with the owner's one before it,
+   in the same thread and within five minutes, when that one gave an item or left one open ("no sorry, 9043"). After a
+   question or a remark about a secret only a number without a unit or a made-up value counts, never plain words, and
+   never what only says where or which something is: a link, an address, a file, a handle, the number of a flight, a
+   parcel or a model. A link that carries a value, as one to sign in, is found by what it holds. After a
+   value one plain word counts when the message says that it corrects, and it is no day, time, person or place. Plain
+   words count after a message that ends where the value belongs ("the wifi password is"). In doubt the message goes to
+   the bot: a request that disappears is worse than a value that the reader finds later.
 4. **The reader.** A message in which code found something, or in which a word of step 2 stands beside something
    that is no word, goes to a small model on the host before anything else happens: macOS's own on-device model,
    called by the helper, which rests without memory of ours; where that model is not there, a small local model as a
-   job under R-168. It may add a part to take out and removes none. Every other message, 92 in 100 of those without
-   a secret, goes on untouched and waits for nothing.
+   job under R-168. It may add a part to take out and removes none. Every other message goes on untouched and waits for
+   nothing. **Amended 2026-12-24:** `suspect` hands over every message with a word of the vault or with a token that
+   looks like a value: mixed signs, a number of three or more digits, a number in words. When the intake read a message
+   together with the one before it, the reader is given both. At most 25 in 100 *everyday* messages go to the reader; near
+   misses are not counted.
 5. **The model that answers** sees what both missed, once. It has one tool for that, `vault_catch(message, quote)`:
    code finds the quote in the owner's message, takes it into the vault, purges it from the stored message, the
    index, the session and what memory drew from it (SEC-101), and the chip appears. The item's page says, once and
    without a warning sign, which provider saw the value and when.
+
+**A limit.** One message gives at most 200 secrets. From there on the rest of its text is taken as it stands, as notes;
+nothing above the limit is let through. A million characters of the worst kind are read in under a second.
 
 **What was measured** (each 100 secret values and each 100 messages without one; sets the rules had never seen):
 
@@ -3098,7 +3157,11 @@ spoken value of words alone, and a value that nothing beside it names. Those are
 
 **R-313. Nothing is lost and nothing leaks: the order of writes.** The gateway calls `Intake.take` for every block of
 the owner's own input before the store sees it, on every route that takes such input (a message, a card answer with
-text, a shared text, a transcript of speech). Unsent text keeps the redactor, as today, and is taken when it is sent.
+text, a shared text, a transcript of speech). Unsent text is taken when it is sent. Until then, text in which the
+recogniser finds something stays on the device where it is typed: the daemon does not store it, answers `localOnly`,
+clears what it held of that text, and the other device shows nothing (SEC-322). No item is made of unsent text. The name
+of a thread or of an attachment is no message: what is found in one is replaced by a short form ("a password") and not
+kept.
 
 1. The device keeps the message in its sealed outbox until the daemon has answered.
 2. `Intake.take` runs steps 1 to 4 of R-312 in memory and hands each value to the helper, `vault.seal`, which answers
@@ -3119,8 +3182,12 @@ the stored message and makes no second item. No state exists in which the messag
   seals such items again for the owner and drops its own way in. Nothing is lost and nothing waits for a screen.
 - **When the helper cannot be reached,** a message with a find is not stored: the device is told `unavailable`, keeps
   it and tries again. A message without a find never needs the helper.
-- **A sign-in code** is recognised as one only by the words of signing in around it, is removed as today and is not
-  kept. A door code is no sign-in code, and the test set holds that not one was dropped as one.
+- **A sign-in code** is recognised as one only by the words of a code that is good once ("verification", "one-time",
+  "texted me", "expires"), is removed as today and is not kept. With "login" or "sign in" alone it is kept (2026-12-24),
+  as the code of a copier or a kiosk stays the same. A door code is no sign-in code, and the test set holds that not one
+  was dropped as one.
+- **A stand-in that somebody wrote** is none: its brackets are changed on the way in, and what it says is read. A
+  stand-in is filled by the item's id in its range alone, never by its words (R-318).
 
 **R-314. Keys: one for the Mac, one for the owner.**
 
@@ -3138,6 +3205,12 @@ the stored message and makes no second item. No state exists in which the messag
    the item: not the daemon, not the helper, not its administrator. A use needs the owner's device, which opens the
    item's key after Face ID and wraps it for the helper's one-time key of that one action, under the same gesture
    that signs the approval.
+   **What E15 found for the host key:** its class is "after first unlock, this device only". Its stored form, 324 bytes,
+   opens for every program of the same account on that Mac, whoever signed it. So the Enclave ties the key to the
+   machine and not to our program, and the stored form is guarded like a secret: a generic password in the helper's own
+   Keychain access group, never a file, a log, an error or the database.
+   Each envelope names the installation that made it, bound into its header; the helper neither compares nor settles one
+   of another installation.
 3. **Set-up rides on the first signature after pairing** and has no screen of its own: the device makes the owner
    key, wraps it for itself, and signs `vault_setup` with the public half. A further approving device gets its wrap
    from one that has it, in the signature that enrols it (SEC-158).
@@ -3161,7 +3234,9 @@ the stored message and makes no second item. No state exists in which the messag
 1. **Memory of the two programs.** The helper holds a value in bytes that it overwrites after use, never in text that
    the runtime keeps, and writes it to no log, error or crash text. The daemon takes a value as bytes into one
    module for intake and one for use, passes it on and overwrites it; no other module may import either, which the
-   seam check holds. Text that the page protocol needs is made at the last call. Core dumps are off (SEC-117).
+   seam check holds. **What that does not reach** (2026-12-24): a value comes in JSON and goes to the helper in JSON, so
+   for that moment both programs also hold it in strings of their runtimes, which nobody can overwrite. They are free
+   once the request is done and stay in memory until the runtime uses the space again. No module keeps one. Text that the page protocol needs is made at the last call. Core dumps are off (SEC-117).
 2. **Showing** (R-320) happens in a view that is left out of screenshots, recordings and screen sharing as far as
    each system allows, which E15 measures; the app covers itself in the app switcher; a value shown goes after 60
    seconds and when the app leaves the foreground.
@@ -4482,10 +4557,41 @@ something that looks drawn:
 booked as five and one, a count of two on the phone and three on the Mac, a dot that does not match its day. So a
 count, a sum, a share, a mean, a change, the hours booked, "free from", the nights and days of a range, the progress
 of a list and the dots of a calendar are never typed by the bot. It names the rule and the rows (`Value` in R-401);
-code works the number out, once, at the host, and the same number stands in every place. A number that a bot types
-into a text beside the rows it could be counted from is found by code (a number in a sentence that equals or nearly
-equals a countable value of the view) and replaced by the worked-out one, or the sentence is refused (R-406).
-Numbers that are facts of the world, a price or a temperature, are rows with their source and time.
+code works the number out, once, at the host, and the same number stands in every place. What a bot writes in free
+words stays as it wrote it (below, "Changed"). Numbers that are facts of the world, a price or a temperature, are rows
+with their source and time.
+
+*Extended on 2026-12-24.* Three worked values join these, as many screens need a difference, a quotient or the days to
+a date: `left` (a minus b), `per` (a by b, with the unit "x per y") and `until` (the days from today to a date, worked
+out again on each day it is drawn). Their operands are a worked value, a cell, a constant of the view or a slider. At
+most two steps stand inside each other; there are no other operators and no formula as text. A figure that the bot typed
+although code could have worked it out is marked in the record of the run. A slider that no value, no column and no `ask`
+reads is a fault. No number may be without end or larger than 1e15 in size, neither typed nor worked out.
+
+*Changed on 2026-12-24.* Code used to look for a number in a sentence, a title or a stat, hold it against the rows and
+replace it or refuse the sentence. Two audits showed that this fails both ways: it changed right numbers, refused true
+sentences and still let wrong ones pass, as the rows of a view are seldom the whole truth. So code stops guessing:
+
+1. Code never changes, cuts or removes a number, a sentence or a warning that the bot wrote, not for rounding either.
+2. Code vouches for the typed figures only: `total`, `foot`, `left`, `per`, `until` and the change of a chart. It works
+   them out and draws its own value; where the bot sent another one, the reply says both (`typed`).
+3. A literal number is questioned in one case: a stat, a foot or a total cell whose label is a word for a total, beside
+   exactly one complete list or column of the same unit (no `more`, no row unread, nothing left out). The view goes back
+   once, with both numbers and the form that settles it. Sent again as it was, it stands and is drawn.
+4. A sentence, a note or a warning is never sent back for a number. At most the reply holds one line, `look`, with both
+   numbers, and the view is drawn.
+5. A cell with a figure that code cannot read is no missing one: a sum over it has no value, and the bot is told which
+   cell it was (`unclear_number`).
+6. Code knows an order only from dates with a year, or from months, weekdays or quarters in even steps: forwards, or
+   backwards all the way through. Plain numbers, clocks, weeks and days without a year have none. Without a known order
+   there is no first and last, no change is said (`no_dates`), and a chart is drawn as the bot gave it.
+7. A row that is a total of others is no row to any rule: a total, a subtotal, a tax or a net sum between them is out
+   before a sum, a share, a change, a filter's count or "and 4 more" is made. A row is one when it has the name of a
+   total and the rows above it make its number (all of them, those since the last such row, or the last such rows
+   together), or when the bot marks it with `isTotal`. One with the name and another number is asked about once. Sent
+   again it counts as an ordinary row, and code vouches for no sum, mean, share, least or most over that list
+   (`unclear_total`). Such a row becomes the foot of a table only when it holds nothing but its name and sums that agree
+   exactly.
 
 **R-406. A view is checked by code before he sees it, mended where the answer is certain, and else not shown.**
 In this order, at the host, on every view and every change of one:
@@ -4993,11 +5099,15 @@ From L91a a reminder is one typed form, and two readers fill it:
    the same typed form in that turn.
 2. **It is read back, not asked back.** The answer is one line in words with the day, the time, the zone and every
    condition, with Undo and Edit. Of two readings code takes the next one in the future and says it. A question is
-   asked only when two readings lie more than a day apart and neither is next.
+   asked only when two readings lie more than a day apart and neither is next. **Amended by R-494 to R-496:** a
+   part of the day has an hour, a bare hour is read by a table and not as the next one, and the line shows the
+   time in full with one tap to the other reading.
 3. **What cannot be checked is said.** A condition that no source of R-446 can see becomes a time, and the line
    says so: "I cannot see whether it is paid. I will ask you on the 5th."
 4. The gate is a list of 300 wordings: code reads at least 180 of them alone and none of them wrongly; with a model
-   at least 291 are right; each of the rest says what it understood.
+   at least 291 are right; each of the rest says what it understood. **Amended by R-497:** one mixed set of 300, at
+   least 250 in English, of which code reads at least 150; the grammar in code is English, and every other
+   language is read by the model and checked by code.
 
 **R-446. What a reminder can wait for.** One form, `when`, with these members. Each is checked by code; none calls
 a model to fire.
@@ -5952,3 +6062,494 @@ Vacuums with Matter: https://www.matteralpha.com/explainer/best-matter-compatibl
 for Hue, Sonos, LIFX, Nanoleaf, WLED, ESPHome, Tasmota, Tuya, Ring, Lutron and MQTT rest on what their makers and
 projects document and were not read again that day; `makers.json` carries the day each row was checked, and the
 builder of L92d reads each maker's page before the row ships.
+
+## 30. The next lanes, read against what is built
+
+On 2026-12-24 the briefs of the lanes that open next were read once more: each against the code that is merged
+or about to be, each against its neighbours, and all of them against what the owner asked for in `01-product.md`.
+Where two briefs said different things, or a brief relied on something nobody builds, a rule here settles it. The
+briefs named are changed in the same commits (`CHANGES.md`, entries 550 onward). Nothing here adds a screen with
+fields to fill, a question that code can answer, a word to learn, or work that runs while nothing happened.
+
+**R-490. A kept login has one owner for each part.** The brief of L18 gave out a kept login on "Ask me", and its
+second slice the one on "Always"; the brief of L82 did both as well, through `vault.release`, and needed L18a
+before it. Two lanes held the same rule, and each waited for the other.
+
+| Part | Lane |
+|---|---|
+| The sheet with the system's picker, "Keep it", the repair card | L52a |
+| The masked field in the view | L54 |
+| The stage of one fill, the body `site_fill`, the one module of the daemon that types a value into a page, the cover of the tab, the recorded flow, the hand-over of a stage to the vault | L18a |
+| The item, its envelope, the owner's choice for it, its screens | L80, L81 |
+| Every release of something kept, under "Never", "Ask me" and "Always"; the place, the bot, where the run comes from; the card; a job's `items[]`; the log; the notice after a burst | L82a |
+| A code that is computed or read | L18b |
+
+1. `cred.release_for_fill` gives out a stage and nothing that is kept. L18 has no rule about a choice.
+2. L82a hands the fill of L18a a value through `registerKeptRelease` and nothing else; the fill types it under its
+   own rules, the recorded flow included where nobody is present.
+3. A stage is sealed inside the helper (`cred.stage_keep`): the value does not come back to the daemon to be
+   kept. The vault's module writes the rows through `VaultPort.keep`.
+4. The sentence "until L18b has passed its audit, 'Always' is treated as 'Ask me'" goes. "Always" holds from the
+   day L82a has passed its audit, as that lane's gate shows it to the owner.
+5. Between the two merges a kept login is kept and no bot uses it: the sign-in card offers the sheet and the
+   view, as for a login that is not kept. Nothing is refused with a word the owner has to look up.
+6. Needs: L18a needs L17 and L80a. L18b needs L18a, L82a, L20b and L23. L82a is as it was.
+
+**R-491. Where a run comes from is the engine's fact, and one function writes it.** R-195 and R-316 let "Always"
+depend on `runs.origin`. L82a reads it and "adds no writer", the contracts gave the writer to L18b, which comes
+later, and L89d reads it earlier than either (its rule 65). The merged engine has `runs.source` and no origin.
+
+1. `runs.origin` is a column that is never empty: `owner`, `job_fired`, `other`. `originOf(cause, parent)` in
+   `daemon/src/engine/origin.ts` is its one writer, in the transaction that makes the run.
+2. Whoever starts a run names its cause from a closed list: the owner's message or tap; a time the owner set; a
+   thing of the owner's own that changed; a step of a system; the bot's own work that the owner switched on; a
+   mail, a message or a call of another person that fires a job of the owner's; such an event that starts a run
+   by itself; a guest. The first five give `owner`, the sixth `job_fired`, everything else and a start that names
+   no cause `other`.
+3. A child has the origin of its parent whatever it names. A run keeps its origin through a compaction, a crash,
+   a hand-over and a new leg.
+4. A trigger kind says who fires it when it is registered: a time, the owner, or others. One that does not say
+   is fired by others, and so is every kind whose event is a mail, a message, a call or a request from outside.
+5. It is built as the first pull request of L18a and merged by itself. A lane that opens before it is merged
+   reads the fact through the same function with a scripted value; none of them writes it.
+6. A run from the command line has the origin its cause gives it; that it asks under "Always" is its mode
+   (R-264), not its origin.
+
+**R-492. A code for a sign-in: typed once, then read where code found it.** R-194 let a code be read "from the one
+mailbox or chat the owner named for that account on a sheet of its own". The brief made that a sheet in Settings
+with a site, a bot, a number of uses a day, an end and a sender to type: a form, for a thing the owner should
+never have to think about.
+
+1. The first time a site asks for a code, the owner types it on the card. It travels as a login does, through a
+   stage, and needs no second Face ID.
+2. When that sign-in worked, code looks in the mail and chat accounts of the same space for the code that was
+   typed, among messages that arrived since the sign-in began, with the authority of that sign-in. Exactly one
+   match gives a mailbox and an exact sender. Nothing of the message is kept.
+3. The card that says "Signed in" then carries one line, "Next time, read the code from [sender] in [mailbox]".
+   It opens a step that says what is read: that sender's messages only, only while a sign-in to this site waits
+   for a code, only the code. One Face ID signs it (`code_source`). "Not now" ends the offer.
+4. Nothing else offers it: no bot, page, mail or tool, and no run that somebody else started. A sentence of the
+   owner's in a chat opens the same step. There is no page in Settings; the account's row shows the source in
+   one line, with "Stop".
+5. A seed that the vault holds for a login is used before any of this, and never leaves the helper: the helper
+   computes the code.
+6. Read or computed, a code goes to the fill and to nothing else: no model, log, event or card holds it, and a
+   link beside it is never followed. SEC-056 is amended by point 2: for that one comparison the accounts of the
+   space are asked, under the sign-in's authority; ever after, only the signed source.
+
+**R-493. What goes from the credential broker.** Each was a guard for a store the broker no longer has, or a
+question to the owner that the vault's three choices answer.
+
+| Gone | In its place |
+|---|---|
+| Three tiers, `accounts.tier`, the switches `cred.tier1` and `cred.tier2`, "ships switched off" | The owner's choice for the item; the audit of each slice |
+| A class of login (`category`), the list of origins the helper refuses, `category_refused` | Nothing: R-316 bars no kind |
+| The form for a site with label, origin, class, user name and password | The sheet (L52a), the view (L54), or a sentence in the chat, which the vault takes in (L80) |
+| `formOrigins`, added one by one by the owner | A form that sends elsewhere is not filled; the owner signs in by hand and the session is reused |
+| The sheet in Settings that enrols one account, its uses a day and its end; the limit of 4 uses and of 10 attempts a day; the notice after each use | R-492; the use log and the one notice after a burst (L82a); one refusal stops the account |
+| `cred.account_list`, `cred.vault_sync` | Nothing: which account has a login is a row of the vault |
+| Two refusals before an account stops | One (R-195, point 6) |
+| A signed acceptance of risk 14 | One sentence on the first sheet that fills or keeps (L52a) and on the first card (L82a) |
+
+**R-494. A part of the day has an hour.** R-445 let code read "tonight" and "after lunch", and no file said when
+that is. These are the times in the owner's own zone. A window is the span in which that part is still running:
+it decides what "this morning" means when the morning's hour has gone, and which corrections teach.
+
+| His words | Time | Window |
+|---|---|---|
+| morning, "first thing", "when I get up" | 08:00 | 05:00 to 11:59 |
+| noon, midday, lunch, lunchtime | 12:00 | 11:30 to 13:29 |
+| after lunch | 13:30 | 13:00 to 14:59 |
+| afternoon | 15:00 | 12:00 to 17:59 |
+| "end of the day", after work | 17:30 | 16:00 to 18:59 |
+| evening | 19:00 | 17:00 to 21:59 |
+| tonight | 20:00 | 17:00 to 23:59 |
+| night, "before bed" | 22:00 | 21:00 to 23:59 |
+| a day and nothing else ("on Friday", "tomorrow", "on the 14th", "next week", which is its Monday) | His usual time for a day alone in that space; until one is known, the morning's |
+
+1. **When the hour has gone and the window is open,** the reminder comes in one hour, or a quarter of an hour
+   before the window ends if that is sooner: "tonight" said at 21:10 is 22:10. When the window is over, it is the
+   same part of the next day, and the line says "tomorrow". "Tonight" said between midnight and 05:00 is the
+   evening of the day that has begun.
+2. **He changes it by saying so.** "Morning means 7 for me", "my evenings start at 8": code reads it, moves that
+   part, and answers "From now on 'morning' is 07:00." with Undo. A window moves with its time. Nothing that is
+   already set moves.
+3. **It is learned from what he corrects.** When he moves a reminder that code made from a part of the day to
+   another time inside that part's window, by Edit, by the one tap of R-495 or by words, code counts it. Three
+   such corrections of one part in a row, each within 30 minutes of the others, set that part to their middle
+   one, rounded to a quarter of an hour, and the line of the third says so once, with Undo. A correction to a
+   time outside the window teaches nothing: he changed his mind, not the meaning of the word.
+4. **A day alone** is learned the same way, apart for Work and Personal: the time of the last three reminders he
+   made or corrected for a day with no hour.
+5. The table is a row of `owner_state` (`dayparts`), so both apps and the daemon read the same hours, the apps
+   also with no network. It is listed with the other things the bots know about him (L12), where each part can be
+   changed or put back to the table above. There is no page of settings for it.
+6. No model is asked for any of this.
+
+**R-495. An hour without "am" or "pm".** "The next one in the future" (R-445, point 2) made "Friday at 2" two
+o'clock at night. An hour is bare when it is 1 to 12 and nothing says which half of the day: no "am", "pm",
+"morning", "tonight", no part of the day of R-494, and not the form of the 24-hour clock ("14:00", "02:00" with
+its leading zero, "14 Uhr"), which is taken as it stands.
+
+| Bare hour | Means |
+|---|---|
+| 1 to 6 | The afternoon: 13:00 to 18:00. If that has gone today and no day was named, the same hour tomorrow afternoon, never tonight |
+| 7 to 11, today or no day named | The next of the two that is still to come: "at 8" said at 14:00 is 20:00, said at 23:00 it is 08:00 tomorrow |
+| 7 to 11, on another day | The morning one: "Friday at 9" is 09:00 |
+| 12 | Noon. Midnight only by its word ("midnight", "12 at night", "12 am"), and then the line names both days: "midnight from Thursday to Friday" |
+
+1. **Words win over the table.** A word of the morning in the same sentence (wake, alarm, breakfast, "before
+   work", sunrise) makes a bare hour the morning one; a word of the evening (dinner, "after work", sunset, a show)
+   the evening one. The lists are data of each language, short, and reviewed like code.
+2. **A known habit wins over the table too.** When he has changed the same bare hour to the other half three
+   times in a row, that hour means that half for him, and the line of the third says so once, with Undo. It is
+   kept with the parts of the day (R-494, point 5).
+3. **The line always shows the time in full,** in the form his device uses: "Friday, 14:00" or "Friday, 2:00 in
+   the afternoon", never "at 2". After a bare hour it carries one tap to the other half, "2:00 at night instead",
+   which changes the reminder at once and counts as a correction. No question is asked.
+4. **"Half seven"** in English is half past seven, 7:30, and then a bare 7. **"Halb sieben"** in German, and "half
+   zeven" in Dutch, is half an hour before seven, 6:30, and then a bare 6, so 18:30 unless a word or a habit says
+   the morning. The language of the words themselves decides, not the language of the app or of the rest of the
+   sentence. "Viertel sieben" and "dreiviertel sieben" mean different times in different regions: code does not
+   read them, the model does, and the line shows the time in full as always.
+5. **In a change,** "make that 5 instead", a bare hour takes the half of the time it replaces where that lies in
+   the future; otherwise the table.
+6. The model's form goes through the same rule: it states the hour as it was said and whether it was bare
+   (R-497), and code decides the half.
+
+**R-496. A reminder is changed, moved, paused and ended by saying so.** The grammar read how a reminder is made
+and how one is snoozed. "Make that 5 instead" and "not next week" had no form, so each cost a model request or
+did nothing.
+
+| He says | Code does |
+|---|---|
+| "make that 5 instead", "no, 6", "not at 8, at 9", "move it to Friday", "push it to next week", "an hour later" | A new time for the same reminder |
+| "not next week", "skip Friday", "not today" | A repeating one leaves out every time in that span. A single one that lies in it moves by the same span, to the same weekday and hour |
+| "not on Fridays", "only on weekdays", "every other week instead" | The rule is changed |
+| "pause the gym reminder", "pause it until March", "stop that for now" | Paused, with an end where he gave one. Nothing fires, and nothing that was missed is sent when it goes on |
+| "go on with it", "resume" | Goes on from the next time |
+| "cancel that", "forget the dentist reminder", "stop reminding me to ..." | Ended |
+| "done", "did it", "already paid" | Done, as the button |
+
+1. **What "that" is,** in this order. Said as an answer on the card or the notice of a reminder: that reminder.
+   Said within 10 minutes of a line by which he made or changed a reminder in the same thread: that one. Named by
+   its words ("the gym reminder"): the reminder of that space, not yet done, whose text holds every word he gave,
+   if there is exactly one. Named by its time ("the 5 o'clock one", "tomorrow's"): the same, by its next time.
+2. **When the bot asks.** Only when more than one reminder fits: one card with at most four of them as buttons,
+   each with its text and its next time, and "None of these". It never picks between two. With exactly one it
+   never asks. With none the sentence was perhaps no reminder: it goes to the model like any other message.
+3. **One occurrence or all of it.** On the card of one firing of a repeating reminder, "skip" and "not today" mean
+   this one; "cancel", "stop" and "forget" mean the whole reminder. The line says which, and carries one tap to
+   the other: "Ended 'Gym', every Monday. Only skip this one". No question.
+4. Every change is a new revision of the same reminder, read back in one line with the time in full (R-495), with
+   Undo and Edit. It needs no model, no approval and no signature (R-165), and the apps make it with no network
+   as they make a reminder.
+5. What code cannot read of such a sentence goes to the model, which fills the same typed change; code applies
+   points 1 to 4 to it.
+6. A change of the text itself ("call it ...") is the model's or Edit's. The grammar reads none.
+
+**R-497. Languages of a reminder.** R-445 asked for a grammar in "each language the apps ship in" and section
+4.30 of `06-verification.md` for 300 wordings in each: a second and a third reader to write and to keep, each in
+two programming languages, for sentences a model reads well.
+
+1. **Code reads English.** The tables of the grammar are English. A sentence in any other language is never
+   refused and never answered with a word about languages: the model fills the same typed form in that turn.
+2. **Code checks the time the model states.** The model gives the hour and the minute as they were said, whether
+   the hour was bare, the day, and the words it took them from. Code applies R-494 and R-495, and then compares:
+   every number that stands in those words is in the form; a weekday or a month that is named, by the short
+   lists of names that ship for German and Spanish, is the form's; the time lies in the future. When all of it
+   holds, the reminder exists and is read back like any other. When one does not, nothing is made silently: one
+   card shows what was understood, with "Yes" and "Change".
+3. **The line is written by code** from the typed form, in the language of his device, so what he reads is what
+   will happen, in whatever language he asked.
+4. **The gate is one mixed set of 300,** written by the auditor: at least 250 in English, the rest in German and
+   Spanish, and in it at least 30 bare hours, 30 parts of the day, 40 changes of R-496 and 30 sentences that are
+   no reminder. Code alone reads at least 150 of the English ones and reads none of any language wrongly: a
+   sentence that is not English it leaves alone. With the model at least 291 of the 300 are right, and each of
+   the others says in its line what it understood. The 30 make nothing.
+5. A second language gets tables of its own only by a change request that shows his own reminders in it. The
+   word lists of the finders (L91b) are not touched by this rule.
+
+**R-498. A site the owner names is connected by naming it.** L17 says of a site connection: "The owner adds it on
+the Connections screen; a bot cannot." In the flight example he never opens that screen: he says "award seats at
+Larkwing, I sign in there myself". In S24 he says a login in passing and then asks for his plan's price. The
+writer of a task dropped a site that no list knew, and the run then had no account to raise a sign-in card for.
+
+1. **Code makes the row,** a `site` connection in the state `needs_sign_in`, in two cases. His own words name
+   the site for a task, an errand or a request, and code binds its address (point 2). Or a login of the vault has
+   the site as its place and a run that comes from him must sign in there. Never from a page, a mail, a tool
+   result or a model's proposal alone.
+2. **The address is bound in this order:** an address he typed; the place of a vault item of that name; the site
+   list of L89 or the directory inside the signed build; a connection that exists. If none of them knows the
+   name, code searches it once (L16), and the receipt carries one line, "Not sure: is Larkwing larkwing.example?",
+   with one button, "Yes". His tap binds it, as an address he typed would (R-317, point 1). A look-alike of a
+   known name gets the warning of R-317, point 3, in place of the button.
+3. **Nothing is asked when it is made:** no label, no form, no visit to Connections. It is listed there like any
+   other, with Remove. Its sign-in address is stored at his first sign-in (L18a).
+4. **A bot still cannot add one.** A model's answer gives no address: code checks that the name stands in his
+   words and takes the address from point 2.
+5. A second account at the same site is made when he names it ("my work account at Larkwing"), as R-377, point 6,
+   allows.
+
+**R-499. One way to sign in, wherever it is asked.** The line of a run card opened the bot's computer (R-378,
+point 8); the sign-in card of L17 offered the page, and with L52a the sheet; an errand sent him to "the live view"
+for every sign-in, also where a login is kept. Three surfaces, and a different number of Face IDs on each.
+
+Wherever a run needs a sign-in, for a source of a task, a page of an errand, a checkout or a plain request, code
+goes through this order:
+
+| | The state | What happens |
+|---|---|---|
+| 1 | Signed in already, as the account that was named | Nothing |
+| 2 | A login is kept | It is used under its own choice (L82a): no question on "Always" in a run that comes from him, one card on "Ask me" |
+| 3 | No login is kept, it is on "Never", or the site refused it | One sign-in card. On a run card the same thing is the line "Needs you: sign in" with the button "Sign in". Card and button open the same sheet: two fields with the system's picker, one Face ID, and the login is kept (L52a). Under the fields one line, "Sign in on the page instead", opens the view at that tab |
+| 4 | L52a and L18a are not merged yet | Card and button open the view |
+
+1. While it waits, the other sources of a run go on and an errand keeps its tab. The sheet stops nothing. A take in
+   the view stops that whole computer while it lasts (R-199).
+2. After a sign-in, code runs the identity check, and only the part that waited goes on.
+3. **The count.** A first sign-in at a site costs one Face ID on the sheet, or two when he types on the page (the
+   take, then the fill). Never a third. A later one costs what the item's choice says.
+4. A site that wants a new account, a new password or a passkey is his to do on the page (R-194); the card says
+   which of these it is.
+
+**R-500. The view shows the tab that was asked for, and its signed body is whole from the start.** The view's
+brief says that the browser shows one tab; a task works in two at once, and the line of the source that needs
+him must open "on that page". Two later lanes each wanted one more field in the body of a take.
+
+1. A subscription may name a tab (`at`, a lease). A card, a line or a button that opens the computer names its
+   tab. With none, the view shows the tab the bot acted in last, and while the owner holds control, the tab he is
+   in.
+2. There is no strip of tabs. When the run has a second tab in work, the panel carries one line, "Also working:
+   Rondo", and a tap changes the view to it.
+3. A computer has one holder. A take, and a solve while it lasts, stop the bot on that computer, as R-199 says.
+   A solve lasts as long as a puzzle; the other sources of the run wait that long, and the wait does not count
+   against their time. While a card only waits for him, nothing but its own tab is held.
+4. The body `takeover` holds from the first build `scope` (`full` or `challenge`) and `record`, each with its
+   case in the vectors. A lane that comes later changes no signed shape.
+5. **For "Show me"** (R-385): while a take with `record` lasts, the judge hands each of the owner's events that
+   it applied to one registered recorder, with what the source says of its target: the site, the path, the
+   control by role and label, the kind of act, and whether the field is secret. The browser answers that from its
+   own tree (L17). Nothing of a secret field, no frame and no other tab is handed over. L54 draws the bar and its
+   "Stop"; L89g is the recorder.
+
+**R-501. A puzzle is solved in the scope `challenge`, in every tab.** R-176 lets the session end by itself and
+the bot press within 2 seconds. L46 asks for Face ID first on a signed-in tab. L54 gives a take to a Face ID, and
+no take ever ends without the owner's own act; its narrow way without a Face ID is refused on a signed-in page.
+So on a form behind a sign-in the puzzle could not be solved as R-176 says.
+
+1. In a tab of the empty public context it is a solve: no Face ID.
+2. In a tab of a kept profile, one Face ID signs a take of the scope `challenge`.
+3. In both, the picture is cut to the challenge's frame, input reaches that frame and nothing else of the page,
+   and control goes back by itself when code sees the challenge gone and what the bot was about to send
+   unchanged. There is no "I'm done" and no privacy sheet: he could reach nothing but the puzzle. A page that
+   changes under him ends the scope, and nothing is pressed.
+4. While the card waits for him, the bot sends nothing to that tab and its other tabs go on. While he solves, the
+   bot waits on that computer (R-500, point 3).
+5. A device without an approval key can do the first and not the second.
+6. The second is a take in its signature only. It calls no privacy check, leaves the run in its wait for the
+   challenge, and can never be widened: for the whole page he takes over anew.
+
+**R-502. From a row of the comparison to a booking.** A task looks up and never books, and no file said how he
+gets from the pick to the booking.
+
+1. Every row carries "Open": its link in his own browser. The link must be of the source's own origin; a row
+   whose link is not carries no button.
+2. "Book this" on a row, and "book the Rondo car" in words, start an errand (L46) for that address. His tap or
+   his sentence is the instruction. The inputs of the run that came from his message or his answer are lines of
+   the errand with the source `owner`; a code is a line with the source `vault`. Where the page asks for
+   payment it is the checkout's (L83); until that lane is merged the errand ends as handed over, with the page
+   open in the view.
+3. Until L46 is merged, "Book this" is not drawn.
+4. No booking, purchase or submission is ever a step of a task, of learned steps or of a routine.
+
+**R-503. The flight example is proved slice by slice, and each slice names what it needs.** The gate of L89d
+asked for "S26 in full", but the codes are L89e's and the third run is L89f's, and section 5 of
+`06-verification.md` lets S26 pass in full with L89e.
+
+| Slice | What of S26 it proves | Test |
+|---|---|---|
+| L89a | Step 1 without the line "Always at ..."; the answer and the quiet line of step 4; step 8 | `journey-s26-taught` |
+| L89d | Steps 2, 3, 5 and 7 on the fake sites: the run card, a sign-in from its line, the comparison with cars at their open rate, the row that goes in step 4 with no new search, the follow-up, the hostile page | `journey-s26-sites` |
+| L89e | The line of step 1, the three codes each with its approval, the code one site dropped, Kestrel under "Not checked". S26 passes here but for its step 6 | `journey-s26-codes` |
+| L89f | Step 6: the third run with no model request, and the one repair. With it every step of S26 has passed | `journey-s26-third-run` |
+| L54 with L17 | The take of step 2, on real Chrome | The view suite |
+
+1. Each of these tests goes through the whole daemon: a paired device over HTTP, the real store, planner,
+   worker, executor and policy, with the model and the sites scripted.
+2. L89a draws its list and its note from the kit, and L89d its run card and comparison: both need L90a, which
+   the table of R-387 did not name. L46
+   fills a line whose source is the vault only once L82a is merged; until then such a line is a gap he types.
+3. Between L89d and L89e the codes are not used: the cars are read at their open rate, each such row says
+   "without your code", and no card of the vault is raised.
+
+**R-504. "Be my stock picker" is answered in the same run, on paper, with nothing signed.** The plan had the large
+example: a market screen with a data service, a key and one sheet (S14, OJ23), and it began "the owner has a key".
+A man who says five words has no key, and the first thing he met was a sheet.
+
+1. **No question first.** The bot says what it assumed in one line, from his words, from memory rows of origin
+   `owner`, else from the defaults of L41: which companies, how long, how much on paper, his currency. He changes
+   any of them by saying so.
+2. **The first card is the first result of a step.** The bot fetches what it needs (L16), writes the step and
+   runs it once with `try` on those pages. Every figure of the card was written by that step from a page of this
+   run, with its source and its time. The model writes "Why these" and nothing else; code checks its figures
+   against the rows, as for the pick of a comparison (R-380), checks the forecast words (R-284) and sets the line
+   "Past and paper results. Not a forecast."
+3. **"Keep" makes the system, and it is free.** A paper book is the daemon's own ledger and reaches nobody: a
+   system with a book whose only network is fixed addresses that its thread was given is free (this amends L41's
+   rule 5, which asked for a mandate for every book). From then on it runs each market morning with no model
+   request, and the kept page says "as of".
+4. **It is measured against doing nothing.** Each page of a system with a book shows the book beside one
+   instrument held from the same day, the index he named or the default of L41, so "is it any good" is a line on
+   the page and no opinion.
+5. **The larger picker is offered once, in one line:** a screen over a whole market or over filings needs a data
+   service. The line says what it takes: one sheet, and one field for a key where the service wants one. It is
+   never asked before the first card.
+6. **What he holds** is read from his money rows where they exist (R-507) and is never asked for at the start.
+7. Real orders stay L43b's, after 14 paper days and his own sheet.
+
+**R-505. "Pull this data every morning and tell me only when something matters."**
+
+1. **Where the data lies decides what he is asked, and code decides it from facts:**
+
+   | Where | What he is asked | A morning costs |
+   |---|---|---|
+   | An address in his message, or one the thread read | Nothing: a free system | 0 model requests |
+   | A file or a folder of his; a tracker; his money rows | Nothing under full access | 0 |
+   | A mail that arrives with a file | Nothing under full access: the step starts on the message and gets its files | 0 |
+   | A service that wants a key | One sheet with its line of use, and one field for the key | 0 |
+   | A site behind a sign-in with no interface | One sheet; the login on "Always". A taught task as a routine fills the system's feed | 0 from the third morning; one model run before |
+
+2. **The test for "matters" is code, with one sentence.** The step answers `nothing` or `report`. The manifest
+   holds the sentence, `tells`, in his words where he gave a test. A version with `tells` is made only when its
+   tests hold one recorded input on which the step reports and one on which it says nothing.
+3. **He is not asked what matters.** Where his words gave no test, the bot proposes one in the same answer, with
+   what today's pull showed: "I'll tell you when a figure moves more than 10 percent against the week before, or a
+   row is new." It is in force at once. "Also when ...", "only when ..." and "less" change it: a new version, with
+   no question while it stays free or inside its sheet.
+4. **Each report says why:** under its text code sets "Told you because:" and the sentence, with the figures that
+   met it (R-442). Under it one button, "That did not matter": his tap asks the bot for a tighter test, and the
+   answer is one line with Undo.
+5. **Nothing told means pulled and nothing found,** never "could not pull". Every step whose data comes from an
+   address, a feed, a message or a service states `expects` (R-337): an empty or old pull is a failure, said in
+   the next morning card, and a notice at the third. The row of the system shows "Ran 06:30, nothing to tell",
+   and "What did you hold back?" lists it (R-441).
+6. **When it speaks.** "Every morning" with no hour is 30 minutes before his morning card, and a report made
+   then is a section of that card. "Right away" and a stated hour send it by itself, through the one place of
+   R-437.
+7. **So that he can ask later,** with full access on, the rows a pull keeps go into a tracker of the system's
+   own, which any bot of the space can query; without it they stay in the system and on its page.
+8. A model judges only where code cannot test ("when the tone of the reviews turns"): one step marked as a
+   judgement, under a sheet with its budget, called only when the code before it found something (R-166).
+
+**R-506. Long work: both ways of running, what it may spend, what he sees.**
+
+1. **Both lanes.** A leg ends the same way on the native loop and on the owner's subscription (L39): the
+   checkpoint is written, and a new session starts with the checkpoint handed over as a record.
+2. **What it may spend.** A run that works in legs may spend the owner's limit for a run where he set one;
+   otherwise five times the usual limit of a run; never more than is left of the day. "Take up to 5 dollars" and
+   "until six" in his own message set the limit and the deadline, read by code: the figure must stand in his
+   words, and it cannot pass the day's limit, which only a signature raises. The first line of progress says
+   both.
+3. **One row.** The lines of the legs are one folded row in the thread. Its head is code's: the task, the leg,
+   the time, what was spent of what, and Stop. There is no other card while the work goes on.
+4. **The end reaches him.** The answer of a run that worked in more than one leg is his own request answered: it
+   is delivered with a push, through R-437, and is held back only by quiet hours.
+5. **A child is one leg.** A run that another run began ends at its step limit as before. A long build is the
+   work of the owner's run itself, and children do bounded parts (this corrects L41's rule 1).
+6. **"Wishes" can be handed on.** The installation has no way to the builders' tracker. A row offers "Share",
+   the system's own sheet with the list as text: the kind, the tool, the operation, the count. No word of the
+   owner is in it.
+
+**R-507. Money he can see is rows of trackers, and it comes three ways.** L43a kept "private rows" that no other
+lane could read, waited as a whole for a provider spike, and L41 had no way to name them.
+
+1. Three trackers of the space, from templates that L43a brings: `money-accounts`, `holdings`,
+   `money-transactions`. Every row has its source and "as of", as every tracker row has.
+2. **Three ways in.** His words ("I hold 40 Larkwing at 31"), through tracking by talking (R-454). A file he
+   exports from a broker or a bank and drops into a chat or a folder: code reads it (L45a), maps known column
+   names, checks the file's own totals where it states them, and answers with one line and Undo. A connection
+   that the service itself limits to reading, after the spike.
+3. Only the third waits for the spike. The spike is E28, and it names the provider.
+4. **A system reads them** as it reads any tracker: with no line of use, under full access; with one, only when
+   its sheet names them (L41's rule 5). L43a's own wording of this goes.
+5. **He sees them** as a view of the kit, "Money", kept like any other and fresh with no model call. There is no
+   screen of its own.
+6. A view is never the source of an order's state, and a bank is only read, as before.
+
+**R-508. Trackers are built by two lanes.** L24 needed the outbound path, triggers, sending mail and the calendar
+before its first row, and seven lanes that only need rows waited behind all four.
+
+1. **L24, rows:** the tables, the tool, the routes, Undo, rights, evidence, proposals, the owner's answers, and
+   rules 38 to 44 of the brief. It needs L07, L11, L12 and L45a.
+2. **L93, the three that fill themselves:** the pipeline, trips and company figures, their extractors and
+   automations, the car reminders, figures in drafts. It needs L24, L13b, L19b, L20b and L21. The design stays
+   one text, the brief of L24; the brief of L93 names its share of it.
+3. L91c, L43a, L41a, L46a, L51a, L90b and L25c need L24. L91b and L25b need L93.
+
+**R-509. One order for what code answers before a model, and one home for a sentence.** R-374 gave his words one
+home when only tasks, rules and memory existed. Reminders, tracking by talking, the wiki and money rows came after
+it, each with a reader of its own.
+
+1. **The order** of `registerTurnHandler` is fixed here and nowhere else: tasks 5 and the model's switch 10, which
+   are built; reminders 20 (L91a); capture 30 (L91c). A later lane takes a number above 30 by a ruling.
+2. A handler answers only when it accounts for the whole message, and passes when the message begins with a
+   phrase of a class of L12 that another home owns (`task`, `standing`, `forget`, `wiki_add`, `wiki_page`).
+3. **R-374's table gains three rows.** Something that happened, with a number, a unit or a state: a row of a
+   tracker (R-454). What he holds or paid: a row of the money trackers, by the same path (R-507). "Add this to the
+   wiki", "start a page on ...", "... is also called ...": the wiki, from his own words alone (R-145, R-512).
+4. The auditor adds 40 sentences of these rows to the set of R-374 at L91c's gate, and 20 at L38b's. The limit
+   stays: 0 in two homes.
+
+**R-510. A row he says is his, a private tracker is private, and a template is taken when it fits.**
+
+1. A row that capture or a correction writes from the owner's own message has origin `owner`, in whichever bot's
+   thread he said it. `writers` names bots. L24's rule 7 would have refused his own sentence in the thread of a
+   bot that is no writer.
+2. `private: true` on a tracker: only its writers and the primary bot see it; for any other bot it is not there.
+   R-454, point 7, said so, and L24 let every bot of the space read every tracker.
+3. Before a bot's new tracker takes effect, code looks for a shipped template that fits the sentence, and for a
+   tracker already made from one. So "paid the plumber 240" lands in `money-transactions` and never in a log of
+   the model's own beside it, and trips and the pipeline are never doubled. The money templates of L43a ship in
+   L24's folder.
+4. A template makes no tracker before its first row.
+
+**R-511. A list he already keeps is taken from its file by code.** `tracker.fill` reads a sheet, a CSV or pasted
+lines through L45a's reader and writes all rows as one change with one Undo. Code copies every value; the model
+sees the header and three rows and maps only the columns code cannot match by name. A value he wrote before is
+never replaced: those stand on one card. The file import of L43a (R-507) is this operation with its own list of
+headers and its check of totals, and no second importer.
+
+**R-512. The wiki without a form.**
+
+1. **Offered once.** Three days after a space has its first mail account, one row in Today offers its wiki, with
+   what is read, by which model, and the most a night costs. "Yes" is the one signature of L38's rule 1; "No" ends
+   the offer. He can also say it. It was a switch in a sheet that he had to find.
+2. **A page is started by its name alone,** said or typed into one field. Code decides whether it is a person, a
+   company or a project, says so in one line with Undo, and he can say otherwise while the page is empty. A further
+   name is added by saying it. No kind is picked and no domain typed.
+3. **A company page begins by itself** from two people at one domain that is not a mailbox provider, on two dates.
+4. **No page for a trip.** A trip has its tracker and its card. The kind is cut.
+5. The night's writing is a daily piece of writing he asked for, shown apart in the meter and outside the two
+   numbers of R-167. A night with nothing waiting stays free.
+
+**R-513. What a bot proposes is shown as a task, kept with one tap, and the weekly loop is offered.**
+
+1. No string of the apps says "skill" (R-386). A proposal's card is the task's note with the changed lines
+   marked, its reason in one line, "Keep", "No" and "Show all".
+2. "Keep" is one tap from a paired phone or Mac (R-372). Only a script or an added tool asks for the approval key.
+3. The collector of L27's learn loop is code and runs free every week, also while the loop is off. At three
+   findings for a bot the week look offers the loop once, with its price. "Yes" turns it on as any automation in
+   the bot's mode: with no signature under full access. "No" holds for 90 days. Off and unoffered, nobody found it.
+4. The designer is reached by saying so in any chat and asks only what his sentence and the defaults leave open.
+   Six questions stay the most.
+
+**R-514. An import starts without a form and ends in one list.**
+
+1. "Import my old assistant", or a dropped folder or zip, opens the system's picker. The space is the thread's and
+   the zone the owner's; neither is asked. On a device that is not the host the app uploads the folder as a zip.
+2. The dry run is the first step by itself: one card with what was found, in the four words of R-386.
+3. Facts and notes are one list. Lines that contradict nothing and are not sensitive are ticked, and one tap
+   keeps them, each as an imported fact below his own. A sensitive line and a contradiction are ticked one by one.
+   The rest waits as L15's rule 27 says.
+4. A bot keeps its signature; a task and a routine stay off until he turns each on. One tap never does these.

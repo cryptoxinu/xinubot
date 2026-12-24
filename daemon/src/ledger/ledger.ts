@@ -22,6 +22,7 @@ import {
   type LedgerEntry,
   type LedgerLine,
   type MemoryLedgerEntry,
+  type PurgeEntry,
   type SwitchEntry,
   type TrustEntry,
   entryOf,
@@ -119,17 +120,18 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   }
 
   /** In the caller's transaction: the line stays when that is undone, and then the change is made by itself (rule 39). */
-  #trust(t: Tx, entry: TrustEntry): void {
+  #trust(t: Tx, entry: TrustEntry | PurgeEntry): number {
     const known = this.#file.find(entry);
     const n = this.#add({ entry }, notedIn(t));
     this.#note(t);
-    if (known !== null) return;
+    if (known !== null) return n;
     const open = openOf(t);
     open.afterRollback.push(() => {
       this.#owed.add(n);
       queueMicrotask(() => void this.settle());
     });
     open.afterCommit.push(() => void this.copyOut());
+    return n;
   }
   deviceRevoked(t: Tx, deviceId: string, keyIds: string[]): void {
     this.#trust(t, { v: 1, kind: 'device', at: this.#p.clock.now(), deviceId, keyIds });
@@ -139,6 +141,15 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   }
   hostApprovalOff(t: Tx, itemId: string): void {
     this.#off(t, { v: 1, kind: 'host_approval', at: this.#p.clock.now(), id: itemId });
+  }
+  /** Something of the vault. The line first, as with memory, and no copy from before an update keeps it. */
+  purged(t: Tx, tombstoneId: string, refs: string[]): { n: number; proof: Proof } {
+    this.#p.updates()?.purged();
+    const at = this.#p.clock.now();
+    const none = { digests: [], gitObjects: [], keepOldSets: false };
+    const n = this.#trust(t, { v: 1, kind: 'purge', at, tombstoneId, refs, ...none });
+    openOf(t).afterCommit.push(() => void this.#p.backups()?.halt());
+    return { n, proof: this.proof(tombstoneId) };
   }
   stopped(t: Tx, thing: string, id: string): void {
     this.#off(t, { v: 1, kind: 'stopped', at: this.#p.clock.now(), thing, id });

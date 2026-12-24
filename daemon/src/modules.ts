@@ -22,6 +22,8 @@ import { coreShellModule } from './tools/shell/module.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
 import { updateModule } from './update/module.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
+import { vaultModule } from './vault/module.ts';
+import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
 import type { Health } from './works.ts';
 
@@ -63,6 +65,8 @@ export const modules = (o: {
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
     { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+    { module: vaultModule(), whenPaused: true },
+    { module: viewsModule(), whenPaused: true },
     // The ledger is that of the data folder itself, also while the rest works on a copy of it.
     {
       module: ledgerModule({ dir: o.waits === undefined ? o.dir : dataDir(o.waits.root) }),

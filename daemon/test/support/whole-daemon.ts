@@ -1,6 +1,7 @@
+import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
-import { canonicalJson } from '@xinu/proto/signing';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
 import { type DaemonModule, type Host, start } from '../../src/host.ts';
@@ -14,6 +15,7 @@ import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { signed } from './engine-start.ts';
 import { FakeHelper, type FixtureMap } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
@@ -70,7 +72,7 @@ export interface WholeDaemon {
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
-  /** The Xinu Host that started it, and the data folder. */
+  /** The Xinu Host that started it, with the vault that it keeps, and the data folder. */
   mac: FakeHelper;
   root: string;
   /** The log. */
@@ -88,11 +90,17 @@ export interface WholeDaemon {
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
-  /** The yes of the owner on the phone, for the one action that waits. Gives its run. */
-  approve(): Promise<string>;
   /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
   signIn(): void;
   stop(): Promise<void>;
+  /** The yes of the owner on the phone, for the one action that waits, or for the card shown. Gives the run of the first. */
+  approve(shown?: ApprovalCard): Promise<string>;
+  /**
+   * Goes on in a process of its own, started by `main.ts` on the same data, port and keys, which a test can kill. The
+   * daemon before it has ended, so `host` and `store` are of no more use. A daemon keeps its database to itself: `rows`,
+   * and what is made of it, work again when the process has ended. Until then the phone sees what there is.
+   */
+  asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
 }
 
 /**
@@ -109,7 +117,7 @@ export async function wholeDaemon(
     modelClock?: Clock;
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
-    swap?: (m: DaemonModule) => DaemonModule;
+    swap?: (m: DaemonModule, root: string) => DaemonModule;
     /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
     backup?: { root: string; key: string };
     /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
@@ -121,6 +129,8 @@ export async function wholeDaemon(
     secrets?: Record<string, string>;
     /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
     update?: { version: string; fixtures: FixtureMap; proves: ProvenanceCheck; free?: () => Promise<number> };
+    /** What Xinu Host answers. */
+    fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The module of this name is not there. */
@@ -155,7 +165,7 @@ export async function wholeDaemon(
     },
   });
   const mac = new FakeHelper({
-    fixtures: o.update?.fixtures ?? {},
+    fixtures: { ...o.fixtures, ...o.update?.fixtures },
     ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
@@ -200,7 +210,7 @@ export async function wholeDaemon(
         () => link,
       )
         .filter((e) => e.module.name !== o.without)
-        .map((e) => ({ ...e, module: o.swap?.(e.module) ?? e.module }))
+        .map((e) => ({ ...e, module: o.swap?.(e.module, root) ?? e.module }))
         .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
     ],
@@ -224,7 +234,9 @@ export async function wholeDaemon(
       serve: (h) => h.port('gateway').listen(),
     },
   });
-  onEnd(t, () => running.stop());
+  let stopped: Promise<void> | null = null;
+  const stop = (): Promise<void> => (stopped ??= running.stop());
+  onEnd(t, stop);
 
   /** What the owner sets up and signs, so that a model may be asked. `by`: once more, after a restore. */
   const signIns = (tx: Tx, by?: Signer): void => {
@@ -244,7 +256,27 @@ export async function wholeDaemon(
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
   if (o.again === undefined) await phone.pair(host.port('pairing').begin().qr);
-  const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
+  const rows: WholeDaemon['rows'] = (sql, ...params) => {
+    if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));
+    const db = new DatabaseSync(dir.database, { readOnly: true });
+    try {
+      return db.prepare(sql).all(...params);
+    } finally {
+      db.close();
+    }
+  };
+  const yes = async (card: ApprovalCard, digest: string): Promise<void> => {
+    const { actionId, epoch, expiresAt, policyVersion } = card;
+    const said: ApprovalBody = {
+      ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
+      ...{ deviceId: phone.id, nonce: phone.nonce() },
+    };
+    const body = canonicalJson(said as unknown as JsonObject);
+    if (phone.approve === null) throw new Error('this device cannot approve');
+    const { keyId } = phone.approve;
+    const authority = { kind: 'approval', body, keyId, signature: phone.approve.sign(body) };
+    await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
+  };
   const x: WholeDaemon = {
     ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
     later: (ms) => void (passed += ms),
@@ -265,24 +297,28 @@ export async function wholeDaemon(
     async ask(threadId, text) {
       return x.settled((await phone.send(threadId, text))['runId'] as string);
     },
-    async approve() {
+    async approve(shown) {
+      if (shown !== undefined) {
+        await yes(shown, sha256Hex(shown.digestInput));
+        return '';
+      }
       const [card] = rows(
         `SELECT c.action_id, c.run_id, c.body, a.digest FROM cards c JOIN actions a ON a.id = c.action_id
          WHERE c.kind = 'approval' AND c.state = 'open'`,
       );
       if (card === undefined) throw new Error('nothing waits for a yes');
-      const { epoch, expiresAt, policyVersion } = JSON.parse(String(card['body'])) as ApprovalCard;
-      const [actionId, digest] = [String(card['action_id']), String(card['digest'])];
-      const said: ApprovalBody = {
-        ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
-        ...{ deviceId: phone.id, nonce: phone.nonce() },
-      };
-      const body = canonicalJson(said as unknown as JsonObject);
-      if (phone.approve === null) throw new Error('this device cannot approve');
-      const { keyId } = phone.approve;
-      const authority = { kind: 'approval', body, keyId, signature: phone.approve.sign(body) };
-      await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
+      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']));
       return String(card['run_id']);
+    },
+    async asProcess(env = {}) {
+      await stop();
+      const d = await startDaemon(t, {
+        ...{ data: root, port, env },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets) },
+      });
+      // Its gateway listens before any module begins to work.
+      await d.logged('module.ready');
+      return d;
     },
   };
   return x;

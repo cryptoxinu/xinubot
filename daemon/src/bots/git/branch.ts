@@ -1,16 +1,28 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineFaultPoints, fault } from '../../engine/fault.ts';
-import { FRESH, OID, Objects, putFile } from './objects.ts';
+import { staged } from './beside.ts';
+import { readCommit, writeCommit } from './commits.ts';
+import { FRESH, OID, Objects, flushFolder, putFile } from './objects.ts';
 import { type RefLock, lockFile } from './ref-lock.ts';
-import { filesUnder } from './trees.ts';
+import { changedTree, filesUnder } from './trees.ts';
 
 FAULT: defineFaultPoints('home-branch', ['home_locked']);
 
 const BRANCH = 'refs/heads/main';
 /** Commits made by hand that nobody has been asked about yet, each under its own name. */
 const KEPT = 'refs/xinu/kept';
+/**
+ * What the owner made by hand and nobody is asked about any more: commits, and texts that were staged. It is theirs, so
+ * it keeps a name for good, and goes along when the history is written anew.
+ */
+const DONE = 'refs/xinu/done';
+/** What git leaves here while a merge, a rebase or the like waits for the owner. */
+const AT_WORK = [
+  ...['MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply', 'sequencer'],
+  'BISECT_LOG',
+];
 /** No reflog, so that nothing remembers an old commit, and no tidying up by itself. */
 const CONFIG = `[core]
 \trepositoryformatversion = 0
@@ -64,6 +76,49 @@ export class Repository {
     return new Map([...rows].map(([, oid = '', ref = '']) => [ref, oid]));
   }
 
+  /** Every other name with what it points to: branches and tags of the owner, a stash, what was fetched. */
+  others(): Map<string, string> {
+    const found = this.#packed();
+    const walk = (at: string): void => {
+      const entries = existsSync(join(this.dir, at))
+        ? readdirSync(join(this.dir, at), { withFileTypes: true })
+        : [];
+      for (const e of entries) {
+        const ref = `${at}/${e.name}`;
+        if (e.isDirectory()) walk(ref);
+        // Git gives no name such an end.
+        else if (!e.name.endsWith('.lock') && !e.name.startsWith(FRESH) && e.name !== '.DS_Store')
+          found.set(ref, this.#read(ref).trim());
+      }
+    };
+    walk('refs');
+    return new Map(
+      [...found].filter(
+        ([ref]) => ref !== BRANCH && ![KEPT, DONE].some((ours) => ref.startsWith(`${ours}/`)),
+      ),
+    );
+  }
+  /** Whether git is in the middle of something. Its index and HEAD hold the state of that, so nobody may move them. */
+  isAtWork(): boolean {
+    return AT_WORK.some((name) => existsSync(join(this.dir, name)));
+  }
+  /** Where the branch stood before git moved it last. */
+  before(): string | null {
+    const oid = this.#read('ORIG_HEAD').trim();
+    return OID.test(oid) ? oid : null;
+  }
+  /** The settings of another folder, and what it runs and leaves out, in the place of ours. */
+  takeSettings(from: Repository): void {
+    for (const name of ['config', 'description', 'hooks', 'info']) {
+      rmSync(join(this.dir, name), { recursive: true, force: true });
+      if (lstatSync(join(from.dir, name), { throwIfNoEntry: false }) !== undefined)
+        cpSync(join(from.dir, name), join(this.dir, name), { recursive: true, verbatimSymlinks: true });
+    }
+    // A list of commits that git makes for others. It would name the old ones.
+    rmSync(join(this.dir, 'info', 'refs'), { force: true });
+    flushFolder(this.dir);
+  }
+
   /** Where somebody can have committed: on the branch, and where HEAD stands when it was moved from there. */
   heads(): string[] {
     const head = this.#read('HEAD').trim();
@@ -87,21 +142,38 @@ export class Repository {
     for (const head of this.heads()) if (!isOurs(head)) this.keep(head, head);
   }
   keep(name: string, commit: string): void {
-    mkdirSync(join(this.dir, KEPT), { recursive: true, mode: 0o700 });
-    putFile(join(this.dir, KEPT, name), `${commit}\n`);
+    this.#name(KEPT, name, commit);
+  }
+  /** Nobody is asked about this one any more, or about a part of it. It stays as the owner made it. */
+  putAside(name: string): void {
+    const commit = this.kept().get(name);
+    if (commit !== undefined && !this.done().has(name)) this.keepDone(name, commit);
+  }
+  keepDone(name: string, commit: string): void {
+    this.#name(DONE, name, commit);
+  }
+  #name(folder: string, name: string, commit: string): void {
+    mkdirSync(join(this.dir, folder), { recursive: true, mode: 0o700 });
+    putFile(join(this.dir, folder, name), `${commit}\n`);
   }
   /** Each by the id that the commit had when it was found. */
   kept(): Map<string, string> {
-    const dir = join(this.dir, KEPT);
+    return this.#named(KEPT);
+  }
+  done(): Map<string, string> {
+    return this.#named(DONE);
+  }
+  #named(folder: string): Map<string, string> {
+    const dir = join(this.dir, folder);
     const names = [
       ...(existsSync(dir) ? readdirSync(dir) : []),
       ...[...this.#packed().keys()].flatMap((ref) =>
-        ref.startsWith(`${KEPT}/`) ? [ref.slice(KEPT.length + 1)] : [],
+        ref.startsWith(`${folder}/`) ? [ref.slice(folder.length + 1)] : [],
       ),
     ];
     const found = new Map<string, string>();
     for (const name of names.filter((n) => OID.test(n)).sort()) {
-      const commit = this.#commitOf(`${KEPT}/${name}`);
+      const commit = this.#commitOf(`${folder}/${name}`);
       if (commit !== null) found.set(name, commit);
     }
     return found;
@@ -117,9 +189,9 @@ export class Repository {
 
   /**
    * Moves the branch, and the index with it, so that `git status` shows what the owner changed and nothing else.
-   * The index is made anew each time, so it may get lost. A commit that somebody made by hand is kept first, and none is
-   * made between the two, because git waits for the same locks. While git holds one the branch stays where it is, and
-   * the next look moves it.
+   * The index is made anew each time. A commit that somebody made by hand is kept first, and so is a text that is
+   * staged, and none is made between the two, because git waits for the same locks. While git holds one the branch
+   * stays where it is, and the next look moves it.
    */
   moveTo(commit: string, tree: string, isOurs: (commit: string) => boolean): void {
     const branch = this.#lock(BRANCH, commit);
@@ -129,6 +201,7 @@ export class Repository {
     try {
       if (branch === null || (isElsewhere && head === null)) return;
       this.keepHeads((at) => at === commit || isOurs(at));
+      this.#keepStaged(commit, tree);
       putFile(join(this.dir, 'index'), indexOf(filesUnder(this.objects, tree)), false);
       FAULT: fault('home_locked');
       head?.put();
@@ -138,10 +211,42 @@ export class Repository {
       branch?.release();
     }
   }
-  /** Nobody commits here any more: the folder is about to go. */
-  close(): void {
-    this.#lock(BRANCH, '');
-    this.#lock('HEAD', '');
+  /** What is staged and stands in no commit loses its name with the index, so it gets a commit of its own. */
+  #keepStaged(parent: string, tree: string): void {
+    const has = (at: string): ((s: { path: string; oid: string }) => boolean) => {
+      const files = filesUnder(this.objects, at);
+      return ({ path, oid }) => files.get(path) === oid;
+    };
+    const now = has(tree);
+    // What git only means to add, and what it has lost, has no text.
+    let left = this.staged().filter((s) => !now(s) && this.objects.has(s.oid));
+    for (const commit of [...this.heads(), ...this.kept().values(), ...this.done().values()]) {
+      if (left.length === 0) return;
+      const there = has(readCommit(this.objects, commit).tree);
+      left = left.filter((s) => !there(s));
+    }
+    if (left.length === 0) return;
+    const { objects } = this;
+    const blobs = new Map(left.map(({ path, oid }) => [path, oid]));
+    const { at } = readCommit(objects, parent);
+    const message = 'staged by hand\n';
+    const made = writeCommit(objects, { tree: changedTree(objects, tree, blobs), parent, at, message });
+    this.keepDone(made, made);
+  }
+  /** What stands in the index, and nothing when it cannot be read. */
+  staged(): { path: string; oid: string }[] {
+    try {
+      return staged(this.dir);
+    } catch {
+      return [];
+    }
+  }
+  /** Nobody commits here any more: the folder is about to go. What it answers lets git in again. */
+  close(): () => void {
+    const locks = [this.#lock(BRANCH, ''), this.#lock('HEAD', '')];
+    return () => {
+      for (const lock of locks) lock?.release();
+    };
   }
   #lock(ref: string, says: string): RefLock | null {
     return lockFile(join(this.dir, ref), `${says}\n`);

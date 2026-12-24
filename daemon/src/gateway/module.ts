@@ -2,7 +2,10 @@ import type { RouteId } from '@xinu/proto';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { Mutations } from '../routes.ts';
+import { Intake, type IntakeOptions } from '../vault/intake.ts';
+import { OwnerWords } from './accept.ts';
 import { Devices } from './devices.ts';
+import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
 import { Offers } from './offers.ts';
@@ -17,6 +20,7 @@ import { mountDevices } from './routes/devices.ts';
 import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
+import { mountVault } from './routes/vault.ts';
 import { GatewayServer } from './server.ts';
 import { Streams } from './stream.ts';
 import { Sync } from './sync.ts';
@@ -26,6 +30,7 @@ export function gatewayModule(o: {
   listener: Listener;
   release: boolean;
   only?: ReadonlySet<RouteId>;
+  recognise?: IntakeOptions['recognise'];
 }): DaemonModule {
   let host: Host;
   let startedAt = 0;
@@ -106,12 +111,20 @@ export function gatewayModule(o: {
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string => o.listener.address;
       pairing = new Pairing({ host: h, devices, offers, owners, newDeviceId, address, release: o.release });
+      const intake = new Intake({
+        ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
+        ...{ redactor: () => host.port('redactor'), log: () => host.log },
+        ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
+      });
+      const files = new FileIntake({ host: h, intake });
+      const words = new OwnerWords({ host: h, intake, devices });
       parts = {
-        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence },
+        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence, intake, words, files },
         sync: new Sync({ host: h, owners }),
         only: o.only ?? null,
       };
 
+      host.provide('fileWords', files);
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);
@@ -121,6 +134,7 @@ export function gatewayModule(o: {
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);
+      mountVault(parts);
       mountDevices(parts);
       mountSystem(parts);
     },

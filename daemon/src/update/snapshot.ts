@@ -8,6 +8,7 @@ import type { AccountNote } from '../restore/journal.ts';
 import { snapshotOf } from '../restore/fetch.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
+import { knowsAll } from '../store/migrate.ts';
 
 /** `previous/snapshot/snapshot.json`, written last: without it the copy is not whole and counts as none. */
 export interface SnapshotNote {
@@ -156,14 +157,13 @@ export function leftBehind(database: string): { epoch: number; accounts: Account
     db?.close();
   }
 }
-/** The version of the schema that lies there; null when nobody can say. */
-export function schemaOf(database: string): number | null {
+/** Whether this program knows every migration of the database there; null when nobody can say. */
+export function isReadable(database: string): boolean | null {
   if (!existsSync(database)) return null;
   let db: SqlDriver | null = null;
   try {
     db = openDatabase(database, { waitMs: 1000, readOnly: true });
-    const v = Number(db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.['value']);
-    return Number.isSafeInteger(v) ? v : null;
+    return knowsAll(db);
   } catch {
     return null;
   } finally {

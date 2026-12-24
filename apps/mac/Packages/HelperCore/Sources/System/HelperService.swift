@@ -26,13 +26,15 @@ public final class HelperService: Sendable {
     public var handlers: [String: any NamespaceHandling]
     /// Nil in a build that cannot be updated from elsewhere.
     public var updates: UpdateDesk?
+    public var files: OwnerFiles
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
       notices: any Notifying, prompts: any OwnerPrompts, permissions: any Permissions,
       clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
       dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
-      handlers: [String: any NamespaceHandling] = [:], updates: UpdateDesk? = nil
+      handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles(),
+      updates: UpdateDesk? = nil
     ) {
       self.state = state
       self.secrets = secrets
@@ -48,6 +50,7 @@ public final class HelperService: Sendable {
       self.wantsEnclave = wantsEnclave
       self.handlers = handlers
       self.updates = updates
+      self.files = files
     }
   }
 
@@ -177,7 +180,10 @@ final class HelperSession: Sendable {
       guard let desk = service.parts.updates else { throw PlaceFault.updaterMissing.failure }
       return try await desk.answer(method, params)
     }
-    guard service.switches.isOn(namespace) else { throw switchedOff(namespace) }
+    // The vault takes in what the owner gives from the first start, so it has no switch.
+    guard namespace == "vault" || service.switches.isOn(namespace) else {
+      throw switchedOff(namespace)
+    }
     if namespace == "cred", hasCriticalFault() {
       throw HelperFailure(.policyBlocked, "a protection of this Mac is off")
     }
@@ -221,6 +227,13 @@ final class HelperSession: Sendable {
     let parts = service.parts
     switch method {
     case .systemSessionState: return try jsonValue(parts.mac.session())
+    case .systemFilePlace:
+      let p = try fromJSON(FilePlaceParams.self, params)
+      return try jsonValue(try await parts.files.answer { try $0.place(p.path) })
+    case .systemFilePublish:
+      let p = try fromJSON(FilePublishParams.self, params)
+      try await parts.files.answer { try $0.publish(p) }
+      return .object(["ok": .bool(true)])
     case .systemKeepAwake:
       let p = try fromJSON(KeepAwakeParams.self, params)
       return .object([

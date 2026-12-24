@@ -62,7 +62,9 @@
         if drawn.contains(where: { String(localized: $0.title).isEmpty }) {
           problems.append("\(fixture.name): an action without a title")
         }
-        if state != .open, drawn.contains(where: { !$0.afterExpiry }) {
+        if state != .open,
+          drawn.contains(where: { state == .resolved ? !$0.afterAnswer : !$0.afterExpiry })
+        {
           problems.append("\(fixture.name): an action on a card that is \(state.rawValue)")
         }
         status.outbox = .queued

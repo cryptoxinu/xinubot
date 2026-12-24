@@ -1,0 +1,159 @@
+{
+  "example": 14,
+  "name": "What is left, by when, and a row to tap",
+  "wish": "How much of the kitchen is still open, and when is it paid?",
+  "bot": "ledger",
+  "now": "2027-03-11T09:38",
+  "view": {
+    "v": 1,
+    "id": "vw_01JZ0000000000000000000017",
+    "rev": 1,
+    "title": "The kitchen",
+    "blocks": [
+      {
+        "type": "stat",
+        "id": "open",
+        "label": "Still to pay",
+        "value": {
+          "rule": "left",
+          "a": "9,400 EUR",
+          "b": {
+            "rule": "sum",
+            "of": {
+              "block": "paid",
+              "field": "cost"
+            }
+          },
+          "unit": "EUR",
+          "result": 5697.5
+        }
+      },
+      {
+        "type": "stat",
+        "id": "fitters",
+        "label": "Until the fitters come",
+        "value": {
+          "rule": "until",
+          "a": "2027-04-06",
+          "result": 26
+        }
+      },
+      {
+        "type": "slider",
+        "id": "aside",
+        "label": "Set aside a month",
+        "value": 600,
+        "min": 200,
+        "max": 1500,
+        "step": 100,
+        "unit": "EUR"
+      },
+      {
+        "type": "stat",
+        "id": "months",
+        "label": "Months until it is paid",
+        "value": {
+          "rule": "per",
+          "a": "open",
+          "b": "aside",
+          "result": 9.49583333333
+        }
+      },
+      {
+        "type": "table",
+        "id": "paid",
+        "title": "Paid so far",
+        "columns": [
+          {
+            "key": "what",
+            "title": "For"
+          },
+          {
+            "key": "day",
+            "title": "Day",
+            "kind": "date"
+          },
+          {
+            "key": "cost",
+            "title": "Paid",
+            "kind": "money",
+            "unit": "EUR"
+          }
+        ],
+        "rows": [
+          {
+            "id": "oven",
+            "cells": {
+              "what": "Oven",
+              "day": "2027-02-12",
+              "cost": 1240
+            }
+          },
+          {
+            "id": "worktop",
+            "cells": {
+              "what": "Worktop, first half",
+              "day": "2027-02-26",
+              "cost": 1850
+            }
+          },
+          {
+            "id": "tiles",
+            "cells": {
+              "what": "Tiles",
+              "day": "2027-03-04",
+              "cost": 612.5
+            }
+          }
+        ],
+        "total": ["cost"],
+        "foot": [
+          {
+            "rule": "sum",
+            "of": {
+              "block": "paid",
+              "field": "cost"
+            },
+            "result": 3702.5,
+            "unit": "EUR"
+          }
+        ]
+      },
+      {
+        "type": "list",
+        "id": "next",
+        "title": "To pay next",
+        "unit": "EUR",
+        "rows": [
+          {
+            "id": "half",
+            "title": "Worktop, second half",
+            "at": "2027-04-06",
+            "end": 1850,
+            "action": "draft",
+            "readAt": "2027-03-11T07:40:00Z"
+          },
+          {
+            "id": "fit",
+            "title": "Fitters",
+            "at": "2027-04-09",
+            "end": 2400,
+            "action": "draft",
+            "readAt": "2027-03-10T16:05:00Z"
+          }
+        ]
+      }
+    ],
+    "asOf": 1804694700000,
+    "lead": "open",
+    "actions": [
+      {
+        "id": "draft",
+        "label": "Draft the transfer",
+        "does": {
+          "ask": "Draft the transfer for this one. Do not send it."
+        }
+      }
+    ]
+  }
+}

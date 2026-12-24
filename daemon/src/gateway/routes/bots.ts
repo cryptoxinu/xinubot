@@ -10,6 +10,8 @@ import type {
 } from '@xinu/proto';
 import type { Edits } from '../../bots/edits.ts';
 import type { Ends, Knowledge } from '../../bots/ends.ts';
+import { type FileWords, type SealedFile, asSealed } from '../../bots/file-words.ts';
+import { kindOf } from '../../bots/home-paths.ts';
 import { recordOf } from '../../bots/roster.ts';
 import type { Roster } from '../../bots/roster.ts';
 import type { HomeRepo } from '../../bots/home-repo.ts';
@@ -18,7 +20,7 @@ import { XinuError } from '../../errors.ts';
 import type { BotModels } from '../../runtime/planner.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { Visibility } from '../private.ts';
-import type { Store } from '../../store/index.ts';
+import type { Store, Tx } from '../../store/index.ts';
 
 export interface BotRoutes {
   store: () => Store;
@@ -28,6 +30,8 @@ export interface BotRoutes {
   ends: Ends;
   models: BotModels;
   knowledge: () => Knowledge | null;
+  /** What takes a value out of a file that the owner writes. */
+  words: () => FileWords | null;
 }
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 
@@ -58,13 +62,10 @@ export function mountBots(o: BotRoutes): void {
   });
 
   mount<RouteInput<FileEditRequest>, FileEditAnswer>('POST /bots/{slug}/files', {
-    handle(t, { params, body }, c) {
-      const root = `bots/${params['slug'] ?? ''}/`;
-      const path = body.path.startsWith('bots/') ? body.path : root + body.path;
-      if (!path.startsWith(root))
-        throw new XinuError('invalid_argument', 'this is a file of another bot', { field: 'path' });
-      return ok(editFile(o, t, { ...body, path }, c.deviceId));
-    },
+    prepare: ({ params, body }) => sealed(o, { path: pathOf(params, body), text: body.text }),
+    undo: (prepared) => o.words()?.undo(prepared as SealedFile | undefined),
+    handle: (t, { params, body }, c, prepared) =>
+      editFile(o, t, { ...body, path: pathOf(params, body) }, c.deviceId, prepared),
   });
 
   mount<RouteInput<ArchiveRequest>, ArchiveAnswer>('POST /bots/{slug}/archive', {
@@ -98,22 +99,43 @@ export function mountBots(o: BotRoutes): void {
   });
 }
 
+/** A file of the bot that the route names. */
+function pathOf(params: Readonly<Record<string, string>>, { path }: FileEditRequest): string {
+  const root = `bots/${params['slug'] ?? ''}/`;
+  const whole = path.startsWith('bots/') ? path : root + path;
+  if (!whole.startsWith(root))
+    throw new XinuError('invalid_argument', 'this is a file of another bot', { field: 'path' });
+  return whole;
+}
+
+/** Before the transaction of an edit: takes its values out and has them sealed. */
+export async function sealed(
+  { words }: Pick<BotRoutes, 'words'>,
+  { path, text }: { path: string; text: string | null },
+): Promise<SealedFile | undefined> {
+  return text === null || kindOf(path) === null ? undefined : words()?.take({ path, text });
+}
+
 /** An edit of the owner on a route. */
 export function editFile(
-  o: Pick<BotRoutes, 'edits'>,
-  t: Parameters<Edits['apply']>[0],
+  o: Pick<BotRoutes, 'edits' | 'words'>,
+  t: Tx,
   { path, text, baseCommit }: Pick<FileEditRequest, 'path' | 'text' | 'baseCommit'>,
   deviceId: string,
-): FileEditAnswer {
+  prepared: unknown,
+): { status: number; response: FileEditAnswer; blind: boolean } {
   if (path.startsWith('rules/'))
     throw new XinuError('invalid_argument', 'a rule changes as a change of the policy', {
       ...{ field: 'path', route: 'POST /policy/pending' },
     });
   o.edits.requireBase(t, path, baseCommit);
-  return o.edits.apply(t, {
-    ...{ verb: 'edit', files: [{ path, text }], origin: 'owner' },
+  const file = prepared as SealedFile | undefined;
+  o.words()?.write(t, file);
+  const response = o.edits.apply(t, {
+    ...{ verb: 'edit', files: [asSealed({ path, text }, file)], origin: 'owner' },
     actor: { kind: 'owner', deviceId },
   });
+  return { status: 200, response, blind: file?.holds === true };
 }
 
 /** What waits for the owner and is about this bot, oldest first. */
