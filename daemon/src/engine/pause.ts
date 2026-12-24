@@ -4,11 +4,22 @@ import { cancelActive } from './cancel.ts';
 import { noteUnchecked } from './health.ts';
 import { GRACE_MS } from './lease.ts';
 import { holdAll } from './owner-dispatch.ts';
-import { isPaused, readAction } from './rows.ts';
+import { EXPECTED_BACK, isPaused, meta, readAction } from './rows.ts';
 import type { PauseSwitch as PauseParts } from './types.ts';
 
 const setPaused = (t: Tx, value: '0' | '1'): void =>
   void t.prepare("UPDATE meta SET value = ? WHERE key = 'paused'").run([value]);
+
+/** Null takes it away. */
+function setExpectedBack(t: Tx, at: number | null, now: number): void {
+  t.prepare('DELETE FROM meta WHERE key = ?').run([EXPECTED_BACK]);
+  if (at !== null)
+    t.prepare('INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)').run([
+      EXPECTED_BACK,
+      String(at),
+      now,
+    ]);
+}
 
 /** How long a barrier stands on the word of `begin` alone, when no switch is written after it. */
 const UNWRITTEN_MS = 5000;
@@ -37,21 +48,37 @@ export class PauseSwitch implements PauseParts {
     this.#later();
   }
 
-  write(t: Tx, on: boolean, by: string): void {
+  write(t: Tx, on: boolean, by: string, expectedBackAt?: number): void {
     const e = this.#e;
+    const now = e.clock.now();
+    // A time that is no use never stands in the way of a pause.
+    const known = on && Number.isSafeInteger(expectedBackAt) && Number(expectedBackAt) > now;
+    const back = known ? Number(expectedBackAt) : null;
     const { afterCommit, afterRollback } = openOf(t);
     const agree = (): void => this.#agree();
     afterCommit.push(agree);
     afterRollback.push(agree);
     if (on) e.paused = true;
-    if (isPaused(t) === on) return;
-    setPaused(t, on ? '1' : '0');
-    // Also on a resume, for what was approved meanwhile: a resume sends nothing.
-    holdAll(e, t);
-    if (on) noteUnchecked(t);
+    const turns = isPaused(t) !== on;
+    if (!turns && (back === null || meta(t, EXPECTED_BACK) === String(back))) return;
+    setExpectedBack(t, back, now);
+    if (turns) {
+      setPaused(t, on ? '1' : '0');
+      // Also on a resume, for what was approved meanwhile: a resume sends nothing.
+      holdAll(e, t);
+      if (on) noteUnchecked(t);
+    }
     // The switch works also when the audit log does not.
-    e.trail.note(t, { kind: on ? 'pause' : 'resume', body: { by } });
-    t.append({ type: on ? 'system.paused' : 'system.resumed', payload: { by } });
+    e.trail.note(t, {
+      kind: on ? 'pause' : 'resume',
+      body: { by, ...(back === null ? {} : { expectedBackAt: back }) },
+    });
+    if (on)
+      t.append({
+        type: 'system.paused',
+        payload: { by, ...(back === null ? {} : { nextExpectedAt: back }) },
+      });
+    else t.append({ type: 'system.resumed', payload: { by } });
   }
 
   /**
@@ -75,9 +102,9 @@ export class PauseSwitch implements PauseParts {
     e.store.tx((t) => e.leases.endAll(t));
   }
 
-  async set(on: boolean, by: string): Promise<void> {
+  async set(on: boolean, by: string, expectedBackAt?: number): Promise<void> {
     if (on) this.begin();
-    this.#e.store.tx((t) => this.write(t, on, by));
+    this.#e.store.tx((t) => this.write(t, on, by, expectedBackAt));
     await this.after();
   }
 
