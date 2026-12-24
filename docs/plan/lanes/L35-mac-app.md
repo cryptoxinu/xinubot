@@ -5,7 +5,7 @@
 | Phase | L35a: 2. L35b: 5 |
 | Size | L35a: L. L35b: M |
 | Needs | L35a: L08, L09b. L35b: L25b, L35a |
-| Unblocks | L35a: L35b. Both: L33 |
+| Unblocks | L35a: L35b, L89a. Both: L33 |
 | Branch | `lane/L35a-mac-app`; `lane/L35b-mac-desktop` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.

@@ -5,7 +5,7 @@
 | Phase | 2 |
 | Size | M |
 | Needs | L05 |
-| Unblocks | L12, L13a, L14, L15, L19a, L20a, L24, L27, L34, L36a |
+| Unblocks | L12, L13a, L14, L15, L19a, L20a, L24, L27a, L34, L36a |
 | Branch | `lane/L11-bots-and-spaces` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -170,7 +170,7 @@ its history is `content`, `meta.home_commit` is `metadata`. App surfaces: none.
 | 4 | **Reads use the commit in `meta.home_commit`, never the working files.** At start, and at most once a minute while a client is connected, code compares files and branch with it. Each difference becomes one open proposal of kind `home_edit`, origin `untrusted`, shown as a card with a diff, because any program of this user can edit a file. Accepting commits it with origin `owner`; rejecting restores the file. |
 | 5 | A file that does not parse, breaks a cap or is a link is refused with `invalid_argument` and the field name. When the bad file came from disk, the last good version stays in force and one `notice` card says so. |
 | 6 | Caps are those of `07-contracts.md`, section 10, counted in Unicode code points. Longer text is refused, never cut. |
-| 7 | All text passes the L01 `Redactor`, then every check added with `addCheck`, before it is committed. |
+| 7 | All text passes the L01 `Redactor`, then every check added with `addCheck`, before it is committed. **Held for L89 (R-388):** a commit under `skills/` with the actor `owner` and no `proposalId` is valid, which is how what the owner said is saved at once; `addCheck` takes a glob that names a JSON file inside a skill folder (`**/skills/*/task.json`, `**/skills/*/sites/*.json`). |
 | 8 | Nothing here pushes; a remote added by hand shows in health. Below the free-disk floor a commit gives `disk_low`. |
 | 9 | `baseCommit` must be the last commit that touched the file, otherwise `conflict` with the current text. |
 | 10 | `revert` makes a new commit with the inverse change. A bot edited and then reverted has the same tree id as before. If a later change touched the same lines, the answer is `conflict` and nothing changes. |

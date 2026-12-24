@@ -409,7 +409,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `task` | A | read: `list`. internal_write: `create`, `update`, `handoff` | per_result: the labels of the task | L14 |
 | `consult_bot` | A | read: `consult` | per_result: the labels of the peer | L14 |
 | `spawn_task` | A | read: `check`. internal_write: `spawn`, `message`, `stop` | per_result: the labels of the child | L14 |
-| `skill` | A | read: `load` | per_result: untrusted when the skill is third-party | L27 |
+| `skill` | A | read: `load`. internal_write: `teach`, which takes ids of the owner's own messages and no text (R-373) | per_result: untrusted when the skill is third-party | L27a; `teach` is L89a's |
 | `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |

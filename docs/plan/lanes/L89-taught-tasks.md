@@ -232,7 +232,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | # | Rule |
 |---|---|
 | 25 | The plan row is written before any source is opened, and holds what R-376, point 1, lists. Only an owner message makes a new revision. |
-| 26 | `block` gives L05 the text for the field `task`: the title, each rule's words, the step in work, the steps left by number and first six words. At most 700 tokens: over that, steps are cut to numbers, never rules. Its labels are the owner's. |
+| 26 | `block` gives L05 the text for the field `task`: the title, each rule's words, and the steps by number and first six words. At most 700 tokens: over that, steps are cut to numbers, never rules. Its labels are the owner's. It is built at the start of a run and of each leg and is the same on every step of it (L05, rule 5); after each step code adds where the run stands to that step's result. |
 | 27 | Every child of the run gets the same block with its own part of the plan. `spawn_task` from a task run without it is refused. |
 | 28 | `before` runs on every action of the run and its children, after the policy engine and never instead of it. A check that forbids answers `policy_blocked` with the rule's words; no mode, grant or approval overrides one of his rules. |
 | 29 | `ask_before` raises one approval card that quotes the rule; the ordinary engine still decides after it. |

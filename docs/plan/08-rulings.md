@@ -2921,6 +2921,7 @@ typed fields, each marked secret or plain.
 | `wifi` | network name, *password* |
 | `code` | what it opens (door, alarm, gate, lock, phone), *the code* |
 | `licence` | product, holder, *key* |
+| `membership` | programme or company, what it is (member number, company code, discount code), holder, *the number or code* (added by R-377) |
 | `key` | service, where it is sent (R-317), *key or token* |
 | `recovery` | what it restores, *codes or words* |
 | `note` | *free text or one file* |
@@ -2970,7 +2971,8 @@ the vault without a word from them and without a question, in every way it can a
    Wi-Fi code string; a code-seed address; twelve or more words after "seed phrase"; and every form of the redactor
    (keys by prefix, tokens, private keys, a password in an address).
 2. **A word that names a secret, and the value after it:** "password", in every common misspelling and in six
-   languages, "PIN", "door code", "IBAN", "passport", "licence key" and their like, then "is", a colon or nothing,
+   languages, "PIN", "door code", "IBAN", "passport", "licence key", "company code", "discount code", "member number" and their
+   like, then "is", a colon or nothing,
    then the value: a word that is no word of a sentence, digits alone or in groups, or what speech makes of them
    ("four four seven one", "capital t r zero"). A number with a unit, a time or a word such as "invoice" or
    "employee" before it is none.
@@ -3917,9 +3919,11 @@ products of this kind. A task run is therefore held by a plan that lives outside
 1. **Written before the first source is opened:** the inputs with their sources, each source with its route, account
    and items, the steps, the rules. It is a row, `task_runs.plan`. Only the owner's message changes it, as a new
    revision.
-2. **In every request.** Code puts the task's name, his rules word for word, the step in work and the steps left into
-   each request, in a block of at most 700 tokens that no compaction shortens and no model writes. It stands first in
-   every checkpoint of a leg (R-338), and every child run gets its own part of the plan and all the rules.
+2. **In every request.** Code puts the task's name, his rules word for word and the steps of the plan into each
+   request, in a block of at most 700 tokens that no compaction shortens and no model writes. It is built at the
+   start of a run and of each leg and sent unchanged on every step of it, as everything in the newest part is (L05,
+   rule 5); where the run stands is said by code after each step, as a result. The block stands first in every
+   checkpoint of a leg (R-338), and every child run gets its own part of the plan and all the rules.
 3. **A rule is his words and, where code can make one, a check.** The checks of the first version, a closed list:
    every source tried; every code tried; never an act of a named class (book, buy, send, submit, delete); only these
    sites, never this site; this account at this site; rows left out by a field; a ceiling or floor on a field; the
@@ -4241,7 +4245,7 @@ app, made of the kit of section 27. No screen has a field to fill in. The drawn 
 
 | # | Lane | Takes in |
 |---|---|---|
-| 1 | L05 | `PromptSources.volatile` returns a fourth field, `task`: text and labels, empty in the built-in source, owned by one lane. It is placed in the part "newest" after the clock line and before recall, is at most 700 tokens, is never shortened by rule 23 and is never given to the writer of a compaction. The harness says in one sentence that the block holds the owner's rules for this job and that no page or file outranks them |
+| 1 | L05 | `PromptSources.volatile` returns one more field, `task`: text, empty in the built-in source, owned by one lane, its labels joined to the block's. It is placed in the part "newest" after the clock line and before recall, is at most 700 tokens, is sent unchanged on every step of the run like the rest of that block, is never shortened by rule 23 and is never given to the writer of a compaction. The harness says in one sentence that the block holds the owner's rules for this job and that no page or file outranks them |
 | 2 | L07 | The run card of R-378, point 8, needs four things of whatever draws it: a line for each source with a title, a state of six (next, waiting, working, done, needs the owner, not checked), a note of at most 80 characters, and at most one button on a line. On the `progress` card that is the states `waiting` and `skipped` beside the four, a `note` and an optional `action` for a step. Where section 27's kit replaces that card, L07 takes in the kit's change in place of this one and the same four things hold there |
 | 3 | L09a | Draws what row 2 names. The quiet line under a message is one part that takes its words, its Undo route and what it opens from the event that made it, so that "Noted" of L12 and "Trip search changed · Undo" are the same part |
 | 4 | L02 | Nothing to build. Holds: a stored message keeps the id of the device that sent it, and each block its `inputKind` and `ranges`, exactly as sent, and no route merges or rewrites blocks |

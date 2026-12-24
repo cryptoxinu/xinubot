@@ -5,7 +5,7 @@
 | Phase | 1 |
 | Size | M |
 | Needs | L05, L06 |
-| Unblocks | L10, L16, L19a, L23, L27, L28a, L31 |
+| Unblocks | L10, L16, L19a, L23, L27a, L28a, L31 |
 | Branch | `lane/L07-core-tools` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -64,7 +64,7 @@ Paths are absolute, or relative to the workspace. `~` and environment variables 
 | `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true), `missing?` (at most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused`; R-178) | `cardId`, `status` (`answered`, `expired`, `cancelled`), `option?`, `text?` | internal_write |
 | `send_card.text` | `markdown` (1 to 20,000) | `cardId` | internal_write |
 | `send_card.file` | `path`, `name?` | `cardId`, `blob`; a handler from `registerFilePreview(suffix, fn)` may check the file and fill the card's `preview` (used by L27) | internal_write |
-| `send_card.progress` | `title`, `steps[]` of `label`, `state` (`todo`, `doing`, `done`, `failed`; 1 to 20), `cardId?` to update | `cardId` | internal_write |
+| `send_card.progress` | `title`, `steps[]` of `label`, `state` (`todo`, `doing`, `done`, `failed`, and for the run card of R-378 `waiting` and `skipped`; 1 to 20), `note?` (at most 80 characters) and `action?` (one of the engine's own: `sign_in`, `open_computer`, `open_link`) for a step, `cardId?` to update | `cardId` | internal_write. Where the kit of `08-rulings.md`, section 27, replaces this card, the same four things hold there and that change is taken in place of this one (R-388) |
 | `send_card.table` | `title?`, `columns[]` (1 to 12), `rows[][]` (at most 200), `tracker?` (slug) | `cardId` | internal_write |
 | `send_card.trip` | `trip` (the trip name in the space's `trips` tracker) | `cardId`; `unsupported` until L24 | internal_write |
 | `send_card.digest` | `title`, `range` (`from`, `to`), `leftOut` (a count), `items[]` (1 to 50) of `title` (at most 120), `summary` (at most 600), `source` (`kind`, `ref`), `asksOwner`, `actions[]` (`draft_reply`, `open`, `dismiss`) | `cardId`, `itemIds[]` | internal_write |
