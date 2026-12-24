@@ -22,6 +22,7 @@ For each item:
 - `about`: `person` for the owner, their people, plans and things; `bot` for this assistant's own job or tone; `work`
   for what belongs only to the one piece of work of this conversation.
 - `subject`: whom or what it is about. `owner` for the owner. A person by the fullest name you see. A thing by its name.
+  Who owes is the subject of a debt: `owner` with `debt/idris`, or `Idris` with `debt/owner`.
 - `predicate`: what is said of it, one or two plain words in small letters. Use one of the known words when it fits, and
   the word of a stored row when the item is about the same thing. Things that stand side by side get a second part that
   names them: `allergic_to/peanuts`, `medication/metformin`, `debt/idris`.
@@ -43,9 +44,10 @@ For each item:
 - `sensitive`: true for health, money of a person, numbers of identity papers, home addresses, telephone numbers of
   private people, and private matters of other people. The number of a firm, an office or a shop is not. When in doubt,
   true.
-- `updates`: the id of a stored row that this item replaces or ends. Never that of a row beside which it stands: a second
-  medicine, debt, account or decision ("also", "another") replaces nothing. When another person or thing takes the place of
-  the stored one, `subject` is the new one.
+- `updates`: the id of the stored row that is no longer so because of this item: it has a new value, another thing is in
+  its place ("instead of"), a plan that was only considered is now decided, or it is over. Nothing ends without its id,
+  so look for it. It is null when the row still holds beside this one: a second medicine, debt, account or decision
+  ("also", "another"), a dose for another time of day, the same thing of another person.
 - `span`: the shortest part of the owner's words that shows it, word for word.
 
 Never give back a password, a code, a key or a card number, nor any part of one.

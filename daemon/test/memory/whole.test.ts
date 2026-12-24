@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { draftOfFiles } from '../../src/bots/file-proposals.ts';
-import { item } from '../support/capture-lab.ts';
+import { item, row } from '../support/capture-lab.ts';
 import { type Writer, memoryStart } from '../support/memory-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -115,7 +115,7 @@ test('memory.correction: the next turn of every conversation has the new value, 
   x.put({ [sheet]: '- Ilse Brandt is a partner at Fennel Capital.\n- The office opens at nine.\n' });
   x.writer = finds({
     partner: { ...ROLE, value: 'partner at Fennel Capital' },
-    broker: { ...ROLE, value: 'broker at Beta Bank' },
+    broker: { ...ROLE, value: 'broker at Beta Bank', updates: row('partner at Fennel Capital') },
   });
   const [one, other] = [x.chat(), x.chat()];
   await x.tell(one, 'Ilse Brandt is a partner at Fennel Capital.');
@@ -140,7 +140,7 @@ test('memory.correction: the next turn of every conversation has the new value, 
   const diet = { subject: 'Orla Quist', predicate: 'diet' };
   x.writer = finds({
     lunch: { ...diet, value: 'peanuts for lunch' },
-    allergy: { ...diet, value: 'a peanut allergy', sensitive: true },
+    allergy: { ...diet, value: 'a peanut allergy', sensitive: true, updates: row('peanuts for lunch') },
   });
   await x.tell(one, 'Orla Quist has peanuts for lunch.');
   await x.tell(one, 'Orla Quist has a peanut allergy, I was wrong.');

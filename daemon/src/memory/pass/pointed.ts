@@ -1,7 +1,7 @@
 import { withIsoDays } from '../dates.ts';
 import { type Ledger, factOf } from '../ledger.ts';
 import { type Stems, isStop } from '../retrieve/stems.ts';
-import { spoken } from '../predicates.ts';
+import { PREDICATES, spoken } from '../predicates.ts';
 import { HIDDEN, holds, plain } from '../tombstones.ts';
 import type { Fact, Reader } from '../types.ts';
 
@@ -66,6 +66,48 @@ export function pointedAt(
   const best = Math.max(0, ...scored.map((s) => s.n));
   return best === 0 ? [] : scored.filter((s) => s.n === best).map((s) => s.f);
 }
+
+const NEAR = 8;
+/** Rows that this bot may know and that the owner's words touch, by a word of theirs or by the kind of thing they name. */
+export function near(
+  r: Reader,
+  ctx: { bot: string; space: string; threadId: string },
+  text: string,
+  stems: Stems,
+): Fact[] {
+  const words = (plain(text).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !FILLER.has(w) && !isStop(w));
+  const terms = [...new Set(stems.of([words.join(' ')])[0])].slice(0, MOST_TERMS).map((w) => `"${w}"`);
+  const mine = `f.valid_to IS NULL AND f.scope IN ('owner', ?, ?, ?) AND f.id NOT IN (${HIDDEN})
+    AND (f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) WHERE value = ?))`;
+  const who = [...[`space:${ctx.space}`, `bot:${ctx.bot}@${ctx.space}`, `thread:${ctx.threadId}`, ctx.bot]];
+  const said =
+    terms.length === 0
+      ? []
+      : r
+          .prepare(
+            `SELECT f.* FROM (SELECT rowid AS code, rank FROM recall_fts WHERE recall_fts MATCH ? AND rowid % 2 = 0
+               ORDER BY rank LIMIT 100) x JOIN facts f ON f.n * 2 = x.code WHERE ${mine} ORDER BY x.rank LIMIT ${NEAR}`,
+          )
+          .all([terms.join(' OR '), ...who]);
+  const kinds = stems.predicates(text).flatMap((kind) =>
+    r
+      .prepare(
+        `SELECT f.* FROM facts f WHERE f.space = ? AND f.predicate >= ? COLLATE NOCASE
+           AND f.predicate < ? COLLATE NOCASE AND ${mine} ORDER BY f.n DESC LIMIT ${NEAR}`,
+      )
+      .all([ctx.space, kind, `${kind}0`, ...who]),
+  );
+  const own = r
+    .prepare(
+      `SELECT f.* FROM facts f WHERE f.subject = 'owner' COLLATE NOCASE AND ${mine}
+         AND lower(f.predicate) IN (SELECT value FROM json_each(?)) ORDER BY f.n DESC LIMIT ${NEAR}`,
+    )
+    .all([...who, JSON.stringify(ONE_VALUE)]);
+  return [...said, ...kinds, ...own].map(factOf);
+}
+/** Where the owner lives and works, and the like: what one sentence in any language can change. */
+const ONE_VALUE = PREDICATES.filter((p) => !p.many).map((p) => p.slug);
+const MOST_TERMS = 30;
 
 /** Rows of a space that the words of a request name, the best first, wherever they were said. */
 export function speaksOf(

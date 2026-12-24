@@ -21,7 +21,9 @@ test('facts.matrix: every pair of origins, one after the other under one key', (
         ...(first === 'owner' ? {} : { direct: true }),
       });
       s.clock.set(1);
-      const b = s.keep({ subject, origin: then, value: 'new' });
+      // One of the owner's ends only when it is named, and one of anybody else by the key alone.
+      const instead = first === 'owner' && then === 'owner' ? { instead: a.id } : {};
+      const b = s.keep({ subject, origin: then, value: 'new', ...instead });
       const open = s.facts(`subject = '${subject}' AND valid_to IS NULL`);
       const names = `${first} then ${then}`;
       if (then === 'owner') {
@@ -120,7 +122,7 @@ test('audience.sticky: what the owner said of a row holds until the owner says o
   assert.deepEqual(known(), [['one', 'two'], 'told_again']);
   assert.throws(() => change((tx) => s.ledger.undoAudience(tx, auditId)), codeIs('conflict'));
   change((tx) => s.ledger.audience(tx, [id], { to: 'all' }, 'owner'));
-  s.keep({ predicate: 'salary', value: '950 a week', knownTo: ['one'] });
+  s.keep({ predicate: 'salary', value: '950 a week', knownTo: ['one'], instead: id });
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => [f.value, f.knownTo, f.knownBy]),
     [['950 a week', null, 'owner']],

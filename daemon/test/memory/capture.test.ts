@@ -4,7 +4,7 @@ import type { MessageBlock } from '@xinu/proto';
 import type { Tx } from '../../src/store/index.ts';
 import { valueKey } from '../../src/memory/predicates.ts';
 import type { CaptureLab } from '../support/capture-lab.ts';
-import { captureLab, item } from '../support/capture-lab.ts';
+import { captureLab, item, row } from '../support/capture-lab.ts';
 import { DEVICE, typed } from '../support/temp-store.ts';
 
 const inForce = (s: CaptureLab): string[] =>
@@ -214,7 +214,8 @@ test('capture.no_double: said three times, to two bots, in other casing and as a
   const s = captureLab(t);
   const [one, two] = [s.chat({ bot: 'one' }), s.chat({ bot: 'two' })];
   const say = async (chat: string, value: string): Promise<void> => {
-    s.writer = finds(item({ subject: 'boiler', predicate: 'service', value }));
+    const updates = value.includes('20 Nov') ? row(s.facts()[0]?.value ?? '') : null;
+    s.writer = finds(item({ subject: 'boiler', predicate: 'service', value, updates }));
     await s.say(chat, `The boiler service is ${value}`);
   };
   await say(one, 'on 16 November 2023');
@@ -314,12 +315,17 @@ test('capture.no_double: two things that can both be so stand side by side, and 
   await say('My dentist is Dr Pell', 'dentist', 'Dr Pell');
   await say('My doctor is Dr Moss', 'doctor', 'Dr Moss');
   await say('I like tea', 'likes', 'tea');
-  await say('My dentist is Dr Orr', 'dentist', 'Dr Orr');
-  await say("Actually, it's coffee now that I like", 'likes', 'coffee');
+  for (const [text, predicate, value, old] of [
+    ['My dentist is Dr Orr', 'dentist', 'Dr Orr', 'Dr Pell'],
+    ['I like coffee instead of tea', 'likes', 'coffee', 'tea'],
+  ] as const) {
+    s.writer = finds(item({ predicate, value, updates: row(old) }));
+    await s.say(chat, text);
+  }
   assert.deepEqual(inForce(s), [
     ...[`owner | child/${valueKey('Leo')} | Leo`, `owner | child/${valueKey('Max')} | Max`],
     ...['owner | doctor | Dr Moss', 'owner | doctor/dentist | Dr Orr'],
-    `owner | preference/${valueKey('tea')} | coffee`,
+    `owner | preference/${valueKey('coffee')} | coffee`,
   ]);
 });
 
@@ -330,6 +336,7 @@ test('capture.possessive: "Biscuit\'s vet" names Biscuit, so the next value take
       subject: 'Biscuit',
       predicate: 'vet',
       value: said.includes('now') ? 'Dr Moss' : 'Harbour Clinic',
+      updates: said.includes('now') ? row('Harbour Clinic') : null,
     }),
   ];
   await s.say(s.chat(), "Biscuit's vet is the Harbour Clinic.");

@@ -158,11 +158,13 @@ CREATE TRIGGER facts_no_shadow_update BEFORE UPDATE OF valid_to ON facts
     AND f.subject = NEW.subject COLLATE NOCASE AND f.predicate = NEW.predicate COLLATE NOCASE
     AND (f.scope = 'owner' OR f.space IS NEW.space OR NEW.scope = 'owner'))
 BEGIN SELECT RAISE (ABORT, 'a fact of the owner is in force'); END;
--- One of the owner's takes the place of another of the same kind: a new value under its key, or one medicine in the place
--- of the other. A fact of every space can also become one of a single space, when the owner says who alone shall know it.
+-- One of the owner's takes the place of another of the same subject and kind: a new value under its key, or one medicine
+-- in the place of the other. A fact of every space can also become one of a single space, when the owner says who alone
+-- shall know it.
 CREATE TRIGGER facts_owner_closes BEFORE UPDATE OF valid_to, superseded_by ON facts
   WHEN OLD.origin = 'owner' AND OLD.valid_to IS NULL AND NEW.valid_to IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM facts f WHERE f.id = NEW.superseded_by AND f.n <> OLD.n AND f.origin = 'owner'
+    AND f.subject = OLD.subject COLLATE NOCASE
     AND (f.scope = OLD.scope
       OR (OLD.scope = 'owner' AND f.scope GLOB 'space:*' AND f.known_by = 'owner' AND f.known_to IS NOT NULL))
     AND lower(substr(f.predicate, 1, instr(f.predicate || '/', '/') - 1))

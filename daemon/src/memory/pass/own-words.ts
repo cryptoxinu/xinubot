@@ -72,11 +72,21 @@ const NEXT = [
   '(?:now|then|before that|after that)\\s+(?:i|we|he|she|it|they|my|our)',
 ].join('|');
 const BEFORE_NEXT = new RegExp(`\\s(?=(?:${NEXT})\\s)`, 'giu');
+/** Before "after I lived there" and "then they took me on", and not before "after March 2024". */
+const BEFORE_WHEN =
+  /\s(?=(?:after|before|when|where|once|then|nachdem|bevor|als|wo|dann)\s+(?!\d|(?:\p{L}+\s+)?\d{4}))/giu;
 /** The clauses of a sentence, with their places in it. */
-export function clausesOf(sentence: string): { start: number; end: number }[] {
+export const clausesOf = (sentence: string): Place[] => cutAt(sentence, [BEFORE_NEXT]);
+/** The same for what a time is said of: "to Lisbon after I lived in Porto until March". */
+export const timesOf = (sentence: string): Place[] => cutAt(sentence, [BEFORE_NEXT, BEFORE_WHEN]);
+interface Place {
+  start: number;
+  end: number;
+}
+function cutAt(sentence: string, before: readonly RegExp[]): Place[] {
   const ends = [
     ...[...sentence.matchAll(/[;:,–—](?=\s|$)|\s-\s/gu)].map((m) => m.index + m[0].length),
-    ...[...sentence.matchAll(BEFORE_NEXT)].map((m) => m.index),
+    ...before.flatMap((b) => [...sentence.matchAll(b)].map((m) => m.index)),
     sentence.length,
   ].sort((a, b) => a - b);
   let start = 0;

@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { missingFrom } from '../../daemon/src/memory/embed/keeper.ts';
-import { predicateOf } from '../../daemon/src/memory/predicates.ts';
+import { predicateOf, slug } from '../../daemon/src/memory/predicates.ts';
 import type { Found } from '../../daemon/src/memory/retrieve/retriever.ts';
 import { matchOf, plain, putTombstone } from '../../daemon/src/memory/tombstones.ts';
 import type { Fact, FactKind, RecallItem, RecallQuery, SpaceContext } from '../../daemon/src/memory/types.ts';
@@ -198,7 +198,7 @@ function found(k: Told, request: string): ReturnType<typeof item> {
   const row = rows.find(
     ([, , subject = '', predicate = '']) =>
       plain(subject) === plain(k.subject) &&
-      (predicate === k.predicate ||
+      (predicate === slug(k.predicate) ||
         (known !== undefined && predicate.split('/')[0] === known.slug && !known.many)),
   );
   return item({

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { type CaptureLab, captureLab, forget, item } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, forget, item, row } from '../support/capture-lab.ts';
 
 const says =
   (...items: JsonObject[]) =>
@@ -32,71 +32,96 @@ async function owing(t: TestContext): Promise<{ s: CaptureLab; chat: string; ids
   return { s, chat, ids };
 }
 
-test('over.settled: what the owner calls paid back, settled or cancelled is over, however it is read', async (t) => {
-  type Reading = (ids: Record<string, string>) => JsonObject;
+test('over.settled: what the owner calls paid back, settled or cancelled is over when the reading names it', async (t) => {
+  /** What becomes of the row: it ends, a card asks, or it stays beside what was said. */
+  type Then = 'ends' | 'asks' | 'stays';
+  type Reading = [Then, (ids: Record<string, string>) => JsonObject];
   const cases: [string, string, Reading[]][] = [
     [
       'I paid Idris back the €300',
       '€300',
       [
-        (ids) => debt('', { stance: 'done', updates: ids['€300'] ?? '', span: 'I paid Idris back the €300' }),
-        () => debt('', { stance: 'done', span: 'I paid Idris back the €300' }),
-        () => debt('€300', { stance: 'past', span: 'I paid Idris back the €300' }),
-        () => debt('paid', { predicate: 'debt/idris', span: 'I paid Idris back' }),
-        () => item({ subject: 'Idris', predicate: 'repaid', value: '€300' }),
+        [
+          'ends',
+          (ids) =>
+            debt('', { stance: 'done', updates: ids['€300'] ?? '', span: 'I paid Idris back the €300' }),
+        ],
+        ['asks', () => debt('', { stance: 'done', span: 'I paid Idris back the €300' })],
+        ['asks', () => debt('€300', { stance: 'past', span: 'I paid Idris back the €300' })],
+        ['asks', () => debt('paid', { predicate: 'debt/idris', span: 'I paid Idris back' })],
+        ['asks', () => item({ subject: 'Idris', predicate: 'repaid', value: '€300' })],
       ],
     ],
     [
       'My debt with Mika is settled',
       '€80',
       [
-        () => debt('settled', { predicate: 'debt/mika' }),
-        () => debt('settled'),
-        (ids) => debt('settled', { updates: ids['€80'] ?? '' }),
+        ['asks', () => debt('settled', { predicate: 'debt/mika' })],
+        ['asks', () => debt('settled')],
+        ['ends', (ids) => debt('settled', { updates: ids['€80'] ?? '' })],
         // The reading names the wrong one; the sentence names Mika.
-        (ids) =>
-          debt('', { stance: 'done', updates: ids['€300'] ?? '', span: 'My debt with Mika is settled' }),
+        [
+          'asks',
+          (ids) =>
+            debt('', { stance: 'done', updates: ids['€300'] ?? '', span: 'My debt with Mika is settled' }),
+        ],
       ],
     ],
     [
       'The offsite is cancelled',
       'organise the offsite',
       [
-        () => item({ predicate: 'offsite', value: 'cancelled' }),
-        (ids) =>
-          item({
-            value: '',
-            stance: 'done',
-            updates: ids['organise the offsite'] ?? '',
-            span: 'The offsite',
-          }),
+        ['stays', () => item({ predicate: 'offsite', value: 'cancelled' })],
+        [
+          'ends',
+          (ids) =>
+            item({
+              ...{ value: '', stance: 'done', span: 'The offsite' },
+              updates: ids['organise the offsite'] ?? '',
+            }),
+        ],
       ],
     ],
     [
       'The dentist appointment was cancelled',
       'on 2031-05-04',
       [
-        () => item({ predicate: 'appointment/dentist', value: 'cancelled' }),
-        (ids) =>
-          item({ value: '', stance: 'denied', updates: ids['on 2031-05-04'] ?? '', span: 'cancelled' }),
+        ['stays', () => item({ predicate: 'appointment/dentist', value: 'cancelled' })],
+        [
+          'ends',
+          (ids) =>
+            item({ value: '', stance: 'denied', updates: ids['on 2031-05-04'] ?? '', span: 'cancelled' }),
+        ],
       ],
     ],
-    ['Ich habe Mika die €80 zurückgezahlt', '€80', [() => debt('€80', { predicate: 'debt/mika' })]],
+    [
+      'Ich habe Mika die €80 zurückgezahlt',
+      '€80',
+      [
+        ['asks', () => debt('€80', { predicate: 'debt/mika' })],
+        ['ends', (ids) => debt('€80', { predicate: 'debt/mika', updates: ids['€80'] ?? '' })],
+      ],
+    ],
   ];
   for (const [text, over, readings] of cases)
-    for (const [n, reading] of readings.entries()) {
+    for (const [n, [then, reading]] of readings.entries()) {
       const { s, chat, ids } = await owing(t);
       const before = open(s);
       s.writer = says(reading(ids));
       await s.say(chat, text);
-      const about = `${text} (${n})`;
+      const about = `${text} (${n}): ${open(s).join(' | ')}`;
+      assert.equal(s.cards().length, then === 'asks' ? 1 : 0, about);
+      const [card] = s.cards();
+      if (card !== undefined) {
+        assert.deepEqual(open(s), before, `${about}: until the owner says which`);
+        const options = card.body['options'] as string[];
+        assert.equal(options.length, 2, options.join(' | '));
+        await s.tap(card.id, options[0] ?? '');
+      }
       const left = open(s);
-      assert.deepEqual(
-        before.filter((v) => !left.includes(v)),
-        [over],
-        `${about}: ${left.join(' | ')}`,
-      );
-      assert.ok(!left.some((v) => /settled|paid|cancelled/.test(v)), about);
+      const gone = before.filter((v) => !left.includes(v));
+      assert.deepEqual(gone, then === 'stays' ? [] : [over], about);
+      if (then !== 'stays') assert.ok(!left.some((v) => /settled|paid|cancelled/.test(v)), about);
       // It is history, and not gone.
       assert.ok(s.facts(`id = '${ids[over] ?? ''}'`).length === 1, about);
     }
@@ -129,22 +154,62 @@ test('over.care: what is only planned, partly paid, or said of something else en
   assert.ok(open(s).includes('€300'), 'a part of it is not all of it');
 });
 
-test('over.no_longer: a thing that is no longer so is the one that the words name', async (t) => {
-  const s = captureLab(t);
-  const chat = s.chat();
+test('over.no_longer: a medicine or an allergy ends when the reading and the words name it, and is asked about when only the words do', async (t) => {
   const med = (name: string, value: string, more: JsonObject = {}): JsonObject =>
     item({ predicate: `medication/${name}`, value, sensitive: true, ...more });
-  s.writer = says(med('ramipril', '5 mg'), med('metformin', '500 mg'));
-  await s.say(chat, 'I take ramipril, 5 mg, and metformin, 500 mg');
-  const [ramipril] = s.facts();
-  s.writer = says(
-    med('metformin', '', { stance: 'denied', updates: ramipril?.id ?? '', span: 'no longer take metformin' }),
-  );
-  await s.say(chat, 'I no longer take metformin');
-  assert.deepEqual(open(s), ['5 mg']);
-  s.writer = says(med('orlistat', '', { stance: 'denied', updates: ramipril?.id ?? '', span: 'no longer' }));
-  await s.say(chat, 'I no longer take orlistat');
-  assert.deepEqual(open(s), ['5 mg'], 'nothing is known of that one');
+  const allergy = (value: string, more: JsonObject = {}): JsonObject =>
+    item({ predicate: 'allergic_to', value, sensitive: true, ...more });
+  for (const [text, found, right, wrong] of [
+    ['I no longer take metformin', med('metformin', ''), '500 mg', '5 mg'],
+    ['I stopped the metformin', med('metformin', ''), '500 mg', '5 mg'],
+    ['Ich nehme kein Metformin mehr', med('metformin', ''), '500 mg', '5 mg'],
+    ['I am no longer allergic to nuts', allergy(''), 'nuts', 'eggs'],
+    ['I no longer take orlistat', med('orlistat', ''), null, '5 mg'],
+  ] as const)
+    for (const named of [right, wrong, null]) {
+      const s = captureLab(t);
+      const chat = s.chat();
+      s.writer = says(med('ramipril', '5 mg'), med('metformin', '500 mg'), allergy('nuts'), allergy('eggs'));
+      await s.say(chat, 'I take ramipril, 5 mg, and metformin, 500 mg. I am allergic to nuts and to eggs.');
+      const all = ['5 mg', '500 mg', 'nuts', 'eggs'];
+      assert.deepEqual(open(s), all);
+      const updates = named === null ? null : row(named);
+      s.writer = says({ ...found, stance: 'denied', span: text, updates });
+      await s.say(chat, text);
+      const about = `${text} (${String(named)})`;
+      const isEnded = right !== null && named === right;
+      assert.deepEqual(
+        open(s),
+        all.filter((v) => !isEnded || v !== right),
+        about,
+      );
+      // Nothing is known of the last one.
+      assert.equal(s.cards().length, isEnded || right === null ? 0 : 1, about);
+      const [card] = s.cards();
+      if (card === undefined || right === null) continue;
+      const options = card.body['options'] as string[];
+      assert.deepEqual([options.length, options[0]?.includes(right)], [2, true], options.join(' | '));
+      await s.tap(card.id, options[0] ?? '');
+      assert.ok(!open(s).includes(right), about);
+    }
+});
+
+test('over.other_trip: a trip that is off is the one that the words name, and "the trip" when they name none', async (t) => {
+  for (const [text, named, left] of [
+    ['My trip to Lisbon is cancelled', 'Lisbon', ['Porto']],
+    ['My trip to Lisbon is cancelled', 'Porto', ['Lisbon', 'Porto']],
+    ['The trip is off', 'Lisbon', ['Porto']],
+  ] as const) {
+    const s = captureLab(t);
+    const chat = s.chat();
+    const trip = (value: string, more: JsonObject = {}): JsonObject =>
+      item({ predicate: 'trip', value, ...more });
+    s.writer = says(trip('Lisbon'), trip('Porto'));
+    await s.say(chat, 'I am going to Lisbon in May and to Porto in June');
+    s.writer = says(trip('', { stance: 'done', span: text, updates: row(named) }));
+    await s.say(chat, text);
+    assert.deepEqual(open(s), left, `${text} (${named})`);
+  }
 });
 
 test('forget.asks: a request to forget that the words do not confirm brings a card, and never silence', async (t) => {

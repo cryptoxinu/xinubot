@@ -15,6 +15,7 @@ import type { ModelRequest } from '../../src/models/types.ts';
 import { policyModule } from '../../src/policy/module.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { namedIn } from './capture-lab.ts';
 import { RECIPE } from './bots-start.ts';
 import { rest, signed } from './engine-start.ts';
 import { type LoopTest, loopLab, says } from './loop-lab.ts';
@@ -253,7 +254,12 @@ async function* written(x: MemoryTest | null, passes: string[], req: ModelReques
   const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(text)?.[1] ?? '';
   const items = (await x?.writer(said, text)) ?? [];
   if (items instanceof Error) throw items;
-  yield { type: 'text' as const, index: 0, text: JSON.stringify({ items }), done: true };
+  yield {
+    type: 'text' as const,
+    index: 0,
+    text: JSON.stringify({ items: namedIn(text, items) }),
+    done: true,
+  };
   yield {
     type: 'stop' as const,
     ref: req.chain[0] ?? { provider: '', model: '' },

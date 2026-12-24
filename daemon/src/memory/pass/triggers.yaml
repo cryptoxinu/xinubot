@@ -1,9 +1,9 @@
 # Phrases of the owner that say how a clause may be meant. They are hints: none of them alone deletes a thing, shares it
 # or lets it reach further; the reading of the turn has to say the same. Nothing has to be said for a thing to be kept.
 # `*` stands for one to six words. `after_bot`: only at the start of a message that answers the bot. `newer`: words of a
-# correction that are also common words, so they count only for a row that says the same kind of thing. `adds`: words by
-# which a thing stands beside another and takes the place of none; `$` ends a phrase that counts only at the end of its part
-# of a sentence.
+# correction that are also common words, so they count only for a row that says the same kind of thing. `instead`: one thing
+# is said to take the place of another. `adds`: words by which a thing stands beside another and takes the place of none.
+# `part`: it is said of a part of something. `$` ends a phrase that counts only at the end of its part of a sentence.
 fact:
   [
     remember that,
@@ -38,9 +38,35 @@ correction:
     went up to,
     went down to,
   ]
+instead:
+  - instead of
+  - rather than
+  - in place of
+  - replaced
+  - replaces
+  - 'changed * to'
+  - changed to
+  - 'switched * to'
+  - 'swapped * for'
+  - statt
+  - anstatt
+  - anstelle
+  - ersetzt
+  - 'umgestellt'
+  - en vez de
+  - en lugar de
+  - au lieu de
+  - à la place de
+  - remplace
+  - invece di
+  - al posto di
+  - in plaats van
+  - em vez de
+  - zamiast
+  - вместо
+  - 代替
 newer:
   - instead
-  - instead of
   - now
   - nowadays
   - these days
@@ -50,14 +76,11 @@ newer:
   - stattdessen
   - jetzt
   - inzwischen
-  - en vez de
   - ahora
-  - au lieu de
   - maintenant
   - désormais
   - invece
   - adesso
-  - in plaats van
   - agora
   - teraz
   - теперь
@@ -117,6 +140,29 @@ adds:
   - 另外
   - また
   - 또한
+part:
+  - more
+  - extra
+  - additional
+  - half
+  - part of
+  - some of
+  - partly
+  - mehr
+  - weitere
+  - noch mal
+  - Hälfte
+  - einen Teil
+  - teilweise
+  - más
+  - la mitad
+  - parte de
+  - de plus
+  - la moitié
+  - une partie
+  - di più
+  - la metà
+  - una parte
 after_bot: [no, that's wrong, that is wrong, that's not right, actually, I meant, I said]
 standing: [from now on, going forward, always, never, stop doing, every time you, by default]
 task:
@@ -139,6 +185,37 @@ only_you:
     keep that to yourself,
     that is only for you,
     that's only for you,
+    don't tell anyone,
+    don't tell anybody,
+    tell no one,
+    tell nobody,
+    unter uns gesagt,
+    unter uns,
+    nur für dich,
+    nur unter uns,
+    behalt das für dich,
+    behalte das für dich,
+    behalt es für dich,
+    sag das keinem,
+    sag es keinem,
+    sag das niemandem,
+    sag es niemandem,
+    erzähl das keinem,
+    erzähl das niemandem,
+    entre nosotros,
+    solo para ti,
+    no se lo digas a nadie,
+    entre nous,
+    juste pour toi,
+    ne le dis à personne,
+    tra noi,
+    tra me e te,
+    solo per te,
+    non dirlo a nessuno,
+    onder ons,
+    entre nós,
+    między nami,
+    между нами,
   ]
 everyone: [tell everyone, all of you should know, tell the others, everyone should know, "why doesn't * know"]
 both_spaces: [in both spaces, in every space]

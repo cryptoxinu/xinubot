@@ -4,7 +4,7 @@ import type { JsonObject } from '@xinu/proto';
 import { statedTimes, withIsoDays } from '../../src/memory/dates.ts';
 import { predicateKey, short, slug } from '../../src/memory/predicates.ts';
 import { holds, matchOf, plain } from '../../src/memory/tombstones.ts';
-import { type CaptureLab, captureLab, forget, item } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, forget, item, row } from '../support/capture-lab.ts';
 
 /** What is in force: whom it is about, what it says and who knows it. */
 const now = (s: CaptureLab): unknown[] =>
@@ -109,39 +109,40 @@ test('phrase.clause: it holds for what it is said of, and not for the rest of th
 
 // -- What takes the place of what
 
-test('replace.person: somebody else in the same place is a row about them', async (t) => {
+test('replace.person: somebody else in the same place is a row about them, and nobody is joined with another', async (t) => {
   const s = captureLab(t);
   const chat = s.chat();
   s.writer = says(item({ subject: 'Hedda', predicate: 'role', value: 'the buyer' }));
   await s.say(chat, 'Hedda is the buyer');
-  const [hedda] = s.facts();
   s.writer = says(
-    item({ subject: 'Jonte Friis', predicate: 'role', value: 'the buyer', updates: hedda?.id ?? '' }),
+    item({ subject: 'Jonte Friis', predicate: 'role', value: 'the buyer', updates: row('the buyer') }),
   );
-  await s.say(chat, 'Hedda has left, the buyer is now Jonte Friis');
+  await s.say(chat, 'The buyer is now Jonte Friis: the buyer');
   assert.deepEqual(now(s).toSorted(), [
-    ['Hedda', '(none)', null],
+    ['Hedda', 'the buyer', null],
     ['Jonte Friis', 'the buyer', null],
   ]);
-  // A pronoun or a longer form of the name is no other person.
-  const [jonte] = s.facts("subject = 'Jonte Friis'");
-  for (const [subject, value] of [
-    ['He', 'the planner'],
-    ['Jonte', 'the lead'],
-  ] as const) {
-    s.writer = says(
-      item({
-        subject,
-        predicate: 'role',
-        value,
-        updates: s.facts("subject = 'Jonte Friis'").at(-1)?.id ?? jonte?.id ?? '',
-      }),
-    );
-    await s.say(chat, `${subject} is ${value} now`);
-  }
+  // What the owner says of Hedda ends the row about her.
+  const [hedda] = s.facts("subject = 'Hedda'");
+  s.writer = says(
+    item({
+      ...{ subject: 'Hedda', predicate: 'role', value: '', stance: 'denied' },
+      ...{ updates: hedda?.id ?? '', span: 'Hedda has left' },
+    }),
+  );
+  await s.say(chat, 'Hedda has left');
+  assert.equal(s.facts("subject = 'Hedda' AND valid_to IS NULL")[0]?.value, '(none)');
+  // A pronoun is no other person.
+  s.writer = says(
+    item({
+      ...{ subject: 'He', predicate: 'role', value: 'the planner' },
+      updates: s.facts("subject = 'Jonte Friis'").at(-1)?.id ?? '',
+    }),
+  );
+  await s.say(chat, 'He is the planner now');
   assert.deepEqual(
     s.facts("valid_to IS NULL AND subject <> 'Hedda'").map((f) => [f.subject, f.value]),
-    [['Jonte Friis', 'the lead']],
+    [['Jonte Friis', 'the planner']],
   );
 });
 
@@ -175,55 +176,57 @@ test('later.wins: what was said later stands, whenever the older words are read'
   assert.deepEqual(values(s), ['Dr Moss']);
 });
 
-test('dose.once: a new amount takes the place of the old one, also of a row that this bot may not know', async (t) => {
+test('dose.once: a new amount takes the place of the old one, and never that of a row that this bot may not know', async (t) => {
   const s = captureLab(t);
   const dose = (value: string, more: JsonObject = {}): JsonObject =>
     item({ predicate: 'medication', value, sensitive: true, ...more });
   s.writer = says(dose('5 mg Quokkaril'));
   await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril');
-  // Another bot, which is shown nothing of it, hears of the change in four ways.
-  const two = s.chat({ bot: 'two' });
-  const ways: [string, JsonObject][] = [
+  // In four ways, each in a chat of its own.
+  let before = '5 mg Quokkaril';
+  for (const [text, found] of [
     ['My Quokkaril was changed to 10 mg', dose('10 mg')],
-    ['I take Quokkaril, 15 mg now', dose('15 mg', { subject: 'Quokkaril', predicate: 'dose' })],
+    ['I take Quokkaril, 15 mg now', dose('15 mg')],
     ['I take 20 mg Quokkaril instead', dose('20 mg Quokkaril')],
-    ['The doctor changed it to 25 mg', dose('25 mg')],
-  ];
-  for (const [text, found] of ways) {
-    s.writer = says(found);
-    await s.say(two, text);
-    const inForce = s.facts('valid_to IS NULL');
-    const amount = /\d+ mg/.exec(text)?.[0] ?? '';
-    assert.deepEqual(
-      inForce.map((f) => [f.value, f.knownTo]),
-      [[`${amount} Quokkaril`, ['one', 'two']]],
-      text,
-    );
+    ['Mein Quokkaril beträgt jetzt 25 mg', dose('25 mg')],
+  ] as const) {
+    s.writer = says({ ...found, updates: row(before) });
+    await s.say(s.chat({ bot: 'one' }), text);
+    before = `${/\d+ mg/.exec(text)?.[0] ?? ''} Quokkaril`;
+    assert.deepEqual([values(s), s.cards().length], [[before], 0], text);
   }
-  s.writer = says(item({ predicate: 'debt', value: '€300', sensitive: true }));
-  await s.say(s.chat({ bot: 'one' }), 'I owe €300');
-  s.writer = says(item({ predicate: 'debt', value: '€250', sensitive: true }));
-  await s.say(two, 'My debt is €250 now');
-  assert.deepEqual(values(s), ['25 mg Quokkaril', '€250']);
+  // Another bot is shown nothing of it, so its reading names no row: both stay, and the owner says.
+  const two = s.chat({ bot: 'two' });
+  s.writer = says(dose('30 mg', { updates: row(before) }));
+  await s.say(two, 'My Quokkaril is 30 mg now');
+  assert.ok(!s.requests.at(-1)?.includes(before));
+  assert.deepEqual(values(s), [before, 'My Quokkaril is 30 mg now']);
+  const [card] = s.cards();
+  assert.ok(!JSON.stringify(card).includes('25'), 'nor does the card tell it');
+  await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
+  assert.deepEqual(values(s), ['30 mg Quokkaril']);
 });
 
 test('dose.which: an amount that can be of two medicines is asked about, and the card tells no other bot what they are', async (t) => {
-  const s = captureLab(t);
   const dose = (value: string): JsonObject => item({ predicate: 'medication', value, sensitive: true });
-  const one = s.chat({ bot: 'one' });
-  s.writer = says(dose('5 mg Quokkaril'), dose('50 mg Wombatol'));
-  await s.say(one, 'I take 5 mg Quokkaril and 50 mg Wombatol');
-  s.writer = says(dose('10 mg'));
-  await s.say(s.chat({ bot: 'two' }), 'The dose is 10 mg now');
-  assert.ok(!JSON.stringify(s.cards()).includes('Quokkaril'));
-  await s.say(one, 'The dose is 10 mg now');
-  const card = s.cards().at(-1);
-  assert.deepEqual(card?.body['options'], [
-    ...['medication, 5 mg Quokkaril', 'medication, 50 mg Wombatol', 'Something new'],
-  ]);
-  assert.deepEqual(values(s), ['5 mg Quokkaril', '50 mg Wombatol']);
-  await s.tap(card?.id ?? '', 'medication, 5 mg Quokkaril');
-  assert.deepEqual(values(s), ['50 mg Wombatol', '10 mg Quokkaril']);
+  for (const bot of ['two', 'one']) {
+    const s = captureLab(t);
+    s.writer = says(dose('5 mg Quokkaril'), dose('50 mg Wombatol'));
+    await s.say(s.chat({ bot: 'one' }), 'I take 5 mg Quokkaril and 50 mg Wombatol');
+    s.writer = says(dose('10 mg'));
+    await s.say(s.chat({ bot }), 'The dose is 10 mg now');
+    assert.deepEqual(values(s), ['5 mg Quokkaril', '50 mg Wombatol', '10 mg']);
+    const [card] = s.cards();
+    if (bot === 'two') {
+      assert.ok(card !== undefined && !JSON.stringify(card).includes('Quokkaril'));
+      continue;
+    }
+    assert.deepEqual(card?.body['options'], [
+      ...['medication, 5 mg Quokkaril', 'medication, 50 mg Wombatol', 'Something new'],
+    ]);
+    await s.tap(card?.id ?? '', 'medication, 5 mg Quokkaril');
+    assert.deepEqual(values(s), ['50 mg Wombatol', '10 mg Quokkaril']);
+  }
 });
 
 test('again.new: the same words said again bring a moved day, a promise that stands again and a guess that is sure', async (t) => {
@@ -264,7 +267,7 @@ test('times.stated: since when and until when, as the owner says it', async (t) 
   const chat = s.chat();
   s.writer = says(item({ predicate: 'home', value: 'Porto', sensitive: false }));
   await s.say(chat, 'I live in Porto');
-  s.writer = says(item({ predicate: 'home', value: 'Lisbon' }));
+  s.writer = says(item({ predicate: 'home', value: 'Lisbon', updates: row('Porto') }));
   await s.say(chat, 'I moved to Lisbon in March 2024');
   const lisbon = s.facts('valid_to IS NULL').at(-1);
   assert.deepEqual([lisbon?.value, day(lisbon?.validFrom)], ['Lisbon', '2024-03-01']);

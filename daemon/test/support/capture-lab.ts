@@ -21,6 +21,17 @@ export const item = (i: JsonObject): JsonObject => ({
   },
 });
 
+/** For `updates`: the row in force with this value, when the reading was shown one, as only then it can name it. */
+export const row = (value: string): string => `row: ${value}`;
+export const namedIn = (request: string, items: JsonObject[]): JsonObject[] =>
+  items.map((i) => {
+    const { updates } = i;
+    const value = typeof updates === 'string' ? /^row: (.*)$/.exec(updates)?.[1] : undefined;
+    if (value === undefined) return i;
+    const shown = [...request.matchAll(/^\[(\w+)\] \w+ \| .*? \| .*? \| (.*)$/gm)];
+    return { ...i, updates: shown.find((x) => x[2] === value)?.[1] ?? null };
+  });
+
 /** The owner asks that something be forgotten: `what` stands in their words. */
 export const forget = (what: string, updates: string | null = null): JsonObject =>
   item({ stance: 'forget', value: '', updates, span: what });
@@ -73,7 +84,7 @@ export function captureLab(t: TestContext, o: { stream?: ModelClient['stream'] }
       const said = /<owner_said>\n([\s\S]*)\n<\/owner_said>/.exec(text)?.[1] ?? '';
       const answer = s.writer(said, text);
       if (answer instanceof Error) throw answer;
-      const words = typeof answer === 'string' ? answer : JSON.stringify({ items: answer });
+      const words = typeof answer === 'string' ? answer : JSON.stringify({ items: namedIn(text, answer) });
       const ref = s.chain[0] ?? { provider: '', model: '' };
       yield { type: 'text' as const, index: 0, text: words, done: true };
       yield { type: 'stop' as const, ref, reason: 'end' as const };

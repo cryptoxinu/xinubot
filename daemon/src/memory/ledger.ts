@@ -10,7 +10,7 @@ import type { Row } from '../store/driver.ts';
 import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
-import { spoken } from './predicates.ts';
+import { besideKey, spoken } from './predicates.ts';
 import { HIDDEN, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
@@ -113,26 +113,6 @@ export class Ledger {
       .filter((f) => f.predicate.toLowerCase() === kind || f.predicate.toLowerCase().startsWith(`${kind}/`));
   }
 
-  /** What a bot works with that can come to an end: open promises, and what is in force of these kinds or is an amount. */
-  matters(
-    r: Reader,
-    ctx: { bot: string; space: string; threadId: string },
-    kinds: readonly string[],
-  ): Fact[] {
-    return r
-      .prepare(
-        `SELECT * FROM facts WHERE valid_to IS NULL AND scope IN (?, ?, ?) AND id NOT IN (${HIDDEN})
-           AND (open = 1 OR (open IS NULL AND (value GLOB '*[$€£¥]*'
-             OR lower(substr(predicate, 1, instr(predicate || '/', '/') - 1)) IN (SELECT value FROM json_each(?)))))
-         ORDER BY n DESC LIMIT 200`,
-      )
-      .all([
-        ...[`space:${ctx.space}`, `bot:${ctx.bot}@${ctx.space}`, `thread:${ctx.threadId}`],
-        JSON.stringify(kinds),
-      ])
-      .map(factOf);
-  }
-
   /** Whether two values say the same, whatever their case, spaces and way to write a day. */
   same(r: Reader, a: string, b: string): boolean {
     const day = this.today(r);
@@ -145,9 +125,10 @@ export class Ledger {
   }
 
   /**
-   * Keeps one fact. What the owner said replaces whatever is in force under its key. Anything of a lesser origin that
-   * would stand in the place of a fact, or beside one of the owner's, waits as a proposal and names it. What was said
-   * later wins, whenever it is read: older words are history.
+   * Keeps one fact. A row of the owner ends only when the new one names it (`instead`): any other of the same key stays,
+   * and the new one stands beside it. Anything of a lesser origin that would stand in the place of a fact, or beside one
+   * of the owner's, waits as a proposal and names it. What was said later wins, whenever it is read: older words are
+   * history.
    */
   write(t: Tx, f: NewFact): Kept {
     let clean = this.#cleaned(f);
@@ -155,7 +136,7 @@ export class Ledger {
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
-    const there = this.inForce(t, clean) ?? this.#ending(t, clean);
+    let there = this.inForce(t, clean) ?? this.#ending(t, clean);
     const older = owner && there?.origin === 'owner' && saidAt < this.saidAt(t, there);
     // What the owner said of who knows it holds for its history too, until words of theirs change it.
     if (there?.knownBy === 'owner' && clean.knownBy !== 'owner' && clean.scope.startsWith('space:'))
@@ -168,26 +149,52 @@ export class Ledger {
         ? this.#replace(t, there, renewed(there, clean))
         : this.#again(t, there, clean);
     }
-    if (older && clean.validTo === undefined) {
+    if (older && there !== null && clean.validTo === undefined) {
       const until = Math.max(clean.validFrom, there.validFrom);
       return { status: 'applied', id: this.#insert(t, clean, until, there.id) };
     }
-    if (owner) return this.#replace(t, there, clean);
+    if (owner) {
+      if (clean.validTo === undefined && this.#isKept(t, there, clean)) {
+        there = this.#ending(t, clean);
+        clean = { ...clean, predicate: this.#freeKey(t, clean) };
+      }
+      const kept = this.#replace(t, there, clean);
+      if (clean.instead !== undefined && clean.validTo === undefined)
+        this.end(t, clean.instead, kept.id, clean.runId);
+      return kept;
+    }
     const against = there ?? this.#ofOwner(t, clean);
     if (clean.direct === true && against === null)
       return { status: 'applied', id: this.#insert(t, clean, null) };
     return this.#propose(t, clean, against);
   }
 
+  /** The row that a fact names as the one whose place it takes: of the same subject, place and kind, or none. */
   #ending(r: Reader, f: NewFact): Fact | null {
     const row = f.instead === undefined ? null : this.read(r, f.instead);
-    return row?.validTo === null && row.space === f.space ? row : null;
+    return row !== null && row.validTo === null && isOneMatter(row, f) ? row : null;
+  }
+  /** Whether what stands under the key of a new fact says something else and was not named by it. */
+  #isKept(r: Reader, there: Fact | null, f: NewFact): boolean {
+    return (
+      there !== null &&
+      there.origin === 'owner' &&
+      there.id !== f.instead &&
+      there.value !== NONE_VALUE &&
+      !this.isHidden(r, there.id)
+    );
+  }
+  #freeKey(r: Reader, f: NewFact): string {
+    let predicate = f.predicate;
+    while (this.inForce(r, { ...f, predicate }) !== null) predicate = besideKey(predicate, f.value);
+    return predicate;
   }
 
   /** Ends a row in favour of another one that says the same thing, as the owner has told. */
   end(t: Tx, id: string, by: string, runId?: string): void {
     const [row, now] = [this.read(t, id), this.read(t, by)];
-    if (row === null || now === null || row.validTo !== null || row.id === now.id) return;
+    if (row === null || now === null || row.validTo !== null || row.id === now.id || !isOneMatter(row, now))
+      return;
     const at = Math.max(row.validFrom, now.validFrom);
     t.prepare('UPDATE facts SET valid_to = ?, superseded_by = ? WHERE id = ?').run([at, by, id]);
     this.audit(t, { op: 'replace', target: id, after: by, origin: 'owner', runId });
@@ -489,6 +496,14 @@ export function note(t: Tx, a: Noted, now: number): string {
 }
 export const noted = (r: Reader, op: string, target: string): boolean =>
   r.prepare('SELECT 1 AS n FROM memory_audit WHERE op = ? AND target = ?').get([op, target]) !== undefined;
+
+/** As SQLite's NOCASE compares, which knows no other letters than these. */
+const noCase = (text: string): string => text.replace(/[A-Z]+/g, (w) => w.toLowerCase());
+/** What one row can end of another, as the database guards it too: the subject, the place and the kind of thing. */
+const isOneMatter = (a: Key, b: Key): boolean =>
+  a.scope === b.scope &&
+  noCase(a.subject) === noCase(b.subject) &&
+  a.predicate.split('/')[0]?.toLowerCase() === b.predicate.split('/')[0]?.toLowerCase();
 
 /** Whether the same value comes with something new: another day, a reason, a promise that stands again, a guess now sure. */
 const hasNews = (there: Fact, f: NewFact): boolean =>

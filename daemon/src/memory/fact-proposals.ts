@@ -66,7 +66,7 @@ export const applierOfFacts = (
       } satisfies JsonObject);
     // In the place of the one that it replaces, wherever that stands.
     const { scope, space } = against.scope === 'owner' && fact.sensitive ? fact : against;
-    ledger.write(t, { ...fact, scope, space, origin: 'owner', validFrom: now() });
+    ledger.write(t, { ...fact, scope, space, origin: 'owner', validFrom: now(), instead: against.id });
     return {};
   },
 });

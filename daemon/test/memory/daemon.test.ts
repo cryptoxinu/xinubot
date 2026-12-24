@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { forget, item } from '../support/capture-lab.ts';
+import { forget, item, namedIn, row } from '../support/capture-lab.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
@@ -31,12 +31,24 @@ const newBot = (slug: string, spaces: string[]): Turn => ({
 const FINDS: Record<string, JsonObject> = {
   'I am saving for a boat': item({ predicate: 'saving_for', value: 'a boat' }),
   'umbrella is behind': item({ subject: 'the umbrella', predicate: 'place', value: 'behind the door' }),
-  'umbrella is in the car': item({ subject: 'the umbrella', predicate: 'place', value: 'in the car' }),
+  'umbrella is in the car': item({
+    ...{ subject: 'the umbrella', predicate: 'place', value: 'in the car' },
+    updates: row('behind the door'),
+  }),
+  'I owe Nora 250 euros': item({ predicate: 'debt/nora', value: '250 euros', sensitive: true }),
+  'I owe Idris 80 euros': item({ predicate: 'debt/idris', value: '80 euros', sensitive: true }),
+  'Nora and I are even': item({
+    ...{ predicate: 'debt/nora', value: '', stance: 'done', span: 'Nora and I are even' },
+    ...{ sensitive: true, updates: row('250 euros') },
+  }),
+  'maybe Porto': item({ predicate: 'trip', value: 'Porto', stance: 'guessed' }),
+  'Lisbon in May': item({ predicate: 'trip', value: 'Lisbon in May', updates: row('Porto') }),
 };
 const reading = (seen: Seen): Turn => {
   const said = saidIn(seen);
   const found = Object.entries(FINDS).flatMap(([words, i]) => (said.includes(words) ? [i] : []));
-  return says(JSON.stringify({ items: said.startsWith('Forget') ? [forget('saving for a boat')] : found }));
+  const items = said.startsWith('Forget') ? [forget('saving for a boat')] : found;
+  return says(JSON.stringify({ items: namedIn(textOf(seen), items) }));
 };
 
 /** The writer answers what it finds, and the model of the chat makes a bot when it is asked for one. */
@@ -100,6 +112,26 @@ test('daemon.memory: said in passing, known to the right bots only, corrected an
   await until('the forgetting', () => d.rows('SELECT 1 FROM tombstones').length > 0);
   assert.equal(await say(d, saving), '');
   assert.doesNotMatch(d.lines.join(''), /umbrella|behind the door|in the car|a boat/);
+});
+
+test('daemon.over: a debt that was paid back and a plan that was only considered are in force no more', async (t) => {
+  const d = await withReader(t);
+  await say(d, 'I owe Nora 250 euros for the tickets, and I owe Idris 80 euros.');
+  await say(d, 'In May maybe Porto.');
+  const owed = 'What do I owe Nora?';
+  assert.match(await say(d, owed), /250 euros/);
+
+  await say(d, 'By the way, Nora and I are even.');
+  await say(d, "It's Lisbon in May, booked.");
+  assert.doesNotMatch(await say(d, owed), /250 euros/);
+  assert.match(await say(d, 'What do I owe Idris?'), /80 euros/);
+  const trip = await say(d, 'Which trip is there in May?');
+  assert.match(trip, /Lisbon/);
+  assert.doesNotMatch(trip, /Porto/);
+  assert.deepEqual(facts(d), [
+    ...['250 euros (over)', '80 euros', 'Porto (over)', '(none)', 'Lisbon in May'],
+  ]);
+  assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'question'").length, 0, 'and nothing was asked');
 });
 
 test('daemon.routes: the memory sheet over the real gateway, from the first look to the purge', async (t) => {

@@ -60,7 +60,7 @@ export interface NewFact extends Key {
   /** The message, proposal or change that it comes from. */
   source: string;
   runId?: string;
-  /** The row of another key that ends with it: one medicine in the place of another. */
+  /** The row whose place it takes. No other row of the owner ends by it. */
   instead?: string;
   /** A promise that the bot made, word for word in its own message: a row of its own, although no owner said it. */
   direct?: true;

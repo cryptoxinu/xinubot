@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, OwnerBody } from '@xinu/proto';
 import { registerKnownLines } from '../../src/memory/known-lines.ts';
-import { item } from '../support/capture-lab.ts';
+import { item, row as named } from '../support/capture-lab.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { DEVICE, codeIs } from '../support/temp-store.ts';
@@ -35,7 +35,9 @@ async function lab(t: TestContext): Promise<{ x: MemoryTest; thread: string }> {
   x.bot('ada');
   x.writer = (said) => [
     ...(said.includes('potter') ? [item({ subject: 'Orla Quist', predicate: 'role', value: 'potter' })] : []),
-    ...(said.includes('baker') ? [item({ subject: 'Orla Quist', predicate: 'role', value: 'baker' })] : []),
+    ...(said.includes('baker')
+      ? [item({ subject: 'Orla Quist', predicate: 'role', value: 'baker', updates: named('potter') })]
+      : []),
     ...(said.includes('peanuts')
       ? [item({ predicate: 'allergic_to', value: 'peanuts', sensitive: true })]
       : []),

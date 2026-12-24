@@ -16,11 +16,13 @@ export interface Predicate {
   /** Words that name one thing of this kind each. */
   one: string[];
   many: boolean;
+  /** Of kinds with many: what the second part names has one value at a time. */
+  each: boolean;
   sensitive: SensitiveKind | null;
   everywhere: boolean;
 }
 
-interface Written extends Partial<Pick<Predicate, 'one' | 'many' | 'sensitive' | 'everywhere'>> {
+interface Written extends Partial<Pick<Predicate, 'one' | 'many' | 'each' | 'sensitive' | 'everywhere'>> {
   slug: string;
   synonyms: string[];
   written?: string[];
@@ -36,11 +38,12 @@ export const PREDICATES: readonly Predicate[] = (
     related = [],
     one = [],
     many = false,
+    each = false,
     sensitive = null,
     everywhere = false,
   }) => ({
     ...{ slug, same: [...synonyms, ...written], one, words: [...synonyms, ...one, ...related] },
-    ...{ many, sensitive, everywhere },
+    ...{ many, each, sensitive, everywhere },
   }),
 );
 const BY_SLUG = new Map(PREDICATES.map((p) => [p.slug, p]));

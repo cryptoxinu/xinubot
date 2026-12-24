@@ -8,7 +8,9 @@ export type PhraseClass =
   | 'fact'
   | 'correction'
   | 'newer'
+  | 'instead'
   | 'adds'
+  | 'part'
   | 'standing'
   | 'task'
   | 'forget'
@@ -62,12 +64,14 @@ const NOT =
   /(?<![\p{L}\p{N}])(?:not|never|no|nobody|without|cannot|stop|\p{L}+n['’]?t|nicht|nie|kein\p{L}*|nunca|jamás|ne)(?![\p{L}\p{N}])/iu;
 /** What a phrase means when the words before it, in its own clause, say the contrary. */
 const DENIED: Partial<Record<PhraseClass, PhraseClass | null>> = {
-  ...{ forget: 'fact', everyone: 'only_you', only_you: null, both_spaces: null },
+  ...{ forget: 'fact', everyone: 'only_you', only_you: null, both_spaces: null, part: null },
 };
 const LITTLE = new Set(
   `that this it them these those what i you we they he she me us said told tell about from your memory please just the a
   an and but or so if to of is are was be have has all can could may should must will would like want let do does ok okay
-  yes no don doesn didn isn won know sure keep between for also too by way as with now`.split(/\s+/),
+  yes no don doesn didn isn won know sure keep between for also too by way as with now das es bleibt bitte aber und nur ja mal`.split(
+    /\s+/,
+  ),
 );
 /** Whether words say something themselves, or only point to what stands beside them. */
 export const saysLittle = (words: string): boolean =>

@@ -11,20 +11,21 @@ import type { Stems } from '../retrieve/stems.ts';
 import type { Audience, Fact, NewFact, Reader } from '../types.ts';
 import {
   type Group,
+  NONE_OF_THEM,
   type Pending,
   REPLACE,
   type Result,
   SOMETHING_NEW,
   type Said,
   apply,
+  finish,
   question,
 } from './apply.ts';
 import { type AskParts, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn } from './phrases.ts';
-import { MATTERS } from './over.ts';
-import { choicesOf, justKept, pointedAt, recalled, speaksOf } from './pointed.ts';
+import { choicesOf, justKept, near, pointedAt, recalled, speaksOf } from './pointed.ts';
 import {
   type Message,
   UNREAD,
@@ -33,6 +34,7 @@ import {
   lastOfBot,
   markRead,
   promisesOf,
+  saidOf,
   sessionDue,
 } from './turns.ts';
 
@@ -93,7 +95,7 @@ export interface ByHand {
   run: { id: string; threadId: string } | null;
 }
 
-const SHOWN = 15;
+const SHOWN = 24;
 /** Older messages were there before this part was, or are too long ago to matter now. */
 const REDO_MS = 7 * 86_400_000;
 
@@ -169,7 +171,7 @@ export class Capture {
       ...(o.to === undefined ? {} : { told: o.to === 'bot' ? ('only_you' as const) : ('everyone' as const) }),
       ...{ today: store().readTx((r) => ledger.today(r)), shared: (p) => this.#p.shared(o.space, p) },
       known: (kind) => store().readTx((r) => ledger.ofKind(r, group, kind)),
-      matters: () => store().readTx((r) => ledger.matters(r, group, MATTERS)),
+      saidOf: (f) => store().readTx((r) => saidOf(r, ledger, f)),
     };
     // What it costs is booked on the last run of that bot.
     const read = o.run === null ? { items: null } : await this.#ask(group, turn, 'turn', o.run.id);
@@ -285,7 +287,12 @@ export class Capture {
     const dayAt = (spot: { start: number }): string =>
       days[g.messages.findLastIndex((m) => offsetOf(g, m) <= spot.start)] ?? today;
     const today = days.at(-1) ?? ledger.today(r);
-    const shown = [...recalled(r, ledger, g.threadId, 2), ...justKept(r, g.threadId, at, 2, ledger)];
+    // A row ends only when the reading names it, so it is shown what the owner's words touch.
+    const shown = [
+      ...justKept(r, g.threadId, at, 2, ledger),
+      ...near(r, g, words, this.#p.stems),
+      ...recalled(r, ledger, g.threadId, 2),
+    ];
     return {
       ctx: g,
       words,
@@ -294,7 +301,7 @@ export class Capture {
       shown: [...new Map(shown.map((f) => [f.id, f])).values()].slice(0, SHOWN),
       ...{ today, shared: (predicate) => this.#p.shared(g.space, predicate) },
       known: (kind) => this.#p.store().readTx((x) => ledger.ofKind(x, g, kind)),
-      matters: () => this.#p.store().readTx((x) => ledger.matters(x, g, MATTERS)),
+      saidOf: (f) => this.#p.store().readTx((x) => saidOf(x, ledger, f)),
       ...(new Set(days).size < 2
         ? {}
         : {
@@ -463,6 +470,14 @@ export class Capture {
           this.#p.note(t, fact, pages, String(card['resolved_by']));
         return [];
       }
+      if (p.do === 'over') {
+        const at = this.#p.clock.now();
+        for (const id of p.options[answer] ?? []) {
+          const row = ledger.read(t, id);
+          if (row?.validTo === null) finish(t, ledger, row, { id: p.messageId, runId: '', at });
+        }
+        return [];
+      }
       const ref = p.options[answer];
       if (p.do === 'amend') {
         const row = ref === undefined ? null : ledger.read(t, ref);
@@ -472,8 +487,14 @@ export class Capture {
           ledger.end(t, row.id, p.beside);
           return [];
         }
-        const kept = ledger.write(t, row === null ? p.fact : amended(row, p.fact));
-        if (p.beside !== undefined) ledger.end(t, p.beside, kept.id);
+        const beside = p.beside === undefined ? null : ledger.read(t, p.beside);
+        const kept = ledger.write(t, row === null ? p.fact : { ...amended(row, p.fact), instead: row.id });
+        if (beside !== null) {
+          ledger.end(t, beside.id, kept.id);
+          // One about somebody else is not replaced by it, and over all the same.
+          if (ledger.read(t, beside.id)?.validTo === null)
+            finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
+        }
         t.append({
           ...{ type: 'memory.kept', threadId },
           payload: { threadId, messageId: p.messageId, refs: [kept.id] },
@@ -555,7 +576,6 @@ export class Capture {
 }
 
 const SAID_SO = 'the owner said so';
-const NONE_OF_THEM = 'None of them';
 
 /** The new amount in the row that the owner chose. */
 const amended = (row: Fact, f: NewFact): NewFact => ({

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { type CaptureLab, captureLab, item } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, item, row } from '../support/capture-lab.ts';
 
 /** What is in force, as its key and value read. */
 const values = (s: CaptureLab): string[] => s.facts('valid_to IS NULL').map((f) => f.value);
@@ -139,17 +139,20 @@ test('beside.named: an amount takes the place of the thing that its clause names
   for (const [text, reading, expected] of [
     ['My ramipril is 10 mg now', med('10 mg'), ['10 mg']],
     ['I take ramipril, 10 mg', med('10 mg'), ['10 mg']],
-    ['It was raised to 10 mg', med('10 mg'), ['10 mg']],
-    ['The dose is 10 mg now', med('10 mg'), ['10 mg']],
+    // These name nothing, so the owner is asked.
+    ['It was raised to 10 mg', med('10 mg'), ['5 mg', '10 mg']],
+    ['The dose is 10 mg now', med('10 mg'), ['5 mg', '10 mg']],
     ['I take ramipril and metformin, 500 mg', med('500 mg'), ['5 mg', '500 mg']],
     ['I now take metformin, 500 mg', med('500 mg'), ['5 mg', '500 mg']],
   ] as const) {
-    const r = await two(t, first, [text, () => reading]);
-    assert.equal(r.values.length, expected.length, `${text}: ${r.values.join(' | ')}`);
+    const r = await two(t, first, [text, (updates) => ({ ...reading, updates })]);
+    const about = `${text}: ${r.values.join(' | ')}`;
+    assert.equal(r.values.length, expected.length, about);
     assert.ok(
       expected.every((v, n) => r.values[n]?.includes(v)),
-      `${text}: ${r.values.join(' | ')}`,
+      about,
     );
+    assert.equal(r.cards, expected.length - 1, about);
   }
 });
 
@@ -240,13 +243,13 @@ test('beside.instead: one thing in the place of another ends the old one, under 
 test('beside.changed: what took the place of a thing keeps its place when the first thing is said again', async (t) => {
   const s = captureLab(t);
   const chat = s.chat();
-  for (const [text, value] of [
-    ['I like tea', 'tea'],
-    ["Actually, it's coffee now that I like", 'coffee'],
-    ['I like tea', 'tea'],
-    ['I like tea', 'tea'],
+  for (const [text, value, old] of [
+    ['I like tea', 'tea', null],
+    ['I like coffee instead of tea', 'coffee', 'tea'],
+    ['I like tea', 'tea', null],
+    ['I like tea', 'tea', null],
   ] as const) {
-    s.writer = says(item({ predicate: 'likes', value }));
+    s.writer = says(item({ predicate: 'likes', value, updates: old === null ? null : row(old) }));
     await s.say(chat, text);
   }
   assert.deepEqual(values(s), ['coffee', 'tea']);
@@ -287,7 +290,7 @@ test('beside.one_place: the dentist does not take the place of the therapist, no
   const moved = await two(
     t,
     ['I work at Numbat', work('Numbat')],
-    ['I work at Fennel now', () => work('Fennel')],
+    ['I work at Fennel now', (updates) => ({ ...work('Fennel'), updates })],
   );
   assert.deepEqual(moved.values, ['Fennel']);
 });
@@ -300,7 +303,7 @@ test('between_us: what is only for one bot stays there when it is said again, ge
   for (const [first, then, value] of [
     [bonus('a new roof', { who: 'only_you' }), bonus('a new roof'), 'a new roof'],
     [bonus('a new roof', { who: 'only_you', stance: 'guessed' }), bonus('a new roof'), 'a new roof'],
-    [bonus('a new roof', { who: 'only_you' }), bonus('a garden'), 'a garden'],
+    [bonus('a new roof', { who: 'only_you' }), bonus('a garden', { updates: row('a new roof') }), 'a garden'],
     [
       bonus('a new roof', { who: 'only_you' }),
       bonus('a new roof', { reason: 'the old one leaks' }),

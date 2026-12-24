@@ -264,11 +264,11 @@ test('recall.kept_places: talk does not push out a decision, and a promise that 
 
 test('recall.current: a text that states what is no longer so gives way to what is', async (t) => {
   const s = recallLab(t);
-  s.keep({ predicate: 'works_at', value: 'Fennel Capital' });
+  const { id } = s.keep({ predicate: 'works_at', value: 'Fennel Capital' });
   s.chunk({ text: 'Lunch with Ilse Brandt, who is at Fennel Capital, was long.' });
   const then = s.clock.now();
   s.clock.set(1);
-  s.keep({ predicate: 'works_at', value: 'Beta Partners' });
+  s.keep({ predicate: 'works_at', value: 'Beta Partners', instead: id });
   assert.deepEqual(values(await s.find('lunch with Ilse Brandt')), ['Beta Partners']);
   s.chunk({ text: 'Ilse Brandt left Fennel Capital for Beta Partners after a long summer of talks.' });
   assert.equal(
