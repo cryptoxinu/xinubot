@@ -697,7 +697,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 
 | Namespace | Operations |
 |---|---|
-| `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
+| `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `pairing_cancel(pairingId)` (the daemon has ended that attempt, so its window closes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
 | `cred` | `account_list` (names only), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync` |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
 | `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` |
@@ -739,7 +739,8 @@ The channel is two-way. The helper calls the daemon for the things the owner doe
 `daemon.pairing_begin` (returns the one-time code, the QR payload and the `pairingId` that names this one attempt),
 `daemon.pairing_cancel(pairingId)` (ends that attempt alone, by code or offer; an unknown or finished id changes nothing),
 `daemon.pairing_confirm(pairingId, keyId?, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
-returns a `pairingId` of its own, the device id and the six digits). `local_auth` for a pairing carries the `pairingId` too.
+returns a `pairingId` of its own, the device id and the six digits). `local_auth` for a pairing carries the `pairingId` too,
+and `system.pairing_cancel(pairingId)` closes its window when the daemon ends the attempt.
 Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause`, `daemon.resume` (after local
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and
 session to end if the host is lost, never a value), `daemon.backup_configure`, `daemon.backup_status`,

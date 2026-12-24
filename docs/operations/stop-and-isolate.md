@@ -14,6 +14,8 @@ If the menu does not open, or the Mac is out of reach but you can sign in to **t
 "/Applications/Xinu Host.app/Contents/MacOS/xinu-stop"
 ```
 
+If Xinu Host lies in a folder of its own in the Applications folder, put the name of that folder into the path.
+
 It ends the daemon, its browser, its containers and its jobs, also when the daemon hangs, and it turns the start at login
 off. It says "Stopped" and answers 0 only when it saw that nothing runs any more.
 
