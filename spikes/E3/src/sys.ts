@@ -48,14 +48,17 @@ export const browserProcess = (ps: Proc[]): Proc | undefined => ps.find((p) => !
 
 /** What the system charges to each process, compressed and swapped pages included. `rss` misses those. */
 export async function footprintMb(pids: number[]): Promise<number> {
-  if (pids.length === 0) return 0;
+  return [...(await footprints(pids)).values()].reduce((a, b) => a + b, 0);
+}
+export async function footprints(pids: number[]): Promise<Map<number, number>> {
+  const each = new Map<number, number>();
+  if (pids.length === 0) return each;
   const out = await sh('/usr/bin/top', ['-l', '1', '-stats', 'pid,mem', ...pids.flatMap((p) => ['-pid', String(p)])]);
-  let sum = 0;
   for (const line of out.split('\n')) {
     const m = /^(\d+)\*?\s+([\d.]+)([BKMG])/.exec(line);
-    if (m && pids.includes(+m[1]!)) sum += +m[2]! * { B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 }[m[3] as 'B' | 'K' | 'M' | 'G'];
+    if (m && pids.includes(+m[1]!)) each.set(+m[1]!, +m[2]! * { B: 1 / 1048576, K: 1 / 1024, M: 1, G: 1024 }[m[3] as 'B' | 'K' | 'M' | 'G']);
   }
-  return sum;
+  return each;
 }
 
 export interface Host {

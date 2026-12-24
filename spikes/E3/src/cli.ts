@@ -1,4 +1,5 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { BrowserContext, Page } from 'playwright-core';
 import { Bench, publicPages } from './bench.ts';
@@ -11,7 +12,7 @@ import { LiveView, Viewer } from './live-view.ts';
 import { Refs, refOf } from './refs.ts';
 import { socketsOf } from './sockets.ts';
 import { driveAll, driveFixture, drivePublic, freshScreenshot, tally } from './steps.ts';
-import { browserProcess, footprintMb, host, median, p95, sh, sleep } from './sys.ts';
+import { browserProcess, footprintMb, footprints, host, median, p95, sh, sleep } from './sys.ts';
 import { updateCheck } from './update-check.ts';
 
 const [command = '', ...args] = process.argv.slice(2);
@@ -33,6 +34,14 @@ async function memory(cs: Running[]): Promise<{ mb: number; rss: number; n: numb
 async function sent(c: Running): Promise<number> {
   const out = await sh('/usr/bin/nettop', ['-L', '1', '-n', '-x', '-J', 'bytes_in,bytes_out', ...(await c.processes()).flatMap((p) => ['-p', String(p.pid)])]);
   return out.split('\n').filter((l) => l.startsWith('udp')).reduce((n, l) => n + Number(l.split(',')[2] ?? 0), 0);
+}
+
+/** Who holds the memory: the largest processes by kind, never by page. */
+async function holders(c: Running): Promise<string[]> {
+  const ps = await c.processes();
+  const mb = await footprints(ps.map((p) => p.pid));
+  const kind = (s: string): string => /--utility-sub-type=(\S+)/.exec(s)?.[1] ?? /--type=(\S+)/.exec(s)?.[1] ?? 'browser';
+  return ps.map((p) => ({ k: kind(p.command), m: Math.round(mb.get(p.pid) ?? 0) })).sort((a, z) => z.m - a.m).slice(0, 10).map((x) => `${x.k} ${x.m}`);
 }
 
 const commands: Record<string, () => Promise<void>> = {
@@ -165,9 +174,12 @@ const commands: Record<string, () => Promise<void>> = {
   /** Q4 and Q6: what each tab costs, and what comes back. */
   async memory() {
     const pages = await publicPages();
+    const list = option('block', '');
+    if (list !== '') b.proxy.block = new Set((await readFile(list, 'utf8')).split('\n').map((l) => l.trim().split(/\s+/)).filter((w) => w[0] === '0.0.0.0' && w[1] !== undefined && w[1] !== '0.0.0.0').map((w) => w[1]!));
     const most = +option('tabs', '3');
     const [wait, settle] = [+option('wait', '60') * 1000, +option('settle', '300') * 1000];
     for (const kind of ['fixtures', 'public'] as const) {
+      if (option('kind', kind) !== kind) continue;
       const urls = kind === 'fixtures' ? ['busy', 'animation', 'list', 'video', 'canvas', 'text'].map((x) => `${SITE}/${x}`) : pages;
       if (urls.length === 0) continue;
       for (let round = 1; round <= +option('rounds', '3'); round++) {
@@ -176,6 +188,7 @@ const commands: Record<string, () => Promise<void>> = {
         await firstPage(c.context);
         await sleep(wait / 2);
         const base = await memory([c]);
+        const baseHolders = await holders(c);
         const grown: object[] = [];
         const open: Page[] = [];
         for (let i = 0; i < most; i++) {
@@ -186,7 +199,9 @@ const commands: Record<string, () => Promise<void>> = {
           await p.screenshot({ timeout: 30_000 }).catch(() => undefined);
           await sleep(wait);
           grown.push({ tabs: i + 1, ...(await memory([c])) });
+          await b.note('memory so far', { kind, round, base, now: grown.at(-1) }); // A stop loses only the step it falls in.
         }
+        const full = await holders(c);
         for (const p of open) await p.close();
         const after: object[] = [];
         for (let i = 0; i < 5; i++) {
@@ -194,7 +209,7 @@ const commands: Record<string, () => Promise<void>> = {
           after.push(await memory([c]));
         }
         const last = after.at(-1) as { mb: number };
-        await verdict('memory', last.mb <= base.mb * 1.15, { kind, round, base, grown, after, percent: Math.round((last.mb / base.mb - 1) * 100), host: await host() });
+        await verdict('memory', last.mb <= base.mb * 1.15, { kind, round, blocked: b.proxy.log.filter((e) => e.reason === 'blocked').length, base, grown, after, baseHolders, full, stays: await holders(c), percent: Math.round((last.mb / base.mb - 1) * 100), host: await host() });
         await b.shut(c);
       }
     }
@@ -213,13 +228,14 @@ const commands: Record<string, () => Promise<void>> = {
     await b.note('base', { ...base, host: await host() });
     const t = tally();
     const series: number[] = [];
-    let [cycle, opened, staleActed, socketFaults, publicAt, sampleAt] = [0, 0, 0, 0, 0, 0];
+    let [cycle, opened, staleTried, staleActed, socketFaults, publicAt, sampleAt] = [0, 0, 0, 0, 0, 0, 0];
     while (Date.now() < until) {
       const from = Date.now();
       const n = 1 + (cycle % 3);
       for (let i = 0; i < n; i++) {
         const page = await c.context.newPage();
         opened++;
+        const failedBefore = t.failed.length;
         const refs = new Refs(page);
         if (i === 1 && pages.length > 0 && Date.now() - publicAt > 600_000) {
           publicAt = Date.now();
@@ -227,9 +243,13 @@ const commands: Record<string, () => Promise<void>> = {
         } else await driveFixture(page, refs, FIXTURES[(cycle + i) % FIXTURES.length]!, b.fixtures, t);
         // A reference from the page before must never act on the next one.
         const old = await refs.snapshot().catch(() => null);
-        await page.goto(`${SITE}/change2`);
+        if (t.failed.length > failedBefore)
+          await b.note('failed', { cycle, steps: t.failed.slice(failedBefore), proxy: b.proxy.log.slice(-6).map((e) => `${e.who} ${e.decision} ${e.reason ?? ''}`), processes: (await c.processes()).length });
+        await page.goto(`${SITE}/change2`).catch(() => undefined);
         const hits = b.fixtures.hits.length;
-        if (old) await refs.act(old.id, 'e1', (l) => l.click({ timeout: 500 })).then(() => staleActed++, () => undefined);
+        const button = /button .*\[ref=(\w+)\]/.exec(old?.text ?? '')?.[1];
+        if (button !== undefined) staleTried++;
+        if (old && button !== undefined) await refs.act(old.id, button, (l) => l.click({ timeout: 500 })).then(() => staleActed++, () => undefined);
         if (b.fixtures.hits.length !== hits) staleActed++;
       }
       for (const p of c.context.pages()) if (p !== blank) await p.close();
@@ -247,10 +267,11 @@ const commands: Record<string, () => Promise<void>> = {
     }
     await sleep(+option('settle', '300') * 1000);
     const end = await memory([c]);
+    const stays = await holders(c);
     const tabsLeft = c.context.pages().length - 1;
     const left = await b.shut(c);
-    await verdict('churn', end.mb <= base.mb * 1.15 && tabsLeft === 0 && left === 0 && staleActed === 0 && socketFaults === 0 && t.failed.length === 0, {
-      cycles: cycle, opened, base, end, percent: Math.round((end.mb / base.mb - 1) * 100), slopeMbPerHour: slope(series), tabsLeft, processesLeft: left, staleActed, socketFaults,
+    await verdict('churn', end.mb <= base.mb * 1.15 && tabsLeft === 0 && left === 0 && staleTried > 0 && staleActed === 0 && socketFaults === 0 && t.failed.length === 0, {
+      cycles: cycle, opened, base, end, stays, percent: Math.round((end.mb / base.mb - 1) * 100), slopeMbPerHour: slope(series), tabsLeft, processesLeft: left, staleTried, staleActed, socketFaults,
       passed: t.passed, steps: t.total, failed: t.failed.slice(0, 20), blankOrStale: t.blankOrStale, ms: sums(t.ms), host: await host(),
     });
     await b.forget('churn');
@@ -306,6 +327,37 @@ const commands: Record<string, () => Promise<void>> = {
       }
     await b.shut(c);
     await b.forget('shots');
+  },
+
+  /** Does this machine always let a program reach its own loopback listener? First without Chrome, then with it. */
+  async loopback() {
+    const until = Date.now() + 30_000;
+    const slow: string[] = [];
+    let n = 0;
+    while (Date.now() < until) {
+      const from = performance.now();
+      const said = await new Promise<string>((ok) => {
+        const s = connect(b.proxy.port, '127.0.0.1', () => (s.destroy(), ok('')));
+        s.setTimeout(5000, () => (s.destroy(), ok('no answer in 5 s')));
+        s.on('error', (e: NodeJS.ErrnoException) => ok(e.code ?? e.message));
+      });
+      const ms = performance.now() - from;
+      n++;
+      if (said !== '' || ms > 250) slow.push(`${said} ${Math.round(ms)} ms`);
+      await sleep(10);
+    }
+    await b.note('plain connections', { n, wrongOrSlow: slow, host: await host() });
+    const starts: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const from = performance.now();
+      const entries = b.proxy.log.length;
+      await b.chrome('loopback', { extra: [`--log-net-log=${b.root}/out/start-${i}.json`] }).then(
+        async (c) => (starts.push(`good ${Math.round(performance.now() - from)}`), void (await b.shut(c))),
+        (e: Error) => void starts.push(`${e.message.split('\n')[0]} after ${Math.round(performance.now() - from)} ms, proxy saw ${b.proxy.log.length - entries}`),
+      );
+    }
+    await verdict('starts', starts.every((s) => s.startsWith('good')), { starts, host: await host() });
+    await b.forget('loopback');
   },
 
   /** What single settings do, so that each one listed for L17 has a reason that was seen. */

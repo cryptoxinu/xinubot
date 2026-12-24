@@ -56,6 +56,8 @@ export class TestProxy {
   readonly #fixtures: Map<string, number>;
   readonly #resolve: Resolve;
   port = 0;
+  /** Hosts, and all names below them, that are refused: the list of advertising hosts of R-246. */
+  block = new Set<string>();
 
   /** `fixtures` maps an exact `host:port` to a local port: the one hole in the block of loopback addresses. */
   constructor(fixtures: Map<string, number>, resolve: Resolve = systemResolve) {
@@ -105,6 +107,11 @@ export class TestProxy {
   async #target(e: ProxyEntry): Promise<{ host: string; port: number } | null> {
     const fixture = this.#fixtures.get(`${e.host}:${e.port}`);
     if (fixture !== undefined) return { host: '127.0.0.1', port: fixture };
+    const labels = e.host.split('.');
+    if (labels.some((_, i) => this.block.has(labels.slice(i).join('.')))) {
+      e.reason = 'blocked';
+      return null;
+    }
     const bare = e.host.replace(/^\[|\]$/g, '');
     let addresses: string[];
     try {

@@ -34,7 +34,14 @@ export const twoFrames = (page: Page): Promise<unknown> =>
 /** Paints the mark in a colour nobody could guess and looks for it in the picture: fresh, and drawn. */
 export async function freshScreenshot(page: Page, t: Tally, name: string, settled = false): Promise<void> {
   const c = [0, 0, 0].map(() => 20 + Math.floor(Math.random() * 215)) as [number, number, number];
-  await page.evaluate((v) => (globalThis as unknown as { mark: (c: string) => void }).mark(`rgb(${v.join()})`), c);
+  // A page that did not load has no mark. That is a wrong picture and no reason to end the run.
+  const painted = await page.evaluate((v) => (globalThis as unknown as { mark: (c: string) => void }).mark(`rgb(${v.join()})`), c).then(() => true, () => false);
+  if (!painted) {
+    t.total++;
+    t.blankOrStale++;
+    t.failed.push(`${name}: no page to paint at ${page.url().slice(0, 60)}`);
+    return;
+  }
   if (settled) await twoFrames(page);
   await step(t, `${name} screenshot`, 'screenshot', () => page.screenshot(), (png) => {
     const p = decode(png);

@@ -89,8 +89,15 @@ export async function launch(o: LaunchOptions): Promise<Running> {
     args: [...(o.bare === true ? [] : OURS), ...(o.extra ?? [])],
     ...(o.proxy === null ? {} : { proxy: { server: o.proxy.server, ...(o.libraryAuth === true ? o.credential : {}) } }),
   });
-  if (o.proxy !== null && o.credential && o.libraryAuth !== true) await prime(context.pages()[0] ?? (await context.newPage()), o.credential);
   const processes = (): Promise<Proc[]> => processesOf(o.profile);
+  if (o.proxy !== null && o.credential && o.libraryAuth !== true)
+    try {
+      await prime(context.pages()[0] ?? (await context.newPage()), o.credential);
+    } catch (e) {
+      // Chrome runs already and nobody else knows of it: left alone it would stay, and keep this process alive too.
+      await closeAndWait(context, processes);
+      throw e;
+    }
   const commandLine = browserProcess(await processes())?.command ?? '';
   return { context, profile: o.profile, processes, commandLine, close: () => closeAndWait(context, processes) };
 }
@@ -107,7 +114,14 @@ export async function prime(page: Page, credential: Credential): Promise<void> {
     void cdp.send('Fetch.continueWithAuth', { requestId: e.requestId, authChallengeResponse }).catch(() => undefined);
   });
   await cdp.send('Fetch.enable', { handleAuthRequests: true, patterns: [{ urlPattern: `${PRIME}/*` }] });
-  const r = await page.goto(`${PRIME}/`, { timeout: 15_000 });
+  let r = null;
+  // On a loaded host a connection over loopback can get no answer for seconds, without Chrome as well (`loopback`).
+  for (let tries = 1; r === null; tries++)
+    r = await page.goto(`${PRIME}/`, { timeout: 15_000 }).catch(async (e: Error) => {
+      if (tries === 3 || !e.message.includes('ERR_PROXY_CONNECTION_FAILED')) throw e;
+      await sleep(500);
+      return null;
+    });
   if (r?.status() !== 200) throw new Error('the proxy did not take the credential');
   await cdp.send('Fetch.disable');
   await cdp.detach();
