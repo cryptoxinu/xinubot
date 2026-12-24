@@ -574,7 +574,7 @@ interface ModelControl {                                // the port `modelContro
 // runtime/
 interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;  send(input: TurnInput): AsyncIterable<RuntimeEvent>;
-  steer(content: ContentBlock[]): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is
+  steer(parts: Part[]): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is
 }                                                                          // cancel and prompt again, R-068
 // tools/
 interface Tool {
@@ -583,13 +583,17 @@ interface Tool {
                                                          // the only text of an outside tool in the prefix, R-115
   operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
     flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
-    idempotent?: true }>;                                // only these are retried by a transport; never a send, R-102
+    idempotent?: true;                                   // only these are retried by a transport; never a send, R-102
+    notYet?: string }>;                                  // it cannot be done in this build: a row of the table below
+  notYet?: Record<string, Unsupported>;                  // all that it may say of what it cannot do, R-339; a result
+                                                         // names a row as `notYet`, and the executor puts in its words
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;     // result carries origin and Labels
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>; // subject, target, account, risks;
                                                                              // required for external effects
   lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;   // read-only outcome check
   summary?(op: string, args: unknown): string;                               // progress line written by code
 }
+interface Unsupported { kind: 'not_built' | 'not_allowed' | 'needs_you' | 'no_route'; what: string; lane?: string }
 type EffectOf = Effect | ((args: unknown, ctx: ToolContext) => Effect);      // decided in code
 // policy/
 interface Decision { answer: 'allow' | 'ask' | 'block';
@@ -1293,7 +1297,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L02, L09a, L35a | pairing | `PairingOffer.kind` (`phone`, `mac`); event `device.enrolled` | Any enrolled approval key signs an offer; the event goes to every other device with the signer's key id (R-333) |
 | L03 | columns | `runs.step_limit`, `runs.leg` | Set by `RunPlanner`; rule 6 of L03 counts for the leg (R-338). Built, with `steps.leg`; only `EngineSignals.nextLeg` raises the leg |
 | L03, L08 | pause | `expectedBackAt` on pause; `nextExpectedAt` to devices | A planned stop that says when it is back (R-332). Built: `EngineControl.pause` and `PauseSwitch.write` take it, `expectedBackAt(t, now)` of the engine reads it |
-| L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339) |
+| L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339). Built: `Tool.notYet`; the step keeps it as `result.unsupported` |
 | L85b | helper | `system.readiness`, `system.power`, `system.keep_awake` | The rows `mains`, `battery`, `sleep`, `lid`, `autorestart`, `os_updates`, `clock`, `login_door` |
 | L85b | route, events, card | `POST /host/restart/prepare`; `host.restarting`, `host.low_power`; card `host_restart` | The signed act before an administrator restarts the Mac. No route restarts it |
 | L85b | "Set up" row | `host` | After `permissions` |
