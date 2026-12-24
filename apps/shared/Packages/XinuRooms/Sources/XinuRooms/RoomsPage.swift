@@ -65,16 +65,17 @@ struct RoomsList: View {
 
   var body: some View {
     LazyVStack(alignment: .leading, spacing: 0) {
-      Text(verbatim: model.sentence).font(Letters.heading).foregroundStyle(Tint.ink)
+      Text(verbatim: model.sentence).font(Compat.isPhone ? Letters.heading : Letters.title)
+        .foregroundStyle(Tint.ink)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, Space.page).padding(.top, Space.l)
+        .padding(.horizontal, Self.words).padding(.top, Space.l)
         .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.sentence")
       if let part = model.unconfirmed {
         CheckAgain(model: model, part: part)
-          .padding(.horizontal, Space.page).padding(.top, Space.m)
+          .padding(.horizontal, Self.words).padding(.top, Space.m)
       }
       if model.hasDevices {
-        ForEach(model.rooms) { room($0) }
+        if Compat.isPhone { ForEach(model.rooms) { room($0) } } else { wide }
         Text(verbatim: model.countLine).font(Letters.small).foregroundStyle(Tint.text2)
           .frame(maxWidth: .infinity).padding(.top, Space.xl)
           .accessibilityIdentifier("rooms.count")
@@ -82,12 +83,37 @@ struct RoomsList: View {
         Pill("Add a device", symbol: "plus", size: .regular, id: "rooms.first") {
           model.isAdding = true
         }
-        .padding(.horizontal, Space.page).padding(.top, Space.page)
+        .padding(.horizontal, Self.words).padding(.top, Space.page)
       }
     }
   }
 
+  /// Words begin a little inside the tiles on the phone, and at their edge in the window.
+  private static let words = Compat.isPhone ? Space.page : Size.House.side
+
   @ViewBuilder private func room(_ room: RoomsModel.Room) -> some View {
+    head(room).padding(.horizontal, Size.House.side)
+    TileGrid(
+      across: textSize.isAccessibilitySize ? 1 : Size.House.across, spacing: Size.House.gap
+    ) {
+      tiles(room)
+    }
+    .padding(.horizontal, Size.House.side)
+  }
+
+  private var wide: some View {
+    RoomGrid(
+      across: Size.House.across, least: Size.House.leastTile, spacing: Size.House.gap
+    ) {
+      ForEach(model.rooms) { room in
+        head(room).headOfRoom()
+        tiles(room)
+      }
+    }
+    .padding(.horizontal, Size.House.side)
+  }
+
+  private func head(_ room: RoomsModel.Room) -> some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
       Text(verbatim: room.name).font(Letters.second.semibold).foregroundStyle(Tint.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -97,17 +123,17 @@ struct RoomsList: View {
           .accessibilityIdentifier("count.\(room.name)")
       }
     }
-    .padding(.horizontal, Space.page).padding(.top, Corner.menu).padding(.bottom, Space.s)
-    TileGrid(across: textSize.isAccessibilitySize ? 1 : Size.House.across, spacing: Space.s) {
-      ForEach(room.parts, id: \.id) { part in
-        RoomsTile(model.look(of: part)) {
-          model.tap(part.id)
-        } open: {
-          model.opened = part.id
-        }
+    .padding(.horizontal, Space.xs).padding(.top, Corner.menu).padding(.bottom, Space.s)
+  }
+
+  private func tiles(_ room: RoomsModel.Room) -> some View {
+    ForEach(room.parts, id: \.id) { part in
+      RoomsTile(model.look(of: part)) {
+        model.tap(part.id)
+      } open: {
+        model.opened = part.id
       }
     }
-    .padding(.horizontal, Space.l)
   }
 }
 

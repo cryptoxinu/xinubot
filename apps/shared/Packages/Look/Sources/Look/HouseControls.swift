@@ -74,6 +74,110 @@ public struct TileGrid: Layout {
   }
 }
 
+/// The rooms of a wide page. All tiles have one width, a room takes as many columns as it has tiles, and rooms that fit
+/// share a line. A narrow window has fewer columns and never narrower tiles.
+public struct RoomGrid: Layout {
+  private let across: Int
+  private let least: CGFloat
+  private let spacing: CGFloat
+
+  public init(across: Int, least: CGFloat, spacing: CGFloat) {
+    self.across = across
+    self.least = least
+    self.spacing = spacing
+  }
+
+  fileprivate struct IsHead: LayoutValueKey { static let defaultValue = false }
+
+  private struct Room {
+    let head: Int
+    var tiles: [Int] = []
+  }
+
+  /// Every head begins a room, and the tiles after it stand in it.
+  private func rooms(_ subviews: Subviews) -> [Room] {
+    subviews.indices.reduce(into: []) { rooms, index in
+      if subviews[index][IsHead.self] {
+        rooms.append(Room(head: index))
+      } else if !rooms.isEmpty {
+        rooms[rooms.count - 1].tiles.append(index)
+      }
+    }
+  }
+
+  private func frames(_ width: CGFloat, _ subviews: Subviews) -> (
+    all: [Int: CGRect], height: CGFloat
+  ) {
+    let columns = max(1, min(across, Int((width + spacing) / (least + spacing))))
+    let tile = (width - spacing * CGFloat(columns - 1)) / CGFloat(columns)
+    func wide(_ count: Int) -> CGFloat { (tile + spacing) * CGFloat(count) - spacing }
+    func share(_ room: Room) -> Int { min(max(1, room.tiles.count), columns) }
+    func height(_ index: Int, _ width: CGFloat) -> CGFloat {
+      subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+    }
+
+    var lines: [[Room]] = []
+    var used = columns
+    for room in rooms(subviews) {
+      if used + share(room) > columns {
+        lines.append([])
+        used = 0
+      }
+      lines[lines.count - 1].append(room)
+      used += share(room)
+    }
+
+    var all: [Int: CGRect] = [:]
+    var y: CGFloat = 0
+    for line in lines {
+      let head = line.map { height($0.head, wide(share($0))) }.max() ?? 0
+      var x: CGFloat = 0
+      var end = y + head
+      for room in line {
+        all[room.head] = CGRect(x: x, y: y, width: wide(share(room)), height: head)
+        var top = y + head
+        for first in stride(from: 0, to: room.tiles.count, by: columns) {
+          let row = room.tiles[first..<min(first + columns, room.tiles.count)]
+          // Rooms that share a line have one row each, and all of its tiles are of one height.
+          let beside = line.count > 1 ? line.flatMap(\.tiles) : Array(row)
+          let high = beside.map { height($0, tile) }.max() ?? 0
+          for (column, index) in row.enumerated() {
+            all[index] = CGRect(
+              x: x + (tile + spacing) * CGFloat(column), y: top, width: tile, height: high)
+          }
+          top += high + spacing
+        }
+        end = max(end, top - (room.tiles.isEmpty ? 0 : spacing))
+        x += wide(share(room)) + spacing
+      }
+      y = end
+    }
+    return (all, y)
+  }
+
+  public func sizeThatFits(
+    proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) -> CGSize {
+    let width = proposal.width ?? 0
+    return CGSize(width: width, height: frames(width, subviews).height)
+  }
+
+  public func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    for (index, frame) in frames(bounds.width, subviews).all {
+      subviews[index].place(
+        at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+        proposal: ProposedViewSize(frame.size))
+    }
+  }
+}
+
+extension View {
+  /// The name of a room in a `RoomGrid`: the tiles after it are in that room.
+  public func headOfRoom() -> some View { layoutValue(key: RoomGrid.IsHead.self, value: true) }
+}
+
 /// The ground of a thing at home: raised on its page, pale inside a card.
 public enum HouseGround: Sendable { case page, card }
 

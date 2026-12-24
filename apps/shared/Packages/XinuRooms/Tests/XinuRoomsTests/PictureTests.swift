@@ -51,6 +51,11 @@ import XinuSync
 
   @Test func aLargeHouse() { check(list(model(.large())), "rooms-60") }
 
+  /// The narrowest window beside the bots: fewer tiles, and none narrower.
+  @Test(.enabled(if: Size.target != Size.touch)) func aNarrowWindow() {
+    check(list(model(.design())), "rooms-narrow", width: 620)
+  }
+
   @Test func aLampOnItsWay() {
     let model = model(.design()) { _, model in
       let id = SampleHouse.design().id("Bedside lamp")

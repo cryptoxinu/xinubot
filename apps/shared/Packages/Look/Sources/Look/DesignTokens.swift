@@ -88,8 +88,12 @@ public enum Size {
       width: Compat.isPhone ? 128 : 96, height: Compat.isPhone ? 264 : 160)
     public static let swatch: CGFloat = Compat.isPhone ? 40 : 28
     public static let step: CGFloat = 52
-    /// Tiles across, and the width of the page of the Mac that they fill.
+    /// Tiles across. The window of the Mac has fewer rather than narrower ones.
     public static let across = Compat.isPhone ? 2 : 4
+    public static let leastTile: CGFloat = 200
+    public static let gap: CGFloat = Compat.isPhone ? 8 : 10
+    /// From the edge of the page to its tiles.
+    public static let side: CGFloat = Compat.isPhone ? 16 : 40
   }
 
   /// The chat on a wide window, and its cards.
