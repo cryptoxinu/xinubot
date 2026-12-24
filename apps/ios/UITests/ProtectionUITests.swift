@@ -11,6 +11,19 @@ final class ProtectionUITests: DemoCase {
     see("pairing.scan")
   }
 
+  func testARefusedCameraSaysWhatHelps() {
+    app.resetAuthorizationStatus(for: .camera)
+    app.launch()
+    tap("welcome.pair")
+    // The refusal is the first button of the system's question, in every language.
+    let question = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+    XCTAssertTrue(question.waitForExistence(timeout: Self.patience))
+    question.buttons.firstMatch.tap()
+    let settings = see("camera.settings")
+    XCTAssertTrue(settings.isHittable)
+    picture("camera refused")
+  }
+
   func testASignedRevocationWipes() {
     start("talks")
     open("poppy")
