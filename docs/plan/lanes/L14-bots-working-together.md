@@ -239,6 +239,7 @@ daemon/test/delegation/**     evals/journeys/S8/**     security/corpus/peer-bots
 | `board.loops` | integration | A digest applied twice gives one row a loop; the volatile block holds at most five |
 | `peer.block_golden` | unit | Exact bytes; a peer text that tries to close the block stays inside |
 | `journey.S8` | journey | The fixture seeds the investor as a known Work mail recipient, audience `investor`, who wrote in the thread the update answers. Newer date used, the difference told, peer named, same root, cost in the root, one `draft` card without `first_contact` and without a floor prompt, "approval granted" sends nothing |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K11. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 | Command | Passes when |

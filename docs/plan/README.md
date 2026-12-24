@@ -22,7 +22,7 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
 
 | File | What it holds |
 |---|---|
-| `01-product.md` | Who it is for, the owner's asks traced to the design, eleven scenarios with acceptance checks, the feature matrix, starter bots, open questions |
+| `01-product.md` | Who it is for, the owner's asks traced to the design, fourteen scenarios with acceptance checks, the feature matrix, starter bots, open questions |
 | `02-architecture.md` | The design: components, data, how a turn runs, models, bots, spaces, voices, memory, trackers, rules, credentials, the web ladder, proactivity, extensions, budgets, operations. Authoritative. |
 | `03-decisions.md` | Numbered decisions (D01 onward) with reasons, the alternatives rejected, and when to revisit |
 | `08-rulings.md` | Numbered rules (R-001 onward) that settle every finding against the plan. Read after `03-decisions.md`. It wins over the other files. |

@@ -61,7 +61,7 @@ Paths are absolute, or relative to the workspace. `~` and environment variables 
 | `files_write.move` | `from`, `to` | `from`, `to` | by zone, both ends |
 | `files_write.trash` | `paths[]` (1 to 100) | `trashed[]`, `failed[]` | by zone |
 | `shell.run` | `command` (1 to 8000), `environment?` (`workspace` by default, `container`), `cwd?`, `folders?` (folder ids to mount, at most 4), `timeoutSeconds?` (1 to 600), `reason?` (at most 200) | `status` (`exited`, `timed_out`, `killed`, `cancelled`), `exitCode?`, `output`, `omittedBytes`, `outputPath?`, `durationMs` | by command class |
-| `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true) | `cardId`, `status` (`answered`, `expired`, `cancelled`), `option?`, `text?` | internal_write |
+| `ask_owner.ask` | `prompt` (1 to 1000), `options?` (2 to 6, each at most 80), `allowFreeText?` (default true), `missing?` (at most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused`; R-178) | `cardId`, `status` (`answered`, `expired`, `cancelled`), `option?`, `text?` | internal_write |
 | `send_card.text` | `markdown` (1 to 20,000) | `cardId` | internal_write |
 | `send_card.file` | `path`, `name?` | `cardId`, `blob`; a handler from `registerFilePreview(suffix, fn)` may check the file and fill the card's `preview` (used by L27) | internal_write |
 | `send_card.progress` | `title`, `steps[]` of `label`, `state` (`todo`, `doing`, `done`, `failed`; 1 to 20), `cardId?` to update | `cardId` | internal_write |
@@ -201,10 +201,10 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 
 | # | Rule |
 |---|---|
-| 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. |
+| 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. With `missing` it is the bot's plain account of why it stopped: the card carries the list, and each app shows a line for each item with the action that gives it (R-178). |
 | 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. |
 | 28 | A digest item's `source.ref` must be a reference that a tool result of this run returned; any other is `invalid_argument`. Code sets the item ids and fills `range.gaps` from `registerDigestGaps`, whatever the model wrote. A digest with a gap, or with `leftOut` above 0, says so on the card and never claims to be complete. |
-| 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of their blobs. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read". |
+| 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of their blobs. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
 | 30 | The sweep is a system job (`registerSystemJob('workspace-sweep', ...)`) with the age and disk floor of contracts section 11. A queued, running or waiting run is never swept. Below the floor every write and job answers `disk_low`; a question of the owner is still answered (L03), without them. |
 
 ### From the security reviews

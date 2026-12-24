@@ -1022,3 +1022,42 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L41a | files, paths | `bots/<bot>/systems/<slug>/`; `systems/<bot>/<slug>/`; `toolchains/` | The manifest, code, tests and `packages.json`: content. A system's `store/`, `keep/`, `out/` and `runs/`: content, written only by that system's steps. The pinned resolver, Python and environments: metadata, read-only for steps |
 | L41a | job | `system` | `automation.json` with `job: { runner: 'system', params: { slug, step, digest } }`, written by code |
 | L41b | routes | pages | `GET /systems/{bot}/{slug}/pages/{page}`; `POST /systems/{bot}/{slug}/pages/{page}/submit` `{form, step, digest, values}` |
+
+### 13.5 L45 to L48 and L36c: documents, errands, finding a file, pictures (R-170 to R-183)
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L12, with L45a | interface, type | `Indexer`, `DocEntry`; `RecallKind` gains `document` | `begin`, `add`, `commit`, `drop`. An entry carries labels, space and the thread of its reference. At most 500 entries, 200 KB of text and 2,000 characters an entry for a file (R-173) |
+| L45a | tools | `sheet`, `doc` | deferred. read: `sheet.describe`, `.sample`, `.query`, `.find`; `doc.read` |
+| L45a | table | `doc_files` | id prefix `dfl`. `place` and `name` are `content` |
+| L45a | defaults | the parser | one at a time; 30 seconds, 20 of processor time, 512 MB, 1 GB of scratch; a file of 50 MB by transfer and 100 MB read in place; 2,000 parts; 400 MB unpacked; 2 million cells; 4,000 tokens a result |
+| L45b | tools | `sheet.edit`, `.create`, `.undo`; `doc.edit`, `.create`, `.pdf` | an internal write in the workspace, an external effect in a folder the owner chose; a local file states the reach `own` and `keepsEarlier` |
+| L45b | table | `doc_edits` | id prefix `dce`. `diff` and `temp` are `content`; `earlier?` names the kept earlier version |
+| L45b | interface | `Preserver`, `ChangedSpan` | The seam spike E20 fills, and the change manifest. `Formats` is stated by the apps design and provided by this slice |
+| L45b | helper | `files.swap` | Exchanges two paths of one volume in one step, or answers `unsupported`; it never deletes |
+| L45c | tool | `sheet.edit` online, with `append` and `structure` | external_effect; the reach is what the connector read (R-269) |
+| L36c | interface | `CloudFiles` | `search`, `meta`, `access`, `download`. Read only |
+| L20a | interface | `MailConnector.attachments` | Message and attachment ids, name, kind, size, date and sender. It reads no body |
+| L24 | interface, field | `Answers`; `owner_only` on a template | `find`, `paired`, `value`, `learn`, `pair`. A column listed in `owner_only` is set by the owner alone (R-177). `Evidence.kind` gains `owner` and `errand` |
+| L17 | type, operations | `FormFacts`; `form`, `capture`, `showChallenge` | Fields with their frame's origin and standard word, controls with their class, `payment`, the form's last request. `ControlClass` is unchanged; `book` and `reserve` are a write on the proof of R-159 |
+| L46a | tool | `errand` | deferred, `returns_untrusted`. read: `open`, `status`. internal_write: `plan`, `ask`, `close`. external_effect with the condition `errand`: `fill`, `operate`, `step`, `submit` |
+| L46a | tables | `errands`, `errand_lines`, `errand_releases` | id prefix `ern`. `address`, `purpose`, `for`, a line's `label` and `value` are `content` |
+| L46a | card | `errand` | made by the engine; body `{errandId, step, record, gaps, releases, outcome?, proof?, earlier}`. The record at one revision is what the term of section 13.1 names by digest |
+| L46a | route | `GET /errands` | The list "What I sent", by space |
+| L46a | send target | `{kind: 'site', origin, formKey}`; intent `errand:<id>:<n>` | One for each release; the final press is `errand:<id>:final` |
+| L46a | defaults | an errand | 0.50 dollars of model use and 24 hours on its record; 20 pages; 2 pinned pages at once; a follow-up 14 days after the press; "Send again" inside 180 days |
+| L47a | tool | `find_file` | deferred. read: `search`. `hand_over` takes a pick and nothing else |
+| L47a | tables | `find_picks`, `find_pending` | id prefix `fpk`. A pick lasts 10 minutes and is used once. `words`, `name` and `query` are `content` |
+| L47a | card | `files` | made by the engine; at most 3 candidates; owner actions `pick`, `more`, `none`, `look_when_on`, none signed |
+| L47a | interface, helper | `FileSource`; `files.find` | `search`, `check`, `fetch`; a Spotlight query inside one chosen folder, at most 200 hits and 3 seconds |
+| L47b | live event, route | `files.request`; `POST /files/answers` | `find` or `send` with a request id, to one Mac on its stream; the signed answer. A file goes up through `POST /blobs` |
+| L47b | setting of a device | "Let my bots find files on this Mac" | Off by default; the chosen folders, each with its space; signed, and gone when the device is revoked |
+| L07, with L48a | tool, card | `ask_owner.ask` gains `missing?`; `question` carries it | At most 4 of `{kind, name}`; kinds `connection`, `permission`, `file`, `fact`, `decision`, `tool`, `machine`, `refused` |
+| L48a | defaults | attachments | 30 items a Send, 50 MB each, 10 uploads at a time; a picture copy of at most 2,048 pixels; an unsent message tries for 24 hours |
+| L48b | tool | `look` | deferred. read: `at`, one model request under the space's provider rules |
+| L48b | table | `blob_notes` | `text` and `description` are `content`; read by reference to the blob |
+| L48b | interface, helper | `Pictures`; `media.convert`, `media.text`, `media.page` | `modelCopy`, `note`, `seeing`, `attachmentNote`. Blobs in and out, never paths; a model copy of at most 1,568 pixels |
+| L48b | defaults | pictures | 40 model reads a day for a space; a scan in batches of 10 pages, at most 100; 5 pictures a request |
+
+L45a adds three error codes to section 9: `invalid_file`, `too_large` and `needs_app`. The other answers of these
+lanes are codes that exist.

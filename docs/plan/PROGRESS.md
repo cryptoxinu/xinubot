@@ -75,6 +75,10 @@ Trial data only. No real account is connected.
 | L42a | Freedom inside a balance: the free list | todo | | | | | | | | Opens when L01 to L07 are merged. The auditor reads the brief first |
 | L42b | Freedom inside a balance: full access | todo | | | | | | | | |
 | L42c | Freedom inside a balance: mandates | todo | | | | | | | | Before L19a |
+| L45a | Workbooks and documents: read | todo | | | | | | | |  |
+| L48a | Files and pictures: in the apps | todo | | | | | | | |  |
+| L48b | Files and pictures: reading | todo | | | | | | | |  |
+| E21 | Spotlight from the sandboxed Mac app | todo | | | | | | n/a | | Half a day, when L35a exists; decides whether L47b is built |
 
 ## Phase 3: channels and schedule
 
@@ -98,6 +102,12 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L38a | The wiki: pages from mail | todo | | | | | | | | The auditor reads the revised brief before the first test is written |
 | L38b | The wiki: the owner's part | todo | | | | | | | | Last in the phase. Starts when L38a has passed its audit |
 | L42d | Freedom inside a balance: replies inside their thread | todo | | | | | | | | After L13b and L20b |
+| L36c | Connections: cloud files, read | todo | | | | | | | |  |
+| E20 | Editing a workbook without losing anything | todo | | | | | | n/a | | Before L45b; needs one workbook of the owner's for the check by hand |
+| L45b | Workbooks and documents: edit | todo | | | | | | | | Starts only when E20 has passed |
+| L47a | Find a document: host and services | todo | | | | | | | |  |
+| L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
+| L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 
 ## Phase 4: browser and sign-in
 
@@ -107,6 +117,8 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L18a | Credential broker: stored credentials | todo | | | | | | | | Tier 1 stays off until its audit passes and accepted risk 14 is accepted |
 | L18b | Credential broker: standing grants and codes | todo | | | | | | | | Off until its own audit passes and the owner signs its own policy item |
 | L43a | Money: views | todo | | | | | | | | A provider spike first |
+| L46a | Web errands: a prepared form | todo | | | | | | | | Needs L42c |
+| L46b | Web errands: long forms | todo | | | | | | | | Days B and D of 06, section 4.16, pass here |
 
 ## Phase 5: phone polish and extension
 

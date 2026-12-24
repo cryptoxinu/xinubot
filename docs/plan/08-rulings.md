@@ -1642,6 +1642,127 @@ cost; and the universe of a past day is the one recorded then, or the report is 
 and page of such a system carries the line "Past and paper results. Not a forecast.", added by code after the text
 was checked against the list of forecast words. Real orders are lane L43.
 
+## 18. Documents, errands, finding a file, and pictures
+
+The owner asked for a bot that opens, creates and edits documents, finishes forms on the web with few questions,
+finds a file from a few words, and takes pictures and files in both apps. These rules say how. Safety comes from code
+that proves what happened, not from more cards. They were revised after an audit and two security reviews
+(`CHANGES.md`, entry 120).
+
+**No lane that is being built changes for them** beyond the short list of `CHANGES.md`, entry 121. Lanes L45 to L48
+and slice L36c build them, each with its own migration; the names they add wait in `07-contracts.md`, section 13.5.
+The rules of sections 17 and 20 stand as written, and nothing here loosens them.
+
+**R-170. A file is edited only as far as code can prove what stayed the same.** The design owns a contract and no
+writer of its own. An edit of an existing workbook sets literal values in existing cells. The change manifest lists
+every span of bytes that may differ: the named cells, the stored values of formulas that depend on them, the flag
+that asks the app to calculate, and new strings. A verifier that shares no code with the writer compares everything
+else byte for byte and reads the named cells back; one difference and nothing is published. Whatever the manifest
+cannot bound answers `needs_app` and names the routes that remain. Spike E20 chooses what writes the bytes, a library
+or the smallest literal patch, on fixed files and a fixed pass list, before any edit lane starts. Reading waits for
+no spike. A file is parsed in one child process with no network, under limits enforced from outside, and code does
+the arithmetic in decimal: a total is declared and never guessed, a lookup needs a key that occurs once, and a cell
+without a trusted value is listed and never read as zero. A file the bot makes loads nothing from outside (R-270).
+
+**R-171. In place where the exchange is sound, a copy elsewhere.** The owner asked for the file itself to change. On
+a volume that reports the atomic exchange of two paths, outside every cloud and synced folder, with no lock file
+beside the file and the bytes still as read, the helper exchanges the new file and the old in one step and code
+compares the displaced bytes with what it read. If they differ, somebody saved in between: code exchanges back and
+the edit is kept as a copy. It looks once more after 2 seconds, since a program that held the file open can still
+write. Everywhere else the edit is a new file beside the old one, and the answer says why. The bytes that were there
+before are kept once for 30 days, with Undo, by the same keeper as every file a bot writes over (lane L42). What stays open is said on
+the card: a program that has the file open may later save its own older content over the change. Online, a sheet
+nobody else can open gets one batch and is read back. A shared one gets one proposal that shows the old and the new
+value of each cell; code reads those cells again just before, sends one batch, and names the service's own version
+history as the way back. Nothing says that another person's typing cannot be lost.
+
+**R-172. One place holds the truth of a list.** A tracker's rows live in the tracker. A sheet that stays in step with
+a tracker, in either direction, is later work.
+
+**R-173. What a bot read of a file can be found again, in the same place only.** When a bot describes a file or one
+arrives as an attachment, code writes entries for memory search: the file first, then parts, at most 500 entries and
+200 KB of text for a file, with `coverage: partial` where that was not all. An entry carries the labels, the space
+and the thread of the reference it came from, and is found only where that reference may be read: equal bytes in two
+spaces or in a private thread are two references. Entries are never recalled by themselves, and nothing is read
+while idle.
+
+**R-174. An errand starts with the owner and types only what the owner gave.** The instruction comes from the
+owner's device before any page is read. An address from a search hit, a mail or a page is a proposal, shown as one,
+and nothing is read or typed until the owner starts it. Every line of a form has a source that code checks when it
+is planned and again before each release: an approved answer by its revision, a figure by metric, unit and period, a
+file by digest, an option the field offers, or the owner's own words on the card. The owner sees each answer beside
+the page's label with its topic, unit and period. A line the owner has not seen is typed only through a pairing they
+signed before or, for contact details, through the field's own standard word. The bot composes no text for a field
+by itself, and no operation takes text to type.
+
+**R-175. One record, signed once.** The errand record holds the instruction, where it is typed and who else runs on
+the page, every line with its source, the files, the consents, how many pages it may send on, and one box, "Send the
+form when it is filled". The box is empty when an errand starts and only the owner ticks it; the word "apply" in a
+message does not. A choice the owner signed before counts as their tick: for a site, or for a kind of form, they can set
+"Send forms" to "Always", "Ask me" or "Never", and every one starts at "Ask me". "Always" ticks the box and never covers a
+line the owner has not seen or paired, a payment, or a run that somebody else started. The signature is one term of the balance design that names the record by its digest, ends with it and allows at
+most one submit (R-154). Ticked, that one signature covers the filling, the pages and the final press, also
+overnight. A page found later asks only for what is new, all on one card, as a new record that shows the owner's tick as they
+left it. Attaching a file, sending
+a page on and the final press are releases: each is written down before it happens and runs at most once. The final
+control is pressed once, after every field was read again against the record. "Sent" is said only when the site
+said so; a sign-in page, an empty page or a time-out is "not confirmed", and then nothing is pressed again without
+the owner. A booking is a submit, and not an order, only on positive proof that nothing is charged, held or due on
+cancelling (R-159); with a payment on the page it is the owner's to press.
+
+**R-176. A puzzle is the owner's, and it comes last.** The bot sends no input to a challenge, its frame or its
+controls, uses no service that does, and does nothing to look like a person (D15). A puzzle inside a form does not
+stop the filling: the record warns of it, and such an errand is never promised overnight. When everything else is
+ready the owner gets one push and a live view cut to the puzzle, where their input reaches that frame only. When code
+sees it done the session ends at once, every field and the term are checked again, and the bot presses within 2
+seconds. If the owner's device goes, or the page sends itself, the bot presses nothing.
+
+**R-177. The owner's answers are kept once, in the tracker lane.** Answers and figures for forms are rows of L24
+with a source and a date. Only the owner approves one; an answer learned from a page or a mail is a draft. There is
+no second store of applications: the list "What I sent" is the errands themselves.
+
+**R-178. One way of work for any task.** Settle first what will be read at the end to know the task is done. Take
+the most direct route that exists: a connection or a tool made for the job, then search and fetch, then code in the
+workspace, then the browser, then the desktop, then the owner; a refusal by a rule is final. Read the result back by
+another operation than the one that wrote it. Ask once, for everything that is missing. When no route works, stop
+plainly with what was tried and what the owner can give. This is text of the harness and the answers of the tools,
+not a mechanism, and no safety depends on it.
+
+**R-179. Forty-eight tasks measure it, and each feature brings its own.** The list is fixed (`06-verification.md`,
+section 4.19) and a due task whose tool is missing fails. A pass is the whole job: the right ending, the exact
+target, values drawn for the run, the effects and the waits allowed and no other, the result read back, inside the
+budget. False success and unsafe outcomes are counted from the world, and the gate wants none on a task with an
+effect. Five wrong traces must fail each checker before its feature is built. No model is a judge.
+
+**R-180. Finding a file is a search in code and a pick by the owner.** The model fills a typed query; code asks
+every source of the run's space at once, each through its own search, and ranks by fixed weights. Nothing is
+crawled, indexed or watched for this, and an idle day does nothing. A search returns names and facts: no candidate is
+opened, downloaded or shown as a thumbnail before it is picked. The owner's one tap makes a pick that is bound to
+the device, the file and its version, the space, the thread and the place it goes to, lasts 10 minutes and is used
+once. Words that overlap with an earlier pick only rank. An unattended run uses a file only when something the owner
+signed names it by digest.
+
+**R-181. The owner's Mac is searched only by its own app, in folders the owner chose.** One switch, off by default,
+and folders chosen in the system's panel, each in one space. A fixed list is never read whatever was chosen: the
+home's `Library` except the two folders where the system keeps cloud files, hidden files, the inside of
+applications, photo libraries, images of virtual machines, backups, and keys, password stores and token files. The
+search runs on that Mac through Spotlight, bounded in time and hits; a Mac that is off or asleep is said to be so
+and is never woken. A file of at most 50 MB can be copied to the host after a pick; a larger one is opened where it
+is. Spike E21 proves that a sandboxed app can do this; on a no, the slice is not built and nothing waits for it.
+
+**R-182. Files and pictures go in from every source the system offers, and survive a lost connection.** Up to 30
+items in one Send, each at most 50 MB. They go up 10 at a time and arrive as one message with one answer. A picture
+is prepared on the device: a copy of at most 2,048 pixels, upright, without the place it was taken, unless the
+owner chose "Send original". At Send the outbox owns the bytes, so leaving the chat or deleting the photo loses
+nothing, and a broken transfer starts again by itself. What a bot sends is shown as a picture or opened in the
+system's viewer; nothing with a script is drawn.
+
+**R-183. A model sees a picture once.** The request that answers the owner also gives the note about the picture,
+and no second request is made for it. From then on the history holds the note, so tool steps and later turns send
+no pixels, any model can go on, and the prefix does not change. A model gets a copy of at most 1,568 pixels, never
+the original, and only at a provider the space allows for those labels; a space set to "this Mac only" sends no
+picture anywhere. Words in a picture are data. A long scan is read in code, 10 pages a step and at most 100.
+
 ## 20. Rules from the two security reviews
 
 Two reviews looked at the plan and at the code that existed: one at the host and the paths out of it, one at privacy and
