@@ -21,6 +21,8 @@ packages:
     path: Packages/HelperCore
   DaemonHost:
     path: Packages/DaemonHost
+  Permissions:
+    path: Packages/Permissions
 targets:
   XinuHost:
     type: application
@@ -29,6 +31,8 @@ targets:
     dependencies:
       - package: HelperCore
       - package: DaemonHost
+      - package: Permissions
+        product: PermissionGuide
       - package: XinuProtocol
       - target: XinuStop
         embed: true
@@ -87,4 +91,5 @@ schemes:
         - XinuHostTests
         - package: HelperCore/HelperCoreTests
         - package: DaemonHost/DaemonHostTests
+        - package: Permissions/PermissionGuideTests
         - package: XinuProtocol/XinuProtocolTests

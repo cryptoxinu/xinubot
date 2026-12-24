@@ -7,13 +7,14 @@ struct SetupWindow: View {
   let model: HostModel
   @State private var name = HostConfig.enteredName ?? ""
   @State private var isChecking = false
+  @Environment(\.openWindow) private var openWindow
 
   var body: some View {
     Form {
       Section {
         ForEach(model.setup ?? []) { step in
           SetupLine(step: step)
-          if !step.isDone || step.id == "address" { action(step.id) }
+          if !step.isDone || step.isAlwaysOpen { action(step.id) }
         }
       } header: {
         Text(setupHeadline(model.setup))
@@ -46,6 +47,8 @@ struct SetupWindow: View {
       }
     case "login":
       Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
+    case "permissions":
+      Button("Open Permissions…") { openWindow(id: HostWindow.permissions.rawValue) }
     case "address" where takesName:
       LabeledContent("Name of this Mac") {
         TextField("Name of this Mac", text: $name, prompt: Text("mac.example.net"))

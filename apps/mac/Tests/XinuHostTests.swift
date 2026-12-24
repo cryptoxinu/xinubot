@@ -155,7 +155,8 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    #expect(model.available.isEmpty)
+    // No namespace is installed yet, so only what the app itself needs has a row. Nothing was read or asked.
+    #expect(assembly.guide.lines.map(\.id) == [])
     await model.core.end()
   }
 }

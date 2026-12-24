@@ -27,14 +27,13 @@ final class HostModel {
   var fault: String? { didSet { if let fault { tell(fault) } } }
 
   @ObservationIgnored let core: HostCore
-  /// The namespaces that this build can do something with.
-  @ObservationIgnored let available: Set<String>
   @ObservationIgnored var tell: (String) -> Void = { _ in }
+  /// Ends the app and has it started anew. Set by the part that knows how the app ends.
+  @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, available: Set<String> = []) {
+  init(core: HostCore) {
     self.core = core
-    self.available = available
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
   }
@@ -152,6 +151,16 @@ final class HostModel {
     if state == .stopIncomplete {
       fault = "Stop is incomplete. Something of Xinu Bot may still run. Health says what to do."
     }
+  }
+
+  /// Ends the app so that launchd starts it anew. Comes back when a Stop was first, or when the daemon did not end.
+  func startAnew(_ hold: @MainActor () async -> Void, _ leave: () -> Void) async {
+    let isOver = await core.endForNewStart()
+    // The question before a Stop may be open. Its answer goes first.
+    await hold()
+    if isOver && core.mayStartAnew && state != .stopping { leave() }
+    if core.mayStartAnew && state != .stopping { await core.supervisor.start() }
+    await refresh()
   }
 
   func tryAgain() async { await core.supervisor.start() }

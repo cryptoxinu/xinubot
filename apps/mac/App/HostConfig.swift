@@ -1,6 +1,7 @@
 import DaemonHost
 import Foundation
 import HelperCore
+import PermissionGuide
 
 /// The names of this build, from the Info.plist that its signature seals.
 struct HostConfig: Sendable, Equatable {
@@ -39,6 +40,17 @@ struct HostConfig: Sendable, Equatable {
   static var enteredName: String? {
     get { UserDefaults.standard.string(forKey: "Name") }
     set { UserDefaults.standard.set(newValue, forKey: "Name") }
+  }
+
+  /// What the window "Permissions" asked for, over a new start of the app. It gives nobody a right.
+  static var guideMemory: GuideMemory {
+    get {
+      UserDefaults.standard.data(forKey: "PermissionGuide")
+        .flatMap { try? JSONDecoder().decode(GuideMemory.self, from: $0) } ?? .init()
+    }
+    set {
+      UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "PermissionGuide")
+    }
   }
 
   init?(_ info: [String: Any]) {
