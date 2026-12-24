@@ -301,3 +301,28 @@ work for them.
 | `trains` for `claude-plan` | `unknown` until the owner signs it `no` |
 | Which `claude` program | the SDK's bundled Claude Code, or `pathToClaudeCodeExecutable` to the installed `claude`; pinned and version-checked each start |
 | Prefix delivery | our own `systemPrompt` string; `excludeDynamicSections` not used (we build the whole prefix) |
+
+## SDK API verified (part 2)
+
+The Claude Agent SDK TypeScript reference was re-read on 2026-12-23 at `code.claude.com/docs/en/agent-sdk/typescript`,
+`.../configuration`, `.../user-input` and `.../custom-tools` (the lane must not trust memory of the SDK). The shapes the
+adapter relies on, as read that day:
+
+- `canUseTool(toolName, input, { signal, suggestions? })` returns `{ behavior: 'allow'; updatedInput? } | { behavior:
+  'deny'; message }`. This is the hard gate; a non-Xinu name is denied and stops the session.
+- `createSdkMcpServer({ name, tools })` with `tool(name, desc, zodShape, handler, { annotations? })` is the in-process MCP
+  server. A tool may carry `permission_policy: 'always_ask'` (SDK v0.3.301+) to force `canUseTool`; Xinu's gate runs on
+  every call regardless.
+- `systemPrompt: { type: 'custom'; prompt }` (v0.3.257+) is our frozen prefix as a custom string; never the
+  `{ type: 'preset', preset: 'claude_code' }` form.
+- `setModel(model?)` and `interrupt()` are streaming-input only; `interrupt()` resolves an `SDKControlInterruptResponse`
+  with the pending messages on CLIs that advertise `interrupt_receipt_v1` (v2.1.205+), else `undefined`.
+- Streaming input is `SDKUserMessage { type: 'user'; message: MessageParam; parent_tool_use_id: string | null; priority?:
+  'now' | 'next' | 'later'; ... }`. Steering uses `priority: 'now'` with `origin: { kind: 'human' }`.
+- `SDKRateLimitEvent.rate_limit_info = { status: 'allowed' | 'allowed_warning' | 'rejected'; resetsAt?; utilization?;
+  errorCode?: 'credits_required'; canUserPurchaseCredits?; hasChargeableSavedPaymentMethod?; overageEnabled? }`. A
+  `rejected` with `errorCode: 'credits_required'` is plan exhaustion (`provider_quota`); `overageEnabled` (v2.1.295+) is
+  the overage-off signal the admission gate needs (L39-A7). `apiKeySource` is read from the `system`/`init` message, not
+  the result; a value other than `none` is refused (rule 4, L39-A7).
+- The SDK and `claude -p` are **not** a build dependency: the real transport loads `@anthropic-ai/claude-agent-sdk` on
+  first use and type-checks the subset of its declarations the adapter uses; with it absent the module is off (R-101).
