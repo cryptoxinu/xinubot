@@ -25,7 +25,7 @@ import {
 } from './history.ts';
 import type { ContextLimits } from './limits.ts';
 import { type Notes, lineCount, notesOf, parseNotes, shortened, showNotes, withAdded } from './log.ts';
-import { clipped, firstLines, ownWords, plainNotes, wordsLine } from './notes.ts';
+import { bothEnds, clipped, firstLines, ownWords, plainNotes, wordsLine } from './notes.ts';
 import type { OwnWords, Session } from './session.ts';
 import type { RuntimeEvent } from './types.ts';
 
@@ -38,6 +38,8 @@ const LOG_THOUGHT = 2_000;
 const FULL = 0.6;
 /** What one result may take in what the background model reads. */
 const RESULT_TOKENS = 1_000;
+/** What the lines around the words of somebody take. */
+const FRAME_TOKENS = 30;
 
 const LOG_WORDS = `You keep the notes of an assistant about its conversation with its owner. The oldest part of the conversation now goes, and the assistant will go on from the notes alone.
 
@@ -147,7 +149,7 @@ export async function keptRows(
 }
 
 /** The part that goes as one text for the model that writes the notes. It says whose words are whose. */
-function transcript(entries: readonly Entry[], tokens: number): string {
+export function transcript(entries: readonly Entry[], tokens: number): string {
   const show = (b: ContentBlock): string[] => {
     switch (b.type) {
       case 'text':
@@ -164,14 +166,40 @@ function transcript(entries: readonly Entry[], tokens: number): string {
         return [];
     }
   };
-  const text = entries
-    .map((e) => {
-      const who = e.role === 'user' ? 'TO THE ASSISTANT' : 'ASSISTANT';
-      const over = e.stopped === true ? ' (the owner stopped this work later)' : '';
-      return `${who}${over}:\n${e.parts.map(inWords).flatMap(show).join('\n')}`;
-    })
-    .join('\n\n');
-  return clipped(text, tokens);
+  // A quarter for the longest part: so the first and the last always have room. What is not the owner's gets less.
+  const cutFor =
+    ({ strange = [] }: Part) =>
+    (s: string, by: 'own' | 'strange'): string => {
+      const share = Math.floor(tokens / 4 / (2 * strange.length + 1)) - FRAME_TOKENS;
+      return clipped(s, by === 'own' ? share : Math.min(share, RESULT_TOKENS));
+    };
+  const whoIs = (e: Entry): string => {
+    const over = e.stopped === true ? ' (the owner stopped this work later)' : '';
+    return `${e.role === 'user' ? 'TO THE ASSISTANT' : 'ASSISTANT'}${over}:`;
+  };
+  const pieces = entries.flatMap((e) =>
+    e.parts.flatMap((p) => show(inWords(p, cutFor(p))).map((text) => ({ e, text }))),
+  );
+  const kept = new Set(
+    bothEnds(
+      pieces.map(({ e, text }) => `${whoIs(e)}\n${text}\n`),
+      tokens - FRAME_TOKENS,
+    ),
+  );
+  const lines: string[] = [];
+  let speaks: Entry | null = null;
+  let gap = false;
+  for (const [i, { e, text }] of pieces.entries()) {
+    if (!kept.has(i)) {
+      if (!gap) lines.push(`\n[${pieces.length - kept.size} pieces are left out here]`);
+      [gap, speaks] = [true, null];
+      continue;
+    }
+    if (e !== speaks) lines.push(`${lines.length === 0 ? '' : '\n'}${whoIs(e)}`);
+    lines.push(text);
+    speaks = e;
+  }
+  return lines.join('\n');
 }
 
 /** Runs a model step whose events nobody is to see. */

@@ -138,27 +138,31 @@ const END = '[end of these words]';
 export const framed = (by: keyof typeof WROTE, text: string): string =>
   `[${WROTE[by]}:]\n${text.replaceAll(END, '(end of these words)')}\n${END}`;
 
-/** A part as a model reads it: what stands on the owner's side and is not from them says so. */
-export function inWords(p: Part): ContentBlock {
+/**
+ * A part as a model reads it: what stands on the owner's side and is not from them says so. `cut` shortens a text before
+ * it gets its frame, as one that is cut afterwards could lose the line that says whose it is.
+ */
+export function inWords(p: Part, cut: (s: string, by: 'own' | 'strange') => string = (s) => s): ContentBlock {
   const { block, kind, strange = [] } = p;
   if (!isText(block)) return block;
   if (kind === 'described' || kind === 'task' || kind === 'brought')
-    return { ...block, text: framed(kind, block.text) };
-  if (strange.length === 0) return block;
+    return { ...block, text: framed(kind, cut(block.text, 'strange')) };
+  if (strange.length === 0) return { ...block, text: cut(block.text, 'own') };
   let text = '';
   let at = 0;
   const line = (s: string): string => (s === '' || s.endsWith('\n') ? s : `${s}\n`);
   for (const { start, end } of strange) {
-    text = `${line(text + block.text.slice(at, start))}${framed('pasted', block.text.slice(start, end))}\n`;
+    const own = cut(block.text.slice(at, start), 'own');
+    text = `${line(text + own)}${framed('pasted', cut(block.text.slice(start, end), 'strange'))}\n`;
     at = end;
   }
-  return { ...block, text: `${text}${block.text.slice(at)}`.trimEnd() };
+  return { ...block, text: `${text}${cut(block.text.slice(at), 'own')}`.trimEnd() };
 }
 
 /** The messages of a request. The one place where parts turn into what a provider gets. */
 export const forModel = (entries: readonly Entry[]): CanonicalMessage[] =>
   entries.map(({ role, parts, mark }) => ({
-    ...{ role, content: parts.map(inWords) },
+    ...{ role, content: parts.map((p) => inWords(p)) },
     ...(mark === true ? { cacheMark: true } : {}),
   }));
 

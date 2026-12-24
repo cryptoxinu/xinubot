@@ -104,6 +104,40 @@ export function plainNotes(entries: readonly Entry[], o: { now: number; zone: st
   });
 }
 
+/**
+ * The first and the last of these pieces that have room together, by their places. Each stays whole or goes, as one that
+ * is cut in the middle could lose the words that say whose it is.
+ */
+export function bothEnds(pieces: readonly string[], tokens: number): number[] {
+  const sizes = pieces.map((s) => textTokens(`${s}\n`));
+  if (sizes.reduce((n, k) => n + k, 0) <= tokens) return [...pieces.keys()];
+  const take = (places: number[], room: number): number[] => {
+    let left = room;
+    const end = places.findIndex((i) => (left -= sizes[i] ?? 0) < 0);
+    return end < 0 ? places : places.slice(0, end);
+  };
+  const last = take([...pieces.keys()].reverse(), Math.floor(tokens * 0.3));
+  const used = last.reduce((n, i) => n + (sizes[i] ?? 0), 0);
+  const first = take([...pieces.keys()].slice(0, pieces.length - last.length), tokens - used);
+  return [...first, ...last.reverse()];
+}
+
+/** A digest that is too long: whole lines of both ends. One that is too long alone keeps its start, which says whose it is. */
+export function shorter(text: string, tokens: number): string {
+  if (textTokens(text) <= tokens) return text;
+  const most = bytesFor(Math.floor(tokens / 4));
+  const lines = text
+    .split('\n')
+    .map((l) =>
+      Buffer.byteLength(l) <= most
+        ? l
+        : `${headOf(l, Math.floor((most * l.length) / Buffer.byteLength(l)))} …`,
+    );
+  return bothEnds(lines, tokens)
+    .map((i) => lines[i])
+    .join('\n');
+}
+
 /** As many whole lines from the start as the room takes. */
 export function firstLines(text: string, tokens: number): string {
   if (textTokens(text) <= tokens) return text;

@@ -24,7 +24,7 @@ import {
 import { MOST_OWNER_WORDS } from './limits.ts';
 import { parseNotes, shortened, showNotes, withAdded } from './log.ts';
 import { keptRows } from './log-writer.ts';
-import { clipped, ownWords, plainNotes } from './notes.ts';
+import { ownWords, plainNotes, shorter } from './notes.ts';
 import { type NoteOf, asText } from './pictures.ts';
 import type { Opening, Sessions } from './session.ts';
 
@@ -113,7 +113,7 @@ export async function openingAfter(
   const given = await digestOf(p, threadId);
   const reaches = given !== null && given.text !== '' && given.throughTseq >= end;
   const notes = reaches
-    ? clipped(given.text, room)
+    ? shorter(given.text, room)
     : showNotes(
         shortened(
           withAdded(parseNotes(o.earlier?.notes ?? ''), plainNotes(entries, { now: clock.now(), zone })),

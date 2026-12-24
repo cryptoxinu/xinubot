@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { textTokens } from '../../src/prompt/estimate.ts';
 import { promptPart } from '../../src/prompt/parts.ts';
 import { type Entry, type Part, forModel, saidIn, textPart, userEntry } from '../../src/runtime/history.ts';
 import { messageParts } from '../../src/runtime/input.ts';
+import { transcript } from '../../src/runtime/log-writer.ts';
 import { until } from '../support/engine-start.ts';
 import {
   BACKGROUND,
@@ -45,7 +47,7 @@ function noneClaimed(x: LoopTest, from = 0): void {
       assert.doesNotMatch(claimed(textOf(s)), /PHOTO|PASTE|CALL/, `request ${i + 1} (${s.model})`);
 }
 
-async function lab(t: TestContext) {
+async function lab(t: TestContext, more: () => void = () => undefined) {
   let shows = false;
   const recall: (readonly Entry[])[] = [];
   const desk = fakeTool('desk', { ask: { effect: 'internal_write', does: () => words(CALL) } });
@@ -62,6 +64,7 @@ async function lab(t: TestContext) {
         },
         ['recall', 'labels'],
       );
+      more();
     },
   });
   const bytes = async function* (): AsyncGenerator<Uint8Array> {
@@ -150,6 +153,49 @@ test('hands.kept: what was stopped before it was read, and what a call brought t
   await until('it is told', () => x.run(run).state === 'succeeded');
   assert.match(textOf(x.script.seen.at(-1)), /\[a call brought:\]\nCALL/);
   noneClaimed(x);
+});
+
+test('hands.kept: a text that is shortened keeps whole what says whose it is', () => {
+  const entry = (i: number, long: number): Entry => ({
+    ...userEntry(
+      ...messageParts([typed(`mine ${i} ${filler(long)}`), pasted(filler(10 * long, PASTE))]),
+      textPart('described', PHOTO, NONE),
+    ),
+    at: i,
+  });
+  // The words stand all over a paste, so that a cut anywhere but at its frame shows some without it.
+  const paste = pasted(Array.from({ length: 900 }, (_, i) => `${PASTE} ${i}`).join('\n'));
+  const long = [
+    entry(0, 300),
+    { ...userEntry(...messageParts([typed('mine'), paste])), at: 1 },
+    entry(2, 300),
+  ];
+  const many = Array.from({ length: 900 }, (_, i) => entry(i, 5));
+  for (const [name, entries] of Object.entries({ long, many }))
+    for (let room = 1_500; room < 9_000; room += 397) {
+      const text = transcript(entries, room);
+      assert.doesNotMatch(claimed(text), /PHOTO|PASTE/, `${name} ${room}`);
+      assert.ok(textTokens(text) <= room, `${name}: ${textTokens(text)} of ${room}`);
+      assert.match(text, /mine 0/, `${name} ${room}`);
+      assert.match(text, name === 'long' ? /mine 2/ : /mine 899/, `${name} ${room}`);
+    }
+});
+
+test('hands.kept: a digest of a module that is too long loses whole lines, and a long line its end', async (t) => {
+  const line = `- 2027-01-15 08:00: the owner pasted words of somebody else: ${`${PASTE}, `.repeat(12)}`;
+  const give = { text: '', labels: NONE, throughTseq: 1_000_000 };
+  const { x, thread } = await lab(t, () => promptPart('opening', () => Promise.resolve(give)));
+  x.script.add(says('fine'));
+  await x.ask(thread, 'hello');
+  for (const text of [Array.from({ length: 60 }, () => line).join('\n'), line + `${PASTE}, `.repeat(2_000)]) {
+    give.text = text;
+    await x.clock.advance(QUIET);
+    const from = x.script.seen.length;
+    x.script.add(says('fine'));
+    await x.ask(thread, 'go on');
+    assert.match(textOf(x.script.seen.at(-1)), /PASTE/);
+    noneClaimed(x, from);
+  }
 });
 
 test('hands.words: each kind of part says whose it is, and none can end its own frame', () => {
