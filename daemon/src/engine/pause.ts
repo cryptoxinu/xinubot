@@ -49,7 +49,8 @@ export class PauseSwitch implements PauseParts {
     // Also on a resume, for what was approved meanwhile: a resume sends nothing.
     holdAll(e, t);
     if (on) noteUnchecked(t);
-    audit(e, t, on ? 'pause' : 'resume', by);
+    // The switch works also when the audit log does not.
+    e.trail.note(t, { kind: on ? 'pause' : 'resume', body: { by } });
     t.append({ type: on ? 'system.paused' : 'system.resumed', payload: { by } });
   }
 
@@ -110,14 +111,4 @@ function leaveInFlight(e: Engine, reason: string): void {
     for (const id of e.effects.enginesUnderWay())
       if (readAction(t, id).state === 'dispatched') e.states.unconfirm(t, id, reason, null);
   });
-}
-
-/** The switch works also when the audit log does not. */
-function audit(e: Engine, t: Tx, kind: string, by: string): void {
-  try {
-    t.savepoint(() => e.audit.append(t, { kind, body: { by } }));
-  } catch (error) {
-    e.log.error('engine.audit', error);
-    e.health.report(t, 'audit', 'critical', 'the record of what was done cannot be written');
-  }
 }

@@ -9,6 +9,7 @@ import type { DispatchGate } from '../policy/types.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../store/index.ts';
 import { StoredActionStates } from './action-states.ts';
 import { Admission } from './admission.ts';
+import { AuditTrail } from './audit-trail.ts';
 import { Budgets } from './budget.ts';
 import { cancelRun } from './cancel.ts';
 import { HostRoom } from './disk.ts';
@@ -44,6 +45,7 @@ export class Engine implements EngineControl {
   readonly newId: (p: IdPrefix) => string;
   readonly wakes: Wakes;
   readonly health = new HealthReports();
+  readonly trail: AuditTrail;
   readonly fence: Fence;
   readonly states: StoredActionStates;
   readonly effects: StoredEffects;
@@ -75,6 +77,7 @@ export class Engine implements EngineControl {
     this.#ownProbe = probe;
     this.newId = idMaker(h.clock);
     this.wakes = new Wakes(h.clock, h.log);
+    this.trail = new AuditTrail(this);
     this.fence = new Fence(this);
     this.states = new StoredActionStates(this);
     this.effects = new StoredEffects(this);

@@ -3,6 +3,7 @@ import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { faultAt } from './fault.ts';
 import { findSpec, sentByEngine } from './registry.ts';
+import { tryLater } from './retry.ts';
 import { actionsWhere, findRun, isActive, readAction } from './rows.ts';
 import type { Action } from './types.ts';
 
@@ -11,8 +12,10 @@ const LEASE_SPARE_MS = 30_000;
 /** What the owner approved and no run sends (rule 8, third row): a draft's send, and what outlived its run. */
 export class OwnerDispatch {
   readonly #e: Engine;
-  /** Those this process is sending now. */
+  /** Those this process is sending now, or will try again in a while. */
   readonly #now = new Set<string>();
+  /** How often in a row one could not be sent and stayed due. */
+  readonly #failed = new Map<string, number>();
 
   constructor(e: Engine) {
     this.#e = e;
@@ -38,12 +41,35 @@ export class OwnerDispatch {
           const known = error instanceof XinuError ? { code: error.code } : {};
           e.log.error('engine.owner_dispatch', error, { action: a.id, ...known });
         })
-        .finally(() => {
-          this.#now.delete(a.id);
-          e.queue.pulse();
-        });
+        .finally(() => this.#after(a.id));
     }
     e.wakes.set('undo', next, () => e.queue.pulse());
+  }
+
+  /** One that is still due would be tried again at once, and again: nothing about it could be written. It waits. */
+  #after(id: string): void {
+    const again = (): void => {
+      this.#now.delete(id);
+      this.#e.queue.pulse();
+    };
+    if (!this.#stillDue(id)) {
+      this.#failed.delete(id);
+      return again();
+    }
+    const failed = this.#failed.get(id) ?? 0;
+    this.#failed.set(id, failed + 1);
+    tryLater(this.#e, `send:${id}`, failed, again);
+  }
+
+  #stillDue(id: string): boolean {
+    try {
+      const a = this.#e.store.readTx((r) => readAction(r, id));
+      if (a.state !== 'approved') return false;
+      return !sentByEngine(a) || (a.undoUntil !== undefined && a.undoUntil <= this.#e.clock.now());
+    } catch (error) {
+      this.#e.log.error('engine.owner_dispatch', error, { action: id });
+      return true;
+    }
   }
 
   #isOurs(r: Pick<Tx, 'prepare'>, a: Action): boolean {
@@ -72,7 +98,11 @@ export class OwnerDispatch {
     try {
       await e.effects.dispatchOwned(a.id, lease, spec);
     } finally {
-      e.store.tx((t) => e.fence.dropAction(t, lease));
+      try {
+        e.fence.dropAction(lease);
+      } catch (error) {
+        e.log.error('engine.action_lease', error, { action: a.id });
+      }
     }
   }
 }

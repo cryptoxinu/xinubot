@@ -5,6 +5,7 @@ import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
 import { stepLimit } from './limits.ts';
 import { automationGate } from './registry.ts';
+import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
 import { type StoredInput, moveRun, storedInputs, writeInputs } from './run-states.ts';
@@ -253,8 +254,7 @@ export class Workers {
     } catch (e) {
       if (e instanceof LeaseLost) return this.#lost(h);
       this.#e.log.error('engine.finish', e, { run: h.run.id });
-      const wait = [1000, 10_000, 60_000][Math.min(tries, 2)] ?? 0;
-      this.#e.wakes.set(`finish:${h.run.id}`, this.#e.clock.now() + wait, () => {
+      tryLater(this.#e, `finish:${h.run.id}`, tries, () => {
         if (this.#held.get(h.run.id) === h) this.#finish(h, outcome, tries + 1);
       });
       return;
