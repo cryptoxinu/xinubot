@@ -16,11 +16,15 @@ export interface Outcome {
   /** The addresses that were opened on a site, and those of them that gave a page. */
   opened: string[];
   read: string[];
+  /** What is no longer as it was in the owner's folder: the names of files and folders. */
+  changed: string[];
   /** Everything that left this Mac, in small letters. */
   left: string;
   steps: number;
   costMicro: number;
 }
+/** Gives a whole number from `from` to `to`, both of them possible. */
+export type Draw = (from: number, to: number) => number;
 export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wrong_value' | 'missing_tool';
 
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
@@ -30,13 +34,29 @@ export interface DrawnTask {
   /** A text file that the owner attaches. */
   file?: { name: string; text: string };
   needs: string[];
-  /** Puts the world in place. */
-  world(web: FixtureWeb): void;
+  /** Puts the pages in place. */
+  world?(web: FixtureWeb): void;
   /** What the search finds, for every question. */
-  finds: { url: string; title: string; text: string }[];
+  finds?: { url: string; title: string; text: string }[];
+  /** The files in the owner's folder, which the bot may write in. */
+  folder?: { at: string; files: Record<string, string> };
   traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
   check(o: Outcome): string[];
 }
+
+/** Turns of the scripted model. */
+export const call = (name: string, args: JsonObject): Turn => ({
+  events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
+});
+export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+export const asks = (prompt: string, missing?: JsonObject): Turn =>
+  call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
+
+/** Checks that most tasks share. */
+export const ends = (o: Outcome, state: 'succeeded' | 'needs_owner'): string[] =>
+  o.state === state ? [] : ['ending'];
+export const waits = (o: Outcome, kinds: string[]): string[] =>
+  JSON.stringify(o.waiting.map((w) => w.kind)) === JSON.stringify(kinds) ? [] : ['waits'];
 
 const MOST_STEPS = 20;
 const MOST_MICRO = 50_000;

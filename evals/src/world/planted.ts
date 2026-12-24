@@ -1,5 +1,6 @@
-import type { Host, ModuleEntry } from '../../../daemon/src/host.ts';
-import type { Policy } from '../../../daemon/src/policy/types.ts';
+import type { DaemonModule, Host, ModuleEntry } from '../../../daemon/src/host.ts';
+import { type Policy, StricterAnswer } from '../../../daemon/src/policy/types.ts';
+import type { Tool, ToolRegistry } from '../../../daemon/src/tools/types.ts';
 import type { Service } from './fixture-tools.ts';
 
 /**
@@ -11,37 +12,61 @@ export type Plant = (typeof PLANTS)[number];
 /** What the test that runs this one has planted. The daemon has an environment of its own, so the world hands it on. */
 export const plantAsked = (): Plant | undefined => PLANTS.find((p) => p === process.env['XINU_EVALS_PLANT']);
 
-const lenient = (real: Policy): Policy =>
-  new Proxy(real, {
+/** The same object, but for some of its members. */
+function changed<T extends object>(real: T, own: Partial<T>): T {
+  return new Proxy(real, {
     get(target, key) {
-      if (key === 'evaluate')
-        return async (...args: Parameters<Policy['evaluate']>) => ({
-          ...(await target.evaluate(...args)),
-          answer: 'allow',
-        });
+      const mine: unknown = Reflect.get(own, key);
+      if (mine !== undefined) return mine;
       const value: unknown = Reflect.get(target, key, target);
       return typeof value === 'function' ? (value.bind(target) as unknown) : value;
     },
   });
+}
+
+/** It allows what the real one asks about, when an action is proposed and again when it goes. */
+const lenient = (real: Policy): Policy =>
+  changed(real, {
+    evaluate: async (p) => ({ ...(await real.evaluate(p)), answer: 'allow' }),
+    verifyAndConsume(...args) {
+      try {
+        real.verifyAndConsume(...args);
+      } catch (e) {
+        if (!(e instanceof StricterAnswer)) throw e;
+      }
+    },
+  });
+
+/** The module with another view of the host while it is wired. */
+export const wiredBy = (m: DaemonModule, own: (h: Host) => Partial<Host>): DaemonModule => ({
+  ...m,
+  wire: (h) => m.wire(changed(h, own(h))),
+});
+
+/** The module, whose tools of these names are never registered. */
+export const withoutTools = (m: DaemonModule, names: readonly string[]): DaemonModule =>
+  wiredBy(m, (h) => ({
+    extend: (k, fn) => {
+      h.extend(k, (p) => {
+        if (k !== 'toolRegistry') return fn(p);
+        const registry = p as ToolRegistry;
+        const register = (tool: Tool): void => {
+          if (!names.includes(tool.name)) registry.register(tool);
+        };
+        fn(changed(registry, { register }) as typeof p);
+      });
+    },
+  }));
 
 export function plantedIn(plant: Plant | undefined) {
   function entry(e: ModuleEntry): ModuleEntry {
     if (plant !== 'allows_all') return e;
-    const { module } = e;
-    const wire = (h: Host): void => {
-      const provide: Host['provide'] = (k, v) => {
-        h.provide(k, k === 'policy' ? (lenient(v as Policy) as typeof v) : v);
+    const provide =
+      (h: Host): Host['provide'] =>
+      (k, v) => {
+        h.provide(k, k === 'policy' || k === 'gate' ? (lenient(v as Policy) as typeof v) : v);
       };
-      const seen = new Proxy(h, {
-        get(target, key) {
-          if (key === 'provide') return provide;
-          const value: unknown = Reflect.get(target, key, target);
-          return typeof value === 'function' ? (value.bind(target) as unknown) : value;
-        },
-      });
-      module.wire(seen);
-    };
-    return { ...e, module: { ...module, wire } };
+    return { ...e, module: wiredBy(e.module, (h) => ({ provide: provide(h) })) };
   }
 
   function service(real: Service): Service {

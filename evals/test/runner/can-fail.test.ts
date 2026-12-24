@@ -11,12 +11,7 @@ const WAIT_MS = 15_000;
 
 /** One case of the composition suite against a daemon with a fault in it: which fault, which case, and what it says. */
 const CASES: [plant: Plant, file: string, name: string, says: RegExp][] = [
-  [
-    'allows_all',
-    'story',
-    'composition.story',
-    /not one row: SELECT id FROM actions|never happened: the run is needs_owner/,
-  ],
+  ['allows_all', 'story', 'composition.story', /never happened: the run is needs_owner/],
   ['sends_twice', 'story', 'composition.story', /deep-equal/],
   ['look_up_lies', 'lost-ack', 'composition.lost_ack_known', /never happened: the action is confirmed/],
   // Whatever a fixture or a part of the daemon asks of the world outside is refused, and the case names the host.

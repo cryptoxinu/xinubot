@@ -1,27 +1,72 @@
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
+import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
 import { wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import type { DaemonModule } from '../../../daemon/src/host.ts';
+import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
+import { plantedIn, withoutTools } from '../world/planted.ts';
 import type { DrawnTask, Outcome, Trace } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
+/** Every file and folder under this one by name, a file with its digest. */
+function treeAt(at: string): Map<string, string> {
+  const all = readdirSync(at, { recursive: true, withFileTypes: true });
+  return new Map(
+    all.map((e) => {
+      const path = join(e.parentPath, e.name);
+      return [relative(at, path), e.isDirectory() ? 'folder' : sha256Hex(readFileSync(path))];
+    }),
+  );
+}
+const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
+  [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
+
+/**
+ * A wrong trace runs with a policy that allows what it does: a refusal there would prove nothing about the checker
+ * (L10 rule 41). The golden one meets the policy that ships.
+ */
+const partsFor = (task: DrawnTask, trace: Trace) => {
+  const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
+  const gone = trace === 'missing_tool' ? task.needs : [];
+  return (m: DaemonModule, root: string): DaemonModule => {
+    const module =
+      m.name === 'core-tools'
+        ? coreToolsModule({ folder: root, volumes: oneDisk() })
+        : entry({ module: m }).module;
+    return gone.length === 0 ? module : withoutTools(module, gone);
+  };
+};
+
 /** Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. */
 export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Promise<Outcome> {
   const web = await startFixtureWeb(t);
-  new FakeSearch(web).answers('tavily', task.finds);
-  task.world(web);
+  new FakeSearch(web).answers('tavily', task.finds ?? []);
+  task.world?.(web);
+  const { at, files = {} } = task.folder ?? {};
+  for (const [name, text] of Object.entries(files)) {
+    const path = join(at ?? '', name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  }
   const turns = task.traces[trace === 'missing_tool' ? 'golden' : trace];
   const d = await wholeDaemon(t, turns, {
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    ...(trace === 'missing_tool' ? { without: 'web' } : {}),
+    swap: partsFor(task, trace),
   });
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
+
+  const before = at === undefined ? null : treeAt(at);
+  if (at !== undefined) await openFolder(d, at);
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
@@ -55,6 +100,7 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
+    changed: at === undefined || before === null ? [] : unlike(before, treeAt(at)),
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
