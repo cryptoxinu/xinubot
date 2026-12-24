@@ -38,7 +38,7 @@ struct SliderView: View {
 
   private var track: some View {
     GeometryReader { place in
-      let across = place.size.width - KitSize.thumb
+      let across = max(place.size.width - KitSize.thumb, 0)
       ZStack(alignment: .leading) {
         Capsule().fill(Tint.fill).frame(height: KitSize.track)
         Capsule().fill(Tint.ink)
