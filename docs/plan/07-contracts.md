@@ -464,7 +464,8 @@ frame, without actions; that is never an error (entry 347).
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
-`you_replied`, `thread_moved` and `other_draft`, each shown as one line. With `you_replied` the button reads "Send
+`you_replied`, `thread_moved`, `other_draft` and `rough` (no model could correct the text, so code mended what it can;
+gone once the owner writes it themself), each shown as one line. With `you_replied` the button reads "Send
 anyway" (R-109, R-119, R-125).
 
 The purge "card" of the plan is a screen opened from memory search, not a row in `cards`: it lists the named items and
@@ -689,6 +690,7 @@ interface Tool {
   name: string;  description: string;  load: 'always' | 'deferred';
   localSummary?: string;                                 // at most 100 characters, written here and shown to the owner;
                                                          // the only text of an outside tool in the prefix, R-115
+  isOffered?(): boolean;                                 // false: in this build it can do nothing yet, so it is in no prompt
   operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
     flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
     waits?: true;                                        // a read whose result may have `wait`: it runs alone, and the
