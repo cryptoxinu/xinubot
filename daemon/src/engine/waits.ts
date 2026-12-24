@@ -55,13 +55,22 @@ function answered(
       const refused = inputs.findLast((i) => i.kind === 'limit');
       return refused === undefined || e.budget.hasRoom(t, run.id, refused.amountMicro) ? 'limit' : null;
     }
+    case 'sign_in':
+      return ref.startsWith('acc_') ? signedIn(t, ref) : cardAnswer(t, run, [needs]);
     case 'question':
     case 'challenge':
-    case 'sign_in':
       return cardAnswer(t, run, [needs]);
     case 'unlock':
       return cardAnswer(t, run, ['notice']);
   }
+}
+
+/** One that waits for an account goes on when that works again, whichever card or device brought it back. */
+function signedIn(t: Pick<Tx, 'prepare'>, account: string): ResumedBy | null {
+  const row = t.prepare('SELECT state, paused FROM accounts WHERE id = ?').get([account]);
+  // Nothing brings an account back that was removed, so the run hears it and says so.
+  if (row === undefined || row['state'] === 'removing') return 'expired';
+  return row['state'] === 'ok' && row['paused'] === 0 ? 'answer' : null;
 }
 
 /** The actions of the waiting step: a second asking has the same one, so it is the last that counts. */

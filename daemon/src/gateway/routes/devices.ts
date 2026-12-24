@@ -11,6 +11,11 @@ import { type RouteInput, mount } from '../../routes.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import type { Parts } from '../parts.ts';
 
+const OF_ACCOUNT = /^connector\.(acc_[0-9A-HJKMNP-TV-Z]{26})$/;
+/** Whatever was said could quote the value. */
+const withoutValue = (e: unknown): XinuError =>
+  new XinuError(e instanceof XinuError ? e.code : 'tool_failed', 'the secret was not stored');
+
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
 export function mountDevices(p: Parts): void {
   const h = p.host;
@@ -113,19 +118,27 @@ export function mountDevices(p: Parts): void {
 
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {
     async prepare({ params, body }) {
+      const { entry, value } = body;
+      const account = OF_ACCOUNT.exec(params['name'] ?? '')?.[1];
+      const connections = account === undefined ? null : await p.owners.port('connections');
+      // The values of a connection are entered by the part that also changes them, so that none is lost between two writers.
+      if (account !== undefined && connections !== null) {
+        try {
+          return await connections.enter(account, entry, value);
+        } catch (e) {
+          throw withoutValue(e);
+        }
+      }
       const carrier = await p.owners.port('secretCarrier');
       if (carrier === null)
         throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
-      const { entry, value } = body;
       try {
         await carrier.put(
           params['name'] ?? '',
           entry === undefined ? value : JSON.stringify({ entry, value }),
         );
       } catch (e) {
-        // Whatever the helper said could quote the value.
-        const code = e instanceof XinuError ? e.code : 'tool_failed';
-        throw new XinuError(code, 'the secret was not stored');
+        throw withoutValue(e);
       }
     },
     handle: () => ({ status: 200, response: {} }),

@@ -42,6 +42,20 @@ export function httpError(e: unknown, requestId: string): HttpError {
   };
 }
 
+/** What an app needs to choose its sentence. Each is a word of ours or an id, and no text from outside has their form. */
+const SAID = ['reason', 'accountId', 'part', 'space', 'kept'] as const;
+const WORD = /^(?:[a-z][a-z0-9_]{0,63}|acc_[0-9A-HJKMNP-TV-Z]{26})$/;
+
 /** For the handler of a transient route: the code, and no word that could name a value (SEC-171). */
-export const bare = (e: unknown): XinuError =>
-  new XinuError(e instanceof XinuError ? e.code : 'tool_failed', 'the request failed');
+export function bare(e: unknown): XinuError {
+  if (!(e instanceof XinuError)) return new XinuError('tool_failed', 'the request failed');
+  const said = SAID.flatMap((k) => {
+    const v = e.details?.[k];
+    return typeof v === 'string' && WORD.test(v) ? [[k, v] as const] : [];
+  });
+  return new XinuError(
+    e.code,
+    'the request failed',
+    ...(said.length === 0 ? [] : [Object.fromEntries(said)]),
+  );
+}

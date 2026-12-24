@@ -4,6 +4,7 @@ import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { modelsModule } from './models/module.ts';
@@ -47,6 +48,14 @@ export const modules = (o: {
   { module: coreShellModule({ folder: o.dir.root }) },
   { module: skillsModule({ folder: o.dir.root }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
+  // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well.
+  {
+    module: connectionsModule({
+      isTest: BUILD_KIND !== 'release',
+      ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+    }),
+    whenPaused: true,
+  },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
