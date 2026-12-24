@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { newKey } from '@xinu/proto/keys';
 import { successorProof } from '@xinu/proto/signing';
 import { daemonKeyHash } from '../../src/gateway/identity.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -86,6 +87,26 @@ test('successor.ended: a device that the owner ended is no device of a restore',
   restore(p);
   const nonce = p.phone.nonce();
   assert.deepEqual(await succeeds(p, nonce), [proofOf(p, ofPhone, nonce)]);
+});
+
+test('successor.again: one that has paired again needs no proof, and its old secret is gone', async (t) => {
+  const p = await paired(t, { ledger: true });
+  const mac = await p.add('mac');
+  const [ofPhone, ofMac] = [secretOf(), secretOf()];
+  await give(p.phone, ofPhone);
+  await give(mac, ofMac);
+  restore(p);
+  p.g.host.store.bumpEpoch('restore', 2);
+  p.phone.approve = newKey();
+  const former = p.phone.id;
+  await p.phone.pair(p.g.host.port('pairing').begin().qr, { rePair: { deviceId: former, epoch: 1 } });
+  assert.notEqual(p.phone.id, former);
+  assert.deepEqual(
+    p.g.rows('SELECT id FROM devices WHERE continuity IS NOT NULL').map((d) => d['id']),
+    [mac.id],
+  );
+  const nonce = p.clients.device('phone').nonce();
+  assert.deepEqual(await succeeds(p, nonce), [proofOf(p, ofMac, nonce)]);
 });
 
 test('successor.limits: a nonce of 16 bytes, and with the greetings at most twenty a second', async (t) => {

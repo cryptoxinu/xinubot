@@ -314,6 +314,7 @@ export class Pairing implements PairingService {
           const pub = request?.body.approvePub ?? '';
           this.#devices.addApprovalKey(t, { deviceId, keyId: w.approveKeyId, pub, state: 'active' });
         }
+        this.#devices.replaced(t, { id: request?.body.rePair?.deviceId, signKeyId: w.signKeyId });
         this.#devices.tellEnrolled(t, deviceId, { by: 'host', isNew });
         this.#offers.clearNote(t, deviceId);
       });

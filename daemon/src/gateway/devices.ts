@@ -438,6 +438,13 @@ export class Devices implements DeviceService {
     this.#late?.cancel();
   }
 
+  /** The former row of a device that has paired again: with its secret a restored daemon would answer for it once more. */
+  replaced(t: Tx, former: { id?: string | undefined; signKeyId: string }): void {
+    t.prepare(
+      "UPDATE devices SET continuity = NULL WHERE state = 'revoked' AND (id = ? OR sign_key_id = ?)",
+    ).run([former.id ?? null, former.signKeyId]);
+  }
+
   /** A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. */
   undoAtHost(t: Tx, n: { deviceId: string; keyId: string | null; existed: boolean }): void {
     if (!n.existed)
