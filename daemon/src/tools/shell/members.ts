@@ -28,6 +28,25 @@ export interface System {
 }
 export type Signal = 'SIGTERM' | 'SIGSTOP' | 'SIGKILL';
 
+const MARK = /^xinu\.job\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/** Any other name could be one that programs of the owner are allowed too, so nothing is ended by it. */
+export const isMark = (name: unknown): name is string => typeof name === 'string' && MARK.test(name);
+
+/** The answers of the system: it gives the second one also for a process that is not there. */
+const [ALLOWED, DENIED] = [0, 1];
+/**
+ * Whether a process has the mark. It is allowed its own name and, unlike a program without a sandbox, not a second one.
+ * The own name is asked again at the end, so that one that is gone or a system that fails by then says no as well.
+ * Anything but these three answers means that it is somebody else's.
+ */
+export function isMember(ask: (name: 'own' | 'other') => number): boolean {
+  try {
+    return ask('own') === ALLOWED && ask('other') === DENIED && ask('own') === ALLOWED;
+  } catch {
+    return false;
+  }
+}
+
 export const membersOf = (s: System): Proc[] =>
   s.ids().flatMap((pid) => (s.belongs(pid) ? (s.now(pid) ?? []) : []));
 

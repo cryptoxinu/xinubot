@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:f
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { macSystem } from './mac-system.ts';
-import { type Answer, type Proc, membersOf, signalMember, sweep } from './members.ts';
+import { type Answer, type Proc, isMark, membersOf, signalMember, sweep } from './members.ts';
 
 /**
  * The keeper of one job: a small program of ours beside the sandbox, that no job can reach. It finds and ends what
@@ -14,6 +14,7 @@ const SWEEP_MS = 2000;
 /** A job that was just being started when the daemon died gets into its sandbox a moment later. */
 const LATE_MS = 500;
 
+if (!isMark(mark)) throw new Error('this is no mark of a job');
 const system = macSystem(mark);
 const record = records === '' ? null : join(records, `${process.pid}.json`);
 if (record !== null) {

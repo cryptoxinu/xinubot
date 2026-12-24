@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Proc, type Signal, type System, signalMember, sweep } from '../../src/tools/shell/members.ts';
+import {
+  type Proc,
+  type Signal,
+  type System,
+  isMember,
+  signalMember,
+  sweep,
+} from '../../src/tools/shell/members.ts';
 
 interface Mac {
   table: Map<number, { started: string; mine: boolean; halted: boolean }>;
@@ -92,4 +99,33 @@ test('members.sweep_has_an_end', () => {
     [50],
   );
   assert.ok(never.ms() <= 2010);
+});
+
+test('members.any_doubt_is_no', () => {
+  /** The answers in the order of the questions: 0 is "allowed", 1 is "denied" and also "no such process". */
+  const told = (...answers: (number | Error)[]): boolean => {
+    const asked: string[] = [];
+    const answer = isMember((name) => {
+      asked.push(name);
+      const a = answers[asked.length - 1] ?? new Error('asked too often');
+      if (a instanceof Error) throw a;
+      return a;
+    });
+    assert.deepEqual(asked, ['own', 'other', 'own'].slice(0, asked.length));
+    return answer;
+  };
+  assert.equal(told(0, 1, 0), true);
+  // A program without a sandbox, one of another sandbox, and one that ends between two questions.
+  for (const answers of [
+    [0, 0, 0],
+    [1, 1, 1],
+    [0, 1, 1],
+  ])
+    assert.equal(told(...answers), false);
+  // Each call fails in turn, and all from one of them on.
+  for (const bad of [-1, 2, NaN, new Error('no answer')])
+    for (const at of [0, 1, 2]) {
+      assert.equal(told(...[0, 1, 0].map((a, i) => (i === at ? bad : a))), false);
+      assert.equal(told(...[0, 1, 0].map((a, i) => (i >= at ? bad : a))), false);
+    }
 });

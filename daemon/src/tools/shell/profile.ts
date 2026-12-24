@@ -42,7 +42,7 @@ const SETTINGS = [
   ],
   ...['/private/etc/ssl/openssl.cnf', '/private/etc/ssl/cert.pem', '/private/var/db/dyld'],
 ];
-const KEPT_SIGNALS = ['SIGKILL', 'SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU'];
+const KEPT_SIGNALS = ['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU', 'SIGCONT'];
 const KEPT_CALLS = ['setsid', 'setpgid', 'shmget', 'semget', 'msgget'];
 const DEVICES = ['/dev/null', '/dev/zero', '/dev/random', '/dev/urandom'];
 
@@ -80,7 +80,12 @@ export function profile(r: Reach, { developer, runtime = null, mark }: Given): s
     '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
     '(deny process-info* (target others))',
     '(allow process-info* (target self))',
-    // A job may ask its own processes to end. To halt or kill is the keeper's alone.
+    // The sockets and connections of all programs, and which of them uses which device.
+    '(deny sysctl-read (sysctl-name-prefix "net."))',
+    // The list of the Mac's own network interfaces, which programs ask for as they start.
+    '(allow sysctl-read (sysctl-name "net.routetable.0.0.3.0"))',
+    '(deny iokit-get-properties)',
+    // A job may end its own processes. To halt them and let them go on is the keeper's alone, which halts all first.
     '(allow signal (target same-sandbox))',
     rule('deny signal', KEPT_SIGNALS.map((name) => `(signal-number ${name})`).join(' ')),
     // No service has this name.

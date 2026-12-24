@@ -1,5 +1,5 @@
 import { systemClock } from '../../clock.ts';
-import type { Proc, System } from './members.ts';
+import { type Proc, type System, isMember } from './members.ts';
 
 /** The parts of `node:ffi` that are used here; its types are not in the package yet. */
 interface Ffi {
@@ -45,9 +45,7 @@ export function macSystem(mark: string): System {
   const call = (name: string, ...args: (number | bigint | Uint8Array)[]): number =>
     functions[name]?.(...args) ?? -1;
   const lookUp = text('mach-lookup');
-  const allows = (of: number, name: Buffer): boolean =>
-    call('sandbox_check', of, lookUp, SERVICE_NAME, name, 0n, 0n, 0n, 0n, name) === 0;
-  const [own, foreign] = [text(mark), text(`${mark}.none`)];
+  const names = { own: text(mark), other: text(`${mark}.none`) };
   const uid = process.getuid?.() ?? -1;
 
   const now = (of: number): Proc | null => {
@@ -71,7 +69,11 @@ export function macSystem(mark: string): System {
       if (bytes <= 0) throw new Error('the system lists no processes');
       return [...ids.subarray(0, bytes / 4)].filter((id) => id > 1);
     },
-    belongs: (of) => allows(of, own) && !allows(of, foreign),
+    belongs: (of) =>
+      isMember((which) => {
+        const name = names[which];
+        return call('sandbox_check', of, lookUp, SERVICE_NAME, name, 0n, 0n, 0n, 0n, name);
+      }),
     signal(of, name) {
       try {
         process.kill(of, name);

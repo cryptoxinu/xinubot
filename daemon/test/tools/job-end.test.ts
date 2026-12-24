@@ -62,12 +62,14 @@ for (const [name, command, limits, status] of [
 test('no_survivors.halt_is_refused', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   writeFileSync(join(lab.files, 'hide.py'), HIDE);
-  // The job tries it on a child of its own.
+  // The job tries it on children of its own. To end them it is free.
   const r = await lab.run(
-    'python3 hide.py; sleep 30 & for s in KILL STOP TSTP TTIN TTOU; do kill -$s $! 2>/dev/null && echo $s; done; kill $! && echo asked; echo end',
+    `python3 hide.py; sleep 30 & for s in STOP TSTP TTIN TTOU CONT; do kill -$s $! 2>/dev/null && echo $s; done
+    kill $! && echo asked; sleep 30 & kill -KILL $! && echo ended; echo end`,
   );
   assert.deepEqual([r.status, r.exitCode], ['exited', 0]);
-  assert.match(r.text, /^asked\n[^]*end\n$/);
+  assert.deepEqual(r.text.split('\n').slice(0, 3), ['asked', 'ended', 'end']);
+  assert.doesNotMatch(r.text, /STOP|TSTP|TTIN|TTOU|CONT/);
   assert.deepEqual(pidsIn(join(lab.files, 'pids')).filter(alive), []);
 });
 

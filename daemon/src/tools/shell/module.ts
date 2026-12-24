@@ -43,19 +43,29 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
     records: join(o.folder, 'run', 'processes'),
     ...(o.keeper === undefined ? {} : { keeper: o.keeper }),
   };
+  /** The jobs that the look for what others left behind must not touch. */
+  const atWork = new Set<string>();
+  /** Counts the finds, so that a look which was under way at one does not open the shell again. */
+  let finds = 0;
+  /** One notice for one event, also when the owner has put it away. */
+  let isTold = false;
   let next: ReturnType<Clock['setTimer']> | null = null;
 
   /** Ends what is left of earlier jobs, and lets commands run when nothing is left and the sandbox holds. */
   async function look(h: Host, mac: MacSandbox, signal: AbortSignal): Promise<void> {
-    const alive = await endLeftovers(workspaces, { clock: h.clock, log: h.log, ...kept });
-    if (signal.aborted) return;
+    const before = finds;
+    const alive = await endLeftovers(workspaces, { clock: h.clock, log: h.log, ...kept, atWork });
+    if (signal.aborted || finds !== before) return;
     const files = h.port('workspace');
     for (const runId of alive) files.hold(runId);
     if (alive.length > 0) return later(h, mac, signal);
     files.releaseAll();
     const worked = await (o.canary ?? canary)(mac, join(workspaces, '.canary', 'jobs', 'one'), signal);
-    if (signal.aborted) return;
+    if (signal.aborted || finds !== before) return;
+    // The job that left it has not come to its end yet. When it does, `onAlive` holds its workspace.
+    if (mac.hasAlive) return later(h, mac, signal);
     mac.holds(worked.length === 0);
+    isTold = false;
     h.store.tx((tx) => {
       settle(tx, STILL_ALIVE.code);
       if (worked.length > 0) tell(tx, NOT_HOLDING);
@@ -68,8 +78,9 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
   }
   /** Something could not be ended: no commands until a later look finds nothing of it. */
   function later(h: Host, mac: MacSandbox, signal: AbortSignal): void {
+    finds += 1;
     mac.holds(false);
-    h.store.tx((tx) => tell(tx, STILL_ALIVE));
+    if (!isTold) isTold = h.store.tx((tx) => tell(tx, STILL_ALIVE));
     next?.cancel();
     next = h.clock.setTimer(o.againMs ?? AGAIN_MS, () => {
       look(h, mac, signal).catch((e: unknown) => {
@@ -96,7 +107,9 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
           shellTool({
             ...{ ...parts, sandbox: mac, developer },
             ...{ parser: () => parse, redactor: () => h.port('redactor'), data: o.folder },
-            onAlive(runId) {
+            atWork,
+            onAlive(runId, folder) {
+              mac.takeOver(folder);
               h.port('workspace').hold(runId);
               later(h, mac, stopping.signal);
             },
@@ -141,9 +154,9 @@ const openNotices = (t: Tx, code: string): string[] =>
     )
     .all([code])
     .map((row) => String(row['id']));
-/** Once, however often it is found. */
-function tell(t: Tx, notice: { code: string; text: string }): void {
-  if (openNotices(t, notice.code).length === 0) putNotice(t, notice);
+/** Once, however often it is found. False when there is no place for a notice yet. */
+function tell(t: Tx, notice: { code: string; text: string }): boolean {
+  return openNotices(t, notice.code).length > 0 || putNotice(t, notice) !== null;
 }
 function settle(t: Tx, code: string): void {
   for (const id of openNotices(t, code)) t.updateCard(id, { state: 'resolved', resolvedBy: null });

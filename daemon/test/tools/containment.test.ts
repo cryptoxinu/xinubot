@@ -184,6 +184,9 @@ test('containment.everyday_work', ON_MAC, async (t) => {
 assert os.cpu_count() and platform.mac_ver()[0] and os.getppid()
 assert subprocess.run(["echo", "x"], capture_output=True, timeout=20).stdout == b"x\\n"
 p = subprocess.Popen(["sleep", "20"]); p.terminate(); assert p.wait(10) == -15
+began = time.time()
+try: subprocess.run(["sleep", "20"], timeout=0.5); raise SystemExit("no timeout")
+except subprocess.TimeoutExpired: assert time.time() - began < 10
 with tempfile.NamedTemporaryFile() as f: f.write(b"x")
 db = sqlite3.connect("t.db"); db.execute("create table a (b)"); db.commit()
 print("python")
@@ -194,7 +197,7 @@ print("python")
     `import { execFileSync, spawn } from 'node:child_process';
 import os from 'node:os';
 import { once } from 'node:events';
-if (os.cpus().length === 0 || process.memoryUsage().rss === 0 || process.ppid === 0) throw new Error('facts');
+if (os.cpus().length === 0 || !('lo0' in os.networkInterfaces()) || process.memoryUsage().rss === 0 || process.ppid === 0) throw new Error('facts');
 execFileSync('echo', ['x']);
 const c = spawn('sleep', ['20']); c.kill(); const [, name] = await once(c, 'exit');
 console.log('node', name);

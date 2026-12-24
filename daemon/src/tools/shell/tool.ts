@@ -29,7 +29,9 @@ export interface ShellParts extends FileParts {
   /** The data folder of the daemon. */
   data: string;
   /** Closes what a job had that could not be ended, and tells the owner. */
-  onAlive: (runId: string) => void;
+  onAlive: (runId: string, folder: string) => void;
+  /** The steps whose job is at work here, from before its folder is there until it is gone. */
+  atWork: Set<string>;
 }
 
 const LIMIT_WORDS: Readonly<Record<StoppedBy, string>> = {
@@ -90,11 +92,13 @@ export function shellTool(p: ShellParts): Tool {
 
     const root = await p.workspaces.open(ctx.runId);
     const folder = join(root, 'jobs', ctx.stepId);
+    p.atWork.add(ctx.stepId);
     try {
       return await inFolder({ plan, args, root, folder, reads }, ctx);
     } finally {
+      p.atWork.delete(ctx.stepId);
       // The command and its output can hold secrets, so nothing of them stays, however it ended.
-      if (p.sandbox.isAlive(folder)) p.onAlive(ctx.runId);
+      if (p.sandbox.isAlive(folder)) p.onAlive(ctx.runId, folder);
       else rmSync(folder, { recursive: true, force: true });
     }
   }
@@ -260,7 +264,7 @@ function told(
     ...(limit === undefined ? [] : [`Stopped: ${LIMIT_WORDS[limit]}.`]),
     ...(refused
       ? [
-          'The sandbox lets a command write in the workspace only, and gives it no network and no other files. Its own processes it can end with TERM and not with KILL.',
+          'The sandbox lets a command write in the workspace only, and gives it no network and no other files.',
         ]
       : []),
   ];

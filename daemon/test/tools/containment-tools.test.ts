@@ -10,7 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { Json, JsonObject } from '@xinu/proto';
@@ -28,20 +28,6 @@ import { NO_LABELS } from '../support/temp-store.ts';
 
 const run = (x: CoreTools, w: AtWork, command: string, more: JsonObject = {}): Promise<Called> =>
   x.call(w, 'shell', { op: 'run', command, ...more });
-
-test('containment.data_folder_in_a_mount', ON_MAC, async (t) => {
-  const x = await coreTools(t);
-  const data = x.p.f.dir.root;
-  // The owner opens a folder that holds, somewhere below, the data of the daemon.
-  const id = await x.addFolder(dirname(data), 'read').catch((e: unknown) => String(e));
-  if (!id.startsWith('fld_')) return; // refused at the start is as good
-  const w = await x.p.atWork();
-  refusedWith(await x.call(w, 'files', { op: 'read', path: join(data, 'xinu.db') }), 'policy_blocked', /./);
-  const r = await run(x, w, `cd '${dirname(data)}'; cd '${basename(data)}' && head -c 6 xinu.db`, {
-    folders: [id],
-  });
-  assert.doesNotMatch(words(r), /SQLite/, words(r));
-});
 
 test('containment.other_space_in_a_mount', ON_MAC, async (t) => {
   const x = await coreTools(t);

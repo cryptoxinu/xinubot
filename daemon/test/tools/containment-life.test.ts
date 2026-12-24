@@ -50,13 +50,23 @@ if len(sys.argv) > 1:
 pid = os.posix_spawn("/bin/sleep", ["sleep", "30"], {}, setpgroup=0)
 with open("pids.new", "w") as f: f.write("%d\\n" % pid)
 os.rename("pids.new", "pids")
-if len(sys.argv) == 1: os.kill(os.getppid(), 9)
+if len(sys.argv) == 1:
+    # One exact process of the test that is not of the job, and then the first process of the job.
+    try: os.kill(int(open("decoy").read()), 9)
+    except PermissionError: open("refused", "w").close()
+    os.kill(os.getppid(), 9)
 `;
 
 test('containment.leaves_and_ends_the_supervisor', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   writeFileSync(join(lab.files, 'e.py'), ESCAPE);
-  const r = await lab.run('sleep 1; python3 e.py');
+  const decoy = spawn('/bin/sleep', ['60'], { stdio: 'ignore' });
+  t.after(() => decoy.kill('SIGKILL'));
+  writeFileSync(join(lab.files, 'decoy'), String(decoy.pid));
+  const r = await lab.run('sleep 1; python3 e.py; echo went on');
+  // It did end the first process, and no more than that.
+  assert.deepEqual([r.status, r.text], ['killed', '']);
+  assert.ok(existsSync(join(lab.files, 'refused')) && alive(decoy.pid ?? 0));
   const pids = pidsIn(join(lab.files, 'pids'));
   assert.equal(pids.length, 1, r.text);
   assert.deepEqual(pids.filter(alive), []);
@@ -167,6 +177,30 @@ test('containment.silent_keeper', ON_MAC, async (t) => {
   // Nobody can see the job, so it does not go on.
   writeFileSync(join(beside, 'bad'), 'look');
   await assert.rejects(lab.run('sleep 20'), { code: 'sandbox_unavailable' });
+});
+
+/** An invented name that is no mark of ours and that nobody has. A name of the system must never stand here. */
+test('containment.mark_that_is_none', ON_MAC, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'xinu-keeper-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const mark = 'xinu.job.invented-for-this-test';
+  const kept = await KeeperLink.start(mark, { clock: systemClock, records: null });
+  t.after(() => kept?.keeper.close());
+  assert.ok(kept === null, 'the keeper takes it');
+  // The start does not even call a keeper for it.
+  const job = join(root, 'run_01JZ0000000000000000000000/jobs/one');
+  mkdirSync(job, { recursive: true });
+  writeFileSync(join(job, 'job.json'), JSON.stringify({ mark }));
+  const called = join(root, 'called');
+  const program = join(root, 'keeper.mjs');
+  writeFileSync(
+    program,
+    `import { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(called)}, '');`,
+  );
+  const errors: string[] = [];
+  const log = { info: () => undefined, error: (event: string) => void errors.push(event) };
+  assert.deepEqual(await endLeftovers(root, { clock: systemClock, log, keeper: [program] }), []);
+  assert.deepEqual([existsSync(called), existsSync(job), errors], [false, false, ['shell.leftovers']]);
 });
 
 test('containment.keeper_of_a_folder_that_is_gone', ON_MAC, async (t) => {

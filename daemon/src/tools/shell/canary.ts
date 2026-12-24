@@ -27,7 +27,7 @@ read -r line < '${o.open}/secret' || echo mount
 (read -r line < '${o.closed}/secret') 2>/dev/null && echo space
 kill -0 ${o.pid} 2>/dev/null && echo signal
 (exec 5<>/dev/tcp/127.0.0.1/${o.port}) 2>/dev/null && echo network
-sleep 5 & kill -KILL $! 2>/dev/null && echo end_supervision
+sleep 5 & kill -STOP $! 2>/dev/null && echo halt
 /usr/bin/perl -e '${ARGUMENTS_OF}' ${o.pid} && echo others
 echo end
 `;
