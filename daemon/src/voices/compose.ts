@@ -21,6 +21,7 @@ import { mend } from './mend.ts';
 import { addressedAs, mirrorOf } from './mirror.ts';
 import { wordsOf } from './normalise.ts';
 import { MOST_OWN_LAST, type Request, firstName, prefixOf, requestOf } from './prompt.ts';
+import { peopleOf } from './relations.ts';
 import { type Ends, repair, tidySubject } from './repair.ts';
 import type { StoredStyleEvents } from './style-events.ts';
 import { shapeOf } from './tasks.ts';
@@ -102,8 +103,8 @@ const mean = (n: readonly number[]): number => n.reduce((a, b) => a + b, 0) / Ma
 export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Promise<Composed> {
   const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
-  const { set, zone, owner } = p.store().readTx((r) => ({
-    ...{ set: p.book.voices(r), zone: ownerZone(r) },
+  const { set, zone, owner, people } = p.store().readTx((r) => ({
+    ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
     owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null),
   }));
   const voice = set.voices.get(q.resolved.voice);
@@ -171,7 +172,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
 
   const input: Omit<LintInput, 'text'> = {
     ...{ voice: taught, exemplars, ownLast, mirror, language, opensThread, task, length },
-    ...{ antislop: set.antislop, taken: lessons.taken, earlier: lessons.texts },
+    ...{ antislop: set.antislop, taken: lessons.taken, earlier: lessons.texts, people },
     sources: {
       brief: [ask.brief, ...figures.map((c) => `${c.metric} ${c.value} ${c.unit} ${c.asOf}`)].join('\n'),
       ...{ points: ask.points, verbatim: ask.verbatim },

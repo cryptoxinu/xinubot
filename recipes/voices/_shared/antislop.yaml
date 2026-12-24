@@ -1,6 +1,7 @@
 # What a person does not write and a machine does. Code compares it with each draft; no model ever sees it, as a list of
-# phrases to avoid plants them. A list without `registers` counts for every voice in its language.
-version: 1
+# phrases to avoid plants them. A list without `registers` counts for every voice in its language, so it holds only what
+# nobody writes to a friend either. What a brief says itself is never a fault, whatever list it is in.
+version: 2
 lists:
   - id: filler_openers
     lang: en
@@ -8,10 +9,6 @@ lists:
       - i hope this finds you well
       - i hope this message finds you well
       - i hope this email finds you well
-      - i hope you're doing well
-      - i hope you are doing well
-      - i hope all is well
-      - hope you're well
       - i wanted to reach out
       - i'm reaching out
       - i am reaching out
@@ -19,15 +16,11 @@ lists:
       - thanks for reaching out
       - thank you for reaching out
       - thank you for your email
-      - thank you for your message
-      - thanks for your message
       - i am writing to
       - i'm writing to
       - i trust this
-      - just checking in
       - just circling back
       - i wanted to take a moment
-      - i just wanted to
   - id: hedges
     lang: en
     phrases:
@@ -36,37 +29,25 @@ lists:
       - it's important to note
       - it is important to note
       - please note that
-      - needless to say
       - as you may know
-      - as you can imagine
-      - i would like to
       - i was wondering if perhaps
-      - if that makes sense
-      - at the end of the day
-      - to be honest
-      - in all honesty
-      - i completely understand
-      - i totally understand
   - id: corporate_filler
     lang: en
     phrases:
       - touch base
       - circle back
       - align on
-      - on the same page
       - move the needle
       - low-hanging fruit
       - deep dive
       - next steps moving forward
       - moving forward
-      - in terms of
       - with regard to
       - in regards to
       - as per my last email
       - keep you in the loop
       - loop you in
       - take this offline
-      - win-win
       - value add
       - synergy
       - synergies
@@ -81,16 +62,12 @@ lists:
       - leveraging
       - seamless
       - seamlessly
-      - robust
       - streamline
       - streamlined
-      - elevate
-      - unlock
       - empower
       - empowering
       - holistic
       - pivotal
-      - crucial
       - utilize
       - utilizing
       - facilitate
@@ -99,12 +76,8 @@ lists:
       - game changer
       - cutting-edge
       - testament to
-      - tapestry
-      - navigate the
       - ever-evolving
       - fostering
-      - underscore
-      - underscores
       - furthermore
       - moreover
       - additionally
@@ -112,41 +85,74 @@ lists:
     lang: en
     phrases:
       - let me know if you have any questions
-      - let me know if you need anything else
-      - let me know if there's anything else
       - feel free to reach out
       - feel free to contact
-      - don't hesitate to
       - do not hesitate to
       - please don't hesitate
+      - i look forward to hearing from you
+      - looking forward to hearing from you
+      - i'm here if you need
+  - id: forced_warmth
+    lang: en
+    phrases:
+      - i'm delighted
+      - i am delighted
+      - warmest regards
+      - it was truly
+      - i truly appreciate
+      - your continued support
+  # A friend writes these too. To anybody else they are what a machine puts there.
+  - id: worn_at_work
+    lang: en
+    registers: [formal, business, neutral]
+    phrases:
+      - i hope you're doing well
+      - i hope you are doing well
+      - i hope all is well
+      - hope you're well
+      - thank you for your message
+      - thanks for your message
+      - just checking in
+      - i just wanted to
+      - needless to say
+      - as you can imagine
+      - i would like to
+      - if that makes sense
+      - at the end of the day
+      - to be honest
+      - in all honesty
+      - i completely understand
+      - i totally understand
+      - on the same page
+      - in terms of
+      - win-win
+      - robust
+      - elevate
+      - unlock
+      - crucial
+      - tapestry
+      - navigate the
+      - underscore
+      - underscores
+      - let me know if you need anything else
+      - let me know if there's anything else
+      - don't hesitate to
       - happy to help
       - i'm happy to help
       - i'd be happy to
       - i would be happy to
-      - i look forward to hearing from you
-      - looking forward to hearing from you
       - let me know your thoughts
-      - i'm here if you need
       - hope this helps
       - hope that helps
-  - id: forced_warmth
-    lang: en
-    phrases:
       - i'm thrilled
       - i am thrilled
       - i'm excited to
       - i am excited to
-      - i'm delighted
-      - i am delighted
       - absolutely!
       - what a great
-      - that's a great question
       - great question
-      - warmest regards
-      - it was truly
-      - i truly appreciate
+      - that's a great question
       - i really appreciate you
-      - your continued support
       - means the world
       - wishing you all the best
   - id: formal_in_personal
@@ -155,8 +161,14 @@ lists:
     phrases:
       - at your earliest convenience
       - please advise
-      - kindly
-      - regards
+      - kindly let
+      - kindly confirm
+      - kindly note
+      - kindly advise
+      - could you kindly
+      - kind regards
+      - best regards
+      - warm regards
       - going forward
       - per our conversation
       - as per our

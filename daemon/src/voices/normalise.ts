@@ -77,6 +77,13 @@ export const plain = (text: string): string => normalise(text).text;
 export const wordsOf = (text: string): string[] =>
   text.match(/[\p{L}\p{N}]+(?:['’.-][\p{L}\p{N}]+)*/gu) ?? [];
 
+/** English words that say nothing of what a text is about. */
+export const SMALL_WORDS: ReadonlySet<string> = new Set(
+  "the a an and or but to of in on at for with from by as is are was were be been it this that these those i you we they he she my your our their me us them so if then than not no do does did have has had will would can could should about into over only just merely very really also too more some any all there here what when where who how it's that's isn't".split(
+    ' ',
+  ),
+);
+
 const literal = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const MOST_FORMS = 2_000;
 /** The lists are the same for every draft. */

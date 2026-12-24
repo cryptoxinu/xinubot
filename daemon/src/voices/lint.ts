@@ -1,5 +1,5 @@
 import { closingOf, openingOf } from './mirror.ts';
-import { RULES } from './lint-rules.ts';
+import { RULES, isGiven } from './lint-rules.ts';
 import { fullForms, shortForms } from './contractions.ts';
 import { type Normal, normalise, wordsOf } from './normalise.ts';
 import { type Sentence, sentencesOf } from './sentences.ts';
@@ -16,7 +16,7 @@ import type {
 } from './types.ts';
 
 /** Rises with any change of a rule. The version of the lists comes to it, so that both show in `drafts.lint_version`. */
-const RULES_VERSION = 1;
+const RULES_VERSION = 2;
 export const lintVersion = (lists: Pick<Antislop, 'version'>): number => RULES_VERSION * 1000 + lists.version;
 
 /** With fewer exemplars than this nothing says how long the owner writes. */
@@ -41,6 +41,8 @@ export interface LintInput {
   antislop: Antislop;
   /** Texts that the request held to show how the owner corrects. They are no source either. */
   earlier?: readonly string[];
+  /** Names of the people whom the space knows, for a language in which each noun has a capital. */
+  people?: readonly string[];
   /** What the owner took out of a draft lately, beside the lists. */
   taken?: readonly string[];
 }
@@ -115,7 +117,9 @@ export function lint(
     hasMeasure: hasList(i.antislop, i.language) || i.exemplars.length > 0,
   };
   const failures = RULES.flatMap(([rule, fn]) =>
-    fn(checked).map((f): LintFailure => ({ rule, ...f, found: f.found.trim().slice(0, 200) })),
+    fn(checked)
+      .filter((f) => !isGiven(checked, f))
+      .map((f): LintFailure => ({ rule, ...f, found: f.found.trim().slice(0, 200) })),
   );
   return {
     ...{ passed: failures.length === 0, failures, features, thinVoice: thin },

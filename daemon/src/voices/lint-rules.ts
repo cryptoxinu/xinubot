@@ -2,7 +2,7 @@ import { fullForms, shortForms } from './contractions.ts';
 import type { Checked } from './lint.ts';
 import { dashesIn, emojiIn } from './lint.ts';
 import { closingForms, closingOf, openingForms, openingOf } from './mirror.ts';
-import { normalise, phraseIn, plain, sharedRun, wordsOf } from './normalise.ts';
+import { SMALL_WORDS, normalise, phraseIn, plain, sharedRun, wordsOf } from './normalise.ts';
 import { isTelling, specificsOf, statedIn } from './specifics.ts';
 import type { LintFailure } from './types.ts';
 
@@ -39,12 +39,13 @@ const banned: Rule = (c) => {
   const phrases = [
     ...lists.flatMap((l) => l.phrases),
     ...c.voice.banned,
-    ...(c.taken ?? []).filter((p) => !stated(c, p)),
+    // The owner took it out of another message. An answer to one that has it cannot do without.
+    ...(c.taken ?? []).filter((p) => ![c.sources.thread, c.sources.answers].some((s) => holds(s, p))),
   ];
   const found = [...new Set(phrases)].flatMap((phrase) => {
     const form = phraseIn(phrase);
     const hits = [...c.normal.text.matchAll(form)];
-    if (hits.length === 0 || isOwn(c, phraseIn(phrase))) return [];
+    if (hits.length === 0 || isOwn(c, phraseIn(phrase)) || given(c).some((s) => holds(s, phrase))) return [];
     return hits.map((m) => hit(c, m.index, m.index + m[0].length, 'say it in plain words, or leave it out'));
   });
   // "feel free to reach out" holds "reach out": one line says both.
@@ -55,23 +56,60 @@ const banned: Rule = (c) => {
       ),
   );
 };
-/** What a source says cannot be taken out for good. */
-const stated = (c: Checked, phrase: string): boolean =>
-  [c.sources.brief, ...c.sources.points, ...c.sources.verbatim].some(
-    (s) => plain(s).search(phraseIn(phrase)) >= 0,
+const holds = (text: string | undefined, phrase: string): boolean =>
+  text !== undefined && plain(text).search(phraseIn(phrase)) >= 0;
+/** What the message is to say. Its words stand, whatever a rule thinks of them. */
+const given = ({ sources: s }: Checked): string[] => [s.brief, ...s.points, ...s.verbatim];
+
+const HAS_LETTER = /[\p{L}\p{N}]/u;
+/** The sentence that it stands in was given in these very signs. */
+export function isGiven(c: Checked, h: Hit): boolean {
+  const [from, to] = h.at;
+  const sentence = c.sentences.find((s) => {
+    const start = c.bodyFrom + s.from;
+    return from < start + s.text.length + 1 && to > start;
+  });
+  if (sentence === undefined) return false;
+  const start = c.bodyFrom + sentence.from;
+  if (to - from > sentence.text.length + 1) return false;
+  const text = c.text.slice(start, Math.max(to, start + sentence.text.length)).normalize('NFC');
+  // The full stop is that of the sentence, and a brief can do without.
+  const words = text.replace(/\.$/, '').trim();
+  return (
+    words !== '' &&
+    given(c).some((s) => {
+      const source = s.normalize('NFC');
+      const i = source.indexOf(words);
+      return (
+        i >= 0 && !HAS_LETTER.test(source[i - 1] ?? ' ') && !HAS_LETTER.test(source[i + words.length] ?? ' ')
+      );
+    })
   );
+}
 
 const construction: Rule = (c) =>
   c.antislop.constructions
     .filter((k) => k.lang === c.language && (k.registers?.includes(c.voice.register) ?? true))
     .flatMap((k) => {
-      const hits = [...c.normal.text.matchAll(k.pattern)];
+      const hits = [...c.normal.text.matchAll(k.pattern)].filter((m) => !isAsked(c, m));
       return hits.length <= k.max
         ? []
         : hits
             .slice(k.max)
             .map((m) => hit(c, m.index, m.index + m[0].length, 'say the one thing you mean, plainly'));
     });
+
+/** Bare facts in that form: each word up to the end of the sentence that tells something is in what was given. */
+function isAsked(c: Checked, m: RegExpExecArray): boolean {
+  const rest = c.normal.text.slice(m.index + m[0].length);
+  const telling = (text: string): string[] =>
+    wordsOf(plain(text))
+      .filter((w) => !SMALL_WORDS.has(w))
+      .map((w) => w.replace(/(?:'s|e?s|ed|ing)$/, ''));
+  const said = new Set(given(c).flatMap(telling));
+  const words = telling(m[0] + (/^[^.!?\n]*/.exec(rest)?.[0] ?? ''));
+  return words.length > 0 && words.every((w) => said.has(w));
+}
 
 const sentenceLength: Rule = (c) => {
   if (!c.hasMeasure || c.sentences.length === 0) return [];
@@ -105,6 +143,7 @@ const contractions: Rule = (c) => {
   return [];
 };
 
+const isLoose = (c: Checked): boolean => ['casual', 'close'].includes(c.voice.register);
 export const CAPITAL = 'a capital at the beginning of a sentence';
 const punctuation: Rule = (c) => {
   const f = c.voice.features;
@@ -121,7 +160,12 @@ const punctuation: Rule = (c) => {
     );
   if (!f.semicolons) hits.push(...[...c.text.matchAll(/;/g)].map((m) => at(m.index, ';', 'no semicolon')));
   if (!f.dashes)
-    hits.push(...dashesIn(c.text).map((m) => at(m.index, m[0], 'no dash: a comma, or two sentences')));
+    hits.push(
+      ...dashesIn(c.text)
+        // Between friends "at 7 - bring wine" is how one types.
+        .filter((m) => !(isLoose(c) && m[0].trim() === '-'))
+        .map((m) => at(m.index, m[0], 'no dash: a comma, or two sentences')),
+    );
   if (!f.ellipses)
     hits.push(...[...c.text.matchAll(/…|\.{3,}/g)].map((m) => at(m.index, m[0], 'no dots at the end')));
   const line = c.body.trim();
@@ -139,13 +183,18 @@ const punctuation: Rule = (c) => {
     const letter = /^["'(]*(\p{L})/u.exec(word)?.[1];
     return letter === undefined || /\p{Ll}\p{Lu}|[@/]|\.\p{L}/u.test(word) ? [] : [{ s, word, letter }];
   });
-  if (f.capitals === 'standard')
+  // "ok" and "on it" are whole messages.
+  const isWord = isLoose(c) && wordsOf(c.text).length <= 2;
+  if (f.capitals === 'standard' && !isWord)
     hits.push(
       ...starts
         .filter((x) => /\p{Ll}/u.test(x.letter))
         .map((x) => at(c.bodyFrom + x.s.from, x.word, CAPITAL)),
     );
-  else if (starts.filter((x) => /\p{Lu}/u.test(x.letter)).length > starts.length / 2)
+  else if (
+    f.capitals === 'lower' &&
+    starts.filter((x) => /\p{Lu}/u.test(x.letter)).length > starts.length / 2
+  )
     hits.push(whole(c, 'small letters at the beginning of sentences', starts[0]?.word ?? ''));
   return hits;
 };
@@ -289,7 +338,7 @@ const carried: Rule = (c) => {
   const said = new Set([...textsOf(c), ...c.sources.names].flatMap((t) => wordsOf(plain(t))));
   const names = new Set(
     earlier(c)
-      .flatMap(namesIn)
+      .flatMap((t) => namesIn(t, c))
       .filter((n) => !said.has(n)),
   );
   const found = [...c.text.matchAll(/\p{Lu}[\p{L}'’-]+/gu)].filter((m) => names.has(bare(m[0])));
@@ -301,13 +350,15 @@ const NO_NAME = new Set(
     ' ',
   ),
 );
-/** Words with a capital in the middle of a sentence, and whoever a message greets. */
-function namesIn(text: string): string[] {
+/** Whoever a message greets, and words with a capital in the middle of a sentence. In German those are its nouns. */
+function namesIn(text: string, { language, people = [] }: Checked): string[] {
   const greeted =
     openingOf(text)
       ?.text.match(/\p{Lu}[\p{L}'’-]+/gu)
       ?.slice(1) ?? [];
-  const inside = [...text.matchAll(/(?<=[\p{Ll}\p{N},]["')]?\s)\p{Lu}[\p{L}'’-]+/gu)].map((m) => m[0]);
+  const large = [...text.matchAll(/(?<=[\p{Ll}\p{N},]["')]?\s)\p{Lu}[\p{L}'’-]+/gu)].map((m) => m[0]);
+  const known = new Set(people.flatMap((n) => wordsOf(plain(n))));
+  const inside = language === 'de' ? large.filter((w) => known.has(bare(w))) : large;
   return [...greeted, ...inside].map(bare).filter((w) => !NO_NAME.has(w));
 }
 

@@ -5,7 +5,7 @@ import { changedSentences, removedRuns } from './diff.ts';
 import { cutTo } from './exemplars.ts';
 import { profileOf } from './lint.ts';
 import { closingOf, openingOf, withNames } from './mirror.ts';
-import { phraseIn, plain, wordsOf } from './normalise.ts';
+import { SMALL_WORDS, phraseIn, plain, wordsOf } from './normalise.ts';
 import { sameHandle } from './relations.ts';
 import { specificsOf } from './specifics.ts';
 import type { Features, Mirror } from './types.ts';
@@ -51,11 +51,6 @@ const MOST_TAKEN = 12;
 const AGREED = 2;
 /** So much one edit may ask for, less or more. */
 const [LEAST_LENGTH, MOST_LENGTH] = [0.8, 1.25];
-const SMALL = new Set(
-  'the a an and or but to of in on at for with from by as is are was were be been it this that these those i you we they he she my your our their me us them so if then than not no do does did have has had will would can could should about into over just very really also more some any all there here what when where who how'.split(
-    ' ',
-  ),
-);
 const DAYS =
   /^(?:today|tomorrow|tonight|yesterday|morning|afternoon|evening|night|noon|week|month|year|now|soon|later)$/;
 
@@ -100,7 +95,7 @@ export function takenOut({ draft, final }: Pick<Correction, 'draft' | 'final'>):
     const words = run.map(plain);
     const isPlain =
       run.length <= 5 &&
-      words.some((w) => w.length >= 4 && !SMALL.has(w)) &&
+      words.some((w) => w.length >= 4 && !SMALL_WORDS.has(w)) &&
       !words.some((w) => DAYS.test(w)) &&
       specificsOf(phrase).length === 0 &&
       // A capital inside it is a name. One at the beginning may be that of the sentence.
