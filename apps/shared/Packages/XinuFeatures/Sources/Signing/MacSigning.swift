@@ -10,6 +10,8 @@ import XinuVerify
 struct MacSigning<Head: View, Content: View>: View {
   let model: SigningModel
   let now: @Sendable () -> Date
+  /// "Never" is signed, so it needs the engine there and a device that may sign.
+  let canSayNever: Bool
   /// The mark, and the time that is left.
   @ViewBuilder let head: (String?) -> Head
   @ViewBuilder let content: Content
@@ -100,7 +102,7 @@ struct MacSigning<Head: View, Content: View>: View {
           Button("Deny this time") { Task { await model.deny() } }
             .accessibilityIdentifier("signing.deny.once")
           Button("Never allow this", role: .destructive) { Task { await model.never() } }
-            .accessibilityIdentifier("signing.never")
+            .disabled(!canSayNever).accessibilityIdentifier("signing.never")
         } words: {
           Text("Deny")
         }
@@ -125,7 +127,7 @@ struct MacDecision: View {
     let target = approval.content.target
     let place = ActionWords.place(target)
     VStack(alignment: .leading, spacing: 0) {
-      Text(verbatim: ActionWords.title(approval.content) + "?").titleLetters()
+      Text(verbatim: ActionWords.title(approval.content) + "?").exactly().titleLetters()
         .accessibilityAddTraits(.isHeader)
       if let place {
         Text(MarkedText.attributed(place.words)).exactly().font(Letters.place)
