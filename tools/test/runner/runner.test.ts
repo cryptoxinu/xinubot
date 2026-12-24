@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
+import { PACKAGES, partOf, runTests, selectTests } from '../../src/run-tests.ts';
 import { scratchDir } from '../helpers.ts';
 
 const GOOD = "import { test } from 'node:test'; test('a', () => {});";
@@ -108,4 +108,14 @@ test('runner: the files with many sockets run after the others, one at a time, a
     assert.equal(runTests(root, files, { stdio: 'ignore' }), 1, bad);
     put(bad, '');
   }
+});
+
+test('runner: the parts together are all files, each of them once', () => {
+  const files = Array.from({ length: 11 }, (_, i) => `f${i}`);
+  const parts = ['1/4', '2/4', '3/4', '4/4'].map((p) => partOf(files, p));
+  assert.deepEqual(parts.flat().sort(), [...files].sort());
+  assert.ok(parts.every((p) => p.length === 2 || p.length === 3));
+  for (const wrong of ['0/4', '5/4', '1/0', '1', 'a/b', '1/4 '])
+    assert.throws(() => partOf(files, wrong), /not a valid part/, wrong);
+  assert.throws(() => partOf(['a'], '2/2'), /has no test/);
 });
