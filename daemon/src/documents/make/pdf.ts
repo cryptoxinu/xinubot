@@ -1,26 +1,8 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
 import type { PDFDocument, PDFFont, PDFPage } from '@cantoo/pdf-lib';
 import { wrong } from '../limits.ts';
+import { FACES, type Face, fontFile } from './fonts.ts';
 import { type Block, type Piece, blocksOf, textOf, textsOf } from './markdown.ts';
 import { checkLetters, hasTitle, shares } from './word.ts';
-
-/** The fonts that go into a PDF, out of the package that reads them. In the app the folder lies beside the program. */
-export const FONTS = {
-  regular: 'LiberationSans-Regular.ttf',
-  bold: 'LiberationSans-Bold.ttf',
-  italic: 'LiberationSans-Italic.ttf',
-  both: 'LiberationSans-BoldItalic.ttf',
-} as const;
-type Face = keyof typeof FONTS;
-export function fontFile(face: Face): Buffer {
-  const beside = join(import.meta.dirname, 'fonts');
-  const folder = existsSync(beside)
-    ? beside
-    : join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'standard_fonts');
-  return readFileSync(join(folder, FONTS[face]));
-}
 
 type Reader = Parameters<PDFDocument['registerFontkit']>[0];
 type Font = Extract<Awaited<ReturnType<Reader['create']>>, { createSubset: unknown }>;
@@ -83,8 +65,7 @@ export async function makePdf(markdown: string): Promise<Buffer> {
   const pdf = await PDFDocument.create({ updateMetadata: false });
   await readsFonts(pdf);
   const fonts = {} as Record<Face, PDFFont>;
-  for (const face of Object.keys(FONTS) as Face[])
-    fonts[face] = await pdf.embedFont(fontFile(face), { subset: true });
+  for (const face of FACES) fonts[face] = await pdf.embedFont(fontFile(face), { subset: true });
   const known = new Set(fonts.regular.getCharacterSet());
   const lacks = [...new Set(textsOf(blocks).join(''))].filter(
     (c) => !known.has(c.codePointAt(0) ?? 0) && !/\s/.test(c),

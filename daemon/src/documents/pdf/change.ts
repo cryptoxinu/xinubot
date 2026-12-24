@@ -1,7 +1,8 @@
 import type { PDFDocument, PDFFont, PDFForm, PDFRef } from '@cantoo/pdf-lib';
 import { short } from '../answer.ts';
 import { DocFault, broken, needsApp, wrong } from '../limits.ts';
-import { fontFile, readsFonts } from '../make/pdf.ts';
+import { fontFile } from '../make/fonts.ts';
+import { readsFonts } from '../make/pdf.ts';
 import type { StatedSpan } from '../verify.ts';
 
 type Library = typeof import('@cantoo/pdf-lib');

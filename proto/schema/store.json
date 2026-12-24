@@ -880,6 +880,31 @@
       },
       "primaryKey": ["id"]
     },
+    "doc_edits": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "action_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "kind": { "type": "text", "values": ["in_place", "copy", "new"], "mark": "metadata" },
+        "path": { "type": "text", "mark": "content" },
+        "before_tag": { "type": "text", "optional": true, "mark": "metadata" },
+        "after_tag": { "type": "text", "mark": "metadata" },
+        "diff": { "type": "json", "mark": "content" },
+        "labels": { "type": "json", "mark": "metadata" },
+        "own_flag": { "type": "integer", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["staged", "settled", "conflict", "overwritten", "undone"],
+          "mark": "metadata"
+        },
+        "earlier": { "type": "text", "optional": true, "mark": "content" },
+        "undone_by": { "type": "text", "optional": true, "mark": "metadata" },
+        "not_after": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "kept_files": {
       "columns": {
         "id": { "type": "integer", "mark": "metadata" },

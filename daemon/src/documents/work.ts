@@ -163,8 +163,10 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
     case 'text': {
       const [a, b] = [docOf(oldFile), docOf(nextFile)];
       const sides = await sidesOf(old.bytes, next.bytes, false);
-      await verifyText({ old: a, next: b, sides, change: change.change, manifest: stated.manifest });
-      return { kind, answer: {} };
+      const told = await verifyText({
+        ...{ old: a, next: b, sides, change: change.change, manifest: stated.manifest },
+      });
+      return { kind, answer: json(told) };
     }
     case 'fill':
       await checkOutside(plainSide(old.bytes), plainSide(next.bytes), stated.manifest);

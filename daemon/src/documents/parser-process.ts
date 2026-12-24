@@ -28,7 +28,6 @@ import type { Stated, Work } from './work.ts';
 /** The bundler puts them beside the daemon. */
 const BUNDLED = join(import.meta.dirname, 'parser.mjs');
 const LETTERS = 'cmaps';
-const TYPE = 'fonts';
 /** A run of a workspace has a folder `jobs`, and the start of the daemon ends and clears what lies in one. */
 const PLACE = join('workspaces', '.documents', 'jobs');
 /** The heap ends in good order a little before the process is ended from outside. */
@@ -46,6 +45,8 @@ export interface Source {
 }
 export interface Answered {
   tag: string;
+  /** Of the second file. */
+  otherTag?: string;
   size: number;
   kind: string;
   answer: JsonObject;
@@ -140,7 +141,14 @@ export class ParserProcess {
     const files = { input: source, ...(other === undefined ? {} : { other }) };
     const got = await this.#job(files, { ask, withEntries }, { isUrgent, signal, mostAnswer: MOST_ANSWER });
     const { tag, size } = got.files.input ?? { tag: '', size: 0 };
-    return { ...got.said, tag, size, used: got.used };
+    const { other: second } = got.files;
+    return {
+      ...got.said,
+      tag,
+      size,
+      used: got.used,
+      ...(second === undefined ? {} : { otherTag: second.tag }),
+    };
   }
 
   /** Changes a file, makes a new one, or checks what another process has made. Somebody always waits for it. */
@@ -242,14 +250,9 @@ export class ParserProcess {
     const own = join(folder, 'parser.mjs');
     if (bundle !== null) copyFileSync(bundle, own, constants.COPYFILE_FICLONE);
     const inputs = names.map((n) => join(folder, INPUTS[n]));
-    const [letters, type] = [join(folder, LETTERS), join(folder, TYPE)];
-    const bring = (name: string, to: string): void => {
-      if (bundle !== null)
-        cpSync(join(dirname(bundle), name), to, { recursive: true, mode: constants.COPYFILE_FICLONE });
-    };
-    if (inputs.some(mayBePdf)) bring(LETTERS, letters);
-    // A new PDF, or one with new words in its fields, brings its letters along.
-    if (names.length === 0 || inputs.some(mayBePdf)) bring(TYPE, type);
+    const letters = join(folder, LETTERS);
+    if (bundle !== null && inputs.some(mayBePdf))
+      cpSync(join(dirname(bundle), LETTERS), letters, { recursive: true, mode: constants.COPYFILE_FICLONE });
     const commandFile = join(folder, 'command');
     // What it complains of can hold text of the file, so nobody reads it.
     writeFileSync(
@@ -264,7 +267,7 @@ export class ParserProcess {
         reach: {
           readFiles: [folder, ...inputs, join(folder, REQUEST), ...(bundle === null ? files : [own])],
           ...{
-            readRoots: bundle === null ? folders : [letters, type],
+            readRoots: bundle === null ? folders : [letters],
             writeRoots: [scratch],
             noStart: inputs,
             noRead: [],

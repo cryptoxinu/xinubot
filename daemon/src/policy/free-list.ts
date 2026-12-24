@@ -33,6 +33,9 @@ const ROWS: ReadonlyMap<string, Item> = new Map<string, Item>([
   ['notes.append', { item: 'note' }],
   ['files_write.write', { item: 'file', holds: keepsInFolder }],
   ['files_write.edit', { item: 'file', holds: keepsInFolder }],
+  ...['sheet.edit', 'sheet.create', 'sheet.undo', 'doc.edit', 'doc.create', 'doc.pdf'].map(
+    (operation): [string, Item] => [operation, { item: 'file', holds: keepsInFolder }],
+  ),
 ]);
 
 /** For the test that holds the rows against what is registered. */

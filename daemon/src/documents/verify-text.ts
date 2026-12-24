@@ -1,7 +1,7 @@
-import type { TextChange } from './edits.ts';
+import type { DiffLine, TextChange } from './edits.ts';
 import { DocFault } from './limits.ts';
 import type { Doc, Unit } from './text.ts';
-import { type Side, type StatedSpan, checkOutside } from './verify.ts';
+import { MOST_LINES, type Side, type StatedSpan, checkOutside } from './verify.ts';
 
 const failed = (what: string): DocFault =>
   new DocFault('tool_failed', `the changed file did not pass its check, so nothing was changed: ${what}`);
@@ -41,7 +41,8 @@ function asked(u: Unit, change: TextChange, isTouched: boolean): string {
 
 /**
  * Compares a changed Word file or deck with the old one: equal byte for byte outside the changed letters, and by the
- * reader that answers questions every piece the same but those that were asked for (rules 18 and 25).
+ * reader that answers questions every piece the same but those that were asked for (rules 18 and 25). Gives those, as they
+ * were and as they are.
  */
 export async function verifyText(o: {
   old: Doc;
@@ -49,7 +50,7 @@ export async function verifyText(o: {
   sides: { old: Side; next: Side };
   change: TextChange;
   manifest: readonly StatedSpan[];
-}): Promise<void> {
+}): Promise<{ diff: DiffLine[]; counts: { cells: number; derived: number } }> {
   const { old, next, change } = o;
   for (const { span, was, now } of await checkOutside(o.sides.old, o.sides.next, o.manifest))
     if (span.kind !== 'text' || !WAS.test(was) || !NOW.test(now))
@@ -59,6 +60,11 @@ export async function verifyText(o: {
     throw failed('a comment is another one');
   let n = 0;
   let changed = 0;
+  const diff: DiffLine[] = [];
+  const tell = (was: Unit, after: string): void => {
+    changed++;
+    if (diff.length < MOST_LINES) diff.push({ sheet: 'text', ref: was.at, ...around(was.text, after) });
+  };
   for (let i = 0; i < old.count; i++) {
     const was = await old.unit(i);
     const isNamed =
@@ -69,11 +75,11 @@ export async function verifyText(o: {
     const wanted = asked(was, change, isNamed);
     // A paragraph without a word is none for the reader.
     if (wanted.trim() === '') {
-      changed++;
+      tell(was, '');
       continue;
     }
     const now = await next.unit(n++);
-    if (wanted !== was.text) changed++;
+    if (wanted !== was.text) tell(was, now.text);
     if (wanted === was.text ? now.text !== was.text : words(now.text) !== words(wanted))
       throw failed(
         wanted === was.text
@@ -84,5 +90,19 @@ export async function verifyText(o: {
   }
   if (n !== next.count) throw failed('it has a piece that is new');
   if (changed === 0) throw failed('nothing in it has changed');
+  return { diff, counts: { cells: changed, derived: 0 } };
+}
+/** The words that differ, with some of those around them. */
+const BESIDE = 40;
+function around(before: string, after: string): { before: string; after: string } {
+  let [from, end] = [0, 0];
+  while (from < before.length && before[from] === after[from]) from++;
+  const most = Math.min(before.length, after.length) - from;
+  while (end < most && before.at(-1 - end) === after.at(-1 - end)) end++;
+  const part = (text: string): string => {
+    const [a, b] = [Math.max(0, from - BESIDE), Math.min(text.length, text.length - end + BESIDE)];
+    return `${a > 0 ? '…' : ''}${text.slice(a, b)}${b < text.length ? '…' : ''}`;
+  };
+  return { before: part(before), after: part(after) };
 }
 const said = (c: Doc['comments'][number]): string[] => [c.by, c.text];

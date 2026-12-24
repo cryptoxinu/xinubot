@@ -126,6 +126,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `kept_files` | `id`, `run_id`, `folder_id`, `path`, `temporary?` (the file beside it, while the two change places), `old_blob?` (none: the bot made the file), `new_digest`, `card_id?` (the `notice` with Undo), `not_after` (30 days), `state` (`kept`, `written`, `crossed`: stopped while it wrote and changed by somebody since, `undo`, `undone`, `left`), `asked_at?` (one press of Undo), `back_card?` (the notice that says how it went), `why?` (why a file is not back). The row and the reference to the old bytes are written before the file is. All versions together have at most 2 GB: the oldest runs make room once they are older than 7 days, and otherwise the change asks. The old bytes are content, so a purge drops them (L42a) |
 | `cursors` | `account_id` (an account id, or `aut:<bot>/<slug>` for a watcher's saved state), `stream`, `position` (where "new item" detection has reached) |
 | `doc_files` | `id`, `space`, `thread_id?` (the only conversation that finds it: for a file of its workspace, and for what a private one has read), `kind` (xlsx, xlsm, csv, tsv, docx, pptx, pdf, html, text), `place` (`blob:<digest>`, `folder:<id>/<path>` or a path in the workspace), `name`, `tag` (the digest of the bytes read last), `labels` (json), `indexed_tag?` (of the bytes whose entries the search holds), `created_at`: one reference to a document that a bot has read (L45a) |
+| `doc_edits` | `id`, `thread_id`, `run_id`, `action_id?`, `kind` (`in_place`, `copy`, `new`), `path`, `before_tag?`, `after_tag` (digests of the bytes), `diff` (json: at most 200 lines), `labels` (json), `own_flag` (this edit or one before it asks for a full calculation), `state` (`staged`, `settled`, `conflict`, `overwritten`, `undone`), `earlier?` (the bytes before, of a file in a workspace; those of a folder lie with `kept_files`), `undone_by?`, `not_after` (30 days), `created_at`: one change of a document by a bot, written down before the file is (L45b) |
 | `cache` | `key` (covers the space), `space`, `kind` (search, fetch), `blob`, `labels` (json), `fetched_at`, `ttl` |
 | `breakers` | `provider`, `state`, `until`, `reason`. For a model provider the key is `<slug>@<host>` for an outage of the vendor, and for one profile `<slug>/<account id>` for a limit, the same with `#quota` for an empty account and with `#sign_in` for a lost sign-in: each has its own end, and none shortens another. For a search provider it is the slug |
 | `model_choices` | `scope_kind` (message, thread, everyone), `scope_id` (a thread; for a message `<device>:<client op>`; the empty string for `everyone`), `role` (talk, write_out, background, vision), `choice` (json: the `Selection` `{ refs, mode, headroomPct? }`), `updated_at`. What the owner chose for one message, one talk and everyone. The choice for a bot stands in its `BOT.yaml`, and that for a space in the `chosen` of its signed provider entries, so each place holds its choice once (R-148, L40). A row goes with its talk or message. Primary key (`scope_kind`, `scope_id`, `role`) |
@@ -213,7 +214,7 @@ revoked, since its signature no longer checks.
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Model choices | `model_changes.steps` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
-| Documents | `doc_files.place`, `.name` |
+| Documents | `doc_files.place`, `.name`, `doc_edits.path`, `.diff`, `.earlier` |
 | Views | `views.title`, `.body`, `.name`, `view_revs.body`, `.change`, `view_state.state` |
 
 ## 3. Events
@@ -476,8 +477,8 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
 | `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
-| `sheet` | deferred | read: `describe`, `sample`, `query`, `find` | per_result: those of the file, as with `files` | L45a |
-| `doc` | deferred | read: `read` | per_result: those of the file, as with `files` | L45a |
+| `sheet` | deferred | read: `describe`, `sample`, `query`, `find`. by zone: `edit`, `create`, `undo` | per_result: those of the file, as with `files` | L45a, L45b |
+| `doc` | deferred | read: `read`. by zone: `edit`, `create`, `pdf` (always a new file) | per_result: those of the file, as with `files` | L45a, L45b |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
@@ -1206,10 +1207,11 @@ type Change = { field: string; from: JsonValue; to: JsonValue };          // der
 | L45a | tools | `sheet`, `doc` | deferred. read: `sheet.describe`, `.sample`, `.query`, `.find`; `doc.read` |
 | L45a | table | `doc_files` | id prefix `dfl`. `place` and `name` are `content` |
 | L45a | defaults | the parser | one at a time; 30 seconds, 20 of processor time, 512 MB, 1 GB of scratch; a file of 50 MB by transfer and 100 MB read in place; 2,000 parts; 400 MB unpacked; 2 million cells; 4,000 tokens a result |
-| L45b | tools | `sheet.edit`, `.create`, `.undo`; `doc.edit`, `.create`, `.pdf` | an internal write in the workspace, an external effect in a folder the owner chose; a local file states the reach `own` and `keepsEarlier` |
-| L45b | table | `doc_edits` | id prefix `dce`. `diff` and `temp` are `content`; `earlier?` names the kept earlier version |
-| L45b | interface | `Preserver`, `ChangedSpan` | The seam spike E20 fills, and the change manifest. `Formats` is stated by the apps design and provided by this slice |
-| L45b | helper | `files.swap` | Exchanges two paths of one volume in one step, or answers `unsupported`; it never deletes. Built by L42a as `system.file_publish` for two files of one folder |
+| L45b | tools | `sheet.edit`, `.create`, `.undo`; `doc.edit`, `.create`, `.pdf` | an internal write in the workspace, an external effect in a folder the owner chose; a file in a folder states the reach `own` and `keepsEarlier` when it is kept and is a plain document (`policy/free-list.ts`). No existing workbook is changed until the check by hand of E20 (`WORKBOOKS_CHECKED`) |
+| L45b | table | `doc_edits` | Section 2; id prefix `dce`. `path`, `diff` and `earlier` are `content` |
+| L45b | port | `formats: Formats` | `build(file: NewFile, {isUntrusted, signal})` and `patch({name, bytes}, change: Change, signal)` give `{bytes, sha256, told}`: a new or a changed document, checked by a second process and published by nobody; `read` is that of `docText`. For L50a and L51a |
+| L45b | interface | `ChangedSpan`, `patchWorkbook` | The change manifest, and the literal patch that spike E20 chose for `Preserver` |
+| L45b | helper | `files.swap` | Exchanges two paths of one volume in one step, or answers `unsupported`; it never deletes. Built by L42a as `system.file_publish` for two files of one folder. `KeptFiles.replace` takes `looksTwice`, the second look of L45 rule 20, and answers `written`, `crossed` or `unseen` |
 | L45c | tool | `sheet.edit` online, with `append` and `structure` | external_effect; the reach is what the connector read (R-269) |
 | L36c | interface | `CloudFiles` | `search`, `meta`, `access`, `download`. Read only |
 | L20a | interface | `MailConnector.attachments` | Message and attachment ids, name, kind, size, date and sender. It reads no body |

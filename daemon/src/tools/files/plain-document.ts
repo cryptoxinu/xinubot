@@ -103,7 +103,7 @@ export function isPlainDocument(w: Written): boolean {
 }
 
 /** Whether no part of the path says that a program or an agent takes what lies there as its own. `whole` is folded. */
-function isPlainPlace(whole: string, kind: string): boolean {
+export function isPlainPlace(whole: string, kind: string): boolean {
   const folders = whole.split('/').slice(1, -1);
   const stem = basename(whole, kind);
   if (stem.startsWith('.') || folders.some((f) => f.startsWith('.') || PACKAGES.test(f) || INSTALLED.has(f)))

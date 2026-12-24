@@ -1,0 +1,662 @@
+import { lstatSync, statSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, join } from 'node:path';
+import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import { defineFaultPoints, faultAt } from '../engine/fault.ts';
+import { dayOf, ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
+import type { Store } from '../store/index.ts';
+import { sha256 } from '../tools/files/hash.ts';
+import { saysKept } from '../tools/files/kept.ts';
+import { type FileParts, isFree, joined, nameOf, writable } from '../tools/files/parts.ts';
+import { mayStayUnasked } from '../tools/files/unasked-document.ts';
+import { isDigest } from '../tools/files/read.ts';
+import { lookAt } from '../tools/files/outside.ts';
+import { present, replaceFile } from '../tools/files/safe-write.ts';
+import type { Resolved } from '../tools/paths/guard.ts';
+import type { ToolContext } from '../tools/types.ts';
+import type { Separator } from './csv/read.ts';
+import type { DiffLine, SetCells, TextChange } from './edits.ts';
+import { type DocFile, docFile } from './files.ts';
+import type { EditJournal, EditKind, EditState } from './journal.ts';
+import { DocFault } from './limits.ts';
+import type { NewFile } from './make/spec.ts';
+import { type ParserProcess, type Source, type Sources, Unread, type Worked } from './parser-process.ts';
+import type { FieldValues } from './pdf/change.ts';
+import type { DocText } from './reader.ts';
+import type { Change } from './work.ts';
+
+const POINTS = ['doc_before_row', 'doc_after_row', 'doc_written', 'doc_to_copy', 'doc_before_end'] as const;
+FAULT: defineFaultPoints('L45b', POINTS);
+
+/** What a tool asks for. `to` of a changed table: in the place of the old file unless a copy was asked for. */
+export type EditAsk =
+  | {
+      op: 'cells';
+      path: string;
+      baseTag: string;
+      changes: SetCells[];
+      separator?: Separator;
+      isCopy: boolean;
+    }
+  | { op: 'text'; path: string; baseTag: string; change: TextChange; isUntracked: boolean }
+  | { op: 'fill'; path: string; fields: FieldValues; to: string }
+  | { op: 'pages'; path: string; keep?: string; add?: { path: string; pages: string }; to: string }
+  | { op: 'make'; file: NewFile; to: string }
+  | { op: 'undo'; editId: string };
+
+/** All that a change would do, worked out and checked before anybody is asked. Nothing is written by it. */
+export interface Plan {
+  kind: EditKind;
+  at: Resolved;
+  old: { data: Uint8Array; sha256: string } | null;
+  next: Buffer;
+  tag: string;
+  beforeTag: string | null;
+  /** Why the result is a file beside the old one. */
+  why?: string;
+  labels: Labels;
+  origin: Origin;
+  lines: DiffLine[];
+  /** For the model, beside the lines: counts, what was not found, notes. */
+  told: JsonObject;
+  ownFlag: boolean;
+  /** Whether the version before, or nothing, can be put back later, and whether nobody has to be asked for that reason. */
+  keeps: boolean;
+  isUnasked: boolean;
+  undoes?: string;
+}
+export interface Edited {
+  answer: JsonObject;
+  path: string;
+  tag: string;
+  labels: Labels;
+  origin: Origin;
+}
+
+/**
+ * For code of the daemon that needs the bytes of a document and publishes them itself. Both results were checked by a
+ * second process, as those of the tools are.
+ */
+export interface Formats {
+  /** `isUntrusted`: words of somebody else are in it, so nothing in it becomes a formula. */
+  build(file: NewFile, o: { isUntrusted: boolean; signal: AbortSignal }): Promise<Built>;
+  read: DocText['read'];
+  /** The file with the change, always as new bytes. `told` says what was not found or shows old numbers. */
+  patch(file: { name: string; bytes: Uint8Array }, change: Change, signal: AbortSignal): Promise<Built>;
+}
+export interface Built {
+  bytes: Buffer;
+  sha256: string;
+  told: JsonObject;
+}
+
+export interface EditorParts {
+  files: () => FileParts;
+  store: () => Store;
+  parser: ParserProcess;
+  journal: EditJournal;
+  clock: Clock;
+  /** Whether edited workbooks were looked at by hand in Excel and Numbers (E20). Until then none is changed. */
+  workbooksChecked: boolean;
+}
+
+const NOT_CHECKED =
+  'An existing Excel workbook is not changed yet, because the check of edited workbooks by hand in Excel and Numbers is still open. A new workbook can be written, and a CSV file can be changed';
+/** Plans that wait for their run, so that a file is not worked out twice within one call. */
+const MOST_PLANS = 2;
+
+type Written = Omit<Worked, 'made'> & { made: Buffer; tag: string };
+/** What becomes of a file once it is known, without the place that it goes to. */
+type Draft = Pick<Plan, 'next' | 'tag' | 'beforeTag' | 'labels' | 'origin' | 'lines' | 'told' | 'ownFlag'>;
+
+/** Changes documents and makes new ones, in the workspace or in a folder that the owner opened for writing (L45b). */
+export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
+  readonly #p: EditorParts;
+  readonly #plans = new Map<string, Plan>();
+
+  constructor(p: EditorParts) {
+    this.#p = p;
+  }
+
+  async build(file: NewFile, o: Parameters<Formats['build']>[1]): Promise<Built> {
+    const { isUntrusted } = o;
+    return built(await this.#work({}, { op: 'make', file, isUntrusted }, o).catch(told));
+  }
+  async patch(
+    file: { name: string; bytes: Uint8Array },
+    change: Change,
+    signal: AbortSignal,
+  ): Promise<Built> {
+    const input = sourceOf(file.name, file.bytes);
+    const done = await this.#work({ input }, change, { signal }).catch(told);
+    this.#requireChecked(change.op, done.kind);
+    return built(done);
+  }
+
+  /** Whether it is written outside of the workspace. Throws for a place where nothing may be written. */
+  isOutside(ask: EditAsk, ctx: ToolContext): boolean {
+    const { guard } = this.#p.files();
+    const zoneOf = (path: string): string =>
+      isDigest(path) ? 'workspace' : guard.resolve(path, ctx.runId).zone;
+    if ('to' in ask) return zoneOf(ask.to) !== 'workspace';
+    if (ask.op === 'undo') {
+      const row = this.#p.journal.read(ask.editId, ctx.threadId);
+      return row !== null && zoneOf(row.path) === 'folder_write';
+    }
+    // What lies in a folder that is open for reading alone comes into the workspace as a copy.
+    return zoneOf(ask.path) !== 'workspace' && zoneOf(ask.path) !== 'folder_read';
+  }
+
+  async plan(ask: EditAsk, ctx: ToolContext): Promise<Plan> {
+    const key = this.#keyOf(ask, ctx);
+    const plan = await this.#make(ask, ctx).catch(told);
+    this.#plans.set(key, plan);
+    for (const old of [...this.#plans.keys()].slice(0, -MOST_PLANS)) this.#plans.delete(old);
+    return plan;
+  }
+
+  async run(ask: EditAsk, ctx: ToolContext): Promise<Edited> {
+    const key = this.#keyOf(ask, ctx);
+    const planned = this.#plans.get(key);
+    this.#plans.delete(key);
+    const plan =
+      planned === undefined ? await this.#make(ask, ctx).catch(told) : await this.#again(planned, ask, ctx);
+    const allowed = ctx.approved?.target;
+    if (plan.at.inWorkspace === undefined && allowed === undefined)
+      throw new XinuError('policy_blocked', 'this write was not allowed');
+    const isSame =
+      allowed?.['path'] === plan.at.real &&
+      allowed['oldSha256'] === (plan.old?.sha256 ?? null) &&
+      allowed['newSha256'] === plan.tag;
+    if (allowed !== undefined && !isSame)
+      throw new XinuError(
+        'conflict',
+        'the file, or what stands around it, is not what it was when this was allowed. Read it again; nothing was changed',
+      );
+    if (allowed !== undefined && saysKept(allowed) && !plan.isUnasked)
+      throw new XinuError(
+        'conflict',
+        'it was allowed because it can be taken back, which does not hold any more. Try again; nothing was changed',
+      );
+    this.#p.files().room();
+    return this.#carryOut(plan, ctx);
+  }
+
+  /** What became of an action after a stop: the files themselves say it. */
+  async outcome(actionId: string): Promise<'applied' | 'not_applied' | 'unknown'> {
+    const { journal } = this.#p;
+    const row = journal.ofAction(actionId);
+    // It is written down before the first byte of the file.
+    if (row === null) return 'not_applied';
+    void this.#p.files().kept.resume();
+    if (row.state !== 'staged') return 'applied';
+    const now = await digestAt(row);
+    if (now === undefined) return 'unknown';
+    return (await journal.settle(row.id, digestAt))
+      ? 'applied'
+      : now === row.beforeTag || now === null
+        ? 'not_applied'
+        : 'unknown';
+  }
+
+  /** What was read into the conversation since counts for how a text goes into a file, and makes it another plan. */
+  #keyOf(ask: EditAsk, ctx: ToolContext): string {
+    return JSON.stringify([ctx.runId, this.#p.files().labels(ctx.threadId).untrusted, ask]);
+  }
+  /** The bytes stay; the place and whether anybody has to be asked are looked at afresh. */
+  async #again(plan: Plan, ask: EditAsk, ctx: ToolContext): Promise<Plan> {
+    const at = writable(this.#p.files(), plan.at.real, ctx.runId);
+    if (at.real !== plan.at.real || at.zone !== plan.at.zone || at.folderId !== plan.at.folderId)
+      throw new XinuError('conflict', 'the folder is not what it was; nothing was changed');
+    return { ...plan, ...(await this.#judge({ ...plan, at }, ask, ctx)) };
+  }
+
+  async #make(ask: EditAsk, ctx: ToolContext): Promise<Plan> {
+    const p = this.#p.files();
+    const context = p.labels(ctx.threadId);
+    if (ask.op === 'undo') return this.#planUndo(ask.editId, ctx);
+    if (ask.op === 'make') {
+      const { file, to } = ask;
+      const at = this.#newPlace(to, file.kind, ctx);
+      const change: Change = { op: 'make', file, isUntrusted: context.untrusted };
+      const done = await this.#work({}, change, ctx);
+      const open = done.answer['open'];
+      return this.#placed(ask, ctx, {
+        ...{ kind: 'new', at, beforeTag: null, labels: context, origin: 'agent', lines: [], ownFlag: false },
+        ...{ next: done.made, tag: done.tag },
+        told: open === 0 || open === undefined ? {} : { formulasToCalculate: open },
+      });
+    }
+
+    const source = await this.#source(ask.path, ctx);
+    if (ask.op === 'cells' && !this.#p.workbooksChecked && /\.xls[xm]$/i.test(source.file.name))
+      throw new XinuError('unsupported', NOT_CHECKED);
+    const change = changeOf(ask, context.untrusted);
+    const other = ask.op === 'pages' && ask.add !== undefined ? await this.#source(ask.add.path, ctx) : null;
+    const files: Sources = { input: source.file, ...(other === null ? {} : { other: other.file }) };
+    const done = await this.#work(files, change, ctx, 'baseTag' in ask ? ask.baseTag : undefined);
+    this.#requireChecked(ask.op, done.kind);
+    const beforeTag = done.tags.input ?? '';
+    const known = [source.file.knownOf(beforeTag), other?.file.knownOf(done.tags.other ?? '')].filter(
+      (k) => k !== undefined,
+    );
+    // An answer names what stands in the file, so the conversation must have it already.
+    if (
+      known.some(
+        ({ labels }) => (labels.private && !context.private) || (labels.untrusted && !context.untrusted),
+      )
+    )
+      throw new XinuError('conflict', 'read the file first in this conversation. Nothing was changed');
+    const { notUpdated, asText, diff, counts, stale, notFound, left, fields, notes } = done.answer;
+    const lines = linesOf(diff ?? fields);
+    const draft: Draft = {
+      ...{ next: done.made, tag: done.tag, beforeTag, lines },
+      labels: joined([context, ...known.map((k) => k.labels)]),
+      origin: known.some((k) => k.origin === 'untrusted') ? 'untrusted' : 'agent',
+      told: filled({ counts, notUpdated, stale, asText, notFound, left, notes }),
+      ownFlag:
+        (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) ||
+        this.#p.journal.isOurFlag(beforeTag),
+    };
+    if ('to' in ask)
+      return this.#placed(ask, ctx, { ...draft, kind: 'new', at: this.#newPlace(ask.to, 'pdf', ctx) });
+    return this.#besideOrIn(ask, ctx, { ...draft, source });
+  }
+
+  /** In the place of the old file where that is sound, and beside it everywhere else (rules 19, 21 and 25). */
+  async #besideOrIn(
+    ask: Extract<EditAsk, { op: 'cells' | 'text' }>,
+    ctx: ToolContext,
+    d: Draft & { source: { file: DocFile; at: Resolved | null } },
+  ): Promise<Plan> {
+    const { source, ...draft } = d;
+    const { at } = source;
+    const beside = (why?: string): Promise<Plan> =>
+      this.#placed(ask, ctx, {
+        ...{ ...draft, kind: 'copy', at: this.#copyOf(at, source.file.name, 'edited', ctx) },
+        ...(why === undefined ? {} : { why }),
+      });
+    if (ask.op === 'text') return beside();
+    if (at === null) return beside('a file that came with a message stays as it came');
+    if (ask.isCopy) return beside();
+    const now = await present(at.real);
+    if (now?.sha256 !== draft.beforeTag) throw changedSince();
+    const why = await this.#whyNot(at, now);
+    if (why !== null) return beside(why);
+    return this.#placed(ask, ctx, { ...draft, kind: 'in_place', at, old: now });
+  }
+
+  async #planUndo(editId: string, ctx: ToolContext): Promise<Plan> {
+    const { journal } = this.#p;
+    const row = journal.read(editId, ctx.threadId);
+    if (row === null) throw new XinuError('not_found', 'there is no such edit in this conversation');
+    if (row.kind !== 'in_place')
+      throw new XinuError(
+        'invalid_argument',
+        `this edit made the file ${basename(row.path)} and left every other one as it was, so there is nothing to put back`,
+      );
+    if (row.state === 'undone') throw new XinuError('conflict', 'this edit is undone already');
+    const next = await this.#earlier(row.earlier ?? row.beforeTag ?? '', ctx);
+    const p = this.#p.files();
+    let at: Resolved | null = null;
+    try {
+      at = writable(p, row.path, ctx.runId);
+    } catch (e) {
+      // The folder is closed, or it lay in the workspace of another run: the version before comes as a copy.
+      if (!(e instanceof XinuError)) throw e;
+    }
+    const now = at === null ? null : await present(at.real);
+    if (now !== null && now.sha256 === row.beforeTag)
+      throw new XinuError('conflict', 'the file holds the version before this edit already');
+    const draft: Draft = {
+      ...{ next, tag: sha256(next), beforeTag: row.afterTag, labels: row.labels, origin: 'untrusted' },
+      lines: (row.diff as unknown as DiffLine[]).map(({ sheet, ref, before, after, column, row: name }) => ({
+        ...{ sheet, ref, before: after, after: before },
+        ...(column === undefined ? {} : { column }),
+        ...(name === undefined ? {} : { row: name }),
+      })),
+      ...{ told: {}, ownFlag: journal.isOurFlag(sha256(next)) },
+    };
+    const ask: EditAsk = { op: 'undo', editId };
+    const why =
+      now === null || at === null
+        ? 'the file is not where it was'
+        : now.sha256 !== row.afterTag
+          ? 'the file has changed since this edit'
+          : await this.#whyNot(at, now);
+    if (why === null && at !== null)
+      return this.#placed(ask, ctx, { ...draft, kind: 'in_place', at, old: now, undoes: editId });
+    return this.#placed(ask, ctx, {
+      ...{ ...draft, kind: 'copy', why: why ?? '' },
+      at: this.#copyOf(at, basename(row.path), 'before', ctx),
+    });
+  }
+
+  async #earlier(tag: string, ctx: ToolContext): Promise<Buffer> {
+    try {
+      const all = Buffer.concat(await Array.fromAsync(ctx.blobs.open(tag)));
+      if (sha256(all) === tag) return all;
+    } catch (e) {
+      if (!(e instanceof XinuError)) throw e;
+    }
+    throw new XinuError('not_found', 'the version before this edit is not kept any more');
+  }
+
+  async #placed(
+    ask: EditAsk,
+    ctx: ToolContext,
+    d: Omit<Plan, 'keeps' | 'isUnasked' | 'old'> & { old?: Plan['old'] },
+  ): Promise<Plan> {
+    const plan = { old: null, ...d };
+    return { ...plan, ...(await this.#judge(plan, ask, ctx)) };
+  }
+
+  async #judge(
+    plan: Pick<Plan, 'at' | 'old' | 'next' | 'labels'>,
+    ask: EditAsk,
+    ctx: ToolContext,
+  ): Promise<Pick<Plan, 'keeps' | 'isUnasked' | 'labels'>> {
+    const p = this.#p.files();
+    const labels = joined([plan.labels, p.labels(ctx.threadId)]);
+    if (plan.at.zone !== 'folder_write') return { keeps: true, isUnasked: false, labels };
+    const keeps = p.kept.hasRoomFor(plan.old?.data.length ?? 0);
+    const isUnasked = keeps && (await mayStayUnasked(p, { ...plan, labels, texts: textsIn(ask) }, ctx));
+    return { keeps, isUnasked, labels };
+  }
+
+  /** Why the old file cannot change places with the new one, in words for the owner, or null when it can. */
+  async #whyNot(at: Resolved, now: { data: Uint8Array; mode: number }): Promise<string | null> {
+    if (at.inWorkspace !== undefined)
+      return at.inWorkspace.startsWith('files/in/')
+        ? 'a file that came with a message stays as it came'
+        : null;
+    const p = this.#p.files();
+    if (at.zone === 'folder_read') return 'the owner has opened this folder for reading only';
+    if ((await p.diskOf(at.real).catch(() => null)) !== 'apfs')
+      return 'the disk that it lies on cannot exchange two files in one step';
+    const place = await p.placeOf(at.real).catch(() => ({ state: 'unknown' as const }));
+    if (place.state === 'copied')
+      return `${place.by} keeps a copy of this folder and could mix up two versions`;
+    if (place.state === 'shared')
+      return 'other people can open it, and two of you could save at the same time';
+    if (place.state === 'unknown')
+      return 'it could not be told whether a service keeps a copy of this folder';
+    const lock = lockBeside(at.real);
+    if (lock !== null) return 'the file is open in another program';
+    if ((now.mode & 0o200) === 0) return 'the file is protected against changes';
+    return p.kept.hasRoomFor(now.data.length) ? null : 'there is no room to keep the version before';
+  }
+
+  async #source(path: string, ctx: ToolContext): Promise<{ file: DocFile; at: Resolved | null }> {
+    const p = this.#p.files();
+    const file = await docFile(p, path, ctx);
+    if (isDigest(path)) return { file: { ...file, name: this.#nameOfBlob(path) ?? file.name }, at: null };
+    const at = await lookAt(p, path, ctx);
+    if (!isFree(at))
+      throw new XinuError(
+        'policy_blocked',
+        `${path} is in no folder that the owner has opened. Ask for it as an attachment, or for its folder to be opened`,
+      );
+    return { file, at };
+  }
+  #nameOfBlob(digest: string): string | undefined {
+    const row = this.#p
+      .store()
+      .readTx((r) =>
+        r.prepare('SELECT name FROM doc_files WHERE place = ? AND name <> tag').get([`blob:${digest}`]),
+      );
+    return row === undefined ? undefined : String(row['name']);
+  }
+
+  /** A place for a file that is not there yet. `create` writes over nothing (rule 24). */
+  #newPlace(path: string, kind: string, ctx: ToolContext): Resolved {
+    if (extname(path).toLowerCase() !== `.${kind}`)
+      throw new XinuError('invalid_argument', `the name of the new file must end in .${kind}`);
+    const at = writable(this.#p.files(), path, ctx.runId);
+    if (isThere(at.real))
+      throw new XinuError('conflict', `${path} is there already. Give the new file another name`);
+    return at;
+  }
+
+  /** `Budget (edited 2027-01-15).xlsx`, beside the file, or in the workspace where nothing may be written beside it. */
+  #copyOf(at: Resolved | null, name: string, word: 'edited' | 'before', ctx: ToolContext): Resolved {
+    const p = this.#p.files();
+    const isBeside =
+      at !== null &&
+      (at.zone === 'folder_write' ||
+        (at.inWorkspace !== undefined && !at.inWorkspace.startsWith('files/in/')));
+    const { clock, store } = this.#p;
+    const day = dayOf(
+      clock.now(),
+      store().readTx((r) => ownerZone(r)),
+    ).name;
+    const kind = extname(name);
+    const stem = firstBytes(basename(name, kind), 180);
+    for (let n = 1; ; n++) {
+      const file = `${stem} (${word} ${day}${n === 1 ? '' : ` ${n}`})${kind}`;
+      const copy = writable(p, isBeside ? join(dirname(at.real), file) : file, ctx.runId);
+      if (!isThere(copy.real)) return copy;
+    }
+  }
+
+  #requireChecked(op: Change['op'], kind: string): void {
+    if (op === 'cells' && kind.startsWith('xls') && !this.#p.workbooksChecked)
+      throw new XinuError('unsupported', NOT_CHECKED);
+  }
+
+  /** One process does the work, and another one that shares nothing with it checks what came of it (rule 18). */
+  async #work(
+    files: Sources,
+    change: Change,
+    { signal }: Pick<ToolContext, 'signal'>,
+    baseTag?: string,
+  ): Promise<Written> {
+    const { parser } = this.#p;
+    const done = await parser.work(files, { work: { is: 'write', change }, signal });
+    const { made } = done;
+    if (made === undefined) throw new XinuError('tool_failed', 'no file came of it');
+    if (baseTag !== undefined && done.tags.input !== baseTag) throw changedSince();
+    const tag = sha256(made);
+    const { input } = files;
+    const next = sourceOf(input?.name ?? `new.${done.kind}`, made);
+    const { stated } = done;
+    const checked = await parser.work(
+      { ...files, next },
+      { work: { is: 'check', change }, ...(stated === undefined ? {} : { stated }), signal },
+    );
+    for (const name of ['input', 'other'] as const)
+      if (checked.tags[name] !== done.tags[name]) throw changedSince();
+    return { ...done, made, tag, answer: { ...done.answer, ...checked.answer } };
+  }
+
+  /** The row first, then the file, then the row again; and where somebody was faster, the edit as a copy (rule 20). */
+  async #carryOut(plan: Plan, ctx: ToolContext): Promise<Edited> {
+    const { journal } = this.#p;
+    FAULT: await faultAt('doc_before_row');
+    const id = journal.stage(
+      {
+        ...{ threadId: ctx.threadId, runId: ctx.runId, actionId: ctx.key ?? null, kind: plan.kind },
+        ...{ path: plan.at.real, beforeTag: plan.beforeTag, afterTag: plan.tag, ownFlag: plan.ownFlag },
+        ...{ diff: plan.lines as unknown as Json[], labels: plan.labels },
+      },
+      plan.kind === 'in_place' && plan.at.inWorkspace !== undefined ? (plan.old?.data ?? null) : null,
+    );
+    FAULT: await faultAt('doc_after_row');
+    let state: Exclude<EditState, 'staged' | 'undone'> = 'settled';
+    let { at, why } = plan;
+    try {
+      const seen = await this.#put(plan, at, ctx);
+      FAULT: await faultAt('doc_written');
+      if (seen === 'crossed') {
+        state = 'overwritten';
+        why = 'another program saved the file right after the edit, and what it saved stands there now';
+      }
+    } catch (e) {
+      if (!(e instanceof XinuError) || e.code !== 'conflict' || plan.kind !== 'in_place') {
+        await journal.settle(id, digestAt);
+        throw e;
+      }
+      state = 'conflict';
+      why = 'the file was saved by another program meanwhile, and that version stands there untouched';
+    }
+    if (state !== 'settled') {
+      try {
+        at = this.#copyOf(
+          plan.at,
+          basename(plan.at.real),
+          plan.undoes === undefined ? 'edited' : 'before',
+          ctx,
+        );
+        journal.turnsToCopy(id, at.real);
+        FAULT: await faultAt('doc_to_copy');
+        await this.#put({ ...plan, old: null }, at, ctx);
+      } catch (e) {
+        await journal.settle(id, digestAt);
+        throw e;
+      }
+    }
+    FAULT: await faultAt('doc_before_end');
+    journal.end(id, state);
+    if (plan.undoes !== undefined && state === 'settled') journal.undone(plan.undoes, id);
+    const isCopy = plan.kind === 'copy' || state !== 'settled';
+    const answer: JsonObject = {
+      ...{ editId: id, state: state === 'settled' ? (isCopy ? 'copy' : 'done') : state },
+      ...{ path: nameOf(at), tag: plan.tag },
+      ...(why === undefined ? {} : { why }),
+      ...(plan.lines.length === 0 ? {} : { diff: shown(plan.lines) }),
+      ...plan.told,
+    };
+    return { answer, path: at.real, tag: plan.tag, labels: plan.labels, origin: plan.origin };
+  }
+
+  /** Writes the new bytes. In a folder of the owner through the keeper alone. */
+  async #put(plan: Plan, at: Resolved, ctx: ToolContext): Promise<'written' | 'crossed'> {
+    const p = this.#p.files();
+    const { next, tag, old, labels } = plan;
+    if (at.inWorkspace !== undefined) {
+      const origin = plan.origin === 'untrusted' ? 'untrusted' : 'agent';
+      p.workspaces.note(ctx.runId, { relPath: at.inWorkspace, sha256: tag, origin, labels });
+      await replaceFile(at.real, next, { old: old?.sha256 ?? null, folders: true });
+      return 'written';
+    }
+    const { real: path, folderId } = at;
+    if (folderId === undefined) throw new XinuError('policy_blocked', 'this lies in no folder of the owner');
+    const change = { runId: ctx.runId, folderId, path, old, next };
+    // Without room for the version before, only a new file is written, and the owner has said yes to it.
+    if (!plan.keeps) {
+      if (old !== null) throw new XinuError('conflict', 'there is no room to keep the version before');
+      await p.kept.write(change);
+      return 'written';
+    }
+    const seen = await p.kept.replace({ ...change, ...(old === null ? {} : { looksTwice: true }) });
+    return seen === 'crossed' ? 'crossed' : 'written';
+  }
+
+  tidy(): Promise<void> {
+    return this.#p.journal.tidy(digestAt);
+  }
+}
+
+const sourceOf = (name: string, bytes: Uint8Array): Source => ({
+  name,
+  copy: async (to) => {
+    await writeFile(to, bytes, { flag: 'wx', mode: 0o600 });
+    return { tag: sha256(bytes), size: bytes.length };
+  },
+});
+const built = ({ made, tag, answer }: Written): Built => ({ bytes: made, sha256: tag, told: answer });
+
+const changedSince = (): XinuError =>
+  new XinuError('conflict', 'the file has changed since it was read. Read it again; nothing was changed');
+/** The words of a file that was not read, and of one that was, for whoever has asked. */
+function told(e: unknown): never {
+  const fault = e instanceof Unread ? e.fault : e;
+  if (fault instanceof DocFault) throw new XinuError(fault.code, fault.message);
+  throw e;
+}
+
+function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' }>, isUntrusted: boolean): Change {
+  switch (ask.op) {
+    case 'cells': {
+      const { changes, separator } = ask;
+      return {
+        op: 'cells',
+        changes,
+        formulasAsText: isUntrusted,
+        ...(separator === undefined ? {} : { separator }),
+      };
+    }
+    case 'text':
+      return { op: 'text', change: ask.change, isUntracked: ask.isUntracked };
+    case 'fill':
+      return { op: 'fill', fields: ask.fields };
+    case 'pages': {
+      const { keep, add } = ask;
+      return {
+        op: 'pages',
+        ...(keep === undefined ? {} : { keep }),
+        ...(add === undefined ? {} : { add: add.pages }),
+      };
+    }
+  }
+}
+
+/** Every text that a change brings into a file, to look for an address in it. */
+export function textsIn(ask: EditAsk): string[] {
+  const all: string[] = [];
+  const walk = (v: unknown): void => {
+    if (typeof v === 'string') all.push(v);
+    else if (typeof v === 'object' && v !== null) Object.values(v).forEach(walk);
+  };
+  if (ask.op === 'cells') walk(ask.changes.map((c) => c.cells.map((x) => x.value)));
+  else if (ask.op === 'text')
+    walk('fill' in ask.change ? ask.change.fill : ask.change.edits.map((e) => e.replace));
+  else if (ask.op === 'fill') walk(ask.fields);
+  else if (ask.op === 'make') walk(ask.file);
+  return all;
+}
+
+const linesOf = (v: Json | undefined): DiffLine[] =>
+  (Array.isArray(v)
+    ? (v as unknown as (DiffLine | { name: string; before: string; after: string })[])
+    : []
+  ).map((l) => ('name' in l ? { sheet: 'form', ref: l.name, before: l.before, after: l.after } : l));
+/** Without what says nothing. */
+const filled = (o: Record<string, Json | undefined>): JsonObject =>
+  Object.fromEntries(
+    Object.entries(o).filter(
+      (e): e is [string, Json] => e[1] !== undefined && !(Array.isArray(e[1]) && e[1].length === 0),
+    ),
+  );
+/** Lines that a model reads back. The counts say how many there are. */
+const MOST_SHOWN = 40;
+const shown = (lines: readonly DiffLine[]): Json => lines.slice(0, MOST_SHOWN) as unknown as Json;
+
+const isThere = (real: string): boolean => lstatSync(real, { throwIfNoEntry: false }) !== undefined;
+/** What stands at the place of an edit: its digest, null for nothing, and undefined when nobody can say it. */
+async function digestAt({ path }: { path: string }): Promise<string | null | undefined> {
+  try {
+    if (statSync(dirname(path), { throwIfNoEntry: false }) === undefined) return undefined;
+    return (await present(path))?.sha256 ?? null;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The file that an office app leaves beside one that it has open. */
+function lockBeside(real: string): string | null {
+  const [folder, name] = [dirname(real), basename(real)];
+  const locks = [`~$${name}`, `~$${name.slice(2)}`, `.~lock.${name}#`];
+  return locks.find((lock) => isThere(join(folder, lock))) ?? null;
+}
+
+function firstBytes(text: string, most: number): string {
+  let out = '';
+  for (const letter of text) {
+    if (Buffer.byteLength(out) + Buffer.byteLength(letter) > most) break;
+    out += letter;
+  }
+  return out;
+}

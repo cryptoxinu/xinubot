@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PDFDocument } from '@cantoo/pdf-lib';
 import { makeBook, makeCsv } from '../../../src/documents/make/book.ts';
 import { checkMade } from '../../../src/documents/make/check.ts';
 import { makeDeck } from '../../../src/documents/make/deck.ts';
@@ -34,4 +35,33 @@ export function keepToLookAt(name: string, bytes: Buffer): void {
   if (folder === undefined) return;
   mkdirSync(folder, { recursive: true });
   writeFileSync(join(folder, name), bytes);
+}
+
+/** A form of an office: a line, some lines, a box, a choice and a list. */
+export async function madeForm(change: (pdf: PDFDocument) => void = () => undefined): Promise<Buffer> {
+  const pdf = await PDFDocument.create();
+  const page = pdf.addPage([595, 842]);
+  page.drawText('Application for a garden plot', { x: 50, y: 780, size: 16 });
+  const f = pdf.getForm();
+  const at = (y: number): { x: number; y: number; width: number; height: number } => ({
+    x: 200,
+    y,
+    width: 250,
+    height: 20,
+  });
+  f.createTextField('name').addToPage(page, at(720));
+  const remarks = f.createTextField('remarks');
+  remarks.enableMultiline();
+  remarks.addToPage(page, { ...at(600), height: 90 });
+  f.createCheckBox('member').addToPage(page, { ...at(570), width: 20 });
+  const size = f.createDropdown('size');
+  size.addOptions(['small', 'large']);
+  size.addToPage(page, at(530));
+  const town = f.createTextField('town');
+  town.setText('Graz');
+  town.addToPage(page, at(490));
+  // The fields are drawn first: the library would take out again what is put in later.
+  f.updateFieldAppearances();
+  change(pdf);
+  return Buffer.from(await pdf.save({ useObjectStreams: false, updateFieldAppearances: false }));
 }

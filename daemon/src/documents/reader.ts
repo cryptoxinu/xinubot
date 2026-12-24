@@ -1,4 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import type { FileParts, Known } from '../tools/files/parts.ts';
@@ -38,6 +39,12 @@ const NOTHING: Known = {
   labels: { ...NONE, private: true, untrusted: true, privateSources: ['unknown-file'] },
 };
 
+/** What two files bring along together. */
+const both = (a: Known, b: Known | undefined): Known =>
+  b === undefined
+    ? a
+    : { origin: a.origin === 'untrusted' ? a.origin : b.origin, labels: unionLabels(a.labels, b.labels) };
+
 export class DocumentReader implements Workbooks, DocText {
   readonly #p: ReaderParts;
 
@@ -54,23 +61,40 @@ export class DocumentReader implements Workbooks, DocText {
 
   async #answer(path: string, ask: Ask, ctx: ToolContext): Promise<Answer> {
     const file = await docFile(this.#p.files(), path, ctx);
+    const second = await this.#second(ask, ctx);
     const { signal } = ctx;
     // The whole workbook is worked out for a map anyway. The text of a document is read after the answer.
     const withEntries = ask.op === 'describe';
     const reading = this.#p.references.begin();
     try {
-      const got = await this.#p.parser.ask(file, { ask, withEntries, isUrgent: true, signal });
-      const known = file.knownOf(got.tag);
+      const got = await this.#p.parser.ask(file, {
+        ...{ ask, withEntries, isUrgent: true, signal },
+        ...(second === null ? {} : { other: second }),
+      });
+      const known = both(file.knownOf(got.tag), second?.knownOf(got.otherTag ?? ''));
       const made = this.#note(file, got, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
         this.#p.later((s) => this.#index(file, ctx.space, s, made.id));
       return { known, answer: got.answer };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
-      return { known: e.tag === '' ? NOTHING : file.knownOf(e.tag), fault: e.fault };
+      const known = e.tag === '' ? NOTHING : file.knownOf(e.tag);
+      return { known: both(known, second === null ? undefined : NOTHING), fault: e.fault };
     } finally {
       this.#p.references.end(reading);
     }
+  }
+
+  /** The other file that a lookup reads its table from. */
+  async #second(ask: Ask, ctx: ToolContext): Promise<DocFile | null> {
+    const source = ask.op === 'query' ? ask.query.lookup?.source : undefined;
+    if (source === undefined) return null;
+    if (source.path === undefined || source.account !== undefined || source.fileId !== undefined)
+      throw new XinuError(
+        'unsupported',
+        'Files of Google Drive or OneDrive cannot be opened yet. A copy in an opened folder or as an attachment can be read',
+      );
+    return docFile(this.#p.files(), source.path, ctx);
   }
 
   /** Reads a file once for the search alone. `id`: the reference that it is for, which may be gone by now. */

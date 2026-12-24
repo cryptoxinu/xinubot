@@ -57,6 +57,8 @@ public typealias FolderId = String
 
 public typealias DocFileId = String
 
+public typealias DocEditId = String
+
 /// A bot, space, voice, automation, skill or tracker.
 public typealias Slug = String
 

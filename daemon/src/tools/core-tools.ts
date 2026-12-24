@@ -22,8 +22,8 @@ import { filesWriteTool, folderSubjects } from './files/files-write.ts';
 import { fileLinks, filesTool } from './files/files.ts';
 import { CHANGED, KeptFiles } from './files/kept.ts';
 import { type VolumeReader, WITHOUT_MODES, macVolumes } from './files/local-volume.ts';
-import { type FileParts, textAt } from './files/parts.ts';
-import { accessAt, placeFinder } from './files/place.ts';
+import { type FileParts } from './files/parts.ts';
+import { accessIn, placeFinder } from './files/place.ts';
 import { type ToTrash, macTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { FileGuard, type PathGuard } from './paths/guard.ts';
@@ -89,8 +89,10 @@ export function coreToolsModule(o: {
         },
       });
       kept = keeper;
+      const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
+      const placeOf = placeFinder({ diskOf, ask });
       const parts: FileParts = {
-        ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, store: () => h.store },
+        ...{ guard, folders, workspaces, toTrash, kept: keeper, diskOf, placeOf, store: () => h.store },
         labels: (threadId) => h.port('labels').read(threadId).labels,
         addresses: (threadId) =>
           h.optional('addressRecord')?.addresses(threadId) ?? Promise.resolve(new Set<string>()),
@@ -113,13 +115,7 @@ export function coreToolsModule(o: {
       for (const name of [...tools.map((t) => t.name), 'send_card']) registerFacts(name, '*', []);
 
       registerSubjectRule('files_write', '*', null, folderSubjects);
-      const ask = (path: string): Promise<FilePlace> => host().call('system.file_place', { path });
-      const placeOf = placeFinder({ diskOf, ask });
-      registerStoreAccess('files_write', async (target) => {
-        const folder = folders.list().find((f) => f.id === textAt(target, 'folderId'));
-        if (folder === undefined) throw new XinuError('not_found', 'the folder is not open');
-        return accessAt(await placeOf(textAt(target, 'path')), folder);
-      });
+      registerStoreAccess('files_write', accessIn(parts));
       registerFolderPlace(async (path) => {
         // The folder itself counts, too: what it is called, and what a service left in it.
         const place = await placeOf(join(path, 'a file'));

@@ -34,7 +34,16 @@ const LEAST: Record<string, JsonObject> = {
   'sheet.sample': { source: { path: 'x' }, table: 'x' },
   'sheet.query': { source: { path: 'x' }, query: { table: 'x' } },
   'sheet.find': { source: { path: 'x' } },
+  'sheet.edit': {
+    ...{ source: { path: 'x' }, baseTag: '0'.repeat(64) },
+    changes: [{ op: 'set', sheet: 'x', cells: [{ ref: 'A1', value: null }] }],
+  },
+  'sheet.create': { path: 'x.csv', kind: 'csv', sheets: [{ name: 'x', columns: [{ name: 'x' }], rows: [] }] },
+  'sheet.undo': { editId: 'dce_01JZ0000000000000000000000' },
   'doc.read': { source: { path: 'x' } },
+  'doc.edit': { source: { path: 'x' }, baseTag: '0'.repeat(64) },
+  'doc.create': { path: 'x.pdf', kind: 'pdf' },
+  'doc.pdf': { source: { path: 'x' }, to: 'x.pdf' },
 };
 
 test('tools: `sheet` and `doc` are those of the contract, are found and not always there, and take nothing else', async (t) => {
@@ -57,7 +66,7 @@ test('tools: `sheet` and `doc` are those of the contract, are found and not alwa
       assert.deepEqual([labels], want.labels, op);
     }
     const tokens = toolTokens([modelSchema(tool)]);
-    assert.ok(tokens < (name === 'sheet' ? 1200 : 400), `${name} takes ${tokens} tokens of a prompt`);
+    assert.ok(tokens < (name === 'sheet' ? 1200 : 700), `${name} takes ${tokens} tokens of a prompt`);
   }
 });
 

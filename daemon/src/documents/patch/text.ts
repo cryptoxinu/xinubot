@@ -447,7 +447,7 @@ function editsIn(
   const matches: Match[] = [];
   for (const { find, replace, in: place } of edits) {
     const where = all.filter((p) => !p.isTwin && (place === undefined || p.at === place));
-    if (where.length === 0)
+    if (where.length === 0 && place !== undefined)
       throw new DocFault(
         'not_found',
         `there is no place "${place}". Take one from doc.read, as p3, t1r2 or slide 2`,

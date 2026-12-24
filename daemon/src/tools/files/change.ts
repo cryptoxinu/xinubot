@@ -1,5 +1,3 @@
-import { existsSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { FileRecord } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
@@ -11,9 +9,9 @@ import { sha256 } from './hash.ts';
 import { isPage, withoutOutward } from './outward.ts';
 import { saysKept } from './kept.ts';
 import { type FileParts, bytes, facts, joined, nameOf, writable } from './parts.ts';
-import { WITHOUT_MODES } from './local-volume.ts';
 import { isBesideBuild, isPlainDocument, isTableAt } from './plain-document.ts';
 import { textOf } from './read.ts';
+import { isWholeThere } from './unasked-document.ts';
 import { present, replaceFile, requireUnchanged } from './safe-write.ts';
 
 export interface WriteArgs {
@@ -82,7 +80,6 @@ export async function planChange(
   };
 }
 
-const ANY_EXECUTE = 0o111;
 /** Whether this change of a file of the owner can be taken back, so that nobody has to be asked (rule 7). */
 async function canBeKept(
   p: FileParts,
@@ -98,11 +95,9 @@ async function canBeKept(
   const { untrusted } = c.labels;
   const folder = p.folders.list(ctx.space).find((f) => f.id === at.folderId);
   if (at.zone !== 'folder_write' || folder === undefined) return false;
-  const isSimple = WITHOUT_MODES.has((await p.diskOf(at.real).catch(() => null)) ?? '');
-  // On such a disk tags and rules lie in a file beside it, and they cannot go along in one step.
-  if (isSimple && existsSync(join(dirname(at.real), `._${basename(at.real)}`))) return false;
-  const isExecutable = !isSimple && now !== null && (now.mode & ANY_EXECUTE) !== 0;
-  const before = now === null ? null : { data: now.data, isExecutable };
+  const there = await isWholeThere(p, at.real);
+  if (there === null) return false;
+  const before = now === null ? null : { data: now.data, ...there };
   const besideBuild = isBesideBuild(at.real);
   if (
     !isPlainDocument({ path: at.real, before, next, untrusted, besideBuild }) ||

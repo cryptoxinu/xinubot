@@ -262,7 +262,8 @@ export async function wholeDaemon(
     },
     async settled(runId, but = 'queued') {
       const state = (): string => String(rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
-      await until('the run rests', () => !['queued', 'running', but].includes(state()));
+      // A run that reads files starts a process for each, which takes its time where many tests run at once.
+      await until('the run rests', () => !['queued', 'running', but].includes(state()), 60_000);
       return state();
     },
     async ask(threadId, text) {

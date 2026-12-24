@@ -62,6 +62,8 @@ export type FolderId = string;
 
 export type DocFileId = string;
 
+export type DocEditId = string;
+
 /** A bot, space, voice, automation, skill or tracker. */
 export type Slug = string;
 
