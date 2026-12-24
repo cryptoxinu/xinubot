@@ -327,6 +327,8 @@
         "input_seq": { "type": "integer", "mark": "metadata" },
         "inputs": { "type": "json", "mark": "metadata" },
         "recoveries": { "type": "integer", "mark": "metadata" },
+        "step_limit": { "type": "integer", "mark": "metadata" },
+        "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -346,6 +348,7 @@
         "result_blob": { "type": "text", "optional": true, "mark": "content" },
         "labels": { "type": "json", "mark": "metadata" },
         "status": { "type": "text", "mark": "metadata" },
+        "leg": { "type": "integer", "mark": "metadata" },
         "started_at": { "type": "integer", "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
