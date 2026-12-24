@@ -30,6 +30,12 @@ import Testing
     let block = BotTint.blockMix(isDark: isDark)
     #expect(ink.over(block, text2).contrast(block) >= 4.5)
   }
+
+  /// A red check reads as a fault. What is done stands in ink for a bot whose colour is that near to it.
+  @Test func whatIsDoneIsNeverRed() {
+    #expect(
+      AvatarColour.allCases.filter { BotTint($0).isNearDanger } == [.tomato, .tangerine, .berry])
+  }
 }
 
 /// Every place that a finger can touch is as large as a finger, or as a pointer needs.

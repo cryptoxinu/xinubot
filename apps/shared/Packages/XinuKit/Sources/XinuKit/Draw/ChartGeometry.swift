@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import Look
 
 /// The steps of the axis. The kit works them out; a view has no field for them.
 struct AxisSteps: Equatable {
@@ -61,6 +62,24 @@ struct ChartPlan: Equatable {
   }
 }
 
+/// Where the words of the point under a finger stand: over it, inside the chart, and never on a line.
+struct ReadPlace: Sendable {
+  let x: CGFloat
+  /// Where they stand if no line comes up that far.
+  let y: CGFloat
+  let right: CGFloat
+  /// Every point of every line.
+  let lines: [CGPoint]
+
+  func left(_ width: CGFloat) -> CGFloat { min(max(x - width / 2, 0), max(right - width, 0)) }
+
+  func top(_ width: CGFloat, _ height: CGFloat) -> CGFloat {
+    let under = left(width)...left(width) + width
+    let highest = lines.filter { under.contains($0.x) }.map(\.y).min()
+    return highest.map { min(y, $0 - height - KitSize.readDot / 2) } ?? y
+  }
+}
+
 /// A name below the axis, and the side of its point it stands on.
 struct AxisName: Equatable {
   enum Side { case start, middle, end }
@@ -79,7 +98,7 @@ struct AxisNames {
     }
     let last = points.count - 1
     if points.allSatisfy(\.isDay) { return days(points.compactMap(\.date), last, isBars) }
-    if points.allSatisfy(\.isTime) { return times(points, last, isBars) }
+    if Self.areTimes(points) { return times(points, last, isBars) }
     // Names of things stand under each of them, or under every second, third and so on.
     let step = max(1, Int((Double(points.count) / Double(Self.most)).rounded(.up)))
     return stride(from: 0, through: last, by: step).map {
@@ -127,15 +146,13 @@ struct AxisNames {
     return names
   }
 
+  /// Hours stand at even distances, each at its own point, so that the way between two is always as long.
   private func times(_ points: [Stamp], _ last: Int, _ isBars: Bool) -> [AxisName] {
-    let step = max(1, Int((Double(last) / 2.5).rounded(.down)))
-    var names = stride(from: 0, to: last, by: step).map {
-      AxisName(index: $0, words: clock.short(points[$0]), side: side($0, last, isBars))
+    let step = max(1, Int((Double(points.count) / Double(Self.most)).rounded(.up)))
+    return stride(from: 0, through: last, by: step).map {
+      AxisName(index: $0, words: clock.short(points[$0]), side: isBars ? .middle : .start)
     }
-    if let before = names.last, Double(last - before.index) < Double(last) / 6 {
-      names.removeLast()
-    }
-    names.append(AxisName(index: last, words: clock.short(points[last]), side: .end))
-    return names
   }
+
+  static func areTimes(_ points: [Stamp]) -> Bool { points.allSatisfy { $0.minute != nil } }
 }

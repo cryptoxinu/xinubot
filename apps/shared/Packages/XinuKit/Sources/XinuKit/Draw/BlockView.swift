@@ -28,9 +28,8 @@ struct BlockView: View {
     case .section(let block): SectionView(block: block)
     case .columns(let block): ColumnsView(block: block)
     case .leftOut(let block): LeftOutView(block: block)
-    case .unknown:
-      KitNote(symbol: "arrow.down.app") { Text(verbatim: KitWords.needsNewerApp) }
-    default: KitNote(symbol: "hourglass") { Text(verbatim: KitWords.notYet(KitWords.part(block))) }
+    // They reach no screen: the model has made lists of their words.
+    case .map, .board, .tree, .drawing, .timer, .unknown: EmptyView()
     }
   }
 }
@@ -46,6 +45,7 @@ private struct ChartGroup: View {
   }
 }
 
+/// Parts under one heading. An entry that is there already is one line until its owner opens it.
 struct SectionView: View {
   let block: SectionBlock
   @Environment(KitModel.self) private var model
@@ -55,13 +55,41 @@ struct SectionView: View {
       KitGroup(
         title: block.title, aside: block.aside?.amount(clock), action: model.action(block.action)
       ) {
-        VStack(alignment: .leading, spacing: KitSpace.card) {
-          ForEach(Array(model.blocks(block.blocks).enumerated()), id: \.offset) { _, block in
-            BlockView(block: block)
+        if let entry = model.entry(block, clock), !model.openForms.contains(block.id) {
+          EntryLine(words: entry) { model.edit(block.id) }
+        } else {
+          VStack(alignment: .leading, spacing: KitSpace.card) {
+            ForEach(Array(model.blocks(block.blocks).enumerated()), id: \.offset) { _, block in
+              BlockView(block: block)
+            }
           }
         }
       }
     }
+  }
+}
+
+/// "6 of 10 · Short night, Stress", and the way to its fields.
+private struct EntryLine: View {
+  let words: String
+  let edit: () -> Void
+
+  var body: some View {
+    Button(action: edit) {
+      Sides(gap: KitSpace.row) {
+        Text(verbatim: words).letters(.text).foregroundStyle(Tint.ink)
+          .multilineTextAlignment(.leading).wraps()
+          .frame(maxWidth: .infinity, alignment: .leading)
+      } note: {
+        HStack(spacing: Space.xs) {
+          Image(systemName: "pencil").font(KitSymbol.word).accessibilityHidden(true)
+          Text(verbatim: KitWords.edit).letters(.word)
+        }
+        .foregroundStyle(Tint.ink).whole()
+      }
+    }
+    .buttonStyle(RowStyle()).target(drawn: Size.pointer)
+    .accessibilityIdentifier("kit.edit")
   }
 }
 

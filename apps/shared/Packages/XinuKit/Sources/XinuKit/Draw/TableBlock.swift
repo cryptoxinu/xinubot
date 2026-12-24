@@ -11,10 +11,14 @@ struct TableView: View {
 
   var body: some View {
     WithClock { clock in
-      let words = TableWords(block, clock, model.parts(of: .table(block), in: form, clock))
+      let words = TableWords(
+        block, clock, model.parts(of: .table(block), in: form, clock),
+        sort: model.state[Rules.key(block.id, .sort)]?.text)
       let isTable = Size.target == Size.pointer && form != .card && !size.isAccessibilitySize
+      let shared = isTable ? nil : said(words).word
       KitGroup(
-        title: block.title, aside: block.aside?.amount(clock), action: model.action(block.action)
+        title: block.title, aside: block.aside?.amount(clock) ?? shared,
+        action: model.action(block.action)
       ) {
         VStack(alignment: .leading, spacing: isTable ? KitSpace.macPage : 0) {
           if isTable, words.width <= KitSize.twoColumns {
@@ -40,26 +44,36 @@ struct TableView: View {
     }
   }
 
+  /// The rows of each group. A word under every number says itself once in the heading, where that has room for it.
+  private func said(_ words: TableWords) -> (rows: [[ListRowWords]], word: String?) {
+    let rows = words.groups.map { group in
+      group.rows.map {
+        words.row($0.row, number: words.hasScore ? $0.number : nil, isNarrow: form == .card)
+      }
+    }
+    let hasRoom =
+      block.title != nil && block.aside == nil && block.action == nil
+      && words.groups.allSatisfy { $0.name == nil }
+    return hasRoom ? ListRowWords.saidOnce(rows) : (rows, nil)
+  }
+
   private func rows(_ words: TableWords) -> some View {
-    VStack(alignment: .leading, spacing: form == .card ? KitSpace.card : KitSpace.page) {
+    let all = said(words).rows
+    return VStack(alignment: .leading, spacing: form == .card ? KitSpace.card : KitSpace.page) {
       ForEach(Array(words.groups.enumerated()), id: \.offset) { place, group in
         KitGroup(title: group.name, aside: group.name == nil ? nil : "\(group.count)") {
           VStack(alignment: .leading, spacing: 0) {
-            rows(group, words, isLast: place == words.groups.count - 1)
+            rows(group, all[place], words, isLast: place == words.groups.count - 1)
           }
         }
       }
     }
   }
 
-  @ViewBuilder private func rows(_ group: TableWords.Group, _ words: TableWords, isLast: Bool)
-    -> some View
-  {
-    ForEach(Array(group.rows.enumerated()), id: \.offset) { _, row in
-      RowView(
-        row: words.row(
-          row.row, number: words.hasScore ? row.number : nil, isNarrow: form == .card))
-    }
+  @ViewBuilder private func rows(
+    _ group: TableWords.Group, _ rows: [ListRowWords], _ words: TableWords, isLast: Bool
+  ) -> some View {
+    ForEach(Array(rows.enumerated()), id: \.offset) { RowView(row: $1) }
     if let more = group.more ?? (isLast ? block.more : nil) {
       MoreLine(words: more, indent: words.hasScore ? KitSize.rowNumber + KitSpace.row : 0)
     }

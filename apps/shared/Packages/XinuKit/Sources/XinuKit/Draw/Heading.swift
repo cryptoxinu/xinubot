@@ -135,7 +135,7 @@ struct KitPill: View {
   var body: some View {
     Pill(
       action.role == .main || isMain ? .main : .pale, size: size, id: "kit.act.\(action.id)",
-      action: { tap(action, row: row) }, words: { Text(verbatim: action.label) })
+      action: { tap(action, row: row) }, words: { Text(verbatim: action.label).wraps() })
   }
 }
 

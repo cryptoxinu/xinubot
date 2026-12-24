@@ -23,7 +23,8 @@ struct CalendarView: View {
             if size.isAccessibilitySize || form == .card {
               DayRows(words: days)
             } else {
-              DayHours(words: days)
+              DayHours(words: days, free: free(clock, days.chosen))
+                .dynamicTypeSize(...DynamicTypeSize.xLarge)
             }
           case .week, .unknown:
             if size.isAccessibilitySize {
@@ -32,6 +33,11 @@ struct CalendarView: View {
             } else {
               Week(words: days) { model.choose(clock.key($0)) }
             }
+          }
+          if let matters = matters(clock) {
+            Text(verbatim: matters).letters(.small).fontWeight(.semibold)
+              .foregroundStyle(Tint.ink).wraps().padding(.top, Space.xs)
+              .padding(.leading, size.isAccessibilitySize ? 0 : KitSize.rowTime + KitSpace.row)
           }
           if let more = more(clock) {
             MoreLine(words: more, indent: block.kind == .day ? KitSize.rowTime + KitSpace.row : 0)
@@ -46,6 +52,31 @@ struct CalendarView: View {
     let rows = model.view.rows(of: .calendar(block), state: model.standing) ?? []
     guard let part = part(clock) else { return rows }
     return part.rows.compactMap { rows.indices.contains($0.index) ? rows[$0.index] : nil }
+  }
+
+  /// "Dentist: leave by 15:05": what the bot marked in the day is said, also where a card does not come to its row.
+  private func matters(_ clock: Clock) -> String? {
+    guard let part = part(clock) else { return nil }
+    let shown = Set(part.rows.map(\.index))
+    let rows = (model.view.rows(of: .calendar(block), state: model.standing) ?? []).enumerated()
+    let hidden = rows.filter { !shown.contains($0.offset) && $0.element["pick"]?.flag == true }
+    let words = CalendarWords(block, rows: hidden.map(\.element), clock)
+    let next = words.events.first { $0.detail != nil && $0.end > words.now ?? 0 }
+    return next.flatMap { event in event.detail.map { "\(event.title): \($0)" } }
+  }
+
+  /// From when on the view says that this day is free.
+  private func free(_ clock: Clock, _ day: Date) -> Double? {
+    model.view.blocks.lazy.compactMap { other -> Double? in
+      guard case .stat(let stat) = other, case .worked(let worked) = stat.value,
+        worked.rule == .freeFrom, worked.of?.block == block.id, case .text(let text) = worked.result
+      else { return nil }
+      let stamp = clock.stamp(text)
+      guard let date = stamp.date, stamp.minute != nil,
+        clock.calendar.isDate(date, inSameDayAs: day)
+      else { return nil }
+      return clock.hours(date)
+    }.first
   }
 
   private func more(_ clock: Clock) -> String? { part(clock)?.more ?? block.more }
@@ -127,7 +158,9 @@ struct CalendarWords {
     let isPick: Bool
     let action: ViewActionId?
     let start: Double
+    /// Where it began, if nothing says when it ends.
     let end: Double
+    let hasEnd: Bool
   }
 
   var events: [Event] {
@@ -141,12 +174,12 @@ struct CalendarWords {
         if let date = until?.date, until?.minute != nil {
           clock.calendar.isDate(date, inSameDayAs: chosen) ? clock.hours(date) : 24
         } else {
-          until?.minute.map { Double($0) / 60 } ?? start + 0.5
+          until?.minute.map { Double($0) / 60 } ?? start
         }
       return Event(
         id: row["id"]?.text, title: row["title"]?.text ?? "", detail: row["detail"]?.text,
         isPick: row["pick"]?.flag == true, action: row["action"]?.text, start: start,
-        end: max(end, start + 0.25))
+        end: max(end, start), hasEnd: until?.minute != nil)
     }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
   }
 
@@ -159,10 +192,12 @@ struct CalendarWords {
     if event.detail == nil, let now, event.start > now, event.start - now <= 1 {
       return KitWords.inMinutes(Int(((event.start - now) * 60).rounded()))
     }
-    let until =
-      event.end - event.start > 1
-      ? KitWords.until(clock.time(Int((event.end * 60).rounded()))) : nil
+    let until = event.end - event.start > 1 ? until(event) : nil
     return [event.detail, until].compactMap(\.self).nonEmpty?.joined(separator: ", ").begun
+  }
+
+  func until(_ event: Event) -> String {
+    KitWords.until(clock.time(Int((event.end * 60).rounded())))
   }
 
   func time(_ event: Event) -> String { clock.time(Int((event.start * 60).rounded())) }
@@ -266,7 +301,7 @@ private struct MonthGrid: View {
     let calendar = words.clock.calendar
     let count = calendar.range(of: .day, in: .month, for: month)?.count ?? 30
     let before = (calendar.component(.weekday, from: month) - calendar.firstWeekday + 7) % 7
-    let rows = (before + count + 6) / 7
+    let rows = shownRows(before, count)
     let gap = isSmall ? KitSpace.cellsSmall : KitSpace.cells
     let values = words.values
     VStack(spacing: gap) {
@@ -294,6 +329,18 @@ private struct MonthGrid: View {
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: words.spoken(month)))
+  }
+
+  /// A card ends with this week, where nothing is marked in the days after it.
+  private func shownRows(_ before: Int, _ count: Int) -> Int {
+    let all = (before + count + 6) / 7
+    let clock = words.clock
+    guard form == .card,
+      clock.calendar.isDate(clock.today, equalTo: month, toGranularity: .month)
+    else { return all }
+    let now = (before + clock.calendar.component(.day, from: clock.today) + 6) / 7
+    let last = clock.calendar.date(byAdding: .day, value: now * 7 - before, to: month) ?? month
+    return words.held.contains { $0.date >= last } ? all : now
   }
 
   private var height: CGFloat {
@@ -372,157 +419,5 @@ private struct DayRows: View {
     row.detail = words.detail(event)
     row.action = event.action
     return row
-  }
-}
-
-/// The hours of one day with its blocks, and a line where it is now.
-private struct DayHours: View {
-  let words: CalendarWords
-  @Environment(\.kitBot) private var bot
-
-  var body: some View {
-    let events = words.events
-    let from = min(KitSize.dayFrom, Int((events.first?.start ?? 24).rounded(.down)))
-    let last = events.map(\.end).max() ?? 0
-    let to = max(KitSize.dayTo, Int(last.rounded(.up)))
-    let lanes = Self.lanes(events)
-    ZStack(alignment: .topLeading) {
-      ForEach(from...to, id: \.self) { hour in
-        HourLine(words: words.clock.time(hour * 60)).offset(y: y(Double(hour), from))
-      }
-      ForEach(Array(events.enumerated()), id: \.offset) { place, event in
-        let lane = lanes[place]
-        let height = max(KitSize.blockLeast, CGFloat(event.end - event.start) * KitSize.hour - 3)
-        DayBlock(event: event, detail: event.detail, height: height)
-          .modifier(InLane(place: lane.place, of: lane.of))
-          .offset(y: y(event.start, from) + KitSize.dayTop + KitSize.blockTop)
-      }
-      if let now = words.now, now >= Double(from), now <= Double(to) {
-        NowLine().offset(y: y(now, from) + KitSize.dayTop - KitSize.now / 2)
-      }
-    }
-    .frame(
-      maxWidth: .infinity, minHeight: CGFloat(to - from) * KitSize.hour + KitSize.dayTop * 2,
-      alignment: .topLeading
-    )
-    .dynamicTypeSize(...DynamicTypeSize.xLarge)
-    .accessibilityElement(children: .contain)
-  }
-
-  private func y(_ hour: Double, _ from: Int) -> CGFloat {
-    CGFloat(hour - Double(from)) * KitSize.hour
-  }
-
-  /// Blocks at the same time stand beside each other.
-  static func lanes(_ events: [CalendarWords.Event]) -> [(place: Int, of: Int)] {
-    var lanes = events.map { _ in (place: 0, of: 1) }
-    var group: [Int] = []
-    var until = 0.0
-    var ends: [Double] = []
-    func close() {
-      for index in group { lanes[index].of = max(ends.count, 1) }
-      (group, ends) = ([], [])
-    }
-    for (index, event) in events.enumerated() {
-      if event.start >= until { close() }
-      if let free = ends.firstIndex(where: { $0 <= event.start }) {
-        lanes[index].place = free
-        ends[free] = event.end
-      } else {
-        lanes[index].place = ends.count
-        ends.append(event.end)
-      }
-      group.append(index)
-      until = max(until, event.end)
-    }
-    close()
-    return lanes
-  }
-}
-
-private struct InLane: ViewModifier {
-  let place: Int
-  let of: Int
-
-  func body(content: Content) -> some View {
-    HStack(spacing: Space.xs) {
-      ForEach(0..<of, id: \.self) { lane in
-        if lane == place { content } else { Color.clear.frame(height: 1) }
-      }
-    }
-    .padding(.leading, KitSize.block)
-  }
-}
-
-private struct HourLine: View {
-  let words: String
-
-  var body: some View {
-    HStack(spacing: Space.s) {
-      Text(verbatim: words).letters(.axis).foregroundStyle(Tint.text2).lineLimit(1).fixedSize()
-        .frame(minWidth: KitSize.hourLabel, alignment: .trailing)
-      Rectangle().fill(Tint.hairline).frame(height: Size.line)
-    }
-    .frame(height: KitSize.dayTop * 2)
-    .accessibilityHidden(true)
-  }
-}
-
-private struct DayBlock: View {
-  let event: CalendarWords.Event
-  let detail: String?
-  let height: CGFloat
-  @Environment(\.kitBot) private var bot
-
-  var body: some View {
-    let isLead = event.isPick
-    let tint = BotTint(bot.colour)
-    HStack(alignment: .firstTextBaseline, spacing: Space.tight) {
-      Text(verbatim: event.title).letters(.block).foregroundStyle(Tint.ink).lineLimit(1)
-        .layoutPriority(1)
-      if let detail {
-        Text(verbatim: detail).letters(.small).foregroundStyle(Tint.text2).lineLimit(1)
-      }
-    }
-    .padding(.horizontal, Space.m)
-    .padding(.vertical, height < KitSize.blockSmall ? Space.xs : Space.tight)
-    .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .topLeading)
-    .background(alignment: .leading) {
-      ZStack(alignment: .leading) {
-        isLead ? tint.lead : BotTint.block
-        if isLead { LeadEdge(corner: corner).fill(tint.full, style: FillStyle(eoFill: true)) }
-      }
-    }
-    .clipShape(.kit(corner))
-    .accessibilityElement(children: .combine)
-  }
-
-  private var corner: CGFloat {
-    height < KitSize.blockSmall ? KitCorner.blockSmall : KitCorner.block
-  }
-}
-
-/// The coloured edge of the block that matters: it runs out into the two corners.
-private struct LeadEdge: Shape {
-  let corner: CGFloat
-
-  func path(in rect: CGRect) -> Path {
-    var path = Path(rect)
-    let inner = CGRect(
-      x: rect.minX + KitSize.blockLead, y: rect.minY, width: rect.width, height: rect.height)
-    path.addPath(UnevenRoundedRectangle.kit(leading: corner).path(in: inner))
-    return path
-  }
-}
-
-private struct NowLine: View {
-  var body: some View {
-    Rectangle().fill(Tint.ink).frame(height: KitSize.now)
-      .overlay(alignment: .leading) {
-        Circle().fill(Tint.ink).frame(width: KitSize.nowDot, height: KitSize.nowDot)
-          .offset(x: -KitSize.nowDot / 2)
-      }
-      .padding(.leading, KitSize.hourLine)
-      .accessibilityHidden(true)
   }
 }

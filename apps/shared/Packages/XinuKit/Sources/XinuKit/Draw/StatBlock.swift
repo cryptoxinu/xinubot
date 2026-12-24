@@ -176,7 +176,7 @@ struct Triangle: Shape {
   }
 }
 
-/// A bar that fills up to its goal, in the colour of the bot.
+/// A bar that fills up to its goal, in the colour of what is done.
 struct Meter: View {
   let share: Double
   @Environment(\.kitBot) private var bot
@@ -185,7 +185,7 @@ struct Meter: View {
     Capsule().fill(Tint.fill).frame(height: KitSize.meter)
       .overlay {
         GeometryReader { place in
-          Capsule().fill(BotTint(bot.colour).full)
+          Capsule().fill(BotTint(bot.colour).done)
             .frame(width: place.size.width * min(max(share, 0), 1))
         }
       }

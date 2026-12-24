@@ -4,11 +4,13 @@ import SwiftUI
 public struct Sentence: Layout {
   private let gap: CGFloat
   private let line: CGFloat
+  private let between: CGFloat
 
-  /// `line` is the height of one line, so that pills in it never touch those of the next.
-  public init(gap: CGFloat = Space.tight, line: CGFloat = Size.touch) {
+  /// `line` is the least height of one line, and `between` what always lies between two, however tall they are.
+  public init(gap: CGFloat = Space.tight, line: CGFloat = Size.touch, between: CGFloat = 0) {
     self.gap = gap
     self.line = line
+    self.between = between
   }
 
   private struct Line {
@@ -38,7 +40,8 @@ public struct Sentence: Layout {
   ) -> CGSize {
     let lines = lines(proposal.width ?? .infinity, subviews)
     return CGSize(
-      width: lines.map(\.width).max() ?? 0, height: lines.reduce(0) { $0 + $1.height })
+      width: lines.map(\.width).max() ?? 0,
+      height: lines.reduce(0) { $0 + $1.height } + between * CGFloat(max(lines.count - 1, 0)))
   }
 
   public func placeSubviews(
@@ -51,7 +54,7 @@ public struct Sentence: Layout {
           at: CGPoint(x: bounds.minX + place.x, y: y + line.height / 2), anchor: .leading,
           proposal: ProposedViewSize(place.size))
       }
-      y += line.height
+      y += line.height + between
     }
   }
 }

@@ -40,6 +40,9 @@ struct ChartWords {
   var count: Int { points.count }
   var main: Line? { lines.first }
 
+  /// Whether the names under the axis keep their distances when some are left out.
+  var isEven: Bool { count > 1 && AxisNames.areTimes(points) }
+
   var names: [AxisName] { AxisNames(clock: clock).names(points, isBars: isBars) }
 
   /// A step of the axis, as short as it can be said.

@@ -140,7 +140,13 @@ public enum KitSize {
   public static let hourLabel: CGFloat = 38
   public static let hourLine: CGFloat = 46
   public static let block: CGFloat = 54
-  public static let blockLeast: CGFloat = 28
+  /// What the words of a block need, and what they need in smaller letters.
+  public static let blockLeast: CGFloat = 24
+  public static let blockTight: CGFloat = 15
+  /// Between a block and one that follows at once.
+  public static let blockGap: CGFloat = 3
+  /// A day with short events is drawn taller, up to this.
+  public static let hourMost: CGFloat = 72
   public static let blockSmall: CGFloat = 32
   public static let blockLead: CGFloat = 3
   public static let now: CGFloat = 1.5

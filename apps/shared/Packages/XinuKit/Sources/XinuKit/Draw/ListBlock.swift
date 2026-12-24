@@ -8,25 +8,40 @@ struct ListView: View {
   @Environment(KitModel.self) private var model
   @Environment(\.kitForm) private var form
 
+  @Environment(\.kitLeads) private var leads
+  @Environment(\.dynamicTypeSize) private var size
+
   var body: some View {
     WithClock { clock in
-      KitGroup(
-        title: block.title, aside: aside(clock), action: model.action(block.action)
-      ) {
-        VStack(alignment: .leading, spacing: 0) {
-          let parts = model.parts(of: .list(block), in: form, clock)
-          ForEach(Array(parts.enumerated()), id: \.offset) { place, part in
-            if let name = part.name {
-              Heading(title: name, aside: "\(part.count)")
-                .padding(.top, place == 0 ? 0 : KitSpace.card).padding(.bottom, KitSpace.heading)
-            }
-            let rows = part.rows.map { words(block.rows[$0.index], $0.number, clock) }
-            let ends = rows.contains { $0.spark != nil } ? ListRowWords.Ends(rows) : nil
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-              RowView(row: row, ends: ends)
-            }
-            if let more = part.more ?? (place == parts.count - 1 ? block.more : nil) {
-              MoreLine(words: more, indent: moreIndent)
+      let parts = model.parts(of: .list(block), in: form, clock)
+      let drawn = first(parts)
+      let title = drawn == nil ? block.title : nil
+      let all = parts.map { $0.rows.map { words(block.rows[$0.index], $0.number, clock) } }
+      // Over the rows at the right; in the largest letters nothing stands at the right.
+      let canSay =
+        drawn == nil ? title != nil && block.action == nil : !size.isAccessibilitySize
+      let (rows, word) = canSay ? ListRowWords.saidOnce(all) : (all, nil)
+      VStack(alignment: .leading, spacing: KitSpace.stats) {
+        if let drawn { DrawnFirst(label: block.title, name: drawn, note: word) }
+        KitGroup(
+          title: title, aside: drawn == nil ? aside(word, clock) : block.aside?.amount(clock),
+          action: model.action(block.action)
+        ) {
+          VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { place, part in
+              if let name = part.name {
+                Heading(title: name, aside: "\(part.count)")
+                  .padding(.top, place == 0 ? 0 : KitSpace.card)
+                  .padding(.bottom, KitSpace.heading)
+              }
+              let ends =
+                rows[place].contains { $0.spark != nil } ? ListRowWords.Ends(rows[place]) : nil
+              ForEach(Array(rows[place].enumerated()), id: \.offset) { _, row in
+                RowView(row: row, ends: ends)
+              }
+              if let more = part.more ?? (place == parts.count - 1 ? block.more : nil) {
+                MoreLine(words: more, indent: moreIndent)
+              }
             }
           }
         }
@@ -34,10 +49,25 @@ struct ListView: View {
     }
   }
 
-  /// What the bot counted, else how many there are.
-  private func aside(_ clock: Clock) -> String? {
-    if let aside = block.aside { return aside.amount(clock) }
+  /// What the bot counted and the word that all rows share, else how many there are.
+  private func aside(_ word: String?, _ clock: Clock) -> String? {
+    let own = block.aside?.amount(clock)
+    if let word, block.title?.localizedCaseInsensitiveContains(word) != true {
+      return [word, own].compactMap(\.self).joined(separator: " · ")
+    }
+    if let own { return own }
     return block.title == nil || block.rows.count < 2 ? nil : "\(block.rows.count)"
+  }
+
+  /// Who stands first in an order that is drawn anew by a tap: where such a list leads, that is what it says.
+  private func first(_ parts: [KitPart]) -> String? {
+    guard leads, block.lead == .number, parts.count == 1, block.rows.count > 1,
+      let first = parts[0].rows.first,
+      model.view.actions?.contains(where: {
+        $0.does.onDevice?.op == .shuffle && $0.does.onDevice?.block == block.id
+      }) == true
+    else { return nil }
+    return block.rows[first.index].title
   }
 
   private func words(_ row: ListRow, _ number: Int, _ clock: Clock) -> ListRowWords {
@@ -55,6 +85,31 @@ struct ListView: View {
     case .tick, .state, .avatar: KitSize.rowMark + KitSpace.row
     case .unknown, nil: 0
     }
+  }
+}
+
+/// The one that the draw fell on, as large as a number that leads.
+private struct DrawnFirst: View {
+  let label: String?
+  let name: String
+  /// What the numbers of the rows under it are.
+  let note: String?
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      if let label { Text(verbatim: label).letters(.small).foregroundStyle(Tint.text2).wraps() }
+      Sides {
+        Text(verbatim: name).letters(.lead).foregroundStyle(Tint.ink).wraps()
+          .frame(maxWidth: .infinity, alignment: .leading)
+      } note: {
+        if let note {
+          Text(verbatim: note).letters(.smallNumbers).foregroundStyle(Tint.text2).whole()
+        }
+      }
+      .padding(.top, KitSpace.leadLift)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
   }
 }
 
@@ -93,6 +148,8 @@ struct ListRowWords {
   var isUrgent = false
   var end: String?
   var endNote: String?
+  /// The note, where it stands over the rows and not in them.
+  var sharedNote: String?
   var spark: [Double]?
   var score: Double?
   var lead: Lead
@@ -150,6 +207,22 @@ struct ListRowWords {
     if row.state == .need { (isUrgent, needsOwner) = (true, true) }
   }
 
+  /// A word that stands under the number of every row says itself once, over all of them.
+  static func saidOnce(_ groups: [[ListRowWords]]) -> (rows: [[ListRowWords]], word: String?) {
+    let all = groups.joined()
+    guard all.count > 1, let word = all.first?.endNote, !word.contains(where: \.isNumber),
+      all.allSatisfy({ $0.end != nil && $0.endNote == word })
+    else { return (groups, nil) }
+    let rows = groups.map { rows in
+      rows.map { row in
+        var row = row
+        (row.endNote, row.sharedNote) = (nil, word)
+        return row
+      }
+    }
+    return (rows, word)
+  }
+
   /// "May": a word at the end of a row is a remark. A figure, or the letter of a class, is what the row says.
   var endsInWord: Bool {
     guard endNote == nil, let end else { return false }
@@ -170,7 +243,9 @@ struct ListRowWords {
     case .time(let time): parts.append(time)
     default: break
     }
-    parts += [title, tag, detail, end, endNote].compactMap(\.self).filter { !$0.isEmpty }
+    parts += [title, tag, detail, end, endNote ?? sharedNote].compactMap(\.self).filter {
+      !$0.isEmpty
+    }
     if let score { parts.append(Said.number(score)) }
     if isWaiting { parts.append(KitWords.waitingToSend) }
     return parts.joined(separator: ". ")
@@ -445,8 +520,8 @@ struct StateMark: View {
     ZStack {
       switch state {
       case .done:
-        Circle().fill(tint.full)
-        sign("checkmark", KitSymbol.checkSmall, tint.onFull)
+        Circle().fill(tint.done)
+        sign("checkmark", KitSymbol.checkSmall, tint.onDone)
       case .now: Avatar(bot, state: .working, size: side)
       case .need:
         Circle().fill(Tint.ink)

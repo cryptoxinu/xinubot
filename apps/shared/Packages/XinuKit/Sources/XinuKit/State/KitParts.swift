@@ -22,16 +22,58 @@ extension KitModel {
     return Rules.Card.rows
   }
 
+  /// The rows that a card has room for. What happens at a time is never shown with a hole: the next ones stand in the
+  /// order of the day, also where one after them is the one that matters.
+  private func cut(_ block: Block, _ clock: Clock) -> [CutGroup] {
+    var (view, state) = (view, state)
+    switch block {
+    case .calendar(let calendar) where calendar.kind == .day:
+      state[Rules.key(block.id, .sort)] = .string("at")
+      view.blocks = view.blocks.map(\.withoutPicks)
+    case .list(let list) where list.lead == .time: view.blocks = view.blocks.map(\.withoutPicks)
+    default: break
+    }
+    let block = view.block(block.id) ?? block
+    let limit = Self.rowsInCard(block)
+    let groups = { limit in
+      Rules.cut(view, block, state: state, limit: limit, now: clock.written)
+    }
+    // A line that hides one row is about as high as the row.
+    return Swift.zip(groups(limit), groups(limit + 1)).map { $0.more?.count == 1 ? $1 : $0 }
+  }
+
   /// Sorted, filtered, shuffled and, in a card, cut.
   func parts(of block: Block, in form: KitForm, _ clock: Clock) -> [KitPart] {
     let order = Rules.standing(view, block, state: state)
     let numbers = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.index, $0 + 1) })
-    let limit = form == .card ? Self.rowsInCard(block) : .max
-    return Rules.cut(view, block, state: state, limit: limit, now: clock.written).map { group in
+    let groups =
+      form == .card
+      ? cut(block, clock)
+      : Rules.cut(view, block, state: state, limit: .max, now: clock.written)
+    return groups.map { group in
       KitPart(
         name: group.group.isEmpty ? nil : group.group,
         rows: group.rows.map { KitPart.Row(index: $0, number: numbers[$0] ?? $0 + 1) },
         count: group.rows.count + (group.more?.count ?? 0), more: group.line)
+    }
+  }
+}
+
+extension Block {
+  /// The same without what the bot marked, for a cut that goes by time alone.
+  fileprivate var withoutPicks: Block {
+    switch self {
+    case .calendar(var calendar):
+      calendar.events = calendar.events?.map { event in
+        var event = event
+        event.pick = nil
+        return event
+      }
+      return .calendar(calendar)
+    case .list(var list):
+      for place in list.rows.indices { list.rows[place].pick = nil }
+      return .list(list)
+    default: return self
     }
   }
 }

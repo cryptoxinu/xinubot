@@ -100,7 +100,7 @@ private struct EventRow: View {
       VStack(spacing: 0) {
         EventMark(state: event.state)
         if !isLast {
-          Capsule().fill(isDone ? BotTint(bot.colour).full : Tint.hairline)
+          Capsule().fill(isDone ? BotTint(bot.colour).done : Tint.hairline)
             .frame(width: KitSize.rail).frame(maxHeight: .infinity)
         }
       }
@@ -156,8 +156,8 @@ private struct EventMark: View {
     ZStack {
       switch state {
       case .done:
-        Circle().fill(tint.full).frame(width: KitSize.eventDone, height: KitSize.eventDone)
-        Image(systemName: "checkmark").font(KitSymbol.checkSmall).foregroundStyle(tint.onFull)
+        Circle().fill(tint.done).frame(width: KitSize.eventDone, height: KitSize.eventDone)
+        Image(systemName: "checkmark").font(KitSymbol.checkSmall).foregroundStyle(tint.onDone)
       case .now: Avatar(bot, state: .working, size: KitSize.eventMark)
       case .problem, .notChecked:
         Image(systemName: "exclamationmark.triangle").font(KitSymbol.warning)

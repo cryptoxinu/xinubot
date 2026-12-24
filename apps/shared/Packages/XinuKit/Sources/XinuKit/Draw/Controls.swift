@@ -63,9 +63,13 @@ struct SliderView: View {
 
   private func move(to next: Double) { model.set(block.id, to: .number(next)) }
 
+  private var said: String { block.said(value) }
+}
+
+extension SliderBlock {
   /// "matters a lot", "6 of 10" or "20 EUR".
-  private var said: String {
-    Rules.word(block, value) ?? Said.amount(value, unit: block.unit)
+  func said(_ value: Double) -> String {
+    Rules.word(self, value) ?? Said.amount(value, unit: unit)
   }
 }
 

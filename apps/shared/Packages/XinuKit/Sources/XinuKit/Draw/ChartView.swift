@@ -20,14 +20,13 @@ struct ChartView: View {
 struct ChartBody: View {
   let words: ChartWords
   @Binding var reading: Int?
-  @Environment(\.kitForm) private var form
 
   var body: some View {
     VStack(alignment: .leading, spacing: KitSpace.keyLift) {
       // An axis has room for a few letters. What it says is said in words too, and as sound.
       ChartPicture(words: words, reading: $reading)
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-      if form != .card || words.isBars, !key.isEmpty { ChartKey(items: key) }
+      if !key.isEmpty { ChartKey(items: key) }
     }
   }
 
@@ -53,6 +52,7 @@ private struct ChartPicture: View {
   @Environment(\.kitIsGrouped) private var isGrouped
   @Environment(\.kitBot) private var bot
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var size
   @ScaledMetric(relativeTo: .caption) private var letter: CGFloat = 1
   @State private var width: CGFloat = 0
 
@@ -85,8 +85,13 @@ private struct ChartPicture: View {
     let own =
       form == .card
       ? KitSize.chartInCard : isGrouped || form == .panel ? KitSize.chart : KitSize.chartLead
-    return own + (standing == nil ? 0 : KitSize.chartHead * letter) + (letter - 1)
-      * KitSize.axisBelow
+    return own + head + (letter - 1) * KitSize.axisBelow
+  }
+
+  /// Room over the chart for the words of a point. In usual letters they float up over the line where they must.
+  private var head: CGFloat {
+    let isTall = form != .card && !words.isBars && size.isAccessibilitySize
+    return standing != nil || isTall ? KitSize.chartHead * letter : 0
   }
 
   /// A point of a line that stands out is always read.
@@ -99,12 +104,12 @@ private struct ChartPicture: View {
         $0 < words.count && !words.isBars || reading != nil ? $0 : nil
       }
   }
-  private var readTop: CGFloat { standing == nil ? Space.xs : 0 }
+  private var readTop: CGFloat { head == 0 ? Space.xs : 0 }
 
   private func plan(_ place: CGSize) -> ChartPlan {
     let widest = words.steps.ticks.map { words.step($0).count }.max() ?? 0
     let side = max(KitSize.axis, CGFloat(widest) * KitSize.digit * letter + Space.tight)
-    let top = standing == nil ? KitSize.axisAbove * letter : KitSize.chartHead * letter
+    let top = max(head, KitSize.axisAbove * letter)
     let below = KitSize.axisBelow * letter
     return ChartPlan(
       steps: words.steps, count: words.count,
@@ -268,6 +273,7 @@ private struct ChartPicture: View {
 
   /// The names under the axis that have room: all, or every second, third or fourth one, and always the last.
   private func placed(_ context: GraphicsContext, _ plan: ChartPlan) -> [AxisName] {
+    let wide = context.clipBoundingRect.maxX
     let all = words.names.map { name in
       let (x, wide) = (plan.x(name.index), size(of: name.words, context).width)
       let from =
@@ -279,15 +285,25 @@ private struct ChartPicture: View {
       return AxisName(words: name.words, from: max(from, 0), to: max(from, 0) + wide)
     }
     guard let last = all.last else { return [] }
+    if words.isEven {
+      let whole = all.filter { $0.to <= wide }
+      for every in 1...max(whole.count, 1) {
+        let some = whole.enumerated().filter { $0.offset.isMultiple(of: every) }.map(\.element)
+        if stand(some) { return some }
+      }
+    }
     for every in 1...max(all.count, 1) {
       let some = all.dropLast().enumerated().filter {
         $0.offset.isMultiple(of: every) && $0.element.to + KitSpace.axisNames <= last.from
       }.map(\.element)
-      if zip(some, some.dropFirst()).allSatisfy({ $0.to + KitSpace.axisNames <= $1.from }) {
-        return some + [last]
-      }
+      if stand(some) { return some + [last] }
     }
     return [last]
+  }
+
+  /// Whether no two of them touch.
+  private func stand(_ names: [AxisName]) -> Bool {
+    zip(names, names.dropFirst()).allSatisfy { $0.to + KitSpace.axisNames <= $1.from }
   }
 
   /// Where nothing was measured the line breaks.
@@ -352,11 +368,20 @@ private struct ReadOut: View {
   var body: some View {
     let x = plan.x(index)
     let value = words.main?.values.indices.contains(index) == true ? words.main?.values[index] : nil
+    let lines =
+      words.isBars
+      ? []
+      : words.lines.flatMap { line in
+        line.values.enumerated().compactMap { at, value in
+          value.map { CGPoint(x: plan.x(at), y: plan.y($0)) }
+        }
+      }
+    let place = ReadPlace(x: x, y: y, right: plan.plot.maxX, lines: lines)
     ZStack(alignment: .topLeading) {
-      // The label covers the head of the line.
+      // The words cover the head of the line.
       Rectangle().fill(Tint.faint)
-        .frame(width: KitSize.outline, height: max(plan.plot.maxY - y - KitSize.read / 2, 0))
-        .offset(x: x - 0.5, y: y + KitSize.read / 2)
+        .frame(width: KitSize.outline, height: plan.plot.height)
+        .offset(x: x - 0.5, y: plan.plot.minY)
       if let value, !words.isBars {
         Circle().fill(BotTint(bot.colour).full)
           .stroke(Tint.raised, lineWidth: KitSize.line)
@@ -372,10 +397,8 @@ private struct ReadOut: View {
       .padding(.horizontal, Space.ten).padding(.vertical, KitSpace.read)
       .frame(minHeight: KitSize.read)
       .lifted(.card, in: .kit(KitCorner.read))
-      .alignmentGuide(.top) { _ in -y }
-      .alignmentGuide(.leading) { label in
-        -min(max(x - label.width / 2, 0), max(plan.plot.maxX - label.width, 0))
-      }
+      .alignmentGuide(.top) { -place.top($0.width, $0.height) }
+      .alignmentGuide(.leading) { -place.left($0.width) }
     }
     .accessibilityHidden(true)
   }

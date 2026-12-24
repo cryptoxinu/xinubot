@@ -22,6 +22,8 @@ public final class KitModel {
   public var said: String?
   /// The point of a chart under the finger.
   var reading: [BlockId: Int] = [:]
+  /// Entries that were there already and that the owner opened to change.
+  private(set) var openForms: Set<BlockId> = []
   private var shuffles = 0
 
   public init(_ view: KitView, state: KitState = [:]) {
@@ -59,11 +61,21 @@ public final class KitModel {
   /// What a tap of the class `local` changes. `open` and `copy` are not for here.
   func apply(_ local: LocalOp) {
     if local.op == .shuffle { shuffles += 1 }
+    if local.op == .reset, case .section(let form) = sent.block(local.block) { edit(form.id) }
     if local.op == .show, case .calendar = sent.block(local.block), case .text(let day) = local.to {
       return choose(day)
     }
     move(
       to: Rules.tapped(sent, state: state, op: local, seed: shuffles + sent.rev * 1000))
+  }
+
+  /// Opens the fields of an entry that is there already.
+  func edit(_ form: BlockId) { openForms.insert(form) }
+
+  /// Which tab is up.
+  func openTab(_ tabs: TabsBlock) -> Int {
+    let id = state[tabs.id]?.text
+    return tabs.tabs.firstIndex { ($0.id ?? $0.title) == id } ?? 0
   }
 
   private func work() {
@@ -75,7 +87,8 @@ public final class KitModel {
       calendar.day = day
       return .calendar(calendar)
     }
-    self.view = Rules.derive(view, state: state).view
+    // Parts without a drawing become words last, as other parts may count their rows.
+    self.view = Rules.derive(view, state: state).view.inPlainWords
   }
 
   /// What stands in every control, moved or not.

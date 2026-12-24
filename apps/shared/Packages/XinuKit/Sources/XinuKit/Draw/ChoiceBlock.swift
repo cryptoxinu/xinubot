@@ -17,8 +17,9 @@ struct ChoiceView: View {
       }
     case .quiz: QuizView(block: block)
     case .answers:
-      KitGroup(title: block.label) {
-        VStack(spacing: 0) {
+      VStack(alignment: .leading, spacing: KitSpace.heading) {
+        if let label = block.label { QuestionLine(words: label) }
+        AnswerStack {
           ForEach(Array(options.enumerated()), id: \.element.id) { place, option in
             let isOn = picked.contains(option.id)
             ChoiceRow(
@@ -74,7 +75,7 @@ private struct Chips: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    Sentence(gap: Space.s, line: KitSize.chip + Space.s) {
+    Sentence(gap: Space.s, line: KitSize.chip, between: Space.s) {
       ForEach(options) { option in
         let isOn = picked.contains(option.id)
         if option.state == nil {
@@ -94,7 +95,6 @@ private struct Chips: View {
         }
       }
     }
-    .padding(.vertical, -Space.xs)
     .animation(Motion.unless(reduceMotion), value: picked)
   }
 }
@@ -134,7 +134,8 @@ private struct Chip: View {
   }
 }
 
-/// One of up to five short words on a common capsule.
+/// One of up to five short words on a common capsule. It is one row at every text size; where the words are too long
+/// for it, it scrolls sideways.
 struct SegmentControl: View {
   let options: [KitOption]
   let picked: RowId?
@@ -144,39 +145,58 @@ struct SegmentControl: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    if size.isAccessibilitySize {
-      VStack(spacing: 0) { each(isWide: true) }
-        .background(Tint.fillSoft, in: .kit(KitCorner.note))
-    } else {
-      HStack(spacing: 0) { each(isWide: false) }
-        .padding(KitSpace.segment)
-        .background(Tint.fill, in: .capsule)
-        .frame(maxWidth: Size.target == Size.pointer ? KitSize.segmentWidest : .infinity)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(verbatim: label ?? ""))
-        .animation(Motion.unless(reduceMotion), value: picked)
+    ViewThatFits(in: .horizontal) {
+      row.frame(maxWidth: Size.target == Size.pointer ? KitSize.segmentWidest : .infinity)
+      StripScroll { row }
     }
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(Text(verbatim: label ?? ""))
+    .animation(Motion.unless(reduceMotion), value: picked)
   }
 
-  private func each(isWide: Bool) -> some View {
+  private var row: some View {
+    HStack(spacing: 0) { each }
+      .padding(KitSpace.segment)
+      .background(Tint.fill, in: .capsule)
+  }
+
+  private var each: some View {
     ForEach(options) { option in
       let isOn = option.id == picked
       Button {
         pick(option.id)
       } label: {
-        Text(verbatim: option.title).letters(.chip).lineLimit(isWide ? nil : 1)
+        Text(verbatim: option.title).letters(.chip).lineLimit(1).fixedSize()
           .foregroundStyle(isOn ? Tint.ink : Tint.text2)
+          .padding(.horizontal, size.isAccessibilitySize ? Space.m : Space.tight)
+          .padding(.vertical, size.isAccessibilitySize ? Space.xs : 0)
           .frame(maxWidth: .infinity, minHeight: KitSize.segment - KitSpace.segment * 2)
-          .padding(.vertical, isWide ? Space.s : 0)
-          .background {
-            if isOn, !isWide { SegmentThumb() }
-            if isOn, isWide { Tint.fill.clipShape(.kit(KitCorner.note)) }
-          }
+          .background { if isOn { SegmentThumb() } }
           .contentShape(.rect)
       }
       .buttonStyle(RowStyle()).target(drawn: KitSize.segment)
       .accessibilityAddTraits(isOn ? .isSelected : [])
     }
+  }
+}
+
+/// What is asked: the headline over its answers.
+private struct QuestionLine: View {
+  let words: String
+
+  var body: some View {
+    Text(verbatim: words).letters(.question).foregroundStyle(Tint.ink).wraps()
+      .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+  }
+}
+
+/// Answers below each other. In the largest letters one fills its row, so there is air between two.
+private struct AnswerStack<Answers: View>: View {
+  @ViewBuilder let answers: Answers
+  @Environment(\.dynamicTypeSize) private var size
+
+  var body: some View {
+    VStack(spacing: size.isAccessibilitySize ? Space.s : 0) { answers }
   }
 }
 
@@ -193,9 +213,8 @@ struct QuizView: View {
     VStack(alignment: .leading, spacing: KitSpace.card) {
       if let question = quiz.question.map({ (block.questions ?? [])[$0] }) {
         VStack(alignment: .leading, spacing: KitSpace.heading) {
-          Text(verbatim: question.title).letters(.small).foregroundStyle(Tint.text2).wraps()
-            .accessibilityAddTraits(.isHeader)
-          VStack(spacing: 0) {
+          QuestionLine(words: question.title)
+          AnswerStack {
             ForEach(Array(question.options.enumerated()), id: \.offset) { place, _ in
               answer(place, question, quiz)
             }
@@ -240,6 +259,6 @@ struct QuizView: View {
     Pill(
       .pale, id: "kit.quiz.next",
       action: { model.apply(LocalOp(op: isOver ? .reset : .next, block: block.id)) },
-      words: { Text(verbatim: isOver ? KitWords.again : KitWords.next) })
+      words: { Text(verbatim: isOver ? KitWords.again : KitWords.next).wraps() })
   }
 }

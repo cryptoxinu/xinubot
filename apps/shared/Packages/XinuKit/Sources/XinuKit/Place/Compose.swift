@@ -12,16 +12,35 @@ struct Compose {
     view = model.view
   }
 
-  /// The parts that no other part places.
+  /// The parts that no other part places. What a card warns of is seen on the page too: where it stands under a tab that
+  /// is not open, it stands over the tabs.
   var top: [Block] {
+    own.flatMap { block in
+      if case .tabs(let tabs) = block { hiddenWarnings(tabs) + [block] } else { [block] }
+    }
+  }
+
+  private var own: [Block] {
     let placed = Set(view.blocks.flatMap(\.inside))
     return view.blocks.filter { !placed.contains($0.id) && model.stands($0) }
+  }
+
+  private func hiddenWarnings(_ tabs: TabsBlock) -> [Block] {
+    let open = model.openTab(tabs)
+    let seen = Set(tabs.tabs.indices.contains(open) ? held(tabs.tabs[open].blocks) : [])
+    return tabs.tabs.flatMap { held($0.blocks) }.filter { !seen.contains($0) }
+      .compactMap { view.block($0) }.filter(model.stands).compactMap(\.warning)
+  }
+
+  /// These blocks and all that stands in them.
+  private func held(_ ids: [BlockId]) -> [BlockId] {
+    ids.flatMap { [$0] + held(view.block($0)?.inside ?? []) }
   }
 
   /// Exactly one: the one the bot named, else the first.
   var lead: Block? {
     let lead = view.block(view.lead).flatMap { model.stands($0) ? $0 : nil }
-    return lead ?? top.first
+    return lead ?? own.first
   }
 
   /// How to start, where every part that could hold rows is still empty.
@@ -152,11 +171,12 @@ struct Compose {
   var columns: Columns {
     let lead = lead
     let seen = top.contains { Self.isSeen($0) && $0 != lead } || lead.map(Self.isSeen) == true
+    let own = Set(own.map(\.id))
     var columns = Columns()
     columns.isEven = !seen
     for (place, block) in top.enumerated() {
       let isFirst: Bool =
-        if block == lead {
+        if block == lead || !own.contains(block.id) {
           true
         } else if Self.isSeen(block) || holdsSeen(block) {
           true
@@ -223,5 +243,19 @@ struct Compose {
   private func holdsSeen(_ block: Block) -> Bool {
     if case .columns = block { return false }
     return block.inside.contains { id in view.block(id).map(Self.isSeen) == true }
+  }
+}
+
+extension Block {
+  /// Only what it warns of, with no heading: a gap that was found, a thing that was not checked.
+  fileprivate var warning: Block? {
+    switch self {
+    case .text(let text): return text.kind == .warning ? self : nil
+    case .list(var list):
+      list.rows = list.rows.filter { $0.keep == true || $0.state == .notChecked }
+      (list.title, list.aside, list.action, list.more) = (nil, nil, nil, nil)
+      return list.rows.isEmpty ? nil : .list(list)
+    default: return nil
+    }
   }
 }

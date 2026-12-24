@@ -45,6 +45,9 @@ public struct KitLetters: Sendable {
     $0.semibold.monospacedDigit()
   }
 
+  /// A question over its answers, larger than they are.
+  public static let question = make(.title3, (20, 26), mac: (18, 24)) { $0.semibold }
+
   public static let heading = make(.subheadline, (15, 20), mac: (14, 20)) { $0.semibold }
   public static let word = make(.subheadline, (15, 20), mac: (14, 20)) { $0.medium }
   public static let rowTitle = make(.callout, (16, 21), mac: (14, 20)) { $0.medium }
@@ -74,6 +77,8 @@ public struct KitLetters: Sendable {
   public static let cell = make(.footnote, (13, 18)) { $0.monospacedDigit() }
   public static let cellToday = make(.footnote, (13, 18)) { $0.semibold.monospacedDigit() }
   public static let block = make(.subheadline, (15, 20)) { $0.medium }
+  /// In a block that is as short as its half hour.
+  public static let blockTight = make(.caption, (12, 15)) { $0.medium }
 
   public static let chip = make(.subheadline, (15, 20), mac: (13, 18)) { $0.medium }
   public static let control = make(.subheadline, (15, 20)) { $0.medium }

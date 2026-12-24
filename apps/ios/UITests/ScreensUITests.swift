@@ -37,7 +37,7 @@ final class ScreensUITests: DemoCase {
     back()
     open("post")
     shot("draft")
-    app.buttons["Open full screen"].firstMatch.tap()
+    tap("action.edit")
     see("draft.text")
     shot("draft-edit")
     tap("card.done")
@@ -89,7 +89,7 @@ final class ScreensUITests: DemoCase {
     shot("empty")
   }
 
-  private func back() { app.navigationBars.buttons.firstMatch.tap() }
+  private func back() { tap("header.back") }
 
   func testTalksLight() { talks() }
   func testTalksDark() {

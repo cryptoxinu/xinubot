@@ -10,8 +10,7 @@ struct TabsView: View {
   @Environment(\.dynamicTypeSize) private var size
 
   var body: some View {
-    let id = model.state[block.id]?.text
-    let open = block.tabs.firstIndex { ($0.id ?? $0.title) == id } ?? 0
+    let open = model.openTab(block)
     VStack(alignment: .leading, spacing: form == .card ? KitSpace.card : KitSpace.page) {
       if size.isAccessibilitySize {
         VStack(alignment: .leading, spacing: 0) { names(open) }

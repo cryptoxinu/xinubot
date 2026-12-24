@@ -14,17 +14,17 @@ final class CardUITests: DemoCase {
     isGone("action.\(action)")
   }
 
-  /// The card on a screen of its own, and back.
-  private func openFully(_ kind: String) {
-    app.buttons["Open full screen"].firstMatch.tap()
-    see("card.done").tap()
-    isGone("card.done")
-    see("card.\(kind)")
-  }
-
+  /// A short text is all there. A long one ends with the way to the rest, on a screen of its own.
   func testText() {
     show("text")
-    openFully("text")
+    XCTAssertFalse(element("text.more").exists)
+    start("cards.text")
+    open("poppy")
+    tap("text.more")
+    seeText("Paragraph 9 of the letter.")
+    tap("card.done")
+    isGone("card.done")
+    see("card.text")
   }
 
   func testTable() {

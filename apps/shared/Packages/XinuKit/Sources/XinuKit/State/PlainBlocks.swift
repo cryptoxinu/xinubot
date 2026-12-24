@@ -1,0 +1,177 @@
+import XinuProtocol
+
+/// A part that this app has no drawing for says what it holds as a list. One that has no words is left out, and no
+/// screen ever says that something cannot be shown yet.
+extension KitView {
+  var inPlainWords: KitView {
+    var gone: Set<BlockId> = []
+    var view = self
+    view.blocks = blocks.compactMap { block in
+      let plain = block.inPlainWords
+      if plain == nil { gone.insert(block.id) }
+      return plain
+    }
+    guard !gone.isEmpty else { return view }
+    // A heading over nothing goes as well.
+    while true {
+      let empty = view.blocks.filter { block in
+        if case .tabs = block { return false }
+        return !block.inside.isEmpty && block.inside.allSatisfy(gone.contains)
+      }
+      if empty.isEmpty { return view }
+      gone.formUnion(empty.map(\.id))
+      view.blocks.removeAll { gone.contains($0.id) }
+    }
+  }
+}
+
+extension Block {
+  private static let undrawn: Set<String> = ["map", "board", "tree", "drawing", "timer"]
+
+  /// The block itself where it is drawn, and nothing where it has no words.
+  var inPlainWords: Block? {
+    let list: ListBlock
+    switch self {
+    case .map(let map): list = map.plain
+    case .board(let board): list = board.plain
+    case .tree(let tree): list = tree.plain
+    case .drawing(let drawing): list = drawing.plain
+    case .timer(let timer): list = timer.plain
+    case .unknown(_, let raw): list = Self.plain(raw)
+    // The host had such a part and sends only that it is not there.
+    case .leftOut(let block) where block.why == .notYet && Self.undrawn.contains(block.was):
+      return nil
+    default: return self
+    }
+    return list.rows.isEmpty && list.title == nil ? nil : .list(list)
+  }
+
+  /// What a kind of a newer version says: its title, and the things in it that have one.
+  private static func plain(_ raw: JSONValue) -> ListBlock {
+    guard case .object(let fields) = raw else { return ListBlock(id: "", rows: []) }
+    func title(_ fields: JSONObject) -> String? {
+      ["title", "label", "name"].lazy.compactMap { fields[$0]?.text }.first
+    }
+    let lists = fields.keys.sorted().map { key -> [ListRow] in
+      guard case .array(let items) = fields[key] else { return [] }
+      return items.compactMap { item in
+        guard case .object(let item) = item, let title = title(item) else { return nil }
+        return ListRow(title: title, detail: item["detail"]?.text)
+      }
+    }
+    return ListBlock(
+      id: fields["id"]?.text ?? "", title: title(fields),
+      rows: lists.max { $0.count < $1.count } ?? [])
+  }
+}
+
+/// "Kim has the birthday" says why one row stands out.
+private func detail(_ parts: String?..., pick: Bool?, means: String?) -> String? {
+  (parts + [pick == true ? means : nil]).compactMap(\.self).nonEmpty?.joined(separator: " · ")
+}
+
+extension MapBlock {
+  fileprivate var plain: ListBlock {
+    let lead: ListBlock.Lead? =
+      stops.contains { $0.state != nil }
+      ? .state : stops.contains { $0.at != nil } ? .time : route == true ? .number : nil
+    return ListBlock(
+      id: id, when: when, title: title, aside: aside, lead: lead,
+      rows: stops.map {
+        ListRow(id: $0.id, title: $0.title, detail: $0.place, state: $0.state, at: $0.at)
+      })
+  }
+}
+
+extension BoardBlock {
+  fileprivate var plain: ListBlock {
+    let tokens = lanes.flatMap(\.tokens)
+    let lead: ListBlock.Lead? =
+      tokens.contains { $0.emoji != nil }
+      ? .emoji : tokens.contains { $0.letters != nil } ? .letters : nil
+    return ListBlock(
+      id: id, when: when, title: title, aside: aside, lead: lead,
+      rows: lanes.flatMap { lane in
+        lane.tokens.map {
+          ListRow(
+            id: $0.id, title: $0.title, detail: detail(pick: $0.pick, means: means),
+            emoji: $0.emoji, letters: $0.letters, group: lane.title, pick: $0.pick,
+            cells: $0.cells)
+        }
+      }, more: more)
+  }
+}
+
+extension TreeBlock {
+  /// The two of a pair with their score, round by round; in any other tree each one and where it leads.
+  fileprivate var plain: ListBlock {
+    let names = Dictionary(nodes.map { ($0.id, $0.title) }) { first, _ in first }
+    let rows = nodes.compactMap { node -> ListRow? in
+      let sides = node.sides ?? []
+      let pair = sides.map(\.title).nonEmpty?.joined(separator: " – ")
+      guard let title = node.title ?? pair else { return nil }
+      let scores = sides.compactMap { $0.score.flatMap { Value($0) } }
+      let score =
+        scores.count == sides.count && scores.count == 2
+        ? scores.compactMap(\.plainWords).joined(separator: " – ") : nil
+      let won = score == nil ? sides.first { $0.won == true }.map { KitWords.won($0.title) } : nil
+      let next = sides.isEmpty ? node.to.flatMap { names[$0] ?? nil }.map { "→ \($0)" } : nil
+      return ListRow(
+        id: node.id, title: title,
+        detail: detail(node.detail, won, next, pick: node.pick, means: means),
+        end: score.map { .text($0) }, group: node.round, pick: node.pick)
+    }
+    return ListBlock(
+      id: id, when: when, title: title, aside: aside, lead: kind == .chain ? .number : nil,
+      rows: rows)
+  }
+}
+
+extension DrawingBlock {
+  /// Who sits where, or what else has a name in it.
+  fileprivate var plain: ListBlock {
+    let seats = shapes.filter { $0.kind == .seat && $0.title != nil }
+    let named = seats.isEmpty ? shapes : seats
+    return ListBlock(
+      id: id, when: when, title: title, aside: aside,
+      rows: named.compactMap { shape in
+        shape.title.map {
+          ListRow(
+            id: shape.id, title: $0, detail: detail(pick: shape.pick, means: means),
+            pick: shape.pick)
+        }
+      })
+  }
+}
+
+extension TimerBlock {
+  private static let minute = 60
+
+  /// How long it is, or when it ends. Nothing runs down.
+  fileprivate var plain: ListBlock {
+    let isWhole = (seconds ?? 0) % Self.minute == 0
+    let length = seconds.map { Value.number(Double(isWhole ? $0 / Self.minute : $0)) }
+    return ListBlock(
+      id: id, when: when, lead: until == nil ? nil : .time,
+      rows: [ListRow(title: label, end: until == nil ? length : nil, at: until)],
+      unit: isWhole ? "min" : "s")
+  }
+}
+
+extension Value {
+  fileprivate init?(_ scalar: Scalar) {
+    switch scalar {
+    case .number(let number): self = .number(number)
+    case .text(let text): self = .text(text)
+    case .flag, .unknown: return nil
+    }
+  }
+
+  fileprivate var plainWords: String? {
+    switch self {
+    case .number(let number): Said.number(number)
+    case .text(let text): text
+    default: nil
+    }
+  }
+}

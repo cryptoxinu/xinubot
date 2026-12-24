@@ -83,24 +83,51 @@ import XinuProtocol
     #expect(details == ["Until 16:25 · 4C", "Until 7 May", nil])
   }
 
-  /// A block that this app has no drawing for says so, and everything around it stays.
-  @Test func anOlderAppShowsTheRest() throws {
+  /// A block that this app has no drawing for shows its words as a list, and one without words is not there.
+  @Test func anOlderAppShowsTheWords() throws {
     let newer = """
-      {"v":1,"id":"vw_01JZ0000000000000000000099","rev":1,"title":"New","lead":"n",
-       "blocks":[{"type":"stat","id":"n","value":3},{"type":"hologram","id":"h","of":"tomorrow"}]}
+      {"v":1,"id":"vw_01JZ0000000000000000000099","rev":1,"title":"New","lead":"h",
+       "blocks":[{"type":"section","id":"s","title":"Over nothing","blocks":["h"]},
+       {"type":"hologram","id":"h","of":"tomorrow"},{"type":"stat","id":"n","value":3},
+       {"type":"shelf","id":"b","title":"Books","books":[{"title":"Emma","detail":"Austen"},{"name":"Dune"}]}]}
       """
-    let view = try JSONDecoder().decode(KitView.self, from: Data(newer.utf8))
-    let compose = Compose(KitModel(view))
-    #expect(compose.top.count == 2)
-    guard case .unknown = compose.top[1] else {
-      Issue.record("a block of a newer app was read as one of this")
-      return
+    let compose = Compose(
+      KitModel(try JSONDecoder().decode(KitView.self, from: Data(newer.utf8))))
+    #expect(compose.top.map(\.id) == ["n", "b"])
+    #expect(compose.lead?.id == "n")
+    guard case .list(let books)? = compose.top.last else { return #expect(Bool(false)) }
+    #expect(books.title == "Books" && books.rows.map(\.title) == ["Emma", "Dune"])
+    #expect(books.rows.map(\.detail) == ["Austen", nil])
+  }
+
+  @Test func whatIsNotDrawnYetIsReadAsAList() {
+    func rows(_ number: Int, _ id: BlockId) -> [XinuProtocol.ListRow] {
+      guard case .list(let list)? = Drawn.id(number).model().view.block(id) else { return [] }
+      return list.rows
     }
-    let bare = KitView(
-      id: view.id, rev: 1, title: "New", lead: "n", blocks: [view.blocks[0]])
-    let page = { (view: KitView) in
-      size(of: KitPage(KitModel(view), bot: .app) { _ in }.drawnStill(at: .now), width: 353).height
+    #expect(rows(4, "map").map(\.title).prefix(2) == ["Airport", "Rondo"])
+    #expect(rows(4, "map").map(\.state).prefix(3) == [.done, .now, nil])
+    #expect(rows(5, "room").count == 8 && rows(5, "room")[1].detail == "Kim has the birthday")
+    #expect(rows(6, "tiers").map(\.group).prefix(3) == ["S", "S", "A"])
+    #expect(rows(7, "fold").map(\.title) == ["until the third fold"])
+    let cup = Drawn.all.lazy.map { $0.model().view }.compactMap { $0.block("cup") }.first
+    guard case .list(let pairs)? = cup else { return #expect(Bool(false)) }
+    #expect(pairs.rows.first?.title == "Kim – Tam" && pairs.rows.first?.end == .text("3 – 1"))
+    #expect(pairs.rows[5].detail == "Today at 12:30 · The next match")
+    let timers = [(720, "12 min"), (4500, "1 h 15"), (45, "45 s")]
+    for (seconds, said) in timers {
+      let timer = Block.timer(TimerBlock(id: "t", label: "Eggs", seconds: seconds))
+      guard case .list(let list)? = timer.inPlainWords else { return #expect(Bool(false)) }
+      #expect(list.rows[0].end?.amount(unit: list.unit, Drawn.clock) == said)
     }
-    #expect(page(view) > page(bare) + 20)
+  }
+
+  /// The host names a part that the apps do not draw. Its sentence is an apology, so it goes; a fault stays.
+  @Test func noScreenSaysNotYet() {
+    func left(_ was: String, _ why: LeftOutBlock.Why) -> Block? {
+      Block.leftOut(LeftOutBlock(id: "x", was: was, why: why, text: "One part")).inPlainWords
+    }
+    #expect(left("map", .notYet) == nil)
+    #expect(left("map", .fault) != nil && left("list", .notYet) != nil)
   }
 }

@@ -91,7 +91,7 @@ import XinuProtocol
 
   /// No word of the validator is among those the kit draws for a part that is missing.
   @Test func aPartThatIsMissingIsSaidInWords() {
-    for words in [KitWords.needsNewerApp, KitWords.isChecking("Ledger"), KitWords.notChecked] {
+    for words in [KitWords.isChecking("Ledger"), KitWords.notChecked] {
       #expect(words.firstMatch(of: /[_\/\[\]{}]|[0-9]/) == nil)
     }
   }

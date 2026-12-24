@@ -7,11 +7,25 @@ import XinuCompat
 public struct BotTint: Sendable {
   private let light: UInt32
   private let dark: UInt32
+  /// What is done in the colour of this bot would read as a fault.
+  let isNearDanger: Bool
 
   public init(_ colour: AvatarColour) {
     light = colour.rgb
     dark = colour == .ink ? AvatarColour.inkInTheDark : colour.rgb
+    let turn = Shade(colour.rgb).hue - Shade(Tint.Pair.danger.light).hue
+    let gap = (turn + 540).truncatingRemainder(dividingBy: 360) - 180
+    isNearDanger = colour != .ink && colour != .slate && Self.nearDanger.contains(gap)
   }
+
+  /// In degrees of hue from the red of a fault: crimson, red and orange; no pink, no brown, no yellow.
+  private static let nearDanger = -20.0...30.0
+
+  /// What is done, and how far it has come: a check, the way behind it, a bar. Red says "failed" and "stop" only.
+  public var done: Color { isNearDanger ? Tint.ink : full }
+
+  /// A check on the colour of what is done.
+  public var onDone: Color { isNearDanger ? Tint.onInk : onFull }
 
   /// Lines, bars, dots, and the ground of a mark. Words never stand on it.
   public var full: Color { Compat.colour(light: light, dark: dark) }

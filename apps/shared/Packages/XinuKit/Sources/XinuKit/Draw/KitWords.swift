@@ -47,6 +47,7 @@ enum KitWords {
   static var holds: String { String(localized: "Kept") }
   static var less: String { String(localized: "Less") }
   static var more: String { String(localized: "More") }
+  static var edit: String { String(localized: "Edit") }
   static var choose: String { String(localized: "Choose") }
 
   // MARK: Charts
@@ -90,18 +91,7 @@ enum KitWords {
 
   // MARK: Parts that are not there
 
-  static var needsNewerApp: String { String(localized: "A part needs a newer app") }
-  static func notYet(_ part: String) -> String { String(localized: "\(part): not yet") }
-  static func part(_ block: Block) -> String {
-    switch block {
-    case .map: String(localized: "Map")
-    case .board: String(localized: "Board")
-    case .tree: String(localized: "Tree")
-    case .drawing: String(localized: "Plan")
-    case .timer: String(localized: "Timer")
-    default: String(localized: "A part")
-    }
-  }
+  static func won(_ name: String) -> String { String(localized: "\(name) won") }
   static func isChecking(_ bot: String) -> String { String(localized: "\(bot) is checking it.") }
 
   static var nothingYet: String { String(localized: "Nothing here yet") }

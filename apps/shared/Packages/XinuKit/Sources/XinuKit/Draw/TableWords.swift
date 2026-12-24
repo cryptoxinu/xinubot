@@ -7,6 +7,8 @@ import XinuProtocol
 struct TableWords {
   let block: TableBlock
   let clock: Clock
+  /// The column that the rows stand in the order of, where it holds numbers.
+  let ranked: Column?
   let groups: [Group]
   /// What was not checked or failed, below the others.
   let notes: [TableRow]
@@ -18,9 +20,12 @@ struct TableWords {
     let more: String?
   }
 
-  init(_ block: TableBlock, _ clock: Clock, _ parts: [KitPart] = []) {
+  /// `sort` is the order that stands now: "-fit".
+  init(_ block: TableBlock, _ clock: Clock, _ parts: [KitPart] = [], sort: String? = nil) {
     self.block = block
     self.clock = clock
+    let key = (sort ?? block.sort).map { $0.hasPrefix("-") ? String($0.dropFirst()) : $0 }
+    ranked = block.columns.dropFirst().first { $0.key == key && Self.isNumber($0) }
     let facts = block.columns.dropFirst().filter { $0.kind != nil && $0.kind != .text }
     let isNote = { (row: TableRow) in
       (row.keep == true || row.state == .notChecked || row.state == .problem)
@@ -173,7 +178,9 @@ struct TableWords {
     words.action = row.action
     if let state = row.state { words.lead = .state(state) }
     var used = Set([name?.key].compactMap(\.self))
-    if let end = isNarrow ? deciding : total {
+    // What the order goes by stands at the right, and what decides is the first thing under the name.
+    let last = ranked ?? (isNarrow ? deciding : total)
+    if let end = last {
       used.insert(end.key)
       if end.kind == .score {
         words.score = row.cells[end.key]?.double
@@ -190,8 +197,8 @@ struct TableWords {
       }
       if isNarrow, let total { used.insert(total.key) }
     }
-    let last = isNarrow ? deciding : total
-    let rest = block.columns.filter { column in
+    let first = isNarrow ? [deciding].compactMap(\.self) : []
+    let rest = (first + block.columns.filter { !first.contains($0) }).filter { column in
       !used.contains(column.key) && !(last.map { isSaid(row, column, by: $0) } ?? false)
     }.compactMap { column in
       fact(row, column)
