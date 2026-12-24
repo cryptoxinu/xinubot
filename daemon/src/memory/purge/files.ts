@@ -141,6 +141,7 @@ export interface HomeHit {
   lines: string[];
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
+export const pathRef = (digest: Digest, path: string): string => `path:${digest(path)}`;
 
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
@@ -153,7 +154,7 @@ export async function searchHome(
   if (old.length === 0) return [];
   for await (const { path, blobId, text } of home.versions()) {
     if (find(path) !== null) {
-      const ref = `path:${digest(path)}`;
+      const ref = pathRef(digest, path);
       const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
       hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
     }
@@ -183,7 +184,7 @@ export async function removeFromHome(
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
-      if (refs.has(`path:${o.digest(path)}`)) {
+      if (refs.has(pathRef(o.digest, path))) {
         paths.add(path);
         return null;
       }
@@ -223,6 +224,12 @@ function* filesIn(root: string, folder: string): Generator<string> {
   if (!existsSync(at)) return;
   for (const e of readdirSync(at, { recursive: true, withFileTypes: true }))
     if (e.isFile()) yield join(e.parentPath, e.name);
+}
+/** The files of these runs, as `removeFiles` knows them. */
+export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+  return runs.flatMap((run) =>
+    [...filesIn(root, join('workspaces', run))].map((path) => fileRef(digest, root, path)),
+  );
 }
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;

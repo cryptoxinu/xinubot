@@ -114,3 +114,10 @@ export function refuseOrphans(): void {
   const [first] = faultsOf().orphans;
   if (first !== undefined) throw new XinuError('conflict', first);
 }
+
+/**
+ * How `Labels.privateSources` names an account, or one conversation or file in it. Whatever a connector hands to a bot
+ * carries it, so that "Also forget what it read" finds the text and everything that was made with it.
+ */
+export const sourceRef = (accountId: string, inside?: string): string =>
+  inside === undefined ? accountId : `${accountId}/${inside}`;
