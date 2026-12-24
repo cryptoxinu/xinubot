@@ -62,6 +62,12 @@ export interface Script {
   answer?: (seen: Seen) => Turn | undefined;
 }
 
+/** For a test in which nothing that the owner says is worth keeping: answers the reading of memory, and no other request. */
+export const nothingToKeep = (seen: Seen): Turn | undefined =>
+  seen.blocks.some((b) => b.text?.includes('<owner_said>') === true)
+    ? { events: [{ text: '{"items":[]}' }, { stop: 'end' }] }
+    : undefined;
+
 /** One request, in whichever format it came. A body never holds the marks. */
 export interface Seen {
   provider: string;

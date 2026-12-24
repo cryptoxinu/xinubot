@@ -67,6 +67,8 @@ export class FakeHelper {
   readonly calls: { method: string; params: Json }[] = [];
   readonly secrets: Map<string, string>;
   readonly transport: HelperTransport;
+  /** The owner says yes at the Mac only when this is over. */
+  ownerThinks: Promise<void> = Promise.resolve();
   readonly #o: FakeHelperOptions;
   readonly #stream: Duplex;
   readonly #answers = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
@@ -240,8 +242,9 @@ export class FakeHelper {
     }
   }
 
-  /** The owner says yes at once. For a pairing the daemon hears it first, and its answer is the answer. */
+  /** The owner says yes. For a pairing the daemon hears it first, and its answer is the answer. */
   async #agrees(purpose: JsonObject): Promise<boolean> {
+    await this.ownerThinks;
     if (purpose['kind'] !== 'pair') return true;
     const { body } = purpose['request'] as { body: string };
     const { approvePub } = JSON.parse(body) as { approvePub?: string };

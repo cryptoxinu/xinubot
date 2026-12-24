@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { GONE, killOnEnd, onEnd } from '../../../daemon/test/support/on-end.ts';
 
 const MAIN = join(import.meta.dirname, '../../src/main.ts');
 
@@ -24,20 +25,18 @@ export interface Running {
 /** The program with a home folder of its own, as somebody runs it in a terminal. */
 export class Xinu {
   readonly home: string;
+  readonly #t: TestContext;
   readonly #main: string;
   readonly #now: number | undefined;
 
   /** `now`: what its clock shows, when the daemon has a clock of the test. */
   constructor(t: TestContext, o: { now?: number; main?: string } = {}) {
     this.home = mkdtempSync(join(tmpdir(), 'xinu-home-'));
+    this.#t = t;
     this.#main = o.main ?? MAIN;
     this.#now = o.now;
-    t.after(() => rmSync(this.home, { recursive: true, force: true }));
-    t.after(() => {
-      for (const p of this.#all) p.kill('SIGKILL');
-    });
+    onEnd(t, () => rmSync(this.home, GONE));
   }
-  readonly #all: ChildProcess[] = [];
 
   get folder(): string {
     return process.platform === 'darwin'
@@ -54,7 +53,7 @@ export class Xinu {
       this.#now === undefined ? [] : ['--import', `data:text/javascript,${encodeURIComponent(clock)}`];
     // A session of its own has no terminal, wherever the tests run.
     const p = spawn(process.execPath, [...flags, this.#main, ...args], { env, detached: true });
-    this.#all.push(p);
+    killOnEnd(this.#t, p);
     let out = '';
     let err = '';
     p.stdout.on('data', (part: Buffer) => (out += part.toString()));

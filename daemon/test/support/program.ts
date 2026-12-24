@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline';
 import type { Duplex, Readable } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { FakeHelper } from './fake-helper.ts';
+import { killOnEnd } from './on-end.ts';
 
 const MAIN = join(import.meta.dirname, '../../src/main.ts');
 
@@ -37,7 +38,7 @@ export function program(
   delete env['NODE_TEST_CONTEXT'];
   const args = [...(o.flags ?? []), o.main ?? MAIN, '--data', root, '--port', String(port)];
   const p = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
-  t.after(() => p.kill('SIGKILL'));
+  killOnEnd(t, p);
   const helper = new FakeHelper({
     ...{ fixtures: {}, stream: p.stdio[3] as Duplex },
     secrets: Object.fromEntries(macs.get(root) ?? []),

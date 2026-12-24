@@ -20,6 +20,8 @@ export interface Given {
   developer: string | null;
   runtime?: Runtime | null;
   mark?: string;
+  /** The port of this Mac behind which our own proxy decides where the job may go. */
+  proxy?: number;
 }
 
 const TOOLS = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec', '/usr/lib', '/usr/share', '/System'];
@@ -56,7 +58,7 @@ const rule = (says: string, filters: string): string => (filters === '' ? '' : `
  * The macOS sandbox of one job (rule 19). It denies by default, the last rule that fits wins, and every process that
  * the job starts is in it for good. No network, no service, no other process: only what is listed.
  */
-export function profile(r: Reach, { developer, runtime = null, mark }: Given): string {
+export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Given): string {
   const tools = developer === null ? [] : [developer];
   const sensitive = sensitivePatterns()
     .map((p) => `(regex #"${p}")`)
@@ -135,6 +137,7 @@ export function profile(r: Reach, { developer, runtime = null, mark }: Given): s
     `(deny file-read* file-write* file-link process-exec\n  ${sensitive})`,
     // The runtime that ships lies in our own app, which is on that list. This one file is open, and nothing beside it.
     rule('allow file-read* process-exec', each('literal', program)),
+    ...(proxy === undefined ? [] : [`(allow network-outbound (remote tcp "localhost:${proxy}"))`]),
     // The first two leave the group of the job. What the others make would be there after its end.
     rule('deny syscall-unix', KEPT_CALLS.map((name) => `(syscall-number SYS_${name})`).join(' ')),
     '',

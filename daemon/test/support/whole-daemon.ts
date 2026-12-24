@@ -18,7 +18,9 @@ import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { signed } from './engine-start.ts';
 import { FakeHelper } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
+import type { FixtureWeb } from './fixture-web.ts';
 import { until } from './model-lab.ts';
+import { onEnd } from './on-end.ts';
 import { freePort } from './program.ts';
 import { quickStore } from './quick-store.ts';
 import { ScriptedClients, type ScriptedDevice } from './scripted-client.ts';
@@ -118,6 +120,13 @@ export async function wholeDaemon(
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule) => DaemonModule;
+    /** The internet that the module `web` reaches, and the keys of the services on it. */
+    web?: Pick<FixtureWeb, 'net' | 'ca'>;
+    secrets?: Record<string, string>;
+    /** The module of this name throws when it starts to work. */
+    broken?: string;
+    /** The module of this name is not there. */
+    without?: string;
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.root ?? tempRoot(t);
@@ -143,7 +152,7 @@ export async function wholeDaemon(
   });
   const mac = new FakeHelper({
     fixtures: {},
-    secrets: { [KEY]: 'a-key-of-the-test' },
+    secrets: { [KEY]: 'a-key-of-the-test', ...o.secrets },
   });
   let link!: HelperLink;
 
@@ -193,14 +202,19 @@ export async function wholeDaemon(
       });
     },
   });
+  const web = o.web === undefined ? undefined : { net: o.web.net, ca: o.web.ca };
+  const broken = (): Promise<void> => Promise.reject(new Error('broken by the test'));
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address }, () => link).map((e) => {
-        const module = { ...(o.swap?.(e.module) ?? e.module) };
-        if (module.name === 'memory' && o.background !== true) delete module.work;
-        return { ...e, module };
-      }),
+      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
+        .filter((e) => e.module.name !== o.without)
+        .map((e) => {
+          const module = { ...(o.swap?.(e.module) ?? e.module) };
+          if (module.name === 'memory' && o.background !== true) delete module.work;
+          return { ...e, module };
+        })
+        .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
       { module: extra },
     ],
     steps: {
@@ -233,7 +247,7 @@ export async function wholeDaemon(
     if (!ended) await running.stop();
     ended = true;
   };
-  t.after(stop);
+  onEnd(t, stop);
   if (o.root === undefined) store.tx(setUp);
 
   const phone = await new ScriptedClients(t, { port, clock })
