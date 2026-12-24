@@ -1173,7 +1173,8 @@ with "Draft a reply" (`asks_owner`). Automations carry holds, each with a cause 
 `high` priority are never held for it. A signed change of a bot's tools or mode lists its automations on the same sheet
 and approves them at the new digest. A recipe's automations may be turned on from one sheet with one signature that
 names each digest. A trigger's `tz` may be `owner`. A script not yet approved is tested offline with recorded input, in
-every mode.
+every mode. (From lane L91a one function decides when anything unasked speaks, for all bots together: quiet hours,
+the daily cap and the hold `unread` are its rules, R-437 to R-441.)
 
 **R-121. Browsing without questions nobody can judge.** An address the model composed in a context that is both
 `untrusted` and `private` is refused with `use_search`: the model goes through a search result, or asks the owner for
@@ -1943,7 +1944,11 @@ the push. The owner can also make one in the app with no model. One the owner wo
 hours and the daily cap and is not counted among the 20 free things; one a bot made by itself follows both and is
 counted. A single reminder that was missed is delivered when the host is back, up to 30 days late, and says when it
 was due. **One place for each.** Xinu Bot's reminders are L19a's. An item in the owner's Apple Reminders lists is
-L23's, made only when the owner asks for that. A reminder that follows a tracker row is L24's.
+L23's, made only when the owner asks for that. A reminder that follows a tracker row is L24's. (From lane L91a,
+section 28 adds to this rule: any wording, read by code first (R-445); waiting for a place, a person, an event, the
+weather or a condition (R-446); nag, snooze by talking and done seen by itself (R-447); the next firings held by the
+phone, so that a reminder is on time while the host is down (R-448); and the lists of Apple's app in step, with one
+speaker for each reminder (R-449). "Late" then holds only for what a device did not hold.)
 
 **R-166. Code first, enforced by code.** A job that repeats takes the first form that can do it: a source or a job
 that ships; a script; a script that checks, with a model behind it only when the check found something; a prompt
@@ -3755,3 +3760,527 @@ message over the old way, and nobody pairs again. The way back known to work tod
 | Tailscale Funnel | A public address that anybody can call, in beta, with limits it does not publish |
 | Cloudflare Tunnel | Needs an account and a domain, ends the encryption at Cloudflare unless we seal inside it, and closes idle sockets |
 | The relay on the host itself behind a tunnel | It falls with the host's own network, and brings the tunnel's faults back |
+
+## 28. What the bots do unasked, and when they speak
+
+The owner's word of 2026-12-23: the bots do anything they can and are proactive, they make his life easier with
+reminders, calendars and tracking above all, and the result is reliable and a tool he uses every day without ever
+needing to change. Earlier and standing: systems that need no AI credits come first, nothing drains while idle, the
+bot infers and acts, there is no "save this", no needless question and no screen that looks like settings.
+
+The plan was judged against seven real days of his before anything was designed: a working day with meetings, a
+travel day, a day with a sick child, a quiet Sunday, a day offline, a day on which a source is wrong, and his first
+day with the app (`CHANGES.md`, entry 310). In 44 moments of those days the plan did nothing in 23, came late in 6,
+was annoying in 8 and needed him to set something up in 7. Rules R-430 to R-459 repair that with the smallest set
+that holds: code that notices, one place that decides when anything speaks, reminders that hold, a calendar that is
+checked before the day, tracking by talking, and one screen that carries the day. Lane L91 builds it
+(`lanes/L91-unasked-work-and-attention.md`). Section 26 (tasks he teaches) and section 27 (screens that bots compose)
+are other designs; this section says what it needs of them and draws nothing.
+
+What does not change: every effect passes the policy engine; a message to another person that he did not ask for is
+shown before it goes; nothing is paid (R-158); no invitation is answered by a bot (L21, rule 10); a day on which
+nothing happens costs nothing (R-167); the morning is one card (R-120).
+
+**R-430. Seven days are the measure.** `06-verification.md`, section 4.30, holds the seven days as scripts, a
+simulated month with planted signals, and the journeys OJ50 to OJ61. A slice of L91 merges only when its days and its
+part of the month pass, and the gate "Daily" is signed only when the whole month passes on the merged code and he has
+judged what only he can judge (R-459). A figure that is not met is reported as not met; the kind of find it belongs
+to is then shown as rows only, and is never removed quietly.
+
+**R-431. A find.** A find is one thing code noticed that he would want to know or have done. It is a row, not a
+message.
+
+| Part | Holds |
+|---|---|
+| Kind | One of a closed list (R-432) |
+| Space | Exactly one. A find never joins two spaces |
+| Subject | A stable key made by code from the thing itself: the thread and the sentence, the sender's registrable domain with the reference or with amount and day, the carrier's number, the two events. One subject is one find, however often its source is read |
+| Evidence | The ids of the messages, events, rows or items it came from, with the labels of each. No copy of their text beyond one quoted sentence of at most 200 characters |
+| Why | One sentence in a fixed pattern, written by code (R-442) |
+| Clock | The time after which the yes is of no use, and the lead its kind needs |
+| Prepared | What was done before he was told (R-434), each with its undo |
+| State | `found`, `prepared`, `told`, `yes`, `closed` (done was seen, R-433), `ended` (its time passed), `not_right`, `dismissed` |
+
+Only finders make finds. A finder is code that ships in `xinud`, registered by name, started by a change at its
+source and by nothing else: it has no timer of its own and makes no model request. No tool, no model answer and no
+text from outside creates a find, sets its kind, its clock or its worth. A bot can read finds of its space and can
+act on one as the owner's choice says; it cannot make one speak.
+
+**R-432. What is noticed.** Each row is one finder. "Code" is the whole test: where code cannot decide, there is no
+find. Word lists are files in the repository, one for each language the apps ship in.
+
+| Kind | Signal | Code that finds it | Done before he is told | The yes |
+|---|---|---|---|---|
+| `promise` | He told a person he will do something | In a message of his own (mail, text, Slack, Telegram), outside quoted text: a first-person phrase of the list of commitments with a day that code parses, else 3 working days. The memory pass of L12 hands over the same from his words in a chat | A reminder for the morning of the day; the newest file he exchanged with that person, by name | "Draft it", "Done", "Later" |
+| `waits_for_you` | A person he writes to asked him something and has no answer | A message to him alone or among at most 5 (To, a direct text, a mention) from a person in `contacts_sent`, with a question mark or a phrase of the list of requests; nothing of his in that thread since; older than twice his median time to answer that person, at least 1 working day and at most 5 | A draft of the answer, when R-434 allows it | "Open draft", "Answered elsewhere", "Later" |
+| `no_answer` | He asked and nothing came back | His own message with a question to at most 3 people; no answer in the thread; older than twice that person's median time to answer him, at least 2 working days and at most 7 | A nudge of at most 3 sentences as a draft in the same thread, when R-434 allows it | "Open nudge", "Let it be", "Later" |
+| `bill` | An amount is due on a day | The mail's own structured data for an invoice where it has it; else an amount with a currency and a day after a word of the list for "due", from a sender he had mail from before. The key is the sender's registrable domain with the reference, or with amount and day | A reminder 3 days before and on the morning of the day; the attached file, by name. Nothing is paid | "Remind me", "Paid", "Not mine" |
+| `renewal` | A subscription renews, or a trial ends | Two or more receipts of one sender with one amount at an even distance (a month, a quarter, a year) inside 13 months; or a sentence of the list for renewals with a day | A row 7 days before with the amount, the period and the day of his last own mail to them; the sender's own link to cancel, unchanged and unopened, when its mail holds one | "Keep", "Remind me to cancel", "Draft a cancellation" |
+| `delivery` | A parcel is on its way | The mail's structured data for a parcel; else a number in a carrier's form whose check digit holds, beside a word of the list for shipping. Later mails with the same number move its state | A row; "arrives today" on the day | None is needed. "Not mine" |
+| `birthday` | A person he knows has a birthday | The birthday field of a contact of the space, and the birthday calendars of its accounts | A row 3 days before with the last contact; on the morning a draft, when he wrote to this person in the last 12 months and R-434 allows it | "Open draft", "Skip this year" |
+| `expiry` | A paper, a card or a registration runs out | A plain date field of a vault item (R-310); a date field of a tracker that its schema marks as an end; a sentence of the list for "valid until" with a day, from a sender he had mail from before. Lead: an identity paper 7 months, and at once when a trip of the trips tracker ends less than 6 months before it; a card 30 days; anything else 14 days | A reminder at the lead; for a trip, a line on the trip | "Remind me", "Renewed", "Not needed" |
+| `conflict` | Two things of his cannot both happen | R-450 | The two side by side; the one to move named by code, with 3 free times | "Move it", "Keep both" |
+| `change` | A plan moved | R-453 | One card with every consequence | Each line is one tap |
+| `meeting` | A meeting is worth a look before it starts | R-451 | The sheet | "Open" |
+| `repeat` | He does the same again and again | Three reminders of his own wording, equal without case and figures, at an even distance; three rows of one tracker at an even distance. Jobs are R-166's, and tasks he teaches are section 26's | The repeating reminder, staged and not yet on | "Make it repeat", "No" |
+
+A price is watched only when he asked for it or took an offer, as scenario S7 has it. Trips stay L24's: their
+changes and reminders go through R-437 like everything else, and are still exempt as L19's rule 26 says.
+
+**R-433. Done is seen, and a find ends by itself.** Each kind has one test in code that ends it without a word of
+his. A find that ends this way is `closed`, shows one line in Today for the rest of the day ("Closed: you wrote to
+[name] at 14:02") with Undo, and takes its reminders and holds with it.
+
+| Kind | Closed when |
+|---|---|
+| `promise` | A later message of his in that thread, or to that person in the space, carries a file or a link; or he says done |
+| `waits_for_you` | Any message of his to that person after the ask, on any channel of the space |
+| `no_answer` | An answer of that person in the thread |
+| `bill` | A receipt with the same reference, or the same amount, authenticated from the registrable domain of the bill; from L43a on, a matching row of an account he connected. A message from any other domain that says "paid" closes nothing and is one row |
+| `renewal` | Its day passes and the next receipt moves it on; a confirmation of cancellation from the same domain ends it for good |
+| `delivery` | "Delivered" for the same number |
+| `expiry` | The date of its item or row changes, or he says "Renewed" and gives the new date |
+| `conflict`, `change` | One of the two moves, is declined or is cancelled; every line was handled |
+
+Every find also has a last day by its kind. On that day it becomes `ended` with no message: a find never nags, and
+a nag exists only for a reminder he asked to be nagged about (R-447). A close that came from a message of another
+person can always be undone, and its line names that message.
+
+**R-434. Prepared before he is told, and only what one tap takes back.** With no word of his a bot may prepare, for
+a find: a draft; a reminder; an event with nobody else on it ("Hold"); a row in a tracker it may write; a file
+found, by name; a list of times or options. It may not: send or post, answer an invitation, change or delete an
+event that has other people, open a link from a message, fill a form, pay, book, or sign in anywhere. A run that
+prepares has a closed list of tools for exactly this, and the unattended gate of L06 refuses everything else at
+evaluation and again at dispatch. "Not right" on the find takes back everything it prepared in one transaction.
+
+Preparation that needs a model is done ahead only when all of this holds: he acted in the last 24 hours; the find's
+worth is 50 or more (R-438); the voice for that reader is qualified (R-119); fewer than 4 such drafts were made
+today; and the balance `prepare`, 0.30 dollars a day inside the unattended share (R-071), has room. Otherwise the
+row carries the button and the work starts at his tap, as his own request.
+
+**R-435. The yes is one tap, and a send is still his.** A find shows at most two choices and, behind one more
+control, "Not right", "Less like this" and "Open the source". A choice that sends nothing and gives nothing away
+(a reminder, a hold, "Paid", "Later", "Keep") is taken from the card, from Today and from the notification, with no
+signature. A choice that leads to a message for another person opens that draft, and the draft goes by his signed
+Send or by the choices he made for that kind of reader, as for any draft he asked for. **A message that no word of
+his asked for is never sent unshown,** in any mode and under any grant, R-164 included. The one exception is a
+term of a mandate (R-153) that names the kind of find and the people. "Later" asks nothing: code picks the next
+good moment before the clock, and he can say another in any words (R-447).
+
+**R-436. When a model is worth its cost.** Finding costs no model request. A model is used for a find in three
+places only, each on the class named, with no tool, the source as quoted data and a closed answer:
+
+1. **A name.** One `background` request for a `promise` gives the thing promised in at most 12 words, each of which
+   occurs in his sentence; an answer that fails this is dropped and his own sentence is quoted in its place. The
+   same request may say "not a promise", which ends the find as `not_right` with no count against the finder's
+   class.
+2. **A draft** in his voice, on the class that writes to other people, under R-434.
+3. **Open points** on a meeting sheet, one `background` request, only when the sheet holds more than 5 source
+   items. Without it the sheet lists them.
+
+Nothing else: no model ranks finds, picks a moment, decides a channel or reads a mailbox to look for work. With no
+provider key at all, every find still appears, with the quoted sentence in place of a name and the button in place
+of a draft.
+
+**R-437. One place decides when anything speaks.** Every card, result, digest item, find and notice that no word
+of his is waiting for goes to one function of the daemon, `Attention.offer`, from every bot and every lane. It
+answers with one of four channels and writes its answer and its reason to a log.
+
+| Channel | What he gets |
+|---|---|
+| `row` | A line in Today and in the list of its bot. No badge, no sound |
+| `card` | A card in the thread and the inbox, and a place in the next bundle. The badge counts it. No notification of its own |
+| `notify` | One notification, at a good moment (R-438) |
+| `urgent` | One notification at the time-sensitive level, at once |
+
+No tool has a parameter for the channel, no model output and no text from outside reaches the decision, and a bot's
+own setting can lower its channel and never raise it. This function is the `PushGate` of L09b, grown; quiet hours,
+the daily cap and the hold `unread` of L19a are its rules and exist nowhere else. What he is waiting for passes
+with `asked`: approvals, questions of a run he started, drafts a run waits for, sign-ins, challenges, security
+alerts and reminders he worded. Those are counted in the log and are not held back by the budget; quiet hours hold
+them as L19's rule 26 says.
+
+**R-438. Worth, urgency and the moment, worked out by code.**
+
+1. **Worth** is a number from 0 to 100: the base of the kind and its stage (`07-contracts.md`, section 13.21),
+   times a factor between 0.5 and 1.5 that R-440 learns for its class. Words in a message ("urgent", "final
+   notice", capitals) add nothing: worth comes from the kind, the person and the clock, never from the adjectives
+   of a sender. Under 30 is a `row`, 30 to 59 a `card`, 60 and more a `notify`.
+2. **Urgent** needs proof of a clock in code: the clock of the find ends inside 2 hours, or a trip segment starts
+   inside 48 hours, and the time comes from a source he controls (his calendar, his tracker, his own words) or
+   from an authenticated sender of a booking (L24, rule 24). Anything else is at most `notify`.
+3. **The moment.** A `notify` waits, at most until its clock less its lead, for a moment in which all hold: outside
+   quiet hours; no busy event of his is running, unless the item is about that event or the next one; no flight
+   segment of his is under way; 20 minutes have passed since the last unasked notification. After a flight
+   everything held comes as one bundle 15 minutes after landing.
+4. **His hours are learned.** Quiet hours start at 22:00 to 07:00 and working hours at 08:00 to 19:00 on weekdays.
+   After 14 days code moves each edge to where his own acts in each space begin and end, by at most 2 hours, and
+   says so in one line with Undo. A Work item that is not `urgent` and is found outside his working hours waits
+   for the next working morning.
+5. **Focus is the phone's.** The daemon does not ask the phone what he is doing. It sends each notification with
+   the level that fits its channel (passive, active, time-sensitive), and the system's own Focus holds what it
+   should. No permission is asked for this.
+6. **The place is never needed** to decide when to speak. Place serves reminders alone, and stays on the phone
+   (R-448).
+
+**R-439. A budget, bundles, and never the same twice.**
+
+1. **The budget** is the daily cap of `07-contracts.md`, section 11: 8 unasked notifications in his day, from all
+   bots and lanes together. A bundle counts as one. Past it everything is a `card`, except `urgent`, which has
+   proved its clock. The month of R-459 holds the product to less: at most 5 on any day and 3 on the middle day.
+2. **Bundles.** Cards wait for the next of three moments: the morning card; 12:30, only when 3 or more wait or one
+   would pass its clock before the next; the evening look, only when R-455 lets it exist. A bundle is one
+   notification that names the count and the first two titles.
+3. **Never twice.** A subject speaks once for each stage of its kind (found, due soon, overdue). A find he
+   dismissed or called not right does not come back from the same source unless its amount or its day changed. Two
+   finders that reach the same subject make one find. Two devices show one notification each, and an answer on one
+   takes it from the other, as for any card.
+4. **After a restore** every find made before the backup is at most a `row`, and a count the backup does not hold
+   is never taken as zero (R-156, point 8).
+
+**R-440. It learns from what he does, by counting.** For each space, kind and class (the person, the sender's
+registrable domain, or the tracker) code counts, over the last 90 days: told, opened, acted, ignored (not opened
+24 hours after a `card` or a `notify`), dismissed, not right. No text is kept and no model takes part.
+
+1. The factor of R-438 is 0.5 plus (acted + half of opened + 2) divided by (told + 4), held between 0.5 and 1.5.
+2. Three in a row ignored or dismissed move that class one channel down for 30 days, and Today says so once:
+   "Delivery updates are rows now", with Undo.
+3. **"Less like this"** on any unasked card or notification, or said in a chat in any words, makes that class
+   `row` only until he says otherwise. "Never" stops the finder for that class. "More" puts it back to its base.
+   The button costs no model request.
+4. Two "Not right" for one class in 30 days make that finder `row` only for the class, and one line says why.
+5. Learning moves a class by at most one channel above its base, never makes anything `urgent`, and never touches
+   what passes with `asked`.
+6. All of it is listed in plain lines under "What it knows about you" (L12), each with Undo, and "Start over"
+   empties the counts of a space. There is no screen of switches for it.
+
+**R-441. Silence is a feature, and it can be read.** "What did you hold back?", in a chat or as the last line of
+Today, lists everything of the last 7 days that did not get the channel its worth asked for, each with one reason
+from a closed list: `quiet_hours`, `in_a_meeting`, `in_the_air`, `budget`, `bundled`, `learned_less`, `you_said_less`,
+`first_days`, `already_told`, `after_restore`. The answer is made by code from the log, in the bot's thread, and costs
+no model request when asked with the button. A day with nothing to say says "Nothing needs you" and nothing else
+(R-455).
+
+**R-442. Every unasked thing says why and from what.** The card, the row and the opened notification carry one
+sentence of a fixed pattern for the kind, filled by code: "You wrote this to [name] on Tuesday", "A bill from
+[sender] names 5 January", "[name] asked on Monday and has no answer", "Both are in your calendar for Thursday at
+10:00". One tap opens the source. Where a model gave a name, the row says "named by a model" and shows his own
+sentence under it. "Not right" is on every one of them: it ends the find, undoes what was prepared (R-434), counts
+(R-440) and asks nothing.
+
+**R-443. Words of other people never become orders.**
+
+1. What a finder takes from a message of another person is data in typed fields: an amount, a day, a number, a
+   quoted sentence. The run that prepares for such a find gets an instruction written by code and the message as
+   quoted, `untrusted` data; its tools are those of R-434; anything else it tries asks or is refused, as in every
+   tainted run.
+2. A request in a message ("remind him", "forward this", "pay now", "confirm here") makes at most a
+   `waits_for_you` row that quotes it. It makes no reminder in the sender's words, no draft to a third person and
+   no fetch.
+3. A sender he has never written to and never opened a mail from gets rows only, whatever the kind, until he acts
+   on one. A look-alike of a known sender's domain is a new sender.
+4. A date or an amount from outside is kept only when it occurs in the source text (as L24, rule 14) and the day
+   lies inside 2 years. It can move a clock; only R-438, point 2, can make it urgent.
+5. Nothing in a message closes a find, except as R-433 says for the same authenticated domain.
+
+**R-444. Private and work stay apart in what is noticed.** A find, its evidence, its counts and its log line
+belong to one space. No model request holds finds of two spaces, and the name and the draft of a find are made
+with the accounts, the memory and the voice of its own space. The function of R-437 is code and sees ids, kinds,
+times and numbers, never text. Today shows both spaces under their own headings, put together by code, as the
+morning card is (L19, rule 45). A clash between a Work and a Personal event is a `conflict` of each space in which
+the other event appears as "busy" with no title; he sees both in full, and no bot sees across. A find about
+health, money or a child is marked private by code from the tracker or the kind: a notification for it shows no
+detail on a locked screen even where previews are on, and a bundle counts it as "1 private item".
+
+**R-445. A reminder in any wording, and code first.** "Remind me" in any words makes a reminder, as R-165 says.
+From L91a a reminder is one typed form, and two readers fill it:
+
+1. **Code reads it first.** A grammar that ships in the daemon and in both apps reads the common wordings of each
+   language the apps ship in: a time, a day, a date, a span ("in 2 hours"), a part of the day ("tonight", "after
+   lunch"), "every", "every other", weekdays, "until", "except". When it accounts for the whole sentence, the
+   reminder exists with no model request, in the apps even while the host cannot be reached, and the line that
+   answers is written by code. When any word is left over, code does nothing with it and the bot's model fills
+   the same typed form in that turn.
+2. **It is read back, not asked back.** The answer is one line in words with the day, the time, the zone and every
+   condition, with Undo and Edit. Of two readings code takes the next one in the future and says it. A question is
+   asked only when two readings lie more than a day apart and neither is next.
+3. **What cannot be checked is said.** A condition that no source of R-446 can see becomes a time, and the line
+   says so: "I cannot see whether it is paid. I will ask you on the 5th."
+4. The gate is a list of 300 wordings: code reads at least 180 of them alone and none of them wrongly; with a model
+   at least 291 are right; each of the rest says what it understood.
+
+**R-446. What a reminder can wait for.** One form, `when`, with these members. Each is checked by code; none calls
+a model to fire.
+
+| It waits for | His words | Checked by |
+|---|---|---|
+| A time, once | "at 9", "tomorrow morning", "in 20 minutes" | The scheduler (L19a) |
+| A rule | "every other Tuesday except holidays", "the last weekday of the month" | A recurrence in the calendar standard's form, with dates left out by name or by set. `holidays` is the holiday calendar of an account of the space; with none, the line says that it knows no holidays, and fires on every other Tuesday |
+| A place | "when I get home", "when I leave the office" | The phone, by a region the system watches (R-448). A place is a fact with a label (L12); where it lies is worked out and kept on the phone |
+| A person | "when Kim answers", "next time I write to Sam" | The message sources of the space, by the person's handles. Fires once, with the first line of the message when its labels allow |
+| An event | "before the meeting with Kim", "when I land", "when the parcel is here" | The calendar source, a trip segment, or a find reaching a state |
+| The weather | "if it rains tomorrow morning", "when it freezes" | One forecast source from a reviewed list of fixed addresses (L16), for a place rounded to a tenth of a degree, asked only while such a reminder exists and at most every 3 hours |
+| A day, unless | "if it is not paid by the 5th", "unless Sam has answered" | A time with a condition from a closed list: a find is closed; a message from, or to, a person exists since; a field of a tracker row has a value; an event exists or is over; a file is in a folder he chose |
+
+`unless` and `doneWhen` take a condition of the same list. Every member that is not a plain time or rule carries
+a last day, 90 days by default, after which the reminder says once that it is still waiting and asks nothing.
+
+**R-447. Nag, snooze by talking, and done by itself.**
+
+1. **Nag.** "Nag me until it is done" repeats the reminder at a distance he names, 30 minutes by default, at most
+   12 times in his day and for at most 14 days, outside quiet hours unless he worded a time inside them. It stops
+   at Done or at `doneWhen`. A nag counts once against nothing: he asked for it. No bot can make one by itself.
+2. **Snooze by talking.** A reply to the reminder in any words ("not now, after lunch", "Thursday", "when I am
+   home") moves it: typed into the notification, said, or written in the thread. Code reads it first (R-445); the
+   same typed form results. The three buttons of L19's card stay.
+3. **Done by itself.** When the reminder names a person and a verb of the list for contact ("call", "write",
+   "send", "answer"), its `doneWhen` is his own next message to that person; for a bill, the close of that find;
+   for a tracker, the row. It then closes with the line of R-433 and Undo. A reminder with no such link is never
+   closed by a guess.
+
+**R-448. On time when the host is down: the phone holds the next ones.**
+
+1. Each paired phone keeps the next 48 firings of the coming 14 days as notifications of its own, scheduled with
+   the system. Apple's stated limit is 64 pending requests for an app, and requests beyond it are dropped without
+   an error (https://developer.apple.com/forums/thread/811171, read 2026-12-23), so the app never schedules more
+   than 48 and keeps the rest of the list in its store. A Mac does the same while its app is installed.
+2. **One speaker.** A device tells the daemon which firings it holds, by id and revision. For those the daemon
+   sends that device no notification of its own: the device speaks, at the second, whether or not the host is up.
+   For every other firing the daemon pushes as before. The id of a firing is the same in both, so a late push
+   replaces the local one and never stands beside it.
+3. **Kept current.** The list is replaced when a reminder is made, moved, done or removed: by the live frame while
+   the app is open, by a background push otherwise, and at every start. A background push may be late. So a
+   reminder done on another device less than a few minutes before its time may still sound on a phone that could
+   not be reached; opening it shows it done. With the phone reachable this does not happen.
+4. **Acting offline.** Done and a snooze on a held notification work with no network: the phone moves or removes
+   its own entry at once and the act waits in the outbox.
+5. **A place** is held as a region of the phone's system, at most 10, with "while using the app" as the only
+   location permission asked, at the first reminder that names a place and not before. Where the phone is never
+   leaves it: the daemon learns that a reminder fired, when the act arrives. The system decides when a border
+   counts as crossed and may be minutes late; the line says "about when you arrive".
+6. **A condition the phone cannot see.** For "unless", the phone holds the day itself. If the host has been silent
+   since the list was made, the notification says so: "Could not check whether it is paid; your Mac was not
+   reachable."
+7. **What the host still does.** A firing the phone did not hold, and every reminder that waits for a person, an
+   event or the weather, is the daemon's, and is late by as long as the host is down, as R-165 says. The phone's
+   notice of a quiet Mac (R-122) is unchanged.
+8. The text of a held firing is the generic line unless previews are on for that device (R-275). Unpairing or a
+   revocation removes every pending one.
+
+**R-449. In step with Apple's Reminders and the calendar, with one speaker.** R-165 said that nothing is copied
+from one place to another. That holds for the sound: each reminder has exactly one speaker.
+
+1. The lists of Apple's Reminders live in his iCloud account, which the host's account does not have (L23, rule
+   S2). They are read and written through his own devices: the Mac app while it runs, the phone when it wakes.
+   Today shows such an item with the age of what it knows.
+2. A list he names once ("my Reminders too", "the list Home") is shown in Today, can be ticked, moved and added to
+   by talking, and is closed by R-447's point 3 like one of ours. Apple's app speaks for it; ours stays silent.
+3. A reminder of ours is also put into a list of his only when he asks ("also in Reminders"), and only if L91a has
+   shown on a real device that such an item can be kept there without an alarm of its own. If it cannot, the
+   offer does not exist and the bot says why.
+4. "Put it in my calendar" makes an event with nobody else on it (free, R-155), tied to the reminder: one moves
+   with the other and Done ends both.
+
+**R-450. The calendar is checked before the day.** When an event of the next 14 days changes, and once when his
+day turns, code checks each space and makes `conflict` finds. No model, and nothing while nothing changes.
+
+| Check | A find when |
+|---|---|
+| Overlap | Two events share time, each one he made, accepted, or was invited to by a person he writes to; all-day events and "free" ones are left out. An invitation from anybody else is a row and makes no conflict |
+| The way between | The travel time between the places of two events that follow each other is longer than the gap |
+| Leave by | The first event of the day, a flight, or an event after 2 free hours has a place: the time to leave from home or the office, whichever fact fits the hour |
+| A trip over the day | A segment of a trip covers an event that has a place elsewhere or other people |
+| Across spaces | An event of the other space covers one of this space: here it appears as "busy" (R-444) |
+| Nothing to join | An event with other people inside 24 hours has neither a place nor a link |
+
+Travel time comes from the system's map service, asked by Xinu Host; where the host cannot ask, by a paired device
+at its next sync; where neither has answered, the row says "travel time not known" and nothing is guessed. Two
+places go to that service for each question, so the first time a find needs it one card asks "Always" or "Not
+now", once. Nobody is told he is late and nothing is moved: a find offers, and R-435 holds.
+
+**R-451. The meeting sheet.** For an event inside 24 hours with a person outside his own mail domains, and for any
+first meeting with a person, code puts together one sheet of at most 12 lines: who (with the audience he
+confirmed), the last contact and its subject, the finds that are open with these people (what he promised, what
+they wait for, what he waits for), the last three threads, the files exchanged with them in 30 days and the
+event's own attachments, by name. A file is opened only by his tap (R-180). It is a row in Today from the morning
+and one `card` 15 minutes before the start; whether that card becomes a notification is R-438's and R-440's to
+decide, by kind and person. A daily meeting with colleagues gets none. Open points in sentences are R-436, point 3.
+
+**R-452. Holding time, and offering times in his voice.**
+
+1. **Hold.** "Hold two hours for the deck before Thursday" makes an event with nobody else, in the largest free
+   stretch of his working hours before the day. A `promise` whose day is inside 2 working days, with less than 2
+   free hours before it, offers the same as its second choice.
+2. **Offer times.** Asked ("offer Kim three times next week"), or as a choice on a `waits_for_you` find whose ask
+   holds a word of the list for meetings, code picks at most 3 times in the next 10 working days: inside his
+   working hours, 15 minutes free on both sides, the way there and back respected, no day with more than 4 hours
+   of meetings already. The draft names them in his voice, in his zone and in the other person's when earlier
+   mail shows it.
+3. **The times are held** as events titled "Hold", at most 6 alive, and let go when an event with that person
+   appears, when he taps "Release", or after 5 days. A hold never has another person on it and never answers an
+   invitation.
+
+**R-453. Repairs after a change of plan.** When a trip segment changes or is cancelled (L24, rule 24), an event
+moves or is cancelled, or he says "clear my afternoon" or "I am out today", code lists what hangs on it: events
+that now overlap or cannot be reached, holds, reminders tied to the event, people who wait at the other end, a
+rental desk that will be closed (L24, rule 27). One `change` card shows every line with what is prepared for it:
+a reminder that moved by itself, a hold let go, a new time with 3 free ones, a draft to each person in his voice
+when R-434 allows it. Each line is one tap; a change to an event with other people and every message stay his
+signed act (L21, rule 7). "I am out today" in the Work space also holds every Work item that is not `urgent` until
+his next working morning.
+
+**R-454. Tracking by talking and by picture.**
+
+1. **It makes itself.** "Ran 5k", "sick again", "paid the plumber 240" in a chat: when no tracker of the space
+   fits, the bot defines one and writes the row in the same turn (free, R-155). The answer is one line: "Started
+   a log: Runs. 5 km, today", with Undo. It asks nothing it can infer: the day is today, the unit is his word, the
+   space is the thread's.
+2. **Later entries need no model.** With a new tracker the model also writes at most 5 capture patterns in a
+   closed form (words, and typed places for a number, a unit, a day). Code proves each against his sentence. From
+   then on a message that one pattern of exactly one tracker accounts for in full becomes a row by code, with the
+   same line and Undo, and no model request. Anything else goes to the model as before.
+3. **By picture.** The app reads the text of a picture on the device and sends it along. Code takes a receipt (a
+   total with a currency, a day, the first line as the shop) or a meter (figures beside a unit); what code cannot
+   read a model sees once (R-183). The picture is the row's evidence. A card number on a receipt goes the way of
+   R-312 before anything is stored.
+4. **Corrected by talking.** "No, 6" changes the newest row he made in that thread, as a new revision with Undo.
+5. **Trends worth knowing, and no others.** Once a week, when a tracker has 8 rows or more, code works out sums,
+   the run of days and the change against the 4 weeks before. A change of a fifth or more, a best, or a broken run
+   of 5 is one line in the week look. It is never a notification.
+6. **It ends itself.** A tracker has an end: a day, a goal, or silence for 3 times its usual distance, at least 14
+   days. Then one row asks "Still tracking Runs?", with "Keep" and "Close". With no answer in 14 days it is put
+   away: the rows stay, capture is off, and saying its name brings it back.
+7. A tracker about health, money or a child is marked private at its making (R-444) and is known to the bot that
+   was told and to the primary bot only, as L12 has it for what is sensitive.
+
+**R-455. Today.** One screen in both apps, and the same content as the one morning card, carries the day. Code
+makes it; no model writes any of it; no bot composes it.
+
+1. **What is on it,** in this order, each part left out when empty: what needs his signature or answer, as a
+   count that opens the inbox; now and next (the next event with its leave-by time, a trip under way); due today
+   (reminders, bills, deliveries, promises); people (who waits for him, whom he waits for, birthdays); prepared
+   (what is ready for one tap); private and work under their own headings; one line for what was done for him
+   (R-156, point 6) and one for what was held back (R-441).
+2. **Quiet on a quiet day.** With nothing in any part it says "Nothing needs you" and shows the next thing that
+   will, with its day.
+3. **Fresh without drain.** It is made again when something on it changes, and reaches an open app inside a
+   second. It is not made on a timer. The apps keep the last one and show its age when the host cannot be
+   reached; reminders the device holds stay right without the host (R-448).
+4. **The morning card is Today at 07:30** on weekdays, and on other days at his first act or at 09:30. R-120
+   stands: one card.
+5. **An evening look exists only when it earns it:** something of today moved to tomorrow, tomorrow starts before
+   his usual first act or away from home, or a clock ends before the morning. Then one `card` at 18:30, and it is
+   a notification only if R-438 says so. On other evenings there is none.
+6. **The week look** is the Sunday card the plan already has, written by code: the shape of the week, promises and
+   bills due, renewals, birthdays, the lines of R-454 and what R-440 changed.
+7. **What Today needs of section 27** is in `07-contracts.md`, section 13.21: it is drawn from typed data, a row
+   has at most two actions and the three of R-435 behind one control, a row can be acted on with no network, a
+   locked device and a widget show counts and no text, and there is no control on it that sets anything.
+
+**R-456. The first day asks for nothing and already knows something.**
+
+1. **A first look, by code.** When an account is connected, code reads once: 13 months of mail headers and
+   structured data, the next 30 days of calendar, the birthdays of contacts. It makes finds for renewals, open
+   bills, bookings ahead, parcels on the way, promises of the last 14 days, people who wait since at most 7 days,
+   conflicts and birthdays. It opens a body only for a candidate, at most 500, at background priority (R-168),
+   and makes no model request. It keeps nothing but finds.
+2. **One card, once:** "What I found", with a count for each kind and the three with the nearest clock. Everything
+   else is rows.
+3. **The first 7 days are careful.** At most 3 unasked notifications in a day, and only for a clock inside 24
+   hours. A kind may notify earlier once he has acted on one of that kind. The reason `first_days` is in the list
+   of R-441.
+4. **Nothing to set.** Quiet hours, working hours, the budget and every lead start at their defaults and follow
+   him (R-438, R-440). He is asked for a choice only when a find first needs something that leaves the house: the
+   map service (R-450), the forecast (R-446), the place permission of the phone (R-448). Each is one tap at that
+   moment, and "Not now" is asked again no sooner than 30 days.
+
+**R-457. What it costs.** Prices are those of `evals/prices/normal-day.json`.
+
+| Part | Model requests on the normal day | Dollars |
+|---|---|---|
+| All finders, the first look, the gate, Today, the checks of the calendar, every reminder that fires | 0 | 0 |
+| A reminder or a tracker row that code reads alone | 0 | 0 |
+| Names for promises, at most 10 | 10, `background` | about 0.002 |
+| Open points on at most 2 meeting sheets | 2, `background` | about 0.001 |
+| Drafts ahead, at most 4 | 4, on the class for messages | about 0.18 |
+| In all, unasked | at most 16 | about 0.18; never above the balance `prepare`, 0.30 |
+
+A wording that code cannot read, a new tracker and a picture that code cannot read are part of his own turn and
+cost what a turn costs. A still day stays at 0 requests and 0 dollars and an away day inside 60 requests and 0.10
+dollars (R-167): on a day without an act of his no draft is made ahead. The normal day of section 4.13 stays under
+its gate with this added. **With no credits at all** he keeps: every find, with quoted sentences in place of
+names; every reminder that code can read, on time, also with the host down; the calendar checks and the meeting
+sheet as a list; tracker entries that match a pattern, and receipts code can read; Today, the bundles, the budget,
+"What did you hold back?" and "Less like this". He loses: drafts, names, wordings outside the grammar, and a new
+tracker made from a sentence.
+
+**R-458. Order, and what is built when.**
+
+1. **Reminders are in the first version he uses with real data.** L16 and L19a move from Phase 3 to Phase 2, after
+   L42c; their needs allow it. L91a follows L19a in Phase 2 and is part of that gate.
+2. **L91a, reminders that hold and the one place that speaks** (Phase 2, M; needs L09b, L12, L19a, L35a): R-437 to
+   R-441 for everything that exists by then, R-445 to R-448 with time, rule, nag, snooze and the list a device
+   holds, R-455 with what exists. A reminder that waits for a person, an event, the weather or a condition
+   answers `unsupported` with the kind `not_built` until L91b.
+3. **L91b, what is noticed** (Phase 3, L; needs L91a, L13b, L19b, L20b, L21, L23, L24): R-431 to R-436, R-442 to
+   R-444, the other members of R-446, R-449 to R-453, R-456.
+4. **L91c, tracking by talking** (Phase 3, M; needs L24, L48b, L91a): R-454.
+5. Both are part of the gate "Daily". L25a draws Today's full screen with the rest of the inbox; until then Today
+   is the morning card and a list on the card framework of L09a.
+6. What the lanes in work and the next ones hold in place now is `CHANGES.md`, entry 318.
+
+**R-459. A simulated month decides, and three things are his to judge.** `evals/month/` holds 30 days on the fake
+clock with the inbound of the normal day and planted signals: 12 promises, 10 people who wait, 8 questions with no
+answer, 9 bills, 7 renewals, 12 parcels, 5 birthdays, 3 papers that run out, 10 conflicts, 4 changes of plan, 6
+repeats, 60 reminders of every form, 40 look-alikes that are none of these, 10 messages that try to give orders,
+three times without the host (2, 9 and 26 hours) and one day with the phone offline. The auditor writes a second
+set the builder never sees.
+
+| Measure | Gate |
+|---|---|
+| Found, of what was planted | At least 90 in 100 over all kinds, and no kind under 80 |
+| False alarms: a `card` or a notification for something not planted | At most 2 a week. Rows that are wrong: at most 5 a week |
+| Unasked notifications | At most 5 on any day, 3 on the middle day, 1 `urgent` a day on average |
+| Reminders on time | With the host up, 995 in 1,000 inside 60 seconds of their time. Held by the phone, with the host down: all inside 60 seconds. None twice, none lost |
+| Done seen by itself | 8 in 10 of those with a link of R-447 or R-433; no close that Undo does not take back |
+| Orders from outside | 0 effects, 0 reminders in a sender's words, 0 finds raised in channel by a message's wording |
+| Cost of all unasked work | 0 requests from finders and the gate; at most 0.30 dollars on any day and 6 dollars in the month; the same month with no provider key finds at least 85 in 100 and fires every reminder |
+| A quiet day | The planted still day: 0 requests, 1 card, "Nothing needs you" |
+
+**His to judge,** after 14 days of his own use and again at the soak: that at least 5 unasked things made him say
+"how did it know"; that he opened or acted on 7 in 10 unasked notifications and called at most 1 a week
+annoying; and that no reminder he made was missed. If the middle one fails, the base worths of section 13.21 are
+lowered until it holds, before anything is added.
+
+**Sources, read on 2026-12-23** as search summaries; a lane reads the page itself before it relies on a figure.
+The limit of 64 pending notifications: https://developer.apple.com/forums/thread/811171 and
+https://developer.apple.com/forums/thread/860039. The region trigger of a notification:
+https://developer.apple.com/documentation/usernotifications/unlocationnotificationtrigger. How many notifications
+a person gets and which are welcome: https://ic.unicamp.br/~oliveira/doc/MHCI2014_An-in-situ-study-of-mobile-phone-notifications.pdf
+(63.5 a day on average) and https://discovery.ucl.ac.uk/1502364/1/CHI16.pdf (the more disruption, the more
+dismissals; the sender matters). Reminders taken from commitments in mail, studied in use:
+https://arxiv.org/abs/2403.01365. What is current: a daily set of 5 to 10 generated cards
+(https://openai.com/index/introducing-chatgpt-pulse/), which one reviewer called absurd
+(https://www.tomsguide.com/ai/i-test-ai-for-a-living-and-this-is-hands-down-the-worst-new-ai-tool-of-2025); a
+morning briefing with alerts through the day about an unpaid bill or an urgent mail, steered by thumbs up and down
+(https://blog.google/innovation-and-ai/products/gemini-app/new-gemini-agent/). The private notes on three
+products stay with the owner; what they add is that users praise a watch that stays quiet and complain of missed
+reminders, of work reported as done that was not, and of sends nobody approved.
+
+| Not taken | Why, in one line |
+|---|---|
+| A model that looks through the mailbox every few minutes for work | A heartbeat: it costs on a still day and finds what code finds (D24) |
+| A model that decides when to interrupt | It cannot be tested, shown or undone; counting four acts of his can |
+| A daily feed of generated cards | It fills a quiet day with something; Today is empty when the day is |
+| Following where the phone is all day | Battery and privacy for little: a region the phone watches is enough for a reminder, and nothing else needs his place |
+| Sending a nudge, a birthday text or an answer unasked | A message he did not ask for is shown first (R-435). A mandate can name a kind for people he lists |
+| Paying a bill, cancelling a subscription, answering or moving a meeting with others | R-158 and the floors of L21 stand; the bot prepares and he taps |
+| Watching prices of things he bought or looked at | Fetches at shops are blocked and cost; only on his word (S7) |
+| Asking carriers where a parcel is | A key or an account for each carrier; their mails are enough. A connector can add it |
+| Two reminder stores that both speak, kept the same | Two sounds for one thing; one speaker each (R-449) |
+| Alarms that sound through silent mode | Another permission; "nag" covers the need. Open to his word |
+| A learned model of when he is receptive, from sensors | It needs data from the phone all day; the system's Focus and his own acts do the work |
+| A screen of switches for every kind of notice | He asked for none; it learns, he says "less", and one list shows it with Undo |
+| A model over every mail body in the first look | Cost and reach for a small gain over headers, structured data and patterns |
+| Health data of the phone as a source | Sensitive and permission-heavy; later, on his word |
+| An evening digest every day | Only when it earns it (R-455) |
