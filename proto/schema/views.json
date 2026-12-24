@@ -1,0 +1,1004 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "views.json",
+  "$defs": {
+    "BlockId": { "description": "The name of a block inside its view.", "type": "string", "maxLength": 40 },
+    "ViewActionId": {
+      "description": "The name of an action inside its view.",
+      "type": "string",
+      "maxLength": 40
+    },
+    "RowId": { "description": "The name of a row inside its block.", "type": "string", "maxLength": 60 },
+    "Scalar": {
+      "description": "What a cell of a row holds.",
+      "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "number" }, { "type": "boolean" }]
+    },
+    "Rule": {
+      "description": "What code works out from rows (R-405).",
+      "type": "string",
+      "enum": [
+        "count",
+        "sum",
+        "share",
+        "mean",
+        "min",
+        "max",
+        "last",
+        "booked",
+        "free_from",
+        "nights",
+        "days",
+        "progress",
+        "change"
+      ]
+    },
+    "Filter": {
+      "description": "Which rows, or when a block stands: the field of a row, or the id of a control.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 60 },
+        "is": { "$ref": "#/$defs/Scalar" },
+        "not": { "$ref": "#/$defs/Scalar" },
+        "oneOf": { "type": "array", "items": { "$ref": "#/$defs/Scalar" }, "maxItems": 50 },
+        "atLeast": { "$ref": "#/$defs/Scalar" },
+        "atMost": { "$ref": "#/$defs/Scalar" },
+        "set": { "description": "Whether the field holds anything.", "type": "boolean" }
+      }
+    },
+    "RowsRef": {
+      "description": "The rows of a block of this view or of a source, and the field to read of each.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "block": { "$ref": "#/$defs/BlockId" },
+        "source": { "type": "string", "maxLength": 40 },
+        "field": { "type": "string", "maxLength": 60 }
+      },
+      "x-exactlyOne": ["block", "source"]
+    },
+    "SourceRef": {
+      "description": "One value of a source.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "field"],
+      "properties": {
+        "source": { "type": "string", "maxLength": 40 },
+        "row": { "$ref": "#/$defs/RowId" },
+        "field": { "type": "string", "maxLength": 60 }
+      }
+    },
+    "Worked": {
+      "description": "A value that code works out. The bot names the rule and the rows; code writes the result beside them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "rule": { "$ref": "#/$defs/Rule" },
+        "from": { "$ref": "#/$defs/SourceRef" },
+        "of": { "$ref": "#/$defs/RowsRef" },
+        "where": { "$ref": "#/$defs/Filter" },
+        "show": {
+          "description": "For min, max and last: the field of that row to show, such as its title.",
+          "type": "string",
+          "maxLength": 60
+        },
+        "as": { "description": "For progress and change.", "type": "string", "enum": ["number", "percent"] },
+        "result": { "$ref": "#/$defs/Scalar" },
+        "total": { "description": "What a progress is out of.", "type": "number" },
+        "missing": { "description": "How many of the rows had no value.", "type": "integer", "minimum": 0 },
+        "unit": { "type": "string", "maxLength": 20 }
+      },
+      "x-exactlyOne": ["rule", "from"]
+    },
+    "Value": {
+      "description": "A fact as it is, or a value that code works out.",
+      "anyOf": [{ "type": "string", "maxLength": 200 }, { "type": "number" }, { "$ref": "#/$defs/Worked" }]
+    },
+    "RowState": {
+      "description": "Where a row stands.",
+      "type": "string",
+      "enum": ["done", "now", "next", "problem", "need", "not_checked"]
+    },
+    "ProseBlock": {
+      "description": "A few sentences.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "text"],
+      "properties": {
+        "type": { "const": "text" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "strong": { "description": "Said first, in bold.", "type": "string", "maxLength": 200 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "kind": { "type": "string", "enum": ["plain", "warning"] }
+      }
+    },
+    "StatBlock": {
+      "description": "One number that matters. With a goal it is a meter, with until a countdown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "value"],
+      "properties": {
+        "type": { "const": "stat" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "label": { "type": "string", "maxLength": 80 },
+        "value": { "$ref": "#/$defs/Value" },
+        "unit": { "type": "string", "maxLength": 20 },
+        "note": { "$ref": "#/$defs/Value" },
+        "change": { "$ref": "#/$defs/Value" },
+        "goal": { "$ref": "#/$defs/Value" },
+        "until": { "description": "A date and time.", "type": "string", "maxLength": 40 },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "Series": {
+      "description": "One line or one set of bars.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "values": {
+          "description": "One for each x; null where nothing was measured.",
+          "type": "array",
+          "items": { "type": "number", "x-nullable": true },
+          "maxItems": 2000
+        },
+        "field": {
+          "description": "With rows: the field of each row that is drawn.",
+          "type": "string",
+          "maxLength": 60
+        },
+        "quiet": { "description": "A comparison, drawn behind.", "type": "boolean" }
+      }
+    },
+    "ChartBlock": {
+      "description": "Numbers over time or by name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "kind", "series"],
+      "properties": {
+        "type": { "const": "chart" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "kind": { "type": "string", "enum": ["line", "area", "bars"] },
+        "x": {
+          "description": "Dates or names, one for each value.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 60 },
+          "maxItems": 2000
+        },
+        "rows": { "$ref": "#/$defs/BlockId" },
+        "by": { "description": "With rows: the field that gives x.", "type": "string", "maxLength": 60 },
+        "series": { "type": "array", "items": { "$ref": "#/$defs/Series" }, "maxItems": 5 },
+        "unit": { "type": "string", "maxLength": 20 },
+        "goal": { "type": "number" },
+        "pick": {
+          "description": "The x of the points that stand out.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 60 },
+          "maxItems": 60
+        },
+        "means": { "description": "What the points that stand out mean.", "type": "string", "maxLength": 120 }
+      }
+    },
+    "ListRow": {
+      "description": "One row.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "title": { "type": "string", "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 600 },
+        "end": { "$ref": "#/$defs/Value" },
+        "endNote": { "$ref": "#/$defs/Value" },
+        "done": { "description": "Gives the row a tick.", "type": "boolean" },
+        "state": { "$ref": "#/$defs/RowState" },
+        "at": { "description": "A time, or a date and time.", "type": "string", "maxLength": 40 },
+        "until": { "type": "string", "maxLength": 40 },
+        "emoji": { "type": "string", "maxLength": 16 },
+        "letters": { "type": "string", "maxLength": 4 },
+        "picture": { "$ref": "common.json#/$defs/Sha256" },
+        "spark": {
+          "description": "A small chart at the end.",
+          "type": "array",
+          "items": { "type": "number" },
+          "maxItems": 60
+        },
+        "group": { "type": "string", "maxLength": 80 },
+        "tag": { "type": "string", "maxLength": 24 },
+        "pick": { "description": "Stands out; say in means or in a sentence why.", "type": "boolean" },
+        "keep": { "description": "Never cut: what failed or was not checked.", "type": "boolean" },
+        "cells": {
+          "description": "More values of the row by name, for rules, sorting and filters.",
+          "x-json": true,
+          "type": "object"
+        },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "ListBlock": {
+      "description": "Things in rows: tasks, places, people, steps, costs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "rows"],
+      "properties": {
+        "type": { "const": "list" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "lead": {
+          "description": "What stands at the front of a row.",
+          "type": "string",
+          "enum": ["tick", "number", "state", "time", "emoji", "letters", "picture", "avatar"]
+        },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/ListRow" }, "maxItems": 200 },
+        "unit": { "description": "Of the numbers at the end.", "type": "string", "maxLength": 20 },
+        "source": { "description": "Rows from a source of this view.", "type": "string", "maxLength": 40 },
+        "where": { "$ref": "#/$defs/Filter" },
+        "sort": {
+          "description": "The field to sort by; with - before it, largest first.",
+          "type": "string",
+          "maxLength": 60
+        },
+        "more": {
+          "description": "What was left out at a limit, written by code.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "means": { "description": "What the rows that stand out mean.", "type": "string", "maxLength": 120 },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "ScorePart": {
+      "description": "One part of a score: a column, how much it counts, and which end is good.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "good"],
+      "properties": {
+        "field": { "type": "string", "maxLength": 40 },
+        "control": { "$ref": "#/$defs/BlockId" },
+        "weight": { "type": "number", "minimum": 0 },
+        "good": { "type": "string", "enum": ["low", "high"] }
+      }
+    },
+    "Column": {
+      "description": "One column.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "title"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 80 },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "text",
+            "number",
+            "money",
+            "time",
+            "date",
+            "duration",
+            "percent",
+            "change",
+            "share",
+            "sum",
+            "score"
+          ]
+        },
+        "unit": { "type": "string", "maxLength": 20 },
+        "decimals": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "of": {
+          "description": "For share the one column, for sum the columns that are added.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 40 },
+          "maxItems": 12
+        },
+        "parts": {
+          "description": "For score.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ScorePart" },
+          "maxItems": 8
+        }
+      }
+    },
+    "TableRow": {
+      "description": "One row: a value for the key of each column.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cells"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "cells": {
+          "description": "Text, numbers and yes or no by the key of the column.",
+          "x-json": true,
+          "type": "object"
+        },
+        "group": { "type": "string", "maxLength": 80 },
+        "tag": { "type": "string", "maxLength": 24 },
+        "state": { "$ref": "#/$defs/RowState" },
+        "pick": { "description": "Stands out; say in means or in a sentence why.", "type": "boolean" },
+        "keep": { "description": "Never cut: what failed or was not checked.", "type": "boolean" },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "TableBlock": {
+      "description": "Things compared by the same few facts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "columns", "rows"],
+      "properties": {
+        "type": { "const": "table" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "columns": { "type": "array", "items": { "$ref": "#/$defs/Column" }, "maxItems": 12 },
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/TableRow" }, "maxItems": 200 },
+        "total": {
+          "description": "The columns that code adds up at the foot.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 40 },
+          "maxItems": 12
+        },
+        "source": { "description": "Rows from a source of this view.", "type": "string", "maxLength": 40 },
+        "where": { "$ref": "#/$defs/Filter" },
+        "sort": {
+          "description": "The column to sort by; with - before it, largest first.",
+          "type": "string",
+          "maxLength": 60
+        },
+        "more": {
+          "description": "What was left out at a limit, written by code.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "means": { "description": "What the rows that stand out mean.", "type": "string", "maxLength": 120 },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "TimelineEvent": {
+      "description": "One event.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "at": { "description": "A time, or a date and time.", "type": "string", "maxLength": 40 },
+        "until": { "type": "string", "maxLength": 40 },
+        "day": { "description": "A date.", "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 600 },
+        "state": { "$ref": "#/$defs/RowState" },
+        "leg": { "description": "How one gets to the next.", "type": "string", "maxLength": 200 },
+        "tag": { "type": "string", "maxLength": 24 },
+        "keep": { "description": "Never cut: what failed or was not checked.", "type": "boolean" },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "TimelineBlock": {
+      "description": "What happens in order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "events"],
+      "properties": {
+        "type": { "const": "timeline" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/TimelineEvent" }, "maxItems": 60 },
+        "more": {
+          "description": "What was left out at a limit, written by code.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "CalendarEvent": {
+      "description": "One event of a day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "at": { "description": "A date, or a date and time.", "type": "string", "maxLength": 40 },
+        "until": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 600 },
+        "pick": { "description": "Stands out; say in means or in a sentence why.", "type": "boolean" },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "DayValue": {
+      "description": "What a day of a month holds.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["day", "value"],
+      "properties": { "day": { "type": "string", "maxLength": 10 }, "value": { "type": "number" } }
+    },
+    "CalendarBlock": {
+      "description": "Days: events, or a value for each day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "kind"],
+      "properties": {
+        "type": { "const": "calendar" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "kind": { "type": "string", "enum": ["week", "month", "day"] },
+        "from": { "description": "A date.", "type": "string", "maxLength": 10 },
+        "to": { "description": "A date.", "type": "string", "maxLength": 10 },
+        "day": { "description": "The day that is chosen.", "type": "string", "maxLength": 10 },
+        "events": { "type": "array", "items": { "$ref": "#/$defs/CalendarEvent" }, "maxItems": 60 },
+        "values": { "type": "array", "items": { "$ref": "#/$defs/DayValue" }, "maxItems": 366 },
+        "max": { "description": "The value of the strongest tint.", "type": "number" },
+        "rows": { "$ref": "#/$defs/BlockId" },
+        "marks": {
+          "description": "The days with a dot, worked out by code.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 10 },
+          "maxItems": 366
+        },
+        "more": {
+          "description": "What was left out at a limit, written by code.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "means": {
+          "description": "What a tint or an event that stands out means.",
+          "type": "string",
+          "maxLength": 120
+        },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "Token": {
+      "description": "One thing in a lane.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "title": { "type": "string", "maxLength": 80 },
+        "emoji": { "type": "string", "maxLength": 16 },
+        "letters": { "type": "string", "maxLength": 4 },
+        "pick": { "type": "boolean" }
+      }
+    },
+    "Lane": {
+      "description": "One lane.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "tokens"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "title": { "type": "string", "maxLength": 80 },
+        "letter": { "type": "string", "maxLength": 4 },
+        "tokens": { "type": "array", "items": { "$ref": "#/$defs/Token" }, "maxItems": 60 }
+      }
+    },
+    "BoardBlock": {
+      "description": "Things sorted into lanes, to be dragged.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "lanes"],
+      "properties": {
+        "type": { "const": "board" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "lanes": { "type": "array", "items": { "$ref": "#/$defs/Lane" }, "maxItems": 8 },
+        "means": { "description": "What the ones that stand out mean.", "type": "string", "maxLength": 120 },
+        "more": {
+          "description": "What was left out at a limit, written by code.",
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "Picture": {
+      "description": "A picture of the owner or of a step, by the digest of its bytes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["blob"],
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "caption": { "type": "string", "maxLength": 200 },
+        "alt": {
+          "description": "What it shows, for one who cannot see it.",
+          "type": "string",
+          "maxLength": 400
+        }
+      }
+    },
+    "MediaBlock": {
+      "description": "Pictures; before_after takes two.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "kind", "pictures"],
+      "properties": {
+        "type": { "const": "media" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "kind": { "type": "string", "enum": ["one", "row", "before_after", "clip"] },
+        "pictures": { "type": "array", "items": { "$ref": "#/$defs/Picture" }, "maxItems": 12 }
+      }
+    },
+    "Stop": {
+      "description": "A named place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "title": { "type": "string", "maxLength": 200 },
+        "place": { "description": "An address in words.", "type": "string", "maxLength": 300 },
+        "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+        "lon": { "type": "number", "minimum": -180, "maximum": 180 },
+        "at": { "type": "string", "maxLength": 40 },
+        "state": { "$ref": "#/$defs/RowState" }
+      }
+    },
+    "MapBlock": {
+      "description": "Places in the order they are visited.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "stops"],
+      "properties": {
+        "type": { "const": "map" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "stops": { "type": "array", "items": { "$ref": "#/$defs/Stop" }, "maxItems": 25 },
+        "route": { "description": "Joined by a line.", "type": "boolean" }
+      }
+    },
+    "TreeNode": {
+      "description": "One box.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "title": { "type": "string", "maxLength": 200 },
+        "detail": { "type": "string", "maxLength": 200 },
+        "to": { "$ref": "#/$defs/RowId" },
+        "round": { "type": "string", "maxLength": 60 },
+        "sides": { "type": "array", "items": { "type": "string", "maxLength": 80 }, "maxItems": 2 },
+        "done": { "type": "boolean" },
+        "pick": { "type": "boolean" }
+      }
+    },
+    "TreeBlock": {
+      "description": "Who or what follows whom.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "kind", "nodes"],
+      "properties": {
+        "type": { "const": "tree" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "kind": { "type": "string", "enum": ["cup", "family", "chain"] },
+        "nodes": { "type": "array", "items": { "$ref": "#/$defs/TreeNode" }, "maxItems": 64 },
+        "means": { "description": "What the one that stands out means.", "type": "string", "maxLength": 120 }
+      }
+    },
+    "DrawingShape": {
+      "description": "One shape on a grid of 100 by 100.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "x", "y"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "kind": { "type": "string", "enum": ["room", "wall", "door", "table", "seat", "plate", "label"] },
+        "x": { "type": "number", "minimum": 0, "maximum": 100 },
+        "y": { "type": "number", "minimum": 0, "maximum": 100 },
+        "w": { "type": "number", "minimum": 0, "maximum": 100 },
+        "h": { "type": "number", "minimum": 0, "maximum": 100 },
+        "x2": { "type": "number", "minimum": 0, "maximum": 100 },
+        "y2": { "type": "number", "minimum": 0, "maximum": 100 },
+        "turn": { "type": "number", "minimum": -360, "maximum": 360 },
+        "title": { "type": "string", "maxLength": 80 },
+        "pick": { "type": "boolean" }
+      }
+    },
+    "DrawingBlock": {
+      "description": "A plan of a room or a table.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "shapes"],
+      "properties": {
+        "type": { "const": "drawing" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "shapes": { "type": "array", "items": { "$ref": "#/$defs/DrawingShape" }, "maxItems": 200 },
+        "means": { "description": "What the ones that stand out mean.", "type": "string", "maxLength": 120 }
+      }
+    },
+    "ChoiceOption": {
+      "description": "One option.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "title": { "type": "string", "maxLength": 200 },
+        "state": {
+          "description": "For a wish: whether it holds.",
+          "type": "string",
+          "enum": ["kept", "broken"]
+        },
+        "detail": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "Question": {
+      "description": "One question of a quiz.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "options", "right"],
+      "properties": {
+        "title": { "type": "string", "maxLength": 400 },
+        "options": { "type": "array", "items": { "type": "string", "maxLength": 200 }, "maxItems": 8 },
+        "right": { "description": "One of the options.", "type": "string", "maxLength": 200 },
+        "why": { "type": "string", "maxLength": 600 }
+      }
+    },
+    "ChoiceBlock": {
+      "description": "One or several of a few.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "kind"],
+      "properties": {
+        "type": { "const": "choice" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "label": { "type": "string", "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["chips", "segment", "answers", "quiz"] },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/ChoiceOption" }, "maxItems": 60 },
+        "many": { "type": "boolean" },
+        "value": {
+          "description": "The ids of the chosen options.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/RowId" },
+          "maxItems": 60
+        },
+        "questions": {
+          "description": "For a quiz.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Question" },
+          "maxItems": 40
+        }
+      }
+    },
+    "SliderBlock": {
+      "description": "A value on a scale.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "label", "min", "max", "value"],
+      "properties": {
+        "type": { "const": "slider" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "label": { "type": "string", "maxLength": 80 },
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "step": { "type": "number", "minimum": 0 },
+        "value": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 20 },
+        "words": {
+          "description": "Words for where it stands, from low to high.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 40 },
+          "maxItems": 7
+        }
+      }
+    },
+    "StepperBlock": {
+      "description": "A small whole number.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "label", "value"],
+      "properties": {
+        "type": { "const": "stepper" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "label": { "type": "string", "maxLength": 80 },
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "value": { "type": "integer" },
+        "unit": { "type": "string", "maxLength": 20 }
+      }
+    },
+    "PickerBlock": {
+      "description": "One of many, or a date.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "label", "kind"],
+      "properties": {
+        "type": { "const": "picker" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "label": { "type": "string", "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["one", "date"] },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/ChoiceOption" }, "maxItems": 60 },
+        "value": { "description": "The id of an option, or a date.", "type": "string", "maxLength": 60 }
+      }
+    },
+    "FieldBlock": {
+      "description": "Words that the owner types. Never for a password, a code or a card.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "label"],
+      "properties": {
+        "type": { "const": "field" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "label": { "type": "string", "maxLength": 80 },
+        "lines": { "type": "string", "enum": ["one", "few"] },
+        "placeholder": { "type": "string", "maxLength": 120 },
+        "value": { "type": "string", "maxLength": 4000 }
+      }
+    },
+    "ButtonBlock": {
+      "description": "An action at this place.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "action"],
+      "properties": {
+        "type": { "const": "button" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "TimerBlock": {
+      "description": "A countdown that the device runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "label"],
+      "properties": {
+        "type": { "const": "timer" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "label": { "type": "string", "maxLength": 80 },
+        "seconds": { "type": "integer", "minimum": 1, "maximum": 604800 },
+        "until": { "description": "A date and time.", "type": "string", "maxLength": 40 }
+      }
+    },
+    "SectionBlock": {
+      "description": "A heading over blocks, named by their ids.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "blocks"],
+      "properties": {
+        "type": { "const": "section" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/BlockId" }, "maxItems": 40 },
+        "action": { "$ref": "#/$defs/ViewActionId" }
+      }
+    },
+    "ColumnsBlock": {
+      "description": "Two or three blocks side by side.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "blocks"],
+      "properties": {
+        "type": { "const": "columns" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/BlockId" }, "maxItems": 3 }
+      }
+    },
+    "TabPart": {
+      "description": "One tab.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "blocks"],
+      "properties": {
+        "id": { "$ref": "#/$defs/RowId" },
+        "title": { "type": "string", "maxLength": 80 },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/BlockId" }, "maxItems": 40 }
+      }
+    },
+    "TabsBlock": {
+      "description": "One part at a time.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "tabs"],
+      "properties": {
+        "type": { "const": "tabs" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "tabs": { "type": "array", "items": { "$ref": "#/$defs/TabPart" }, "maxItems": 8 }
+      }
+    },
+    "StripBlock": {
+      "description": "Blocks in a row that scrolls sideways.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "blocks"],
+      "properties": {
+        "type": { "const": "strip" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/BlockId" }, "maxItems": 12 }
+      }
+    },
+    "LeftOutBlock": {
+      "description": "Set by code in the place of a part that is not shown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "id", "was", "why", "text"],
+      "properties": {
+        "type": { "const": "left_out" },
+        "id": { "$ref": "#/$defs/BlockId" },
+        "when": { "$ref": "#/$defs/Filter" },
+        "was": { "type": "string", "maxLength": 20 },
+        "why": { "type": "string", "enum": ["fault", "not_yet"] },
+        "text": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "Block": {
+      "description": "One part of a view.",
+      "oneOf": [
+        { "$ref": "#/$defs/ProseBlock" },
+        { "$ref": "#/$defs/StatBlock" },
+        { "$ref": "#/$defs/ChartBlock" },
+        { "$ref": "#/$defs/ListBlock" },
+        { "$ref": "#/$defs/TableBlock" },
+        { "$ref": "#/$defs/TimelineBlock" },
+        { "$ref": "#/$defs/CalendarBlock" },
+        { "$ref": "#/$defs/BoardBlock" },
+        { "$ref": "#/$defs/MediaBlock" },
+        { "$ref": "#/$defs/MapBlock" },
+        { "$ref": "#/$defs/TreeBlock" },
+        { "$ref": "#/$defs/DrawingBlock" },
+        { "$ref": "#/$defs/ChoiceBlock" },
+        { "$ref": "#/$defs/SliderBlock" },
+        { "$ref": "#/$defs/StepperBlock" },
+        { "$ref": "#/$defs/PickerBlock" },
+        { "$ref": "#/$defs/FieldBlock" },
+        { "$ref": "#/$defs/ButtonBlock" },
+        { "$ref": "#/$defs/TimerBlock" },
+        { "$ref": "#/$defs/SectionBlock" },
+        { "$ref": "#/$defs/ColumnsBlock" },
+        { "$ref": "#/$defs/TabsBlock" },
+        { "$ref": "#/$defs/StripBlock" },
+        { "$ref": "#/$defs/LeftOutBlock" }
+      ]
+    },
+    "LocalOp": {
+      "description": "A change of the view itself, on the device.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "type": "string",
+          "enum": ["sort", "filter", "show", "open", "set", "reset", "shuffle", "next", "copy"]
+        },
+        "block": { "$ref": "#/$defs/BlockId" },
+        "field": { "description": "The field to sort by.", "type": "string", "maxLength": 60 },
+        "where": { "$ref": "#/$defs/Filter" },
+        "to": { "$ref": "#/$defs/Scalar" }
+      }
+    },
+    "RecordOp": {
+      "description": "A fact of the owner, written by the lane that owns the row.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "op"],
+      "properties": {
+        "source": { "type": "string", "maxLength": 40 },
+        "op": { "type": "string", "enum": ["tick", "snooze", "add", "set", "remove"] },
+        "block": { "$ref": "#/$defs/BlockId" },
+        "row": { "$ref": "#/$defs/RowId" },
+        "rowRev": { "type": "integer", "minimum": 0 },
+        "fields": {
+          "description": "The id of a control by the name of a field.",
+          "x-json": true,
+          "type": "object"
+        },
+        "key": {
+          "description": "The field that names the row: with the same value the row that exists is changed.",
+          "type": "string",
+          "maxLength": 60
+        }
+      }
+    },
+    "Does": {
+      "description": "One of the four things a tap can do.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "local": { "$ref": "#/$defs/LocalOp" },
+        "record": { "$ref": "#/$defs/RecordOp" },
+        "step": { "type": "string", "maxLength": 80 },
+        "ask": { "description": "What the bot is asked.", "type": "string", "maxLength": 400 }
+      },
+      "x-exactlyOne": ["local", "record", "step", "ask"]
+    },
+    "Action": {
+      "description": "What the owner can do.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "does"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ViewActionId" },
+        "label": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["main", "soft", "quiet"] },
+        "does": { "$ref": "#/$defs/Does" }
+      }
+    },
+    "Source": {
+      "description": "Rows that the host reads.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "type": "string", "maxLength": 40 },
+        "name": {
+          "type": "string",
+          "enum": ["reminders", "calendar", "tracker", "today", "task", "system", "state"]
+        },
+        "query": {
+          "description": "What to read, by the fields of that source.",
+          "x-json": true,
+          "type": "object"
+        }
+      }
+    },
+    "FixedNote": {
+      "description": "A sentence that code writes. A bot can ask for one and never remove one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["paper", "not_checked", "as_of", "untrusted"] },
+        "text": { "type": "string", "maxLength": 600 }
+      }
+    },
+    "View": {
+      "description": "What a bot shows: typed data that the apps draw (R-401).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "id", "rev", "title", "blocks"],
+      "properties": {
+        "v": { "const": 1 },
+        "id": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "maxLength": 80 },
+        "aside": { "$ref": "#/$defs/Value" },
+        "lead": { "$ref": "#/$defs/BlockId" },
+        "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "maxItems": 40 },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "maxItems": 24 },
+        "sources": { "type": "array", "items": { "$ref": "#/$defs/Source" }, "maxItems": 8 },
+        "fixed": { "type": "array", "items": { "$ref": "#/$defs/FixedNote" }, "maxItems": 8 }
+      }
+    }
+  }
+}

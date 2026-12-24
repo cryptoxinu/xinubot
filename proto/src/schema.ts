@@ -1,17 +1,28 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** The files of `proto/schema/`. The first seven hold types; the last two hold lists. */
-export const TYPE_FILES = ['common', 'signing', 'entities', 'events', 'cards', 'routes', 'helper'] as const;
+/** The files of `proto/schema/`. The first eight hold types; the last two hold lists. */
+export const TYPE_FILES = [
+  'common',
+  'signing',
+  'views',
+  'entities',
+  'events',
+  'cards',
+  'routes',
+  'helper',
+] as const;
 export const FILES = [...TYPE_FILES, 'tools', 'store'] as const;
 export type TypeFile = (typeof TYPE_FILES)[number];
 
 export interface Node {
   $ref?: string;
-  type?: 'object' | 'array' | 'string' | 'integer' | 'boolean';
+  type?: 'object' | 'array' | 'string' | 'integer' | 'number' | 'boolean';
   const?: string | number;
   enum?: string[];
   oneOf?: Node[];
+  /** A value that is one of these, each of another JSON type: a text, a number, a yes or no, or one kind of object. */
+  anyOf?: Node[];
   properties?: Record<string, Node>;
   required?: string[];
   additionalProperties?: boolean;
