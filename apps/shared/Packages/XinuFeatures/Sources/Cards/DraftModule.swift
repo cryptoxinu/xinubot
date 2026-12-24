@@ -48,8 +48,8 @@ public enum DraftModule: CardModule {
   }
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
-    // A new revision from the other device starts a new editor, so its text is never written over unseen.
-    DraftEditor(model: model, context: context).id(model.draft.rev)
+    // One editor for one card: a new revision from elsewhere must not take away what the owner is typing.
+    DraftEditor(model: model, context: context).id(model.card.id)
   }
 }
 
@@ -123,7 +123,8 @@ struct DraftNotes: View {
     VStack(alignment: .leading, spacing: Space.s) {
       ForEach(Array(draft.flags.enumerated()), id: \.offset) { _, flag in
         NoteLine(
-          symbol: "exclamationmark.triangle.fill", text: Text(Self.words(flag)), tint: Tint.warn)
+          symbol: "exclamationmark.triangle.fill", text: Self.line(flag, in: draft), tint: Tint.warn
+        )
       }
       if !draft.earlier.isEmpty {
         NoteLine(
@@ -153,19 +154,41 @@ struct DraftNotes: View {
     .foregroundStyle(Tint.quiet)
   }
 
+  /// The daemon's own words for this draft, with the time or the figure in them. Without them what the flag means.
+  static func line(_ flag: DraftFlag, in draft: DraftCard) -> Text {
+    note(flag, in: draft).map { Text(verbatim: $0) } ?? Text(words(flag))
+  }
+  static func note(_ flag: DraftFlag, in draft: DraftCard) -> String? {
+    draft.notes?.first { $0.flag == flag && !$0.text.isEmpty }?.text
+  }
+
   static func words(_ flag: DraftFlag) -> LocalizedStringKey {
     switch flag {
     case .firstContact: "You have never written to this address"
     case .tainted: "The bot had read text from outside when it wrote this"
     case .unknownAudience: "It is not known how you speak with this person"
     case .crossSpace: "This uses something from another space"
-    case .otherLanguage: "This is not the language of the conversation"
+    case .otherLanguage: "I cannot check the style in this language"
     case .samePerson: "This new address has the name of somebody you know"
     case .claimOpen: "A figure does not match, or a fact is missing"
     case .youReplied: "You have answered this conversation yourself since then"
     case .threadMoved: "New messages came in since this was written"
     case .otherDraft: "There is another draft for this conversation"
+    case .rough: "This is a rough draft. Read it before you use it"
     case .unknown(let name): "Note: \(name)"
+    }
+  }
+
+  /// Why a permission to send does not cover this one.
+  static func words(_ why: NoGrant) -> LocalizedStringKey {
+    switch why {
+    case .lint: "It does not sound like you yet, so only you can let it go"
+    case .exemplars: "This voice has too few messages of yours, so only you can let it go"
+    case .language: "I cannot check the style in this language, so only you can let it go"
+    case .claim: "A figure or a fact is open, so only you can let it go"
+    case .samePerson: "Say first whether you know this person"
+    case .otherDraft: "There is another draft for this conversation, so only you can let it go"
+    case .unknown: "Only you can let this one go"
     }
   }
 
@@ -208,21 +231,12 @@ enum DraftJSON {
 private struct DraftEditor: View {
   let model: DraftModule.Model
   let context: CardContext
-  @State private var text: String
-  @State private var subject: String
-  @State private var to: String
-  @State private var copies: String
-  @State private var withSignature: Bool
+  @State private var typing: DraftTyping
 
   init(model: DraftModule.Model, context: CardContext) {
     self.model = model
     self.context = context
-    let target = Addressed(model.draft.target)
-    _text = State(initialValue: model.draft.text)
-    _subject = State(initialValue: target.subject ?? "")
-    _to = State(initialValue: target.to.joined(separator: ", "))
-    _copies = State(initialValue: target.copies.joined(separator: ", "))
-    _withSignature = State(initialValue: model.draft.withSignature)
+    _typing = State(initialValue: DraftTyping(model.draft))
   }
 
   private var mail: MailTarget? {
@@ -235,17 +249,17 @@ private struct DraftEditor: View {
     if canEdit {
       VStack(alignment: .leading, spacing: Space.l) {
         if mail != nil {
-          entry("To", $to).plainAddress()
-          entry("Copy", $copies).plainAddress()
-          entry("Subject", $subject)
+          entry("To", $typing.now.to).plainAddress()
+          entry("Copy", $typing.now.copies).plainAddress()
+          entry("Subject", $typing.now.subject)
         } else {
           DraftHead(draft: model.draft)
         }
-        TextField("Text", text: $text, axis: .vertical).lineLimit(6...).entryLook()
+        TextField("Text", text: $typing.now.text, axis: .vertical).lineLimit(6...).entryLook()
           .accessibilityIdentifier("draft.text")
-        Toggle("With your signature", isOn: $withSignature)
+        Toggle("With your signature", isOn: $typing.now.withSignature)
           .accessibilityIdentifier("draft.signature")
-          .onChange(of: withSignature) { _, on in
+          .onChange(of: typing.now.withSignature) { _, on in
             guard on != model.draft.withSignature else { return }
             context.perform(
               model.card.answer(
@@ -255,10 +269,18 @@ private struct DraftEditor: View {
           FileRow(file: ShownFile($0), stage: context.stage)
         }
         DraftNotes(draft: model.draft)
+        if typing.isBehind {
+          NoteLine(
+            symbol: "arrow.triangle.2.circlepath", text: Text(DraftTyping.behind), tint: Tint.warn
+          )
+          .accessibilityIdentifier("draft.behind")
+        }
         MainButton("Save changes", .card, id: "draft.save") { save() }.disabled(!isChanged)
       }
+      .onChange(of: model.draft) { _, draft in typing.meet(draft) }
     } else {
       DraftView(model: model, context: context)
+        .onChange(of: model.draft) { _, draft in typing.meet(draft) }
     }
   }
 
@@ -272,14 +294,14 @@ private struct DraftEditor: View {
 
   private var newTarget: SendTarget? {
     guard var mail else { return nil }
-    mail.to = Self.list(to)
-    mail.cc = Self.list(copies)
-    mail.subject = subject
+    mail.to = Self.list(typing.now.to)
+    mail.cc = Self.list(typing.now.copies)
+    mail.subject = typing.now.subject
     return .mail(mail)
   }
 
   private var isChanged: Bool {
-    text != model.draft.text || (newTarget.map { $0 != model.draft.target } ?? false)
+    typing.now.text != model.draft.text || (newTarget.map { $0 != model.draft.target } ?? false)
   }
 
   private static func list(_ text: String) -> [String] {
@@ -290,13 +312,15 @@ private struct DraftEditor: View {
   }
 
   private func save() {
-    var fields: JSONObject = ["rev": .integer(Int64(model.draft.rev)), "text": .string(text)]
+    var fields: JSONObject = [
+      "rev": .integer(Int64(model.draft.rev)), "text": .string(typing.now.text),
+    ]
     if let target = newTarget, target != model.draft.target,
       let data = try? JSONEncoder().encode(target),
       let value = try? JSONDecoder().decode(JSONValue.self, from: data)
     {
       fields["target"] = value
-      fields["subject"] = .string(subject)
+      fields["subject"] = .string(typing.now.subject)
     }
     context.perform(model.card.answer("edit", fields))
   }
