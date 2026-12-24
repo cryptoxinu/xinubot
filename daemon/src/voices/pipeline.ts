@@ -5,7 +5,6 @@ import { SPACE_NAMES } from '../bots/names.ts';
 import { intentIn } from '../engine/intent.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import type { Logger } from '../log.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
@@ -65,7 +64,6 @@ export class NoWay extends Error {
 }
 
 export interface PipelineParts extends ComposeParts {
-  log: () => Logger;
   drafts: StoredDrafts;
   placing: Placing;
   roster: () => Roster;

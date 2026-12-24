@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Budget } from '../../src/engine/types.ts';
+import type { ModelClient, ModelRef } from '../../src/models/types.ts';
+import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { write } from '../../src/voices/writer.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { voicesStart } from '../support/voices-start.ts';
 
 const at = Date.parse('2027-01-14T10:00:00Z');
@@ -140,6 +145,23 @@ test('pipeline.second_failure: the text goes to the owner with what is wrong in 
   assert.equal((x.card(e).body.lint as { passed: boolean }).passed, true);
 });
 
+test('pipeline.no_second_text: the first text stays, says that it was not revised, and the log says why', async (t) => {
+  const x = await voicesStart(t);
+  x.person({ name: 'Ann Lee', handles: ['ann@lee.example'], audience: 'colleague' });
+  x.writes("I hope this finds you well. The plan's coming tomorrow.", new Error('gone'));
+  const d = await x.draft({
+    channel: 'mail',
+    brief: 'the plan comes tomorrow',
+    subject: 'plan',
+    recipients: [{ handle: 'ann@lee.example', kind: 'to' }],
+  });
+  assert.deepEqual([d.lint.passed, d.lint.firstPass, d.lint.revised], [false, false, false]);
+  assert.equal(x.card(d).body.grantMaySend, false);
+  const said = x.f.lines.find((l) => l.includes('voices.not_revised')) ?? '';
+  assert.match(said, /"code":"/);
+  assert.doesNotMatch(said, /plan|finds you/);
+});
+
 test('pipeline.model_fails: no model, no draft, and the bot is told why', async (t) => {
   const x = await voicesStart(t);
   x.writes(new Error('gone'));
@@ -152,4 +174,46 @@ test('pipeline.model_fails: no model, no draft, and the bot is told why', async 
   assert.equal(x.drafts().length, 0);
   assert.match(told, /isError/);
   x.writes('not json at all');
+});
+
+test('writer.silent: a model that says nothing is asked once and for a minute, and a stop is no answer either', async () => {
+  const clock = new FakeClock();
+  let asked = 0;
+  // As the real client does it: whoever cuts it off hears nothing more, and no error.
+  const client: Pick<ModelClient, 'stream'> = {
+    async *stream(_, signal) {
+      asked++;
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      yield* [];
+    },
+  };
+  const parts = {
+    ...{ clock, redactor: () => new PatternRedactor(), client: () => client as ModelClient },
+    allowed: () => (chain: ModelRef[]) => chain,
+    budget: () => ({ ratio: () => null }) as unknown as Budget,
+  };
+  const ask = {
+    ...{
+      runId: 'run_1',
+      key: 'k',
+      chain: [{ provider: 'fake', model: 'main' }],
+      withSubject: false,
+      length: 20,
+    },
+    ...{
+      policy: { spaces: ['work'], dataClass: 'work' as const, private: false },
+      prefix: 'p',
+      request: 'r',
+    },
+  };
+  const silent = write(parts, ask, new AbortController().signal);
+  await clock.advance(60_000);
+  const { ok, ...said } = await silent;
+  assert.deepEqual([ok, 'code' in said && said.code, asked], [false, 'timeout', 1]);
+
+  const stop = new AbortController();
+  const cut = write(parts, ask, stop.signal);
+  stop.abort();
+  await assert.rejects(cut, { name: 'AbortError' });
+  assert.equal(asked, 2);
 });

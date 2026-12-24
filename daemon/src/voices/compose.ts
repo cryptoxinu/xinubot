@@ -3,6 +3,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { Budget } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
+import type { Logger } from '../log.ts';
 import type { Store } from '../store/index.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import type { ResolveModels } from '../runtime/resolve-models.ts';
@@ -34,6 +35,7 @@ import { ownerName } from './who.ts';
 import { type WriterParts, type Written, write } from './writer.ts';
 
 export interface ComposeParts extends Omit<WriterParts, 'budget'> {
+  log: () => Logger;
   store: () => Store;
   budget: () => Budget;
   home: () => HomeRepo;
@@ -167,15 +169,24 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   if (!answer.ok) throw new NotWritten(answer.code, answer.why);
   const drafted = finish(answer);
   let last = drafted;
+  let revised = false;
   const isClean = drafted.checked.passed;
   if (!isClean) {
     const revise = {
       draft: drafted.subject === undefined ? drafted.text : `Subject: ${drafted.subject}\n${drafted.text}`,
       failures: drafted.checked.failures,
     };
-    const again = await write(parts, { ...base, prefix, request, withSubject, length, revise }, signal);
+    const again = await write(parts, { ...base, prefix, request, withSubject, length, revise }, signal).catch(
+      (e: unknown) => {
+        p.log().error('voices.revise', e, { run: q.runId });
+        return { ok: false, code: 'tool_failed' } as const;
+      },
+    );
+    signal.throwIfAborted();
     // With no second text the first one goes to the owner with what is wrong in it. There is no third call.
-    if (again.ok) {
+    if (!again.ok) p.log().info('voices.not_revised', { run: q.runId, code: again.code });
+    else {
+      revised = true;
       const next = finish(again);
       last = { ...next, missing: [...new Set([...drafted.missing, ...next.missing])] };
     }
@@ -184,7 +195,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   return {
     ...{ text, missing, figures, language, hasList: isKnown, voice, model },
     ...(last.subject === undefined ? {} : { subject: last.subject }),
-    lint: { ...checked, firstPass: isClean, revised: !isClean, modelTextBlob: sha256Hex(text) },
+    lint: { ...checked, firstPass: isClean, revised, modelTextBlob: sha256Hex(text) },
     exemplars: exemplars.map((e: Exemplar) => e.id),
     learnt: lessons.samePeople ? 'these' : lessons.shown.length > 0 ? 'others' : null,
   };

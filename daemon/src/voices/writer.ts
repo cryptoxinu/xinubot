@@ -79,12 +79,14 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
         }
       }
     } catch (e) {
-      if (stop.signal.aborted && !signal.aborted)
-        return { ok: false, code: 'timeout', why: 'the model did not answer in a minute' };
-      throw e;
+      if (!stop.signal.aborted || signal.aborted) throw e;
     } finally {
       timer.cancel();
     }
+    // A request that is cut off ends without a word.
+    signal.throwIfAborted();
+    if (stop.signal.aborted)
+      return { ok: false, code: 'timeout', why: 'the model did not answer in a minute' };
     const found = readAnswer(said, q.withSubject);
     if (found !== null && model !== undefined) return { ok: true, ...found, model };
   }

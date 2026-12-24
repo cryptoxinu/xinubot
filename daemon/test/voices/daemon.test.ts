@@ -91,7 +91,11 @@ test('daemon.voices: written as the owner writes to that person, corrected once,
   // The right voice, and what sounds like a machine never gets to the owner.
   const first = await ask(d, "Text my friend Nora that I'm late tonight, there by eight.", 'personal');
   assert.equal(first.voice, 'personal-friend');
-  assert.match(first.text, /I'm running late tonight, sorry\. I'll be there by eight\./);
+  assert.equal(
+    first.text,
+    "I'm running late tonight, sorry. I'll be there by eight.",
+    d.lines.slice(-12).join(''),
+  );
   assert.equal((first.lint as JsonObject | undefined)?.['passed'], true);
   assert.equal(written(d).length, 2);
   assert.match(written(d)[1] ?? '', /^FIX\n[\s\S]*LN-01/m);
