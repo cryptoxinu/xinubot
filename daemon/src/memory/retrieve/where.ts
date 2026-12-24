@@ -28,40 +28,68 @@ const KNOWS = `(f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to
   AND ($other IS NULL OR f.known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(f.known_to) WHERE value = $other))`;
 const WANTED = `f.sensitivity = 'sensitive' AND f.known_by <> 'owner' AND f.predicate IN ${IN('need')}`;
 
-/** Of a fact `f`. */
-const FACT = `f.scope IN ${IN('facts')} AND (${KNOWS} OR ${WANTED})
-  AND (CASE WHEN $asOf IS NULL THEN f.valid_to IS NULL
-    ELSE f.valid_from <= $asOf AND (f.valid_to IS NULL OR f.valid_to > $asOf) END)
-  AND ($kinds IS NULL OR f.kind IN ${IN('kinds')})
-  AND ($auto = 0 OR (f.open IS NOT 0 AND (f.sensitivity = 'normal' OR f.predicate IN ${IN('named')})))
-  AND ($from IS NULL OR f.valid_from BETWEEN $from AND $to OR f.value GLOB $month OR f.due GLOB $month)
-  AND f.id NOT IN (${HIDDEN})`;
+/** Of a fact `f`. Only what the question asks for is written, so that an index can answer for tens of thousands. */
+const factIs = (q: Reach): string =>
+  [
+    `f.scope IN ${IN('facts')}`,
+    q.need.length === 0 ? KNOWS : `(${KNOWS} OR ${WANTED})`,
+    q.asOf === undefined
+      ? 'f.valid_to IS NULL'
+      : 'f.valid_from <= $asOf AND (f.valid_to IS NULL OR f.valid_to > $asOf)',
+    ...(q.kinds === undefined ? [] : [`f.kind IN ${IN('kinds')}`]),
+    ...(q.auto ? [`f.open IS NOT 0 AND (f.sensitivity = 'normal' OR f.predicate IN ${IN('named')})`] : []),
+    ...(q.within === undefined
+      ? []
+      : ['(f.valid_from BETWEEN $from AND $to OR f.value GLOB $month OR f.due GLOB $month)']),
+    `f.id NOT IN (${HIDDEN})`,
+  ].join(' AND ');
 /** Of a chunk `c`: a note, a line of the journal, a round of talk or a document. */
-const CHUNK = `(CASE c.kind WHEN 'note' THEN c.scope IN ${IN('notes')} WHEN 'journal' THEN c.scope IN ${IN('journals')}
-    WHEN 'round' THEN c.scope IN ${IN('threads')} AND c.created_at < $before
-    WHEN 'document' THEN $auto = 0 AND c.scope IN ${IN('facts')} ELSE 0 END)
-  AND ($kinds IS NULL OR c.kind IN ${IN('kinds')})
-  AND ($from IS NULL OR c.created_at BETWEEN $from AND $to)
-  AND c.id NOT IN (${HIDDEN}) AND (c.kind <> 'round' OR c.path NOT IN (${HIDDEN}))`;
+const chunkIs = (q: Reach): string =>
+  [
+    `c.scope IN (SELECT value FROM json_each($facts) UNION SELECT value FROM json_each($notes)
+      UNION SELECT value FROM json_each($threads))`,
+    `CASE c.kind WHEN 'note' THEN c.scope IN ${IN('notes')} WHEN 'journal' THEN c.scope IN ${IN('journals')}
+      WHEN 'round' THEN c.scope IN ${IN('threads')} AND c.created_at < $before
+      ${q.auto ? '' : `WHEN 'document' THEN c.scope IN ${IN('facts')}`} ELSE 0 END`,
+    ...(q.kinds === undefined ? [] : [`c.kind IN ${IN('kinds')}`]),
+    ...(q.within === undefined ? [] : ['c.created_at BETWEEN $from AND $to']),
+    `c.id NOT IN (${HIDDEN}) AND c.path NOT IN (${HIDDEN})`,
+  ].join(' AND ');
 
-/** The rows of the index that hold the words and may be read, the best first. */
-export const MATCH = `SELECT recall_fts.rowid AS code FROM recall_fts WHERE recall_fts MATCH $match
-  AND CASE recall_fts.rowid & 1
-    WHEN 0 THEN EXISTS (SELECT 1 FROM facts f WHERE f.n = recall_fts.rowid >> 1 AND ${FACT})
-    ELSE EXISTS (SELECT 1 FROM chunks c WHERE c.n = recall_fts.rowid >> 1 AND ${CHUNK}) END
-  ORDER BY bm25(recall_fts), recall_fts.rowid DESC LIMIT $limit`;
-/** The same rows without words, for the vectors. One text for all of them, as so many rows of a result are slow. */
-export const ALLOWED = `SELECT group_concat(code) AS codes FROM (
-  SELECT f.n * 2 AS code FROM facts f WHERE ${FACT} UNION ALL SELECT c.n * 2 + 1 FROM chunks c WHERE ${CHUNK} AND c.kind <> 'document')`;
-/** Facts of these subjects and predicates. */
-export const ASKED = `SELECT f.n * 2 AS code FROM json_each($subjects) s JOIN facts f ON f.subject = s.value COLLATE NOCASE
-  WHERE substr(f.predicate, 1, instr(f.predicate || '/', '/') - 1) IN ${IN('predicates')} AND ${FACT}
-  ORDER BY f.valid_from DESC, f.n LIMIT $limit`;
-/** What a search shows of its rows. */
-export const FACTS = `SELECT f.*, f.n * 2 AS code, ${KNOWS} AS knows FROM facts f
-  WHERE f.n IN (SELECT value >> 1 FROM json_each($codes) WHERE value & 1 = 0) AND ${FACT}`;
-export const CHUNKS = `SELECT c.*, c.n * 2 + 1 AS code FROM chunks c
-  WHERE c.n IN (SELECT value >> 1 FROM json_each($codes) WHERE value & 1 = 1) AND ${CHUNK}`;
+/** What is kept in places of its own. */
+export const KEPT: readonly RecallKind[] = ['decision', 'promise', 'preference'];
+
+/** The statements of one question. Each has the whole of what may be read in it. */
+export function statements(q: Reach): {
+  match: string;
+  allowed: string;
+  asked: string;
+  facts: string;
+  chunks: string;
+} {
+  const [fact, chunk] = [factIs(q), chunkIs(q)];
+  return {
+    /** The rows of the index that hold the words, the best first. */
+    match: `SELECT recall_fts.rowid AS code FROM recall_fts WHERE recall_fts MATCH $match
+      AND CASE recall_fts.rowid & 1
+        WHEN 0 THEN EXISTS (SELECT 1 FROM facts f WHERE f.n = recall_fts.rowid >> 1 AND ${fact})
+        ELSE EXISTS (SELECT 1 FROM chunks c WHERE c.n = recall_fts.rowid >> 1 AND ${chunk}) END
+      ORDER BY bm25(recall_fts), recall_fts.rowid DESC LIMIT $limit`,
+    /** The same rows without words, for the vectors: one text for all, as so many rows of a result are slow. */
+    allowed: `SELECT group_concat(code) AS codes, group_concat(CASE WHEN kept THEN code END) AS kept FROM (
+      SELECT f.n * 2 AS code, f.kind <> 'fact' AS kept FROM facts f WHERE ${fact}
+      UNION ALL SELECT c.n * 2 + 1, 0 FROM chunks c WHERE ${chunk} AND c.kind <> 'document')`,
+    /** Facts of these subjects and predicates. */
+    asked: `SELECT f.n * 2 AS code FROM json_each($subjects) s JOIN facts f ON f.subject = s.value COLLATE NOCASE
+      WHERE substr(f.predicate, 1, instr(f.predicate || '/', '/') - 1) IN ${IN('predicates')} AND ${fact}
+      ORDER BY f.valid_from DESC, f.n LIMIT $limit`,
+    /** What a search shows of its rows. */
+    facts: `SELECT f.*, f.n * 2 AS code, ${KNOWS} AS knows FROM json_each($codes) j JOIN facts f ON f.n = j.value >> 1
+      WHERE j.value & 1 = 0 AND ${fact}`,
+    chunks: `SELECT c.*, c.n * 2 + 1 AS code FROM json_each($codes) j JOIN chunks c ON c.n = j.value >> 1
+      WHERE j.value & 1 = 1 AND ${chunk}`,
+  };
+}
 
 const scopesFor = (scopes: readonly MemoryScope[], read: MemoryScope['reads'][number]): string[] =>
   scopes.filter((s) => s.reads.includes(read)).map((s) => s.scope);

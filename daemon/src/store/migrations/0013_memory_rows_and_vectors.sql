@@ -64,7 +64,7 @@ INSERT INTO chunks (n, id, kind, scope, space, path, heading, text, origin, labe
   SELECT rowid, id, 'note', scope, space, path, heading, text, origin, labels, file_sha, created_at FROM chunks_before;
 DROP TABLE chunks_before;
 CREATE INDEX chunks_by_path ON chunks (path);
-CREATE INDEX chunks_by_scope ON chunks (scope, kind);
+CREATE INDEX chunks_readable ON chunks (scope, kind, created_at, path, id);
 CREATE INDEX chunks_by_version ON chunks (file_sha) WHERE kind IN ('document', 'pending');
 
 -- The mirror messages_fts has the row ids of messages, so they are taken over as they are.
@@ -140,6 +140,10 @@ CREATE UNIQUE INDEX facts_in_force ON facts (scope, subject COLLATE NOCASE, pred
   WHERE valid_to IS NULL;
 CREATE INDEX facts_by_subject ON facts (subject COLLATE NOCASE, predicate COLLATE NOCASE);
 CREATE INDEX facts_by_source ON facts (source_msg);
+CREATE INDEX facts_sensitive ON facts (space, predicate) WHERE sensitivity = 'sensitive';
+-- All that decides who may read a fact, so that the list of those is read from here and not from the rows.
+CREATE INDEX facts_readable ON facts (scope, known_to, known_by, kind, open, sensitivity, predicate, id)
+  WHERE valid_to IS NULL;
 
 CREATE TRIGGER facts_no_shadow_insert BEFORE INSERT ON facts WHEN NEW.valid_to IS NULL AND NEW.origin <> 'owner'
   AND EXISTS (SELECT 1 FROM facts f WHERE f.origin = 'owner' AND f.valid_to IS NULL

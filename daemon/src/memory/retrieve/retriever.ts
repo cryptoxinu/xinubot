@@ -3,16 +3,16 @@ import { ownerZone } from '../../engine/zone.ts';
 import type { Clock } from '../../ports.ts';
 import type { Row } from '../../store/driver.ts';
 import type { Store } from '../../store/index.ts';
-import { type Day, dayIn, startOf } from '../dates.ts';
+import { type Range, dayIn, startOf } from '../dates.ts';
 import { factOf } from '../ledger.ts';
 import { predicateOf } from '../predicates.ts';
 import { plain } from '../tombstones.ts';
-import type { Embedder, Fact, Reader, RecallItem, RecallKind, RecallQuery, Retriever } from '../types.ts';
+import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
 import { fitting } from './block.ts';
 import { type Question, namesIn, questionOf, searches } from './question.ts';
 import { Stems } from './stems.ts';
 import { type Hit, type ShortVectors, isVector } from './vectors.ts';
-import { ALLOWED, ASKED, CHUNKS, FACTS, MATCH, type Reach, codeOf, valuesOf } from './where.ts';
+import { KEPT, type Reach, codeOf, statements, valuesOf } from './where.ts';
 
 /** Contracts, section 11. */
 export const LIMITS = { items: 10, kept: 5, tokens: 900, vectorsMs: 120 } as const;
@@ -22,7 +22,6 @@ const BY_VECTORS = 100;
 const FLOOR = 0.4;
 const RANK = 60;
 const YEAR = 365 * 86_400_000;
-const KEPT: readonly RecallKind[] = ['decision', 'promise', 'preference'];
 /** What a row is worth by where it comes from: down to 0.92 of its score. */
 const TRUST: Readonly<Record<Origin, number>> = {
   owner: 1,
@@ -120,14 +119,18 @@ export class HybridRetriever implements Retriever {
       ...(q.asOf === undefined ? {} : { asOf: q.asOf }),
       rounds: rounds ?? { threads: [threadId], before: sessionStart(r, threadId) },
     };
-    const search = (over: Reach): Candidate[] => {
-      const inside =
-        question.range === null ? null : this.#ranked(r, question, within(over, question, zone), vector);
-      return inside !== null && inside.length > 0 ? inside : this.#ranked(r, question, over, vector);
+    const search = (over: Reach): { ranked: Candidate[]; kept: Candidate[] } => {
+      const near = vector === null ? null : this.#near(r, over, vector, keepsPlaces);
+      return {
+        ranked: this.#ranked(r, question, over, near?.all ?? []),
+        kept: keepsPlaces ? this.#ranked(r, question, { ...over, kinds: KEPT }, near?.kept ?? []) : [],
+      };
     };
+    const keepsPlaces = auto && q.kinds === undefined;
+    const inside = question.range === null ? null : search(within(reach, question.range, zone));
+    const { ranked, kept: all } = inside !== null && inside.ranked.length > 0 ? inside : search(reach);
+    const kept = all.slice(0, LIMITS.kept);
     const first = q.asOf === undefined ? this.#asked(r, q, question, reach) : [];
-    const ranked = search(reach);
-    const kept = auto && q.kinds === undefined ? search({ ...reach, kinds: KEPT }).slice(0, LIMITS.kept) : [];
 
     const context = { r, q, reach, question };
     const chosen = this.#settled(context, [...kept, ...first, ...ranked], kept.length);
@@ -145,16 +148,16 @@ export class HybridRetriever implements Retriever {
   }
 
   /** Rules 14 to 16 over the rows in reach. */
-  #ranked(r: Reader, question: Question, reach: Reach, vector: Int8Array | null): Candidate[] {
+  #ranked(r: Reader, question: Question, reach: Reach, near: readonly Hit[]): Candidate[] {
+    const { match } = statements(reach);
     const values = valuesOf(reach);
     const words = new Set<number>();
-    for (const match of searches(question, this.rareWords)) {
+    for (const search of searches(question, this.rareWords)) {
       if (words.size >= BY_WORDS) break;
-      for (const row of r.prepare(MATCH).all(values(MATCH, { match, limit: BY_WORDS })))
+      for (const row of r.prepare(match).all(values(match, { match: search, limit: BY_WORDS })))
         words.add(codeOf(row));
     }
     const byWords = [...words].slice(0, BY_WORDS);
-    const near = vector === null ? [] : this.#near(r, values, vector);
     const cosines = new Map(near.map((h) => [h.code, h.score]));
     const score = new Map<number, number>();
     for (const list of [byWords, near.map((h) => h.code)])
@@ -171,18 +174,21 @@ export class HybridRetriever implements Retriever {
       })
       .sort(better);
   }
-  #near(r: Reader, values: ReturnType<typeof valuesOf>, vector: Int8Array): Hit[] {
-    const codes = r.prepare(ALLOWED).get(values(ALLOWED))?.['codes'];
-    return this.#p.vectors.nearest(r, vector, numbers(codes), BY_VECTORS);
+  /** The nearest of all that may be read, and of those that have places of their own. */
+  #near(r: Reader, reach: Reach, vector: Int8Array, kept: boolean): { all: Hit[]; kept: Hit[] } {
+    const { allowed } = statements(reach);
+    const lists = r.prepare(allowed).get(valuesOf(reach)(allowed));
+    const nearest = (codes: unknown): Hit[] => this.#p.vectors.nearest(r, vector, numbers(codes), BY_VECTORS);
+    return { all: nearest(lists?.['codes']), kept: kept ? nearest(lists?.['kept']) : [] };
   }
 
   /** The fact in force for the subject and predicate that the message asks about. */
   #asked(r: Reader, q: RecallQuery, question: Question, reach: Reach): Candidate[] {
     const subjects = [...question.subjects, ...(asksOfOwner(q.text) ? ['owner'] : [])];
     if (subjects.length === 0 || question.predicates.length === 0) return [];
-    const values = valuesOf(reach);
-    const rows = r.prepare(ASKED).all(
-      values(ASKED, {
+    const { asked } = statements(reach);
+    const rows = r.prepare(asked).all(
+      valuesOf(reach)(asked, {
         ...{ subjects: JSON.stringify(subjects), limit: q.limit },
         predicates: JSON.stringify(question.predicates.map((p) => p.split('/')[0])),
       }),
@@ -194,15 +200,16 @@ export class HybridRetriever implements Retriever {
 
   #read(r: Reader, reach: Reach, codes: readonly number[]): Candidate[] {
     const values = valuesOf(reach);
+    const { facts, chunks } = statements(reach);
     const list = JSON.stringify(codes);
     return [
       ...r
-        .prepare(FACTS)
-        .all(values(FACTS, { codes: list }))
+        .prepare(facts)
+        .all(values(facts, { codes: list }))
         .map((row) => ({ code: codeOf(row), item: itemOf(factOf(row)), knows: row['knows'] === 1 })),
       ...r
-        .prepare(CHUNKS)
-        .all(values(CHUNKS, { codes: list }))
+        .prepare(chunks)
+        .all(values(chunks, { codes: list }))
         .map((row) => ({ code: codeOf(row), item: chunkItem(row), knows: true })),
     ];
   }
@@ -240,7 +247,6 @@ export class HybridRetriever implements Retriever {
     const { item } = one;
     if (item.subject !== undefined || q.asOf !== undefined) return one;
     const text = plain(item.value);
-    const values = valuesOf({ ...reach, need: [] });
     const { subjects } = namesIn(r, item.value, q.ctx.space);
     const closed = r
       .prepare(
@@ -259,9 +265,8 @@ export class HybridRetriever implements Retriever {
       .get([closed['scope'] ?? null, closed['subject'] ?? null, closed['predicate'] ?? null]);
     // It tells of the change itself, so it is right as it stands.
     if (next === undefined || holds(text, plain(String(next['value'])))) return one;
-    const row = r.prepare(FACTS).get(values(FACTS, { codes: JSON.stringify([next['code']]) }));
-    if (row === undefined) return null;
-    return { code: codeOf(row), item: { ...itemOf(factOf(row)), score: item.score }, knows: true };
+    const [there] = this.#read(r, { ...reach, need: [] }, [codeOf(next)]);
+    return there === undefined ? null : { ...there, item: { ...there.item, score: item.score } };
   }
 }
 interface Context {
@@ -335,8 +340,7 @@ const sessionStart = (r: Reader, threadId: string): number =>
       Number.MAX_SAFE_INTEGER,
   );
 
-function within(reach: Reach, q: Question, zone: string): Reach {
-  const range = q.range as { from: Day; to: Day };
+function within(reach: Reach, range: Range, zone: string): Reach {
   const end = startOf(range.to, zone) + 86_400_000 - 1;
   const sameMonth = range.from.slice(0, 7) === range.to.slice(0, 7);
   return {
