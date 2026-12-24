@@ -14,6 +14,7 @@ import { oidOf } from './git/objects.ts';
 import { blobAt, changedTree, filesUnder, treeDiff } from './git/trees.ts';
 import { showOnDisk } from './home-disk.ts';
 import {
+  commitsSince,
   type CommitInfo,
   type LoggedChange,
   type Verb,
@@ -127,7 +128,8 @@ declare module '../host.ts' {
 }
 
 FAULT: defineFaultPoints('home', [
-  ...['home_objects', 'home_recorded', 'home_file', 'home_aside', 'home_files', 'home_branch'],
+  ...['home_objects', 'home_recorded', 'home_file', 'home_aside', 'home_files', 'home_locked'],
+  'home_branch',
   ...['rewrite_objects', 'rewrite_recorded', 'rewrite_committed', 'rewrite_files', 'rewrite_old_away'],
   ...['rewrite_new_in', 'rewrite_old_gone'],
 ]);
@@ -430,15 +432,23 @@ export class Home implements HomeRepo {
     }
     return { edits: found, unusable: [...unusable], branch: branch === head ? null : branch };
   }
+  /** Whether we have put this text into the file ourselves since: whoever amends a commit of ours takes it along. */
+  #wasOurs(base: string | null, path: string, blob: string | null): boolean {
+    const { objects } = this.#git;
+    return this.#o
+      .store()
+      .readTx((r) => commitsSince(r, path, base))
+      .some((commit) => blobAt(objects, readCommit(objects, commit).tree, path) === blob);
+  }
   /** What a commit made by hand asks for in one file: its text, with what came into the file since. */
   #wantedBy(
-    { changes }: MadeByHand,
+    { base, changes }: MadeByHand,
     path: string,
     files: ReadonlyMap<string, string>,
   ): { text: string | null } | 'settled' | 'unusable' {
     const { before = null, after = null } = changes.get(path) ?? {};
     const now = files.get(path) ?? null;
-    if (after === now) return 'settled';
+    if (after === now || this.#wasOurs(base, path, after)) return 'settled';
     if (!isInFolders(path)) return 'unusable';
     const { objects } = this.#git;
     const textOf = (oid: string | null): string | null =>
