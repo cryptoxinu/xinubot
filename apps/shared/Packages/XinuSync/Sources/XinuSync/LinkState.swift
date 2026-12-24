@@ -10,9 +10,9 @@ public enum LinkState: Sendable, Equatable {
   case daemonDown
   case paused
   case revoked
-  /// The two have no version of the protocol in common. What is here can still be read, Stop and Deny still go out, and
-  /// everything else waits.
-  case tooOld(TooOld)
+  /// The two have no version of the protocol in common. What is here can still be read and everything else waits. Stop
+  /// and Deny still go out, but only to a host that signed what it said.
+  case tooOld(TooOld, isProven: Bool = true)
   /// This device's clock is off by so many seconds.
   case clock(Int)
 
@@ -20,7 +20,9 @@ public enum LinkState: Sendable, Equatable {
   public enum TooOld: Sendable, Equatable { case app, daemon }
 
   /// Stop and Deny can go out.
-  public var takesStop: Bool { if case .tooOld = self { true } else { isLive } }
+  public var takesStop: Bool {
+    if case .tooOld(_, let isProven) = self { isProven } else { isLive }
+  }
 
   /// The daemon is reached and proved who it is.
   public var isLive: Bool { self == .live || self == .paused }

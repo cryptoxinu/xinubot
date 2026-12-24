@@ -76,6 +76,8 @@
     /// A request whose path begins like this waits for `letGo`, as a large file on a slow line does.
     public var holds: String?
     private var held: [CheckedContinuation<Void, Never>] = []
+    /// No stream hears of a change of the owner's state.
+    public var keepsStateQuiet = false
     /// Another device changes this just before a stream is open.
     public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
@@ -308,6 +310,7 @@
       let path = request.path.replacingOccurrences(of: "/v1", with: "", options: .anchored)
       if path == "/hello" {
         greetings += 1
+        if holds == path { await withCheckedContinuation { held.append($0) } }
         return try hello(request)
       }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
@@ -751,7 +754,7 @@
         key: key, rev: (state[key]?.rev ?? 0) + 1, stateSeq: stateSeq, deviceId: device,
         at: now().millis, value: value)
       state[key] = entry
-      say(LiveFrame(at: now().millis, payload: .stateChanged(entry)))
+      if !keepsStateQuiet { say(LiveFrame(at: now().millis, payload: .stateChanged(entry))) }
     }
 
     private func snapshot() -> Snapshot {

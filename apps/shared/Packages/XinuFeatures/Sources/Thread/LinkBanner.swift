@@ -92,12 +92,22 @@ struct LinkBanner: View {
       )
     case .paused:
       ("Xinu Bot is paused. Bots do not work until you resume.", "pause.circle.fill", Tint.warn)
-    case .tooOld(.app):
+    case .tooOld(.app, isProven: false):
+      (
+        "This app is too old for your bot’s computer. Update it to go on. You can still read.",
+        "arrow.down.app.fill", Tint.warn
+      )
+    case .tooOld(.daemon, isProven: false):
+      (
+        "Xinu Host on your bot’s computer is too old for this app. Update it there. You can still read.",
+        "arrow.down.app.fill", Tint.warn
+      )
+    case .tooOld(.app, _):
       (
         "This app is too old for your bot’s computer. Update it to go on. You can still read, stop and deny.",
         "arrow.down.app.fill", Tint.warn
       )
-    case .tooOld(.daemon):
+    case .tooOld(.daemon, _):
       (
         "Xinu Host on your bot’s computer is too old for this app. Update it there. You can still read, stop and deny.",
         "arrow.down.app.fill", Tint.warn

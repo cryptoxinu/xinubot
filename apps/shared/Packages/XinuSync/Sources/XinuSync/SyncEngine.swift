@@ -42,8 +42,9 @@ public actor SyncEngine {
   private var paused = false
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
   private var presence: StreamPresence.Presence = .active
-  /// The host proved itself and nothing stands before Stop and Deny, whatever else goes wrong.
-  private var takesStop = false
+  /// The host proved itself in this try, and nothing stands before Stop and Deny, whatever else goes wrong. Each
+  /// greeting begins without it.
+  private var isProven = false
   private var flushing: Set<Lane> = []
   private var flushAgain: Set<Lane> = []
   private var refusals: [Lane: Pauses] = [:]
@@ -90,7 +91,8 @@ public actor SyncEngine {
     for watcher in watchers.values { watcher.yield(state) }
   }
 
-  var isLive: Bool { current.isLive }
+  /// The screen can still say so while a new greeting is on its way. Nothing leaves before that one is answered.
+  var isLive: Bool { isProven && current.isLive }
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
 
@@ -110,6 +112,7 @@ public actor SyncEngine {
     let ending = loop
     loop = nil
     await ending?.value
+    isProven = false
     await live.endAll()
     if current != .revoked { set(.connecting) }
   }
@@ -210,8 +213,8 @@ public actor SyncEngine {
 
   /// Nothing goes to a host that did not prove itself, Stop included.
   private func say(tooOld side: LinkState.TooOld, isProven: Bool) async {
-    takesStop = isProven
-    set(.tooOld(side))
+    self.isProven = isProven
+    set(.tooOld(side, isProven: isProven))
     await flush()
   }
 
@@ -227,7 +230,7 @@ public actor SyncEngine {
     }
   }
 
-  private func isOpen(_ lane: Lane) -> Bool { isLive || (takesStop && lane == .urgent) }
+  private func isOpen(_ lane: Lane) -> Bool { isLive || (isProven && lane == .urgent) }
 
   /// Returns true when there is nothing left to try.
   private func report(_ error: any Error) async -> Bool {
@@ -255,12 +258,14 @@ public actor SyncEngine {
   }
 
   private func connect(_ connected: () -> Void) async throws {
+    // What answers at this address now can be another one than before.
+    isProven = false
     // What was said last stays on the screen until a try succeeds, so it does not flicker.
     try await daemon.hello()
     if try await store.link().needsLedger { try await bringLedger() }
     // Reading what was missed can take long, or fail each time. Stop and Deny do not wait for it.
-    takesStop = true
-    defer { takesStop = false }
+    isProven = true
+    defer { isProven = false }
     await flush(.urgent)
     try await catchUp()
     let link = try await store.link()
@@ -370,7 +375,7 @@ public actor SyncEngine {
     try await fillNumbers()
   }
 
-  private func readState() async throws {
+  func readState() async throws {
     var more = true
     while more {
       let after = try await store.link().stateSeq
@@ -615,7 +620,7 @@ public actor SyncEngine {
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
   /// way, the same operation goes again as soon as the link is back, so that it is carried out once.
   func now(_ mutation: Mutation) async throws -> Data {
-    guard isLive else { throw TransportError.hostSilent }
+    guard current.isLive else { throw TransportError.hostSilent }
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
     body["clientOpId"] = .string(UUID().uuidString.lowercased())
@@ -635,7 +640,7 @@ public actor SyncEngine {
       }
       try await clock.sleep(for: .milliseconds(200))
       // Another state says that the link will not be back soon.
-      guard isLive || current == .connecting, ContinuousClock.now < end else {
+      guard current.isLive || current == .connecting, ContinuousClock.now < end else {
         throw TransportError.hostSilent
       }
     }
