@@ -13,8 +13,16 @@ export const PLACE = 'simulated.json';
 const SECRETS = 'simulated-secrets.json';
 /** After its channel has ended, the program tells its devices and goes. */
 const GO_MS = 6_000;
-/** The young part of the memory of V8 is 16 MB a half without this, and nothing here is in a hurry. */
-const SMALL = ['--max-semi-space-size=1', '--optimize-for-size', '--single-threaded-gc'];
+/** The young part of the memory of V8 is 16 MB a half without this. */
+const SMALL = [
+  ...['--max-semi-space-size=1', '--max-old-space-size=96', '--single-threaded-gc'],
+  '--optimize-for-size',
+];
+/**
+ * The program waits for devices and does not compute, so code that is interpreted is quick enough for it, and takes 20
+ * MB less. It is for the build alone: the types of the sources are taken out by WebAssembly, which is off with it.
+ */
+const flagsOf = (program: string): string[] => (program.endsWith('.mjs') ? [...SMALL, '--lite-mode'] : SMALL);
 
 /** Beside the daemon in a build, and in its folder in the sources. */
 const programOf = (): string => {
@@ -27,9 +35,10 @@ export function startProgram(o: { dir: string; hub: number; secrets: SecretSide;
   channel: Channel;
   child: ChildProcess;
 } {
+  const program = o.program ?? programOf();
   const child = spawn(
     process.execPath,
-    [...SMALL, o.program ?? programOf(), '--dir', o.dir, '--hub', String(o.hub)],
+    [...flagsOf(program), program, '--dir', o.dir, '--hub', String(o.hub)],
     // Its log goes into the log of the daemon, line by line.
     { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'], env: {} },
   );
