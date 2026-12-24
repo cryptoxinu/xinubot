@@ -1,3 +1,7 @@
+const CONNECT_CODES: ReadonlySet<string> = new Set(['EADDRNOTAVAIL', 'ETIMEDOUT', 'ECONNREFUSED']);
+/** How a request ends whose own connection was dropped. */
+const DROP_CODES: ReadonlySet<string> = new Set(['ECONNRESET', 'ECONNABORTED', 'EPIPE']);
+
 /** What went wrong while connections were dropped on purpose, sorted by whether it had to. */
 export class Tally {
   /** Ended by a drop of the same device while it was under way. */
@@ -14,11 +18,12 @@ export class Tally {
       await work();
     } catch (e) {
       const { code = '', syscall = '', message } = e as Error & { code?: string; syscall?: string };
-      if (/^E[A-Z]/.test(code) && dropped() !== before) this.drops++;
-      else if (syscall === 'connect' || code === 'ETIMEDOUT') {
+      // First, as a drop at the same time does not explain why a connection never came about.
+      if (syscall === 'connect' || CONNECT_CODES.has(code)) {
         const key = `${phase} ${code}`;
         this.connects.set(key, (this.connects.get(key) ?? 0) + 1);
-      } else this.unexpected.push(`${phase}: ${code} ${message}`);
+      } else if (DROP_CODES.has(code) && dropped() !== before) this.drops++;
+      else this.unexpected.push(`${phase}: ${code} ${message}`);
     }
   }
 
