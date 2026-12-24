@@ -2114,3 +2114,148 @@ count: it is the three identical calls, the five failures, the money and the tim
 is going well (D40). Children of children: depth one stays, and six children for each leg give the room.
 
 **Revisit when.** OJ29 shows legs that go on without getting anywhere; then progress needs a better reading.
+
+## D100. One vault: envelopes in the database, sealed by the helper
+
+**Decision.** Everything the owner gives the bot to keep is one kind of row, an item with typed fields, stored as a
+sealed envelope in the installation's database and blob store. The helper seals and opens; it keeps keys and no
+items (R-310, R-314, R-315).
+
+**Why.** The owner asked that the bot keep anything, hundreds of things of every kind, files included. The helper's
+Keychain store holds one secret in one item of at most 64 KB and lists every name at once; it was made for a few
+dozen tokens. An envelope is ciphertext, so it can lie where the rest of the data lies: one transaction writes a
+message and its item, one backup set carries both, one purge reaches both, and a scan of several megabytes is a blob
+like any other.
+
+**Rejected.**
+- **One Keychain item for each item.** No transaction with the message, no place for a file, no listing that scales,
+  and a backup of its own to design.
+- **A password manager's own vault through a service account.** A second product to trust and to keep signed in, no
+  way to take a value out of a chat message in the same write, and nothing for a card or a passport that manager does
+  not model.
+- **A second, encrypted database file.** One more file to back up and to purge in step with the first, for no gain
+  over sealing each item.
+- **Ten tables for ten kinds.** The envelope, the choice, the log and the screens are the same for all.
+
+**Revisit when.** A measured installation holds more than 5,000 items, or a single list query takes more than 50 ms.
+
+## D101. Two keys, so that "Ask me" is arithmetic
+
+**Decision.** An item's key is wrapped to the owner key always and to the host key only while the owner's choice is
+"Always". The owner key's private half is opened only on an approving device, by its Secure Enclave after Face ID or
+Touch ID, or from the recovery key on paper (R-314).
+
+**Why.** The owner asked for the assurance that "Ask me" means it. A check in code can be walked round by whoever
+changes the code or the row it reads; a key that is not on the machine cannot. With no wrap for the host, nothing on
+the host opens such an item: not a taken-over daemon, not the helper, not an administrator. The cost is small: the
+phone already answers each approval with one Face ID, and the same gesture opens the key. Saving needs no gesture,
+because wrapping to a public key needs none. A restore on another Mac gives nothing away by itself, since the old
+host's wraps are useless there.
+
+**Rejected.**
+- **The helper's check of a signature alone, with the host able to open everything.** Simpler, and the fallback if
+  spike E15 fails. It makes "Ask me" a rule of one program on a machine the owner is not sitting at.
+- **A wrap for each item and each device.** No owner key in an app's memory at any time, but every new device needs
+  one Enclave operation for each item, and a recovery wrap for each item as well.
+- **A passphrase the owner types.** A second thing to remember and to type on a phone, weaker than the Enclave, and a
+  question at every use.
+- **Everything sealed to the phone, nothing to the host.** Then nothing works unattended, which the owner asked for.
+
+**Revisit when.** E15 shows two prompts for one approval on a current system, or Apple offers a key that a second
+device can release remotely with one gesture.
+
+## D102. Saving by itself: code, then a reader on the host, then the model that answers
+
+**Decision.** A secret in the owner's own words is found by code first, then by a small model on the host for the
+messages code hands over, and what both miss is handed back by the model that answers (R-312).
+
+**Why.** The owner does not want to say "save". Measured on text the rules had never seen
+(`evals/vault-intake/`): the redactor as built misses 83 secret values in 100 and loses the ones it finds; code in
+three steps misses 6 to 7; with macOS's on-device model as a second reader 3 to 4, at about half a second for a
+handed-over message and with no memory of ours while it rests. Code is first because it is exact for the forms that
+matter most, costs nothing and cannot be talked into anything. The reader is on the host because the point of the
+step is that nothing has left yet. The answering model is last because it is the only reader that understands a
+sentence such as "the gate is the year we met", and it has seen the message anyway.
+
+**Rejected.**
+- **Ask the answering model to find secrets.** Then every secret goes to a provider first, which is the thing to
+  prevent.
+- **Recognise in the apps.** A second implementation in Swift, and nothing for Telegram, mail, the command line or
+  speech turned to text on the host.
+- **Ask before saving, or only save on request.** The owner ruled it out.
+- **The reader for every message.** Measured: no more found, twice as much taken wrongly, and every message half a
+  second later.
+- **A larger local model that is always loaded.** Against the host's budget (R-168) for a gain nobody has measured.
+
+**Revisit when.** The gate of L80b fails twice on fresh sets, or the on-device model is gone from the host's system.
+
+## D103. One choice of three for every item, and every item starts at "Ask me"
+
+**Decision.** "Always", "Ask me", "Never", the same for a Wi-Fi password and a bank login. Nothing is barred from
+"Always", and nothing starts there (R-316).
+
+**Why.** The owner's ruling, in their words: they give permission to always use it or on approval, and it must then
+be so. Classes that the product decides ("a bank always asks") take that choice away and need a classifier that is
+wrong for some site. Starting everything at "Ask me" costs one tap the first time an item is wanted, on a card that
+is there anyway and offers "Always at" that place; it never surprises.
+
+**Rejected.**
+- **Tiers switched on for the whole installation.** The earlier plan; the owner could not say "this one, always".
+- **Ordinary logins start at "Always".** Then code decides what is ordinary.
+- **A fourth choice, "Always, but tell me".** The log and the brief already tell.
+
+**Revisit when.** The owner asks for a starting value by kind.
+
+## D104. A value goes only to the item's own place, and code puts it there
+
+**Decision.** An item carries its places as exact origins, handles, service fields or command prefixes. A release is
+compared by the helper and set by code at the last moment; a model names the item and never holds the value (R-317,
+R-318).
+
+**Why.** A permission that says "use my card" without saying where is a permission for whatever page asks. Exact
+places make "Always" safe enough to be useful: a passport number goes where it has gone with the owner's word, and a
+new place is one tap. Putting the value in by code keeps it out of prompts, transcripts and provider logs, and makes
+the look-alike check a comparison of two strings.
+
+**Rejected.**
+- **Match by registered domain, as password managers do.** Friendlier for sub-domains, and it fills on any
+  sub-domain a site lets a stranger host. A new sub-domain asks once here.
+- **Give the model the value for hard forms.** Kept as the owner's switch for one item (R-320), off by default.
+- **No places for things that are no login.** Then "Always" for an identity number would have no bound.
+
+**Revisit when.** New places ask more than twice a week in the owner's use.
+
+## D105. Paying with the owner's card, through one gate, in Phase 4
+
+**Decision.** A purchase with a card of the vault runs through the checkout gate (R-323 to R-325), as the last lane of
+Phase 4. It replaces the purchases of L43c, which needed an issuer's limited instrument and came in Phase 6.
+
+**Why.** The owner wants to give the bot their card and decide for themselves whether it asks. The gate needs only
+what Phase 4 has: the browser, the fill and the errand's final press. Its rules are the ones the money lane already
+had for a purchase, reading the final page, reserving, pressing once, never repeating an unclear result, with the
+card's own limits in place of the issuer's.
+
+**Rejected.**
+- **Only a virtual card with an issuer's limit.** Safer by itself and still possible as an item; as the only way it
+  is a sign-up at a third company before the bot can buy a train ticket.
+- **The system's wallet.** It needs the owner's own hand each time, which is "Ask me" without the choice.
+- **Leave purchases out.** The owner asked for them.
+
+**Revisit when.** A payment is made twice, or a shop is paid that the owner did not ask for.
+
+## D106. The phone shows a value and keeps none
+
+**Decision.** A paired device holds titles and hints. To show a value it fetches the envelope and opens it itself
+after Face ID; "Keep on this device" stores the envelope for one item (R-315, R-320).
+
+**Why.** A phone is lost more often than a server. With nothing at rest there, a lost phone needs no hurry. Opening
+on the device keeps the shown value out of the daemon, the model and the log, and the answer to "what is my passport
+number?" is a card the owner opens with their face.
+
+**Rejected.**
+- **A full copy of the vault on the phone.** Works offline, and makes every phone a second vault to revoke and purge.
+- **Show through the chat.** Then the value is in the transcript.
+- **The helper opens it and sends it to the phone.** Impossible for an item on "Ask me", and a value in the daemon
+  for nothing.
+
+**Revisit when.** The owner is often without a route to the host and wants more than a few items offline.
