@@ -49,8 +49,29 @@
       "properties": {
         "prompt": { "type": "string" },
         "options": { "type": "array", "items": { "type": "string" } },
-        "allowFreeText": { "type": "boolean" }
+        "allowFreeText": { "type": "boolean" },
+        "missing": { "type": "array", "items": { "$ref": "#/$defs/MissingThing" } },
+        "answer": { "$ref": "#/$defs/QuestionAnswer" }
       }
+    },
+    "MissingThing": {
+      "description": "What the bot would have needed (R-178).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["connection", "permission", "file", "fact", "decision", "tool", "machine", "refused"]
+        },
+        "name": { "type": "string" }
+      }
+    },
+    "QuestionAnswer": {
+      "description": "One of the options, a text, or both. On the card once the owner has answered.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "option": { "type": "string" }, "text": { "type": "string" } }
     },
     "DraftFlag": {
       "type": "string",
@@ -198,7 +219,19 @@
       "required": ["label", "state"],
       "properties": {
         "label": { "type": "string" },
-        "state": { "type": "string", "enum": ["todo", "doing", "done", "failed"] }
+        "state": { "type": "string", "enum": ["todo", "waiting", "doing", "done", "failed", "skipped"] },
+        "note": { "type": "string" },
+        "action": { "$ref": "#/$defs/StepAction" }
+      }
+    },
+    "StepAction": {
+      "description": "The one button of a step (R-378). Each is made by the app itself; url stands with open_link only, and the app shows where it leads (SEC-109).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["sign_in", "open_computer", "open_link"] },
+        "url": { "type": "string" }
       }
     },
     "ProgressCard": {

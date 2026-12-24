@@ -575,6 +575,20 @@ export interface QuestionCard {
   prompt: string;
   options?: string[];
   allowFreeText: boolean;
+  missing?: MissingThing[];
+  answer?: QuestionAnswer;
+}
+
+/** What the bot would have needed (R-178). */
+export interface MissingThing {
+  kind: "connection" | "permission" | "file" | "fact" | "decision" | "tool" | "machine" | "refused" | "unknown";
+  name: string;
+}
+
+/** One of the options, a text, or both. On the card once the owner has answered. */
+export interface QuestionAnswer {
+  option?: string;
+  text?: string;
 }
 
 export type DraftFlag = "first_contact" | "tainted" | "unknown_audience" | "cross_space" | "other_language" | "same_person" | "claim_open" | "you_replied" | "thread_moved" | "other_draft" | "unknown";
@@ -655,7 +669,15 @@ export interface FileCard {
 
 export interface ProgressStep {
   label: string;
-  state: "todo" | "doing" | "done" | "failed" | "unknown";
+  state: "todo" | "waiting" | "doing" | "done" | "failed" | "skipped" | "unknown";
+  note?: string;
+  action?: StepAction;
+}
+
+/** The one button of a step (R-378). Each is made by the app itself; url stands with open_link only, and the app shows where it leads (SEC-109). */
+export interface StepAction {
+  kind: "sign_in" | "open_computer" | "open_link" | "unknown";
+  url?: string;
 }
 
 export interface ProgressCard {
@@ -2444,6 +2466,8 @@ export interface ReceivedTypes {
   "CardFields": CardFields;
   "TextCard": TextCard;
   "QuestionCard": QuestionCard;
+  "MissingThing": MissingThing;
+  "QuestionAnswer": QuestionAnswer;
   "DraftFlag": DraftFlag;
   "RecipientName": RecipientName;
   "EarlierCopy": EarlierCopy;
@@ -2453,6 +2477,7 @@ export interface ReceivedTypes {
   "GrantSwitch": GrantSwitch;
   "FileCard": FileCard;
   "ProgressStep": ProgressStep;
+  "StepAction": StepAction;
   "ProgressCard": ProgressCard;
   "TableCard": TableCard;
   "TripSegment": TripSegment;
