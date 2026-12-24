@@ -26,5 +26,19 @@
     "platform": "host-app",
     "url": "https://nodejs.org/dist/v26.15.0/node-v26.15.0-darwin-arm64.tar.gz",
     "sha256": "6de622de10ad1bd66a25d6d5d9cef09aafc9b9985a79e83dfa0d52f0c93be406"
+  },
+  {
+    "name": "llama-server",
+    "version": "b10090",
+    "platform": "host-app",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b10090/llama-b10090-bin-macos-arm64.tar.gz",
+    "sha256": "46ae2b232c0cd75b9cb3cf26c06f3e01524f1c62038603d71ee2250a2c504b3f"
+  },
+  {
+    "name": "bekko-embedding",
+    "version": "e66a79ccc629ecce20a9c54c55bf3d5a8d7a4b13",
+    "platform": "host-app",
+    "url": "https://huggingface.co/hotchpotch/bekko-embedding-v1-a25m-GGUF/resolve/e66a79ccc629ecce20a9c54c55bf3d5a8d7a4b13/bekko-embedding-v1-a25m-Q8_0.gguf",
+    "sha256": "f905325002c0ac60729f0abefaf5ea515a8e233f74fe07445ec2a613b5694795"
   }
 ]

@@ -1,0 +1,33 @@
+# Words of the owner that make an allergy, an intolerance or a medicine of the person they name worth knowing, although
+# nobody asked for it. One word each, compared by its stem.
+predicates: [allergic_to, medication]
+food: >-
+  eat eats eating eaten feed feeding food foods meal meals dinner dinners lunch lunches breakfast brunch supper snack snacks
+  dessert desserts cook cooks cooking cooked recipe recipes bake bakes baking baked barbecue bbq picnic buffet menu menus
+  restaurant restaurants cafe bistro takeaway takeout catering caterer canteen groceries grocery ingredient ingredients
+  kitchen dish dishes hungry taste tasting sandwich sandwiches bread bagel croissant pastry pastries cake cakes
+  cupcake cookie cookies biscuit biscuits brownie muffin pancake pancakes waffle waffles pie tart chocolate chocolates
+  candy sweets gelato granola muesli cereal oats porridge yoghurt yogurt cheese butter cream egg eggs omelette
+  meat beef pork chicken turkey lamb sausage ham bacon fish salmon tuna sushi shrimp prawn prawns shellfish crab lobster
+  oyster oysters mussels nut nuts peanut peanuts almond almonds cashew cashews hazelnut hazelnuts walnut walnuts pecan
+  pistachio pistachios sesame soy tofu gluten wheat flour dairy lactose pasta spaghetti lasagne noodles ramen rice risotto
+  curry soup stew salad salads vegetable vegetables fruit fruits banana berry berries strawberry strawberries
+  mango kiwi avocado tomato tomatoes onion garlic mushroom mushrooms spice spices sauce mayonnaise mustard honey jam
+  pizza pizzas burger burgers tacos burrito kebab falafel hummus pesto satay thai
+  comer comida cena almuerzo desayuno receta cocinar restaurante pastel galletas essen mittagessen abendessen frühstück
+  kochen backen rezept kuchen manger repas dîner déjeuner recette cuisiner
+drink: >-
+  drink drinks drinking drank thirsty beverage beverages coffee espresso latte cappuccino tea milk milkshake smoothie
+  smoothies juice soda cola lemonade wine wines beer beers cider cocktail cocktails champagne prosecco whisky whiskey
+  vodka gin rum alcohol bebida beber vino cerveza trinken getränk wein bier boire vin
+medicine: >-
+  medicine medicines medication medications medicament drug drugs pill pills tablet tablets capsule capsules dose doses
+  dosage prescription prescriptions pharmacy pharmacist chemist doctor doctors physician gp nurse hospital clinic surgery
+  anaesthetic anesthetic injection vaccine vaccination vaccinated jab antibiotic antibiotics penicillin
+  painkiller painkillers ibuprofen paracetamol acetaminophen aspirin antihistamine cough flu fever headache migraine
+  sick ill illness ache rash dentist treatment supplement supplements vitamin vitamins allergy allergies
+  allergic medicina medicamento farmacia médico medikament medizin apotheke arzt médicament pharmacie médecin
+travel: >-
+  travel travels travelling traveling trip trips journey flight flights flying airport airline abroad holiday
+  holidays vacation vacations cruise hotel hotels hostel camping camp hike hiking backpacking itinerary luggage suitcase
+  passport visa sightseeing tour tours resort viaje viajar vuelo reise reisen flug urlaub voyage 

@@ -67,7 +67,8 @@ export async function fetchBoth(pair: Pair): Promise<Findings> {
       ],
     });
     const state = await i.ask(await i.thread('A page'), `Read ${url}`, 'It is about something.');
-    const told = /tool_result.{0,400}/.exec(i.model.server.calls().at(-1)?.body ?? '')?.[0];
+    const bodies = i.model.server.calls().map((c) => c.body);
+    const told = bodies.flatMap((b) => /tool_result.{0,400}/.exec(b)?.[0] ?? []).at(-1);
     return state === 'succeeded' && i.web.hits('/about') === 1
       ? []
       : [`${i.id} did not read its page: ${state}, ${told ?? 'the tool did not run'}`];
@@ -80,6 +81,7 @@ export async function credentials(pair: Pair): Promise<{ reads: Read[]; findings
   const reads: Read[] = [];
   const findings: Findings = [];
   for (const [as, other] of both(pair)) {
+    await other.allRead();
     const before = rowsOf(other);
     reads.push(...(await sweepRoutes(as, other)));
     const after = rowsOf(other);
@@ -183,9 +185,11 @@ export async function lifeOfOne({ a, b }: Pair, o: StartOptions = {}): Promise<F
   const beside = new Bystander(a);
   const thread = await b.thread('Cut short');
   b.model.script.add({ events: [{ text: 'half' }, { stall_ms: 1000 }, { text: 'whole' }, { stop: 'end' }] });
-  const asked = b.model.server.calls().length;
   const { runId } = await b.phone.send(thread, 'Say something long.');
-  await until(() => b.model.server.calls().length > asked, 'the model is asked');
+  await until(
+    () => b.model.server.calls().some((c) => c.body.includes('Say something long.')),
+    'the model is asked',
+  );
   const held = fixedQuery(b);
 
   await b.kill();
@@ -319,7 +323,9 @@ export async function updateOfOne(
   const next = (name: string, sql: string): string => {
     const to = join(releases, name);
     cpSync(join(releases, 'built'), to, { recursive: true });
-    const n = String(readdirSync(join(to, 'migrations')).length + 1).padStart(4, '0');
+    // After the highest one: the numbers of lanes that are built side by side leave gaps.
+    const last = Math.max(...readdirSync(join(to, 'migrations')).map((f) => Number(f.slice(0, 4))));
+    const n = String(last + 1).padStart(4, '0');
     writeFileSync(join(to, 'migrations', `${n}_${name}.sql`), sql);
     return to;
   };

@@ -1,0 +1,495 @@
+import { join } from 'node:path';
+import type { JsonObject, Labels } from '@xinu/proto';
+import { readSharing } from '../bots/space-files.ts';
+import { HealthReports } from '../engine/health.ts';
+import { registerSystemJob } from '../engine/registry.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
+import { mountMemory } from '../gateway/routes/memory.ts';
+import type { DaemonModule, Host, Try } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import type { RevocationLedger } from '../ports.ts';
+import { registerFacts } from '../policy/index.ts';
+import { promptPart } from '../prompt/parts.ts';
+import type { Prefix } from '../prompt/types.ts';
+import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
+import type { DataDir } from '../store/datadir.ts';
+import type { EventRow, Store, Tx } from '../store/index.ts';
+import { memoryTool } from '../tools/memory/index.ts';
+import { sessionSearch } from '../tools/session-search/index.ts';
+import { readJson } from '../tools/stored.ts';
+import { TOLD, toldBy, underAnswer } from './after-run.ts';
+import { EmbedderChild } from './embed/child.ts';
+import { VectorKeeper } from './embed/keeper.ts';
+import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
+import { pinnedModel } from './embed/pinned.ts';
+import { applierOfFacts } from './fact-proposals.ts';
+import { checkSensitive, correctFiles } from './files.ts';
+import { FORGOTTEN, Forgetter } from './forget.ts';
+import { SETTLED, unsettle } from './pass/apply.ts';
+import { DocumentIndex, type Indexer } from './indexer.ts';
+import { keptOf } from './kept.ts';
+import { Ledger } from './ledger.ts';
+import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
+import { Capture } from './pass/capture.ts';
+import { IDLE_MS } from './pass/turns.ts';
+import { predicateOf } from './predicates.ts';
+import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
+import { ShortVectors } from './retrieve/vectors.ts';
+import { type ReviewParts, note, offerSharing, review } from './review.ts';
+import { keepRound } from './rounds.ts';
+import { type Listeners, Memory, type MemoryService } from './service.ts';
+import { sheet } from './sheet.ts';
+import { TurnRecall } from './turn.ts';
+import type { Embedder, OpenLoop, Reader, Retriever } from './types.ts';
+
+/** What the pass offers to the part that notices things (L91b), when there is one. */
+export interface Finders {
+  offer(
+    t: Tx,
+    c: {
+      kind: 'promise';
+      space: string;
+      subject: string;
+      evidence: string[];
+      quote?: string;
+      fields: JsonObject;
+      labels: Labels;
+    },
+  ): 'made' | 'same' | 'refused';
+}
+declare module '../host.ts' {
+  interface PortMap {
+    memoryService: MemoryService;
+    retriever: Retriever;
+    embedder: Embedder;
+    /** For another part that asks how alike short texts are (L27a). */
+    textVectors: TextVectors;
+    /** For text that other parts hold and want found (R-173). */
+    indexer: Indexer;
+    /** L34. */
+    revocationLedger: RevocationLedger;
+    /** L91b. */
+    finders: Finders;
+  }
+}
+
+export interface MemoryOptions {
+  dir: DataDir;
+  /** A test gives its own. */
+  embedder?: (o: { woken: () => void; slept: () => void }) => Embedder & { stop?(): void };
+}
+
+const ENDED = new Set([
+  ...['succeeded', 'nothing_to_do', 'failed', 'cancelled', 'outcome_unknown', 'out_of_budget'],
+]);
+const REDO_MS = 7 * 86_400_000;
+/** A value that is found when the message comes is taken in the same transaction, and nobody has read it. */
+const AT_ONCE_MS = 1_000;
+
+/** What is worth knowing of all that the owner says, kept by itself and found again. */
+export function memoryModule(o: MemoryOptions): DaemonModule {
+  let parts: ReturnType<typeof build> | null = null;
+  const built = (): ReturnType<typeof build> => {
+    if (parts === null) throw new Error('the module of memory is not wired');
+    return parts;
+  };
+  return {
+    name: 'memory',
+    core: false,
+    requires: [
+      'purger',
+      'homeRepo',
+      'roster',
+      'spaceContext',
+      'proposals',
+      'modelClient',
+      'budget',
+      'promptSources',
+      'toolRegistry',
+      'labels',
+    ],
+    wire(h) {
+      parts = build(h, o);
+    },
+    work: (h, attempt) => built().work(h.store, attempt),
+    stop: () => built().stop(),
+  };
+}
+
+function build(h: Host, o: MemoryOptions) {
+  const { clock } = h;
+  const store = (): Store => h.store;
+  const log = () => h.log;
+  const newId = idMaker(clock);
+  const redactor = () => h.port('redactor');
+  const blobs = () => h.port('blobs');
+  const home = () => h.port('homeRepo');
+  const sinks: Listeners = { loops: null, teaching: null, ownerWords: null };
+  const health = new HealthReports();
+  const report = (part: string, why: string | null): void => {
+    const [name, state] = [`memory.${part}`, why === null ? 'ok' : 'degraded'] as const;
+    if (!health.is(name, state)) store().tx((t) => health.report(t, name, state, why ?? undefined));
+  };
+  const nameOf = (bot: string): string =>
+    store().readTx((r) => h.port('roster').find(r, bot)?.file?.name) ?? bot;
+
+  // -- What is known, and how it is found
+
+  const vectors = new ShortVectors({ store, clock });
+  const embedder: () => Embedder & { stop?(): void } = once(() => {
+    const told = { woken: () => void keeper.woken().catch(failed('vectors')), slept: () => keeper.slept() };
+    return (
+      o.embedder?.(told) ??
+      new EmbedderChild({
+        ...{ clock, log, pinned: pinnedModel(), socket: join(o.dir.root, 'run', 'embed.sock'), ...told },
+        report: (why) => report('embedder', why),
+      })
+    );
+  });
+  const failed = (what: string) => (e: unknown) => void log().error(`memory.${what}`, e);
+  const keeper = new VectorKeeper({
+    ...{ clock, log, store, embedder, vectors },
+    host: () => h.optional('hostProbe'),
+  });
+  const wake = (): void => {
+    keeper.asked();
+    embedder().wake();
+  };
+  const ledger = new Ledger({
+    ...{ clock, redactor, newId, zone: ownerZone },
+    arrived: (_, id) => keeper.arrived(id),
+    replaced: (t, old, now) => {
+      try {
+        t.savepoint(() => correctFiles(t, home(), old, now, clock.now()));
+      } catch (e) {
+        // The fact stands, and a turn is told of it (rule 11); a file that cannot be written now says the old thing.
+        log().error('memory.correct_files', e, { fact: now.id });
+      }
+    },
+  });
+  const retriever = new HybridRetriever({ store, clock, embedder, vectors, nameOf });
+  const forgetter = new Forgetter({
+    ...{ clock, log, store, ledger, newId, home },
+    ...{ places: () => h.port('purger').given(), revocations: () => h.optional('revocationLedger') },
+  });
+  const documents = new DocumentIndex({ clock, store, redactor, newId });
+  const index: IndexParts = { newId, now: () => clock.now(), arrived: (id) => keeper.arrived(id) };
+
+  /** The steps after the first, once the transaction of the caller has ended. */
+  const forgetSoon = (): void => void clock.setTimer(0, () => void forgetter.redo().catch(failed('forget')));
+
+  // -- What is kept of what the owner says
+
+  const chain = modelResolver(
+    modelPicker({
+      ...{ store, sources: () => h.port('promptSources') },
+      ...{ control: () => h.optional('modelControl'), choice: () => h.optional('modelChoice') },
+    }),
+  );
+  const capture = once(
+    () =>
+      new Capture({
+        ...{ clock, log, store, ledger, stems: retriever.stems },
+        ask: {
+          ...{ clock, redactor, client: () => h.port('modelClient'), allowed: () => h.port('allowedChain') },
+          ...{ budget: () => h.port('budget'), chain: (of) => chain('background', of) },
+        },
+        sinks: {
+          ...{ teaching: sinks.teaching, ownerWords: sinks.ownerWords },
+          promises: (t, g, kept) => {
+            const loops = kept.map((f): OpenLoop => ({
+              ...{ ref: f.id, by: f.origin === 'owner' ? 'owner' : 'bot', text: f.value },
+              ...{ ...(f.due === null ? {} : { due: f.due }), sourceId: f.source ?? f.id },
+            }));
+            offer(t, g.space, loops);
+            const of = { space: g.space, bot: g.bot, threadId: g.threadId };
+            clock.setTimer(0, () => void sinks.loops?.(of, loops).catch(failed('loops')));
+          },
+        },
+        shared: (space, predicate) => {
+          const kind = predicateOf(predicate)?.sensitive;
+          if (kind === undefined || kind === null) return false;
+          const text = store().readTx((r) => home().view(r)?.read(`spaces/${space}/sharing.yaml`)) ?? null;
+          return readSharing(text)[kind] === 'all';
+        },
+        forget: (refs, reason, threadId) => forgetter.forget(refs, reason, threadId),
+        note: (t, fact, pages, deviceId) => note(t, home(), fact, pages, deviceId),
+        unread: (why) =>
+          report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),
+      }),
+  );
+  /** What the owner said they would do on a day is worth a second look by the part that notices things. */
+  function offer(t: Tx, space: string, loops: readonly OpenLoop[]): void {
+    const finders = h.optional('finders');
+    for (const l of loops) {
+      if (finders === null || l.by !== 'owner' || l.due === undefined) continue;
+      finders.offer(t, {
+        ...{ kind: 'promise', space, subject: l.ref, evidence: [l.sourceId], quote: l.text },
+        fields: { due: l.due },
+        labels: { spaces: [space], private: false, untrusted: false, privateSources: [] },
+      });
+    }
+  }
+
+  // -- What a turn and a session get
+
+  const awake: Embedder = {
+    embed: (texts, signal) => embedder().embed(texts, signal),
+    wake,
+    get model() {
+      return embedder().model;
+    },
+  };
+  const recall = new TurnRecall({
+    ...{ clock, log, store, ledger, capture, retriever, embedder: () => awake },
+    contextOf: (runId) => h.port('spaceContext').of(runId),
+    prefixOf: (blob) => readJson<Prefix>(blobs(), blob),
+  });
+  const kept = (threadId: string): { text: string; labels: Labels } => {
+    const run = store().readTx((r) =>
+      r.prepare('SELECT id FROM runs WHERE thread_id = ? ORDER BY id DESC LIMIT 1').get([threadId]),
+    );
+    if (run === undefined) return { text: '', labels: NOTHING };
+    const ctx = h.port('spaceContext').of(String(run['id']));
+    return store().readTx((r) => keptOf(r, retriever, ctx));
+  };
+  promptPart(
+    'volatile',
+    (i) => {
+      // A start lets this module wait for its turn. Who says something now wants it read now.
+      void h.need('memory').catch(failed('start'));
+      return recall.give(i);
+    },
+    ['recall', 'labels'],
+  );
+  promptPart('kept', (threadId) => Promise.try(() => kept(threadId)));
+
+  const service = new Memory({ clock, store, ledger, capture, forgetter, home, kept, sinks });
+  h.provide('memoryService', service);
+  h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });
+  h.provide('retriever', retriever);
+  h.provide('embedder', awake);
+  h.provide('textVectors', new CachedVectors({ clock, embedder: () => awake }));
+  h.provide('indexer', documents);
+  h.extend('proposals', (q) =>
+    q.addApplier(
+      applierOfFacts(
+        ledger,
+        () => clock.now(),
+        (t, refs, reason) => {
+          forgetter.begin(t, refs, reason);
+          forgetSoon();
+        },
+      ),
+    ),
+  );
+  const contextOf = (runId: string) => h.port('spaceContext').of(runId);
+  h.extend('toolRegistry', (r) => {
+    r.register(
+      memoryTool({
+        ...{ clock, store, retriever, ledger, contextOf, home, labels: () => h.port('labels') },
+        ...{ roster: () => h.port('roster'), proposals: () => h.port('proposals') },
+      }),
+    );
+    r.register(sessionSearch({ clock, store, retriever, contextOf }));
+  });
+  // Neither reads an address nor sends anything to one.
+  for (const tool of ['memory', 'session_search']) registerFacts(tool, '*', []);
+  h.extend('homeRepo', (repo) => {
+    repo.onChange((t, change) => {
+      for (const { path, text } of change.files) indexFile(t, index, path, text, change.origin);
+    });
+    for (const file of ['owner/PROFILE.md', 'owner/STANDING.md', 'bots/*/memory/*/MEMORY.md'])
+      repo.addCheck(file, (_, text) => store().readTx((r) => checkSensitive(r, retriever.stems, text)));
+  });
+  h.extend('purger', (p) => {
+    p.onForget((e) => forgetter.again(e));
+    p.onDone((t) => void readFiles(t));
+  });
+  const reviewed = (): ReviewParts => ({
+    ...{ home: home(), roster: h.port('roster'), proposals: h.port('proposals'), ledger },
+  });
+  registerSystemJob('memory-review', 'daily@08:00', () =>
+    Promise.try(() => store().tx((t) => review(t, reviewed(), clock.now()))),
+  );
+
+  // -- The memory sheet
+
+  const hasBot = (t: Reader, slug: string, space?: string): boolean => {
+    const bot = h.port('roster').find(t, slug);
+    return bot?.state === 'active' && (space === undefined || bot.rights.spaces.includes(space));
+  };
+  mountMemory({
+    ...{ clock, ledger, forgetter, hasBot, purger: () => h.port('purger') },
+    sheet: (t, q) => sheet(t, { stems: retriever.stems, clock }, q),
+    steered: (t) => offerSharing(t, reviewed()),
+    async read(given) {
+      const { bot, space, text } = given;
+      const run = store().readTx((r) => {
+        if (!hasBot(r, bot, space)) throw new XinuError('invalid_argument', 'bot is not in this space');
+        return r
+          .prepare(
+            `SELECT r.id, r.thread_id FROM runs r JOIN threads t ON t.id = r.thread_id
+             WHERE r.bot = ? AND r.space = ? AND t.private_to IS NULL ORDER BY r.id DESC LIMIT 1`,
+          )
+          .get([bot, space]);
+      });
+      if (run === undefined) return capture().byHand({ ...given, near: [], run: null });
+      const id = String(run['id']);
+      const about = { ctx: contextOf(id), text, limit: LIMITS.items, maxTokens: LIMITS.tokens };
+      const items = await retriever.search({ ...about, purpose: 'tool' });
+      const near = store().readTx((r) => items.flatMap((i) => ledger.read(r, i.ref) ?? []));
+      return capture().byHand({ ...given, near, run: { id, threadId: String(run['thread_id']) } });
+    },
+  });
+
+  // -- What the owner taps
+
+  onNoticeAction(FORGOTTEN, (t, card, action) => {
+    if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
+    forgetter.undoCard(t, card.id);
+    forgetSoon();
+  });
+  onNoticeAction(SETTLED, (t, card, action) => {
+    if (action !== 'undo') throw new XinuError('unsupported', 'there is nothing to raise');
+    unsettle(t, ledger, card.id);
+  });
+  onNoticeAction(TOLD, (t, card, action) => {
+    const change = toldBy(t, card.id);
+    if (action !== 'undo' || change === null) throw new XinuError('unsupported', 'there is nothing to undo');
+    ledger.undoAudience(t, change);
+  });
+
+  // -- What follows the end of a run
+
+  const waiting = new Map<string, { cancel(): void }>();
+  let stopped = false;
+  /** The second reading, a quarter of an hour after the last run of a thread, and never while the owner is at it. */
+  function later(threadId: string): void {
+    if (stopped) return;
+    waiting.get(threadId)?.cancel();
+    const timer = clock.setTimer(IDLE_MS + 1_000, () => {
+      waiting.delete(threadId);
+      void capture().session(threadId).catch(failed('session'));
+    });
+    waiting.set(threadId, timer);
+  }
+  function ended(runId: string): void {
+    const run = store().tx((t) => {
+      underAnswer(t, ledger, runId, nameOf);
+      const round = keepRound(t, { runId, newId, now: clock.now() });
+      if (round !== null) keeper.arrived(round);
+      return t.prepare('SELECT thread_id, source FROM runs WHERE id = ?').get([runId]);
+    });
+    if (run?.['source'] !== 'owner') return;
+    void capture()
+      .run(runId)
+      .then(() => {
+        store().tx((t) => offerSharing(t, reviewed()));
+      })
+      .catch(failed('capture'))
+      .finally(() => later(String(run['thread_id'])));
+  }
+  /** What was kept of a message whose words the owner has given to the vault since ("Save this") goes for good. */
+  async function givenToVault(): Promise<void> {
+    const refs = store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT DISTINCT f.id FROM vault_takes v JOIN messages m ON m.id = v.source JOIN facts f ON f.source_msg = m.id
+           WHERE v.created_at > m.created_at + ?`,
+        )
+        .all([AT_ONCE_MS])
+        .map((f) => String(f['id'])),
+    );
+    if (refs.length === 0) return;
+    const purger = h.port('purger');
+    const gathered = await purger.gather(refs);
+    store().tx((t) => purger.begin(t, gathered, false));
+    await purger.resume();
+  }
+  function saw(events: readonly EventRow[]): void {
+    health.saw(events);
+    if (events.some((e) => e.type === 'vault.saved')) void givenToVault().catch(failed('vault'));
+    for (const e of events) {
+      const p = e.payload as {
+        runId?: string;
+        state?: string;
+        card?: { id: string; kind: string; state: string };
+      };
+      if (e.type === 'run.state' && p.runId !== undefined) {
+        if (p.state === 'queued') wake();
+        else if (ENDED.has(p.state ?? '')) ended(p.runId);
+      } else if (e.type === 'card.updated' && p.card?.kind === 'question' && p.card.state === 'resolved')
+        void capture().answered(p.card.id).catch(failed('answer'));
+    }
+  }
+  const safely = (events: readonly EventRow[]): void => {
+    try {
+      saw(events);
+    } catch (e) {
+      log().error('memory.follow', e);
+    }
+  };
+
+  /** Brings the index to what the files say, where it has not followed each change. */
+  function readFiles(t: Tx): void {
+    const view = home().view(t);
+    if (view !== null) indexAll(t, index, view, (path) => home().lastChange(t, path)?.origin ?? 'untrusted');
+  }
+
+  let unfollow: (() => void) | null = null;
+  return {
+    async work(s: Store, attempt: Try): Promise<void> {
+      unfollow ??= s.onCommit(safely);
+      await forgetter.redo();
+      await capture().redoAnswers();
+      await givenToVault();
+      if (!attempt.live()) return;
+      s.tx((t) => {
+        readFiles(t);
+        documents.tidy(t);
+        // Rounds of runs that ended while nobody listened.
+        const missed = t
+          .prepare(
+            `SELECT r.id FROM runs r WHERE r.ended_at > ? AND NOT EXISTS (
+               SELECT 1 FROM chunks c WHERE c.kind = 'round' AND c.file_sha = r.id) ORDER BY r.id`,
+          )
+          .all([clock.now() - REDO_MS]);
+        for (const { id } of missed) keepRound(t, { runId: String(id), newId, now: clock.now() });
+      });
+      const lost = s.readTx((r) => {
+        const view = home().view(r);
+        return view === null ? [] : nowhereIn(view);
+      });
+      report(
+        'notes',
+        lost.length === 0 ? null : `no bot finds these notes, which name no space: ${lost.join(', ')}`,
+      );
+      // A model may be asked here, and the start waits for none.
+      void capture()
+        .redo()
+        .then(() => {
+          for (const id of capture().unfinished()) later(id);
+        })
+        .catch(failed('redo'));
+    },
+    async stop(): Promise<void> {
+      stopped = true;
+      unfollow?.();
+      unfollow = null;
+      for (const t of waiting.values()) t.cancel();
+      waiting.clear();
+      capture().stop();
+      embedder().stop?.();
+      await capture().idle();
+      retriever.stems.close();
+    },
+  };
+}
+const NOTHING: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+function once<T>(make: () => T): () => T {
+  let made: { value: T } | null = null;
+  return () => (made ??= { value: make() }).value;
+}

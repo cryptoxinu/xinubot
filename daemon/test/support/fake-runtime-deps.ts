@@ -77,6 +77,9 @@ export class FakeBudget implements Budget {
     if (this.refuse !== null) return this.refuse;
     return { ok: true, id: `ticket-${(this.#n += 1)}` };
   }
+  quiet(): this {
+    return this;
+  }
   settle(id: string, usage: NewUsage | null): void {
     this.settled.push({ id, usage });
   }
@@ -240,6 +243,12 @@ export class MarkingRedactor implements Redactor {
   redactJson(v: Json, place: RedactPlace): { value: Json; hits: [] } {
     this.places.push(place);
     return { value: v, hits: [] };
+  }
+  keep(): () => void {
+    return () => undefined;
+  }
+  isKept(): boolean {
+    return false;
   }
 }
 
