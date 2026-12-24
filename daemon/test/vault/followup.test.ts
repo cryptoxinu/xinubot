@@ -32,6 +32,7 @@ const ORDINARY = [
   'no',
   'no worries',
   'sorry, wrong chat',
+  'sorry wrong person',
   'actually forget it',
   'call Robin',
   'Lisbon',

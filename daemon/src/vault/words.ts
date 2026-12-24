@@ -119,6 +119,10 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       if (last - i >= 2 && !list.slice(i, last + 1).some((x) => IS_RULE.test(bare(x.text))))
         return span(list, i, last);
     }
+    if (i === at + 1 && isToSomebody(list, at)) {
+      const to = list[i + 1];
+      return to !== undefined && isOdd(to.text) && !isAddress(to.text) ? trimmed(to) : undefined;
+    }
     // "Ya no sirve", "is not the one": what is denied is no value, except when it can be nothing else.
     if (isDenial(list, i) || SAYS_MORE.has(word)) {
       if (cue.want !== 'number') soft = true;
@@ -230,6 +234,15 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
   }
   return undefined;
 }
+
+/** "Send the wifi password to Kim", "never share my password with anyone": who gets it, and not what it is. */
+const isToSomebody = (list: readonly Token[], at: number): boolean =>
+  /^(?:to|with)$/.test(bare(list[at + 1]?.text ?? '')) &&
+  list
+    .slice(Math.max(0, at - 8), at)
+    .some((t, k, near) => HANDS.test(bare(t.text)) && !near.slice(k).some(endsClause));
+const HANDS =
+  /^(?:sen[dt]s?|sending|texts?|texted|texting|gives?|gave|given|giving|shar(?:e|es|ed|ing)|tells?|told|telling|forward(?:s|ed|ing)?|e?-?mail(?:s|ed|ing)?|messaged?|reads?|reading|shows?|showed|showing|hands?|handed|pass|passed|post(?:s|ed)?|whatsapp(?:ed)?|leaks?|leaked|reveal(?:ed)?|sold|sell)$/;
 
 /** "The password is pelican?": the mark belongs to the sentence when the value is a word. */
 const withoutAsking = (list: readonly Token[], last: number, value: Token): Token =>

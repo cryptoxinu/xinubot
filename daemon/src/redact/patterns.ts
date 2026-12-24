@@ -20,6 +20,8 @@ const VALUE = String.raw`(?!\\{0,3}["']?\[removed: )(?:"(?<q>[^"\n]{4,})"|'(?<a>
 const PASSWORD_WORD = String.raw`(?:pass(?:word|wd|phrase|code)|pwd|passwort|kennwort|contrase(?:ñ|n)a|mot de passe|wachtwoord|senha)`;
 const SECRET_WORD = String.raw`(?:api[_ -]?key|access[_ -]?key(?:[_ -]?id)?|secret(?:[_ -]?(?:access[_ -]?)?key)?|client[_ -]?secret|private[_ -]?key|signing[_ -]?key|encryption[_ -]?key)`;
 const TOKEN_WORD = String.raw`(?:(?:access|refresh|auth|bearer|session|id|bot|api|user)[_ -]?token|token)`;
+/** "Email the password to pat@example.org": who gets it. */
+const TO_ADDRESS = /\sto\s+[\w.+-]+@[\w-]+(?:\.[\w-]+)+[.,;:!?)]*$/i;
 const QUOTE = String.raw`\\{0,3}["']?`;
 const ASSIGN = String.raw`${QUOTE}\s{0,3}(?:=>|:=|=(?!=)|:)\s{0,3}`;
 
@@ -233,7 +235,7 @@ export const PATTERNS: readonly Pattern[] = [
   {
     kind: 'password',
     find: new RegExp(`(?<![\\p{L}\\d])${PASSWORD_WORD}(?:\\s+(?:is|ist|es|est|was|to))\\s+${VALUE}`, 'giu'),
-    accept: hasDigitOrSign,
+    accept: (s, m) => hasDigitOrSign(s) && !TO_ADDRESS.test(m[0]),
   },
   {
     kind: 'api_key',

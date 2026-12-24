@@ -271,7 +271,12 @@ function following(text: string, before: Before, isMeantAnyway = false): Found[]
     isCorrected ||= IS_CORRECTION.test(w);
     from++;
   }
-  const isMeant = isMeantAnyway || (before.gave && putsRight(list.slice(0, from).map((t) => bare(t.text))));
+  // "Sorry, wrong person": it says what was wrong, and nothing in its place.
+  const isOfWrong = /^(?:wrong|falsche?[rsn]?|equivocad\p{L}|mauvaise?|sbagliat\p{L})$/iu.test(
+    list[from - 1]?.text ?? '',
+  );
+  const lead = list.slice(0, from).map((t) => bare(t.text));
+  const isMeant = isMeantAnyway || (before.gave && !isOfWrong && putsRight(lead));
   const first = list[from];
   if (first === undefined) return [];
   const isLast = (t: Token): boolean => t.end >= list.at(-1)!.end - 2;

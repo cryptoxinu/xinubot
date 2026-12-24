@@ -63,6 +63,26 @@ test('intake.half: a sign between two words, an address before its password and 
     assert.deepEqual(read(text ?? ''), found, text);
 });
 
+test('intake.handed_on: who is sent a password or told one is not the password', () => {
+  for (const text of [
+    'send the wifi password to Kim',
+    'text my netflix password to Robin',
+    'please never share my password with anyone',
+    'don’t share the password with strangers',
+    'I gave the wifi password to Robin',
+    'read the wifi password to grandma',
+    'email the password to pat@example.org',
+  ])
+    assert.deepEqual(secretsAfter(text), [], text);
+  for (const [text, value] of [
+    ['set the wifi password to marzipan', 'marzipan'],
+    ['I changed the password to pumpkin', 'pumpkin'],
+    ['send Kim the wifi password, it is marmaladejar', 'marmaladejar'],
+    ['send the wifi password marmaladejar to Kim', 'marmaladejar'],
+  ] as const)
+    holds(text, value);
+});
+
 /** What people write on any day, near misses left out. */
 const EVERYDAY = [
   'cancel lunch',
