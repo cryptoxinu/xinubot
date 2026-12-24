@@ -27,6 +27,8 @@ interface Due {
   again: string[];
   /** Names of what is due, so that what the owner put away once is not offered again. */
   names: string[];
+  /** The mandate itself ends or is suspended, and not only terms of it. */
+  isWhole: boolean;
   at: number;
 }
 
@@ -98,12 +100,16 @@ function drawAgain(
   };
   const id = there?.id ?? p.newId('prp');
   try {
-    const { offer } = t.savepoint(() =>
-      draw(p, t, {
+    const { offer } = t.savepoint(() => {
+      const made = draw(p, t, {
         ...{ id, want, why, labels: NO_LABELS, bot: d.bot, space: d.space, untrusted: false, cardId },
         ...(there === undefined ? {} : { offer: there.offer }),
-      }),
-    );
+      });
+      // Terms that are used up make no sheet by themselves.
+      const isEmpty = !d.isWhole && made.offer.terms.every((x) => x.digest !== undefined);
+      if (isEmpty) throw new XinuError('conflict', 'nothing is left to sign again');
+      return made;
+    });
     return { offer, id };
   } catch (e) {
     if (e instanceof XinuError) return null; // nothing of it can be signed any more
@@ -166,6 +172,7 @@ function dueMandate(r: Reader, m: Mandate, soon: number, now: number): Due | nul
       ...(isEnding ? [`end:${m.id}:${m.notAfter}`] : []),
       ...terms.map(idOf),
     ],
+    isWhole: isBack || isEnding,
     at: isBack || waits.length > 0 ? now : Math.min(...ends),
   };
 }
@@ -188,6 +195,7 @@ function oldGrants(r: Reader): Omit<Due, 'mandate'>[] {
       why: 'adoption',
       again: [],
       names: [],
+      isWhole: false,
       at: Number(row['created_at']),
     };
     all.set(`${bot} ${space}`, { ...d, again: [...d.again, id], names: [...d.names, id] });

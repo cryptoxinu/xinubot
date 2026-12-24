@@ -30,7 +30,7 @@ import { type Proposer, propose } from './propose.ts';
 import { type Forgotten, purge } from './purge.ts';
 import { refresh } from './renewal.ts';
 import { raise } from './revisions.ts';
-import { type Mandate, inForce, mandateOf, readMandate, termRows, whyNot } from './rows.ts';
+import { type Mandate, findMandate, inForce, mandateOf, readMandate, termRows, whyNot } from './rows.ts';
 import { shrink } from './shrink.ts';
 import { type StagedFrom, draw, stage } from './stage.ts';
 import { type OnStop, stop } from './stop.ts';
@@ -73,6 +73,11 @@ export interface Mandates {
   view(r: Reader, only?: { bot: string; space: string }): MandateView[];
   waiting(r: Reader): Draft[];
   purge(t: Tx, who: Forgotten, tombstoneId: string): void;
+  /**
+   * After a restore, for each entry that the ledger of the devices has of a mandate (L34, rule 32). `revision`: one that was
+   * reduced to it. What it was reduced to is not in the ledger, so one that comes back from before that is ended.
+   */
+  replay(t: Tx, mandateId: string, revision?: number): void;
   /** After a restore, once the ledger of the devices has told what was spent and counted since the backup (L34). */
   reconciled(t: Tx): void;
 }
@@ -149,6 +154,7 @@ export class StoredMandates implements Mandates, OfMandates {
     if (state === 'in_force' || state === 'suspended') raise(this.#p, t, mandateId, { act: reason });
   }
   suspendAll(t: Tx): void {
+    keepBacked(t, this.#p.clock.now());
     this.#suspend(t, '1', [], 'restore');
     doubtPeriods(t, this.#p.clock.now());
   }
@@ -247,9 +253,32 @@ export class StoredMandates implements Mandates, OfMandates {
   purge(t: Tx, who: Forgotten, tombstoneId: string): void {
     purge(this.#p, t, who, tombstoneId);
   }
+  replay(t: Tx, mandateId: string, revision?: number): void {
+    const m = findMandate(t, mandateId);
+    if (m === null) return;
+    if (revision !== undefined && (backedRevision(t, mandateId) ?? m.revision) >= revision) return;
+    this.#end(t, mandateId, { deviceId: null, reason: revision === undefined ? 'owner' : 'reduced_since' });
+  }
   reconciled(t: Tx): void {
     trustPeriods(t);
+    t.prepare('DELETE FROM meta WHERE key = ?').run([BACKED]);
   }
+}
+
+/** The revisions that a restore brought back. To suspend them all is a change of its own, which no ledger knows. */
+const BACKED = 'mandates_backed';
+function keepBacked(t: Tx, now: number): void {
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at)
+     SELECT ?, ifnull(json_group_object(id, revision), '{}'), ? FROM mandates WHERE state IN ('in_force', 'suspended')
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+  ).run([BACKED, now]);
+}
+function backedRevision(r: Reader, id: string): number | null {
+  const row = r
+    .prepare(`SELECT e.value AS revision FROM meta m, json_each(m.value) e WHERE m.key = ? AND e.key = ?`)
+    .get([BACKED, id]);
+  return row === undefined ? null : Number(row['revision']);
 }
 
 const openIds = (t: Tx, where: string, p: (string | number)[]): string[] =>

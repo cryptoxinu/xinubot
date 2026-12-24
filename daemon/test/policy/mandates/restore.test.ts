@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { type TestContext, test } from 'node:test';
+import type { GrantBody } from '@xinu/proto';
+import { epochOf } from '../../../src/engine/rows.ts';
+import { mint, putGrant } from '../../../src/policy/minting.ts';
+import { DAY, type MandateLab, LEE, SAM, mandateLab, reserve, spend } from '../../support/mandate-lab.ts';
+import { newNonce } from '../../support/signer.ts';
+
+const DOLLAR = 1_000_000;
+const TABLES = ['mandates', 'grants', 'actions', 'usage', 'reservations', 'periods'];
+const keep = (db: DatabaseSync, file: string): void => {
+  db.prepare('VACUUM INTO ?').run(file);
+};
+/** The rows of the backup in place of those of now, as after a restore. */
+const bringBack = (db: DatabaseSync, file: string): void => {
+  db.exec('PRAGMA foreign_keys = OFF');
+  db.prepare('ATTACH ? AS old').run(file);
+  for (const name of TABLES) db.exec(`DELETE FROM ${name}; INSERT INTO ${name} SELECT * FROM old.${name}`);
+  db.exec("UPDATE meta SET value = CAST(value AS INTEGER) + 1 WHERE key = 'epoch'");
+  db.exec('DETACH old');
+};
+
+test('mandate.restore: nothing from a backup counts before it is signed again', async (t) => {
+  const lab = await mandateLab(t);
+  const { p } = lab;
+  const folder = mkdtempSync(join(tmpdir(), 'xinu-mandate-restore-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const file = join(folder, 'backup.db');
+  const balance = { modelDayMicro: DOLLAR, modelMonthMicro: 9 * DOLLAR };
+  const make = (purpose: string, thread: string) =>
+    lab.made({ purpose, balance, add: [lab.thread(thread, { perDay: 20 })] });
+  const [stopped, reduced, kept] = [
+    await make('A.', 'th-1'),
+    await make('B.', 'th-2'),
+    await make('C.', 'th-3'),
+  ];
+  await p.crash((db) => keep(db, file));
+
+  // What happened after the backup, and what the devices know of it.
+  await lab.stop(stopped);
+  const { revision } = await lab.shrink(reduced, { awayDays: 1 });
+  const w = await lab.bound(kept);
+  spend(w.ctx, DOLLAR);
+  for (let i = 0; i < 3; i++) await p.act(w.ctx, lab.replyIn('th-3', `Text ${i}`));
+  await p.crash((db) => bringBack(db, file));
+  assert.equal(lab.view(stopped).state, 'in_force', 'as the backup says');
+  p.tx((t) => {
+    p.port('grants').suspendAll(t);
+    lab.m.replay(t, stopped);
+    lab.m.replay(t, reduced, revision);
+    lab.m.replay(t, kept, 1);
+    lab.m.replay(t, p.newId('mnd'));
+  });
+  const states = [stopped, reduced, kept].map((id) => [lab.view(id).state, lab.view(id).why]);
+  assert.deepEqual(states, [
+    ['stopped', 'owner'],
+    ['stopped', 'reduced_since'],
+    ['suspended', 'restore'],
+  ]);
+
+  p.tx((t) => (lab.m as unknown as { refresh(t: unknown): void }).refresh(t));
+  const { waiting } = await lab.all();
+  assert.deepEqual(
+    waiting.map((x) => [x.why, x.sheet.mandateId]),
+    [['restore', kept]],
+    'one selection lists what would come back',
+  );
+  await lab.confirm(lab.sign(waiting[0] ?? assert.fail()));
+  assert.equal(lab.view(kept).state, 'in_force');
+  // The limits of the system came from the backup too, and the owner signs them again.
+  for (const key of ['day', 'run', 'month', 'unattended_day']) lab.limit(key, 100);
+  // Nobody knows what the day has seen: its money and its counts are used up until somebody does.
+  const again = await lab.bound(kept, { thread: p.thread() });
+  assert.deepEqual([lab.view(kept).left.dayMicro, lab.view(kept).left.monthMicro], [0, 0]);
+  assert.equal(reserve(again.ctx, 1).ok, false);
+  assert.equal(lab.view(kept).terms[0]?.leftToday, 0);
+  assert.equal(await lab.answer(again, lab.replyIn('th-3')), 'ask');
+  p.tx((t) => lab.m.reconciled(t));
+  assert.equal(reserve(again.ctx, 1).ok, true);
+  assert.equal(await lab.answer(again, lab.replyIn('th-3')), 'allow');
+});
+
+/** A standing grant as it was signed before there were mandates, and as the migration leaves it. */
+function oldGrant({ p }: MandateLab, thread: string, more: Partial<GrantBody>, uses: number): string {
+  const now = p.clock.now();
+  const body: GrantBody = {
+    ...mint({
+      ...{ grantId: p.newId('grt'), tool: 'fixture_send', operation: 'send', bot: 'primary', space: 'work' },
+      subject: { kind: 'conversation', account: p.mail, conversation: thread, recipients: [SAM] },
+      ...{ binding: 1, epoch: p.read(epochOf), notAfter: now + 60 * DAY },
+    }),
+    ...{ deviceId: p.phone.deviceId, nonce: newNonce(), issuedAt: now },
+    ...more,
+  };
+  p.tx((t) => {
+    putGrant(t, p.port('audit'), p.phone.authority('grant', body), body, now);
+    t.prepare(
+      "UPDATE grants SET state = 'suspended', state_reason = 'no_mandate', uses = ? WHERE id = ?",
+    ).run([...[uses, body.grantId]]);
+  });
+  return body.grantId;
+}
+const refresh = ({ p, m }: MandateLab): void =>
+  p.tx((t) => (m as unknown as { refresh(t: unknown): void }).refresh(t));
+
+test('migrate.adopt: what was signed before comes onto one sheet, with what it allowed or less', async (t) => {
+  const lab = await mandateLab(t);
+  const { p } = lab;
+  const ids = [
+    oldGrant(lab, 'th-1', { maxUses: 5 }, 2),
+    oldGrant(lab, 'th-2', { coversTainted: true }, 7),
+    oldGrant(lab, 'th-3', { maxUses: 1 }, 1),
+  ];
+  const w = await p.atWork();
+  assert.equal(await lab.answer(w, lab.replyIn('th-1')), 'ask', 'alone it allows nothing');
+  refresh(lab);
+  refresh(lab);
+  assert.equal(p.cards('mandate').length, 1);
+  const [offer, ...others] = (await lab.all()).waiting;
+  assert.ok(offer !== undefined && others.length === 0);
+  assert.deepEqual(
+    [
+      offer.why,
+      offer.sheet.everyday,
+      offer.terms.map((x) => [x.grant.maxUses, x.grant.covers, x.grant.coversTainted]),
+    ],
+    [
+      'adoption',
+      true,
+      [
+        [3, [], false],
+        [undefined, [], true],
+      ],
+    ],
+    'three uses are left of the first, and none of the last',
+  );
+  const bytes = () =>
+    p.read((r) => r.prepare('SELECT id, body, signature FROM grants WHERE id IN (?, ?, ?)').all(ids));
+  const before = JSON.stringify(bytes());
+  await lab.confirm(lab.sign(offer));
+  assert.equal(JSON.stringify(bytes()), before, 'what was signed then is not touched');
+  assert.equal(await lab.answer(w, lab.replyIn('th-1')), 'allow');
+  p.known(p.mail, LEE);
+  assert.equal(await lab.answer(w, lab.replyIn('th-1', 'x', [SAM, LEE])), 'ask', 'and no more than it said');
+  for (const i of [1, 2, 3]) await p.act(w.ctx, lab.replyIn('th-1', `Text ${i}`));
+  assert.equal(await lab.answer(w, lab.replyIn('th-1', 'Text 4')), 'ask', 'its three uses');
+  refresh(lab);
+  assert.equal(p.cards('mandate').filter((c) => c.state === 'open').length, 0);
+});
+
+test('migrate.adopt: put away, it is not offered again; of a bot that is gone it never is', async (t: TestContext) => {
+  const lab = await mandateLab(t);
+  const { p } = lab;
+  oldGrant(lab, 'th-1', {}, 0);
+  oldGrant(lab, 'th-1', { bot: 'nobody-now' }, 0);
+  refresh(lab);
+  const [offer, ...others] = (await lab.all()).waiting;
+  assert.deepEqual([offer?.sheet.bot, others.length], ['primary', 0]);
+  const [card] = p.cards('mandate');
+  p.tx((t) => {
+    (lab.m as unknown as { putAway(t: unknown, id: string, by: string): void }).putAway(
+      ...([t, card?.id ?? '', p.phone.deviceId] as const),
+    );
+    t.updateCard(card?.id ?? '', { state: 'dismissed' });
+  });
+  refresh(lab);
+  assert.deepEqual([(await lab.all()).waiting.length, p.cards('mandate').length], [0, 1]);
+  assert.equal((await lab.all()).mandates.length, 0);
+});
