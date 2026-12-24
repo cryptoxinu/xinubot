@@ -31,8 +31,18 @@ test('gone: whoever deletes a talk or a message, what was chosen for it and the 
         ...([JSON.stringify([step('everyone'), step('thread', thread)]), thread, 'crd'] as const),
       );
     }
+    const choices = (): unknown[] =>
+      db
+        .prepare('SELECT scope_kind, scope_id FROM model_choices ORDER BY scope_kind, rowid')
+        .all()
+        .map((r) => [r['scope_kind'], r['scope_id']]);
     db.exec('PRAGMA foreign_keys = ON');
     db.prepare('DELETE FROM messages WHERE thread_id = ?').run(gone);
+    assert.deepEqual(choices(), [
+      ['message', `${device}:op1`],
+      ['thread', gone],
+      ['thread', kept],
+    ]);
     const ids = (): unknown[] =>
       db
         .prepare('SELECT id FROM model_changes ORDER BY id')
@@ -53,20 +63,4 @@ test('gone: whoever deletes a talk or a message, what was chosen for it and the 
       { steps: JSON.stringify([step('everyone')]), thread_id: null, card_id: null },
     );
   });
-});
-
-test('gone: the cards of before are all there after their table was made anew', (t) => {
-  const s = tempStore(t);
-  const thread = s.thread();
-  const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
-  const body = { role: 'talk', scope: 'thread', title: 'Which?', current: '', options: [], actions: ['set'] };
-  const id = s.store.tx((tx) =>
-    tx.putCard({ kind: 'model_picker', threadId: thread, createdBy: 'engine', labels, body } as Parameters<
-      typeof tx.putCard
-    >[0]),
-  );
-  assert.equal(
-    s.raw((db) => db.prepare('SELECT kind FROM cards WHERE id = ?').get(id))?.['kind'],
-    'model_picker',
-  );
 });

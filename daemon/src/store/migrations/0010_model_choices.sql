@@ -1,4 +1,8 @@
--- `model_picker` is a kind of card, which the table of the first version refuses. SQLite changes a CHECK only with a new table.
+-- `model_picker` is a kind of card, which the table of the first version refuses. SQLite changes a CHECK only with a new
+-- table. A later migration that makes `cards` anew starts from the table as it is by then, not from that of the first
+-- version: it carries every kind, column, index and trigger of all the migrations before it. Whoever renumbers or joins
+-- two of them compares their lists. `migration.test.ts` shows how to test it: a filled store of the version before,
+-- with its rows, order, indexes and keys compared.
 CREATE TABLE cards_next (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'crd_*' AND length(id) = 30),
   thread_id TEXT NOT NULL REFERENCES threads,
