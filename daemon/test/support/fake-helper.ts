@@ -65,6 +65,10 @@ class Refusal extends Error {
 export class FakeHelper {
   /** Every call that arrived, refused ones included. */
   readonly calls: { method: string; params: Json }[] = [];
+  /** Who may call over the link, as the daemon said it last. */
+  admitted: HelperParams['system.link_admit'] | null = null;
+  /** Runs with each new list. */
+  onAdmitted: () => void = () => undefined;
   readonly secrets: Map<string, string>;
   readonly transport: HelperTransport;
   /** The owner says yes at the Mac only when this is over. */
@@ -227,6 +231,10 @@ export class FakeHelper {
         return { deleted: true };
       case 'system.local_auth':
         return this.#agrees((p['purpose'] ?? {}) as JsonObject).then((ok) => ({ ok }));
+      case 'system.link_admit':
+        this.admitted = p as unknown as HelperParams['system.link_admit'];
+        this.onAdmitted();
+        return { ok: true };
       case 'system.pairing_cancel':
         return { ok: true };
       case 'system.device_revoked':

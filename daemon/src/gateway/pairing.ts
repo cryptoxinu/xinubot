@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type {
+  LinkPlace,
   PairCompleteAnswer,
   PairStatus,
   PairingAnswer,
@@ -7,13 +8,14 @@ import type {
   PairingOffer,
   SignedPairing,
 } from '@xinu/proto';
-import { keyIdOf } from '@xinu/proto/keys';
+import { keyIdOf, linkKeyOf, linkSecretOfCode } from '@xinu/proto/keys';
 import { parsePairing, verifySignature } from '@xinu/proto/signing';
 import { sixDigits } from '@xinu/proto/wire';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { Device, Devices } from './devices.ts';
 import { daemonKeyHash } from './identity.ts';
+import { isLinkKey } from './link.ts';
 import { epochOf } from './meta.ts';
 import { type Offers, isPublicKey } from './offers.ts';
 import type { Owners } from './owners.ts';
@@ -53,6 +55,10 @@ interface Waiting {
   ended: PromiseWithResolvers<Outcome>;
 }
 
+/** The link key that a new device brought, where it brought one. */
+export const linkKeyIn = (o: { linkPub?: string } | undefined): { linkPub?: string } =>
+  o?.linkPub === undefined ? {} : { linkPub: o.linkPub };
+
 /** Thrown for a wrong code past the allowed rate: the caller drops the connection without an answer. */
 export class Silent extends Error {}
 
@@ -63,8 +69,11 @@ export class Pairing implements PairingService {
   readonly #offers: Offers;
   readonly #owners: Owners;
   readonly #newId: () => string;
-  readonly #address: () => string;
+  readonly #address: () => string | null;
   readonly #release: boolean;
+  readonly #codeKey: (key: string | null) => void;
+  /** The link key of the newest code. */
+  #linkKey: string | null = null;
   /** The open code. Who claims it goes on under its id. */
   #window: { pairingId: string; code: Buffer; timer: { cancel(): void } } | null = null;
   readonly #waiting = new Map<string, Waiting>();
@@ -79,8 +88,10 @@ export class Pairing implements PairingService {
     offers: Offers;
     owners: Owners;
     newDeviceId: () => string;
-    /** Where a new device reaches the daemon. */
-    address: () => string;
+    /** Where a new device reaches the daemon without the link. */
+    address: () => string | null;
+    /** The link key of the code that is in use from now on, or null when none is. */
+    codeKey?: (key: string | null) => void;
     release: boolean;
   }) {
     this.#h = o.host;
@@ -90,11 +101,16 @@ export class Pairing implements PairingService {
     this.#newId = o.newDeviceId;
     this.#address = o.address;
     this.#release = o.release;
+    this.#codeKey = o.codeKey ?? (() => undefined);
   }
 
-  begin(): ReturnType<PairingService['begin']> {
+  begin(link?: LinkPlace): ReturnType<PairingService['begin']> {
     if (this.#h().optional('pairingHost') === null) {
       throw new XinuError('unsupported', 'nothing can pair until Xinu Host is there');
+    }
+    const host = this.#address();
+    if (link === undefined && host === null) {
+      throw new XinuError('conflict', 'no device can reach this Mac now', { reason: 'link_off' });
     }
     this.#closeWindow();
     for (const w of [...this.#waiting.values()]) if (w.request !== undefined) this.#end(w, 'declined');
@@ -104,7 +120,10 @@ export class Pairing implements PairingService {
     this.#window = { pairingId, code, timer: clock.setTimer(CODE_MS, () => this.#closeWindow()) };
     const text = code.toString('base64url');
     const hash = daemonKeyHash(this.#h().port('identity'));
-    const qr = JSON.stringify({ v: 1, host: this.#address(), daemonKeyHash: hash, code: text });
+    const place = link === undefined ? { host } : { link };
+    const qr = JSON.stringify({ v: 1, ...place, daemonKeyHash: hash, code: text });
+    this.#linkKey = linkKeyOf(linkSecretOfCode(code));
+    this.#codeKey(this.#linkKey);
     return { pairingId, code: text, qr, expiresAt: clock.now() + CODE_MS };
   }
 
@@ -126,11 +145,21 @@ export class Pairing implements PairingService {
     this.#closeWindow();
     for (const w of this.#waiting.values()) w.timer.cancel();
     this.#waiting.clear();
+    this.#letGo();
   }
 
   #closeWindow(): void {
     this.#window?.timer.cancel();
     this.#window = null;
+    this.#letGo();
+  }
+
+  /** The key of a code goes with it: at its end, and at the end of the one attempt that claimed it. */
+  #letGo(): void {
+    if (this.#linkKey === null || this.#window !== null) return;
+    if ([...this.#waiting.values()].some((w) => w.request !== undefined)) return;
+    this.#linkKey = null;
+    this.#codeKey(null);
   }
 
   /** `POST /pair/complete`: a claim, or the answer of the new device's owner to the six digits. */
@@ -161,9 +190,9 @@ export class Pairing implements PairingService {
       throw new XinuError('bad_signature', 'the body is not signed by its own key');
     }
     const w = this.#h().store.readTx((r) => this.#checkClaim(r, signed, b, pairingId));
-    this.#closeWindow();
     this.#ended.delete(w.signKeyId);
     this.#waiting.set(w.deviceId, w);
+    this.#closeWindow();
     const daemonPub = identity.publicKey();
     const digits = sixDigits(daemonPub, b.signPub);
     void this.#askHost(w, signed, digits);
@@ -205,12 +234,20 @@ export class Pairing implements PairingService {
       ended: Promise.withResolvers<Outcome>(),
     };
     try {
+      if (b.linkPub !== undefined) this.#checkLinkKey(r, b.linkPub);
       if (b.approvePub !== undefined) w.approveKeyId = this.#checkApprovalKey(r, formerId, b);
     } catch (e) {
       w.timer.cancel();
       throw e;
     }
     return w;
+  }
+
+  #checkLinkKey(r: Parameters<Devices['find']>[0], key: string): void {
+    // The key of a code is known to whoever saw the screen.
+    if (!isLinkKey(key) || key === this.#linkKey)
+      throw new XinuError('invalid_argument', 'the link key is not a key of its own');
+    this.#devices.refuseLinkKey(r, key);
   }
 
   #checkApprovalKey(r: Parameters<Devices['find']>[0], formerId: string, b: PairingBody): string {
@@ -308,6 +345,7 @@ export class Pairing implements PairingService {
           },
           ...{ signPub: w.signPub, signKeyId: w.signKeyId, hostInstalled: offer?.hostInstalled ?? false },
           ...(w.hostTag === undefined ? {} : { hostTag: w.hostTag }),
+          ...linkKeyIn(offer ?? request?.body),
         });
         if (w.approveKeyId !== undefined) {
           const pub = request?.body.approvePub ?? '';
@@ -324,6 +362,7 @@ export class Pairing implements PairingService {
     }
     w.timer.cancel();
     this.#waiting.delete(deviceId);
+    this.#letGo();
     w.ended.resolve('active');
     return 'active';
   }
@@ -332,6 +371,7 @@ export class Pairing implements PairingService {
     if (this.#waiting.get(w.deviceId) !== w) return;
     w.timer.cancel();
     this.#waiting.delete(w.deviceId);
+    this.#letGo();
     const now = this.#h().clock.now();
     for (const [key, until] of this.#ended) if (until <= now) this.#ended.delete(key);
     this.#ended.set(w.signKeyId, now + ENDED_MS);

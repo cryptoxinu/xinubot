@@ -2,7 +2,14 @@ import type { HealthComponent, HealthResult, Json } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import type { HostProbe } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import type { HealthParts, HostStatus, IdentityKey, PairingHost, SecretCarrier } from '../gateway/ports.ts';
+import type {
+  HealthParts,
+  HostStatus,
+  IdentityKey,
+  LinkHost,
+  PairingHost,
+  SecretCarrier,
+} from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { SecretSource } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -84,6 +91,13 @@ const pairingHost = (client: HelperClient, host: Host): PairingHost => ({
     await client.call('system.device_revoked', { deviceId, keyIds });
   },
   retire: (keyId, activates) => retire(client, keyId, activates),
+});
+
+/** Xinu Host starts `xinu-link` and tells it who may call. */
+const linkHost = (client: HelperClient): LinkHost => ({
+  async admit(list) {
+    await client.call('system.link_admit', list);
+  },
 });
 
 /** The old key ends in any case, also where Xinu Host does not know the one that takes its place. */
@@ -206,6 +220,7 @@ export function helperModule(o: {
       h.provide('helper', client);
       h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
+      h.provide('linkHost', linkHost(client));
       h.provide(
         'hostTrust',
         hostTrust(client, () => h.log),
@@ -288,7 +303,7 @@ function answer(
     }));
     return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
   });
-  client.handle('daemon.pairing_begin', () => need('pairing').begin());
+  client.handle('daemon.pairing_begin', ({ link }) => need('pairing').begin(link));
   client.handle('daemon.pairing_cancel', ({ pairingId }) => {
     need('pairing').cancel(pairingId);
     offers.delete(pairingId);

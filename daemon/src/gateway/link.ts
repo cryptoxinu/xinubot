@@ -1,0 +1,219 @@
+import { chmodSync, lstatSync, rmSync } from 'node:fs';
+import { type Server, createServer } from 'node:net';
+import { join } from 'node:path';
+import type { Duplex } from 'node:stream';
+import { systemClock } from '../clock.ts';
+import { XinuError } from '../errors.ts';
+import type { Host } from '../host.ts';
+import { type Address, loopback } from './loopback.ts';
+import type { Door, LinkAdmission, LinkHost, Listener } from './ports.ts';
+
+/** The name under which every request of the link comes, whatever carried it. */
+export const LINK_NAME = 'xinu';
+const GATEWAY = 'gateway.sock';
+const PAIRING = 'pairing.sock';
+/** The system takes no longer name for a socket, in bytes, on a Mac. */
+const MAX_PATH = 103;
+/** How long a connection of an ended code has for the answer that is on its way. */
+const LAST_WORDS_MS = 500;
+const RETRY_MS = [100, 250, 500, 1000, 5000];
+const LINK_KEY = /^[0-9a-f]{64}$/;
+
+export const isLinkKey = (text: string): boolean => LINK_KEY.test(text);
+
+/** A socket in a folder that only the owner's account can enter. One that a crash left behind is taken away. */
+function serveAt(path: string, take: (c: Duplex) => void, failed: (e: Error) => void): Promise<Server> {
+  if (Buffer.byteLength(path) > MAX_PATH)
+    throw new XinuError('invalid_argument', 'the path of the data folder is too long for a socket');
+  const there = lstatSync(path, { throwIfNoEntry: false });
+  if (there !== undefined && !there.isSocket())
+    throw new XinuError('conflict', 'something that is no socket is in the place of the socket');
+  // The lock of the data folder is held, so nobody listens there.
+  rmSync(path, { force: true });
+  const server = createServer({ allowHalfOpen: true }, take);
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(path, () => {
+      server.off('error', reject);
+      server.on('error', failed);
+      chmodSync(path, 0o600);
+      resolve(server);
+    });
+  });
+}
+
+/**
+ * The ways into the daemon (R-351): `run/gateway.sock` for whoever `xinu-link` admitted and for programs of this
+ * account, `run/pairing.sock` while a code is open, and a port of this Mac where the start asked for one.
+ */
+export function waysIn(o: { run: string; address: Address | null }): Listener {
+  const port = o.address === null ? null : loopback(o.address);
+  const lasting: Door = { names: [LINK_NAME], pairingOnly: false };
+  const byCode: Door = { names: [LINK_NAME], pairingOnly: true };
+  let gateway: Server | null = null;
+  /** The door for a code: whether it should be open, and the work on it, one step after the other. */
+  let wanted = false;
+  let door: Server | null = null;
+  let steps: Promise<void> = Promise.resolve();
+  const guests = new Set<Duplex>();
+  let take: ((c: Duplex, from?: Door) => void) | null = null;
+  let failed: (e: Error) => void = () => undefined;
+
+  const letIn = (c: Duplex): void => {
+    guests.add(c);
+    c.on('close', () => guests.delete(c));
+    if (wanted) take?.(c, byCode);
+    else c.destroy();
+  };
+  const shut = (): void => {
+    door?.close();
+    door = null;
+    const left = [...guests];
+    systemClock.setTimer(LAST_WORDS_MS, () => left.forEach((c) => c.destroy()));
+  };
+  const step = async (): Promise<void> => {
+    if (take === null || !wanted) shut();
+    else door ??= await serveAt(join(o.run, PAIRING), letIn, failed);
+  };
+
+  return {
+    get address() {
+      return port?.address ?? null;
+    },
+    get names() {
+      return port?.names ?? [];
+    },
+    get port() {
+      return port?.port ?? 0;
+    },
+    async open(given, onFailure) {
+      failed = onFailure;
+      gateway = await serveAt(join(o.run, GATEWAY), (c) => given(c, lasting), onFailure);
+      try {
+        await port?.open(given, onFailure);
+      } catch (e) {
+        gateway.close();
+        throw e;
+      }
+      take = given;
+    },
+    pairing(open) {
+      wanted = open;
+      // One that came with an earlier code is no guest of the next.
+      if (!open) shut();
+      steps = steps.then(step).catch((e: unknown) => failed(e as Error));
+    },
+    close() {
+      take = null;
+      wanted = false;
+      shut();
+      gateway?.close();
+      port?.close();
+    },
+  };
+}
+
+/** The list behind the link: read from the rows each time, so it cannot differ from them. */
+export class Admission implements LinkAdmission {
+  readonly #h: () => Host;
+  readonly #fns: (() => void)[] = [];
+  #code: string | null = null;
+
+  constructor(host: () => Host) {
+    this.#h = host;
+  }
+
+  /** The gateway serves from now on: whoever is enrolled or revoked changes the list. */
+  open(): () => void {
+    return this.#h().store.onCommit((events) => {
+      if (events.some((e) => e.type === 'device.changed' || e.type === 'device.enrolled')) this.#tell();
+    });
+  }
+
+  keys(): string[] {
+    const { devices } = this.list();
+    return this.#code === null ? devices : [...devices, this.#code];
+  }
+
+  codeKey(): string | null {
+    return this.#code;
+  }
+
+  changed(fn: () => void): void {
+    this.#fns.push(fn);
+  }
+
+  list(): { devices: string[]; code?: string } {
+    const rows = this.#h().store.readTx((r) =>
+      r
+        .prepare(
+          "SELECT link_pub FROM devices WHERE state = 'enrolled' AND link_pub IS NOT NULL ORDER BY link_pub",
+        )
+        .all(),
+    );
+    const devices = rows.map((r) => String(r['link_pub']));
+    return { devices, ...(this.#code === null ? {} : { code: this.#code }) };
+  }
+
+  /** The key of the code that is open now, or null when none is. */
+  setCode(key: string | null): void {
+    if (key === this.#code) return;
+    this.#code = key;
+    this.#tell();
+  }
+
+  #tell(): void {
+    for (const fn of this.#fns) fn();
+  }
+}
+
+/**
+ * Tells Xinu Host the list at the start and at each change. Always the newest one, one call at a time, and again until
+ * it was taken: a key that was revoked must not stay because one call failed.
+ */
+export class AdmissionFeed {
+  readonly #h: () => Host;
+  readonly #admission: Admission;
+  #due = false;
+  #sending = false;
+  #closed = false;
+  #failures = 0;
+  #timer: { cancel(): void } | null = null;
+
+  constructor(host: () => Host, admission: Admission) {
+    this.#h = host;
+    this.#admission = admission;
+    admission.changed(() => this.send());
+  }
+
+  send(): void {
+    this.#due = true;
+    if (!this.#sending) void this.#run();
+  }
+
+  async #run(): Promise<void> {
+    const host: LinkHost | null = this.#h().optional('linkHost');
+    if (host === null) return;
+    this.#sending = true;
+    this.#timer?.cancel();
+    try {
+      while (this.#due && !this.#closed) {
+        this.#due = false;
+        await host.admit(this.#admission.list());
+        this.#failures = 0;
+      }
+    } catch (e) {
+      this.#h().log.error('link.not_told', e);
+      this.#due = true;
+      const wait = RETRY_MS[Math.min(this.#failures++, RETRY_MS.length - 1)] ?? 0;
+      if (!this.#closed) this.#timer = this.#h().clock.setTimer(wait, () => this.send());
+    } finally {
+      this.#sending = false;
+    }
+  }
+
+  close(): void {
+    this.#closed = true;
+    this.#timer?.cancel();
+  }
+}

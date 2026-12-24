@@ -387,6 +387,7 @@ export interface OwnerDevice {
   deviceKind: "mac" | "phone";
   signPub: string;
   approvePub?: string;
+  linkPub?: string;
   hostInstalled: boolean;
 }
 
@@ -399,6 +400,7 @@ export interface PairingOffer {
   kind: "phone" | "mac";
   signPub: string;
   approvePub?: string;
+  linkPub?: string;
   hostInstalled: boolean;
   issuedAt: number;
   expiresAt: number;
@@ -421,6 +423,7 @@ export interface PairingBody {
   deviceKind: "phone" | "mac" | "cli" | "node";
   signPub: string;
   approvePub?: string;
+  linkPub?: string;
   approveKeyKind?: "enclave" | "software";
   rePair?: RePair;
 }
@@ -2635,6 +2638,30 @@ export interface NodeCapabilities {
   namespaces: NodeNamespace[];
 }
 
+/** A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352). */
+export type LinkKey = string;
+
+export interface LinkRelay {
+  kind: "own" | "free";
+  url: string;
+}
+
+/** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). */
+export interface LinkPlace {
+  id: LinkKey;
+  relays: LinkRelay[];
+}
+
+/** The whole list of who may call over the link. `code` is the key of the open pairing code. */
+export interface LinkAdmitParams {
+  devices: LinkKey[];
+  code?: LinkKey;
+}
+
+export interface PairingBeginParams {
+  link?: LinkPlace;
+}
+
 export interface PairingBegun {
   pairingId: PairingId;
   code: string;
@@ -3083,8 +3110,9 @@ export interface HelperParams {
   "backup.remove": BackupName;
   "node.hello": NodeHelloParams;
   "node.capabilities": Nothing;
+  "system.link_admit": LinkAdmitParams;
   "daemon.status": Nothing;
-  "daemon.pairing_begin": Nothing;
+  "daemon.pairing_begin": PairingBeginParams;
   "daemon.pairing_cancel": PairingCancelParams;
   "daemon.pairing_confirm": PairingConfirmParams;
   "daemon.pairing_offer": PairingOfferParams;
@@ -3162,6 +3190,7 @@ export interface HelperResults {
   "backup.remove": Done;
   "node.hello": NodeHelloResult;
   "node.capabilities": NodeCapabilities;
+  "system.link_admit": Done;
   "daemon.status": DaemonStatus;
   "daemon.pairing_begin": PairingBegun;
   "daemon.pairing_cancel": Done;

@@ -1185,9 +1185,10 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
   public var deviceKind: DeviceKind
   public var signPub: String
   public var approvePub: String?
+  public var linkPub: String?
   public var hostInstalled: Bool
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, offerId: String, offerIssuedAt: Int, offerExpiresAt: Int, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, hostInstalled: Bool) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, offerId: String, offerIssuedAt: Int, offerExpiresAt: Int, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, linkPub: String? = nil, hostInstalled: Bool) {
     self.v = 1
     self.kind = "device"
     self.expiresAt = expiresAt
@@ -1201,15 +1202,16 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
     self.deviceKind = deviceKind
     self.signPub = signPub
     self.approvePub = approvePub
+    self.linkPub = linkPub
     self.hostInstalled = hostInstalled
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, offerId, offerIssuedAt, offerExpiresAt, name, deviceKind, signPub, approvePub, hostInstalled
+    case v, kind, expiresAt, epoch, deviceId, nonce, offerId, offerIssuedAt, offerExpiresAt, name, deviceKind, signPub, approvePub, linkPub, hostInstalled
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "offerId", "offerIssuedAt", "offerExpiresAt", "name", "deviceKind", "signPub", "approvePub", "hostInstalled"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "offerId", "offerIssuedAt", "offerExpiresAt", "name", "deviceKind", "signPub", "approvePub", "linkPub", "hostInstalled"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1236,6 +1238,8 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
     try decoder.require(self.signPub.utf16.count <= 128, "signPub")
     self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
     try decoder.require(self.approvePub == nil || (self.approvePub!.utf16.count <= 128), "approvePub")
+    self.linkPub = try values.decodeIfPresent(String.self, forKey: .linkPub)
+    try decoder.require(self.linkPub == nil || (self.linkPub!.utf16.count <= 64), "linkPub")
     self.hostInstalled = try values.decode(Bool.self, forKey: .hostInstalled)
   }
 
@@ -1297,18 +1301,20 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   public var kind: Kind
   public var signPub: String
   public var approvePub: String?
+  public var linkPub: String?
   public var hostInstalled: Bool
   public var issuedAt: Int
   public var expiresAt: Int
   public var proof: String
 
-  public init(offerId: String, name: String, kind: Kind, signPub: String, approvePub: String? = nil, hostInstalled: Bool, issuedAt: Int, expiresAt: Int, proof: String) {
+  public init(offerId: String, name: String, kind: Kind, signPub: String, approvePub: String? = nil, linkPub: String? = nil, hostInstalled: Bool, issuedAt: Int, expiresAt: Int, proof: String) {
     self.v = 1
     self.offerId = offerId
     self.name = name
     self.kind = kind
     self.signPub = signPub
     self.approvePub = approvePub
+    self.linkPub = linkPub
     self.hostInstalled = hostInstalled
     self.issuedAt = issuedAt
     self.expiresAt = expiresAt
@@ -1316,11 +1322,11 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, offerId, name, kind, signPub, approvePub, hostInstalled, issuedAt, expiresAt, proof
+    case v, offerId, name, kind, signPub, approvePub, linkPub, hostInstalled, issuedAt, expiresAt, proof
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "offerId", "name", "kind", "signPub", "approvePub", "hostInstalled", "issuedAt", "expiresAt", "proof"])
+    try decoder.allowOnly(["v", "offerId", "name", "kind", "signPub", "approvePub", "linkPub", "hostInstalled", "issuedAt", "expiresAt", "proof"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1333,6 +1339,8 @@ public struct PairingOffer: Codable, Sendable, Equatable {
     try decoder.require(self.signPub.utf16.count <= 128, "signPub")
     self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
     try decoder.require(self.approvePub == nil || (self.approvePub!.utf16.count <= 128), "approvePub")
+    self.linkPub = try values.decodeIfPresent(String.self, forKey: .linkPub)
+    try decoder.require(self.linkPub == nil || (self.linkPub!.utf16.count <= 64), "linkPub")
     self.hostInstalled = try values.decode(Bool.self, forKey: .hostInstalled)
     self.issuedAt = try values.decode(Int.self, forKey: .issuedAt)
     try decoder.require((0...9007199254740991).contains(self.issuedAt), "issuedAt")
@@ -1382,10 +1390,11 @@ public struct PairingBody: Codable, Sendable, Equatable {
   public var deviceKind: DeviceKind
   public var signPub: String
   public var approvePub: String?
+  public var linkPub: String?
   public var approveKeyKind: ApproveKeyKind?
   public var rePair: RePair?
 
-  public init(code: String, daemonKeyHash: String, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, approveKeyKind: ApproveKeyKind? = nil, rePair: RePair? = nil) {
+  public init(code: String, daemonKeyHash: String, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, linkPub: String? = nil, approveKeyKind: ApproveKeyKind? = nil, rePair: RePair? = nil) {
     self.v = 1
     self.kind = "pairing"
     self.code = code
@@ -1394,16 +1403,17 @@ public struct PairingBody: Codable, Sendable, Equatable {
     self.deviceKind = deviceKind
     self.signPub = signPub
     self.approvePub = approvePub
+    self.linkPub = linkPub
     self.approveKeyKind = approveKeyKind
     self.rePair = rePair
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, code, daemonKeyHash, name, deviceKind, signPub, approvePub, approveKeyKind, rePair
+    case v, kind, code, daemonKeyHash, name, deviceKind, signPub, approvePub, linkPub, approveKeyKind, rePair
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "code", "daemonKeyHash", "name", "deviceKind", "signPub", "approvePub", "approveKeyKind", "rePair"])
+    try decoder.allowOnly(["v", "kind", "code", "daemonKeyHash", "name", "deviceKind", "signPub", "approvePub", "linkPub", "approveKeyKind", "rePair"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1420,6 +1430,8 @@ public struct PairingBody: Codable, Sendable, Equatable {
     try decoder.require(self.signPub.utf16.count <= 128, "signPub")
     self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
     try decoder.require(self.approvePub == nil || (self.approvePub!.utf16.count <= 128), "approvePub")
+    self.linkPub = try values.decodeIfPresent(String.self, forKey: .linkPub)
+    try decoder.require(self.linkPub == nil || (self.linkPub!.utf16.count <= 64), "linkPub")
     self.approveKeyKind = try values.decodeIfPresent(ApproveKeyKind.self, forKey: .approveKeyKind)
     self.rePair = try values.decodeIfPresent(RePair.self, forKey: .rePair)
   }

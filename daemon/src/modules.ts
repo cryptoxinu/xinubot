@@ -1,7 +1,9 @@
+import { join } from 'node:path';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
-import { type Address, loopback } from './gateway/loopback.ts';
+import { waysIn } from './gateway/link.ts';
+import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
@@ -26,7 +28,8 @@ import type { Health } from './works.ts';
 export const modules = (o: {
   dir: DataDir;
   redactor: Redactor;
-  address: Address;
+  /** The port of this Mac, or null: then only the sockets lead here. */
+  address: Address | null;
   link: () => HelperLink;
   shutdown: () => void;
   parts: () => Health[];
@@ -49,5 +52,10 @@ export const modules = (o: {
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
-  { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
+  {
+    module: gatewayModule({
+      listener: waysIn({ run: join(o.dir.root, 'run'), address: o.address }),
+      release: BUILD_KIND === 'release',
+    }),
+  },
 ];
