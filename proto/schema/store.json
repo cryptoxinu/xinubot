@@ -331,6 +331,7 @@
         "step_limit": { "type": "integer", "mark": "metadata" },
         "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
+        "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
