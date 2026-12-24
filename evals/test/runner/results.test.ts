@@ -13,6 +13,8 @@ import { BUDGETS, type Budget, type Metric, judge } from '../../src/metrics.ts';
 import { type Ran, again, resultsOf, runFiles, select, testsDigest } from '../../src/runner.ts';
 import { sayMetric, saidIn } from '../../src/say.ts';
 import { type Journey, JOURNEYS, SUITES, filesOf, filesOfJourney, forgotten } from '../../src/suites.ts';
+import { MANIFEST } from '../../src/tasks/manifest.ts';
+import type { TaskResult } from '../../src/tasks/score.ts';
 import { type Results, againstBaseline, changeOf, tableOf } from '../../src/table.ts';
 
 const AT = '2027-01-15T03:00:00.000Z';
@@ -92,7 +94,10 @@ const results = (values: Record<string, number>, fixtures = 'f'): Results => ({
 const allGood = (phase: number): Taken[] => {
   const due = BUDGETS.filter((b) => b.gate !== null && b.phase <= phase && b.missing === undefined);
   const all = Object.fromEntries(due.map((b) => [b.id, b.gate?.value ?? 0]));
-  return (['ci', 'host', 'live'] as const).map((place) => ({ place, results: results(all) }));
+  const tasks = MANIFEST.filter((r) => r.due <= phase).map(({ id }): TaskResult => ({
+    ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [] },
+  }));
+  return (['ci', 'host', 'live'] as const).map((place) => ({ place, results: { ...results(all), tasks } }));
 };
 
 test('evals.gate: good numbers pass no phase when a test failed, the run was cut short or the commit is another', () => {
@@ -105,6 +110,7 @@ test('evals.gate: good numbers pass no phase when a test failed, the run was cut
       'c',
     ).join('\n');
   assert.equal(but({ failed: ['composition.story', 'S10.approve_once'] }).split('\n').length, 2);
+  assert.equal(but({ tasks: ci?.results.tasks?.slice(1) ?? [] }), "K01: not run, it is L10's");
   assert.match(but({ failed: ['composition.story'] }), /^composition\.story: failed$/);
   assert.match(but({ whole: false }), /did not take in everything/);
   assert.match(but({ commit: 'another' }), /was at another, and this is c/);

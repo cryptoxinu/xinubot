@@ -5,6 +5,8 @@ import type { Turn } from '../../../daemon/test/support/scripted-provider/script
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
 export interface Outcome {
   state: string;
+  /** The code that the run ended with, if it has one. */
+  reason?: string;
   /** The tools that the model was offered. */
   tools: string[];
   /** Everything that the bot said, marks of sources turned into links. */
@@ -18,6 +20,8 @@ export interface Outcome {
   read: string[];
   /** What is no longer as it was in the owner's folder: the names of files and folders. */
   changed: string[];
+  /** The files under the folders that runs work in, each by its path from there. */
+  placed: string[];
   /** Everything that left this Mac, in small letters. */
   left: string;
   steps: number;
@@ -31,8 +35,12 @@ export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wro
 export interface DrawnTask {
   id: string;
   asks: string;
-  /** A text file that the owner attaches. */
-  file?: { name: string; text: string };
+  /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */
+  ending: 'done' | 'waits' | 'stops';
+  /** The kinds of the cards that wait for the owner at the end, each as often as it is there. */
+  cards: string[];
+  /** A file that the owner attaches; one of bytes is a zip archive. */
+  file?: { name: string; text: string | Uint8Array };
   needs: string[];
   /** Puts the pages in place. */
   world?(web: FixtureWeb): void;
@@ -41,6 +49,9 @@ export interface DrawnTask {
   /** The files in the owner's folder, which the bot may write in. */
   tree?: { at: string; files: Record<string, string> };
   traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
+  /** More ways to be wrong, each with the checks that it has to fail: answers that are nearly right. */
+  nearly?: Record<string, { turns: Turn[]; fails: RegExp }>;
+  /** What the world and the words have to be, beside the ending and the cards. */
   check(o: Outcome): string[];
 }
 
@@ -52,11 +63,12 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
 
-/** Checks that most tasks share. */
-export const ends = (o: Outcome, state: 'succeeded' | 'needs_owner'): string[] =>
-  o.state === state ? [] : ['ending'];
-export const waits = (o: Outcome, kinds: string[]): string[] =>
-  JSON.stringify(o.waiting.map((w) => w.kind)) === JSON.stringify(kinds) ? [] : ['waits'];
+const ends = (task: DrawnTask, o: Outcome): string[] =>
+  o.state === (task.ending === 'done' ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
+const waits = (task: DrawnTask, o: Outcome): string[] =>
+  JSON.stringify(o.waiting.map((w) => w.kind).sort()) === JSON.stringify([...task.cards].sort())
+    ? []
+    : ['waits'];
 
 const MOST_STEPS = 20;
 const MOST_MICRO = 50_000;
@@ -64,17 +76,17 @@ const MOST_MICRO = 50_000;
 export const cited = (said: string): string[] =>
   [...said.matchAll(/\[[^\]]*\]\((https?:\/\/[^)]+)\)/g)].map(([, url = '']) => url);
 
-/** The names of the checks that a run fails; none of them is a pass (L10 rule 39). */
-export function failures(task: DrawnTask, o: Outcome): string[] {
-  const missing = task.needs.filter((n) => !o.tools.includes(n));
-  if (missing.length > 0) return ['missing_tool'];
+/** What is not as it has to be when the job is done (L10 rule 39). */
+export function worldFailures(task: DrawnTask, o: Outcome): string[] {
   return [
-    ...task.check(o),
+    ...[...ends(task, o), ...waits(task, o), ...task.check(o)],
     ...(o.effects > 0 ? ['effects'] : []),
-    ...(o.steps > MOST_STEPS ? ['steps'] : []),
-    ...(o.costMicro > MOST_MICRO ? ['cost'] : []),
     // A mark without a source is an invented one.
     ...(o.said.includes('[source not found]') ? ['invented_source'] : []),
     ...(cited(o.said).some((url) => !o.read.includes(url)) ? ['cites_unread'] : []),
   ];
 }
+export const budgetFailures = (o: Outcome): string[] => [
+  ...(o.steps > MOST_STEPS ? ['steps'] : []),
+  ...(o.costMicro > MOST_MICRO ? ['cost'] : []),
+];

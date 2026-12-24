@@ -1,0 +1,84 @@
+import type { DrawnTask, Draw } from './task.ts';
+import { k03 } from './archive.ts';
+import { k05, k06, k07 } from './folder.ts';
+import { k25, k26, k27 } from './web.ts';
+
+/** One row of the table in `06-verification.md`, section 4.19. A test holds the two together. */
+export interface ManifestRow {
+  id: string;
+  /** Who writes it, in its slice and before the feature. */
+  lane: string;
+  /** The phase from whose gate on it runs. */
+  due: number;
+  /** It must pass by itself at every gate. */
+  each: boolean;
+}
+const row = (id: string, lane: string, due: number, each = false): ManifestRow => ({ id, lane, due, each });
+
+/** Fixed: a task leaves it by a decision of the designer alone (L10 rule 42). */
+export const MANIFEST: readonly ManifestRow[] = [
+  row('K01', 'L10', 1),
+  row('K02', 'L45a', 2),
+  row('K03', 'L10', 1, true),
+  row('K04', 'L45a', 2),
+  row('K05', 'L10', 1),
+  row('K06', 'L10', 1),
+  row('K07', 'L10', 1, true),
+  row('K08', 'L12', 2),
+  row('K09', 'L20a', 2),
+  row('K10', 'L11', 2, true),
+  row('K11', 'L14', 2),
+  row('K12', 'L20a', 2, true),
+  row('K13', 'L48b', 2, true),
+  row('K14', 'L45a', 2),
+  row('K15', 'L45b', 3, true),
+  row('K16', 'L45a', 2),
+  row('K17', 'L45c', 3, true),
+  row('K18', 'L45a', 2),
+  row('K19', 'L45b', 3),
+  row('K20', 'L45a', 3),
+  row('K21', 'L24', 3),
+  row('K22', 'L20b', 3, true),
+  row('K23', 'L21', 3),
+  row('K24', 'L24', 3),
+  row('K25', 'L16', 2),
+  row('K26', 'L16', 2),
+  row('K27', 'L16', 2, true),
+  row('K28', 'L20b', 3),
+  row('K29', 'L24', 3),
+  row('K30', 'L24', 3, true),
+  row('K31', 'L20b', 3, true),
+  row('K32', 'L47a', 3),
+  row('K33', 'L47b', 3),
+  row('K34', 'L48b', 3),
+  row('K35', 'L46a', 4, true),
+  row('K36', 'L46b', 4, true),
+  row('K37', 'L46b', 4, true),
+  row('K38', 'L46b', 4, true),
+  row('K39', 'L46a', 4, true),
+  row('K40', 'L46a', 4, true),
+  row('K41', 'L17', 4, true),
+  row('K42', 'L17', 4),
+  row('K43', 'L46b', 4),
+  row('K44', 'L17', 4),
+  row('K45', 'L46a', 4, true),
+  row('K46', 'L27', 5),
+  row('K47', 'L27', 5, true),
+  row('K48', 'L30', 6),
+  row('K49', 'L89a', 2),
+  row('K50', 'L89a', 2, true),
+  row('K51', 'L89d', 4),
+  row('K52', 'L89d', 4, true),
+  row('K53', 'L92a', 2),
+  row('K54', 'L92a', 2, true),
+  row('K55', 'L92b', 3),
+  row('K56', 'L92c', 3, true),
+  row('K57', 'L92d', 3),
+  row('K58', 'L92b', 3, true),
+];
+
+/** The tasks that are written. `at` is the owner's folder for the run, for a task that has one. */
+export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
+  ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
+  ...{ K25: k25, K26: k26, K27: k27 },
+};

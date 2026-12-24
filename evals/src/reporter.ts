@@ -1,10 +1,12 @@
 import type { TestEvent } from 'node:test/reporters';
-import { saidIn } from './say.ts';
+import { saidIn, taskIn } from './say.ts';
 
-/** One line of JSON for each test that ended and for each number that one stated. */
+/** One line of JSON for each test that ended, and for each number and each result of a task that one stated. */
 export default async function* report(source: AsyncIterable<TestEvent>): AsyncGenerator<string> {
   for await (const event of source) {
     if (event.type === 'test:diagnostic') {
+      const task = taskIn(event.data.message);
+      if (task !== null) yield `${JSON.stringify({ task })}\n`;
       const said = saidIn(event.data.message);
       if (said !== null) yield `${JSON.stringify({ metric: { ...said, file: event.data.file } })}\n`;
       continue;

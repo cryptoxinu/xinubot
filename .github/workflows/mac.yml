@@ -137,6 +137,8 @@ jobs:
       # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
       - run: pnpm evals --suite composition
       - run: pnpm test:area composition-long
+      # The tasks that need the owner's shell run here alone.
+      - run: pnpm evals --suite tasks
 
   mac:
     if: always()

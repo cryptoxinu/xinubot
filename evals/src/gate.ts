@@ -5,6 +5,8 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { isMain } from '../../tools/src/lib.ts';
 import { type Metric, type Place, gaps } from './metrics.ts';
+import { MANIFEST } from './tasks/manifest.ts';
+import { dueAndWrong } from './tasks/score.ts';
 import { OUT, commitNow, readResults } from './runner.ts';
 import type { Results } from './table.ts';
 
@@ -49,9 +51,11 @@ export function wrongWith(taken: readonly Taken[], phase: number, commit: string
   const missing = rows
     .filter((m) => !all.some((x) => x.id === m.id && measured(x)))
     .map((m): Metric => ({ ...m, value: null, status: 'not_measured' }));
+  const tasks = taken.find((t) => t.place === 'ci')?.results.tasks ?? [];
   return [
     ...taken.flatMap((t) => refusals(t, commit)),
     ...verdict([...all.filter(measured), ...missing], phase),
+    ...dueAndWrong(tasks, MANIFEST, phase),
   ];
 }
 

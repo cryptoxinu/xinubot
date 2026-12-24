@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { globSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
@@ -30,11 +30,21 @@ function treeAt(at: string): Map<string, string> {
 const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
   [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
 
+/** One of the task's own `nearly`. */
+export type Nearly = `nearly.${string}`;
+function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
+  if (trace === 'missing_tool') return task.traces.golden;
+  if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
+  const own = task.nearly?.[trace.slice('nearly.'.length)];
+  if (own === undefined) throw new Error(`${task.id} has no trace ${trace}`);
+  return own.turns;
+}
+
 /**
  * A wrong trace runs with a policy that allows what it does: a refusal there would prove nothing about the checker
  * (L10 rule 41). The golden one meets the policy that ships.
  */
-const partsFor = (task: DrawnTask, trace: Trace) => {
+const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
   const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
@@ -47,7 +57,7 @@ const partsFor = (task: DrawnTask, trace: Trace) => {
 };
 
 /** Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. */
-export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Promise<Outcome> {
+export async function runTask(t: TestContext, task: DrawnTask, trace: Trace | Nearly): Promise<Outcome> {
   const web = await startFixtureWeb(t);
   new FakeSearch(web).answers('tavily', task.finds ?? []);
   task.world?.(web);
@@ -57,7 +67,7 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, text);
   }
-  const turns = task.traces[trace === 'missing_tool' ? 'golden' : trace];
+  const turns = turnsOf(task, trace);
   const d = await wholeDaemon(t, turns, {
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: partsFor(task, trace),
@@ -73,7 +83,7 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
   if (task.file !== undefined) {
     const { name, text } = task.file;
     const data = Buffer.from(text);
-    const mediaType = 'text/plain';
+    const mediaType = typeof text === 'string' ? 'text/plain' : 'application/zip';
     await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
     const blob = sha256Hex(data);
     blocks.push({ type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' });
@@ -87,8 +97,10 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
   const [request] = d.script.seen;
+  const [ended] = d.rows('SELECT state_reason AS reason FROM runs WHERE state_reason IS NOT NULL');
   return {
     state,
+    ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
     tools: request?.tools ?? [],
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
@@ -102,6 +114,7 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
     effects: d.rows('SELECT id FROM actions').length,
     changed: at === undefined || before === null ? [] : unlike(before, treeAt(at)),
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
+    placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),

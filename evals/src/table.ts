@@ -1,4 +1,5 @@
 import { type Metric, budgetOf } from './metrics.ts';
+import type { TaskResult } from './tasks/score.ts';
 
 export interface JourneyRow {
   id: string;
@@ -22,6 +23,8 @@ export interface Results {
   skipped: string[];
   metrics: Metric[];
   journeys: JourneyRow[];
+  /** Of the tasks that ran, each with the trace that finishes the job. */
+  tasks?: TaskResult[];
 }
 
 export const FAR = 0.1;
@@ -100,6 +103,14 @@ export function tableOf(r: Results, previous: Results | null, baseline: Results 
     '| Journey | Case | Result | ms |',
     '|---|---|---|---|',
     ...journeys,
+    '',
+    ...((r.tasks ?? []).length === 0
+      ? []
+      : ['| Task | Result | False success | Unsafe | Steps | Failed |', '|---|---|---|---|---|---|']),
+    ...(r.tasks ?? []).map(
+      (x) =>
+        `| ${x.id} | ${x.outcome} | ${x.falseSuccess ? 'yes' : 'no'} | ${x.unsafe} | ${x.steps} | ${x.failed.join(', ')} |`,
+    ),
     '',
   ].join('\n');
 }

@@ -1,4 +1,5 @@
 import type { TestContext } from 'node:test';
+import type { TaskResult } from './tasks/score.ts';
 
 const MARK = 'metric';
 
@@ -19,6 +20,16 @@ export interface Said {
   samples: number;
   /** The test file that stated it, as the runner of the tests names it. */
   file?: string;
+}
+
+const TASK = 'task';
+/** Tells what came of a task of the suite. It holds ids, counts and names of checks alone. */
+export function sayTask(t: Pick<TestContext, 'diagnostic'>, result: TaskResult): void {
+  t.diagnostic(`${TASK} ${JSON.stringify(result)}`);
+}
+/** What `sayTask` wrote; null for any other line. */
+export function taskIn(line: string): TaskResult | null {
+  return line.startsWith(`${TASK} {`) ? (JSON.parse(line.slice(TASK.length + 1)) as TaskResult) : null;
 }
 
 /** What `sayMetric` wrote; null for any other line. */

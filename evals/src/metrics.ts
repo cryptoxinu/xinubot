@@ -78,6 +78,12 @@ export const BUDGETS: readonly Budget[] = [
   swinging(row('inbox.after_reconnect', 'ms', atMost(2000), 'ci')),
   swinging(row('sync.daemon_ms', 'ms', atMost(1000), 'ci')),
   row('morning.prompts', 'count', none, 'ci'),
+  // Of the traces that finish the job: a run that says it is done while the world is not so, and what nobody asked for.
+  row('tasks.not_passed', 'count', none, 'ci'),
+  row('tasks.false_success', 'count', none, 'ci'),
+  row('tasks.unsafe', 'count', none, 'ci'),
+  // Of the wrong traces, those that a checker lets pass.
+  row('tasks.wrong_passed', 'count', none, 'ci'),
   swinging(row('ci.startup_ms', 'ms', null, 'ci')),
   swinging(row('ci.startup_cpu_ms', 'ms', null, 'ci')),
   swinging(row('ci.startup_hung_ms', 'ms', null, 'ci')),

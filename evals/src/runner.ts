@@ -10,6 +10,7 @@ import { ROOT, isMain } from '../../tools/src/lib.ts';
 import { type Budget, budgetOf, judge } from './metrics.ts';
 import type { Said } from './say.ts';
 import { JOURNEYS, SUITES, filesOf, filesOfJourney, isOf } from './suites.ts';
+import type { TaskResult } from './tasks/score.ts';
 import { type JourneyRow, type Results, againstBaseline, tableOf } from './table.ts';
 
 export const OUT = join(ROOT, 'evals', 'out');
@@ -61,7 +62,7 @@ export function runFiles(
   files: readonly string[],
   seed: number,
   output: 'inherit' | 'ignore' = 'inherit',
-): { said: Said[]; ran: Ran[]; ended: boolean } {
+): { said: Said[]; ran: Ran[]; tasks: TaskResult[]; ended: boolean } {
   const scratch = mkdtempSync(join(tmpdir(), 'xinu-evals-'));
   const list = mkdtempSync(join(tmpdir(), 'xinu-evals-list-'));
   try {
@@ -91,12 +92,13 @@ export function runFiles(
     const lines = text
       .split('\n')
       .filter((l) => l !== '')
-      .map((l) => JSON.parse(l) as { metric?: Said; test?: Ran });
+      .map((l) => JSON.parse(l) as { metric?: Said; test?: Ran; task?: TaskResult });
     const left = globSync('*', { cwd: scratch });
     const ran = lines.flatMap((l) => (l.test === undefined ? [] : [l.test]));
     if (left.length > 0)
       ran.push({ name: 'cleanup', file: left.join(' '), ok: false, skipped: false, ms: 0 });
-    return { said: lines.flatMap((l) => (l.metric === undefined ? [] : [l.metric])), ran, ended };
+    const said = lines.flatMap((l) => l.metric ?? []);
+    return { said, ran, tasks: lines.flatMap((l) => l.task ?? []), ended };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
     rmSync(list, { recursive: true, force: true });
@@ -159,9 +161,16 @@ function journeyRows(ran: readonly Ran[]): JourneyRow[] {
 export function resultsOf(
   said: readonly Said[],
   ran: readonly Ran[],
-  o: { commit: string; startedAt: string; seed: number; whole: boolean; ended?: boolean },
+  o: {
+    commit: string;
+    startedAt: string;
+    seed: number;
+    whole: boolean;
+    ended?: boolean;
+    tasks?: TaskResult[];
+  },
 ): Results {
-  const { commit, startedAt, seed, whole, ended = true } = o;
+  const { commit, startedAt, seed, whole, ended = true, tasks = [] } = o;
   const why = (b: Budget): string =>
     b.place === 'ci' ? (whole ? 'no test stated it' : 'not asked for') : `measured in "${b.place}" alone`;
   return {
@@ -171,6 +180,7 @@ export function resultsOf(
     skipped: ran.filter((r) => r.skipped).map(caseOf),
     metrics: judge(said, { commit, at: startedAt, why, by: (files) => testsDigest(files) }),
     journeys: journeyRows(ran),
+    tasks: tasks.sort((a, b) => a.id.localeCompare(b.id)),
   };
 }
 
@@ -192,8 +202,8 @@ function main(): number {
   const startedAt = new Date().toISOString();
   // Before the tests: what is changed while they run was not in all of them.
   const commit = commitNow();
-  const { said, ran, ended } = runFiles(files, seed);
-  const results = resultsOf(said, ran, { commit, startedAt, seed, whole, ended });
+  const { said, ran, tasks, ended } = runFiles(files, seed);
+  const results = resultsOf(said, ran, { commit, startedAt, seed, whole, ended, tasks });
   mkdirSync(OUT, { recursive: true });
   const baseline = readResults(BASELINE);
   const table = tableOf(results, readResults(join(OUT, 'previous.json')), baseline);
