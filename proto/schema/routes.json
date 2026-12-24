@@ -94,6 +94,17 @@
         "part": { "type": "string", "maxLength": 64 }
       }
     },
+    "SnapshotRun": {
+      "description": "A run that has not ended, as run.state tells it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "startedAt", "run"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" },
+        "run": { "$ref": "events.json#/$defs/RunStateChanged" }
+      }
+    },
     "Snapshot": {
       "type": "object",
       "additionalProperties": false,
@@ -109,6 +120,7 @@
         "bots",
         "inbox",
         "cards",
+        "runs",
         "state",
         "next"
       ],
@@ -124,6 +136,7 @@
         "bots": { "type": "array", "items": { "$ref": "entities.json#/$defs/BotRecord" } },
         "inbox": { "$ref": "events.json#/$defs/InboxChanged" },
         "cards": { "type": "array", "items": { "$ref": "cards.json#/$defs/CardRecord" } },
+        "runs": { "type": "array", "items": { "$ref": "#/$defs/SnapshotRun" } },
         "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/OwnerStateEntry" } },
         "next": { "type": "string", "x-nullable": true }
       }
@@ -677,7 +690,14 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["proposal"],
-      "properties": { "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" }, "commit": { "type": "string" } }
+      "properties": {
+        "proposal": { "$ref": "entities.json#/$defs/ProposalRecord" },
+        "commit": { "type": "string" },
+        "pendingId": {
+          "description": "A change of the policy that was part of it. It waits for the owner's signature, and until then it does not hold.",
+          "type": "string"
+        }
+      }
     },
     "PolicyPendingRequest": {
       "description": "All items are of one kind and count as one change (R-143).",
@@ -698,6 +718,10 @@
         "diff": { "type": "string" },
         "diffDigest": { "type": "string" },
         "policyVersion": { "type": "integer", "minimum": 0 },
+        "inForce": {
+          "type": "boolean",
+          "description": "True for the one change that takes no signature: a space that is kept on this Mac from now on (R-266)."
+        },
         "automations": { "type": "array", "items": { "$ref": "signing.json#/$defs/AutomationRef" } }
       }
     },

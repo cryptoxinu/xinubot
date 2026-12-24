@@ -9,7 +9,7 @@ public struct Crowd: View {
     GeometryReader { room in
       ForEach(Self.places, id: \.shape) { place in
         Avatar(
-          BotLook(slug: "", name: "", shape: place.shape, colour: place.colour),
+          BotFace(slug: "", name: "", shape: place.shape, colour: place.colour),
           state: place.state, size: place.size
         )
         .position(

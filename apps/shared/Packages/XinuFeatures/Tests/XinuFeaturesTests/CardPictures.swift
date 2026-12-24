@@ -12,11 +12,13 @@ import XinuProtocol
 @MainActor @Suite struct CardPictures {
   private static let now = Date(timeIntervalSince1970: 1_798_800_000)
   private let samples = Samples(now: Self.now)
-  private let poppy = BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
+  private let poppy = BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
 
   private struct Shown {
     let body: CardRecord.Body
     var state = CardState.open
+    /// Its answer waited through a new pairing.
+    var held: String?
   }
 
   /// Text on the Mac has one size.
@@ -29,7 +31,10 @@ import XinuProtocol
       ForEach(Array(cards.enumerated()), id: \.offset) { _, shown in
         CardFrame(
           card: samples.card(shown.body, state: shown.state),
-          status: CardStatus(state: shown.state, now: Self.now), bot: poppy, stage: stage)
+          status: CardStatus(
+            state: shown.state, outbox: shown.held == nil ? nil : .held, held: shown.held,
+            now: Self.now),
+          bot: poppy, stage: stage)
       }
     }
     let problems = LookPicture.check(
@@ -45,6 +50,15 @@ import XinuProtocol
 
   @Test(arguments: Self.sizes) func whatABotWorksOn(size: DynamicTypeSize) {
     expectAlike("work", size, [Shown(body: Samples.progress)])
+  }
+
+  /// Steps that wait, failed and were left out, each with what helps.
+  @Test(arguments: Self.sizes) func whatABotWaitsFor(size: DynamicTypeSize) {
+    expectAlike("waits", size, [Shown(body: Samples.waitingProgress)])
+  }
+
+  @Test(arguments: Self.sizes) func anAnswerFromBefore(size: DynamicTypeSize) {
+    expectAlike("held", size, [Shown(body: Samples.question, held: "one")])
   }
 
   @Test(arguments: Self.sizes) func whatABotAsks(size: DynamicTypeSize) {

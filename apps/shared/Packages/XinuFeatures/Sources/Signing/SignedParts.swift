@@ -39,9 +39,9 @@ struct SheetQuestion: View {
 struct SignedFact: View {
   let name: String
   let value: String
-  var bot: BotLook?
+  var bot: BotFace?
 
-  init(_ name: String, _ value: String, bot: BotLook? = nil) {
+  init(_ name: String, _ value: String, bot: BotFace? = nil) {
     self.name = name
     self.value = value
     self.bot = bot

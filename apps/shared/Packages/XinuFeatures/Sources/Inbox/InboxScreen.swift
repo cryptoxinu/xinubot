@@ -79,7 +79,8 @@ struct InboxScreen: View {
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]
     return CardStatus(
-      state: card.state, outbox: item?.state, answer: item?.id, link: model.workspace.link,
+      state: card.state, outbox: item?.state, held: item?.state == .held ? item?.id : nil,
+      link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
       now: model.workspace.now())
   }
@@ -107,7 +108,7 @@ struct InboxScreen: View {
     }
   }
 
-  private func question(_ card: CardRecord, _ bot: BotLook) -> some View {
+  private func question(_ card: CardRecord, _ bot: BotFace) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Button {
         go(.thread(card.threadId))

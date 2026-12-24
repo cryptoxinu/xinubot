@@ -9,7 +9,7 @@ import XinuSync
 /// One thread with one bot.
 public struct ThreadScreen: View {
   @State private var model: ThreadModel
-  private let bot: BotLook
+  private let bot: BotFace
   private let state: AvatarState
   private let threads: [ThreadSummary]
   private let stage: Stage
@@ -28,11 +28,11 @@ public struct ThreadScreen: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(
-    _ id: ThreadId, bot: BotLook, state: AvatarState, threads: [ThreadSummary], stage: Stage,
+    _ id: ThreadId, bot: BotFace, state: AvatarState, threads: [ThreadSummary], stage: Stage,
     workspace: Workspace, openThread: @escaping (ThreadId) -> Void,
     openBot: @escaping () -> Void
   ) {
-    _model = State(initialValue: ThreadModel(id, workspace: workspace))
+    _model = State(initialValue: ThreadModel(id, workspace: workspace, catalog: stage.catalog))
     self.bot = bot
     self.state = state
     self.openBot = openBot
@@ -81,7 +81,7 @@ public struct ThreadScreen: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(model.items) { item in
           TimelineRowView(
-            row: item.row, model: model, bot: bot, stage: stage, live: item.own(live)
+            item: item, model: model, bot: bot, stage: stage, live: item.own(live)
           )
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
@@ -93,6 +93,11 @@ public struct ThreadScreen: View {
         if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
           WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
             .transition(.opacity)
+        }
+        if model.stopWaits {
+          EventLine(Text("Stops as soon as there is a connection"))
+            .padding(.top, space(.app)).id("stop waits")
+            .accessibilityIdentifier("thread.stop_waits")
         }
       }
       .font(Letters.message)
@@ -255,15 +260,15 @@ public struct ThreadScreen: View {
 }
 
 private struct TimelineRowView: View {
-  let row: TimelineRow
+  let item: TimelineItem
   let model: ThreadModel
-  let bot: BotLook
+  let bot: BotFace
   let stage: Stage
   /// The words that come in for this very row. The other rows are not drawn anew for them.
   let live: LiveText?
 
   var body: some View {
-    switch row {
+    switch item.row {
     case .moment(let at):
       EventLine(Text(verbatim: Words.stamp(Date(millis: at), now: model.workspace.now())))
         .accessibilityAddTraits(.isHeader)
@@ -273,6 +278,7 @@ private struct TimelineRowView: View {
       } else {
         MessageView(message: message, stage: stage, quote: model.quote)
       }
+    case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .card(let card):
       TalkSide(isOwner: false) { ThreadCard(card: card, model: model, bot: bot, stage: stage) }
     case .waiting(let item):
@@ -288,7 +294,7 @@ private struct TimelineRowView: View {
 private struct ThreadCard: View {
   let card: CardRecord
   let model: ThreadModel
-  let bot: BotLook
+  let bot: BotFace
   let stage: Stage
   @State private var isVisible = false
   @Environment(\.scenePhase) private var scenePhase

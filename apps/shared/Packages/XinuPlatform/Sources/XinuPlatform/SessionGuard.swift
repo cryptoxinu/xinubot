@@ -2,6 +2,8 @@ import Foundation
 
 public enum SessionEvent: Sendable, Equatable {
   case locked, unlocked, inactive, active, sleep, wake
+  /// The owner touched the app or typed in it. How often it is told does not matter.
+  case input
 }
 
 public protocol SessionGuard: Sendable {

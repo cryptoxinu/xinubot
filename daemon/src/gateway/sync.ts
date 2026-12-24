@@ -10,12 +10,13 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { expectedBackAt } from '../engine/module.ts';
+import { ACTIVE } from '../engine/rows.ts';
 import type { Host } from '../host.ts';
 import { type OwnerStateRow, type Row, type Tx, cardRecord } from '../store/index.ts';
 import { type Cut, Cuts, type Entry, LISTS, type Place, START, fittingBots, partOf } from './cuts.ts';
 import type { Owners } from './owners.ts';
 import { Visibility, frameFor } from './private.ts';
-import { messageRecord, threadRecord } from './records.ts';
+import { messageRecord, snapshotRun, threadRecord } from './records.ts';
 import { stateEntry } from './state.ts';
 
 /** The most events of a page, and the most bytes. */
@@ -102,7 +103,7 @@ export class Sync {
       log.error('gateway.too_many_bots', new Error('some are left out'), { left: all.length - bots.length });
     const { epoch, seq } = store.head();
     // Rows are numbered in the order they came, and the database is never given a VACUUM, which might change that.
-    const newest = (table: 'threads' | 'cards' | 'messages'): number =>
+    const newest = (table: 'threads' | 'cards' | 'runs' | 'messages'): number =>
       Number(t.prepare(`SELECT ifnull(max(rowid), 0) AS n FROM ${table}`).get()?.['n']);
     const cut: Cut = {
       numbers: {
@@ -115,7 +116,10 @@ export class Sync {
         ...{ nextExpectedAt: this.#next(t), inbox: store.inbox(deviceId) },
       },
       ...{ bots, ledger },
-      newest: { threads: newest('threads'), cards: newest('cards'), messages: newest('messages') },
+      newest: {
+        ...{ threads: newest('threads'), cards: newest('cards') },
+        ...{ runs: newest('runs'), messages: newest('messages') },
+      },
     };
     const part = partOf(this.#entries(t, deviceId, cut, START), PAGE_BYTES);
     // A snapshot that fits into one part leaves nothing behind.
@@ -148,8 +152,8 @@ export class Sync {
 
   /**
    * What the cut holds from a place on, read one by one, so that no more than a part is ever in memory. A row that
-   * changed since the cut comes as it is now, and a card that was settled or a state that has a newer value not at all:
-   * the event or the state after the cut brings each of them (contracts section 4).
+   * changed since the cut comes as it is now, and a card that was settled, a run that ended or a state that has a newer
+   * value not at all: the event or the state after the cut brings each of them (contracts section 4).
    */
   *#entries(t: Tx, deviceId: string, cut: Cut, from: Place): Generator<Entry> {
     const { store } = this.#h();
@@ -179,6 +183,14 @@ export class Sync {
           for (const [n, row] of rows(t, open, after, newest.cards)) {
             const entry = cardRecord(row);
             if (seen.thread(entry.threadId)) yield { list: 'cards', entry, next: behind(n) };
+          }
+          break;
+        }
+        case 'runs': {
+          const active = `SELECT rowid AS n, * FROM runs WHERE state IN (${ACTIVE.map((s) => `'${s}'`).join()}) AND`;
+          for (const [n, row] of rows(t, active, after, newest.runs)) {
+            const entry = snapshotRun(row);
+            if (seen.thread(entry.threadId)) yield { list: 'runs', entry, next: behind(n) };
           }
           break;
         }

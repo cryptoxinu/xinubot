@@ -49,7 +49,7 @@
   }
 
   private struct SampleBot: View {
-    private let poppy = BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
+    private let poppy = BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
 
     var body: some View {
       ScrollView {
@@ -92,9 +92,9 @@
   private struct SampleYou: View {
     @State private var isOpen = true
     private let bots = [
-      BotLook(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine),
-      BotLook(slug: "ledger", name: "Ledger", shape: .hex, colour: .leaf),
-      BotLook(slug: "atlas", name: "Atlas", shape: .drop, colour: .teal),
+      BotFace(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine),
+      BotFace(slug: "ledger", name: "Ledger", shape: .hex, colour: .leaf),
+      BotFace(slug: "atlas", name: "Atlas", shape: .drop, colour: .teal),
     ]
 
     var body: some View {

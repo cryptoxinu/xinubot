@@ -12,7 +12,7 @@ import XinuSync
 public final class RosterModel {
   public struct Entry: Identifiable, Equatable {
     public let bot: BotRecord
-    public let face: BotLook
+    public let face: BotFace
     /// Newest first.
     public let threads: [ThreadSummary]
     /// What waits for the owner, the oldest first.
@@ -55,7 +55,7 @@ public final class RosterModel {
   public func follow() async {
     await withTaskGroup { group in
       group.addTask {
-        for await content in await self.workspace.store.observeRoster() { await self.take(content) }
+        for await content in self.workspace.store.observeRoster() { await self.take(content) }
       }
       group.addTask {
         for await key in await self.workspace.ownerState.lost where key == .roster {
@@ -77,7 +77,7 @@ public final class RosterModel {
     let entries = new.bots.filter { $0.state != .archived }
       .map {
         Entry(
-          bot: $0, face: BotLook($0), threads: byBot[$0.slug] ?? [], needs: needs[$0.slug] ?? [],
+          bot: $0, face: BotFace($0), threads: byBot[$0.slug] ?? [], needs: needs[$0.slug] ?? [],
           isPinned: isPinned.contains($0.slug))
       }
     let result = Self.arrange(entries, new.roster)
@@ -114,7 +114,7 @@ public final class RosterModel {
   public var earlier: [CardRecord] { content.earlier }
 
   /// The bots that need the owner, each once.
-  public var needing: [BotLook] {
+  public var needing: [BotFace] {
     var seen: Set<Slug> = []
     return needs.compactMap { card in
       let face = face(of: card.threadId)
@@ -171,13 +171,13 @@ public final class RosterModel {
     entry.newest.map { $0.last?.createdAt ?? $0.thread.createdAt } ?? 0
   }
 
-  public func face(of thread: ThreadId) -> BotLook {
+  public func face(of thread: ThreadId) -> BotFace {
     guard let slug = threads[thread]?.thread.bot else { return .app }
-    return content.bots.first { $0.slug == slug }.map(BotLook.init)
-      ?? BotLook(slug: slug, name: Words.space(slug))
+    return content.bots.first { $0.slug == slug }.map(BotFace.init)
+      ?? BotFace(slug: slug, name: Words.space(slug))
   }
 
-  public var faces: [BotLook] { content.bots.map(BotLook.init) }
+  public var faces: [BotFace] { content.bots.map(BotFace.init) }
 
   public func siblings(of thread: ThreadId) -> [ThreadSummary] {
     guard let bot = threads[thread]?.thread.bot else { return [] }

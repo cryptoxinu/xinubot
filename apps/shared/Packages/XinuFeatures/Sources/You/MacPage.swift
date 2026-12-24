@@ -30,7 +30,7 @@ struct MacPage: View {
     }
   }
 
-  private var face: BotLook { roster.pinned.first?.face ?? .app }
+  private var face: BotFace { roster.pinned.first?.face ?? .app }
 }
 
 /// What this device may do, and how it ends.

@@ -33,6 +33,11 @@ export function selectTests(root: string, o: { area?: string; package?: string }
  */
 const ALONE = /\/(flood|load|port|reconnect|stream)\.test\.ts$/;
 
+/** No single test takes this long, on the slowest computer either. */
+const ONE_TEST_MS = 15 * 60_000;
+/** Nor does a whole run. After it the runner is interrupted, and then it names the files that never ended. */
+const ONE_RUN_MS = 60 * 60_000;
+
 /** Every so-many-th file, so that several computers share the work: `2/4` is the second of four parts. */
 export function partOf(files: readonly string[], part: string): string[] {
   const [, at = 0, of = 0] = (/^(\d{1,2})\/(\d{1,2})$/.exec(part) ?? []).map(Number);
@@ -53,9 +58,9 @@ export function withoutTests(files: readonly string[], ran: readonly string[]): 
 export function runTests(
   root: string,
   files: readonly string[],
-  o: { stdio?: 'inherit' | 'ignore'; name?: string } = {},
+  o: { stdio?: 'inherit' | 'ignore'; name?: string; limitMs?: number } = {},
 ): number {
-  const { stdio = 'inherit', name } = o;
+  const { stdio = 'inherit', name, limitMs = ONE_RUN_MS } = o;
   const scratch = mkdtempSync(join(tmpdir(), 'xinu-tests-'));
   const list = mkdtempSync(join(tmpdir(), 'xinu-tests-list-'));
   try {
@@ -75,11 +80,13 @@ export function runTests(
           `--test-reporter-destination=${ran}`,
         ],
       ];
-      const { status } = spawnSync(process.execPath, ['--test', ...flags, ...reporters, ...only, ...some], {
-        ...{ cwd: root, stdio, env },
+      const all = ['--test', `--test-timeout=${ONE_TEST_MS}`, ...flags, ...reporters, ...only, ...some];
+      const { status, error } = spawnSync(process.execPath, all, {
+        ...{ cwd: root, stdio, env, timeout: limitMs, killSignal: 'SIGINT' },
       });
+      if (error !== undefined) console.error(`the tests did not run to their end: ${error.message}`);
       done.push(...readFileSync(ran, 'utf8').split('\n'));
-      return status ?? 1;
+      return error === undefined ? (status ?? 1) : 1;
     };
     const status =
       run(files.filter((f) => !ALONE.test(f))) |

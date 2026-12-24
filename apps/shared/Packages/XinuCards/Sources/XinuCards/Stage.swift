@@ -10,21 +10,24 @@ public protocol StageHost: AnyObject {
   var link: LinkState { get }
   var canApprove: Bool { get }
   func queue(_ mutation: Mutation) async throws
-  /// An answer from before the last pairing: it goes only when the owner says so once more.
-  func resend(_ answer: String) async throws
-  func drop(_ answer: String) async throws
   func now(_ mutation: Mutation) async throws -> JSONValue
+  /// An answer from before the last pairing: it goes only when the owner says so once more.
+  func sendAgain(_ item: String) async throws
+  func discard(_ item: String) async throws
   func blob(_ sha: Sha256) async throws -> Data
   /// A file of its own for the viewer of the system, for as long as that is open.
-  func viewerCopy(_ data: Data, named name: String) throws -> URL
+  func viewerCopy(_ data: Data, named name: String) async throws -> URL
   func browse(_ url: URL) async -> Bool
 }
 
 extension Workspace: StageHost {
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
-  public func resend(_ answer: String) async throws { try await outbox.resend(answer) }
-  public func drop(_ answer: String) async throws { try await outbox.discard(answer) }
-  public func viewerCopy(_ data: Data, named name: String) throws -> URL {
+  public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
+  public func discard(_ item: String) async throws { try await outbox.discard(item) }
+  /// A large file takes a while to write, so it is done beside the main actor.
+  @concurrent nonisolated public func viewerCopy(
+    _ data: Data, named name: String
+  ) async throws -> URL {
     try store.viewerCopy(data, named: name)
   }
 }
@@ -83,12 +86,6 @@ public final class Stage {
     }
   }
 
-  func settle(_ answer: String, sendsAgain: Bool) async {
-    do {
-      if sendsAgain { try await host.resend(answer) } else { try await host.drop(answer) }
-    } catch { problem = Words.problem(error) }
-  }
-
   private func run(_ effect: ActionEffect, card: CardRecord?) async throws {
     switch effect {
     case .answer(let body):
@@ -98,6 +95,8 @@ public final class Stage {
           kind: .answer, route: "POST /cards/\(card.id)/answer", body: ["answer": body.answer],
           threadId: card.threadId, cardId: card.id))
     case .queue(let mutation): try await host.queue(mutation)
+    case .sendAgain(let item): try await host.sendAgain(item)
+    case .discard(let item): try await host.discard(item)
     case .now(let mutation, let request):
       do { _ = try await host.now(mutation) } catch DaemonError.refused(let body)
         where body.code == .needsApproval && request != nil

@@ -94,6 +94,8 @@ test('policy.table', async (t) => {
     p.item('thing_setting', 'primary/*/fixture_send.send', null);
 
     // The same grant with one thing different.
+    assert.deepEqual(ruleIds(await judge(call, NO_LABELS, { bot: 'other' })), ['bot_permission']);
+    p.item('bot_permission', 'other.tools.allow', ['fixture_send']);
     assert.equal((await judge(call, NO_LABELS, { bot: 'other' })).answer, 'ask');
     assert.equal((await judge(send(reply(p.mail, 'th-2')))).answer, 'ask');
     assert.equal((await judge({ ...call, tool: 'fixture_card_send' })).answer, 'ask');
@@ -225,7 +227,11 @@ test('policy.table', async (t) => {
       t.prepare('UPDATE runs SET parent_id = ? WHERE id = ?').run([parent, w.run.id]);
     });
     const call = send(post(p.slack));
-    assert.equal((await judge(call)).answer, 'ask');
+    assert.deepEqual(
+      ruleIds(await judge(call)),
+      ['parent_tools'],
+      'a bot without a list may propose nothing',
+    );
     p.item('bot_permission', 'boss.tools.allow', ['something_else']);
     assert.deepEqual(ruleIds(await judge(call)), ['parent_tools']);
     p.item('bot_permission', 'boss.tools.allow', ['fixture_send']);

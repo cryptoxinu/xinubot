@@ -125,6 +125,7 @@ struct WorkspaceView: View {
       }
     }
     .task { await roster.follow() }
+    .task { await stage.listen(to: workspace.notices) }
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
   }
 

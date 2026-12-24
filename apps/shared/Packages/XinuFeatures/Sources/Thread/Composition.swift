@@ -46,6 +46,13 @@ enum Composition {
     }
   }
 
+  /// What the text of another device holds, in words and by the names of its files.
+  static func offered(_ text: UnsentText) -> String {
+    let words = text.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let files = text.attachments.map(\.name).joined(separator: ", ")
+    return [words, files].filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+
   /// Without the empty space around the text, and with the spans moved to fit.
   static func trimmed(_ text: String, _ ranges: [TextSpan]) -> (String, [TextSpan]) {
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)

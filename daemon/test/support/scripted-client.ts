@@ -406,6 +406,7 @@ export class ScriptedDevice {
       s.threads.push(...p.threads);
       s.bots.push(...p.bots);
       s.cards.push(...p.cards);
+      s.runs.push(...p.runs);
       s.state.push(...p.state);
       s.messages.push(...p.messages);
       s.next = p.next;

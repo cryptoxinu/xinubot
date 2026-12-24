@@ -35,7 +35,7 @@ import XinuStore
       return
     }
     try await eventually("live") { workspace.link.isLive }
-    let file = try workspace.attach(Data("a".utf8), name: "a.txt", mediaType: "text/plain")
+    let file = try await workspace.attach(Data("a".utf8), name: "a.txt", mediaType: "text/plain")
     try await workspace.send([.attachment(file)], in: thread)
     try await eventually("sent") { try await workspace.store.outbox().isEmpty }
     // Nor is another way looked for when it is silent.

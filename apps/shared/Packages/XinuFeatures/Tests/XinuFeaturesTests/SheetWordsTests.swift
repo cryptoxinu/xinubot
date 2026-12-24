@@ -44,7 +44,7 @@ import XinuProtocol
         recipients: ["mara@one.example", "lea@two.example"]
       ))
     let grant = samples.grant(samples.action(), subject)
-    let fields = GrantWords.fields(grant, bot: "Poppy", now: Date())
+    let fields = GrantWords.fields(grant, bot: "Poppy", now: Date(), saysCovers: false)
     let place = fields.first { $0.id == "Where" }?.value ?? ""
     #expect(place.contains("mara@one.example") && place.contains("lea@two.example"))
     #expect(fields.first { $0.id == "Who" }?.value.contains("no other bot") == true)

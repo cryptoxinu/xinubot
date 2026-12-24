@@ -1,4 +1,5 @@
 import type { DateRow, JsonObject, Labels } from '@xinu/proto';
+import { noticeThread } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Store } from '../store/index.ts';
@@ -54,10 +55,8 @@ export function raiseNotices(o: { store: Store; dates: Dates; now: number }): nu
     const before = (typeof stored === 'string' ? JSON.parse(stored) : {}) as Record<string, number>;
     const due = rows.filter((r) => r.at - NOTICE_MS <= o.now && before[nameOf(r)] !== r.at);
     if (due.length === 0) return 0;
-    const thread = t
-      .prepare("SELECT id FROM threads WHERE bot = 'primary' AND archived_at IS NULL ORDER BY created_at, id")
-      .get()?.['id'];
-    if (typeof thread !== 'string') return 0;
+    const thread = noticeThread(t);
+    if (thread === null) return 0;
     for (const r of due) {
       const days = Math.max(0, Math.ceil((r.at - o.now) / (24 * 60 * 60 * 1000)));
       const when = r.at <= o.now ? 'has passed' : `is in ${days} ${days === 1 ? 'day' : 'days'}`;

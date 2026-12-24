@@ -8,14 +8,16 @@ import XinuVerify
 public struct CardFrame: View {
   private let card: CardRecord
   private let status: CardStatus
-  private let bot: BotLook
+  private let bot: BotFace
   private let stage: Stage
   private let labels: Labels?
   private let thisDevice: DeviceId?
   private let fullScreen: Bool
+  /// Only the harness lets a module draw past its box, to find one that does.
+  package var isBounded = true
 
   public init(
-    card: CardRecord, status: CardStatus, bot: BotLook, stage: Stage, labels: Labels? = nil,
+    card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, labels: Labels? = nil,
     thisDevice: DeviceId? = nil, fullScreen: Bool = false
   ) {
     self.card = card
@@ -29,23 +31,23 @@ public struct CardFrame: View {
 
   public var body: some View {
     let loaded = stage.catalog.load(card)
-    let context = CardContext(
-      card: card, status: status, bot: bot, stage: stage, isInTalk: !fullScreen)
     let look = fullScreen ? .bare : loaded?.look ?? .card
     let bar = ActionBar(
       actions: actions, status: status, place: look == .headed ? .corner : .foot,
       busy: stage.busy.contains(card.id)
-    ) { context.perform($0) }
+    ) { effect in Task { await stage.perform(effect, card: card) } }
     VStack(alignment: .leading, spacing: Space.card) {
-      HStack(alignment: .top, spacing: Space.m) {
-        Group {
-          if let loaded {
+      Group {
+        if let loaded {
+          ContentBox(isBounded: isBounded, fills: fullScreen || look.fills) { width, textSize in
+            let context = CardContext(
+              card: card, status: status, bot: bot, stage: stage, isInTalk: !fullScreen,
+              width: width, textSize: textSize)
             if fullScreen { loaded.detail(context) } else { loaded.row(context) }
-          } else {
-            FallbackCard()
           }
+        } else {
+          FallbackCard(text: card.fallback)
         }
-        .frame(maxWidth: look == .headed ? .infinity : nil, alignment: .leading)
       }
       .overlay(alignment: .topTrailing) {
         // Beside the middle of the two lines.
@@ -74,23 +76,10 @@ public struct CardFrame: View {
       status.state == .open && card.kind != "approval"
       ? card.endsAt.flatMap { Words.timeLeft(until: Date(millis: $0), now: status.now) } : nil
     let words = ([state, left].compactMap(\.self) + (fullScreen ? Words.labels(labels) : []))
-    if status.outbox == .held, let answer = status.answer {
-      FootLine(Text(words.joined(separator: " · "))) {
-        HStack(spacing: Space.l) {
-          FootButton("Send again", id: "card.resend") { settle(answer, sendsAgain: true) }
-          FootButton("Drop", id: "card.drop") { settle(answer, sendsAgain: false) }
-        }
-      }
-    } else if !words.isEmpty {
+    if !words.isEmpty {
       Text(words.joined(separator: " · ")).font(Letters.small).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
     }
-  }
-}
-
-extension CardFrame {
-  private func settle(_ answer: String, sendsAgain: Bool) {
-    Task { await stage.settle(answer, sendsAgain: sendsAgain) }
   }
 }
 
@@ -102,6 +91,41 @@ extension CardRecord {
     case .challenge(let body): body.pinnedUntil
     case .grantRenewal(let body): body.dueAt
     default: nil
+    }
+  }
+}
+
+/// Where a module draws. It learns the width of the box, and what it draws beside the box is neither seen nor tapped: not
+/// over the state and the actions, not over the composer, a header or a sheet.
+private struct ContentBox<Content: View>: View {
+  let isBounded: Bool
+  /// As wide as the card, and not only as wide as its content.
+  let fills: Bool
+  @ViewBuilder let content: (CGFloat, DynamicTypeSize) -> Content
+  @State private var width = Size.column
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    let drawn = content(width, textSize)
+    if isBounded {
+      drawn.frame(minWidth: 0, maxWidth: fills ? .infinity : nil, alignment: .leading)
+        .clipped().contentShape(.rect)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.width
+        } action: {
+          width = $0
+        }
+    } else {
+      drawn
+    }
+  }
+}
+
+extension CardLook {
+  fileprivate var fills: Bool {
+    switch self {
+    case .card, .headed: true
+    case .bubble, .bare: false
     }
   }
 }
@@ -125,14 +149,23 @@ private struct CardShape: ViewModifier {
   }
 }
 
-/// For a kind this version does not know, or a body it cannot read.
+/// For a kind this version does not know, or a body it cannot read. What the card says in words comes first.
 struct FallbackCard: View {
+  let text: String?
+
+  private var said: String? { text.flatMap { $0.isEmpty ? nil : $0 } }
+
   var body: some View {
-    HStack(spacing: Space.m) {
+    HStack(alignment: said == nil ? .center : .top, spacing: Space.m) {
       Tile("exclamationmark.triangle")
-      VStack(alignment: .leading, spacing: 0) {
-        Text("This needs a newer app").font(Letters.message.medium)
-        Text("Update Xinu Bot to see it.").font(Letters.second).foregroundStyle(Tint.text2)
+      VStack(alignment: .leading, spacing: Space.hair) {
+        if let said {
+          Text(MarkedText.attributed(said))
+          Text("Update the app to see all of it.").font(Letters.small).foregroundStyle(Tint.text2)
+        } else {
+          Text("This needs a newer app").font(Letters.message.medium)
+          Text("Update Xinu Bot to see it.").font(Letters.second).foregroundStyle(Tint.text2)
+        }
       }
     }
     .accessibilityElement(children: .combine)

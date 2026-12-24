@@ -79,7 +79,8 @@
       "required": ["name", "sha256"],
       "properties": {
         "name": { "type": "string", "maxLength": 255 },
-        "sha256": { "type": "string", "maxLength": 64 }
+        "sha256": { "type": "string", "maxLength": 64 },
+        "size": { "type": "integer", "minimum": 0, "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded." }
       }
     },
     "MailReplyTo": {
@@ -376,7 +377,7 @@
     "OwnerFolder": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access"],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "folder" },
@@ -386,7 +387,8 @@
         "nonce": { "type": "string", "maxLength": 128 },
         "folderId": { "type": "string", "maxLength": 128 },
         "path": { "type": "string", "maxLength": 4096 },
-        "access": { "type": "string", "enum": ["read", "write"] }
+        "access": { "type": "string", "enum": ["read", "write"] },
+        "space": { "type": "string", "maxLength": 64 }
       }
     },
     "OwnerResolve": {

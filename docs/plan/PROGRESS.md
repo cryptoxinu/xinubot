@@ -51,9 +51,9 @@ Trial data only. No real account is connected.
 | L02 | Gateway and CLI | done | | | | | | | | |
 | L03 | Run engine | done | | | | | | | | |
 | L04 | Model layer | done | | | | | | | | |
-| L05 | Native agent loop | in_audit | | | | | | | | |
+| L05 | Native agent loop | done | | | | | | | | |
 | L06 | Policy engine | done | | | | | | | | |
-| L07 | Core tools | in_audit | | | | | | | | |
+| L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | in_audit | | | | | | | | |
 | E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |
@@ -70,10 +70,10 @@ Trial data only. No real account is connected.
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
-| L11 | Bots and spaces | todo | | | | | | | | |
+| L11 | Bots and spaces | done | | | | | | | | |
 | L12 | Memory | todo | | | | | | | | |
 | L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
-| L27a | Skills: the loader | todo | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
+| L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
 | L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |
 | L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
 | L14 | Bots working together | todo | | | | | | | | |
@@ -102,7 +102,7 @@ Trial data only. No real account is connected.
 | L70a | Hosted installation: the host side | todo | | | | | | | | Never before a ready lane of the owner's own phase (R-251). Invented data and a fake model |
 | L70b | Hosted installation: join, recover and leave | todo | | | | | | | | Runs S30 on invented data. Real data waits for R-256 |
 | L71 | The isolation suite | open | | | | | | | | The harness is merged (35 cases, 29 wait for their lane and are skipped, never passed). It comes before L70a; cases land with each slice; the host rows run before any hosted person's real data |
-| E15 | The vault's keys and its reader | todo | | | | | | n/a | | Must be `done` before L80a. Needs the owner for about 40 minutes with the host and an iPhone. Made-up values only |
+| E15 | The vault's keys and its reader | open | | | | | Server part done, owner part open: `spike-results/E15.md` | n/a | | L80a may open on Q1, to be confirmed after a restart; L81 waits for the owner's part (`CHANGES.md`, entry 350): about 40 minutes with the host and an iPhone, `spikes/E15/OWNER-STEPS.md`. Made-up values only |
 | L80a | The vault: the item, the envelope, intake by code, the chip | todo | | | | | | | | Must pass its audit before the first real account. The sets and the trial recogniser are in `evals/vault-intake/` |
 | L80b | The vault: the reader and the late catch | todo | | | | | | | | Must pass its audit before the first real account. Its gate is a set the auditor writes and the builder never sees |
 | L81a | The vault: keys, list, item, showing, the choice | todo | | | | | | | | Must pass its audit before the first real account; R-275's rehearsal runs here with one made-up item |

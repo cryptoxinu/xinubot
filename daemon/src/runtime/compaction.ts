@@ -4,6 +4,7 @@ import type { ModelInfo, ModelRef } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Tools } from '../tools/registry.ts';
@@ -127,7 +128,7 @@ export class Compactor {
     const written = await this.#writer.write({ ...o, old, stays: input === undefined ? [] : [input] });
     if (ctx.signal.aborted) return null;
 
-    const prefix = await sessions.build(run.bot, run.space);
+    const { prefix, labels: ofPrefix } = await sessions.build(run.bot, run.space);
     const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
     const notes = written.notes === null ? [] : [userEntry(written.notes)];
     const left = limits.request - fixed - tokensOf(notes) - tokensOf(o.next);
@@ -140,7 +141,8 @@ export class Compactor {
     ctx.commit((t) => {
       // What the rows to keep bring is in every request from now on.
       const step = t.prepare('SELECT id FROM steps WHERE run_id = ? ORDER BY n DESC LIMIT 1').get([run.id]);
-      this.#p.labels.add(t, run.threadId, labelsOf(opening.entries), String(step?.['id'] ?? ''));
+      const brought = unionLabels(labelsOf(opening.entries), ofPrefix);
+      this.#p.labels.add(t, run.threadId, brought, String(step?.['id'] ?? ''));
       const { labels } = this.#p.labels.read(run.threadId);
       keepWhole(t, this.#p.blobs(), wholes, labels);
       session = sessions.open(t, {

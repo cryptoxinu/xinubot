@@ -155,7 +155,8 @@ enum ActionWords {
 
   /// Every field of the target, the known ones first and with their names. None is left out.
   static func fields(_ target: JSONObject) -> [Field] {
-    let shownElsewhere: Set = ["account", "attachments", "channel"]
+    var shownElsewhere: Set = ["account", "channel"]
+    if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     let known = names.compactMap { key, name in
       target[key].flatMap { value($0) }.map { Field(id: key, name: name, value: $0) }
     }
@@ -190,14 +191,22 @@ enum ActionWords {
 
   static func account(_ target: JSONObject) -> String? { target["account"].flatMap(value) }
 
-  /// Name and digest of every attachment.
+  /// Every attachment. When one of them holds anything else than name, digest and size this is empty, and `fields` has
+  /// all of them as they are.
   static func attachments(_ target: JSONObject) -> [SignedAttachment] {
     guard case .array(let list)? = target["attachments"] else { return [] }
-    return list.compactMap { item in
-      guard case .object(let fields) = item, case .string(let name)? = fields["name"],
-        case .string(let sha)? = fields["sha256"]
-      else { return nil }
-      return SignedAttachment(name: name, sha256: sha)
+    let files = list.compactMap(attachment)
+    return files.count == list.count ? files : []
+  }
+
+  private static func attachment(_ item: JSONValue) -> SignedAttachment? {
+    guard case .object(let fields) = item, case .string(let name)? = fields["name"],
+      case .string(let sha)? = fields["sha256"]
+    else { return nil }
+    switch (fields.count, fields["size"]) {
+    case (2, nil): return SignedAttachment(name: name, sha256: sha)
+    case (3, .integer(let size)?): return SignedAttachment(name: name, sha256: sha, size: Int(size))
+    default: return nil
     }
   }
 

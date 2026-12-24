@@ -9,12 +9,15 @@ import XinuVerify
 /// follows the stream and empties the outbox.
 public actor SyncEngine {
   static let quietLimit: Duration = .seconds(45)
-  static let delays: [Double] = [0.5, 1, 2, 4, 8, 15]
   private static let backfilledThreads = 20
   /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or this long, the app only says
   /// that it connects.
   private static let quietTries = 5
   private static let quietTime: Duration = .seconds(10)
+  /// So many answers in a row about the clocks, and only a changed clock or the owner begins again.
+  private static let clockTries = 2
+  /// So many snapshots while it catches up, and it says that the daemon is not well (contracts section 4).
+  private static let snapshotTries = 3
   /// How long a tap waits for a connection that is just coming back.
   private static let tapPatience: Duration = .seconds(15)
 
@@ -32,14 +35,22 @@ public actor SyncEngine {
   private var loop: Task<Void, Never>?
   private var watch: Task<Void, Never>?
   private var socket: (any Socket)?
+  /// The stream is being opened.
+  private var opening: Task<any Socket, any Error>?
   private var heard: ContinuousClock.Instant = .now
   private var current: LinkState = .connecting
   private var paused = false
   private var watchers: [UUID: AsyncStream<LinkState>.Continuation] = [:]
   private var presence: StreamPresence.Presence = .active
-  private var takesStop = false
-  private var flushing = false
-  private var flushAgain = false
+  /// The host proved itself in this try, and nothing stands before Stop and Deny, whatever else goes wrong. Each
+  /// greeting begins without it.
+  private var isProven = false
+  private var flushing: Set<Lane> = []
+  private var flushAgain: Set<Lane> = []
+  private var refusals: [Lane: Pauses] = [:]
+  private var retries: [Lane: Task<Void, Never>] = [:]
+  /// Something new came or went over this connection, so it was worth making.
+  private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
 
   init(
@@ -80,7 +91,8 @@ public actor SyncEngine {
     for watcher in watchers.values { watcher.yield(state) }
   }
 
-  var isLive: Bool { current.isLive }
+  /// The screen can still say so while a new greeting is on its way. Nothing leaves before that one is answered.
+  var isLive: Bool { isProven && current.isLive }
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
 
@@ -96,12 +108,17 @@ public actor SyncEngine {
     nap?.cancel()
     watch?.cancel()
     socket?.close()
+    for retry in retries.values { retry.cancel() }
     let ending = loop
     loop = nil
     await ending?.value
+    isProven = false
     await live.endAll()
     if current != .revoked { set(.connecting) }
   }
+
+  /// Returns when no further try follows.
+  func gaveUp() async { await loop?.value }
 
   /// Drops the wait before the next try, as when the owner taps "Try again".
   public func retry() async {
@@ -113,13 +130,18 @@ public actor SyncEngine {
   /// new one begins at once, and what was missed is read before it.
   func pathChanged() {
     socket?.close()
+    opening?.cancel()
     nap?.cancel()
   }
 
-  private func rest(after failures: Int) async {
-    let delay = Self.delays[min(max(failures, 1), Self.delays.count) - 1]
+  /// Somebody set the clock of this device.
+  func clockChanged() async {
+    if case .clock = current { await retry() }
+  }
+
+  private func rest(_ pause: Duration) async {
     let nap = Task { [clock] in
-      _ = try? await clock.sleep(for: .seconds(delay * .random(in: 0.8...1.2)))
+      _ = try? await clock.sleep(for: pause * .random(in: 0.8...1.2))
     }
     self.nap = nap
     if Task.isCancelled { nap.cancel() }
@@ -128,33 +150,34 @@ public actor SyncEngine {
 
   /// What the way itself knows is worth more than how a single try ended.
   private func reason(_ error: any Error) -> any Error {
-    guard error is TransportError else { return error }
+    // The system also calls a request cancelled when only its connection was closed.
+    guard error is TransportError || error is CancellationError else { return error }
     return switch daemon.transport.path {
     case .noInternet: TransportError.noInternet
     case .unreachable: TransportError.hostSilent
-    case .open: error
+    case .open: error as? TransportError ?? .hostSilent
     }
   }
 
   private func run() async {
     var failures = 0
+    var clocks = 0
     var began = ContinuousClock.now
+    var pauses = Pauses.connecting
     while !Task.isCancelled {
       if failures == 0 { began = .now }
+      var liveSince: ContinuousClock.Instant?
+      var readsAgain = false
       do {
-        try await connect { failures = 0 }
-      } catch is CancellationError {
+        try await connect { (failures, clocks, liveSince) = (0, 0, .now) }
+      } catch  where Task.isCancelled {
         break
       } catch StoreError.hole, DaemonError.refused(ErrorBody.snapshotNeeded),
         TransportError.closed(4409)
       {
-        // The next round reads what is missing at once.
-        if failures == 0 {
-          await live.endAll()
-          failures = 1
-          continue
-        }
+        readsAgain = true
         failures += 1
+        if failures >= Self.quietTries { set(.daemonDown) }
       } catch {
         failures += 1
         let error = reason(error)
@@ -165,9 +188,17 @@ public actor SyncEngine {
         } else if await report(error) {
           break
         }
+        if case DaemonError.clock = error { clocks += 1 } else { clocks = 0 }
+        if clocks == Self.clockTries { break }
       }
       await live.endAll()
-      await rest(after: failures)
+      let held = liveSince?.duration(to: .now) ?? .zero
+      if gotThrough || held >= pauses.longest { pauses.reset() }
+      gotThrough = false
+      let isFirst = pauses.isFirst
+      let pause = pauses.next()
+      // What is missing is read at once, but only the first time.
+      if !(readsAgain && isFirst) { await rest(pause) }
     }
   }
 
@@ -182,17 +213,24 @@ public actor SyncEngine {
 
   /// Nothing goes to a host that did not prove itself, Stop included.
   private func say(tooOld side: LinkState.TooOld, isProven: Bool) async {
-    takesStop = isProven
-    set(.tooOld(side))
+    self.isProven = isProven
+    set(.tooOld(side, isProven: isProven))
     await flush()
   }
 
-  /// Which kinds may leave now. Nil lets all go, and an empty set none.
-  private var sendable: Set<Mutation.Kind>? {
-    if isLive { return nil }
-    if case .tooOld = current, takesStop { return [.cancel, .denial] }
-    return []
+  /// Stop and Deny have a way of their own, so a large file before them holds nothing up.
+  private enum Lane: CaseIterable {
+    case urgent, rest
+
+    var kinds: Set<Mutation.Kind> {
+      switch self {
+      case .urgent: Mutation.Kind.urgent
+      case .rest: Set(Mutation.Kind.allCases).subtracting(Mutation.Kind.urgent)
+      }
+    }
   }
+
+  private func isOpen(_ lane: Lane) -> Bool { isLive || (isProven && lane == .urgent) }
 
   /// Returns true when there is nothing left to try.
   private func report(_ error: any Error) async -> Bool {
@@ -220,11 +258,18 @@ public actor SyncEngine {
   }
 
   private func connect(_ connected: () -> Void) async throws {
+    // What answers at this address now can be another one than before.
+    isProven = false
     // What was said last stays on the screen until a try succeeds, so it does not flicker.
     try await daemon.hello()
+    if try await store.link().needsLedger { try await bringLedger() }
+    // Reading what was missed can take long, or fail each time. Stop and Deny do not wait for it.
+    isProven = true
+    defer { isProven = false }
+    await flush(.urgent)
     try await catchUp()
     let link = try await store.link()
-    let socket = try await daemon.stream(epoch: link.epoch, after: link.lastSeq)
+    let socket = try await openStream(link)
     defer {
       socket.close()
       self.socket = nil
@@ -252,6 +297,20 @@ public actor SyncEngine {
     }
   }
 
+  /// Ends when this try ends, and when the way to the host becomes another one.
+  private func openStream(_ link: Link) async throws -> any Socket {
+    let opening = Task { [daemon] in
+      try await daemon.stream(epoch: link.epoch, after: link.lastSeq)
+    }
+    self.opening = opening
+    defer { self.opening = nil }
+    return try await withTaskCancellationHandler {
+      try await opening.value
+    } onCancel: {
+      opening.cancel()
+    }
+  }
+
   private func watchForSilence(_ socket: any Socket) {
     watch?.cancel()
     watch = Task { [clock] in
@@ -267,7 +326,6 @@ public actor SyncEngine {
   /// After it returns the mirror is as the daemon's log was a moment ago.
   private func catchUp() async throws {
     var link = try await store.link()
-    if link.needsLedger { try await bringLedger() }
     do {
       try await read(&link)
     } catch DaemonError.refused(let body) where body.code == .conflict {
@@ -290,7 +348,8 @@ public actor SyncEngine {
 
   private func read(_ link: inout Link) async throws {
     link = try await store.link()
-    if link.needsSnapshot { try await readSnapshot(link) }
+    var snapshots = 0
+    if link.needsSnapshot { try await readSnapshot(link, &snapshots) }
     var more = true
     while more {
       link = try await store.link()
@@ -298,21 +357,25 @@ public actor SyncEngine {
       do {
         page = try await daemon.get("/sync?after=\(link.lastSeq)&epoch=\(link.epoch)")
       } catch DaemonError.refused(let body) where body.code == .snapshotRequired {
-        try await readSnapshot(link)
+        try await readSnapshot(link, &snapshots)
         continue
       }
       if let epoch = page.epoch, epoch != link.epoch {
-        try await readSnapshot(link)
+        try await readSnapshot(link, &snapshots)
         continue
       }
       try await take(page.read())
       try await store.noteContact(at: daemon.now().millis, nextExpectedAt: page.nextExpectedAt)
       more = page.more
+      // More is said to come, and nothing did.
+      if more, try await store.link().lastSeq <= link.lastSeq {
+        throw DaemonError.refused(.snapshotNeeded)
+      }
     }
     try await fillNumbers()
   }
 
-  private func readState() async throws {
+  func readState() async throws {
     var more = true
     while more {
       let after = try await store.link().stateSeq
@@ -323,7 +386,9 @@ public actor SyncEngine {
   }
 
   /// One cut through everything, in parts. Nothing is stored before the last of them is here.
-  private func readSnapshot(_ link: Link) async throws {
+  private func readSnapshot(_ link: Link, _ tries: inout Int) async throws {
+    guard tries < Self.snapshotTries else { throw DaemonError.refused(.snapshotNeeded) }
+    tries += 1
     var snapshot = try Lenient.snapshot(
       await daemon.send("GET", "/snapshot?ledger=\(link.ledgerN)"))
     var next = snapshot.next.value
@@ -331,6 +396,7 @@ public actor SyncEngine {
       let part = try Lenient.snapshot(await daemon.send("GET", "/snapshot?part=\(token)"))
       snapshot.join(part)
       next = part.next.value
+      guard next != token else { throw DaemonError.refused(.snapshotNeeded) }
     }
     await withdraw(snapshot.missed.flatMap(\.refs))
     try await store.replace(with: snapshot)
@@ -351,7 +417,7 @@ public actor SyncEngine {
   func older(_ thread: ThreadId, before: Int?) async throws -> Bool {
     let query = before.map { "?before=\($0)&limit=100" } ?? "?limit=100"
     let page: RawPage = try await daemon.get("/threads/\(thread)/events\(query)")
-    try await store.backfill(page.read())
+    try await store.backfill(page.read(), of: thread)
     return page.more
   }
 
@@ -365,6 +431,8 @@ public actor SyncEngine {
     guard case .string(let type)? = fields["type"] else {
       // A refusal instead of the first event: the cursor is too old, or from before a restore.
       guard let error: ErrorBody = Lenient.decode(value) else { throw DaemonError.unreadable }
+      // The daemon proved itself in the greeting and at the opening of this stream.
+      if let side = error.tooOld { throw DaemonError.tooOld(side) }
       guard error.code == .snapshotRequired else { throw DaemonError.unsigned(error) }
       try await store.askForSnapshot()
       throw DaemonError.refused(.snapshotNeeded)
@@ -392,6 +460,7 @@ public actor SyncEngine {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
+    if !events.isEmpty { gotThrough = true }
     for event in events {
       switch event.payload {
       case .messageCreated(let change):
@@ -453,58 +522,94 @@ public actor SyncEngine {
 
   // MARK: Outbox
 
-  /// Sends what waits, oldest first, one at a time. Every try carries the same `clientOpId`.
+  /// Sends what waits, oldest first, one at a time in each lane. Every try carries the same `clientOpId`.
   func flush() async {
-    flushAgain = true
-    guard !flushing else { return }
-    flushing = true
-    defer { flushing = false }
-    while flushAgain {
-      flushAgain = false
-      while case let kinds = sendable, kinds?.isEmpty != true,
-        let item = try? await store.nextToSend(at: daemon.now().millis, only: kinds)
+    async let urgent: Void = flush(.urgent)
+    async let rest: Void = flush(.rest)
+    _ = await (urgent, rest)
+  }
+
+  private func flush(_ lane: Lane) async {
+    flushAgain.insert(lane)
+    guard flushing.insert(lane).inserted else { return }
+    defer { flushing.remove(lane) }
+    while flushAgain.remove(lane) != nil {
+      while isOpen(lane),
+        let item = try? await store.nextToSend(at: daemon.now().millis, only: lane.kinds)
       {
         do {
-          try await upload(filesOf: item)
+          try await upload(item.files)
           let (method, path) = Self.split(item.mutation.route)
           _ = try await daemon.send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
           try await store.settle(item.id, .accepted)
+          refusals[lane] = nil
+          gotThrough = true
         } catch DaemonError.refused(let body) {
-          if await refused(item, body) { return }
+          if await refused(item, body, lane) { return }
         } catch {
           // The item stays as it is and goes again with the next connection.
-          socket?.close()
+          reconnect()
           return
         }
       }
     }
   }
 
-  /// Returns true when sending stops for now.
-  private func refused(_ item: OutboxItem, _ body: ErrorBody) async -> Bool {
+  /// Returns true when this lane stops for now.
+  private func refused(_ item: OutboxItem, _ body: ErrorBody, _ lane: Lane) async -> Bool {
+    if let side = body.tooOld {
+      // Nothing is wrong with the item. It waits until the two understand each other again.
+      try? await store.settle(item.id, .queued)
+      let isUrgent = item.mutation.kind.isUrgent
+      if !isUrgent { await say(tooOld: side, isProven: true) }
+      reconnect()
+      return true
+    }
     if body.code == .staleEpoch || body.details?["reason"] == .string("ledger_pending") {
       try? await store.askForSnapshot()
-      socket?.close()
+      reconnect()
       return true
     }
     if body.retryable {
-      Task {
-        try? await clock.sleep(for: .seconds(5))
-        await flush()
-      }
+      later(lane)
       return true
     }
     try? await store.settle(item.id, .refused, error: body.code, maxBytes: body.maxBytes)
     return false
   }
 
-  private func upload(filesOf item: OutboxItem) async throws {
-    for case .attachment(let file) in item.blocks {
-      // Without the bytes here the daemon has them already: the text came from another device.
-      guard let data = store.file(file.blob) else { continue }
+  /// One timer for each lane. A new one takes the place of the last.
+  private func later(_ lane: Lane) {
+    let pause = refusals[lane, default: .refused].next()
+    retries[lane]?.cancel()
+    retries[lane] = Task { [weak self, clock] in
+      guard (try? await clock.sleep(for: pause)) != nil else { return }
+      await self?.again(lane)
+    }
+  }
+
+  private func again(_ lane: Lane) async {
+    // It has rung, so the next one must not end what follows here.
+    retries[lane] = nil
+    await flush(lane)
+  }
+
+  /// Ends the stream. The loop begins a new one, and what waits goes with it.
+  func reconnect() { socket?.close() }
+
+  /// Without the bytes here the daemon has them already: the text came from another device.
+  func upload(_ blobs: [Sha256]) async throws {
+    for blob in blobs {
+      guard let data = store.file(blob) else { continue }
       _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
     }
+  }
+
+  /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
+  func read(_ path: String) async throws -> Data {
+    guard isLive else { throw TransportError.hostSilent }
+    return try await daemon.send("GET", path)
   }
 
   static func split(_ route: String) -> (method: String, path: String) {
@@ -515,7 +620,7 @@ public actor SyncEngine {
   /// For what may never wait in the outbox: it goes on a live, verified link or not at all. When the link is cut on the
   /// way, the same operation goes again as soon as the link is back, so that it is carried out once.
   func now(_ mutation: Mutation) async throws -> Data {
-    guard isLive else { throw TransportError.hostSilent }
+    guard current.isLive else { throw TransportError.hostSilent }
     let (method, path) = Self.split(mutation.route)
     var body = mutation.body
     body["clientOpId"] = .string(UUID().uuidString.lowercased())
@@ -524,13 +629,18 @@ public actor SyncEngine {
     while true {
       if isLive {
         do { return try await daemon.send(method, path, bytes, mutation: true) } catch {
+          if let side = (error as? DaemonError)?.body?.tooOld {
+            await say(tooOld: side, isProven: true)
+            reconnect()
+            throw DaemonError.tooOld(side)
+          }
           guard Self.mayPass(error), ContinuousClock.now < end else { throw error }
-          socket?.close()
+          reconnect()
         }
       }
       try await clock.sleep(for: .milliseconds(200))
       // Another state says that the link will not be back soon.
-      guard isLive || current == .connecting, ContinuousClock.now < end else {
+      guard current.isLive || current == .connecting, ContinuousClock.now < end else {
         throw TransportError.hostSilent
       }
     }

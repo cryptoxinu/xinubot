@@ -45,6 +45,16 @@ final class GrantSheetUITests: DemoCase {
     isGone("action.review")
   }
 
+  /// A change of the rules is signed, put off or dropped, and dropping it needs no face.
+  func testAChangeOfTheRulesIsDropped() {
+    start("empty", ["XINU_OPEN": "sign.rules"])
+    see("signing.approve")
+    see("signing.not_now")
+    tap("signing.drop")
+    isGone("signing.sheet")
+    XCTAssertEqual(fact("faces"), 0)
+  }
+
   func testClosingSignsNothing() {
     sheet("card.approval")
     pullDown("signing.sheet")

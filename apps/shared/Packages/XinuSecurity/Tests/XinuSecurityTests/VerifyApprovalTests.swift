@@ -27,6 +27,7 @@ private func grant(_ content: ActionContent) -> GrantBody {
 
 private func card(
   text: String = "See you at seven.", createdBy: CardFields.CreatedBy = .engine,
+  run: RunId? = nil,
   change: (inout ApprovalCard) -> Void = { _ in }
 ) throws -> CardRecord {
   let content = content()
@@ -38,7 +39,8 @@ private func card(
     covers: [.tainted])
   change(&body)
   return CardRecord(
-    id: "crd_1", threadId: "thr_1", state: .open, createdBy: createdBy, body: .approval(body))
+    id: "crd_1", threadId: "thr_1", runId: run, state: .open, createdBy: createdBy,
+    body: .approval(body))
 }
 
 @Suite struct VerifyApproval {
@@ -84,7 +86,19 @@ private func card(
   @Test func offersNoStandingChoiceOnAFloor() throws {
     let approval = try verify(card { $0.floor = true })
     #expect(approval.choices == [.once, .never, .deny])
-    #expect(approval.grant == nil)
+    #expect(approval.grant(for: .always) == nil)
+  }
+
+  @Test func aGrantForATaskNamesTheTask() throws {
+    let offers: (inout ApprovalCard) -> Void = { $0.choices = [.once, .task, .always, .deny] }
+    let approval = try verify(card(run: "run_1", change: offers))
+    let task = try #require(approval.grant(for: .task, covering: [.tainted]))
+    #expect(task.scope == .task && task.runId == "run_1" && task.coversTainted)
+    let standing = try #require(approval.grant(for: .always))
+    #expect(standing.scope == .standing && standing.runId == nil && !standing.coversTainted)
+    #expect(approval.grant(for: .once) == nil)
+    // Without its task there is nothing that a grant for one could name.
+    #expect(try verify(card(change: offers)).choices == [.once, .always, .deny])
   }
 }
 
@@ -114,6 +128,22 @@ private func card(
     }
     #expect(body.issuedAt == later.millis)
     #expect(body.deviceId == "dev_1" && body.coversTainted && !body.coversDisclosure)
+  }
+
+  @Test func whatIsSignedForATaskIsWhatWasShown() async throws {
+    let approval = try verify(card(run: "run_1") { $0.choices = [.once, .task, .deny] })
+    let signed = try await gate().decide(
+      approval, .task, covering: [.tainted], despite: false, reason: "Send")
+    guard
+      case .grant(var body) = try parseSignedBody(
+        #require(signed.grant).body, expected: [.grant])
+    else {
+      Issue.record("no grant")
+      return
+    }
+    #expect(body.scope == .task && body.runId == "run_1")
+    (body.deviceId, body.nonce) = ("", "")
+    #expect(body == approval.grant(for: .task, covering: [.tainted]))
   }
 
   @Test func refusesWhatWasNotOffered() async throws {

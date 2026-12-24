@@ -12,14 +12,14 @@ struct SigningSheet: View {
   @State private var model: SigningModel
   private let stage: Stage
   private let workspace: Workspace
-  private let bots: [BotLook]
+  private let bots: [BotFace]
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   #if DEBUG
     @Environment(\.opensAtStart) private var opensAtStart
   #endif
 
   init(
-    _ item: SigningItem, stage: Stage, workspace: Workspace, bots: [BotLook],
+    _ item: SigningItem, stage: Stage, workspace: Workspace, bots: [BotFace],
     close: @escaping () -> Void
   ) {
     _model = State(initialValue: SigningModel(item, workspace: workspace, close: close))
@@ -29,13 +29,9 @@ struct SigningSheet: View {
   }
 
   var body: some View {
-    let page = model.choice
+    let reading = model.reading
     FittedSheet(
-      id: "signing.sheet",
-      onEnd: {
-        // A page that is on its way out no longer counts as read.
-        if page == model.choice { model.end(isVisible: $0) }
-      }
+      id: "signing.sheet", end: model.end, onEnd: { model.end(of: reading, isVisible: $0) }
     ) {
       HStack {
         SealLine(words: "Xinu Bot", until: model.approval?.expiresAt, now: workspace.now)
@@ -47,22 +43,22 @@ struct SigningSheet: View {
     } foot: { toEnd in
       SigningFoot(model: model, turn: turn, toEnd: toEnd)
     }
-    .id(page)
-    .transition(reduceMotion ? .opacity : .push(from: page == .once ? .leading : .trailing))
+    .id(model.choice)
+    .transition(reduceMotion ? .opacity : .push(from: model.choice == .once ? .leading : .trailing))
     .tint(Tint.ink)
     .interactiveDismissDisabled(model.isSigning)
-    .task {
-      await model.load()
-      #if DEBUG
-        if opensAtStart?.hasSuffix(".always") == true, model.choice == .once { turn(to: .always) }
-      #endif
-    }
+    .task { await model.run() }
+    #if DEBUG
+      .onChange(of: model.approval != nil, initial: true) { _, isThere in
+        guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }
+        if model.choice == .once { turn(to: .always) }
+      }
+    #endif
   }
 
   /// Each page has to be read to its own end.
   private func turn(to choice: ApprovalDecision) {
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
-      model.end(isVisible: false)
       model.choice = choice
     }
   }
@@ -97,7 +93,7 @@ private struct ActPage: View {
   let approval: VerifiedApproval
   let differences: [DraftDifference]
   let stage: Stage
-  let bot: BotLook?
+  let bot: BotFace?
   let now: @Sendable () -> Date
 
   var body: some View {
@@ -133,8 +129,8 @@ private struct ActPage: View {
     .padding(.top, Space.l)
     payload
     let files = ActionWords.attachments(content.target)
-    ForEach(files, id: \.sha256) {
-      FileRow(file: ShownFile($0), stage: stage, isWhole: true).padding(.top, Space.m)
+    ForEach(Array(files.enumerated()), id: \.offset) { _, file in
+      FileRow(file: ShownFile(file), stage: stage).padding(.top, Space.m)
     }
   }
 
@@ -209,7 +205,7 @@ private struct GrantPage: View {
   let model: SigningModel
   let approval: VerifiedApproval
   let grant: GrantBody
-  let bot: BotLook?
+  let bot: BotFace?
   let now: Date
 
   var body: some View {
@@ -224,7 +220,7 @@ private struct GrantPage: View {
         [act, ActionWords.place(approval.content.target)?.words]
           .compactMap(\.self).joined(separator: ", ")
           + (ActionWords.excerpt(approval.payloadText).map { "\n" + $0 } ?? ""))
-      ForEach(GrantWords.fields(grant, bot: bot?.name, now: now)) {
+      ForEach(GrantWords.fields(grant, bot: bot?.name, now: now, saysCovers: false)) {
         SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
       }
       ForEach([GrantSwitch.tainted, .disclosure], id: \.self) { covers($0) }
@@ -250,7 +246,7 @@ private struct GrantPage: View {
 
 private struct RenewalPage: View {
   let grants: [GrantRenewal]
-  let bots: [BotLook]
+  let bots: [BotFace]
   let now: Date
 
   var body: some View {
@@ -263,7 +259,7 @@ private struct RenewalPage: View {
       let bot = bots.first { $0.slug == grant.body.bot }
       if index > 0 { Hairline().padding(.vertical, Space.m) }
       Facts {
-        ForEach(GrantWords.fields(grant.body, bot: bot?.name, now: now)) {
+        ForEach(GrantWords.fields(grant.body, bot: bot?.name, now: now, saysCovers: true)) {
           SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
         }
       }
@@ -342,8 +338,8 @@ private struct SigningFoot: View {
     if let approval = model.approval {
       if model.choice == .once {
         // The whole act has to be read before anything is allowed on top of it.
-        if let grant = approval.grant {
-          ForEach(model.standingChoices.filter { $0 != .once }, id: \.self) { choice in
+        ForEach(model.standingChoices, id: \.self) { choice in
+          if choice != .once, let grant = approval.grant(for: choice, covering: []) {
             QuietAction(
               to: Text(
                 MarkedText.attributed(
@@ -352,8 +348,8 @@ private struct SigningFoot: View {
             ) { turn(choice) }
             .frame(minHeight: Size.touch)
           }
-          .disabled(!model.wasReadToTheEnd)
         }
+        .disabled(!model.wasReadToTheEnd)
         HStack(spacing: Space.xxl) {
           SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
           if approval.choices.contains(.never) {
@@ -364,7 +360,12 @@ private struct SigningFoot: View {
         SheetWord("Back", id: "signing.back") { turn(.once) }
       }
     } else {
-      SheetWord("Not now", id: "signing.not_now") { model.dismiss() }
+      HStack(spacing: Space.xxl) {
+        SheetWord("Not now", id: "signing.not_now") { model.dismiss() }
+        if model.change != nil {
+          SheetWord("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
+        }
+      }
     }
   }
 

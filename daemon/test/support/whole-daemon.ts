@@ -3,7 +3,7 @@ import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
-import { type Host, start } from '../../src/host.ts';
+import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
@@ -83,12 +83,19 @@ export interface WholeDaemon {
 /**
  * The daemon with the modules that ship, all of them real, on a port of its own, started by a Xinu Host that the test plays. The model is a server on loopback that
  * speaks a vendor's format and plays a script; `modelClock` is what its pauses wait for. `name`: where the pairing code
- * says the daemon is, when that is not its own port.
+ * says the daemon is, when that is not its own port. `rules`: registers what the policy knows of the tools of the test.
  */
 export async function wholeDaemon(
   t: TestContext,
   turns: Turn[],
-  o: { tools?: Tool[]; modelClock?: Clock; name?: (port: number) => Promise<string> } = {},
+  o: {
+    tools?: Tool[];
+    rules?: () => void;
+    modelClock?: Clock;
+    name?: (port: number) => Promise<string>;
+    /** Puts another module in the place of one that ships. */
+    swap?: (m: DaemonModule) => DaemonModule;
+  } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
   const dir = dataDir(root);
@@ -125,11 +132,17 @@ export async function wholeDaemon(
           registerFacts(tool.name, '*', []);
         }
       });
+      o.rules?.();
     },
   });
   const running = await start({
     ...{ clock, log },
-    entries: [...shipped({ dir, redactor, address }, () => link), { module: extra }],
+    entries: [
+      ...shipped({ dir, redactor, address }, () => link).map((e) => ({
+        ...{ ...e, module: o.swap?.(e.module) ?? e.module },
+      })),
+      { module: extra },
+    ],
     steps: {
       guard: () => void openDataDir(dir.root),
       helper: async () => {

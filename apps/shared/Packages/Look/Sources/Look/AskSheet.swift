@@ -3,6 +3,7 @@ import SwiftUI
 /// A sheet that is as high as what it says. A long one scrolls, and its buttons stay at the bottom.
 public struct FittedSheet<Content: View, Foot: View>: View {
   private let id: String
+  private let end: String
   private let onEnd: ((Bool) -> Void)?
   private let content: Content
   private let foot: (@escaping () -> Void) -> Foot
@@ -10,12 +11,15 @@ public struct FittedSheet<Content: View, Foot: View>: View {
   @State private var footHeight: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  /// `onEnd` hears whether the end of the content is on screen. The foot gets a way to go there.
+  /// `onEnd` hears whether the end of the content is on screen. Another `end` is a new one, which has to come on screen
+  /// again. The foot gets a way to go there.
   public init(
-    id: String = "", onEnd: ((Bool) -> Void)? = nil, @ViewBuilder content: () -> Content,
+    id: String = "", end: String = "end", onEnd: ((Bool) -> Void)? = nil,
+    @ViewBuilder content: () -> Content,
     @ViewBuilder foot: @escaping (_ toEnd: @escaping () -> Void) -> Foot
   ) {
     self.id = id
+    self.end = end
     self.onEnd = onEnd
     self.content = content()
     self.foot = foot
@@ -26,8 +30,9 @@ public struct FittedSheet<Content: View, Foot: View>: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
           content
-          Color.clear.frame(height: Size.line).id(Self.end)
+          Color.clear.frame(height: Size.line)
             .onScrollVisibilityChange(threshold: 0.5) { onEnd?($0) }
+            .id(end)
             .accessibilityHidden(true)
         }
         .foregroundStyle(Tint.ink)
@@ -39,7 +44,7 @@ public struct FittedSheet<Content: View, Foot: View>: View {
       .safeAreaInset(edge: .bottom, spacing: 0) {
         foot {
           withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
-            scroll.scrollTo(Self.end, anchor: .bottom)
+            scroll.scrollTo(end, anchor: .bottom)
           }
         }
         .frame(maxWidth: .infinity)
@@ -51,7 +56,6 @@ public struct FittedSheet<Content: View, Foot: View>: View {
     .presentationDetents([.height(max(Self.smallest, contentHeight + footHeight))])
   }
 
-  private static var end: String { "end" }
   /// Below the grabber.
   private static var head: CGFloat { 30 }
   private static var smallest: CGFloat { 120 }

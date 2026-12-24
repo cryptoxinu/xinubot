@@ -164,6 +164,34 @@ test('snapshot.purged_ids: what a client missed by far is in its snapshot, with 
   );
 });
 
+test('snapshot.runs: the runs that have not ended come with it, those of a private chat only to its device', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  const [works, waits, done] = [g.thread(), g.thread(), g.thread()];
+  const hidden = g.thread({ privateTo: phone.id });
+  for (const id of [works, waits, done, hidden]) await phone.send(id, 'hello');
+  const set = (thread: string, sql: string): void =>
+    g.host.store.tx((x) => void x.prepare(`UPDATE runs SET ${sql} WHERE thread_id = ?`).run([thread]));
+  set(waits, "state = 'needs_owner', state_reason = 'asks first', needs = 'approval'");
+  set(done, "state = 'succeeded'");
+  const run = (thread: string): { id: string; at: number } => {
+    const [row] = g.rows('SELECT id, created_at FROM runs WHERE thread_id = ?', thread);
+    return { id: String(row?.['id']), at: Number(row?.['created_at']) };
+  };
+  const { runs } = await mac.snapshot();
+  assert.deepEqual(runs, [
+    { threadId: works, startedAt: run(works).at, run: { runId: run(works).id, state: 'queued' } },
+    {
+      ...{ threadId: waits, startedAt: run(waits).at },
+      run: { runId: run(waits).id, state: 'needs_owner', reason: 'asks first', needs: 'approval' },
+    },
+  ]);
+  assert.deepEqual(
+    (await phone.snapshot()).runs.map((r) => r.threadId),
+    [works, waits, hidden],
+  );
+});
+
 test('snapshot.bounded: of a long ledger and a long list of bots no part reads more than it hands out', async (t) => {
   const BOTS = 256 * 1024;
   const bots = Array.from({ length: 5000 }, (_, i) => ({

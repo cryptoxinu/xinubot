@@ -11,6 +11,8 @@
     public let now: Date
     public var thread: ThreadId = "thr_01JZ0000000000000000000001"
     public var epoch = 1
+    /// The run that asks for the approvals.
+    public static let run: RunId = "run_01JZ0000000000000000000001"
 
     public init(now: Date = Date()) { self.now = now }
 
@@ -25,8 +27,8 @@
       ).kind
       let fromBot = ["text", "question", "file", "progress", "table", "trip"].contains(kind)
       return CardRecord(
-        id: id, threadId: thread, state: state, createdBy: creator ?? (fromBot ? .bot : .engine),
-        body: body)
+        id: id, threadId: thread, runId: kind == "approval" ? Self.run : nil, state: state,
+        createdBy: creator ?? (fromBot ? .bot : .engine), body: body)
     }
 
     // MARK: From a bot
@@ -66,8 +68,25 @@
         title: "Comparing the offers",
         steps: [
           ProgressStep(label: "Read the three offers", state: .done),
-          ProgressStep(label: "Put the prices side by side", state: .doing),
+          ProgressStep(label: "Put the prices side by side", state: .doing, note: "2 of 3"),
           ProgressStep(label: "Write a short summary", state: .todo),
+        ]))
+
+    /// A step that waits for the owner, one that was left out, and what a daemon may not send.
+    public static let waitingProgress = CardRecord.Body.progress(
+      ProgressCard(
+        title: "Looking for a room",
+        steps: [
+          ProgressStep(
+            label: "Read the first site", state: .waiting, note: "It asks for a sign-in",
+            action: StepAction(kind: .signIn)),
+          ProgressStep(
+            label: "Read the second site", state: .failed,
+            action: StepAction(kind: .openLink, url: "https://rooms.example/day")),
+          ProgressStep(label: "Read the third site", state: .skipped, note: longText),
+          ProgressStep(
+            label: "Call the place", state: .doing,
+            action: StepAction(kind: .openLink, url: "javascript:alert(1)")),
         ]))
 
     public static let trip = CardRecord.Body.trip(
@@ -202,6 +221,12 @@
     public static let signIn = CardRecord.Body.signIn(
       SignInCard(accountId: "me@example.com", reason: "expired"))
 
+    /// A change of the rules that waits for the owner's signature.
+    public static let rules = OwnerBody.policy(
+      OwnerPolicy(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
+        diffDigest: sha256Hex(diff), policyVersion: 3))
+
     public static let diff = """
       - Prefers a window seat
       + Prefers an aisle seat
@@ -294,7 +319,7 @@
         ]
       case .progress:
         return [
-          Self.progress,
+          Self.progress, Self.waitingProgress,
           .progress(
             ProgressCard(
               title: long,

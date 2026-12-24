@@ -62,6 +62,9 @@ struct PhoneShell: View {
   #if DEBUG
     /// "sign.<slug>" opens the talk of the bot and the signing sheet of what waits there.
     private func signAtStart() async {
+      if opensAtStart == "sign.rules" {
+        return await stage.perform(.sign(.owner(Samples.rules)), card: nil)
+      }
       guard let slug = opensAtStart.flatMap(Self.signs), roster.isLoaded,
         let card = roster.entry(slug)?.needs.first,
         let action = stage.catalog.actions(card, CardStatus()).first(where: { $0.id == "review" })
@@ -92,7 +95,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
-    /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet.
+    /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif

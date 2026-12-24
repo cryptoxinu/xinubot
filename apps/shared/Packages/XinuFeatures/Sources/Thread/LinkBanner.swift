@@ -67,8 +67,8 @@ struct LinkBanner: View {
     case .noInternet: return "No internet"
     case .connecting: return "Connecting"
     case .paused: return "Paused on your Mac"
-    case .tooOld(.app): return "This app needs an update"
-    case .tooOld(.daemon): return "Xinu Host needs an update"
+    case .tooOld(.app, _): return "This app needs an update"
+    case .tooOld(.daemon, _): return "Xinu Host needs an update"
     case .clock: return "The clocks do not match"
     case .live, .revoked: return ""
     }

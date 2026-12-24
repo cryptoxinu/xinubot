@@ -18,11 +18,11 @@ type PartialResult<R> = R extends Promise<infer V> ? Promise<Partial<V>> : Parti
 
 export const FIELDS: { readonly [K in Part]: readonly Field<K>[] } = {
   tools: ['core', 'pinned'],
-  owner: ['profile', 'standing'],
-  bot: ['soul', 'voiceCard', 'model'],
-  memory: ['memory', 'spaceIndex'],
-  indexes: ['skills', 'connectors'],
-  volatile: ['task', 'recall', 'openLoops', 'labels'],
+  owner: ['profile', 'standing', 'labels'],
+  bot: ['soul', 'voiceCard', 'model', 'labels'],
+  memory: ['memory', 'spaceIndex', 'labels'],
+  indexes: ['skills', 'connectors', 'labels'],
+  volatile: ['task', 'skills', 'recall', 'openLoops', 'labels'],
   opening: ['text', 'labels', 'throughTseq'],
   kept: ['text', 'labels'],
 };

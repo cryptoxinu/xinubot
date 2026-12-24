@@ -118,6 +118,8 @@ public enum Words {
     case WorkspaceError.cannotApprove:
       "This \(Compat.deviceWord) cannot approve. Pair it again to change that."
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
+    case WorkspaceError.askedNoLonger:
+      "This was answered or changed in the meantime. Nothing was done."
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
@@ -160,8 +162,8 @@ public enum Words {
   static func status(_ card: CardRecord, _ status: CardStatus, thisDevice: DeviceId?) -> String? {
     switch status.outbox {
     case .queued, .sending: return "Your answer is waiting to be sent"
-    case .held:
-      return "Your answer is from before you paired again."
+    case .held where status.state == .open:
+      return "Your answer is from before you paired again, so it was not sent."
     case .accepted where status.state == .open: return "Answer sent"
     case .expired where status.state == .open:
       return "Your answer was not sent in time. Nothing was done."

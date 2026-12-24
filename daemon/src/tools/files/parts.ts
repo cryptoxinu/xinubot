@@ -1,0 +1,127 @@
+import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
+import type { Workspace } from '../../engine/workspace.ts';
+import type { Store } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
+import { NONE } from '../labels.ts';
+import type { Folders } from '../paths/folders.ts';
+import type { PathGuard, Resolved } from '../paths/guard.ts';
+import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
+import type { ToTrash } from './trash.ts';
+
+/** What the file tools, the cards and the shell share. */
+export interface FileParts {
+  guard: PathGuard;
+  folders: Folders;
+  workspaces: Workspace;
+  store: () => Store;
+  /** The labels of everything that the thread has read. */
+  labels: (threadId: string) => Labels;
+  /** Throws `disk_low` when nothing may be written now. */
+  room: () => void;
+  toTrash: ToTrash;
+}
+/** The run that a call belongs to. */
+export type InRun = Pick<ToolContext, 'runId' | 'threadId'>;
+
+export const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
+
+/** A text in the target of an action, which code of ours wrote. */
+export const textAt = (target: JsonObject, key: string): string => {
+  const v = target[key];
+  return typeof v === 'string' ? v : '';
+};
+
+/** A result as one line of facts, with a long text below it as it is and not inside quotes. */
+export const facts = (value: Json, text?: string): ToolResult['content'] => [
+  { type: 'text', text: JSON.stringify(value) },
+  ...(text === undefined ? [] : [{ type: 'text' as const, text }]),
+];
+
+/** What a call states that shows something to the owner: words for a reader, whatever paths or addresses they name. */
+export const wordsOnly = (args: unknown): ActionFacts => ({
+  ...{ subject: null, risks: [], target: {}, account: null, machine: 'host' },
+  payload: bytes(JSON.stringify({ text: JSON.stringify(args) })),
+});
+
+/** The name of a path that the model can use again: from the run's `files/`, or the whole of it. */
+export function nameOf({ real, inWorkspace }: Resolved): string {
+  if (inWorkspace === undefined) return real;
+  if (inWorkspace === 'files') return '.';
+  return inWorkspace.startsWith('files/') ? inWorkspace.slice('files/'.length) : `../${inWorkspace}`;
+}
+
+export type Known = { origin: Origin; labels: Labels };
+
+/** The labels of whatever comes out of a folder of the owner, or from anywhere else on the Mac (rule 6). */
+export const labelsOutside = (at: Pick<Resolved, 'folderId'>): Labels => ({
+  ...NONE,
+  private: true,
+  untrusted: true,
+  privateSources: [at.folderId === undefined ? 'host-files' : `folder:${at.folderId}`],
+});
+
+/** Where the bytes with this digest come from, and what they bring into the thread that reads them (rules 6 and 7). */
+export function knownOf(p: FileParts, at: Resolved, digest: string, runId: string): Known {
+  if (at.inWorkspace !== undefined) {
+    const { sha256, origin, labels } = p.workspaces.labelsOf(runId, at.inWorkspace);
+    // It was changed between the two looks, so nothing is known of what was read.
+    if (sha256 === digest) return { origin, labels };
+    return { origin: 'untrusted', labels: { ...labelsOutside({}), privateSources: ['unknown-file'] } };
+  }
+  const row = p
+    .store()
+    .readTx((r) =>
+      r.prepare("SELECT origin FROM blobs WHERE sha256 = ? AND origin IN ('owner', 'system')").get([digest]),
+    );
+  const labels = labelsOutside(at);
+  return row === undefined
+    ? { origin: 'untrusted', labels }
+    : { origin: row['origin'] as Origin, labels: { ...labels, untrusted: false } };
+}
+
+export const joined = (all: readonly Labels[]): Labels => all.reduce(unionLabels, NONE);
+
+/** The path of something that may be read, or why it may not. `outside` still needs the owner's word. */
+export function readable(p: FileParts, input: string, runId: string): Resolved {
+  const at = p.guard.resolve(input, runId);
+  if (at.zone === 'sensitive')
+    throw new XinuError(
+      'policy_blocked',
+      `${input} is on the list of what no bot may touch, such as keys, passwords and browser data; nobody can allow it`,
+    );
+  return at;
+}
+
+/** The path of something that may be written, or why it may not (rule 2). */
+export function writable(p: FileParts, input: string, runId: string): Resolved {
+  const at = readable(p, input, runId);
+  if (at.zone === 'outside')
+    throw new XinuError(
+      'policy_blocked',
+      `${input} is outside the workspace. Write to a relative path, or ask the owner to add its folder for writing in the settings`,
+    );
+  if (at.zone === 'folder_read')
+    throw new XinuError(
+      'policy_blocked',
+      `the owner has opened this folder for reading only: ${input}. Write to a relative path instead`,
+    );
+  return at;
+}
+
+/** Whether nobody has to be asked before this is read. */
+export const isFree = (at: Resolved): boolean => at.zone !== 'outside' && at.zone !== 'sensitive';
+
+/** Says of an effect outside that was allowed, and that failed before it changed anything, that nothing was done. */
+export async function provably<T extends ToolResult>(
+  ctx: Pick<ToolContext, 'key'>,
+  fn: () => Promise<T>,
+): Promise<ToolResult> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (ctx.key === undefined || !(e instanceof XinuError) || e.code === 'outcome_unknown') throw e;
+    const text = `${e.code}: ${e.message}`;
+    return { content: [{ type: 'text', text }], origin: 'system', isError: true, applied: false };
+  }
+}
