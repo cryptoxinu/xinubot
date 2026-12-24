@@ -149,7 +149,7 @@ Each is a `Surface` or a pushed view, built once in `XinuFeatures` for both apps
 | Connections; This Mac; This phone | `You/` | Rows with faces; `Hero` with the state and three choices in words |
 | The computer: card, full screen, take over | `Computer/` (L17) | The live picture, `StepRow`s, dark glass controls; on the Mac the panel of 452 |
 | The panel beside the chat (Mac) | `Shell/Panel.swift` | One at a time: computer or comparison |
-| Lock screen notice, Live Activity, widgets | the app targets | `Avatar` in its still pose (the view must work without `TimelineView` there) |
+| Lock screen notice, Live Activity, the small widget | the app targets | `Avatar` in its still pose (the view must work without `TimelineView` there) |
 
 ## 7. What the views need from the models
 
@@ -177,7 +177,7 @@ files.
 | 3 | `SigningSheet` and the approval card; delete `SealBand`; the look-alike sheet | The sheet at 560 over the scrim with Touch ID; list and item for the vault |
 | 4 | Card modules restyled (`Cards/*`); link cards, `PagePreview`, tables | The comparison in the wide panel; "What a bot can do" as list and note |
 | 5 | Bot page, maker, vault screens, taught-task screens, Memory, Routines, Ideas, Models, You | Checks the same screens at Mac sizes; the Settings window keeps only what has no place in the main window |
-| 6 | Notification, Live Activity, widgets; largest text pass | Smallest window (900 by 600) pass |
+| 6 | Notification, Live Activity, the small widget; largest text pass | Smallest window (900 by 600) pass |
 | 7 | Both: remove the aliases, `Tint.accent`, `Letters.seal`, `Mark`, unused `Ground` cases; the snapshot set of section 9 complete | |
 
 Rules for both: a new literal goes into `Look`, never into a feature; a view that exists for one platform lives in a
@@ -219,41 +219,8 @@ case in light and dark; the cases marked * also at the largest accessibility tex
 | Vault | The list *; the card's page with each of the three pills picked; a login's page; the shown value; the chip and its menu |
 | The rest | Routines; Ideas; Memory and correcting; Models *; You *; Connections; This Mac in three states; pairing, three screens |
 | Edges | Offline banner; an error with "Try again"; no bots yet; the Mac asleep |
-| Outside | Notice with and without preview; Live Activity; small and medium widget |
+| Outside | Notice with and without preview; Live Activity; the small widget |
 | Mac | Windows M1 to M8 at 1280 by 800, and M1, M2, M4 and M7 at 900 by 600 |
 
 **By hand, once for each release:** VoiceOver through the roster, a chat, a signed sheet and a comparison; Reduce
 Motion and Low Power Mode with a working bot; the look-alike sheet with a real pair of addresses.
-
-## 10. The kit: package `XinuKit`
-
-Section 15 of `DESIGN.md` and `screens-made-by-bots.html`. A new package beside `XinuCards`, used by both apps and
-by the widget extension. It imports `Look` and nothing of `XinuFeatures`, so it cannot reach `SealMark`, the signing
-sheet or a key.
-
-| File or type | What it is |
-|---|---|
-| `Model/View.swift` | `struct KitView: Codable, Sendable` as the daemon sends it after its check: `id`, `rev`, `title`, `bot`, `lead`, `blocks`, `actions`, `sources`, `state`. Generated from the schema in the protocol package, never written by hand |
-| `Model/Block.swift` | `enum Block` with the twelve blocks, the seven controls and the four layouts. An unknown case decodes to `.unknown(kind:)` and is drawn as the "part is wrong" note |
-| `Rules/Compose.swift` | Pure functions: `lead(of:)`, `card(from:)`, `widget(from:size:)`, `columns(from:)`, `cut(_:to:)` with its "n more" line, `onColour(for:)`. No view code |
-| `Rules/Derive.swift` | The values the code works out: counts, sums, shares, booked hours, free from, nights and days of a range, dots, progress. The same functions run in the daemon's check (TypeScript) against shared test vectors |
-| `Draw/*Block.swift` | One file a block. `ChartBlock` on Swift Charts (`Chart`, `chartXSelection`, `AXChartDescriptor`); `MapBlock` on MapKit (`Map`, `Marker`, `MapPolyline`), with no user location; `CalendarBlock`, `TimelineBlock`, `BoardBlock` (`draggable`, `dropDestination`), `DrawingBlock` on `Canvas` with an accessibility child for each part |
-| `Draw/Controls.swift` | `ChoiceControl`, `SliderControl`, `StepperControl`, `PickerControl`, `FieldControl`, `KitButton`, `TimerControl` (a local notification and, where the system gives it, a Live Activity) |
-| `Draw/QuietAction.swift` | The ink word with its sign; the table of signs lives here and nowhere else |
-| `Place/KitCard.swift`, `KitPage.swift`, `KitPanel.swift`, `KitWindow.swift` | The five places. `KitCard` is a card module of `XinuCards` for the kind `view` |
-| `Place/KitWidget.swift` | Small and medium, from `widget(from:size:)`; a tick is an `AppIntent` |
-| `State/ViewState.swift` | `waiting`, `fresh`, `old(since:why:)`, `empty`, `partWrong([BlockID])`, `waitingToSend`; one look each |
-| `Act/Tap.swift` | `enum Tap { local, record, step, ask }`. `local` changes `@State` of the view and nothing else; the other three go out through one protocol the app implements, so that the package itself has no network code |
-| `Free/FreePage.swift` | Lane L90c only: the frame, the line above it, the bar above the keys. The web view is created in one file, and a test over the sources refuses `WKWebView` anywhere else in the repository |
-
-Rules for the builders: no literal of a size or a colour outside `Look`; no block reads a colour from the view; a
-block gets the bot's colour from the environment. A view that fails to decode is never a crash and never an empty
-card: it is the note of "A part is wrong".
-
-**Tests** (added to section 9): every function of `Compose` and `Derive` against the shared vectors, among them
-each contradiction that the first drawings had (a range of seven nights booked as six, a count that differs between
-phone and Mac, a dot that does not match its day, a cut without its line, a form over a row that exists). Snapshot
-group "Kit": the thirteen sections of `screens-made-by-bots.html`, each as card, page and Mac page, light and dark;
-the largest text for Today, the tracker and the comparison; the five states; both widgets; 320 wide for the trip and
-the comparison. Contrast: for each of the twelve avatar colours, what stands on it and each of the four tints with
-`ink` on it, in both modes.

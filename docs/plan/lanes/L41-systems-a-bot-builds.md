@@ -5,7 +5,7 @@
 | Phase | L41a: 3. L41b: 4 (R-341) |
 | Size | L41a: L. L41b: M |
 | Needs | L41a: L07, L11, L16, L19a, L24, L42c. L41b: L41a, L09b, L35a |
-| Unblocks | L41a: L43b |
+| Unblocks | L41a: L43b, L89c |
 | Branch | `lane/L41a-systems`, `lane/L41b-pages` |
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
@@ -243,7 +243,7 @@ type Field = { name: string; label: string; type: 'text' | 'number' | 'date' | '
 
 | Rule | |
 |---|---|
-| 44 | **A step by hand.** A step with the trigger `manual` has no occurrence of its own: it runs from `run_step`, the screen "Systems" or a button, once for each `client op id`. A system may have only such steps; it is then a kept tool of the owner's, versioned and tested like any other, and R-280's "a single check is no system" does not refuse it. Before a run ends, code the bot called ready is either proposed as a system or handed over as a file; the workspace sweep never holds the only copy (R-335). |
+| 44 | **A step by hand.** A step with the trigger `manual` has no occurrence of its own: it runs from `run_step`, the screen "Systems" or a button, once for each `client op id`. A system may have only such steps; it is then a kept tool of the owner's, versioned and tested like any other, and R-280's "a single check is no system" does not refuse it. Before a run ends, code the bot called ready is either proposed as a system or handed over as a file; the workspace sweep never holds the only copy (R-335). **A tool of a taught task** (R-383) is such a system: the task names it in `task.json`, calls its step through `run_step` and gets typed rows back; nothing else is built for it, and its result is shown with the kit of section 27 of the rulings. |
 | 45 | **`expects`.** After a step wrote its result and before the commit of rule 14, code checks it: `asOf` not older than `maxAgeHours`, at least `minRows` rows, `minMarks` marks, `minBytes` over its files. A miss ends the occurrence `failed` with `stale_result` or `empty_result` and commits nothing, so health and repair (rules 31, 32) see it. `propose` refuses a version whose fetching step, a step that calls `fetch` for a `Use`, states no `expects` (R-337). |
 | 46 | **A request that asks.** For a line with `POST` the daemon sends the step's body, at most 16 KB, to that exact path, with `Content-Type` from a short fixed list, after the redactor's outward check, and counts it among the 2,000 of rule 18. The sheet shows the line with its sentence (R-336). A line cannot be both; no other method exists. |
 | 47 | **Feeds.** A job of the scheduler under a mandate may name `{ system, feed }` as its delivery. Code then copies the job's one result file into `in/feeds/<feed>/<occurrence>` of that system as `untrusted` data: at most 20 MB, the last 30 kept, counted against `diskMb`. A step reads the folder; no command may name a file there as a program (rule 4's check covers it). The system's sheet names each feed and the job's sheet names the system (R-337). |

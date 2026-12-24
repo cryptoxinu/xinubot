@@ -9,7 +9,8 @@ import {
   writeFileSync,
   rmdirSync,
 } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import childProcess, { execFileSync } from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { performance } from 'node:perf_hooks';
@@ -304,3 +305,27 @@ for (const rows of [0, 100_000]) {
     assert.ok(took < 500, `${took} ms`);
   });
 }
+
+void test('a program that the daemon starts to look at its folder keeps to the folders it was given', (t) => {
+  const given = { HOME: '/data/runtimes/home', TMPDIR: '/data/tmp/', XDG_CACHE_HOME: '/data/runtimes/cache' };
+  const before = Object.keys(given).map((k) => [k, process.env[k]] as const);
+  const root = tempRoot(t);
+  const real = childProcess.spawnSync;
+  const seen: (NodeJS.ProcessEnv | undefined)[] = [];
+  t.after(() => {
+    childProcess.spawnSync = real;
+    syncBuiltinESMExports();
+    for (const [k, v] of before) {
+      if (v === undefined) Reflect.deleteProperty(process.env, k);
+      else process.env[k] = v;
+    }
+  });
+  childProcess.spawnSync = ((path: string, args: string[], o: { env?: NodeJS.ProcessEnv }) => {
+    seen.push(o.env);
+    return real(path, args, o);
+  }) as typeof real;
+  syncBuiltinESMExports();
+  Object.assign(process.env, given);
+  openDataDir(join(root, 'data'));
+  assert.deepEqual(seen, [{ ...given, LC_ALL: 'C' }]);
+});

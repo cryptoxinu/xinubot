@@ -1,0 +1,267 @@
+import Foundation
+import HelperCore
+import HelperTestSupport
+import Synchronization
+import Testing
+
+@testable import DaemonHost
+
+private final class Box: Sendable {
+  let notices = Mutex<[String]>([])
+  let ours = Mutex(true)
+  let isRecorded = Mutex(true)
+}
+
+private final class Bench: Sendable {
+  let clock = TestClock()
+  let launcher: StubLauncher
+  let scratch: Scratch
+  let run: RunFolder
+  let box = Box()
+  let supervisor: Supervisor
+
+  init(
+    obeys: Set<Int32> = [SIGTERM, SIGKILL], greets: Bool = true,
+    askToEnd: @escaping @Sendable (StubLauncher) -> Void = { $0.last.end(DaemonExit(code: 0)) }
+  ) throws {
+    let launcher = StubLauncher(obeys: obeys)
+    let scratch = try Scratch()
+    let run = RunFolder(data: scratch.url)
+    let box = box
+    self.launcher = launcher
+    self.scratch = scratch
+    self.run = run
+    supervisor = Supervisor(
+      .init(
+        isOurs: { box.ours.withLock { $0 } }, launcher: launcher,
+        serve: { channel, greeted in
+          if greets { greeted() }
+          for await _ in channel.lines {}
+        },
+        askToEnd: { askToEnd(launcher) },
+        notify: { code, _ in box.notices.withLock { $0.append(code) } },
+        isRecorded: { box.isRecorded.withLock { $0 } }, run: run, table: launcher.table,
+        clock: clock))
+  }
+
+  func reaches(_ condition: HostCondition) async {
+    for await now in await supervisor.conditions() where now == condition { return }
+  }
+}
+
+@Suite("supervision") struct SupervisionTests {
+  @Test func theFifthStartIsTheLast() async throws {
+    let b = try Bench()
+    let (launcher, clock) = (b.launcher, b.clock)
+    await b.supervisor.start()
+    for (n, pause) in [1.0, 2, 4, 8].enumerated() {
+      await until { launcher.count == n + 1 }
+      launcher.last.end(DaemonExit(code: 1))
+      await until { clock.waits(pause) }
+      clock.advance(pause - 0.1)
+      #expect(launcher.count == n + 1)
+      clock.advance(0.1)
+    }
+    await until { launcher.count == 5 }
+    let failure = DaemonExit.Failure(step: "store", message: "store: the database is damaged")
+    launcher.last.end(DaemonExit(code: 1, failure: failure))
+    let why = "Xinu Bot stopped at the step store. store: the database is damaged"
+    await b.reaches(.down(why))
+    // The notice goes out just after.
+    await until { !b.box.notices.withLock { $0.isEmpty } }
+    #expect(b.box.notices.withLock { $0 } == ["daemon_down"])
+    clock.advance(3600)
+    #expect(launcher.count == 5)
+    #expect(b.run.records().all.isEmpty)
+    // "Try again" counts from the beginning.
+    while launcher.count == 5 {
+      await b.supervisor.start()
+      await Task.yield()
+    }
+    launcher.last.end(DaemonExit(code: 1))
+    await until { clock.waits(1) }
+    clock.advance(1)
+    await until { launcher.count == 7 }
+    await b.supervisor.stop()
+  }
+
+  @Test func aFallNowAndThenIsForgiven() async throws {
+    let b = try Bench()
+    let (launcher, clock) = (b.launcher, b.clock)
+    await b.supervisor.start()
+    for n in 1...8 {
+      await until { launcher.count == n }
+      clock.advance(601)
+      launcher.last.end(DaemonExit(code: nil))
+      await until { clock.waits(1) }
+      clock.advance(1)
+    }
+    await until { launcher.count == 9 }
+    #expect(b.box.notices.withLock { $0.isEmpty })
+    await b.supervisor.stop()
+  }
+
+  @Test(arguments: [("port_taken", HeldBy.port), ("writer_taken", .data)])
+  func whatAnotherProgramHoldsIsNotCounted(reason: String, what: HeldBy) async throws {
+    let b = try Bench(greets: false)
+    let (launcher, clock) = (b.launcher, b.clock)
+    await b.supervisor.start()
+    let failure = DaemonExit.Failure(step: "a", message: "b", reason: reason)
+    for n in 1...12 {
+      await until { launcher.count == n }
+      launcher.last.end(DaemonExit(code: 75, failure: failure))
+      await b.reaches(.busy(what))
+      await until { clock.waits(10) }
+      clock.advance(10)
+    }
+    await until { launcher.count == 13 }
+    #expect(b.box.notices.withLock { $0.isEmpty })
+    await b.supervisor.stop()
+  }
+
+  @Test func aDaemonThatEndsBeforeItIsSeenStillSaysWhy() async throws {
+    let b = try Bench(greets: false)
+    let failure = DaemonExit.Failure(step: "a", message: "b", reason: "port_taken")
+    b.launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 75, failure: failure) }
+    await b.supervisor.start()
+    await b.reaches(.busy(.port))
+    await b.supervisor.stop()
+  }
+
+  @Test func onlyATakenPortAsksForAnotherOne() {
+    #expect(HeldBy.port.sentence.contains("Port -int"))
+    #expect(HeldBy.data.sentence == "Another Xinu Bot is using this data folder.")
+  }
+
+  @Test func betweenTwoStartsItIsNotRunning() async throws {
+    let b = try Bench()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    b.launcher.last.end(DaemonExit(code: 1))
+    await b.reaches(.retrying)
+    await b.supervisor.stop()
+  }
+
+  @Test func whatStopCouldNotFindDoesNotRun() async throws {
+    // Xinu Host itself is not written down: nothing starts.
+    let first = try Bench()
+    first.box.isRecorded.withLock { $0 = false }
+    await first.supervisor.start()
+    await first.reaches(.retrying)
+    #expect(first.launcher.count == 0)
+    await first.supervisor.stop()
+    // The kernel does not say when the daemon began: it is ended at once.
+    let second = try Bench(greets: false)
+    second.launcher.table.blind.withLock { $0.pids = [100_000] }
+    await second.supervisor.start()
+    await second.reaches(.retrying)
+    #expect(second.launcher.last.signals == [SIGKILL])
+    await second.supervisor.stop()
+  }
+
+  @Test func theRecordOfAGroupOutlivesItsLeader() async throws {
+    let b = try Bench()
+    let (launcher, clock) = (b.launcher, b.clock)
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    launcher.table.rows.withLock { $0[7] = .init(start: 2, group: 100_000, obeys: [SIGKILL]) }
+    launcher.last.end(DaemonExit(code: 1))
+    await b.reaches(.retrying)
+    #expect(b.run.records().all.map(\.pid) == [100_000])
+    await b.supervisor.stop()
+    // A later Stop finds the child through it.
+    let stop = StopCore(
+      run: b.run, labels: ["our.job"], app: "/A.app", launchd: StubLaunchd(), table: launcher.table,
+      clock: clock)
+    #expect(await finish(clock) { await stop.stop() }.isStopped)
+    #expect(launcher.table.rows.withLock { $0.isEmpty })
+    #expect(b.run.records().all.isEmpty)
+  }
+
+  @Test func aDaemonThatCannotBeEndedIsSaidAndKeepsItsRecord() async throws {
+    let b = try Bench(obeys: [], askToEnd: { _ in })
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    let supervisor = b.supervisor
+    await finish(b.clock) { await supervisor.stop() }
+    #expect(await supervisor.condition == .down("Xinu Bot could not be ended."))
+    #expect(b.run.records().all.count == 1)
+    // Nothing starts beside it.
+    await supervisor.start()
+    #expect(b.launcher.count == 1)
+    b.launcher.last.end(DaemonExit(code: nil))
+  }
+
+  @Test func whatIsNotOursIsNeverStarted() async throws {
+    let b = try Bench()
+    b.box.ours.withLock { $0 = false }
+    await b.supervisor.start()
+    await b.reaches(.notOurs)
+    #expect(b.launcher.count == 0)
+    await until { b.box.notices.withLock { $0 == ["security"] } }
+  }
+
+  @Test func theFilesAreCheckedBeforeEachStart() async throws {
+    let b = try Bench()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    b.box.ours.withLock { $0 = false }
+    b.launcher.last.end(DaemonExit(code: 1))
+    await until { b.clock.waits(1) }
+    b.clock.advance(1)
+    await b.reaches(.notOurs)
+    #expect(b.launcher.count == 1)
+  }
+
+  @Test func anOrderlyEndNeedsNoSignal() async throws {
+    let b = try Bench()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    #expect(b.run.records().all.map(\.role) == ["daemon"])
+    await b.supervisor.stop()
+    #expect(await b.supervisor.condition == .stopped)
+    #expect(b.launcher.last.signals.isEmpty)
+    #expect(b.launcher.count == 1)
+    #expect(b.run.records().all.isEmpty)
+  }
+
+  @Test func aDaemonThatHangsIsEnded() async throws {
+    let b = try Bench(obeys: [SIGKILL], askToEnd: { _ in })
+    let clock = b.clock
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    let stop = Task { await b.supervisor.stop() }
+    await until { clock.waits(10) }
+    clock.advance(9.9)
+    #expect(b.launcher.last.signals.isEmpty)
+    clock.advance(0.1)
+    await until { b.launcher.last.signals == [SIGTERM] && clock.waits(3) }
+    clock.advance(3)
+    await stop.value
+    #expect(b.launcher.last.signals.contains(SIGKILL))
+  }
+
+  @Test func aDaemonWithoutItsChannelIsEnded() async throws {
+    let b = try Bench()
+    let clock = b.clock
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    b.launcher.last.channel.close(.rejected)
+    await until { clock.waits(10) }
+    clock.advance(10)
+    await until { b.launcher.last.signals == [SIGTERM] }
+    await until { clock.waits(1) }
+    await b.supervisor.stop()
+  }
+
+  @Test func afterAStopNothingStarts() async throws {
+    let b = try Bench()
+    try b.run.markStopped()
+    await b.supervisor.start()
+    #expect(b.launcher.count == 0)
+    try b.run.clearStopped()
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    await b.supervisor.stop()
+  }
+}

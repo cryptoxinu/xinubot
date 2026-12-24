@@ -43,6 +43,7 @@ Agree on these before the first host step.
 | Q9 | Does a sandboxed program that takes UDP from outside work with the firewall on, behind the lock, and does macOS ask for anything? | `link` |
 | Q10 | Do the system protections that the Mac chat app relies on hold? Five parts, M1 to M5 | `macapp` |
 | Q11 | Does the system's share service open Messages on this Mac with recipient and text filled in, from a sandboxed app? | `compose` |
+| Q13 | In the bot's own standard account, with another account at the screen, then locked, then after a restart and its login: do the helper, the Keychain, screen capture, Apple events and Messages (signed in to Messages only) work? Can the shared account reach anything of it (ST-04)? Does the private-network client of another account answer it? | `lifecycle`, `keychain`, the capability table |
 | Q12 | Can the helper recognise the owner's own message in the Messages store, wherever it was sent? | `own_message` |
 | Q13 | What works when the helper and the daemon run in the installation's own standard account (R-260) while another account is at the screen? Four parts: screen capture of that account's own session; the data-protection Keychain and a named secret for the daemon; the login item and its permissions, given once inside that account; Messages signed in there alone, with no iCloud, for reading and for sending | `own_account` |
 | Q14 | Does the embedding program of R-300, signed with the app and started by the daemon in the command sandbox, read its model file from the bundle, listen on a Unix socket in `run/` and hold no privacy grant; how long does its very first start take after an install, and does starting it once at install remove that wait? (E8 saw 10 seconds once) | `embedder` |
@@ -168,6 +169,7 @@ the owner's go-ahead for each step.
 | Test | How often |
 |---|---|
 | Host unlocked; locked with the lid closed, after 10 minutes and again after 60 | Every operation |
+| The bot's own account behind another account at the screen, unlocked and locked | Every operation, and one screen capture |
 | After a reboot, before login | One probe: nothing answers, which settles every operation. Repeat one read in the first minute after login |
 | Grant refused; grant revoked while running | Once for each permission: Full Disk Access, Automation of Messages, Automation of Notes, Calendars, Reminders, Contacts |
 | Upgraded signed install | Once for each namespace |

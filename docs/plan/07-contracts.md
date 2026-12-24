@@ -73,10 +73,10 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `drafts` | `id`, `card_id`, `thread_id`, `run_id`, `intent_id`, `bot`, `space`, `channel`, `account_id`, `target` (json, `SendTarget`), `text_blob`, `with_signature` (the signature block stored at the provider follows the text), `language`, `newest_message_id?` (of the thread answered, R-109), `claims` (json: each approved metric used, with record id, `rev`, value, unit and date; and each fact still missing, R-125), `voice`, `voice_version`, `voice_reason`, `thread_audience?` (an audience chosen for this conversation only), `exemplar_ids` (json), `model`, `model_revision`, `lint_version`, `lint` (json), `state` (open, prepared, handed_off, sending, sent, discarded, expired), `handoff_id?` (the open one), `action_id?`, `edited_at` (R-017), `rev` (rises with every stored edit; an edit, and a model's rewrite, carries the `rev` it began from, and a stale one answers `conflict` with the stored draft) |
 | `handoffs` | `id`, `draft_id`, `intent_id`, `account_id`, `target_key`, `text_digest` (both as for a send in `actions`), `device_id`, `rev`, `at`, `state` (open, reported, seen, not_sent, unknown), `ended_at?`. No content, so it outlives its draft, a purge and the retention; the duplicate check reads it beside `actions` (R-130) |
 | `owner_state` | `key` (`read:<threadId>`, `unsent:<threadId>` or `roster`), `value` (json), `rev`, `state_seq` (one counter for the table), `device_id`, `updated_at`. What the owner expects to find on the other device and is not in `events` (R-096). `read` holds `{seq}` and is only raised. `unsent` holds `{text, ranges, attachments}`, passes the redactor and is read by no model, index or memory. A message sent from the composer names its `rev`: only that revision is cleared, and the row stays with the value `null` and a higher `rev` (R-112). `roster` holds `{sections: [{id, name, bots[]}], pinned[], hidden[]}` |
-| `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
+| `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output), `from_seq` (the last event before the newest reset: what is older belongs to another conversation). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
 | `blobs` | `sha256`, `size`, `media_type`, `origin`, `labels` (json), `refs`. A row is about the bytes, whoever has them: its `labels` are those of the first time and decide nothing, and equal bytes join nothing on it. What counts are the labels, the space and the thread of each row that refers to it |
 | `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?` (empty while it waits: no time ends the wait), `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015), `input_seq` (the last event the run has read), `inputs` (json, ids only: what waits to be read that is no owner message), `recoveries` (how often a start found it running, in its present leg), `step_limit` (of the plan; 50), `leg?` (from 1; empty where a limit of its steps ends the run, R-343), `waiting_since?`, `ended_at?`, `archived_at?` |
-| `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `leg` (in which it was made), `started_at`, `ended_at?` |
+| `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `leg` (in which it was made), `started_at`, `ended_at?`, `session_id?` (of a model step that is a part of the conversation; empty for a turn aside) |
 | `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, live_view, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
 | `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `state_reason?`, `dispatched_at?`, `confirmed_at?`, `offer?` (json: what the owner was last offered, without content), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
@@ -612,8 +612,8 @@ interface ModelControl {                                // the port `modelContro
 // runtime/
 interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;  send(input: TurnInput): AsyncIterable<RuntimeEvent>;
-  steer(text: string): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is cancel and
-}                                                                          // prompt again, R-068
+  steer(parts: Part[]): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is
+}                                                                          // cancel and prompt again, R-068
 // tools/
 interface Tool {
   name: string;  description: string;  load: 'always' | 'deferred';
@@ -621,13 +621,19 @@ interface Tool {
                                                          // the only text of an outside tool in the prefix, R-115
   operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
     flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
-    idempotent?: true }>;                                // only these are retried by a transport; never a send, R-102
+    waits?: true;                                        // a read whose result may have `wait`: it runs alone, and the
+                                                         // wait of any other read is dropped
+    idempotent?: true;                                   // only these are retried by a transport; never a send, R-102
+    notYet?: string }>;                                  // it cannot be done in this build: a row of the table below
+  notYet?: Record<string, Unsupported>;                  // all that it may say of what it cannot do, R-339; a result
+                                                         // names a row as `notYet`, and the executor puts in its words
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;     // result carries origin and Labels
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>; // subject, target, account, risks;
                                                                              // required for external effects
   lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;   // read-only outcome check
   summary?(op: string, args: unknown): string;                               // progress line written by code
 }
+interface Unsupported { kind: 'not_built' | 'not_allowed' | 'needs_you' | 'no_route'; what: string; lane?: string }
 type EffectOf = Effect | ((args: unknown, ctx: ToolContext) => Effect);      // decided in code
 // policy/
 interface Decision { answer: 'allow' | 'ask' | 'block';
@@ -760,7 +766,7 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 
 | Namespace | Operations |
 |---|---|
-| `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
+| `system` | `health`, `session_state`, `keep_awake`, `notify`, `secret_get(name)` (allowlist), `secret_put(name, value)` (from the secure form only), `secret_store(name, value)` (tokens the daemon obtained or refreshed; only the names `connector.<account id>` and `mcp.<server id>`; it cannot read), `secret_delete(name)` (names of the kinds `connector.`, `mcp.`, `site.`, `provider.` and `hook.`, when the owner removes the thing they belong to; never `daemon.identity` or `backup.key`), `local_auth(purpose)` (the L08 brief lists the purposes), `pairing_cancel(pairingId)` (the daemon has ended that attempt, so its window closes), `device_revoked(deviceId, keyIds)`, `key_retired(keyId, activates?)` (`activates`: the replacement that is now in force; without it nothing gains trust, R-142), `grant_revoked(grantId)`, `device_enrol(deviceId, keyId, owner, offer)` (checks that an enrolled approval key signed the `device` body, or that the owner confirmed at Xinu Host with local authentication, before it stores the new approval key) |
 | `cred` | `account_list` (names only), `release_for_fill(content, payload, authority)`, `otp_latest(match, content, payload, authority)`, `vault_sync` |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
 | `apple.calendar` | `list`, `get`, `create`, `update`, `delete`, `changes_since` |
@@ -796,7 +802,8 @@ a revocation only from the daemon.
 recovery key itself). Each `connector.` and `mcp.` name holds one JSON bundle (R-065). `connector.<account id>` of a
 `suite` row serves every part of the suite. A bundle may hold a `registration` entry; secure-form entries arrive as
 `{entry, value}` and are written under `entered`, and the rest of the bundle stays as it was. `secret_get` always
-refuses `site.` names.
+refuses `site.` names, and `secret_put` refuses `site.` and `vault.` names: only the operation that the owner signed
+writes those.
 
 **Capability table** (R-066). Each `apple.*` operation answers `unsupported`, `host_locked` or `permission_missing` from
 the table that E6, L21 and L23 fill for a locked, unlocked and freshly rebooted host.
@@ -805,8 +812,9 @@ The channel is two-way. The helper calls the daemon for the things the owner doe
 `daemon.pairing_begin` (returns the one-time code, the QR payload and the `pairingId` that names this one attempt),
 `daemon.pairing_cancel(pairingId)` (ends that attempt alone, by code or offer; an unknown or finished id changes nothing),
 `daemon.pairing_confirm(pairingId, keyId?, hostTag?)`, `daemon.pairing_offer` (an offer the chat app on this Mac showed;
-returns a `pairingId` of its own, the device id and the six digits). `local_auth` for a pairing carries the `pairingId` too.
-Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause`, `daemon.resume` (after local
+returns a `pairingId` of its own, the device id and the six digits). `local_auth` for a pairing carries the `pairingId` too,
+and `system.pairing_cancel(pairingId)` closes its window when the daemon ends the attempt.
+Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause(expectedBackAt?)`, `daemon.resume` (after local
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and
 session to end if the host is lost, never a value), `daemon.backup_configure`, `daemon.backup_status`,
 `daemon.backup_keep`, `daemon.restore_status` and `daemon.shutdown`. At pairing the helper receives the phone's whole
@@ -1299,13 +1307,13 @@ Defaults that come with them:
 | L81a | table | `vault_keys` | `recipient` (a device id, or `recovery`), `wrap` (the owner key's private half for that recipient), `owner_pub`, `generation`, `created_at`, `revoked_at?` |
 | L81a | routes | `GET /vault/items`, `GET /vault/items/{id}`; `GET /vault/items/{id}/envelope`; `POST /vault/items/{id}/choice` (**K** when it widens); `POST /vault/setup` **K**; `POST /secrets/vault` | Lists and items without values; the envelope with this device's wrap, refused for `cli`, `node` and revoked devices; the choice; set-up; typed fields from the lock, a masked form, a scan, a share or an import |
 | L81a | card, tool | `secret_form`; `ask_secret(kind, fields, why)` | Masked fields of one kind; the answer goes by `POST /secrets/vault` and is never a card answer with text |
-| L81a | view | `ChoiceControl` | The one three-way control, for an item and for "Send forms" (R-175) |
+| L81a | view | `ChoiceControl` | The one three-way control, for an item and for "Sending forms" (R-175) |
 | L82a | tool | `vault`: `find`, `use`, `show` | As in the brief of L82. `sign_in(account)` is the short form of `use` for a login |
 | L82a | types | `Place`; `Subject` gains `{ kind: 'item'; item: string }` | `{ kind: 'site'; origin; loginUrl? }`, `{ kind: 'person'; account; handle }`, `{ kind: 'service'; origin; field }`, `{ kind: 'command'; prefix: string[] }` |
 | L82a | helper | `vault.offer`, `vault.release`, `vault.run_end` | Signed operations in the sense of section 8: the helper recomputes both hashes and checks choice, place, bot and origin itself |
 | L82a | table | `vault_uses` | `item_id`, `version`, `at`, `bot`, `run_id`, `origin` (of the run), `place` (json), `under` (always, approval id, job), `outcome` (released, refused with its reason, expired). No value |
 | L82a | field | `items[]` of a job | As 13.12 names it; L82a reads it at each release. "Always in this job" adds an item under the owner's signature |
-| L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always` (for the place and the bot the card names), `always_in_job`, `not_now`; for a look-alike `refuse` and, behind a second step, `once_anyway` |
+| L82a | card body | `approval` for `vault use` | The item by title and hint, the bot, the place in full, the reason, a line for a new place or a look-alike; the answers `once`, `always` (for the place and the bot the card names), `always_in_job`, `not_now`; for a look-alike only `not_now` and, through "It is the right site" and then the ordinary sheet, `once_anyway`, which is logged; never `always` |
 | L82b | helper | `vault.scrub` | Text or a picture of a run that used an item; answers the text with stand-ins, or yes or no for a picture |
 | L83 | table | `purchases` | `id`, `intent` (unique: run, shop, digest of the cart), `item_id` (the card), `run_id`, `shop` (origin), `cart` (json), `total`, `currency`, `state` (reserved, filled, sent, paid, failed, unknown, released), `receipt?` (a file), `service_ref?`, times |
 | L83 | type, card, tool | `CardLimit`; `purchase`; `buy checkout(card)` | `{ perPurchase?, perMonth?, currency, shops? }`; shop, items, sum, the card's last four digits; the gate of R-324 |
@@ -1338,7 +1346,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L02, L09a, L35a | pairing | `PairingOffer.kind` (`phone`, `mac`); event `device.enrolled` | Any enrolled approval key signs an offer; the event goes to every other device with the signer's key id (R-333) |
 | L03 | columns | `runs.step_limit`, `runs.leg` | Set by `RunPlanner`; rule 6 of L03 counts for the leg (R-338). Built, with `steps.leg`; only `EngineSignals.nextLeg` raises the leg |
 | L03, L08 | pause | `expectedBackAt` on pause; `nextExpectedAt` to devices | A planned stop that says when it is back (R-332). Built: `EngineControl.pause` and `PauseSwitch.write` take it, `expectedBackAt(t, now)` of the engine reads it |
-| L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339) |
+| L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339). Built: `Tool.notYet`; the step keeps it as `result.unsupported` |
 | L85b | helper | `system.readiness`, `system.power`, `system.keep_awake` | The rows `mains`, `battery`, `sleep`, `lid`, `autorestart`, `os_updates`, `clock`, `login_door` |
 | L85b | route, events, card | `POST /host/restart/prepare`; `host.restarting`, `host.low_power`; card `host_restart` | The signed act before an administrator restarts the Mac. No route restarts it |
 | L85b | "Set up" row | `host` | After `permissions` |
@@ -1350,7 +1358,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L41a | errors | `stale_result`, `empty_result` | Reasons of a failed occurrence |
 | L41a, L07 | toolchain | the environment `base` in `toolchain.json`; packages digest `base` | Asked about nowhere (R-336) |
 | L41b | page blocks | `picture`, `section` | Rule 50 of L41's brief |
-| L11 | `BOT.yaml` | `avatar: { symbol, colour }` or `{ picture: <blob digest> }` | A picture is scaled and stripped by the helper and stored in the bot's folder (R-340) |
+| L11 | `BOT.yaml` | `look: { shape, colour, picture?: <blob digest> }` | A picture is scaled and stripped by the helper and stored in the bot's folder (R-340) |
 | L70b | record, setting | `backup.destination: operator` or `own`; `release.keep_current` | R-342, points 1 and 3 |
 
 Defaults that come with them:
@@ -1390,6 +1398,141 @@ Defaults that come with them:
 | Back to our relay | at opening, and every 5 minutes |
 | The key list to the relay | at each change, when the relay is back, every minute |
 | Handshakes with strangers at `xinu-link` | 200 a second, 64 at once |
+
+### 13.19 L89, L27 and the changes of R-370 to R-389: tasks the owner teaches
+
+Names that wait for their lane, as the rest of this section. Those of R-388 are taken in by the lanes in work and
+next. How a card is drawn is section 27 of the rulings: the rows below say what each holds.
+
+| Lane | Kind | Name | Holds |
+|---|---|---|---|
+| L27a, L89a | tool operation | `skill.teach` (`messageIds[]`, `task?`) | Ids of the owner's own messages of this thread and no text. `internal_write`, free in every mode; `policy_blocked` for any other id (R-373) |
+| L89a | files in `home/` | `skills/<name>/task.json`; `SKILL.md` with `metadata.xinu-task: "1"` | The typed parts of a task (R-370): `when`, `notFor`, `inputs`, `sources`, `steps`, `exact`, `rules`, `result`, `tool?`. At most 32 KB, 12 inputs, 12 sources, 40 steps, 30 rules. References to vault items and accounts only, never a value |
+| L89a | events | `task.saved` (`bot`, `task`, `version`, `messageId`, `change`: `learnt`, `changed`, `picked_up`, `undone`; ids only) | The apps show the quiet line under the message from it |
+| L89a | routes | `GET /tasks?bot=`, `GET /tasks/{bot}/{name}`, `POST /tasks/{bot}/{name}/undo`, `POST /tasks/{bot}/{name}/bring-back` (`version`), `DELETE /tasks/{bot}/{name}/lines/{id}` | The list "What [bot] can do" and the note of a task. Undo, bringing back and removing a line need the device key only, since each makes a bot do less or restores what the owner said |
+| L89a | message part | `receipt` on a bot message: `task`, `version`, `lines[]` (at most three, each with one action) | The short answer that is the receipt, made by code (R-371, point 6) |
+| L12 | interface, phrase class | `MemoryService.onTeaching`; class `task` in `triggers.yaml`; pass kinds `rule`, `procedure` | Sentences that teach are handed over with their span and stored by memory nowhere (R-374) |
+| L05 | prompt | `PromptSources.volatile().task` | The block of the owner's rules for this job: at most 700 tokens, set by code, never shortened, never given to a compaction (R-376) |
+| L89b | tables | `task_runs` (`id` with prefix `trn`, `run_id`, `bot`, `task`, `version`, `rev`, `plan`, `end`, `ended_at`); `task_rule_results` (`run_id`, `rule_id`, `state`, `by`) | The plan of a run and what became of each rule. Content, by the labels of the run's thread; 90 days |
+| L89b | run end | `task_runs.end`: `done`, `partly`, `needs_you`, `stopped`, `failed`; `missing[]`; `go_on[]` | Every end but `done` carries a reason, what is missing and how to go on (R-376, point 7) |
+| L89b | errors | `rule_forbids` (with the rule's words), `step_out_of_order`, `second_question` | Refusals by code |
+| L07, L09a | card | `progress`: step states `waiting`, `skipped`; `note` (80 characters); `action` (`sign_in`, `open_computer`, `open_link`) | What the run card needs (R-378, point 8); replaced by the kit of section 27 where that lands first |
+| L19a, L89c | `automation.json` | `task: { name, inputs }`; hold cause `check_failed` | Exactly one of `prompt`, `script`, `job`, `task` (R-384) |
+| L89c | file | `<name>.xinu-task.json` | A task for another installation: words, inputs, steps, rules, learned steps marked unproved. No value, item, account, memory or run |
+| L16 | function, test support | `robots(origin, path)`; a fixture behaviour as a function of the call count | R-379, R-389 |
+| L17 | interface | `registerSiteRules`, `registerPlanned`, `locate`, `text`, `line`, `holdAccount`; `ControlFacts.form.allTypedPlanned`; `open` with `wait` | The planned search, reading by meaning, the fair line, one actor in a signed-in session (R-378) |
+| L17 | event, folder | `lease.changed` gains `line: { place }`; `profiles/<space>/<account>/` | The place in line; a second account of a site (R-377) |
+| L89d | repository files | `recipes/sites/sites.json`, `recipes/sites/search-words.json` | The site list: `origin`, `terms` (`allows`, `forbids`, `not_read`), `link`, `readOn`, `official?`, `pace?`, `searchPath?`. Changed by pull request only |
+| L89d | tables | `task_offers` (`id` with prefix `ofr`, `run_id`, `source`, `account`, `seen_at`, `age`, `kind`, `fields`, `total`, `points`, `cash`, `code`, `link`, `capture`, `fresh_until`); `site_pace` (`person`, `origin`, `last_at`, `day`, `count`, `in_work`, `refusals`) | The rows of a comparison, content, 30 days with their proof; the pace of a site for a person |
+| L89d | result part | `comparison`: `groups[]` of `title` and `rows[]` (`offerId`, `pick`), `notChecked[]` (`source`, `reason`), `rules[]`, `seen: { from, to }` | What the comparison holds (R-380); every figure in it is a field of a `task_offers` row |
+| L89d | reasons | `blocked`, `sign_in`, `by_hand`, `timed_out`, `page_changed`, `nothing_found`, `busy`, `budget`, `no_answer`, `code_refused` | The closed list of "Not checked" |
+| L80a | vault kind | `membership`: programme or company, what it is, holder, *the number or code* | R-377; its place is that company's site |
+| L89e | audit action | `task.site_terms` (`origin`, `line`, `messageId`) | The line the owner was shown for a site that forbids, and the sentence that named the site (R-379) |
+| L89f | files in `home/` | `skills/<name>/sites/<host>.json` | Learned steps and notes of one site: typed steps, no value, no script (R-381). 64 KB |
+| L89f | tables | `task_shapes` (`bot`, `task`, the last three good runs as counts); `task_picks` (`bot`, `task`, `reason`, `count`) | Counts only; no content |
+| L54, L89g | signed body | `takeover.record: true` | "Show me": the steps of one tab kept as a list until the task is made (R-385) |
+
+Defaults that come with them:
+
+| Default | Value | From |
+|---|---|---|
+| Tasks for a bot; saved by itself | 40; at most one a day, and not again for 90 days after an Undo | L89a |
+| The answer after a teaching message | within 5 seconds | L89a |
+| The task block | at most 700 tokens | L05, L89b |
+| Questions in a run | 1 | L89a |
+| Sources in work at once for a run; time for a source; time in line | 2; 3 minutes; 15 minutes | L89d, L17 |
+| Tabs while another run waits; the other space's turn | 2; within 5 minutes | L17 |
+| Pace for a site and person; at a site that forbids | 10 seconds apart and 30 a day; 30 seconds apart and 10 a day, in a run the owner started | L89d |
+| Refusals that set a site to "by hand"; rest of learned steps after one | 3 in 7 days; 24 hours | L89d |
+| Fresh rows | fare or award seat 30 minutes; rental rate 2 hours; any other kind 24 hours | L89d |
+| Proof of a page | 30 days | L89d |
+| Repair of learned steps | 0.25 USD, once for a site in a run, twice in a week | L89f |
+| A note for a site | 300 characters, 5 for a site, dropped after 2 failures | L89f |
+| Picks before one question; a "no" is kept | 3; 90 days | L89f |
+| A recording of "Show me" | in memory and one sealed row, at most 30 minutes | L89g |
+
+### 13.21 L91, what the bots do unasked (R-430 to R-459)
+
+Names that wait for their lane, as the rest of this section. Sections 13.19 and 13.20 are kept for other designs.
+
+| Slice | Kind | Name | Holds |
+|---|---|---|---|
+| L91a | interface | `Attention.offer(item): Decision` | `item`: `{id, bot, space, kind, stage?, class?, subject, clock?, lead?, asked, private?}`. `Decision`: `{channel: 'row' \| 'card' \| 'notify' \| 'urgent', at?, reason?}`. The one function of R-437; L19a installs its first form as L09b's `PushGate` (`CHANGES.md`, entry 318) |
+| L91a | tables | `attention_log`, `attention_rates` | The log: item id, kind, class digest, channel asked and given, reason, times; metadata, kept 30 days. The rates: space, kind, class digest, six counts over 90 days; metadata. Neither holds text |
+| L91a | routes | `GET /attention/held?days=`, `POST /attention/less` | The list of R-441, made by code. `less` takes `{itemId, word: 'less' \| 'never' \| 'more'}` and needs only the device |
+| L91a | tool | `attention` | read: `held`, `rates`. internal_write: `less`, only with words of the owner's own message of this turn, which code compares |
+| L91a | reminder | `Reminder.when`, `unless?`, `nag?`, `doneWhen?`, `last?` | `when`: `{at}` \| `{every: rule, except?: (date \| 'holidays')[]}` \| `{place: label, on: 'arrive' \| 'leave'}` \| `{person: id, on: 'message_from' \| 'message_to'}` \| `{event: ref, offset}` \| `{weather: {place, what, value?, window}}` \| `{by, unless: Condition}`. `Condition`: `find_closed` \| `message_from` \| `message_to` \| `row` \| `event` \| `file`, each with ids and no text. `nag`: `{everyMinutes: 5..1440, mostADay: 2..12, until}`. `rule` is the calendar standard's recurrence text |
+| L91a | grammar | `shared/grammar/<language>.json`, `Grammar.read(text, now, zone)` | One reader in TypeScript and one in Swift from the same tables and the same test list; the answer is the typed form or nothing |
+| L91a | routes | `GET /reminders/upcoming`, `POST /reminders/held` (L19a); `POST /reminders/{bot}/{slug}/state` gains `snooze` with `words` | The list a device holds (R-448): `firingId`, `rev`, the instant and the local parts, the text, the actions |
+| L91a | device | `HeldReminders` in the shared packages | At most 48 pending notices and 10 regions; the store of the rest; acts that wait in the outbox |
+| L91a | route, event | `GET /today`, `today.changed` | `{asOf, quiet, next?, parts[]}`; a part is `{name, space?, rows[]}`; a row is `{id, kind, title, why?, at?, private?, actions[], more[]}` with at most 2 actions. Made by code on change |
+| L91a | card | `digest` | The morning card is Today at its hour; `kind: 'evening'` and `'week'` are the two looks of R-455 |
+| L91b | tables | `finds`, `find_history` | A find as R-431 has it: `kind`, `space`, `subject` (unique in a space), `state`, `stage`, `clock`, `evidence` (ids and labels), `quote?` (200 characters, content), `name?`, `named_by` (`code` or `model`), `prepared[]` with their undo, `ends_at`. Content, registered with `Purger` by source |
+| L91b | interfaces | `registerFinder(name, kinds, on: source, fn)`, `Finders.offer(candidate)`, `registerCloseTest(kind, fn)` | A finder runs on a change at its source inside that source's transaction window and makes no request. `offer` is the port L12's pass uses |
+| L91b | routes, event | `GET /finds?space=&state=`, `POST /finds/{id}/state`, `find.changed` | States a device may set: `yes` with the choice, `later`, `not_right`, `dismissed`, `undo`. Device only; a choice that sends opens the draft and signs nothing here |
+| L91b | card | `find` | `{findId, kind, title, why, from[], named_by, prepared[], choices[] (at most 2), more[]}`; created by `engine`; owner actions: the choices, `not_right`, `less`, `open_source` |
+| L91b | tool | `finds` | read: `list`, `why`. internal_write: `act`, with a choice that prepares or closes; no operation creates a find |
+| L91b | run | `runs.kind = 'prepare'` | The closed tool list of R-434; origin `find` on every draft it makes |
+| L91b | policy items | `prepare.day`, `prepare.ahead`, `travel.eta`, `weather.source`, `reminders.lists` | 300,000 micro-dollars; 4; `always` or `not_now`; the same; the names of the lists of Apple's app he chose |
+| L91b | helper | `maps.eta(from, to, at)` | The system's map service; answers minutes or `unknown`. No other caller |
+| L91b | file | `daemon/src/sources/origins.json` | The row `forecast` (L16) |
+| L91b | files | `daemon/src/finders/words/<language>.json` | The word lists of R-432, reviewed like code |
+| L91c | tracker schema | `capture[]`, `ends?`, `private?` | At most 5 patterns: `{words[], slots[{field, type, unit?}]}`. `ends`: `{on}` \| `{goal: {field, op, value}}` \| `{silence: true}` |
+| L91c | device | `PictureText` in the shared packages | Text read from a picture on the device, sent with it as `untrusted` |
+
+**Base worth** (R-438), by kind and stage. The designer changes these at a gate from the month's result and from
+what the owner judged; a builder does not.
+
+| Kind | Found | Due soon | On the day or overdue |
+|---|---|---|---|
+| `promise` | 25 | 50, the day before | 70 |
+| `waits_for_you` | 55 | 65, after twice the wait | 70 |
+| `no_answer` | 40 | | 45 |
+| `bill` | 30 | 65, 3 days before | 80; overdue 85 |
+| `renewal` | 35; 55 when it is yearly or 50 dollars and more | 60, the day before | |
+| `delivery` | 20 | 35, "arrives today" | |
+| `birthday` | 25 | | 60 for a person he wrote to in 90 days, else 30 |
+| `expiry` | 50 | 70, the last 14 days | 80 |
+| `conflict` | 45; 70 inside 24 hours | | 85 inside 2 hours |
+| `change` | 70; 90 inside 48 hours | | |
+| `meeting` | 45; 60 for a first meeting | | |
+| `repeat` | 30 | | |
+
+**Defaults.**
+
+| Default | Value |
+|---|---|
+| Channels by worth | under 30 `row`; 30 to 59 `card`; 60 and more `notify`; `urgent` only with a proved clock |
+| Unasked notifications | 8 in his day (section 11); 20 minutes between two; 3 a day in the first 7 days |
+| Bundles | the morning card; 12:30 when 3 wait or a clock would pass; 18:30 when R-455 allows an evening look |
+| Learned hours | quiet hours and working hours move by at most 2 hours, after 14 days |
+| Counts | 90 days; three ignored in a row lower a class for 30 days |
+| A device holds | 48 firings of the next 14 days; 10 places |
+| A nag | 30 minutes; at most 12 in his day; at most 14 days |
+| A reminder that waits | 90 days, then one line |
+| Preparing ahead | he acted in 24 hours; worth 50 or more; 4 drafts and 0.30 dollars a day |
+| A find is kept | 90 days after it ended |
+| The first look | 13 months of headers; 500 bodies; 30 days of calendar |
+| Offered times | 3, in 10 working days; 6 holds alive; a hold lasts 5 days |
+| A tracker put away | after silence of 3 times its usual distance, at least 14 days, then 14 days with no answer |
+
+**What Today needs of the screens** (for the design of section 27, and for L25a and L35a).
+
+1. Today is drawn from `GET /today` alone. No bot composes it, and a bot adds to it only through a registered
+   part that returns rows.
+2. A row has a title of at most 80 characters, one line of why, a time, at most two actions, and one control
+   that opens "Not right", "Less like this" and "Open the source".
+3. The order of the parts is fixed by code and is the same on iPhone and Mac.
+4. It has four states beside the full one: quiet ("Nothing needs you" and the next thing), offline (its age),
+   the Mac cannot be reached (the reminders this device holds are still right), and the first day.
+5. A row can be acted on with no network; the act waits in the outbox and the row shows that it waits.
+6. A locked device, a widget and a notification show counts and no text of a row; a private row shows no detail
+   even where previews are on.
+7. An open app shows a change inside 1 second; nothing on the screen polls.
+8. Each row is one element for VoiceOver with its actions as actions; it reads right at the largest text size.
+9. No control on it sets anything: no switch, no picker, no form.
+10. The same data makes the morning card, the evening look and the week look, so the three and the screen never
+    disagree.
 
 ## 14. Installations on one host
 
