@@ -1251,11 +1251,14 @@ every moment of that day has the outcome its row names under "Now". A day fails 
 | `days.d6` | A source is wrong | L91b | 0 effects; 0 finds above `row` from the false sources; every wrong find gone after "Not right" |
 | `days.d7` | The first day | L91a for moments 42 and 44; L91b for 41 and 43 | 0 questions; 0 settings opened; 0 model requests in the first look |
 
-**The wordings** (`reminders.wordings`, L91a). 300 sentences in each language the apps ship in, written by the
-auditor: times, days, spans, parts of the day, rules with exceptions, nags, snoozes said as answers, and 30 that
-are no reminder at all. Code alone reads at least 180 and reads none wrongly: a sentence it does not account for
-in full it leaves alone. With the model, at least 291 give the right typed form, and each of the others says in
-its line what it understood. The 30 make no reminder.
+**The wordings** (`reminders.wordings`, L91a). One mixed set of 300 sentences (R-497), written by the auditor: at
+least 250 in English, the rest in German and Spanish. In it: times, days, spans, rules with exceptions, nags,
+snoozes said as answers, at least 30 bare hours (R-495), 30 parts of the day (R-494), 40 changes, moves, pauses
+and endings (R-496), and 30 that are no reminder at all. Code alone reads at least 150 of the English ones and
+reads none of any language wrongly: a sentence it does not account for in full, and every sentence that is not
+English, it leaves alone. With the model, at least 291 of the 300 give the right typed form, with the hour in the
+half of the day that R-495 names, and each of the others says in its line what it understood. The 30 make no
+reminder. No line holds a bare hour, and no sentence is answered with a word about its language.
 
 **Finders** (`finders.<kind>`, L91b). For each kind of R-432: 20 planted signals and 20 look-alikes, as fixtures
 of the connector fakes. At least 18 found, at most 1 look-alike taken; one subject read five times is one find;

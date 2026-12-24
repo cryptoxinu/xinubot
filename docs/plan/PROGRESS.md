@@ -88,7 +88,7 @@ Trial data only. No real account is connected.
 | L42b | Freedom inside a balance: full access | todo | | | | | | | | |
 | L42c | Freedom inside a balance: mandates | todo | | | | | | | | Before L19a |
 | L19a | Scheduler | todo | | | | | | | | In Phase 2 since R-458, after L42c. Takes the six things of `CHANGES.md`, entry 318, before it is built |
-| L91a | Reminders that hold, and the one place that speaks | todo | | | | | | | | After L19a. Part of the Phase 2 gate (R-458). The auditor writes the 300 wordings |
+| L91a | Reminders that hold, and the one place that speaks | todo | | | | | | | | After L19a. Part of the Phase 2 gate (R-458). The auditor writes the 300 wordings Reminders: hours for the parts of a day, a bare hour, changes by words and one mixed set of wordings (R-494 to R-497) |
 | L90a | Screens that bots compose: the kit | todo | | | | | | | | After L07, L09b and L35a. Part of the Phase 2 gate (R-427). The auditor writes the 200 wishes; a person lays each built view beside its drawing |
 | L92a | The house in the daemon | todo | | | | | | | | Opens when L07 and L11 are merged; waits for no spike, no app and no device: everything is built against simulated devices on loopback. One driver, `matter`, with the fake house (E24). Not part of the Phase 2 gate. The auditor writes the 200 sentences of `house.commands` |
 | L92i | The house: Rooms on the iPhone and the Mac | todo | | | | | | | | After L92a, L09a and the lane of the new look; the Mac page after L35a, as its own pull request. The first slice in which he taps a tile, against the simulated house |

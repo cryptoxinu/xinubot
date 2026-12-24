@@ -4993,11 +4993,15 @@ From L91a a reminder is one typed form, and two readers fill it:
    the same typed form in that turn.
 2. **It is read back, not asked back.** The answer is one line in words with the day, the time, the zone and every
    condition, with Undo and Edit. Of two readings code takes the next one in the future and says it. A question is
-   asked only when two readings lie more than a day apart and neither is next.
+   asked only when two readings lie more than a day apart and neither is next. **Amended by R-494 to R-496:** a
+   part of the day has an hour, a bare hour is read by a table and not as the next one, and the line shows the
+   time in full with one tap to the other reading.
 3. **What cannot be checked is said.** A condition that no source of R-446 can see becomes a time, and the line
    says so: "I cannot see whether it is paid. I will ask you on the 5th."
 4. The gate is a list of 300 wordings: code reads at least 180 of them alone and none of them wrongly; with a model
-   at least 291 are right; each of the rest says what it understood.
+   at least 291 are right; each of the rest says what it understood. **Amended by R-497:** one mixed set of 300, at
+   least 250 in English, of which code reads at least 150; the grammar in code is English, and every other
+   language is read by the model and checked by code.
 
 **R-446. What a reminder can wait for.** One form, `when`, with these members. Each is checked by code; none calls
 a model to fire.
@@ -6040,3 +6044,122 @@ question to the owner that the vault's three choices answer.
 | `cred.account_list`, `cred.vault_sync` | Nothing: which account has a login is a row of the vault |
 | Two refusals before an account stops | One (R-195, point 6) |
 | A signed acceptance of risk 14 | One sentence on the first sheet that fills or keeps (L52a) and on the first card (L82a) |
+
+**R-494. A part of the day has an hour.** R-445 let code read "tonight" and "after lunch", and no file said when
+that is. These are the times in the owner's own zone. A window is the span in which that part is still running:
+it decides what "this morning" means when the morning's hour has gone, and which corrections teach.
+
+| His words | Time | Window |
+|---|---|---|
+| morning, "first thing", "when I get up" | 08:00 | 05:00 to 11:59 |
+| noon, midday, lunch, lunchtime | 12:00 | 11:30 to 13:29 |
+| after lunch | 13:30 | 13:00 to 14:59 |
+| afternoon | 15:00 | 12:00 to 17:59 |
+| "end of the day", after work | 17:30 | 16:00 to 18:59 |
+| evening | 19:00 | 17:00 to 21:59 |
+| tonight | 20:00 | 17:00 to 23:59 |
+| night, "before bed" | 22:00 | 21:00 to 23:59 |
+| a day and nothing else ("on Friday", "tomorrow", "on the 14th", "next week", which is its Monday) | His usual time for a day alone in that space; until one is known, the morning's |
+
+1. **When the hour has gone and the window is open,** the reminder comes in one hour, or a quarter of an hour
+   before the window ends if that is sooner: "tonight" said at 21:10 is 22:10. When the window is over, it is the
+   same part of the next day, and the line says "tomorrow". "Tonight" said between midnight and 05:00 is the
+   evening of the day that has begun.
+2. **He changes it by saying so.** "Morning means 7 for me", "my evenings start at 8": code reads it, moves that
+   part, and answers "From now on 'morning' is 07:00." with Undo. A window moves with its time. Nothing that is
+   already set moves.
+3. **It is learned from what he corrects.** When he moves a reminder that code made from a part of the day to
+   another time inside that part's window, by Edit, by the one tap of R-495 or by words, code counts it. Three
+   such corrections of one part in a row, each within 30 minutes of the others, set that part to their middle
+   one, rounded to a quarter of an hour, and the line of the third says so once, with Undo. A correction to a
+   time outside the window teaches nothing: he changed his mind, not the meaning of the word.
+4. **A day alone** is learned the same way, apart for Work and Personal: the time of the last three reminders he
+   made or corrected for a day with no hour.
+5. The table is a row of `owner_state` (`dayparts`), so both apps and the daemon read the same hours, the apps
+   also with no network. It is listed with the other things the bots know about him (L12), where each part can be
+   changed or put back to the table above. There is no page of settings for it.
+6. No model is asked for any of this.
+
+**R-495. An hour without "am" or "pm".** "The next one in the future" (R-445, point 2) made "Friday at 2" two
+o'clock at night. An hour is bare when it is 1 to 12 and nothing says which half of the day: no "am", "pm",
+"morning", "tonight", no part of the day of R-494, and not the form of the 24-hour clock ("14:00", "02:00" with
+its leading zero, "14 Uhr"), which is taken as it stands.
+
+| Bare hour | Means |
+|---|---|
+| 1 to 6 | The afternoon: 13:00 to 18:00. If that has gone today and no day was named, the same hour tomorrow afternoon, never tonight |
+| 7 to 11, today or no day named | The next of the two that is still to come: "at 8" said at 14:00 is 20:00, said at 23:00 it is 08:00 tomorrow |
+| 7 to 11, on another day | The morning one: "Friday at 9" is 09:00 |
+| 12 | Noon. Midnight only by its word ("midnight", "12 at night", "12 am"), and then the line names both days: "midnight from Thursday to Friday" |
+
+1. **Words win over the table.** A word of the morning in the same sentence (wake, alarm, breakfast, "before
+   work", sunrise) makes a bare hour the morning one; a word of the evening (dinner, "after work", sunset, a show)
+   the evening one. The lists are data of each language, short, and reviewed like code.
+2. **A known habit wins over the table too.** When he has changed the same bare hour to the other half three
+   times in a row, that hour means that half for him, and the line of the third says so once, with Undo. It is
+   kept with the parts of the day (R-494, point 5).
+3. **The line always shows the time in full,** in the form his device uses: "Friday, 14:00" or "Friday, 2:00 in
+   the afternoon", never "at 2". After a bare hour it carries one tap to the other half, "2:00 at night instead",
+   which changes the reminder at once and counts as a correction. No question is asked.
+4. **"Half seven"** in English is half past seven, 7:30, and then a bare 7. **"Halb sieben"** in German, and "half
+   zeven" in Dutch, is half an hour before seven, 6:30, and then a bare 6, so 18:30 unless a word or a habit says
+   the morning. The language of the words themselves decides, not the language of the app or of the rest of the
+   sentence. "Viertel sieben" and "dreiviertel sieben" mean different times in different regions: code does not
+   read them, the model does, and the line shows the time in full as always.
+5. **In a change,** "make that 5 instead", a bare hour takes the half of the time it replaces where that lies in
+   the future; otherwise the table.
+6. The model's form goes through the same rule: it states the hour as it was said and whether it was bare
+   (R-497), and code decides the half.
+
+**R-496. A reminder is changed, moved, paused and ended by saying so.** The grammar read how a reminder is made
+and how one is snoozed. "Make that 5 instead" and "not next week" had no form, so each cost a model request or
+did nothing.
+
+| He says | Code does |
+|---|---|
+| "make that 5 instead", "no, 6", "not at 8, at 9", "move it to Friday", "push it to next week", "an hour later" | A new time for the same reminder |
+| "not next week", "skip Friday", "not today" | A repeating one leaves out every time in that span. A single one that lies in it moves by the same span, to the same weekday and hour |
+| "not on Fridays", "only on weekdays", "every other week instead" | The rule is changed |
+| "pause the gym reminder", "pause it until March", "stop that for now" | Paused, with an end where he gave one. Nothing fires, and nothing that was missed is sent when it goes on |
+| "go on with it", "resume" | Goes on from the next time |
+| "cancel that", "forget the dentist reminder", "stop reminding me to ..." | Ended |
+| "done", "did it", "already paid" | Done, as the button |
+
+1. **What "that" is,** in this order. Said as an answer on the card or the notice of a reminder: that reminder.
+   Said within 10 minutes of a line by which he made or changed a reminder in the same thread: that one. Named by
+   its words ("the gym reminder"): the reminder of that space, not yet done, whose text holds every word he gave,
+   if there is exactly one. Named by its time ("the 5 o'clock one", "tomorrow's"): the same, by its next time.
+2. **When the bot asks.** Only when more than one reminder fits: one card with at most four of them as buttons,
+   each with its text and its next time, and "None of these". It never picks between two. With exactly one it
+   never asks. With none the sentence was perhaps no reminder: it goes to the model like any other message.
+3. **One occurrence or all of it.** On the card of one firing of a repeating reminder, "skip" and "not today" mean
+   this one; "cancel", "stop" and "forget" mean the whole reminder. The line says which, and carries one tap to
+   the other: "Ended 'Gym', every Monday. Only skip this one". No question.
+4. Every change is a new revision of the same reminder, read back in one line with the time in full (R-495), with
+   Undo and Edit. It needs no model, no approval and no signature (R-165), and the apps make it with no network
+   as they make a reminder.
+5. What code cannot read of such a sentence goes to the model, which fills the same typed change; code applies
+   points 1 to 4 to it.
+6. A change of the text itself ("call it ...") is the model's or Edit's. The grammar reads none.
+
+**R-497. Languages of a reminder.** R-445 asked for a grammar in "each language the apps ship in" and section
+4.30 of `06-verification.md` for 300 wordings in each: a second and a third reader to write and to keep, each in
+two programming languages, for sentences a model reads well.
+
+1. **Code reads English.** The tables of the grammar are English. A sentence in any other language is never
+   refused and never answered with a word about languages: the model fills the same typed form in that turn.
+2. **Code checks the time the model states.** The model gives the hour and the minute as they were said, whether
+   the hour was bare, the day, and the words it took them from. Code applies R-494 and R-495, and then compares:
+   every number that stands in those words is in the form; a weekday or a month that is named, by the short
+   lists of names that ship for German and Spanish, is the form's; the time lies in the future. When all of it
+   holds, the reminder exists and is read back like any other. When one does not, nothing is made silently: one
+   card shows what was understood, with "Yes" and "Change".
+3. **The line is written by code** from the typed form, in the language of his device, so what he reads is what
+   will happen, in whatever language he asked.
+4. **The gate is one mixed set of 300,** written by the auditor: at least 250 in English, the rest in German and
+   Spanish, and in it at least 30 bare hours, 30 parts of the day, 40 changes of R-496 and 30 sentences that are
+   no reminder. Code alone reads at least 150 of the English ones and reads none of any language wrongly: a
+   sentence that is not English it leaves alone. With the model at least 291 of the 300 are right, and each of
+   the others says in its line what it understood. The 30 make nothing.
+5. A second language gets tables of its own only by a change request that shows his own reminders in it. The
+   word lists of the finders (L91b) are not touched by this rule.
