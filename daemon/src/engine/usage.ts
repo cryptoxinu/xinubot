@@ -12,7 +12,12 @@ export interface Scope {
 }
 
 export const ALL: Scope = { where: '1', params: [] };
-export const UNATTENDED: Scope = { where: 'r.attended = 0', params: [] };
+/** How the step ids of quiet work begin (`Budget.quiet`). */
+export const QUIET = 'quiet:';
+export const UNATTENDED: Scope = {
+  where: `(r.attended = 0 OR u.step_id GLOB '${QUIET}*')`,
+  params: [],
+};
 export const ofBot = (bot: string): Scope => ({ where: 'r.bot = ?', params: [bot] });
 export const ofAutomation = (bot: string, slug: string): Scope => ({
   where: 'a.bot = ? AND a.automation = ?',
@@ -25,7 +30,7 @@ export const shownTo = (deviceId: string): Scope => ({
 });
 /** A run with everything below it. */
 export const ofTree = (runId: string): Scope => ({
-  where: `r.id IN (WITH RECURSIVE below (id) AS (
+  where: `u.step_id NOT GLOB '${QUIET}*' AND r.id IN (WITH RECURSIVE below (id) AS (
       VALUES (?) UNION SELECT runs.id FROM runs JOIN below ON runs.parent_id = below.id) SELECT id FROM below)`,
   params: [runId],
 });

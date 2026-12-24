@@ -2,7 +2,7 @@
 
 import type { RouteId } from './index.ts';
 import type { Validator } from '../../src/validator.ts';
-import { validateAccountRequest, validateAccountsQuery, validateArchiveRequest, validateAuditQuery, validateAutomationPutRequest, validateAutomationStateRequest, validateBackupTestRequest, validateBotRemoveRequest, validateCardAnswerRequest, validateDecisionRequest, validateDropApprovalRequest, validateEnrolRequest, validateEntitiesQuery, validateEntityMergeRequest, validateEntitySplitRequest, validateEntityVoiceRequest, validateEveryoneApplyRequest, validateEveryonePreviewRequest, validateEveryoneUndoRequest, validateFileEditRequest, validateForgetRequest, validateHelloRequest, validateHomeFileQuery, validateHomeHistoryQuery, validateHomeRevertRequest, validateHookRequest, validateImportRequest, validateLedgerRequest, validateMemorySearchQuery, validateMessageRequest, validateModelChoiceQuery, validateModelChoiceRequest, validateModelsQuery, validateOAuthFinishRequest, validateOAuthStartRequest, validateOperation, validatePolicyConfirmRequest, validatePolicyDeclineRequest, validatePolicyPendingRequest, validatePrepareRequest, validatePriceRequest, validateProposalResolveRequest, validateProposalsQuery, validatePurgeRequest, validatePushRequest, validateReauthRequest, validateRecordHistoryQuery, validateRecordUndoRequest, validateSecretRequest, validateSignedOperation, validateSignedPairing, validateSnapshotQuery, validateStatePut, validateStateQuery, validateSteerRequest, validateSyncQuery, validateTasksQuery, validateThreadEventsQuery, validateThreadModelRequest, validateThreadRequest, validateTrackerEditRequest, validateTrackerQuery, validateViewActRequest, validateViewQuery, validateWikiLineRequest, validateWikiPageRequest, validateWikiQuery, validateWikiSourceRequest } from './validators.ts';
+import { validateAccountRequest, validateAccountsQuery, validateAddFactRequest, validateArchiveRequest, validateAudienceRequest, validateAuditQuery, validateAutomationPutRequest, validateAutomationStateRequest, validateBackupTestRequest, validateBotRemoveRequest, validateCardAnswerRequest, validateDecisionRequest, validateDropApprovalRequest, validateEnrolRequest, validateEntitiesQuery, validateEntityMergeRequest, validateEntitySplitRequest, validateEntityVoiceRequest, validateEveryoneApplyRequest, validateEveryonePreviewRequest, validateEveryoneUndoRequest, validateFileEditRequest, validateForgetRequest, validateHelloRequest, validateHomeFileQuery, validateHomeHistoryQuery, validateHomeRevertRequest, validateHookRequest, validateHouseActRequest, validateHouseCandidatePatch, validateHouseGroupPatch, validateHousePairRequest, validateHousePartPatch, validateHouseReadRequest, validateHouseRoomPatch, validateHouseSceneRequest, validateImportRequest, validateLedgerRequest, validateMemorySearchQuery, validateMessageRequest, validateModelChoiceQuery, validateModelChoiceRequest, validateModelsQuery, validateOAuthFinishRequest, validateOAuthStartRequest, validateOperation, validatePolicyConfirmRequest, validatePolicyDeclineRequest, validatePolicyPendingRequest, validatePrepareRequest, validatePriceRequest, validateProposalResolveRequest, validateProposalsQuery, validatePurgeRequest, validatePushRequest, validateReauthRequest, validateRecordHistoryQuery, validateRecordUndoRequest, validateSecretRequest, validateSignedOperation, validateSignedPairing, validateSnapshotQuery, validateStatePut, validateStateQuery, validateSteerRequest, validateSyncQuery, validateTasksQuery, validateThreadEventsQuery, validateThreadModelRequest, validateThreadRequest, validateTrackerEditRequest, validateTrackerQuery, validateVaultPutBackRequest, validateVaultSaveRequest, validateViewActRequest, validateViewQuery, validateWikiLineRequest, validateWikiPageRequest, validateWikiQuery, validateWikiSourceRequest } from './validators.ts';
 
 export interface RouteCheck {
   /** Null: no body, bytes, or JSON of any form. */
@@ -71,6 +71,8 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /policy/confirm": { body: validatePolicyConfirmRequest, query: null, whole: [] },
   "GET /memory/search": { body: null, query: validateMemorySearchQuery, whole: ["places"] },
   "POST /memory/forget": { body: validateForgetRequest, query: null, whole: [] },
+  "POST /memory/audience": { body: validateAudienceRequest, query: null, whole: [] },
+  "POST /memory/facts": { body: validateAddFactRequest, query: null, whole: [] },
   "POST /memory/purge": { body: validatePurgeRequest, query: null, whole: [] },
   "GET /entities": { body: null, query: validateEntitiesQuery, whole: [] },
   "POST /entities/{id}/merge": { body: validateEntityMergeRequest, query: null, whole: [] },
@@ -115,9 +117,25 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "GET /blobs/{sha}": { body: null, query: null, whole: [] },
   "POST /push/register": { body: validatePushRequest, query: null, whole: [] },
   "WS /computer/{id}": { body: null, query: null, whole: [] },
+  "POST /vault/items/{id}/put-back": { body: validateVaultPutBackRequest, query: null, whole: [] },
+  "POST /vault/items/{id}/forget": { body: validateOperation, query: null, whole: [] },
+  "POST /vault/save": { body: validateVaultSaveRequest, query: null, whole: [] },
   "POST /secrets/{name}": { body: validateSecretRequest, query: null, whole: [] },
   "GET /devices": { body: null, query: null, whole: [] },
   "POST /devices/enrol": { body: validateEnrolRequest, query: null, whole: [] },
   "POST /devices/{id}/revoke": { body: validateOperation, query: null, whole: [] },
   "POST /devices/{id}/drop-approval": { body: validateDropApprovalRequest, query: null, whole: [] },
+  "GET /house": { body: null, query: null, whole: [] },
+  "POST /house/act": { body: validateHouseActRequest, query: null, whole: [] },
+  "POST /house/read": { body: validateHouseReadRequest, query: null, whole: [] },
+  "POST /house/find": { body: validateOperation, query: null, whole: [] },
+  "POST /house/pair": { body: validateHousePairRequest, query: null, whole: [] },
+  "DELETE /house/devices/{id}": { body: validateOperation, query: null, whole: [] },
+  "POST /house/scenes": { body: validateHouseSceneRequest, query: null, whole: [] },
+  "POST /house/remove": { body: validateSignedOperation, query: null, whole: [] },
+  "POST /house/parts/{id}/no-heat": { body: validateSignedOperation, query: null, whole: [] },
+  "PATCH /house/parts/{id}": { body: validateHousePartPatch, query: null, whole: [] },
+  "PATCH /house/rooms/{id}": { body: validateHouseRoomPatch, query: null, whole: [] },
+  "PATCH /house/groups/{id}": { body: validateHouseGroupPatch, query: null, whole: [] },
+  "PATCH /house/candidates/{id}": { body: validateHouseCandidatePatch, query: null, whole: [] },
 };

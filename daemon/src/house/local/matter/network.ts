@@ -1,0 +1,86 @@
+import {
+  type Bytes,
+  ChannelType,
+  InterfaceType,
+  Network,
+  NetworkError,
+  NoAddressAvailableError,
+  type NetworkInterface,
+  type NetworkInterfaceDetails,
+  type UdpSocket,
+  type UdpSocketOptions,
+} from '@matter/general';
+import type { DatagramSocket, LocalDialer } from '../../ports.ts';
+import { readAddress } from '../address.ts';
+
+/** The name under which matter.js knows the home. There is no other interface for it. */
+const HOME = 'home';
+const MDNS_PORT = 5353;
+/** What a home carries in one datagram without cutting it: Matter's own limit, and mDNS's. */
+const MOST = { home: 1232, mdns: 1500 } as const;
+
+/**
+ * The network as matter.js sees it: datagrams through `LocalDialer` and nothing else. It gets no TCP and no list of this
+ * machine's interfaces, so what it could reach is what the dialer lets through.
+ */
+export class HouseNetwork extends Network {
+  readonly #dialer: LocalDialer;
+
+  constructor(dialer: LocalDialer) {
+    super();
+    this.#dialer = dialer;
+  }
+
+  getNetInterfaces(): NetworkInterface[] {
+    return [{ name: HOME, type: InterfaceType.Ethernet }];
+  }
+
+  getIpMac(): NetworkInterfaceDetails {
+    const own = this.#dialer.own();
+    const of = (family: 4 | 6): string[] => own.filter((a) => readAddress(a)?.family === family);
+    // Only a device that announces itself needs its hardware address. A controller does not, and it says none.
+    return { mac: '02:00:00:00:00:00', ipV4: of(4), ipV6: of(6) };
+  }
+
+  async createUdpSocket(o: UdpSocketOptions): Promise<UdpSocket> {
+    const family = o.type === 'udp4' ? 4 : 6;
+    if (!this.#dialer.own().some((a) => readAddress(a)?.family === family))
+      throw new NoAddressAvailableError(`the home has no address of ${o.type}`);
+    if (o.listeningPort === MDNS_PORT)
+      return asMatterSocket(await this.#dialer.udp('mdns', { family }), 'mdns');
+    return asMatterSocket(await this.#dialer.udp('home', { family, port: o.listeningPort ?? 0 }), 'home');
+  }
+}
+
+const isGroup = (address: string): boolean => address === '224.0.0.251' || /^ff02::fb(%|$)/i.test(address);
+
+function asMatterSocket(socket: DatagramSocket, to: 'mdns' | 'home'): UdpSocket {
+  return {
+    maxPayloadSize: MOST[to],
+    port: socket.port,
+    addMembership: () => undefined,
+    dropMembership: () => undefined,
+    onData(listener) {
+      const off = socket.onDatagram((d) => listener(HOME, d.address, d.port, d.data as Bytes));
+      return {
+        close: () => {
+          off();
+          return Promise.resolve();
+        },
+      };
+    },
+    async send(address, port, data) {
+      const bytes = data as Uint8Array;
+      try {
+        await (to === 'mdns' && isGroup(address)
+          ? socket.send(bytes)
+          : socket.send(bytes, { address, port }));
+      } catch (e) {
+        throw new NetworkError('the datagram was not sent', { cause: e });
+      }
+    },
+    close: () => socket.close(),
+    supports: (type, address) =>
+      type === ChannelType.UDP && (address === undefined || readAddress(address)?.family === socket.family),
+  };
+}

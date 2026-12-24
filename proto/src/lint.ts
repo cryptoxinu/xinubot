@@ -42,7 +42,7 @@ function shapeOf(n: Node): string {
 }
 
 const FILE_KEYS = ['$schema', '$id', '$defs', 'x-closed', 'events', 'cards', 'routes', 'methods'];
-const ROUTE = /^(GET|POST|PUT|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
+const ROUTE = /^(GET|POST|PUT|PATCH|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
 
 /** Checks the files against the allowed subset of JSON Schema and the rules of this protocol. */
 export function lintSchema(raw: RawSchema): Problem[] {
@@ -261,10 +261,10 @@ function checkRoute(
 
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
-  ...['resolve', 'release', 'device'],
+  ...['resolve', 'release', 'device', 'house_remove', 'house_no_heat'],
 ] as const;
 
-const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag'];
+const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];
 const SQL_NAME = /^[a-z][a-z0-9_]*$/;
 
 export function lintStore(store: StoreSchema): Problem[] {
@@ -292,8 +292,10 @@ export function lintStore(store: StoreSchema): Problem[] {
     }
   }
   for (const [name, f] of Object.entries(store.fts)) {
-    const source = store.tables[f.source];
-    if (source === undefined || f.columns.some((c) => !(c in source.columns))) say('fts-source', name);
+    const sources = [f.source].flat().map((s) => store.tables[s]);
+    const lacks = (s: (typeof sources)[number]): boolean =>
+      s === undefined || (!Array.isArray(f.source) && f.columns.some((c) => !(c in s.columns)));
+    if (sources.some(lacks)) say('fts-source', name);
   }
   for (const [path, p] of Object.entries(store.paths)) {
     if (!['content', 'metadata', 'by_column'].includes(p.mark)) say('mark-missing', path);

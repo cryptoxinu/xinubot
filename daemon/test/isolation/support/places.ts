@@ -31,8 +31,8 @@ interface Column {
 }
 export interface Inventory {
   tables: Record<string, Record<string, Column>>;
-  /** Each mirror of the full-text search with its columns. */
-  mirrors: Record<string, { source: string; columns: string[] }>;
+  /** Each mirror of the full-text search with its columns. One of several tables is written by their own triggers. */
+  mirrors: Record<string, { source: string | string[]; columns: string[] }>;
   paths: Record<string, string>;
   routes: string[];
 }
