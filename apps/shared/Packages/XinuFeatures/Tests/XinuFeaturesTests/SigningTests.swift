@@ -70,6 +70,9 @@ import XinuVerify
     model.end(of: once, isVisible: true)
     #expect(!model.canSign, "the end of the smaller sheet is not the end of this one")
     #expect(model.covering.isEmpty)
+    model.end(of: model.reading, isVisible: true)
+    model.changeLimits()
+    #expect(!model.canSign, "the switches are to be read too")
     model.set(.disclosure, true)
     #expect(model.covering.isEmpty, "it was not offered")
     model.set(.tainted, true)
@@ -175,12 +178,14 @@ import XinuVerify
     let task = try await follow(model, demo)
     defer { task.cancel() }
     model.choice = .always
+    model.changeLimits()
     model.set(.tainted, true)
     model.end(of: model.reading, isVisible: true)
     let other = Samples().floorApproval("act_01JZ0000000000000000000001")
     await demo.daemon.update(model.item.card!.id) { $0.body = other }
     try await eventually("the new one is shown") { model.approval?.floor == true }
     #expect(model.choice == .once && model.covering.isEmpty && !model.canSign)
+    #expect(!model.changesLimits)
     // One that does not hold what it says is not shown at all.
     await demo.daemon.update(model.item.card!.id) {
       guard case .approval(var body) = $0.body else { return }
@@ -364,6 +369,38 @@ import XinuVerify
     await model.sign()
     #expect(model.problem == nil)
     try await eventually("signed") { try await decisions(demo).count == 1 }
+  }
+
+  /// The end of the short sheet is on screen while the Mac still works on what is to be signed.
+  @Test func nothingIsReadBeforeItIsThere() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn { $0.holds = "/drafts" }
+    let model = SigningModel(
+      SigningItem(
+        request: .draft(
+          draftId: "dft_1", rev: 3, target: .mail(Samples.mail), text: Samples.draftText), card: nil
+      ),
+      workspace: workspace
+    ) {}
+    let end = model.end
+    let task = Task { await model.load() }
+    try await eventually("asked") {
+      await demo.daemon.seen.contains { $0.path.hasPrefix("/drafts") }
+    }
+    let reading = model.reading
+    model.end(of: reading, isVisible: true)
+    await demo.daemon.letGo()
+    await task.value
+    guard case .decision = model.content else {
+      Issue.record("not prepared")
+      return
+    }
+    // The sheet draws a new end, and what the old one says comes too late.
+    #expect(model.end != end)
+    model.end(of: reading, isVisible: true)
+    #expect(!model.wasReadToTheEnd && !model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
   }
 
   @Test func aTargetThatChangedOnTheWayIsShown() async throws {

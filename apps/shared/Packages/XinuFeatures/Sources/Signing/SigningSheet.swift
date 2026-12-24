@@ -39,9 +39,9 @@ struct SigningSheet: View {
           RoundButton("Close", "xmark", place: .flat, id: "signing.close") { model.dismiss() }
         }
       }
-      content
+      SigningPage(model: model, stage: stage, workspace: workspace, bots: bots)
     } foot: { toEnd in
-      SigningFoot(model: model, turn: turn, toEnd: toEnd)
+      SigningFoot(model: model, isLive: workspace.link.isLive, turn: turn, toEnd: toEnd)
     }
     .id(model.choice)
     .transition(reduceMotion ? .opacity : .push(from: model.choice == .once ? .leading : .trailing))
@@ -63,7 +63,16 @@ struct SigningSheet: View {
     }
   }
 
-  @ViewBuilder private var content: some View {
+}
+
+/// What the sheet says over its buttons. Everything on it is read before it can be signed.
+struct SigningPage: View {
+  let model: SigningModel
+  let stage: Stage
+  let workspace: Workspace
+  let bots: [BotFace]
+
+  var body: some View {
     switch model.content {
     case .loading:
       SheetQuestion(question: "One moment")
@@ -71,7 +80,7 @@ struct SigningSheet: View {
         .padding(.top, Space.xs)
     case .refused(let why):
       SheetQuestion(question: "This cannot be signed")
-      Text(why).font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+      Text(why).exactly().font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
     case .decision(let approval, let differences):
       let bot = bots.first { $0.slug == approval.content.bot }
       if let grant = model.grant {
@@ -177,7 +186,7 @@ private struct ActPage: View {
     .padding(.top, Space.m)
   }
 
-  private static func words(_ difference: DraftDifference) -> LocalizedStringKey {
+  private static func words(_ difference: DraftDifference) -> LocalizedStringResource {
     switch difference {
     case .account: "The account is not the one you saw in the draft."
     case .recipients: "The recipients are not the ones you saw in the draft."
@@ -220,13 +229,22 @@ private struct GrantPage: View {
         [act, ActionWords.place(approval.content.target)?.words]
           .compactMap(\.self).joined(separator: ", ")
           + (ActionWords.excerpt(approval.payloadText).map { "\n" + $0 } ?? ""))
-      ForEach(GrantWords.fields(grant, bot: bot?.name, now: now, saysCovers: false)) {
+      ForEach(
+        GrantWords.fields(grant, bot: bot?.name, now: now, saysCovers: !model.changesLimits)
+      ) {
         SignedFact($0.name, $0.value, bot: $0.id == "Who" ? bot : nil)
       }
-      ForEach([GrantSwitch.tainted, .disclosure], id: \.self) { covers($0) }
+      if model.changesLimits { ForEach(Self.limits, id: \.self) { covers($0) } }
     }
     .padding(.top, Space.l)
+    // The usual permission keeps both limits. To widen it is a step of its own.
+    if !model.changesLimits, Self.limits.contains(where: model.isOffered) {
+      QuietAction(to: Text("Change the limits"), id: "signing.limits") { model.changeLimits() }
+        .frame(minHeight: Size.touch)
+    }
   }
+
+  private static let limits: [GrantSwitch] = [.tainted, .disclosure]
 
   private func covers(_ kind: GrantSwitch) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
@@ -281,9 +299,10 @@ private struct OwnerPage: View {
     }
     ForEach(Array(OwnerWords.automations(request).enumerated()), id: \.offset) { _, item in
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text(MarkedText.attributed(item.slug)).font(Letters.message.medium)
-        Text(MarkedText.attributed("\(item.bot), version \(item.version)")).font(Letters.second)
-        Text(verbatim: item.digest).font(Letters.codeSmall).foregroundStyle(Tint.text2)
+        Text(MarkedText.attributed(item.slug)).exactly().font(Letters.message.medium)
+        Text(MarkedText.attributed("\(item.bot), version \(item.version)")).exactly()
+          .font(Letters.second)
+        Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
       }
       .padding(.top, Space.card)
       .accessibilityElement(children: .combine)
@@ -293,8 +312,9 @@ private struct OwnerPage: View {
 
 /// One black pill that names the act, below it "Always" and "Not now". The pill is grey until the end of the page was
 /// on screen.
-private struct SigningFoot: View {
+struct SigningFoot: View {
   let model: SigningModel
+  let isLive: Bool
   let turn: (ApprovalDecision) -> Void
   let toEnd: () -> Void
 
@@ -308,7 +328,7 @@ private struct SigningFoot: View {
           Task { await model.sign() }
         } words: {
           PillWords(
-            title: Text(MarkedText.attributed(title)),
+            title: Text(MarkedText.attributed(title)).exactly(),
             symbol: Compat.isPhone ? "faceid" : "touchid")
         }
         .disabled(!model.canSign)
@@ -343,29 +363,43 @@ private struct SigningFoot: View {
             QuietAction(
               to: Text(
                 MarkedText.attributed(
-                  choice == .task ? "For the rest of this task" : GrantWords.always(grant.subject))),
+                  choice == .task ? "For the rest of this task" : GrantWords.always(grant.subject))
+              ).exactly(),
               id: "signing.choice.\(choice.rawValue)"
             ) { turn(choice) }
             .frame(minHeight: Size.touch)
           }
         }
         .disabled(!model.wasReadToTheEnd)
-        HStack(spacing: Space.xxl) {
+        pair {
           SheetWord("Not now", id: "signing.deny") { Task { await model.deny() } }
           if approval.choices.contains(.never) {
-            SheetWord("Never", .danger, id: "signing.never") { Task { await model.never() } }
+            // A rule for the time to come, which is signed like any other.
+            SheetWord("Never allow this", .danger, id: "signing.never") {
+              Task { await model.never() }
+            }
+            .disabled(!isLive)
           }
         }
       } else {
         SheetWord("Back", id: "signing.back") { turn(.once) }
       }
     } else {
-      HStack(spacing: Space.xxl) {
+      pair {
         SheetWord("Not now", id: "signing.not_now") { model.dismiss() }
         if model.change != nil {
           SheetWord("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
         }
       }
+    }
+  }
+
+  /// Two words side by side, or below each other when the letters are large.
+  private func pair(@ViewBuilder _ words: () -> some View) -> some View {
+    let words = words()
+    return ViewThatFits(in: .horizontal) {
+      HStack(spacing: Space.xxl) { words }
+      VStack(spacing: 0) { words }
     }
   }
 

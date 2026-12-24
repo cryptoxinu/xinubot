@@ -11,6 +11,7 @@ private struct NameLines: ViewModifier {
 
   func body(content: Content) -> some View {
     let isLargest = textSize.isAccessibilitySize
-    content.lineLimit(isLargest ? 3 : 1).minimumScaleFactor(isLargest ? Fade.shrinkName : 1)
+    content.exactly().lineLimit(isLargest ? 3 : 1).minimumScaleFactor(
+      isLargest ? Fade.shrinkName : 1)
   }
 }

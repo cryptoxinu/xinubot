@@ -129,6 +129,19 @@ import XinuSync
     }
   }
 
+  /// Beside another device or a refusal nobody can say that it was done.
+  @Test func anApprovalWasAnswered() {
+    #expect(Words.done(Samples().card(Samples().approval(), state: .resolved)) == "Answered")
+    #expect(Words.done(Samples().card(Samples.draft(state: .discarded))) == "Discarded")
+  }
+
+  /// A file that is too large to be loaded unasked still says what it is.
+  @Test func aFileThatWaitsSaysItsSize() {
+    let file = ShownFile(FileCard(blob: "aa", name: "Harbour plans.pdf", preview: "3 pages"))
+    #expect(file.facts == "PDF · 3 pages")
+    #expect(file.waiting(31_000_000).facts == "PDF · 31 MB")
+  }
+
   @Test func timesOfATripAreThoseOfThePlace() {
     #expect(
       LocalTime.range(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
