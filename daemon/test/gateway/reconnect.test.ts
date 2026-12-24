@@ -85,6 +85,7 @@ test('reconnect.tally: a refusal is never taken for a lost connection, nor a fai
   await fails({ code: 'ETIMEDOUT', syscall: 'connect' });
   await fails({ code: 'EADDRNOTAVAIL', syscall: 'connect' }, 1);
   await fails({ code: 'ETIMEDOUT' }, 1);
+  await fails({ code: 'ETIMEDOUT', syscall: 'read' });
   await fails({ code: 'EMFILE' }, 1);
   await fails({ code: 'ECONNRESET' });
   await fails({ code: 'conflict' }, 1);
@@ -98,7 +99,12 @@ test('reconnect.tally: a refusal is never taken for a lost connection, nor a fai
       ],
     ],
   );
-  assert.deepEqual(tally.unexpected, ['send: EMFILE no', 'send: ECONNRESET no', 'send: conflict no']);
+  assert.deepEqual(tally.unexpected, [
+    'send: ETIMEDOUT no',
+    'send: EMFILE no',
+    'send: ECONNRESET no',
+    'send: conflict no',
+  ]);
 });
 
 for (let seed = FIRST; seed < FIRST + SEEDS; seed++) {

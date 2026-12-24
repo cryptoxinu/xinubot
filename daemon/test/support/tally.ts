@@ -1,3 +1,4 @@
+/** How a connect fails, for an error that does not name its call. */
 const CONNECT_CODES: ReadonlySet<string> = new Set(['EADDRNOTAVAIL', 'ETIMEDOUT', 'ECONNREFUSED']);
 /** How a request ends whose own connection was dropped. */
 const DROP_CODES: ReadonlySet<string> = new Set(['ECONNRESET', 'ECONNABORTED', 'EPIPE']);
@@ -19,7 +20,7 @@ export class Tally {
     } catch (e) {
       const { code = '', syscall = '', message } = e as Error & { code?: string; syscall?: string };
       // First, as a drop at the same time does not explain why a connection never came about.
-      if (syscall === 'connect' || CONNECT_CODES.has(code)) {
+      if (syscall === 'connect' || (syscall === '' && CONNECT_CODES.has(code))) {
         const key = `${phase} ${code}`;
         this.connects.set(key, (this.connects.get(key) ?? 0) + 1);
       } else if (DROP_CODES.has(code) && dropped() !== before) this.drops++;
