@@ -4,6 +4,7 @@ import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
+import { modelControlModule } from './model-control/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
@@ -28,6 +29,8 @@ export const modules = (o: {
   { module: storeModule(o) },
   { module: helperModule(o), whenPaused: true },
   { module: modelsModule() },
+  // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
+  { module: modelControlModule() },
   { module: agentLoopModule() },
   // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
   { module: claudePlanModule() },

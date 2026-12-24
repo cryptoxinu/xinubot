@@ -40,7 +40,12 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const sessions = new Sessions({ clock, log, store, blobs, sources, harness: texts.harness });
       const contexts = new Contexts(clock, store, blobs);
       const control = () => h.optional('modelControl');
-      const resolveModels = modelResolver({ store, sources, control });
+      const resolveModels = modelResolver({
+        store,
+        sources,
+        control,
+        choice: () => h.optional('modelChoice'),
+      });
       const noteOf = noteReader({ log, redactor, pictures: () => h.optional('pictures') });
       const common = {
         noteOf,

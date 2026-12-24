@@ -39,3 +39,4 @@ export { MODEL_CHOICES_SQL, MODEL_CHOICES_REVISION_ID, modelChoicesMigration } f
 export { refLabel, roleLabel, scopeLabel } from './labels.ts';
 export { formatMicro, renderProfiles, renderResolved, renderUsage } from './cli.ts';
 export { modelPickerCard, type ModelPickerCard, type PickerOption } from './model-command.ts';
+export { modelControlModule, type ModelChoice } from './module.ts';
