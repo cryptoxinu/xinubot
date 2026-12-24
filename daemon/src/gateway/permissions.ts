@@ -66,6 +66,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /policy/confirm': 'key',
   'GET /memory/search': 'read',
   'POST /memory/forget': 'write',
+  'POST /memory/audience': 'write',
+  'POST /memory/facts': 'write',
   'POST /memory/purge': 'key',
   'GET /entities': 'read',
   'POST /entities/{id}/merge': 'write',

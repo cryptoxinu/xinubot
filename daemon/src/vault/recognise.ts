@@ -1,0 +1,128 @@
+import type { RedactKind } from '../ports.ts';
+import { secretsIn } from '../redact/pattern-redactor.ts';
+import { PLACEHOLDERS } from '../redact/patterns.ts';
+import { cueOf } from './cues.ts';
+import { cardParts, forms } from './forms.ts';
+import type { Found, FoundBy } from './kinds.ts';
+export type { Found };
+import { NUMBER_WORDS, bare, isNumber, isOdd, isStrong, tokens } from './text.ts';
+import { company, names, pairs, words } from './words.ts';
+
+interface Place {
+  start: number;
+  end: number;
+}
+
+const FENCED = /^([ \t]{0,3})(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^\1\2[^\n]*$|(?![\s\S]))/gm;
+const STANDS_FOR_ANOTHER = /\[vault: [^\][\n]{0,400}\]/g;
+/**
+ * The text as its words are read: a block of code, a placeholder and a stand-in hold no words of the owner's, and
+ * nothing is read across them. Every place stays the same.
+ */
+const spoken = (text: string): string =>
+  [FENCED, PLACEHOLDERS, STANDS_FOR_ANOTHER].reduce(
+    (t, part) => t.replace(part, (m) => ` ${'.'.repeat(Math.max(0, m.length - 2))} `.slice(0, m.length)),
+    text,
+  );
+
+const NET: Readonly<Record<RedactKind, Pick<Found, 'kind' | 'field'>>> = {
+  api_key: { kind: 'key', field: 'key' },
+  token: { kind: 'key', field: 'key' },
+  private_key: { kind: 'key', field: 'key' },
+  password: { kind: 'login', field: 'password' },
+  card_number: { kind: 'card', field: 'number' },
+  one_time_code: { kind: 'code', field: 'code' },
+};
+/** What the redactor would take out, as something to keep. */
+const net = (text: string, from = 0): Found[] =>
+  secretsIn(text).map((s) => ({ start: from + s.start, end: from + s.end, ...NET[s.kind], by: 'net' }));
+
+const RANK: Readonly<Record<FoundBy, number>> = { owner: 5, form: 4, word: 3, reader: 2, net: 1, pair: 0 };
+const PLAIN = new Set(['user', 'network', 'expiry', 'routing']);
+const isPlainField = (f: Found): boolean => PLAIN.has(f.field);
+/**
+ * Finds that share a character become one, so that no rest of a longer secret stays behind. It is what the surest of
+ * them says, and a secret whenever one of them is.
+ */
+function merge(found: readonly Found[]): Found[] {
+  const out: Found[] = [];
+  for (const f of [...found].sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const last = out.at(-1);
+    if (last === undefined || f.start >= last.end) {
+      out.push({ ...f });
+      continue;
+    }
+    const plain = Number(isPlainField(last)) - Number(isPlainField(f));
+    const surer = plain !== 0 ? plain > 0 : RANK[f.by] > RANK[last.by];
+    if (surer) Object.assign(last, { kind: f.kind, field: f.field, by: f.by });
+    last.end = Math.max(last.end, f.end);
+  }
+  return out;
+}
+
+/** The words of signing in that make a code one that is good for a minute and for nothing after it. */
+const SIGN_IN =
+  /(?<!\p{L})(?:verification|authenticat\w{0,5}|log-?in|sign-?in|one[- ]time|otps?|2fa|mfa|sms|two[- ](?:factor|step)|best(?:ä|ae)tigungs\w{0,6}|verifizierungs\w{0,6}|anmelde\w{0,5}|einmal\w{0,6}|verificatie\w{0,5}|inlog\w{0,5}|verificaci[óo]n|v[ée]rification|verifica[çc][ãa]o|verifica)(?!\p{L})|(?<!\p{L})(?:to|for) (?:sign|log)(?:ging|ing)?[- ]in|(?:verify|confirm) your/iu;
+/** The words of a code that is there to stay. In doubt it is kept (R-311, point 4). */
+const LASTING =
+  /(?<!\p{L})(?:doors?|alarm|gate|garage|locks?|lock ?box|locker|mailbox|safe|entry|building|keypad|combo|combination|backup|recovery|licen[cs]e|activation|membership|company|discount|voicemail|pins?|pincode|access|bike|shed|pass(?:word|wort)|kennwort)(?!\p{L})/iu;
+const AROUND = 60;
+/**
+ * The codes of a sign-in: taken out of a message and not kept (R-313). One is found only with words of signing in on
+ * its own line, and never beside a word for a lock.
+ */
+export function signInCodes(text: string): Place[] {
+  return secretsIn(text)
+    .filter((s) => {
+      if (s.kind !== 'one_time_code') return false;
+      const before =
+        text
+          .slice(Math.max(0, s.start - AROUND), s.start)
+          .split('\n')
+          .at(-1) ?? '';
+      const after = text.slice(s.end, s.end + AROUND).split('\n')[0] ?? '';
+      const around = `${before} ${after}`;
+      return SIGN_IN.test(around) && !LASTING.test(around);
+    })
+    .map(({ start, end }) => ({ start, end }));
+}
+
+/** What the redactor still finds in the parts that stay once `taken` is out. */
+export function leftIn(text: string, taken: readonly Place[]): Found[] {
+  const more: Found[] = [];
+  let at = 0;
+  for (const p of [...taken].sort((a, b) => a.start - b.start)) {
+    if (p.start > at) more.push(...net(text.slice(at, p.start), at));
+    at = Math.max(at, p.end);
+  }
+  return [...more, ...net(text.slice(at), at)];
+}
+
+/** Everything code takes out of the owner's words, in the order of the text (R-312, steps 1 to 3). */
+export function recognise(text: string): Found[] {
+  const said = spoken(text);
+  const list = tokens(said);
+  const byForm = forms(text);
+  const byNet = net(text);
+  const cards = [...byNet, ...byForm].filter((f) => f.kind === 'card').flatMap((c) => cardParts(text, c));
+  const first = [...byForm, ...words(said, list), ...pairs(list), ...cards, ...byNet];
+  let found = merge([...first, ...company(list, first)]);
+  const codes = signInCodes(text);
+  // A value that a code of a sign-in is only a part of is no code of a sign-in.
+  found = found.filter((f) => !codes.some((c) => c.start <= f.start && f.end <= c.end));
+  found = merge(names(list, found));
+  // With one part out, what is left of the text can read as a secret again.
+  for (let more = leftIn(text, [...found, ...codes]); more.length > 0;) {
+    found = merge([...found, ...more]);
+    more = leftIn(text, [...found, ...codes]);
+  }
+  return found;
+}
+
+/** A message in which nothing was found, but which a second reader should see before a provider does. */
+export function suspect(text: string): boolean {
+  const list = tokens(spoken(text));
+  if (list.some((t) => isStrong(t.text))) return true;
+  const named = list.some((t) => cueOf(bare(t.text)) !== undefined);
+  return named && list.some((t) => isOdd(t.text) || isNumber(t.text) || NUMBER_WORDS.has(bare(t.text)));
+}

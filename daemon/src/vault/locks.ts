@@ -1,0 +1,282 @@
+import {
+  type Cue,
+  ANOTHER_NUMBER,
+  BEFORE_A_TIME,
+  OPENS,
+  OTHER_AFTER,
+  OTHER_BEFORE,
+  UNIT,
+  cueOf,
+} from './cues.ts';
+import type { Found } from './kinds.ts';
+import {
+  type Token,
+  bare,
+  endsClause,
+  endsMark,
+  hasDigit,
+  isNumber,
+  isOdd,
+  onlyNumber,
+  trim,
+  trimmed,
+  wordSet,
+} from './text.ts';
+
+const at = (list: readonly Token[], i: number): string => bare(list[i]?.text ?? '');
+const digits = (s: string): string => s.replace(/\D/g, '');
+
+/** "7:30", "18h15", "1200x800": no lock takes it. */
+export const isClockOrSize = (raw: string): boolean =>
+  /^(?:\d{1,2}[:h]\d{2}(?:[ap]m|h)?|\d+x\d+\p{L}*)$/iu.test(trim(raw));
+/** Four figures that can be the time of a day: "0730", "1800", "630". */
+const isTimeLike = (raw: string): boolean => /^(?:[01]?\d|2[0-3])[0-5]\d[?!]*$/.test(trim(raw));
+
+const PRESS =
+  /^(?:types?|enter|press|punch|dial|use|tap|key|put|hit|tippe?|drück(?:e|en)?|gib|nimm|marca|pulsa|teclea|usa|tapez|tape|composez|digita|premi)$/;
+/** "Punch in 4471": here the word before the number belongs to the verb. */
+const isPressed = (list: readonly Token[], i: number): boolean =>
+  at(list, i - 1) === 'in' && PRESS.test(at(list, i - 2));
+
+const NO_COUNT = wordSet(
+  'thanks always this unless perhaps sometimes besides guys folks boys girls yours ours hers theirs does plus',
+  'pals',
+);
+/** "1200 visitors", "4 bolts": what comes after the number is counted. */
+const isCounted = (word: string): boolean => /^\p{Ll}{3,}[^\P{L}su]s$/u.test(word) && !NO_COUNT.has(word);
+
+const STREET = /^(?:street|st|road|rd|avenue|ave|drive|lane|boulevard|blvd|way)$/;
+/** The number from `from` to `to` is a size, a sum or a time. */
+export function isMeasure(list: readonly Token[], from: number, to: number, cue?: Cue): boolean {
+  const next = endsMark(list[to]!) ? '' : at(list, to + 1);
+  if (UNIT.test(at(list, to + 1)) || (cue?.place === true && isCounted(next))) return true;
+  // "6613 Main Street"
+  if ([2, 3].some((k) => STREET.test(at(list, to + k))) && /^\p{Lu}/u.test(list[to + 1]?.text ?? ''))
+    return true;
+  return BEFORE_A_TIME.test(at(list, from - 1)) && !isPressed(list, from);
+}
+
+/** Words of when a thing is open, and of what it costs or holds. */
+const HOURS =
+  /^(?:open|opens|opened|close[sd]?|shuts?|went|rang|rings|geöffnet|offen|abierta|ouverte?|aperto|aperta)$/;
+const COSTS =
+  /^(?:costs?|holds?|weighs?|paid|needs?|fits?|seats?|kostet|wiegt|cuesta|costó|coûte|pesa|costa|costs)$/;
+const PREPOSITION =
+  /^(?:in|on|under|behind|near|next|inside|outside|beside|opposite|auf|unter|hinter|neben)$/;
+const UP_TO = /^(?:to|until|till|through|-|–|bis|à|a|al|alle|às)$/;
+const CHANGED =
+  /^(?:chang(?:e|ed|es)|switch(?:ed)?|moved|reset|updated?|von|geändert|cambió|cambiado|changé|cambiato)$/;
+
+/**
+ * The number at `i` tells something else about the lock at `cue`: when it opens, where it is, what it costs. `linked`
+ * is whether a word such as "is" stands between the two.
+ */
+export function isAboutTheLock(list: readonly Token[], cue: number, i: number, linked: boolean): boolean {
+  const between = list.slice(cue + 1, i).map((t) => bare(t.text));
+  if (between.some((w) => COSTS.test(w))) return true;
+  const changed = list.slice(Math.max(0, cue - 8), i).some((t) => CHANGED.test(bare(t.text)));
+  // "La puerta es de 1998." "Changed from 4471 to 5582" gives two codes.
+  if (!changed && /^(?:de|di|from|aus)$/.test(between.at(-1) ?? '')) return true;
+  // "Gate 4471 is closed": the number is the name of the gate.
+  if (!linked && between.length === 0 && /^(?:is|was|has|ist|war)$/.test(at(list, i + 1))) return true;
+  const raw = list[i]!.text;
+  if (!isTimeLike(raw)) return false;
+  // "We meet at the gate, 1530", "the gate closes 2200". "Alarm 1234" stands side by side.
+  if (!linked && (between.length > 0 || endsMark(list[cue]!))) return true;
+  if (between.some((w) => HOURS.test(w)) && !/^(?:with|to|mit|con|avec|com|met)$/.test(between.at(-1) ?? ''))
+    return true;
+  const hours = UP_TO.test(at(list, i + 1)) || list[i + 1]?.text === '-' || list[i + 1]?.text === '–';
+  if (hours && !changed && isTimeLike(list[i + 2]?.text ?? '')) return true;
+  return isWakeUp(list, cue, between);
+}
+
+/** "Set my alarm to 630" is a wish for a clock. "I set the alarm to 1234" is the code of a house. */
+function isWakeUp(list: readonly Token[], cue: number, between: readonly string[]): boolean {
+  if (!/^alarms?$/.test(at(list, cue))) return false;
+  const lead = list.slice(Math.max(0, cue - 3), cue).map((t) => bare(t.text));
+  const set = lead.findIndex((w) => /^(?:set|move|change|put|snooze)$/.test(w));
+  if (/^(?:my|an|another)$/.test(lead.at(-1) ?? '')) return set >= 0 || between.includes('set');
+  return set >= 0 && !/^(?:i|we|they|he|she|i've|we've)$/.test(at(list, cue - lead.length + set - 1));
+}
+
+/** After "the safe is" a place can follow instead of the code: "in room 4471", "under desk 12". */
+export const saysWhere = (list: readonly Token[], i: number): boolean =>
+  PREPOSITION.test(at(list, i)) && !isNumber(list[i + 1]?.text ?? '');
+/** "Room 4471", "channel 4471": the number belongs to the word before it. */
+export const isNumberOfAnother = (list: readonly Token[], i: number): boolean =>
+  ANOTHER_NUMBER.has(at(list, i - 1));
+
+/** "12 - 34 - 56", "12, 34, 56": the turns of a dial. The place of the last one. */
+export function dialAt(list: readonly Token[], from: number): number | undefined {
+  const isTurn = (i: number): boolean => /^\d{1,2}[,.;?!]?$/.test(list[i]?.text ?? '');
+  if (!isTurn(from)) return undefined;
+  let [last, turns] = [from, 1];
+  while (!endsClause(list[last]!)) {
+    const next = /^[-–/]$/.test(list[last + 1]?.text ?? '') ? last + 2 : last + 1;
+    if (!isTurn(next)) break;
+    last = next;
+    turns++;
+  }
+  return turns >= 3 ? last : undefined;
+}
+
+const BESIDE = wordSet(
+  'to or and not now then it was is the old new instead of previously used be before formerly nicht statt auf zu ist',
+  'war und oder a en no y o era ahora por à et ou pas était e non ora',
+  '',
+);
+/** "Changed from 4471 to 5582", "5582, not 4471": the other code of the same lock, just as long. */
+export function others(list: readonly Token[], from: number, first: Token): Token[] {
+  if (first.end > list[from]!.end || !isNumber(list[from]!.text)) return [];
+  const long = digits(list[from]!.text).length;
+  const out: Token[] = [];
+  let gap = 0;
+  for (let i = from + 1; i < list.length && gap <= 5; i++) {
+    const t = list[i]!;
+    if (isNumber(t.text)) {
+      if (gap === 0 || digits(t.text).length !== long || isMeasure(list, i, i)) break;
+      out.push(trimmed(t));
+      gap = 0;
+    } else if (BESIDE.has(bare(t.text))) gap++;
+    else break;
+    if (endsClause(t)) break;
+  }
+  return out;
+}
+
+const ROOM =
+  /^(?:house|office|building|flat|apartment|gym|pool|basement|cabin|workshop|lobby|haus|büro|casa|oficina|bureau|maison|ufficio)$/;
+const isLock = (w: string): boolean => cueOf(w)?.kind === 'code';
+const IS = /^(?:is|was|ist|es|est|è|é|=)$/;
+/** What can stand between "4471 is" and the name of the lock. */
+const LEADS_TO = wordSet(
+  'the a my our your his her their for to of front back main side new old current correct right der die das den dem für',
+  'zum zur unser mein el la los las del de para mi nuestra le les du pour mon notre il lo per mia code pin',
+);
+const MOST_DIGITS = 10;
+
+/** The value stands before its lock: "type 4471 to open the gate", "4471 opens the gate", "4471 is the gate code". */
+export function before(text: string, list: readonly Token[]): Found[] {
+  const found: Found[] = [];
+  for (const [i, t] of list.entries()) {
+    const long = digits(t.text).length;
+    if (!isNumber(t.text) || long > MOST_DIGITS || isMeasure(list, i, i) || isNumberOfAnother(list, i))
+      continue;
+    if (isTyped(list, i) || opensOrIs(list, i)) {
+      const { start, end } = onlyNumber(text, trimmed(t));
+      found.push({ start, end, kind: 'code', field: 'code', by: 'word' });
+    }
+  }
+  return found;
+}
+
+function isTyped(list: readonly Token[], i: number): boolean {
+  let verb = i - 1;
+  while (verb > i - 4 && /^(?:in|the|code|pin|a|den|el|le|il|with)$/.test(at(list, verb))) verb--;
+  const says = PRESS.test(at(list, verb));
+  // "You get into the office with 9921."
+  const lead = list.slice(Math.max(0, i - 9), i).map((t) => bare(t.text));
+  const gets =
+    /^(?:with|mit|con|avec|com|met)$/.test(lead.at(-1) ?? '') &&
+    lead.some((w) => /^(?:gets?|got|lets?|come|go)$/.test(w)) &&
+    lead.some((w) => /^(?:in|into|inside)$/.test(w));
+  // "You need 6613 to get through the gate."
+  const [to1, does, where] = [1, 2, 3].map((k) => at(list, i + k));
+  const leadsIn =
+    to1 === 'to' &&
+    (/^(?:open|unlock|enter|disarm)$/.test(does ?? '') ||
+      (/^(?:get|go)$/.test(does ?? '') && /^(?:in|into|inside|through|past)$/.test(where ?? '')));
+  if (!says && !gets && !leadsIn) return false;
+  // "Type 1200 words", "use 1200 grit": something is counted when a word of its own follows.
+  const next = at(list, i + 1);
+  if (!endsMark(list[i]!) && next !== '' && !FOLLOWS.has(next)) return false;
+  let from = i;
+  while (from > 0 && i - from < 10 && !endsClause(list[from - 1]!)) from--;
+  let to = i;
+  while (to + 1 < list.length && to - i < 10 && !endsClause(list[to]!)) to++;
+  return list.slice(from, to + 1).some((x, k) => {
+    const w = bare(x.text);
+    return from + k !== i && (!says || from + k !== verb) && (isLock(w) || ROOM.test(w));
+  });
+}
+const FOLLOWS = wordSet(
+  'to for at on in and then if when or but as after once please now by zum für an am und dann para en y pour à et per al',
+);
+
+function opensOrIs(list: readonly Token[], i: number): boolean {
+  if (endsMark(list[i]!)) return false;
+  const next = at(list, i + 1);
+  if (OPENS.test(next))
+    return list.slice(i + 2, i + 7).some((t) => isLock(bare(t.text)) || ROOM.test(bare(t.text)));
+  if (!IS.test(next) && list[i + 1]?.text !== '=') return false;
+  for (let k = i + 2; k < list.length && k <= i + 8; k++) {
+    const w = at(list, k);
+    if (isLock(w)) {
+      if (OTHER_AFTER.has(at(list, k + 1)) || OTHER_BEFORE.has(at(list, k - 1))) return false;
+      const last = list[k + 1] === undefined || endsMark(list[k]!) || !/^\p{L}/u.test(at(list, k + 1));
+      if (last || /^(?:codes?|pin|c[óo]digo|codice|combination|combo)$/.test(w)) return true;
+      continue;
+    }
+    if (!LEADS_TO.has(w) || endsClause(list[k]!)) return false;
+  }
+  return false;
+}
+
+const NO_NAME = wordSet(
+  'this that it here there what which who where how when why he she they we i you nothing something everything security',
+  'length strength changing das dies es hier was wo wie esto eso esta aquí qué ce ça ceci quel questo quello qui',
+);
+/** "Quokka is my password for the bank": a sentence that begins with the value. */
+export function isMyPassword(
+  list: readonly Token[],
+  cue: number,
+  about: (w: string) => boolean,
+): Token | undefined {
+  let from = cue;
+  while (from > 0 && cue - from <= 7 && !endsClause(list[from - 1]!)) from--;
+  const [first, is] = [list[from], at(list, from + 1)];
+  if (first === undefined || cue - from < 3 || cue - from > 7 || !IS.test(is)) return undefined;
+  const w = bare(first.text);
+  if (NO_NAME.has(w) || about(w) || cueOf(w) !== undefined || endsMark(first)) return undefined;
+  if (!/^\p{L}{4,}$/u.test(w) && !isOdd(first.text)) return undefined;
+  if (!/^(?:the|my|our|das|mein|unser|mi|la|nuestra|le|mon|notre|mia)$/.test(at(list, from + 2)))
+    return undefined;
+  const after = list[cue + 1];
+  const ends = after === undefined || endsMark(list[cue]!);
+  return ends || /^(?:for|to|at|on|für|para|pour|per)$/.test(bare(after.text)) ? trimmed(first) : undefined;
+}
+
+const WH =
+  /^(?:what(?:['’]s)?|which|who|where|when|why|how|do|does|did|should|can|could|would|wo|wie|warum|kann|qué|cuál|dónde|quel|quelle|où|qual|dove)$/;
+const VERB_FIRST = /^(?:is|are|was|were|will|have|has|any|hast|ist|war|es|est|è|é)$/;
+const FILLER = /^(?:so|and|but|or|hey|hi|ok|okay|btw|sorry|oh|wait|also|und|y|et|e)$/;
+const ASKS_YOU =
+  /^(?:can|could|would|will|please|kannst|könntest|puedes|podrías|peux-tu|pouvez-vous|puoi|potresti)$/;
+const TELL =
+  /^(?:tell|text|send|message|write|remember|remind|save|store|keep|note|let|say|email|mail|merk|merken|schreib|sag|dile|guarda|recuerda|dis|scrivi|ricorda|add|put|give)$/;
+/** In words. A text without an end to its sentences is read in a moment all the same. */
+const LONGEST_SENTENCE = 60;
+/**
+ * The sentence asks for what the word at `cue` names. "Can you text Kim that …?" asks for something else, and "the gate
+ * is 4471, ok?" gives it.
+ */
+export function asks(list: readonly Token[], cue: number): boolean {
+  let end = cue;
+  while (end < list.length && end - cue < LONGEST_SENTENCE && !/[.!?]$/.test(list[end]!.text)) {
+    if (/[:=]$/.test(list[end]!.text)) return false;
+    end++;
+  }
+  if (!(list[end]?.text.endsWith('?') ?? false)) return false;
+  let from = cue;
+  while (from > 0 && cue - from < LONGEST_SENTENCE && !endsClause(list[from - 1]!)) from--;
+  while (from < cue && FILLER.test(at(list, from))) from++;
+  const lead = list.slice(from, cue + 1).map((t) => bare(t.text));
+  if (lead.some((w) => ASKS_YOU.test(w)) && lead.some((w) => TELL.test(w))) return false;
+  return VERB_FIRST.test(lead[0] ?? '') || lead.some((w) => WH.test(w));
+}
+/** "Is the gate code still 4471?" In a question only a value with a digit counts, and beside the name of a lock only one that ends the sentence. */
+export function givenInQuestion(list: readonly Token[], value: Token, cue: Cue, text: string): boolean {
+  if (!hasDigit(text.slice(value.start, value.end))) return false;
+  const last = list.find((t) => t.start < value.end && value.end <= t.end);
+  return cue.place !== true || (last !== undefined && last.text.endsWith('?'));
+}
