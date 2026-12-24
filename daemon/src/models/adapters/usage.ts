@@ -56,6 +56,8 @@ export class Meter {
   #final = false;
   /** A count that cannot be one, that went down, or that has two values at the end: nobody can say what is right. */
   #torn = false;
+  /** The most that one frame left for a side that it did not state, from its total. */
+  readonly #implied = { all: 0, output: 0 };
 
   constructor(counts: Counts) {
     this.#at = counts;
@@ -72,6 +74,7 @@ export class Meter {
     }
     this.#ended ||= end;
     if (typeof usage !== 'object' || usage === null) return;
+    const now = new Map<string | undefined, number>();
     for (const path of this.#paths) {
       const v = at(usage, path);
       if (v === undefined || v === null) continue;
@@ -80,16 +83,31 @@ export class Meter {
         continue;
       }
       const count = v as number;
+      now.set(path, count);
       const before = this.#said.get(path);
       this.#torn ||= before !== undefined && (before.final ? count !== before.count : count < before.count);
       this.#said.set(path, { count, final: this.#ended });
     }
     this.#final = this.#ended;
+    const total = now.get(this.#at.total);
+    if (total === undefined) return;
+    const { all, output } = this.#sides((path) => now.get(path) ?? null);
+    if (all === null && output !== null) this.#implied.all = Math.max(this.#implied.all, total - output);
+    if (output === null && all !== null) this.#implied.output = Math.max(this.#implied.output, total - all);
+  }
+
+  /** All of the input and all of the output, by the counts that are given; null for a side that is not stated. */
+  #sides(count: (path: string | undefined) => number | null): { all: number | null; output: number | null } {
+    const { inputApart, reasoningApart, cachedRead, cacheWrite, reasoning } = this.#at;
+    const [fresh, answer] = [count(this.#at.input), count(this.#at.output)];
+    const cache = inputApart ? (count(cachedRead) ?? 0) + (count(cacheWrite) ?? 0) : 0;
+    const thought = reasoningApart ? (count(reasoning) ?? 0) : 0;
+    return { all: fresh === null ? null : fresh + cache, output: answer === null ? null : answer + thought };
   }
 
   /**
    * The counts, when they are final and agree with each other and with the answer; else null. A missing side is worked
-   * out from the total.
+   * out from the total. However a side was found, it is never less than what was said of it before.
    */
   usage(): TokenUsage | null {
     if (!this.#final || this.#torn) return null;
@@ -106,17 +124,21 @@ export class Meter {
     const cacheWrite = last(cache.cacheWrite) ?? 0;
     const reasoning = last(thought) ?? 0;
     const total = known(sum);
-    const stated = { input: known(fresh, inputApart), output: known(answer) };
-    let all = stated.input === null ? null : stated.input + (inputApart ? cachedRead + cacheWrite : 0);
-    let output = stated.output === null ? null : stated.output + (reasoningApart ? reasoning : 0);
+    const seen = this.#sides(last);
+    let all = known(fresh, inputApart) === null ? null : seen.all;
+    // Reasoning that is counted beside the answer belongs to the end as the answer does.
+    const whole = !reasoningApart || last(thought) === null || known(thought) !== null;
+    let output = known(answer) === null || !whole ? null : seen.output;
     if (all === null && output !== null && total !== null) all = total - output;
     else if (output === null && all !== null && total !== null) output = total - all;
     if (all === null || output === null) return null;
+    if (all < Math.max(seen.all ?? 0, this.#implied.all)) return null;
+    if (output < Math.max(seen.output ?? 0, this.#implied.output)) return null;
     if (total !== null ? total !== all + output : (last(sum) ?? 0) > all + output) return null;
     if (reasoning > output || (this.#content && output === 0)) return null;
     if (written.reduce((n, p) => n + (last(p) ?? 0), 0) > cacheWrite) return null;
     const input = all - cachedRead - cacheWrite;
-    if (input < 0 || output < 0) return null;
+    if (input < 0) return null;
     const unreported = (['cachedRead', 'cacheWrite'] as const).filter((k) => last(cache[k]) === null);
     return {
       ...{ input, cachedRead, cacheWrite, output, units: {} },

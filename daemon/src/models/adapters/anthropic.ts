@@ -29,9 +29,8 @@ const dialect: Dialect = {
     const f = objOf(raw);
     const type = f['type'];
     const last = type === 'message_delta';
-    // The start states the input. Its output is that of a moment, and can be more than an early refusal then has.
-    const first =
-      type === 'message_start' ? { ...objOf(objOf(f['message'])['usage']), output_tokens: null } : null;
+    // The start states the input, and the output so far.
+    const first = type === 'message_start' ? objOf(f['message'])['usage'] : null;
     return {
       content: type === 'content_block_start' || type === 'content_block_delta',
       end: last && typeof objOf(f['delta'])['stop_reason'] === 'string',

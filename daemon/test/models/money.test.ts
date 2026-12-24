@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Meter } from '../../src/models/adapters/usage.ts';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
@@ -319,6 +320,26 @@ test('usage.final: only counts that come with the end and agree with each other 
       null,
     ],
   ]);
+  // A side that the end leaves out is worked out, and has to stand up to what was said before all the same.
+  const none = { prompt_tokens_details: { cached_tokens: 0, cache_write_tokens: 0 } };
+  const way = (prompt_tokens: number, completion_tokens: number): JsonObject => ({
+    ...{ prompt_tokens, completion_tokens },
+  });
+  const rest = counts({ prompt_tokens: 73, total_tokens: 77, ...none });
+  await bills(t, 'openai_compatible', [
+    ['an output worked out below the one seen', [text('a', way(73, 11)), stop, rest], null],
+    ['an output worked out above it', [text('a', way(73, 1)), stop, rest], { input: 73, output: 4 }],
+    [
+      'an input worked out below the one seen',
+      [text('a', way(73, 1)), stop, counts({ completion_tokens: 11, total_tokens: 80 })],
+      null,
+    ],
+    [
+      'an input below the one that an early total left',
+      [text('a', { completion_tokens: 1, total_tokens: 74 }), stop, counts(tokens(60, 14))],
+      null,
+    ],
+  ]);
   const answered = (usage: JsonObject): Json[] => [
     { type: 'response.created', response: { id: 'r', created_at: 1, model: 'main' } },
     { type: 'response.output_item.added', output_index: 0, item: { type: 'message', id: 'm' } },
@@ -362,6 +383,22 @@ test('usage.final: only counts that come with the end and agree with each other 
     ],
     ['a total below nothing', [thinking(part('a', 11, 'STOP'), { totalTokenCount: -1 })], null],
     ['two ends that differ', [part('a', 4, 'STOP'), part('', 11, 'STOP')], null],
+    [
+      'less than the answer and the reasoning seen',
+      [
+        thinking(part('a', 11), { thoughtsTokenCount: 6, totalTokenCount: null }),
+        thinking(part('b', null, 'STOP'), { promptTokenCount: 50, totalTokenCount: 60 }),
+      ],
+      null,
+    ],
+    [
+      'reasoning that was only seen on the way',
+      [
+        thinking(part('a', 1), { thoughtsTokenCount: 6, totalTokenCount: null }),
+        thinking(part('b', 11, 'STOP'), { totalTokenCount: null }),
+      ],
+      null,
+    ],
   ]);
   const block = (words: string): Json[] => [
     { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
@@ -416,6 +453,43 @@ const refusal = (category: string | null, output = 0): Turn => ({
   ],
 });
 
+test('usage.never_lower: whatever is said and left out, no bill counts less than was seen or followed before', () => {
+  const [none, few, many] = [undefined, 2, 5];
+  const frames = [none, few, many].flatMap((input) =>
+    [none, 1, 3].flatMap((output) =>
+      [none, 1].flatMap((thought) => [none, 5, 6, 8, 9].map((total) => ({ input, output, thought, total }))),
+    ),
+  );
+  for (const reasoningApart of [false, true]) {
+    /** Both sides as far as one frame gives them, the one that it leaves out worked out from its total. */
+    const sides = ({ input, output, thought = 0, total }: (typeof frames)[number]) => {
+      const out = output === undefined ? undefined : output + (reasoningApart ? thought : 0);
+      return {
+        input: input ?? (out === undefined || total === undefined ? 0 : total - out),
+        output: out ?? (input === undefined || total === undefined ? thought : total - input),
+      };
+    };
+    let bills = 0;
+    for (const early of frames)
+      for (const late of frames) {
+        const meter = new Meter({
+          ...{ input: 'input', output: 'output', total: 'total', cachedRead: 'cached', reasoning: 'thought' },
+          ...(reasoningApart ? { reasoningApart } : {}),
+        });
+        meter.see({ content: true, end: false, usage: early });
+        meter.see({ content: false, end: true, usage: late });
+        const bill = meter.usage();
+        if (bill === null) continue;
+        bills += 1;
+        const [a, b] = [sides(early), sides(late)];
+        const said = JSON.stringify([early, late, bill]);
+        assert.ok(bill.input >= Math.max(a.input, b.input), said);
+        assert.ok(bill.output >= Math.max(a.output, b.output), said);
+      }
+    assert.ok(bills > 100);
+  }
+});
+
 test('refusal.billing: equal counts cost nothing or the full price, as the vendor documents it', async (t) => {
   const unbilled = { early: ['cyber', null] };
   const said = refusal(null, 3).events[0] as { raw: Json[] };
@@ -431,22 +505,22 @@ test('refusal.billing: equal counts cost nothing or the full price, as the vendo
       },
     ],
   };
-  const turns = [refusal(null), refusal('cyber'), refusal('bio'), late];
+  // The start of each answer counts one token of output, so an end with none is not the whole of it.
+  const turns = [refusal(null), refusal('cyber'), refusal('bio', 3), late, refusal('bio')];
   const lab = await vendor(t, 'anthropic', turns, { unbilled });
   const costs: unknown[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const events = await lab.ask({ chain: MAIN });
     assert.equal(stopOf(events), 'refused');
     const [bill] = usageOf(events);
-    // What was counted is told in any case.
-    assert.equal(bill?.usage.input, 143);
-    costs.push([bill.costMicro, bill.estimated]);
+    costs.push([bill?.costMicro, bill?.estimated]);
   }
   assert.deepEqual(costs, [
     [0, false],
     [0, false],
-    [286, false],
     [286 + 30, false],
+    [286 + 30, false],
+    [lab.gate.before_[4]?.worstCaseMicro, true],
   ]);
 });
 

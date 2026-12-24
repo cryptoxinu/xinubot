@@ -252,6 +252,7 @@ A model with `"bindsHistory": true` refuses a request as row 1 of rule 27 says.
     the ticket is given back and the request is made anew. `after` runs exactly once for each: with `null` when nothing
     was sent; with the exact cost when the final counts came, whole and coherent, in the form of that wire (a count seen
     on the way is not final, and may grow; the final ones have to agree with each other and with what was said before; a
+    side worked out from the total is held to the same; a
     negative or broken number, or a part above its whole, is no count but makes the bill an estimate); with no cost only where the vendor's own pages say
     that such an end is free (`unbilled` in `vendor-models.json`: at Google 4xx, 5xx and a blocked prompt, at Anthropic
     a refusal before any output in the categories it names); and else with the worst case, `estimated`. One group is
