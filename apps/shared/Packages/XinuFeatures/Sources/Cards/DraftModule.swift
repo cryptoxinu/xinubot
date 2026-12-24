@@ -241,9 +241,7 @@ private struct DraftEditor: View {
         } else {
           DraftHead(draft: model.draft)
         }
-        TextField("Text", text: $text, axis: .vertical).lineLimit(6...).textFieldStyle(.plain)
-          .padding(Space.m)
-          .background(Tint.well, in: .rect(cornerRadius: Corner.small))
+        TextField("Text", text: $text, axis: .vertical).lineLimit(6...).entryLook()
           .accessibilityIdentifier("draft.text")
         Toggle("With your signature", isOn: $withSignature)
           .accessibilityIdentifier("draft.signature")
@@ -257,14 +255,7 @@ private struct DraftEditor: View {
           FileRow(file: ShownFile($0), stage: context.stage)
         }
         DraftNotes(draft: model.draft)
-        Button {
-          save()
-        } label: {
-          Text("Save changes").frame(maxWidth: .infinity, minHeight: Space.xl)
-        }
-        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-        .disabled(!isChanged)
-        .accessibilityIdentifier("draft.save")
+        MainButton("Save changes", .card, id: "draft.save") { save() }.disabled(!isChanged)
       }
     } else {
       DraftView(model: model, context: context)
@@ -273,7 +264,7 @@ private struct DraftEditor: View {
 
   private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text(name).font(.caption).foregroundStyle(Tint.quiet).accessibilityHidden(true)
+      Text(name).font(Letters.label).foregroundStyle(Tint.quiet).accessibilityHidden(true)
       TextField(name, text: value, prompt: Text("None"), axis: .vertical).textFieldStyle(.plain)
       Divider()
     }

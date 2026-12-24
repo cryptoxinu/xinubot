@@ -10,13 +10,9 @@ struct SealBand: View {
   var body: some View {
     HStack(spacing: Space.s) {
       Image(systemName: Mark.seal).imageScale(.large).accessibilityHidden(true)
-      Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+      Text(title).font(Letters.strong).accessibilityAddTraits(.isHeader)
       Spacer(minLength: 0)
-      Button("Close", systemImage: "xmark", action: close)
-        .labelStyle(.iconOnly)
-        .font(.body.weight(.semibold))
-        .frame(minWidth: Size.touch, minHeight: Size.touch)
-        .contentShape(.rect)
+      Button(action: close) { IconLabel("Close", "xmark") }
         .buttonStyle(.plain)
         .accessibilityIdentifier("signing.close")
     }
@@ -28,7 +24,7 @@ struct SealBand: View {
     .background {
       ZStack {
         Tint.seal
-        Guilloche().opacity(0.28)
+        Guilloche().opacity(Fade.seal)
       }.ignoresSafeArea()
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)

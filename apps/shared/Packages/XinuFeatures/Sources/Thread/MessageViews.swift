@@ -15,19 +15,13 @@ struct OwnerBubble: View {
     VStack(alignment: .trailing, spacing: Space.xs) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         switch block {
-        case .text(let text):
-          Text(verbatim: text.text).lineSpacing(Space.hair)
-            .foregroundStyle(Tint.onBubble)
-            .textSelection(.enabled)
-            .padding(.horizontal, Space.l - Space.hair)
-            .padding(.vertical, Space.s + Space.hair)
-            .background(Tint.bubble, in: .rect(cornerRadius: Corner.bubble))
+        case .text(let text): Bubble(text.text)
         case .attachment(let file): AttachmentView(file: file, stage: stage)
         default: EmptyView()
         }
       }
     }
-    .opacity(isWaiting ? 0.6 : 1)
+    .opacity(isWaiting ? Fade.waiting : 1)
     .frame(maxWidth: .infinity, alignment: .trailing)
     .padding(.leading, Space.xxl)
   }
@@ -38,17 +32,15 @@ struct AttachmentView: View {
   let file: AttachmentBlock
   let stage: Stage
   @State private var image: Image?
-  private static let tallest: CGFloat = 260
 
   var body: some View {
     Group {
       if let image {
-        image.resizable().scaledToFit().frame(maxHeight: Self.tallest)
-          .clipShape(.rect(cornerRadius: Corner.bubble))
+        image.resizable().scaledToFit().frame(maxHeight: Size.picture)
+          .clipped(to: .block)
           .accessibilityLabel(Text("Picture: \(file.name)"))
       } else {
-        FileRow(file: ShownFile(file), stage: stage).padding(Space.m)
-          .background(Tint.card, in: .rect(cornerRadius: Corner.bubble))
+        FileRow(file: ShownFile(file), stage: stage).padding(Space.m).ground(.block)
       }
     }
     .task(id: file.blob) {
@@ -68,23 +60,10 @@ struct BotWords: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if startsTurn { TurnHead(bot: bot) }
+      if startsTurn { BotTitle(bot) }
       MarkdownView(text)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
-  }
-}
-
-struct TurnHead: View {
-  let bot: BotFace
-
-  var body: some View {
-    HStack(spacing: Space.s) {
-      Face(bot)
-      Text(bot.name).font(.subheadline.weight(.semibold))
-    }
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(.isHeader)
   }
 }
 
@@ -149,10 +128,8 @@ private struct PeerNote: View {
   let text: String
 
   var body: some View {
-    MarkdownView(text).font(.subheadline).foregroundStyle(Tint.quiet).padding(Space.m)
-      .overlay {
-        RoundedRectangle(cornerRadius: Corner.small).strokeBorder(Tint.hairline)
-      }
+    MarkdownView(text).font(Letters.text).foregroundStyle(Tint.quiet).padding(Space.m).ground(
+      .aside)
   }
 }
 
@@ -160,7 +137,7 @@ struct SystemLine: View {
   let text: Text
 
   var body: some View {
-    text.font(.footnote).foregroundStyle(Tint.quiet).multilineTextAlignment(.center)
+    text.font(Letters.note).foregroundStyle(Tint.quiet).multilineTextAlignment(.center)
       .frame(maxWidth: .infinity)
   }
 }
@@ -203,19 +180,19 @@ struct WaitingMessage: View {
         }
         Text(words).accessibilityIdentifier("message.state")
       }
-      .font(.caption).foregroundStyle(Tint.quiet)
+      .font(Letters.label).foregroundStyle(Tint.quiet)
       if isStuck {
         HStack(spacing: Space.s) {
           // The same words would be refused again. A long press on the message copies them.
           if item.maxBytes == nil {
-            Button("Send again") { act { try await outbox.resend(item.id) } }
-              .accessibilityIdentifier("message.resend")
+            QuietButton("Send again", .line, id: "message.resend") {
+              act { try await outbox.resend(item.id) }
+            }
           }
-          Button("Delete", role: .destructive) { act { try await outbox.discard(item.id) } }
-            .accessibilityIdentifier("message.delete")
+          QuietButton("Delete", .line, role: .destructive, id: "message.delete") {
+            act { try await outbox.discard(item.id) }
+          }
         }
-        .font(.footnote.weight(.semibold))
-        .buttonStyle(.bordered).buttonBorderShape(.capsule)
       }
     }
     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -248,14 +225,14 @@ struct WorkingLine: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if startsTurn { TurnHead(bot: bot) }
+      if startsTurn { BotTitle(bot) }
       HStack(spacing: Space.s) {
         Image(systemName: run.needs == nil ? "ellipsis" : "hand.raised.fill")
-          .font(.title3.weight(.bold))
+          .font(Letters.working)
           .foregroundStyle(run.needs == nil ? bot.colour : Tint.warn)
           .symbolEffect(.variableColor.iterative, isActive: run.needs == nil && !reduceMotion)
           .accessibilityHidden(true)
-        Text(Self.words(run)).font(.subheadline).foregroundStyle(Tint.quiet)
+        Text(Self.words(run)).font(Letters.text).foregroundStyle(Tint.quiet)
           .contentTransition(.opacity)
           .lineLimit(2)
       }

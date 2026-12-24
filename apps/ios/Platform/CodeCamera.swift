@@ -12,7 +12,7 @@ struct CodeCamera: View {
     Group {
       switch permission {
       case .authorized: CameraView(found: found)
-      case .notDetermined: Color.black
+      case .notDetermined: Tint.camera
       default: refused
       }
     }

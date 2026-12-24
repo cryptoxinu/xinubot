@@ -43,10 +43,7 @@ public struct CardFrame: View {
       ) { context.perform($0) }
     }
     .padding(fullScreen ? 0 : Space.l)
-    .background {
-      if !fullScreen { RoundedRectangle(cornerRadius: Corner.card).fill(Tint.card) }
-    }
-    .contain(fullScreen ? nil : Corner.card)
+    .modifier(CardShape(isDrawn: !fullScreen))
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("card.\(card.kind)")
   }
@@ -63,24 +60,16 @@ public struct CardFrame: View {
 
   private func header(canOpen: Bool) -> some View {
     HStack(spacing: Space.s) {
-      Face(bot)
-      VStack(alignment: .leading, spacing: 0) {
-        Text(bot.name).font(.subheadline.weight(.semibold))
-        Text(Words.kind(card.kind)).font(.caption).foregroundStyle(Tint.quiet)
-      }
-      .accessibilityElement(children: .combine)
-      .accessibilityAddTraits(.isHeader)
+      BotTitle(bot, line: Words.kind(card.kind))
       Spacer(minLength: 0)
       if canOpen {
-        Button("Open full screen", systemImage: "arrow.up.left.and.arrow.down.right") {
+        Button {
           stage.opened = card.id
+        } label: {
+          IconLabel(
+            "Open full screen", "arrow.up.left.and.arrow.down.right", font: Letters.lineButton)
         }
-        .labelStyle(.iconOnly)
-        .font(.footnote.weight(.semibold))
-        .foregroundStyle(Tint.quiet)
-        .frame(width: Size.touch, height: Size.touch)
-        .contentShape(.rect)
-        .buttonStyle(.plain)
+        .buttonStyle(.plain).foregroundStyle(Tint.quiet)
         .padding(-Space.m)
       }
     }
@@ -93,7 +82,7 @@ public struct CardFrame: View {
       ? expiry.flatMap { Words.timeLeft(until: $0, now: status.now) } : nil
     let words = ([state, left].compactMap(\.self) + (fullScreen ? Words.labels(labels) : []))
     if !words.isEmpty {
-      Text(words.joined(separator: " · ")).font(.footnote).foregroundStyle(Tint.quiet)
+      Text(words.joined(separator: " · ")).font(Letters.note).foregroundStyle(Tint.quiet)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -108,10 +97,12 @@ public struct CardFrame: View {
   }
 }
 
-extension View {
-  /// Nothing that a module draws leaves its card, so it cannot lie over a neighbour.
-  @ViewBuilder fileprivate func contain(_ corner: CGFloat?) -> some View {
-    if let corner { clipShape(.rect(cornerRadius: corner)) } else { self }
+/// Nothing that a module draws leaves its card, so it cannot lie over a neighbour.
+private struct CardShape: ViewModifier {
+  let isDrawn: Bool
+
+  func body(content: Content) -> some View {
+    if isDrawn { content.ground(.card).clipped(to: .card) } else { content }
   }
 }
 
@@ -119,8 +110,8 @@ extension View {
 struct FallbackCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.xs) {
-      Text("Update the app").font(.body.weight(.medium))
-      Text("This version cannot show this card.").font(.subheadline).foregroundStyle(Tint.quiet)
+      Text("Update the app").font(Letters.lead)
+      Text("This version cannot show this card.").font(Letters.text).foregroundStyle(Tint.quiet)
     }
   }
 }
@@ -145,7 +136,7 @@ struct ActionBar: View {
           ButtonRow { buttons }
         }
         if let reason = actions.compactMap({ Words.disabled($0.effect, status) }).first {
-          Text(reason).font(.footnote).foregroundStyle(Tint.quiet)
+          Text(reason).font(Letters.note).foregroundStyle(Tint.quiet)
         }
       }
       .disabled(busy)
@@ -167,7 +158,7 @@ struct ActionBar: View {
     let first = actions.count > Self.shown ? Array(actions.prefix(Self.shown - 1)) : actions
     ForEach(first) { button($0) }
     if first.count < actions.count {
-      Menu {
+      QuietMenu(.card, id: "action.more") {
         ForEach(actions.dropFirst(first.count)) { action in
           Button(role: action.style == .destructive ? .destructive : nil) {
             tap(action)
@@ -176,62 +167,40 @@ struct ActionBar: View {
           }
           .disabled(Words.disabled(action.effect, status) != nil)
         }
-      } label: {
-        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly).frame(
-          minWidth: Space.xl, minHeight: Space.xl)
+      } words: {
+        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
       }
-      .buttonStyle(.bordered)
-      .buttonBorderShape(.capsule)
-      .accessibilityIdentifier("action.more")
     }
   }
 
   private func choice(_ action: CardAction) -> some View {
-    Button {
-      tap(action)
-    } label: {
-      HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-        Image(systemName: "circle").foregroundStyle(Tint.accent).accessibilityHidden(true)
-        Text(action.title).multilineTextAlignment(.leading)
-        Spacer(minLength: 0)
-      }
-      .padding(Space.m)
-      .frame(minHeight: Size.touch)
-      .background(Tint.well, in: .rect(cornerRadius: Corner.small))
-      .contentShape(.rect)
-    }
-    .buttonStyle(.plain)
-    .accessibilityIdentifier("action.\(action.id)")
+    ChoiceRow(Text(action.title), id: "action.\(action.id)") { tap(action) }
   }
 
   private func button(_ action: CardAction) -> some View {
-    Button(role: action.style == .destructive ? .destructive : nil) {
-      tap(action)
-    } label: {
-      Text(action.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-        .frame(maxWidth: .infinity, minHeight: Space.xl)
+    let id = "action.\(action.id)"
+    return Group {
+      if action.style == .main {
+        MainButton(.card, id: id) {
+          tap(action)
+        } words: {
+          Text(action.title)
+        }
+      } else {
+        QuietButton(.card, role: action.style == .destructive ? .destructive : nil, id: id) {
+          tap(action)
+        } words: {
+          Text(action.title)
+        }
+      }
     }
-    .modifier(MainStyle(isMain: action.style == .main))
-    .buttonBorderShape(.capsule)
+    .lineLimit(1)
     .tint(action.style == .destructive ? Tint.bad : Tint.accent)
     .disabled(Words.disabled(action.effect, status) != nil)
-    .accessibilityIdentifier("action.\(action.id)")
   }
 
   private func tap(_ action: CardAction) {
     if action.confirm == nil { perform(action.effect) } else { asking = action }
-  }
-}
-
-private struct MainStyle: ViewModifier {
-  let isMain: Bool
-
-  func body(content: Content) -> some View {
-    if isMain {
-      content.buttonStyle(.borderedProminent)
-    } else {
-      content.buttonStyle(.bordered)
-    }
   }
 }
 

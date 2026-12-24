@@ -15,7 +15,7 @@ struct NoteLine: View {
   var body: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
       Image(systemName: symbol).foregroundStyle(tint).imageScale(.small).accessibilityHidden(true)
-      text.font(.subheadline).fixedSize(horizontal: false, vertical: true)
+      text.font(Letters.text).fixedSize(horizontal: false, vertical: true)
     }
     .accessibilityElement(children: .combine)
   }
@@ -33,8 +33,8 @@ struct FieldLine: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.hair) {
-      Text(name).font(.caption).foregroundStyle(Tint.quiet)
-      Text(value).font(.subheadline).exactly().fixedSize(horizontal: false, vertical: true)
+      Text(name).font(Letters.label).foregroundStyle(Tint.quiet)
+      Text(value).font(Letters.text).exactly().fixedSize(horizontal: false, vertical: true)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .combine)
@@ -55,7 +55,7 @@ struct DiffView: View {
         Line(line: String(line))
       }
     }
-    .clipShape(.rect(cornerRadius: Corner.small))
+    .clipped(to: .well)
   }
 
   private struct Line: View {
@@ -68,12 +68,12 @@ struct DiffView: View {
     }
 
     var body: some View {
-      Text(MarkedText.attributed(line.isEmpty ? " " : line)).font(.callout.monospaced())
+      Text(MarkedText.attributed(line.isEmpty ? " " : line)).font(Letters.code)
         .foregroundStyle(kind.tint ?? .primary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Space.m)
         .padding(.vertical, Space.hair)
-        .background((kind.tint ?? .clear).opacity(0.1))
+        .background((kind.tint ?? .clear).opacity(Fade.changedLine))
         .background(Tint.well)
         .accessibilityLabel(
           kind.word.map { Text("\(Text($0)): \(String(line.dropFirst()))") } ?? Text(line))

@@ -45,9 +45,9 @@ public enum TableModule: CardModule {
   @MainActor
   private static func table(_ model: TableCard, limit: Int?) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if let title = model.title, !title.isEmpty { Text(title).font(.headline) }
+      if let title = model.title, !title.isEmpty { Text(title).font(Letters.strong) }
       if model.rows.isEmpty {
-        Text("No rows").font(.subheadline).foregroundStyle(Tint.quiet)
+        Text("No rows").font(Letters.text).foregroundStyle(Tint.quiet)
       } else {
         TableGrid(rows: [model.columns] + model.rows, limit: limit)
       }
@@ -83,7 +83,7 @@ public enum ProgressModule: CardModule {
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      if !model.body.title.isEmpty { Text(model.body.title).font(.headline) }
+      if !model.body.title.isEmpty { Text(model.body.title).font(Letters.strong) }
       ForEach(Array(model.body.steps.enumerated()), id: \.offset) { _, step in StepLine(step: step)
       }
     }
@@ -102,7 +102,7 @@ private struct StepLine: View {
       Image(systemName: look.symbol).foregroundStyle(look.tint)
         .contentTransition(.symbolEffect(.replace))
         .accessibilityHidden(true)
-      Text(step.label).font(.subheadline)
+      Text(step.label).font(Letters.text)
         .foregroundStyle(step.state == .todo ? Tint.quiet : Color.primary)
     }
     .accessibilityElement(children: .ignore)

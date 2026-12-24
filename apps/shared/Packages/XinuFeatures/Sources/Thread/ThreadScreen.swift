@@ -40,7 +40,7 @@ public struct ThreadScreen: View {
       .safeAreaInset(edge: .bottom, spacing: 0) {
         Composer(model: model, botName: bot.name, openThread: openThread) { toEnd() }
       }
-      .background(Compat.canvas)
+      .background(Tint.canvas)
       .toolbar { bar }
       .inlineTitle()
       .task { await model.follow() }
@@ -77,6 +77,7 @@ public struct ThreadScreen: View {
             .transition(.opacity)
         }
       }
+      .font(Letters.message)
       .padding(.horizontal, Space.l)
       .padding(.vertical, Space.m)
       .frame(maxWidth: Size.reading + Space.xxl)
@@ -141,11 +142,10 @@ public struct ThreadScreen: View {
 
   private var toTheEnd: some View {
     Button(action: toEnd) {
-      Label("Go to the end", systemImage: "chevron.down").labelStyle(.iconOnly)
-        .font(.body.weight(.semibold)).frame(width: Size.touch, height: Size.touch)
+      IconLabel("Go to the end", "chevron.down")
     }
     .buttonStyle(.plain)
-    .glassEffect(.regular.interactive(), in: .circle)
+    .floating(.button)
     .padding(.bottom, Space.s)
     .transition(.opacity)
     .accessibilityIdentifier("thread.to_end")
@@ -154,8 +154,8 @@ public struct ThreadScreen: View {
   private var empty: some View {
     VStack(spacing: Space.m) {
       Face(bot, size: Size.faceLarge)
-      Text(bot.name).font(.title2.bold())
-      Text("Write a message to begin.").font(.subheadline).foregroundStyle(Tint.quiet)
+      Text(bot.name).font(Letters.page)
+      Text("Write a message to begin.").font(Letters.text).foregroundStyle(Tint.quiet)
     }
     .accessibilityElement(children: .combine)
   }
@@ -164,20 +164,12 @@ public struct ThreadScreen: View {
 
   @ToolbarContentBuilder private var bar: some ToolbarContent {
     ToolbarItem(placement: .principal) {
-      HStack(spacing: Space.s) {
-        Face(bot)
-        VStack(alignment: .leading, spacing: 0) {
-          Text(bot.name).font(.subheadline.weight(.semibold))
-          Text(subtitle).font(.caption2).foregroundStyle(Tint.quiet).lineLimit(1)
-        }
-      }
-      .padding(.leading, Space.xs).padding(.trailing, Space.m).padding(.vertical, Space.xs)
-      // Words of the thread pass below it.
-      .glassEffect(.regular, in: .capsule)
-      .dynamicTypeSize(...DynamicTypeSize.xLarge)
-      .accessibilityElement(children: .combine)
-      .accessibilityAddTraits(.isHeader)
-      .accessibilityIdentifier("thread.title")
+      BotTitle(bot, line: subtitle).lineLimit(1)
+        .padding(.leading, Space.xs).padding(.trailing, Space.m).padding(.vertical, Space.xs)
+        // Words of the thread pass below it.
+        .floating(.title)
+        .dynamicTypeSize(...DynamicTypeSize.xLarge)
+        .accessibilityIdentifier("thread.title")
     }
     ToolbarItem(placement: .primaryAction) {
       Menu {

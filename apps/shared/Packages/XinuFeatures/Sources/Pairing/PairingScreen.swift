@@ -26,7 +26,7 @@ public struct WelcomeScreen: View {
   public var body: some View {
     Steps {
       Face(.app, size: Size.faceLarge).padding(.bottom, Space.s)
-      Text("Xinu Bot").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+      Text("Xinu Bot").font(Letters.hero).accessibilityAddTraits(.isHeader)
       if wasRevoked {
         Text(
           "This \(Compat.deviceWord) was removed on another device. Its keys and everything it held are gone."
@@ -86,16 +86,15 @@ public struct PairingScreen: View {
     case .waiting:
       Steps {
         ProgressView().controlSize(.large)
-        Text("Now confirm on your Mac").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        StepTitle("Now confirm on your Mac")
         Text("Nothing is paired until both sides have said yes.").foregroundStyle(Tint.quiet)
       } buttons: {
       }
       .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.waiting")
     case .done:
       Steps {
-        Image(systemName: "checkmark.circle.fill").font(.largeTitle).imageScale(.large)
-          .foregroundStyle(Tint.good).accessibilityHidden(true)
-        Text("Paired").font(.title2.bold())
+        StepMark(symbol: "checkmark.circle.fill", tint: Tint.good)
+        StepTitle("Paired")
       } buttons: {
       }
       .sensoryFeedback(.success, trigger: true)
@@ -110,10 +109,10 @@ public struct PairingScreen: View {
         Task { await pairing.scanned(text, deviceName: Compat.deviceName) }
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
-      .clipShape(.rect(cornerRadius: Corner.card))
+      .clipped(to: .card)
       .accessibilityLabel("Camera, looking for the code")
       VStack(spacing: Space.xs) {
-        Text("Scan the code on your Mac").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        Text("Scan the code on your Mac").font(Letters.heading).accessibilityAddTraits(.isHeader)
         Text("In Xinu Host, choose “Pair a phone”.").foregroundStyle(Tint.quiet)
       }
       .multilineTextAlignment(.center)
@@ -124,27 +123,28 @@ public struct PairingScreen: View {
 
   private func match(_ digits: String) -> some View {
     Steps {
-      Text("Does your Mac show the same number?").font(.title2.bold())
-        .accessibilityAddTraits(.isHeader)
+      StepTitle("Does your Mac show the same number?")
       Text(verbatim: "\(digits.prefix(3)) \(digits.dropFirst(3))")
-        .font(.system(.largeTitle, design: .rounded).bold()).monospacedDigit()
+        .font(Letters.digits).monospacedDigit()
         .padding(.horizontal, Space.xl).padding(.vertical, Space.l)
-        .background(Tint.well, in: .rect(cornerRadius: Corner.card))
+        .ground(.well)
         .accessibilityLabel(digits.map(String.init).joined(separator: " "))
         .accessibilityIdentifier("pairing.digits")
       Text("If it does not, somebody else may be answering.").foregroundStyle(Tint.quiet)
     } buttons: {
       MainButton("They match", id: "pairing.match") { Task { await pairing.answer(match: true) } }
-      SecondButton("No", id: "pairing.no") { Task { await pairing.answer(match: false) } }
+      QuietButton("No", id: "pairing.no") { Task { await pairing.answer(match: false) } }
     }
   }
 
   private func failed(_ failure: PairingFailure) -> some View {
     Steps {
-      Image(systemName: failure == .wrongKey ? "exclamationmark.octagon.fill" : "xmark.circle.fill")
-        .font(.largeTitle).imageScale(.large)
-        .foregroundStyle(failure == .wrongKey ? Tint.bad : Tint.warn).accessibilityHidden(true)
-      Text("Not paired").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+      if failure == .wrongKey {
+        StepMark(symbol: "exclamationmark.octagon.fill", tint: Tint.bad)
+      } else {
+        StepMark(symbol: "xmark.circle.fill", tint: Tint.warn)
+      }
+      StepTitle("Not paired")
       Text(Self.words(failure)).foregroundStyle(Tint.quiet)
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
@@ -154,14 +154,13 @@ public struct PairingScreen: View {
 
   private var alreadyPaired: some View {
     Steps {
-      Image(systemName: "macbook.and.iphone").font(.largeTitle).imageScale(.large)
-        .foregroundStyle(Tint.accent).accessibilityHidden(true)
-      Text("Unpair first").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+      StepMark(symbol: "macbook.and.iphone", tint: Tint.accent)
+      StepTitle("Unpair first")
       Text(Self.words(.alreadyPaired)).foregroundStyle(Tint.quiet)
         .accessibilityIdentifier("pairing.failure")
     } buttons: {
       MainButton("Scan another code", id: "pairing.again") { pairing.again() }
-      SecondButton("Unpair this \(Compat.deviceWord)", id: "pairing.remove") {
+      QuietButton("Unpair this \(Compat.deviceWord)", id: "pairing.remove") {
         asksToRemove = true
       }
       .confirmationDialog(
@@ -191,72 +190,5 @@ public struct PairingScreen: View {
       "Xinu Host on your bot’s computer is too old for this app. Update it there first."
     case .refused: "Your Mac did not take this code. Show a new one and try again."
     }
-  }
-}
-
-/// A calm page: a few words in the middle and its buttons at the bottom.
-struct Steps<Content: View, Buttons: View>: View {
-  @ViewBuilder let content: Content
-  @ViewBuilder let buttons: Buttons
-
-  var body: some View {
-    GeometryReader { room in
-      ScrollView {
-        VStack(spacing: Space.l) { content }
-          .multilineTextAlignment(.center)
-          .padding(Space.xl)
-          .frame(maxWidth: Size.reading)
-          .frame(maxWidth: .infinity, minHeight: room.size.height)
-      }
-      .scrollBounceBehavior(.basedOnSize)
-    }
-    .safeAreaInset(edge: .bottom) {
-      VStack(spacing: Space.s) { buttons }
-        .padding(.horizontal, Space.xl).padding(.bottom, Space.l)
-        .frame(maxWidth: Size.reading)
-    }
-    .background(Compat.canvas)
-  }
-}
-
-struct MainButton: View {
-  let title: LocalizedStringKey
-  let id: String
-  let action: () -> Void
-
-  init(_ title: LocalizedStringKey, id: String, action: @escaping () -> Void) {
-    self.title = title
-    self.id = id
-    self.action = action
-  }
-
-  var body: some View {
-    Button(action: action) {
-      Text(title).font(.body.weight(.semibold)).frame(
-        maxWidth: .infinity, minHeight: Space.xl + Space.s)
-    }
-    .buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
-    .accessibilityIdentifier(id)
-  }
-}
-
-struct SecondButton: View {
-  let title: LocalizedStringKey
-  let id: String
-  let action: () -> Void
-
-  init(_ title: LocalizedStringKey, id: String, action: @escaping () -> Void) {
-    self.title = title
-    self.id = id
-    self.action = action
-  }
-
-  var body: some View {
-    Button(action: action) {
-      Text(title).font(.body.weight(.semibold)).frame(
-        maxWidth: .infinity, minHeight: Space.xl + Space.s)
-    }
-    .buttonStyle(.bordered).buttonBorderShape(.capsule)
-    .accessibilityIdentifier(id)
   }
 }

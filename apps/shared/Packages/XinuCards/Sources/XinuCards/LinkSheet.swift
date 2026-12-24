@@ -17,39 +17,28 @@ public struct LinkSheet: View {
   public var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: Space.l) {
-        Text("Open this page?").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+        Text("Open this page?").font(Letters.heading).accessibilityAddTraits(.isHeader)
         VStack(alignment: .leading, spacing: Space.xs) {
-          Text(MarkedText.attributed(link.host)).font(.headline)
-          Text(MarkedText.attributed(link.address)).font(.callout.monospaced())
+          Text(MarkedText.attributed(link.host)).font(Letters.strong)
+          Text(MarkedText.attributed(link.address)).font(Letters.code)
             .foregroundStyle(Tint.quiet)
             .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(Space.m)
-        .background(Tint.well, in: .rect(cornerRadius: Corner.small))
+        .ground(.well)
         ForEach(Array(link.warnings.enumerated()), id: \.offset) { _, warning in
           Label(Self.words(warning), systemImage: "exclamationmark.triangle.fill")
-            .font(.subheadline).foregroundStyle(Tint.warn)
+            .font(Letters.text).foregroundStyle(Tint.warn)
         }
         VStack(spacing: Space.s) {
-          Button(action: open) {
-            Text("Open in browser").frame(maxWidth: .infinity, minHeight: Space.xl)
-          }
-          .buttonStyle(.borderedProminent)
-          .accessibilityIdentifier("link.open")
-          Button(action: close) {
-            Text("Cancel").frame(maxWidth: .infinity, minHeight: Space.xl)
-          }
-          .buttonStyle(.bordered)
+          MainButton("Open in browser", id: "link.open", action: open)
+          QuietButton("Cancel", id: "link.cancel", action: close)
         }
-        .buttonBorderShape(.capsule)
-        .font(.body.weight(.semibold))
       }
       .padding(Space.xl)
     }
-    .tint(Tint.accent)
     .presentationDetents([.medium, .large])
-    .presentationDragIndicator(.visible)
   }
 
   public static func words(_ warning: WebLink.Warning) -> LocalizedStringKey {

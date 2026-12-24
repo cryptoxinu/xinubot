@@ -49,24 +49,20 @@ public struct AppView: View {
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
-        Text("Xinu Bot cannot open its data").font(.title2.bold())
+        StepTitle("Xinu Bot cannot open its data")
         Text(
           "Close the app and open it again. If this stays, pair this \(Compat.deviceWord) again."
         )
         .foregroundStyle(Tint.quiet)
       } buttons: {
-        SecondButton("Remove everything from this \(Compat.deviceWord)", id: "broken.wipe") {
+        QuietButton("Remove everything from this \(Compat.deviceWord)", id: "broken.wipe") {
           Task { await client.wipe() }
         }
       }
     case .notRemoved:
       Steps {
-        Image(systemName: "externaldrive.badge.exclamationmark").font(.largeTitle).imageScale(
-          .large
-        )
-        .foregroundStyle(Tint.warn).accessibilityHidden(true)
-        Text("Some of the old data is still here").font(.title2.bold())
-          .accessibilityAddTraits(.isHeader)
+        StepMark(symbol: "externaldrive.badge.exclamationmark", tint: Tint.warn)
+        StepTitle("Some of the old data is still here")
         Text(
           "Everything from the last pairing has to go before this \(Compat.deviceWord) can be paired again. If this stays, restart the \(Compat.deviceWord) and open the app once more."
         )
@@ -83,7 +79,7 @@ public struct AppView: View {
 struct Cover: View {
   var body: some View {
     Face(.app, size: Size.faceLarge).frame(maxWidth: .infinity, maxHeight: .infinity)
-      .background(Compat.canvas.ignoresSafeArea())
+      .background(Tint.canvas.ignoresSafeArea())
       .accessibilityLabel("Xinu Bot")
       .accessibilityIdentifier("cover")
   }
@@ -95,7 +91,7 @@ struct LockScreen: View {
   var body: some View {
     Steps {
       Face(.app, size: Size.faceLarge)
-      Text("Locked").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+      StepTitle("Locked")
     } buttons: {
       MainButton("Unlock", id: "lock.unlock", action: unlock)
     }
@@ -141,17 +137,15 @@ struct WorkspaceView: View {
   private var keyNotice: some View {
     HStack(spacing: Space.m) {
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text("This \(Compat.deviceWord) cannot approve").font(.subheadline.weight(.semibold))
+        Text("This \(Compat.deviceWord) cannot approve").font(Letters.name)
         Text("You can still read, write and deny. Pair again to approve.")
-          .font(.footnote).foregroundStyle(Tint.quiet)
+          .font(Letters.note).foregroundStyle(Tint.quiet)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      Button("Pair again") { client?.beginPairing(.newKeys) }
-        .font(.footnote.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
-        .accessibilityIdentifier("key.pair_again")
+      QuietButton("Pair again", .line, id: "key.pair_again") { client?.beginPairing(.newKeys) }
     }
     .padding(Space.l)
-    .glassEffect(.regular, in: .rect(cornerRadius: Corner.card))
+    .floating(.panel)
     .padding(Space.l)
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("key.notice")
@@ -167,10 +161,10 @@ struct StageLayer: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(item: opened) { item in
-        OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster)
+        OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster).sheetLook()
       }
       .sheet(item: $stage.surface) { route in
-        stage.catalog.screen(route, stage)
+        stage.catalog.screen(route, stage).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
         LinkSheet(prompt.url) {
@@ -179,6 +173,7 @@ struct StageLayer: ViewModifier {
         } close: {
           stage.link = nil
         }
+        .sheetLook()
       }
       .alert("Xinu Bot", isPresented: hasProblem, presenting: stage.problem) { _ in
         Button("OK") {}
@@ -241,7 +236,6 @@ struct OpenedCard: View {
         }
       }
     }
-    .tint(Tint.accent)
     .environment(
       \.openURL,
       OpenURLAction { url in

@@ -27,7 +27,7 @@ private struct TripView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.l) {
-      if !trip.trip.isEmpty { Text(trip.trip).font(.headline) }
+      if !trip.trip.isEmpty { Text(trip.trip).font(Letters.strong) }
       ForEach(Array(trip.segments.enumerated()), id: \.offset) { _, segment in
         SegmentView(segment: segment, inFull: inFull)
       }
@@ -50,11 +50,11 @@ private struct SegmentView: View {
       Image(systemName: symbol).foregroundStyle(Tint.accent).frame(width: icon)
         .accessibilityHidden(true)
       VStack(alignment: .leading, spacing: Space.xs) {
-        Text(places).font(.subheadline.weight(.semibold))
-        Text(LocalTime.range(segment.start, segment.end)).font(.subheadline)
-        Text(what).font(.footnote).foregroundStyle(Tint.quiet)
+        Text(places).font(Letters.name)
+        Text(LocalTime.range(segment.start, segment.end)).font(Letters.text)
+        Text(what).font(Letters.note).foregroundStyle(Tint.quiet)
         if inFull, let hours = segment.hours, !hours.isEmpty {
-          Text(hours).font(.footnote).foregroundStyle(Tint.quiet)
+          Text(hours).font(Letters.note).foregroundStyle(Tint.quiet)
         }
         switch segment.status {
         case .changed: note("Changed", Tint.warn)
@@ -68,7 +68,7 @@ private struct SegmentView: View {
   }
 
   private func note(_ word: LocalizedStringKey, _ tint: Color) -> some View {
-    Text(word).font(.footnote.weight(.semibold)).foregroundStyle(tint)
+    Text(word).font(Letters.lineButton).foregroundStyle(tint)
   }
 
   private var symbol: String {

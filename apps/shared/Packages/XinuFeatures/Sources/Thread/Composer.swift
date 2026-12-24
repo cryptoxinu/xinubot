@@ -25,7 +25,7 @@ struct Composer: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       if let problem = model.problem {
-        Text(problem).font(.footnote).foregroundStyle(Tint.bad)
+        Text(problem).font(Letters.note).foregroundStyle(Tint.bad)
           .accessibilityIdentifier("composer.problem")
       }
       GlassEffectContainer(spacing: Space.s) {
@@ -61,13 +61,11 @@ struct Composer: View {
       Button("Photo", systemImage: "photo") { picksPhotos = true }
       Button("File", systemImage: "doc") { picksFiles = true }
     } label: {
-      Label("Add", systemImage: "plus").labelStyle(.iconOnly).font(.title3)
-        .frame(width: Size.touch, height: Size.touch)
-        .contentShape(.circle)
+      IconLabel("Add", "plus", font: Letters.symbol)
     }
     .buttonStyle(.plain)
     .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-    .glassEffect(.regular.interactive(), in: .circle)
+    .floating(.button)
     .accessibilityIdentifier("composer.add")
   }
 
@@ -92,7 +90,7 @@ struct Composer: View {
     }
     .padding(.leading, Space.l)
     .padding(.trailing, Space.xs)
-    .glassEffect(.regular, in: .rect(cornerRadius: Size.touch / 2))
+    .floating(.field)
   }
 
   @ViewBuilder private var action: some View {
@@ -100,16 +98,7 @@ struct Composer: View {
     Button {
       if stops { Task { await model.stop() } } else { send() }
     } label: {
-      Label(
-        stops ? "Stop" : "Send", systemImage: stops ? "stop.circle.fill" : "arrow.up.circle.fill"
-      )
-      .labelStyle(.iconOnly)
-      .font(.largeTitle).imageScale(.medium)
-      .symbolRenderingMode(.palette)
-      .foregroundStyle(.white, stops || model.canSend ? Tint.bubble : Color.secondary.opacity(0.4))
-      .contentTransition(.symbolEffect(.replace))
-      .frame(width: Size.touch, height: Size.touch)
-      .contentShape(.circle)
+      SendLabel(stops ? "Stop" : "Send", stops: stops, isReady: stops || model.canSend)
     }
     .buttonStyle(.plain)
     .dynamicTypeSize(...DynamicTypeSize.large)
@@ -126,7 +115,7 @@ struct Composer: View {
           HStack(spacing: Space.xs) {
             Image(systemName: ShownFile(file).symbol).foregroundStyle(Tint.accent)
               .accessibilityHidden(true)
-            Text(file.name).font(.footnote).lineLimit(1).truncationMode(.middle)
+            Text(file.name).font(Letters.note).lineLimit(1).truncationMode(.middle)
             Button("Remove \(file.name)", systemImage: "xmark.circle.fill") { model.remove(file) }
               .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.quiet)
               .frame(minWidth: Space.xl, minHeight: Size.touch - Space.s)
@@ -145,29 +134,28 @@ struct Composer: View {
     Button {
       Task { if let new = await model.askInNewThread() { openThread(new) } }
     } label: {
-      Label("Ask in a new thread", systemImage: "plus.bubble").font(.footnote.weight(.semibold))
+      Label("Ask in a new thread", systemImage: "plus.bubble").font(Letters.lineButton)
         .padding(.horizontal, Space.m).frame(minHeight: Size.touch - Space.s)
     }
     .buttonStyle(.plain).foregroundStyle(Tint.accent)
-    .glassEffect(.regular.interactive(), in: .capsule)
+    .floating(.pill)
     .accessibilityIdentifier("composer.new_thread")
   }
 
   private func offer(_ other: UnsentText) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("You also wrote this on another device").font(.footnote).foregroundStyle(Tint.quiet)
-      Text(other.text).font(.subheadline).lineLimit(3)
+      Text("You also wrote this on another device").font(Letters.note).foregroundStyle(Tint.quiet)
+      Text(other.text).font(Letters.text).lineLimit(3)
       HStack(spacing: Space.s) {
-        Button("Use this") { model.settle(useOther: true) }
-          .accessibilityIdentifier("composer.other.use")
-        Button("Keep mine") { model.settle(useOther: false) }
-          .accessibilityIdentifier("composer.other.keep")
+        QuietButton("Use this", .line, id: "composer.other.use") { model.settle(useOther: true) }
+        QuietButton("Keep mine", .line, id: "composer.other.keep") {
+          model.settle(useOther: false)
+        }
       }
-      .font(.footnote.weight(.semibold)).buttonStyle(.bordered).buttonBorderShape(.capsule)
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.m)
-    .background(Tint.card, in: .rect(cornerRadius: Corner.bubble))
+    .ground(.block)
   }
 
   // MARK: Acting

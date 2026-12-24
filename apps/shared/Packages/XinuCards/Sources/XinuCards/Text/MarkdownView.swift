@@ -18,7 +18,9 @@ public struct MarkdownView: View {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         BlockView(block: block).equatable()
       }
-      if isCut { Text("Open full screen for the rest").font(.footnote).foregroundStyle(Tint.quiet) }
+      if isCut {
+        Text("Open full screen for the rest").font(Letters.note).foregroundStyle(Tint.quiet)
+      }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .textSelection(.enabled)
@@ -32,7 +34,7 @@ private struct BlockView: View, Equatable {
     switch block {
     case .paragraph(let text): Text(Markdown.inline(text)).lineSpacing(Space.hair)
     case .heading(let level, let text):
-      Text(Markdown.inline(text)).font(level <= 2 ? .title3.bold() : .headline)
+      Text(Markdown.inline(text)).font(level <= 2 ? Letters.heading : Letters.strong)
         .padding(.top, Space.xs)
         .accessibilityAddTraits(.isHeader)
     case .item(let level, let marker, let text): ItemView(level: level, marker: marker, text: text)
@@ -41,7 +43,7 @@ private struct BlockView: View, Equatable {
       Text(Markdown.inline(text)).foregroundStyle(Tint.quiet)
         .padding(.leading, Space.m)
         .overlay(alignment: .leading) {
-          Capsule().fill(Tint.hairline).frame(width: Space.hair + 1)
+          Capsule().fill(Tint.hairline).frame(width: Size.quote)
         }
     case .table(let rows): TableGrid(rows: rows, limit: nil)
     case .rule: Divider().padding(.vertical, Space.xs)
@@ -76,10 +78,10 @@ private struct CodeView: View {
 
   var body: some View {
     ScrollView(.horizontal) {
-      Text(verbatim: text).font(.callout.monospaced()).fixedSize().padding(Space.m)
+      Text(verbatim: text).font(Letters.code).fixedSize().padding(Space.m)
     }
     .scrollIndicators(.hidden)
-    .background(Tint.well, in: .rect(cornerRadius: Corner.small))
+    .ground(.well)
   }
 }
 
@@ -116,7 +118,7 @@ public struct TableGrid: View {
       }
       .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
       if more > 0 {
-        Text("\(more) more rows").font(.footnote).foregroundStyle(Tint.quiet)
+        Text("\(more) more rows").font(Letters.note).foregroundStyle(Tint.quiet)
       }
     }
   }
@@ -133,7 +135,7 @@ public struct TableGrid: View {
   private func cell(_ text: String, title: Bool) -> some View {
     AtMost(width: widest) {
       Text(Markdown.inline(text))
-        .font(title ? .footnote.weight(.semibold) : .callout)
+        .font(title ? Letters.columnTitle : Letters.cell)
         .foregroundStyle(title ? Tint.quiet : Color.primary)
     }
   }

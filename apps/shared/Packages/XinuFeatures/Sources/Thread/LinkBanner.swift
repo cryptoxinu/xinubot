@@ -17,20 +17,19 @@ struct LinkBanner: View {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
           Image(systemName: look.symbol).foregroundStyle(look.tint).accessibilityHidden(true)
           VStack(alignment: .leading, spacing: Space.xs) {
-            Text(look.words).font(.subheadline.weight(.medium))
+            Text(look.words).font(Letters.notice)
             if let contact = lastContact {
-              Text("Last contact: \(contact)").font(.footnote).foregroundStyle(Tint.quiet)
+              Text("Last contact: \(contact)").font(Letters.note).foregroundStyle(Tint.quiet)
             }
           }
           .frame(maxWidth: .infinity, alignment: .leading)
           action
         }
         .padding(Space.m)
-        .background(Tint.card, in: .rect(cornerRadius: Corner.small))
-        .overlay { RoundedRectangle(cornerRadius: Corner.small).strokeBorder(Tint.hairline) }
+        .ground(.notice)
         .padding(.horizontal, Space.l)
         .padding(.vertical, Space.xs)
-        .background(Compat.canvas)
+        .background(Tint.canvas)
         .transition(.opacity)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("link.banner")
@@ -61,10 +60,7 @@ struct LinkBanner: View {
   private func button(
     _ title: LocalizedStringKey, id: String = "link.action", _ act: @escaping () async -> Void
   ) -> some View {
-    Button(title) { Task { await act() } }
-      .font(.footnote.weight(.semibold))
-      .buttonStyle(.bordered).buttonBorderShape(.capsule)
-      .accessibilityIdentifier(id)
+    QuietButton(title, .line, id: id) { Task { await act() } }
   }
 
   private var lastContact: String? {
@@ -76,7 +72,7 @@ struct LinkBanner: View {
     switch workspace.link {
     case .live, .revoked: nil
     case .connecting:
-      isSlow ? ("Connecting to your Mac", "arrow.triangle.2.circlepath", .secondary) : nil
+      isSlow ? ("Connecting to your Mac", "arrow.triangle.2.circlepath", Tint.quiet) : nil
     case .noInternet:
       ("No internet. What you write is sent when it is back.", "wifi.slash", Tint.warn)
     case .hostSilent:
