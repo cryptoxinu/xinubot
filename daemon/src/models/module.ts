@@ -31,10 +31,16 @@ declare module '../host.ts' {
   }
 }
 
-/** Every bot's way to a model, on any provider. Tests give a loader and a list of their own. */
-export function modelsModule(
-  o: { load?: AdapterLoader; list?: VendorList; wires?: readonly Wire[] } = {},
-): DaemonModule {
+export interface ModelsOptions {
+  load?: AdapterLoader;
+  list?: VendorList;
+  wires?: readonly Wire[];
+  /** An address on this Mac that stands for a vendor. The daemon that ships has none. */
+  vendorHere?: (address: string) => boolean;
+}
+
+/** Every bot's way to a model, on any provider. Tests give a loader, a list and a server of their own. */
+export function modelsModule(o: ModelsOptions = {}): DaemonModule {
   let catalogue: Catalogue;
   return {
     name: 'models',
@@ -50,7 +56,7 @@ export function modelsModule(
       const profiles = new Profiles(store, o.wires ?? RELEASED);
       const breakers = new Breakers(store, clock);
       const prices = new PriceBook(store, clock, profiles.endpoint);
-      const filter = new PolicyFilter(store, profiles);
+      const filter = new PolicyFilter(store, profiles, o.vendorHere);
       const health = new Health(store, log);
       const secrets = (): SecretSource => h.port('secretSource');
       const list = o.list ?? SHIPPED;

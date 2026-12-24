@@ -53,11 +53,16 @@ const bad = (why: string): never => {
   throw new XinuError('invalid_argument', why);
 };
 
+/** Whether an address is a port of this machine, which every account on it can reach, and take while nobody holds it. */
+export function onThisMachine(address: string): boolean {
+  const host = new URL(address).hostname;
+  return ['localhost', '[::1]'].includes(host) || /^127(\.\d+){3}$/.test(host);
+}
+
 /** `https`, or `http` to this machine. No user, query or fragment, so that nothing secret hides in an address. */
 function checkedAddress(address: string): string {
   const u = URL.parse(address) ?? bad('the base address is not an address');
-  const loopback = ['localhost', '[::1]'].includes(u.hostname) || /^127(\.\d+){3}$/.test(u.hostname);
-  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && loopback))
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && onThisMachine(u.href)))
     bad('the base address must be https, or http on this machine');
   if (u.username !== '' || u.password !== '' || u.search !== '' || u.hash !== '')
     bad('the base address must be a plain address');

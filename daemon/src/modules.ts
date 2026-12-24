@@ -6,7 +6,7 @@ import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
 import { modelControlModule } from './model-control/module.ts';
-import { modelsModule } from './models/module.ts';
+import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
 import type { Redactor } from './ports.ts';
 import { agentLoopModule } from './runtime/module.ts';
@@ -33,10 +33,12 @@ export const modules = (o: {
   parts: () => Health[];
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** Only a test gives it: its server on this Mac stands for one of a vendor. */
+  models?: Pick<ModelsOptions, 'vendorHere'>;
 }): ModuleEntry[] => [
   { module: storeModule(o) },
   { module: helperModule(o), whenPaused: true },
-  { module: modelsModule() },
+  { module: modelsModule(o.models) },
   // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
   { module: modelControlModule() },
   { module: agentLoopModule() },

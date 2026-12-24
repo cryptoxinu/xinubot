@@ -2,7 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store } from '../store/index.ts';
-import type { Profiles } from './profiles.ts';
+import { type Profiles, onThisMachine } from './profiles.ts';
 import type { ContextPolicy, ModelRef } from './types.ts';
 
 const YEAR_MS = 365 * 24 * 60 * 60_000;
@@ -99,18 +99,38 @@ export class PolicyFilter {
   readonly #store: () => Store;
 
   readonly #profiles: Pick<Profiles, 'find'>;
+  readonly #vendorHere: (address: string) => boolean;
 
-  constructor(store: () => Store, profiles: Pick<Profiles, 'find'>) {
+  constructor(
+    store: () => Store,
+    profiles: Pick<Profiles, 'find'>,
+    vendorHere: (address: string) => boolean = () => false,
+  ) {
     this.#store = store;
     this.#profiles = profiles;
+    this.#vendorHere = vendorHere;
+  }
+
+  /**
+   * A model server on a port of this Mac counts as an open endpoint: anybody with an account here can answer in its
+   * place while it is down, so no signature opens it for more than public data (R-273). A model of the installation's own
+   * runs as its child, on a socket in the data folder.
+   */
+  #isOpenPort(ref: ModelRef): boolean {
+    const p = this.#profiles.find(ref);
+    return p?.kind === 'endpoint' && onThisMachine(p.baseUrl) && !this.#vendorHere(p.baseUrl);
   }
 
   /** One reason or null for each entry. An entry without a profile is asked about the one that it means. */
   #refusals(chain: readonly ModelRef[], p: ContextPolicy): (string | null)[] {
     const profiles = chain.map((ref) => ref.profile ?? this.#profiles.find(ref)?.profile);
+    const isPublic = p.dataClass === 'public' && !p.private;
     return this.#store().readTx((r) => {
       const entries = readEntries(r);
-      return chain.map(({ provider, model }, i) => {
+      return chain.map((ref, i) => {
+        if (!isPublic && this.#isOpenPort(ref))
+          return `${ref.provider} listens on a port of this Mac, where it gets public data only`;
+        const { provider, model } = ref;
         const profile = profiles[i];
         return refusal(r, entries, { provider, model, ...(profile === undefined ? {} : { profile }) }, p);
       });

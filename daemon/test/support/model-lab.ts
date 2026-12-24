@@ -5,7 +5,7 @@ import normalDay from '../../../evals/prices/normal-day.json' with { type: 'json
 import { epochOf } from '../../src/engine/rows.ts';
 import type { DaemonModule, Host, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
-import { modelsModule } from '../../src/models/module.ts';
+import { type ModelsOptions, modelsModule } from '../../src/models/module.ts';
 import { PriceBook, type PriceSet, NO_PRICE } from '../../src/models/prices.ts';
 import type {
   AttemptGate,
@@ -28,6 +28,7 @@ import { type Script, ScriptedProvider } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { putItem, signItem } from './signer.ts';
 import { fake } from './temp-store.ts';
+import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 export const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
 const NO_VENDORS: VendorList = { vendors: [] };
@@ -139,6 +140,8 @@ export async function modelLab(
     wires?: readonly Wire[];
     load?: AdapterLoader;
     withoutAudit?: true;
+    /** Undefined: the server is what it is, a port of this Mac. Else it stands for one of a vendor. */
+    vendorHere?: ModelsOptions['vendorHere'];
     modules?: DaemonModule[];
   } = {},
 ): Promise<Lab> {
@@ -168,6 +171,7 @@ export async function modelLab(
   });
   const models = modelsModule({
     list: o.list ?? NO_VENDORS,
+    ...('vendorHere' in o ? {} : STANDS_FOR_VENDORS),
     ...(o.load === undefined ? {} : { load: o.load }),
     ...(o.wires === undefined ? {} : { wires: o.wires }),
   });

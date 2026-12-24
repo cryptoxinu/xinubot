@@ -45,6 +45,23 @@ test('policy.every_space: one of two spaces forbids the provider, on fail-over t
   lab.script.check();
 });
 
+test('policy.open_port: a server on a port of this Mac gets public data only, whatever the owner has signed', async (t) => {
+  const lab = await twoProviders(t, [says('from the port'), says('from a vendor')], {
+    vendorHere: undefined,
+  });
+  await lab.ready();
+  const open: ContextPolicy = { spaces: ['personal'], dataClass: 'public', private: false };
+  assert.equal(textOf(await lab.ask({ chain: [ONE], policy: open })), 'from the port');
+  // Another account can take the port while the server is down, and the key of the owner proves nothing there.
+  for (const policy of [work, secret, { ...open, private: true }]) {
+    const e = errorOf(await lab.ask({ chain: [ONE, TWO], policy }));
+    assert.equal(e?.code, 'provider_not_allowed');
+    assert.match(e.detail, /one listens on a port of this Mac.*two listens on a port of this Mac/);
+    assert.deepEqual(lab.host.port('allowedChain')([ONE, TWO], policy), []);
+  }
+  assert.equal(lab.server.calls().length, 1);
+});
+
 test('policy.changed_midway: a change counts from the next attempt, and also while the cost is being reserved', async (t) => {
   const lab = await twoProviders(t, [fails({ code: 'provider_error' })]);
   await lab.ready();
