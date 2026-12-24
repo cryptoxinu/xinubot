@@ -79,6 +79,10 @@ export function requireLength(path: string, text: string): void {
 export const botOf = (path: string): string | null => /^bots\/([^/]+)\//.exec(path)?.[1] ?? null;
 export const spaceOf = (path: string): string | null => /^spaces\/([^/]+)\//.exec(path)?.[1] ?? null;
 
+/** One form for all names that a person, or the disk of a Mac, takes for the same. */
+export const foldedName = (name: string): string =>
+  name.normalize('NFKC').toUpperCase().toLowerCase().normalize('NFKC');
+
 /** The folder that holds them all, or the one file. */
 export function commonPath(paths: readonly string[]): string {
   const [first = '', ...rest] = paths;

@@ -54,3 +54,13 @@ test('home.diff_applies_with_git', (t) => {
   }
   assert.match(diffOf('f', null, 'a\n'), /^--- \/dev\/null\n\+\+\+ f\n@@ -0,0 \+1,1 @@\n\+a\n$/);
 });
+
+test('home.long_texts: a file of the greatest length has a difference and is joined', () => {
+  const lines = '\n'.repeat(280_000);
+  assert.equal(merged(lines, `a${lines}`, `${lines}b`), `a${lines}b`);
+  assert.equal(
+    diffOf('f', null, lines).length,
+    2 * 280_000 + '--- /dev/null\n+++ f\n@@ -0,0 +1,280000 @@\n'.length,
+  );
+  assert.ok(diffOf('f', lines, 'x').length > 280_000);
+});

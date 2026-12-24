@@ -140,6 +140,22 @@ test('bot.propose_edit: what a bot may ask for, and what it may not', async (t) 
     await assert.rejects(b.accept(proposalId, { plain: true }), codeIs('conflict'));
     assert.equal(b.text('bots/cleo/SOUL.md'), 'The owner wrote this.\n');
   });
+  await t.test('and so is one whose text the owner changed before the yes', async () => {
+    const { proposalId } = await ask(primary, 'cleo', 'SOUL.md', 'Cleo whistles again.\n');
+    await b.edit('bots/cleo/SOUL.md', 'The owner wrote this too.\n');
+    await assert.rejects(
+      b.accept(proposalId, { plain: true, editedText: 'Cleo whistles softly.\n' }),
+      codeIs('conflict'),
+    );
+    assert.equal(b.text('bots/cleo/SOUL.md'), 'The owner wrote this too.\n');
+
+    const lines = 'one\ntwo\nthree\nfour\nfive\n';
+    await b.edit('bots/cleo/SOUL.md', lines);
+    const next = await ask(primary, 'cleo', 'SOUL.md', lines.replace('one', 'ONE'));
+    await b.edit('bots/cleo/SOUL.md', lines.replace('five', 'FIVE'));
+    await b.accept(next.proposalId, { plain: true, editedText: lines.replace('one', 'One') });
+    assert.equal(b.text('bots/cleo/SOUL.md'), lines.replace('one', 'One').replace('five', 'FIVE'));
+  });
 });
 
 test('recipe.export_filter', async (t) => {

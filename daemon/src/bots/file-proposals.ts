@@ -19,9 +19,12 @@ interface FilesChange {
   files: Wanted[];
   /** It was found on the disk, where any program could have written it. */
   outside?: true;
+  /** It stood in no file then: from here on this proposal alone holds it. */
+  kept?: true;
 }
 const changeOf = (p: Pick<Proposal, 'change'>): FilesChange => p.change as unknown as FilesChange;
 export const isFromDisk = (p: Pick<Proposal, 'change'>): boolean => changeOf(p).outside === true;
+export const isKept = (p: Pick<Proposal, 'change'>): boolean => changeOf(p).kept === true;
 export const filesIn = (p: Pick<Proposal, 'change'>): HomeFile[] => changeOf(p).files;
 
 /** The draft of a change of files. It says nothing yet of who wants it. */
@@ -29,33 +32,30 @@ export function draftOfFiles(
   r: Reader,
   home: HomeRepo,
   files: readonly HomeFile[],
-  outside?: true,
+  from: { outside?: true; kept?: true } = {},
 ): Pick<ProposalDraft, 'target' | 'diff' | 'change' | 'same'> {
   const view = home.view(r);
   const change = {
     files: files.map((f) => ({ ...f, base: home.lastChange(r, f.path)?.changeId ?? null })),
-    ...(outside === undefined ? {} : { outside }),
+    ...from,
   };
   return {
     target: files[0]?.path ?? '',
     diff: files.map((f) => diffOf(f.path, view?.read(f.path) ?? null, f.text)).join(''),
     change: change,
-    same: { files: files.map(({ path, text }) => ({ path, text })), outside: outside === true },
+    same: { files: files.map(({ path, text }) => ({ path, text })), outside: from.outside === true },
   };
 }
 
 /** The texts that accepting writes: the proposed ones with what changed in the file since. */
 function textsNow(t: Tx, home: HomeRepo, p: Proposal, editedText: string | undefined): HomeFile[] {
   const { files } = changeOf(p);
-  if (editedText !== undefined) {
-    const [only, ...others] = files;
-    if (only === undefined || others.length > 0)
-      throw new XinuError('invalid_argument', 'only one file is edited before it is taken', {
-        field: 'editedText',
-      });
-    return [{ path: only.path, text: editedText }];
-  }
-  return files.map(({ path, text, base }) => {
+  if (editedText !== undefined && files.length > 1)
+    throw new XinuError('invalid_argument', 'only one file is edited before it is taken', {
+      field: 'editedText',
+    });
+  return files.map(({ path, text: proposed, base }) => {
+    const text = editedText ?? proposed;
     const now = home.view(t)?.read(path) ?? null;
     if ((home.lastChange(t, path)?.changeId ?? null) === base) return { path, text };
     const was = base === null ? null : home.sides(t, base).after.read(path);

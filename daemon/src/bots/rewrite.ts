@@ -137,6 +137,7 @@ export function finishSwap(store: Store, root: string, work: WorkFiles, now: num
     FAULT: fault('rewrite_new_in');
   }
   rmSync(away, { recursive: true, force: true });
+  work.forgetUntouched();
   flushFolder(root);
   FAULT: fault('rewrite_old_gone');
   store.tx((t) => {

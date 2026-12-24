@@ -2,9 +2,9 @@ import { XinuError } from '../errors.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Edits } from './edits.ts';
-import { draftOfFiles, filesIn, isFromDisk } from './file-proposals.ts';
+import { draftOfFiles, filesIn, isFromDisk, isKept } from './file-proposals.ts';
 import { botOf } from './home-paths.ts';
-import type { Home, HomeFile } from './home-repo.ts';
+import type { Home, OutsideEdit } from './home-repo.ts';
 import type { Proposal, ProposalQueue } from './proposals.ts';
 
 const CODE = 'home_unusable';
@@ -33,38 +33,43 @@ export class OutsideEdits {
   scan(): void {
     const { store, home } = this.#o;
     const { edits, unusable, branch } = home.outside();
-    store()
-      .tx((t) => {
-        const wrong = [...unusable];
-        const wanted = new Map(edits.map((e) => [e.path, e]));
-        for (const p of this.#open(t)) {
-          const now = wanted.get(p.target);
-          // It was changed again, or put back by hand.
-          if (now === undefined || now.text !== filesIn(p)[0]?.text) this.#o.proposals.lapse(t, p.id);
-          else wanted.delete(p.target);
-        }
-        const back: HomeFile[] = [];
-        let room = MOST_AT_ONCE - this.#open(t).length;
-        for (const edit of [...wanted.values()].sort((a, b) => (a.path < b.path ? -1 : 1))) {
-          if (room <= 0) break;
-          const outcome = this.#ask(t, edit);
-          if (outcome === 'asked') room--;
-          else if (outcome === 'rejected') back.push(edit);
-          else wrong.push(edit.path);
-        }
-        this.#tell(t, wrong.sort());
-        return back;
-      })
-      .forEach(({ path, text }) => home.putBack(path, text));
+    const { settled, back, isWhole } = store().tx((t) => {
+      const wrong = [...unusable];
+      const wanted = new Set(edits);
+      const settled: OutsideEdit[] = [];
+      const inForce = home.view(t);
+      for (const p of this.#open(t)) {
+        const { path, text } = filesIn(p)[0] ?? { path: p.target, text: null };
+        const same = [...wanted].filter((e) => e.path === path && e.text === text);
+        for (const e of same) wanted.delete(e);
+        settled.push(...same);
+        // A text that only the proposal holds is wanted until it is in force. Any other was changed again, or put back.
+        if (isKept(p) ? (inForce?.read(path) ?? null) === text : same.length === 0)
+          this.#o.proposals.lapse(t, p.id);
+      }
+      const back: OutsideEdit[] = [];
+      const room = MOST_AT_ONCE - this.#open(t).length;
+      const inOrder = [...wanted].sort((a, b) => (a.path < b.path ? -1 : 1));
+      for (const edit of inOrder.slice(0, Math.max(room, 0))) {
+        const outcome = this.#ask(t, edit);
+        if (outcome === 'unusable') wrong.push(edit.path);
+        else settled.push(edit);
+        if (outcome === 'rejected') back.push(edit);
+      }
+      this.#tell(t, [...new Set(wrong)].sort());
+      return { settled, back, isWhole: inOrder.length <= room };
+    });
+    for (const { path, text } of back) home.putBack(path, text);
+    home.forget(settled);
     // What a commit by hand changed is asked for now, so the branch may show again what is in force.
-    if (branch !== null) home.takeBranch();
+    if (branch !== null && isWhole) home.takeBranch();
   }
 
   #open(t: Tx): Proposal[] {
     return this.#o.proposals.open(t, 'home_edit').filter(isFromDisk);
   }
 
-  #ask(t: Tx, edit: HomeFile): 'asked' | 'rejected' | 'unusable' {
+  #ask(t: Tx, edit: OutsideEdit): 'asked' | 'rejected' | 'unusable' {
     const { home, edits, proposals } = this.#o;
     const bot = botOf(edit.path);
     try {
@@ -75,7 +80,10 @@ export class OutsideEdits {
       t.savepoint(() =>
         proposals.queue(t, {
           ...{ kind: 'home_edit', origin: 'untrusted', tainted: true },
-          ...draftOfFiles(t, home, [edit], true),
+          ...draftOfFiles(t, home, [{ path: edit.path, text: edit.text }], {
+            outside: true,
+            ...(edit.kept === undefined ? {} : { kept: true }),
+          }),
           source: { outside: true, ...(bot === null ? {} : { bot }) },
           labels: { spaces: [], private: false, untrusted: true, privateSources: [] },
         }),
