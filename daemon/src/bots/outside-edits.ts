@@ -1,21 +1,32 @@
 import type { Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Logger } from '../log.ts';
 import type { Redactor } from '../ports.ts';
 import { valuesIn } from '../vault/file-text.ts';
+import { KINDS } from '../vault/kinds.ts';
 import type { Edits } from './edits.ts';
 import { draftOfFiles, filesIn, isFromDisk, isKept } from './file-proposals.ts';
 import { spacesOfName } from './file-spaces.ts';
 import type { FileWords, SealedFile } from './file-words.ts';
 import { botOf, kindOf } from './home-paths.ts';
+import { addListed, listed } from './home-log.ts';
 import type { Home, HomeFile, OutsideEdit } from './home-repo.ts';
+import { MESSAGE } from './kept-commits.ts';
 import { SPACES } from './names.ts';
 import type { Proposal, ProposalQueue } from './proposals.ts';
 import type { Roster } from './roster.ts';
 
 const CODE = 'home_unusable';
+const WAITS = 'vault_waits';
+const IN_GIT = 'vault_in_git';
+/** So many commits are read at one look. A branch with more of them is read over some minutes. */
+const MOST_COMMITS = 100;
+const MOST_NAMED = 5;
+/** After so long the owner is told that an edit still waits to be sealed. */
+const PATIENCE_MS = 15 * 60_000;
 /** So many files at once are no edit of a person. The rest is asked for when these have an answer. */
 const MOST_AT_ONCE = 50;
 
@@ -28,6 +39,7 @@ export interface OutsideParts {
   redactor: () => Pick<Redactor, 'isKept'>;
   /** Null while nobody can seal. */
   words: () => FileWords | null;
+  clock: Clock;
   log: () => Logger;
 }
 
@@ -41,12 +53,41 @@ function noticeOf(paths: readonly string[], isMoreElsewhere: boolean): string {
   return `These files were ${end}: ${shown.join(', ')}${more}.${also}`;
 }
 
+/** Any version of these files without their values, and any message of a commit. */
+const cleaning =
+  (files: readonly SealedFile[]) =>
+  (path: string, _: string, text: string): string =>
+    files.filter((f) => path === MESSAGE || f.path === path).reduce((s, f) => f.cleaned(s), text);
+
+const waitsLine = (path: string): string =>
+  `${path} holds something for the vault that could not be sealed yet, so your edit is not in use. Check that Xinu Host is running; the rest happens by itself.`;
+
+/** "The commit 1a2b3c4d5e in the git history of home/ still holds a password." */
+function inGitLine(found: readonly { name: string; kinds: readonly string[] }[]): string {
+  const commits = found.filter(({ name }) => /^[0-9a-f]{40}$/.test(name));
+  const kinds = [...new Set(found.flatMap((f) => f.kinds))];
+  const what = kinds.length === 1 ? (kinds[0] ?? '') : 'things for the vault';
+  if (commits.length === 0)
+    return `What is staged in git in home/ still holds ${what}. It stays there until you stage the file again.`;
+  const names = commits.slice(0, MOST_NAMED).map(({ name }) => name.slice(0, 10));
+  const more = commits.length > names.length ? ` and ${commits.length - names.length} more` : '';
+  const also = commits.length < found.length ? ' So does what is staged there.' : '';
+  return commits.length === 1
+    ? `The commit ${names[0] ?? ''} in the git history of home/ still holds ${what}.${also} I leave your own commits as they are, so it stays until you remove it with git.`
+    : `These commits in the git history of home/ still hold ${what}: ${names.join(', ')}${more}.${also} I leave your own commits as they are, so it stays until you remove it with git.`;
+}
+
 /**
  * What somebody changed on the disk. It is in force nowhere: each file becomes one proposal, because any program of this
  * user can write there (rule 4). What cannot stand at all is told once, and the last good text goes on (rule 5).
  */
 export class OutsideEdits {
   readonly #o: OutsideParts;
+  /** The files that wait to be sealed: since when, and whether the owner was told. */
+  readonly #waiting = new Map<string, { since: number; told: boolean }>();
+  /** What was read of the commits made by hand, and which of them hold a value that nobody was told of. */
+  readonly #read = new Set<string>();
+  readonly #holding = new Set<string>();
 
   constructor(o: OutsideParts) {
     this.#o = o;
@@ -54,13 +95,22 @@ export class OutsideEdits {
 
   /** At start, and at most once a minute while a client is connected. */
   async look(): Promise<void> {
+    // First, as a commit that is done with has no name any more.
+    this.#readCommits();
     this.scan();
     if (await this.#seal()) this.scan();
+    this.#tellCommits();
+  }
+  /** Somebody has to look again, also when no client is connected. */
+  get isWaiting(): boolean {
+    return this.#waiting.size > 0;
   }
 
   /** Whether the text holds something for the vault. Until it is sealed nobody is asked about it, and nobody told. */
   #waits({ path, text }: HomeFile): boolean {
-    return text !== null && kindOf(path) !== null && valuesIn(this.#o.redactor(), path, text).length > 0;
+    if (text === null || kindOf(path) === null) return false;
+    const inForce = this.#o.store().readTx((r) => this.#o.home.view(r)?.read(path) ?? null);
+    return valuesIn(this.#o.redactor(), path, text, inForce).length > 0;
   }
 
   /**
@@ -68,10 +118,19 @@ export class OutsideEdits {
    * hand, and of the copies that ours keep of a file. Without an answer of the helper the next look tries again.
    */
   async #seal(): Promise<boolean> {
+    const waiting = this.#o.home.outside().edits.filter((e) => this.#waits(e));
+    let sealed: readonly OutsideEdit[] = [];
+    try {
+      if (waiting.length > 0) sealed = await this.#sealed(waiting);
+      return sealed.length > 0;
+    } finally {
+      this.#patience(new Set(waiting.filter((e) => !sealed.includes(e)).map((e) => e.path)));
+    }
+  }
+  async #sealed(waiting: readonly OutsideEdit[]): Promise<OutsideEdit[]> {
     const { store, home, words, log } = this.#o;
     const intake = words();
-    const waiting = home.outside().edits.filter((e) => this.#waits(e));
-    if (intake === null || waiting.length === 0) return false;
+    if (intake === null) return [];
     const files = new Map<string, SealedFile>();
     const keyOf = (e: OutsideEdit): string => JSON.stringify([e.path, e.text]);
     for (const e of waiting) {
@@ -86,40 +145,127 @@ export class OutsideEdits {
       const file = files.get(keyOf(edit));
       return file === undefined ? [] : [{ edit, file }];
     });
-    if (sealed.length === 0) return false;
+    if (sealed.length === 0) return [];
     const write = (t: Tx, stays: boolean): void => {
       for (const f of files.values()) intake.write(t, f, { stays });
     };
+    const inHistory = sealed.filter(({ edit }) => home.isInHistory(edit));
+    let stays = false;
     try {
-      if (!sealed.some(({ edit }) => home.isInHistory(edit))) store().tx((t) => write(t, false));
+      if (inHistory.length === 0) store().tx((t) => write(t, false));
       else
         await this.#withoutHistory(sealed, (t) => write(t, false)).catch((e: unknown) => {
-          log().error('bots.seal_history', e);
-          store().tx((t) => write(t, true));
+          if (!(e instanceof XinuError && e.details?.['reason'] === 'owners_work'))
+            log().error('bots.seal_history', e);
+          stays = true;
+          store().tx((t) => {
+            write(t, true);
+            // The commit stays with the value in it, so what it asked for is asked now, and never read from it again.
+            home.leave(
+              t,
+              inHistory.map(({ edit }) => edit),
+            );
+            for (const { edit, file } of inHistory) this.askAgain(t, { path: edit.path, text: file.text });
+            addListed(t, 'home_told', this.#coveredBy([...files.values()]), this.#o.clock.now());
+          });
         });
     } catch (e) {
       for (const f of files.values()) await intake.undo(f);
       throw e;
     }
     for (const { edit, file } of sealed) home.reword(edit, file.text);
-    return true;
+    if (stays) home.forget(inHistory.map(({ edit }) => edit));
+    return sealed.map(({ edit }) => edit);
+  }
+
+  #holds(name: string, clean = cleaning([])): string[] {
+    const redactor = this.#o.redactor();
+    return (this.#o.home.broughtBy(name) ?? []).flatMap(({ path, text, before }) =>
+      valuesIn(redactor, path, clean(path, '', text), before).map((f) => KINDS[f.kind].short),
+    );
+  }
+  #readCommits(): void {
+    let left = MOST_COMMITS;
+    for (const name of this.#o.home.others()) {
+      if (this.#read.has(name)) continue;
+      if (left-- === 0) break;
+      if (this.#holds(name).length > 0) this.#holding.add(name);
+      this.#read.add(name);
+    }
+  }
+  /** Those that hold nothing but what these files held: the line about the files says it. */
+  #coveredBy(files: readonly SealedFile[]): string[] {
+    const clean = cleaning(files);
+    return [...this.#holding].filter((name) => this.#holds(name, clean).length === 0);
+  }
+  /** One line for what stays in git though no file holds it any more. The commits of the owner are never changed. */
+  #tellCommits(): void {
+    // What waits to be sealed may go from its commit as well.
+    if (this.#holding.size === 0 || this.#waiting.size > 0) return;
+    const told = this.#o.store().readTx((r) => listed(r, 'home_told'));
+    const found = [...this.#holding]
+      .filter((name) => !told.has(name))
+      .map((name) => ({ name, kinds: [...new Set(this.#holds(name))] }))
+      .filter(({ kinds }) => kinds.length > 0);
+    if (found.length > 0)
+      this.#o.store().tx((t) => {
+        putNotice(t, { code: IN_GIT, text: inGitLine(found) });
+        addListed(
+          t,
+          'home_told',
+          found.map(({ name }) => name),
+          this.#o.clock.now(),
+        );
+      });
+    this.#holding.clear();
+  }
+
+  /** One notice for each file that has waited too long. It goes when the file waits no more. */
+  #patience(paths: ReadonlySet<string>): void {
+    const now = this.#o.clock.now();
+    for (const path of this.#waiting.keys()) if (!paths.has(path)) this.#waiting.delete(path);
+    for (const path of paths)
+      if (!this.#waiting.has(path)) this.#waiting.set(path, { since: now, told: false });
+    const due = [...this.#waiting].filter(([, w]) => !w.told && now - w.since >= PATIENCE_MS);
+    this.#o.store().tx((t) => {
+      const open = t
+        .prepare(
+          `SELECT id, json_extract(body, '$.text') AS text FROM cards
+           WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ?`,
+        )
+        .all([WAITS]);
+      const still = new Set([...paths].map(waitsLine));
+      for (const c of open)
+        if (!still.has(String(c['text']))) t.updateCard(String(c['id']), { state: 'superseded' });
+      // One of before a new start stands.
+      const said = new Set(open.map((c) => String(c['text'])));
+      for (const [path] of due) if (!said.has(waitsLine(path))) this.#tellWaits(t, path);
+    });
+    for (const [, w] of due) w.told = true;
+  }
+  #tellWaits(t: Tx, path: string): void {
+    const spaces = spacesOfName(t, this.#o, path);
+    const threadId = noticeThread(t, spaces ?? undefined);
+    if (threadId === null) return;
+    const labels: Labels = {
+      ...{ spaces: spaces?.length === 1 ? [...spaces] : [], private: false },
+      ...{ untrusted: false, privateSources: [] },
+    };
+    putNotice(t, { code: WAITS, text: waitsLine(path), threadId, labels });
   }
   /** Writes the history anew without the values, as a purge does, with the items in the same transaction. */
   async #withoutHistory(
     sealed: readonly { edit: OutsideEdit; file: SealedFile }[],
     also: (t: Tx) => void,
   ): Promise<void> {
-    await this.#o.home.rebuildHistory(
-      (path, _, text) =>
-        sealed.filter(({ file }) => file.path === path).reduce((s, { file }) => file.cleaned(s), text),
-      also,
-    );
+    await this.#o.home.rebuildHistory(cleaning(sealed.map(({ file }) => file)), also);
   }
 
   scan(): void {
     const { store, home } = this.#o;
     const { edits: all, unusable, branch } = home.outside();
     const edits = all.filter((e) => !this.#waits(e));
+    const isWaiting = edits.length < all.length;
     const { settled, back } = store().tx((t) => {
       const wrong = [...unusable];
       const wanted = new Set(edits);
@@ -153,7 +299,8 @@ export class OutsideEdits {
     });
     for (const { path, text } of back) home.putBack(path, text);
     // What a commit by hand changed is kept beside it, so the branch may show what is in force. It goes from there last.
-    if (branch !== null) home.takeBranch();
+    // While something waits the branch stays too: its index can name what the owner staged.
+    if (branch !== null && !isWaiting) home.takeBranch();
     home.forget(settled);
   }
 

@@ -30,28 +30,39 @@ export class FileIntake implements FileWords {
 
   async take({ path, text }: { path: string; text: string }): Promise<Sealed> {
     const { store } = this.#h();
-    const { stands, space } = store.readTx((r) => ({
-      stands: standsOf(r, path, this.#h().port('homeRepo').view(r)?.read(path) ?? null),
-      space: spaceOf(this.#spaces(r, path, text)),
-    }));
+    const { inForce, stands, space } = store.readTx((r) => {
+      const inForce = this.#h().port('homeRepo').view(r)?.read(path) ?? null;
+      return { inForce, stands: standsOf(r, path, inForce), space: spaceOf(this.#spaces(r, path, text)) };
+    });
     const taken = await this.#intake.take(
       {
         ...{ blocks: [{ type: 'text', text, inputKind: 'typed' }], space, thread: path },
         op: idMaker(this.#h().clock)('crd'),
       },
-      { net: true, file: { path, stands } },
+      { net: true, file: { path, stands, inForce } },
     );
     const out = textIn(taken);
     const clean = quoted(path, out);
+    const values = valuesIn(this.#h().port('redactor'), path, text, inForce);
+    const said = new Set(values.map((f) => text.slice(f.start, f.end)));
     return {
       ...{ path, text: clean, holds: taken.items.length > 0, taken, space },
-      cleaned: (other) => (other === text ? clean : this.#named(path, other)),
+      cleaned: (other) => (other === text ? clean : this.#named(path, other, said)),
     };
   }
 
-  /** Another version of the file: its values are named by their kind alone. */
-  #named(path: string, text: string): string {
-    const found = valuesIn(this.#h().port('redactor'), path, text);
+  /**
+   * Another version of the file: its values are named by their kind alone. A line of it is read as the owner's words only
+   * for what was sealed just now, because nobody says which lines of an old skill are the owner's.
+   */
+  #named(path: string, text: string, said: ReadonlySet<string>): string {
+    const redactor = this.#h().port('redactor');
+    const isWord = (f: { start: number; end: number }): boolean => said.has(text.slice(f.start, f.end));
+    const plain = valuesIn(redactor, path, text);
+    const mine = valuesIn(redactor, path, text, null).filter(
+      (f) => isWord(f) && !plain.some((p) => p.start < f.end && f.start < p.end),
+    );
+    const found = [...plain, ...mine].sort((a, b) => a.start - b.start);
     const puts = found.map(({ start, end, kind }) => ({
       ...{ start, end, text: standIn(kind, KINDS[kind].title, {}) },
     }));

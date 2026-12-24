@@ -106,6 +106,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   const queue = new ProposalQueue({
     ...{ clock, newId, policy, blobs, redactor },
     authority: () => h.port('ownerAuthority'),
+    inForce: (r, path) => home.view(r)?.read(path) ?? null,
   });
   const proposals = () => h.port('proposals');
   const makers: Makers = { home: repo, roster, clock, newId };
@@ -120,7 +121,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     endRuns: stopRuns,
   });
   const outside = new OutsideEdits({
-    ...{ store, home, roster, edits, proposals: queue, redactor, log },
+    ...{ store, home, roster, edits, proposals: queue, redactor, clock, log },
     words: fileWords,
   });
   const imports = new Imports({ store, blobs, redactor, clock, log, newId });
@@ -144,8 +145,8 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     }),
   );
 
-  home.addCheck('**', (path, text) => {
-    requireNoValue(redactor(), path, text);
+  home.addCheck('**', (path, text, inForce) => {
+    requireNoValue(redactor(), path, text, inForce);
     return { ok: true };
   });
   home.addCheck('bots/*/BOT.yaml', readBy(readBot));
@@ -193,7 +194,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
   mountImports({ imports });
   registerSystemJob('bots.outside_edits', 'every@1m', () =>
     Promise.try(() => {
-      if ((h.optional('presence')?.active().length ?? 0) > 0) return look();
+      if ((h.optional('presence')?.active().length ?? 0) > 0 || outside.isWaiting) return look();
     }),
   );
 

@@ -49,6 +49,8 @@ export interface FileHow {
   path: string;
   /** The stand-ins that are this file's own. Any other is what somebody wrote by hand. */
   stands: ReadonlySet<string>;
+  /** What the file holds now: the lines that differ are the owner's. */
+  inForce: string | null;
 }
 interface How {
   whole?: boolean;
@@ -112,7 +114,7 @@ export class Intake {
     const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
     const codes = texts.map((text) => (file === undefined ? signInCodes(text) : []));
     const read = this.#o.recognise ?? recognise;
-    const alone = texts.map((text) => (file === undefined ? read : readingOf(file.path))(text));
+    const alone = texts.map((text) => (file === undefined ? read : readingOf(file.path, file.inForce))(text));
     // Only a message that gives nothing by itself is read with the one before it.
     const before =
       file === undefined && alone.every((f) => f.length === 0)

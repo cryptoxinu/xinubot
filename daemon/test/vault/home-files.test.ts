@@ -1,106 +1,12 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
-import type { JsonObject, NoticeCard, VaultChip, VaultEnvelope, VaultWrap } from '@xinu/proto';
-import { jobs } from '../../src/engine/registry.ts';
+import { test } from 'node:test';
+import { systemClock } from '../../src/clock.ts';
 import { givenParts } from '../../src/prompt/parts.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
+import { PASSWORD, SEALED, SOUL, TELLS, chipOf, homeLab, nowhere } from '../support/home-lab.ts';
 import { gitIn } from '../support/real-git.ts';
 import { until } from '../support/scripted-client.ts';
-import { filesIn, finds } from '../support/spellings.ts';
 import { codeIs } from '../support/temp-store.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
-const SOUL = 'bots/primary/SOUL.md';
-const PASSWORD = 'Quill#Mast77x';
-const TELLS = `Brief.\nThe wifi password is ${PASSWORD}\nKind.\n`;
-const SEALED = 'Brief.\nThe wifi password is [vault: Wi-Fi]\nKind.\n';
-
-interface Shown {
-  id: string;
-  state: string;
-  body: NoticeCard;
-}
-interface HomeLab extends WholeDaemon {
-  home: string;
-  inForce(path?: string): Promise<string | null>;
-  disk(path?: string): string;
-  /** What the owner writes into the file with an editor. */
-  write(text: string, path?: string): void;
-  /** The look for what somebody wrote by hand. */
-  look(): Promise<void>;
-  edit(text: string, path?: string): Promise<JsonObject>;
-  lines_(): Shown[];
-  values(): Record<string, string>[];
-  /** Presses Undo on a line. */
-  undo(line: Shown): Promise<JsonObject>;
-  waiting(): Promise<JsonObject[]>;
-}
-
-/** The whole daemon with an app that looks on. */
-async function homeLab(t: TestContext, turns: Turn[] = []): Promise<HomeLab> {
-  const d = await wholeDaemon(t, turns);
-  assert.equal(await d.host.need('bots'), 'ready');
-  await d.thread();
-  await d.phone.sync();
-  await d.phone.connect();
-  d.phone.presence('active');
-  await until(() => d.host.port('presence').active().length > 0, 'the app is active');
-  const home = join(d.root, 'home');
-  const file = async (path: string): Promise<JsonObject> =>
-    d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`);
-  const x: HomeLab = {
-    ...d,
-    home,
-    inForce: async (path = SOUL) => (await file(path))['text'] as string,
-    disk: (path = SOUL) => readFileSync(join(home, path), 'utf8'),
-    write: (text, path = SOUL) => writeFileSync(join(home, path), text),
-    look: async () => jobs.get('bots.outside_edits')?.fn(),
-    async edit(text, path = SOUL) {
-      const head = gitIn(home, 'rev-parse', 'main');
-      const { commit } = await file(path).catch((): JsonObject => ({ commit: head }));
-      return d.phone.change('POST', '/home/file', { path, text, baseCommit: commit ?? head });
-    },
-    lines_: () =>
-      d
-        .rows("SELECT id, state, body FROM cards WHERE kind = 'notice' ORDER BY id")
-        .map((c) => ({
-          id: String(c['id']),
-          state: String(c['state']),
-          body: JSON.parse(String(c['body'])) as NoticeCard,
-        }))
-        .filter((c) => c.body.code === 'vault_moved'),
-    values: () =>
-      d
-        .rows('SELECT envelope, host_wrap FROM vault_versions ORDER BY item_id')
-        .map((v) =>
-          d.mac.vault.read(
-            JSON.parse(String(v['envelope'])) as VaultEnvelope,
-            JSON.parse(String(v['host_wrap'])) as VaultWrap,
-          ),
-        ),
-    undo: (line) => d.phone.change('POST', `/vault/items/${chipOf(line).item}/put-back`, { cardId: line.id }),
-    waiting: async () => (await d.phone.call('GET', '/proposals'))['proposals'] as JsonObject[],
-  };
-  return x;
-}
-const chipOf = (line: Shown | undefined): VaultChip => {
-  const [chip] = line?.body.chips ?? [];
-  assert.ok(chip !== undefined);
-  return chip;
-};
-/** Everything the daemon holds outside of the vault, the objects of git included. */
-const nowhere = (x: HomeLab, value: string): void => {
-  const git = gitIn(x.home, 'cat-file', '--batch-all-objects', '--batch');
-  assert.deepEqual(
-    finds(
-      value,
-      new Map<string, Buffer | string>([...filesIn(x.root), ['git', git], ['the log', x.lines.join('')]]),
-    ),
-    [],
-  );
-};
 const bySettled = codeIs('invalid_argument');
 
 for (const route of ['/home/file', '/bots/primary/files'])
@@ -191,6 +97,96 @@ test('home.by_hand: what could not be sealed is sealed at the next look', async 
   assert.equal(x.disk(), SEALED);
   assert.equal(x.lines_().length, 1);
   nowhere(x, PASSWORD);
+});
+
+test('home.waits: after 15 minutes one notice for each file, gone when it is sealed', async (t) => {
+  const x = await homeLab(t);
+  const { vault } = x.mac;
+  const seal = vault.seal.bind(vault);
+  vault.seal = () => {
+    throw new Error('not now');
+  };
+  const notices = (state: string): string[] =>
+    x
+      .rows(
+        "SELECT json_extract(body, '$.text') AS text, json_extract(body, '$.code') AS code FROM cards WHERE state = ?",
+        state,
+      )
+      .filter((c) => c['code'] === 'vault_waits')
+      .map((c) => String(c['text']));
+  let later = 0;
+  const now = systemClock.now.bind(systemClock);
+  t.mock.method(systemClock, 'now', () => now() + later);
+  const OTHER = 'owner/PROFILE.md';
+  x.write(TELLS);
+  await x.look();
+  later = 14 * 60_000;
+  await x.look();
+  assert.deepEqual(notices('open'), [], 'not yet');
+
+  // Nobody looks on any more, and the daemon goes on trying.
+  x.phone.presence('idle');
+  await until(() => x.host.port('presence').active().length === 0, 'nobody looks on');
+  later = 16 * 60_000;
+  await x.look();
+  await x.look();
+  const [notice, more] = notices('open');
+  assert.equal(more, undefined, 'told once');
+  assert.match(notice ?? '', /^bots\/primary\/SOUL\.md holds something for the vault/);
+  assert.ok(!JSON.stringify(x.rows('SELECT body FROM cards')).includes(PASSWORD));
+
+  // Another file waits its own time.
+  x.write(TELLS, OTHER);
+  await x.look();
+  assert.equal(notices('open').length, 1);
+  later = 32 * 60_000;
+  await x.look();
+  assert.equal(notices('open').length, 2);
+
+  vault.seal = seal;
+  await x.look();
+  assert.deepEqual([x.disk(), x.disk(OTHER)], [SEALED, SEALED]);
+  assert.deepEqual([notices('open').length, notices('superseded').length], [0, 2]);
+  nowhere(x, PASSWORD);
+});
+
+test('home.waits: a notice that was read does not come again, and one goes with the value', async (t) => {
+  const x = await homeLab(t);
+  x.mac.exit();
+  const waits = (): Record<string, unknown>[] =>
+    x.rows("SELECT id, state FROM cards WHERE json_extract(body, '$.code') = 'vault_waits' ORDER BY id");
+  let later = 0;
+  const now = systemClock.now.bind(systemClock);
+  t.mock.method(systemClock, 'now', () => now() + later);
+  const was = x.disk();
+  x.write(TELLS);
+  await x.look();
+  later = 16 * 60_000;
+  await x.look();
+  const id = String(waits()[0]?.['id']);
+  x.store.tx((tx) => tx.updateCard(id, { state: 'resolved', resolvedBy: x.phone.id }));
+  await x.look();
+  assert.deepEqual(
+    waits().map((c) => [c['id'], c['state']]),
+    [[id, 'resolved']],
+  );
+  // The owner takes the value out by hand, and writes another one later: that is another wait.
+  x.write(was);
+  await x.look();
+  x.write(TELLS);
+  await x.look();
+  later = 32 * 60_000;
+  await x.look();
+  assert.deepEqual(
+    waits().map((c) => c['state']),
+    ['resolved', 'open'],
+  );
+  x.write(was);
+  await x.look();
+  assert.deepEqual(
+    waits().map((c) => c['state']),
+    ['resolved', 'superseded'],
+  );
 });
 
 test('home.not_written: an error after the seal takes the item back and leaves the file as it was', async (t) => {

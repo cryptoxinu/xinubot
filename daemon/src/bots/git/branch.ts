@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fault } from '../../engine/fault.ts';
-import { FRESH, OID, Objects, putFile } from './objects.ts';
+import { FRESH, OID, Objects, flushFolder, putFile } from './objects.ts';
 import { type RefLock, lockFile } from './ref-lock.ts';
 import { filesUnder } from './trees.ts';
 
@@ -60,6 +60,41 @@ export class Repository {
   #packed(): Map<string, string> {
     const rows = this.#read('packed-refs').matchAll(/^([0-9a-f]{40}) (\S+)$/gm);
     return new Map([...rows].map(([, oid = '', ref = '']) => [ref, oid]));
+  }
+
+  /** Every other name with what it points to: branches and tags of the owner, a stash, what was fetched. */
+  others(): Map<string, string> {
+    const found = this.#packed();
+    const walk = (at: string): void => {
+      const entries = existsSync(join(this.dir, at))
+        ? readdirSync(join(this.dir, at), { withFileTypes: true })
+        : [];
+      for (const e of entries) {
+        const ref = `${at}/${e.name}`;
+        if (e.isDirectory()) walk(ref);
+        // Git gives no name such an end.
+        else if (!e.name.endsWith('.lock') && !e.name.startsWith(FRESH) && e.name !== '.DS_Store')
+          found.set(ref, this.#read(ref).trim());
+      }
+    };
+    walk('refs');
+    return new Map([...found].filter(([ref]) => ref !== BRANCH && !ref.startsWith(`${KEPT}/`)));
+  }
+  /** Where the branch stood before git moved it last. */
+  before(): string | null {
+    const oid = this.#read('ORIG_HEAD').trim();
+    return OID.test(oid) ? oid : null;
+  }
+  /** The settings of another folder, and what it runs and leaves out, in the place of ours. */
+  takeSettings(from: Repository): void {
+    for (const name of ['config', 'description', 'hooks', 'info']) {
+      rmSync(join(this.dir, name), { recursive: true, force: true });
+      if (lstatSync(join(from.dir, name), { throwIfNoEntry: false }) !== undefined)
+        cpSync(join(from.dir, name), join(this.dir, name), { recursive: true, verbatimSymlinks: true });
+    }
+    // A list of commits that git makes for others. It would name the old ones.
+    rmSync(join(this.dir, 'info', 'refs'), { force: true });
+    flushFolder(this.dir);
   }
 
   /** Where somebody can have committed: on the branch, and where HEAD stands when it was moved from there. */
@@ -136,10 +171,12 @@ export class Repository {
       branch?.release();
     }
   }
-  /** Nobody commits here any more: the folder is about to go. */
-  close(): void {
-    this.#lock(BRANCH, '');
-    this.#lock('HEAD', '');
+  /** Nobody commits here any more: the folder is about to go. What it answers lets git in again. */
+  close(): () => void {
+    const locks = [this.#lock(BRANCH, ''), this.#lock('HEAD', '')];
+    return () => {
+      for (const lock of locks) lock?.release();
+    };
   }
   #lock(ref: string, says: string): RefLock | null {
     return lockFile(join(this.dir, ref), `${says}\n`);

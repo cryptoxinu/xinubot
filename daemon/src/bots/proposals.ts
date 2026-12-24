@@ -99,6 +99,8 @@ export interface QueueParts {
   authority: () => OwnerAuthority;
   blobs: () => Pick<BlobStore, 'putIn' | 'addRef'>;
   redactor: () => Pick<Redactor, 'isKept'>;
+  /** What a file of `home/` holds now. */
+  inForce: (r: Reader, path: string) => string | null;
 }
 
 /** What waits for the owner's yes. One applier for each kind does what was accepted. */
@@ -117,7 +119,7 @@ export class ProposalQueue implements Proposals {
     const { kind, target, source, change } = d;
     if ([target, d.diff, JSON.stringify(source), JSON.stringify(change)].some((x) => t.clean(x) !== x))
       throw new XinuError('invalid_argument', 'a proposal holds no secret', { reason: 'secret' });
-    requireNoValueIn(this.#o.redactor(), change, target);
+    requireNoValueIn(this.#o.redactor(), change, target, (path) => this.#o.inForce(t, path));
     const digest = sha256Hex(canonicalJson({ kind, target, change: d.same ?? change }));
     const now = this.#o.clock.now();
     const same = sameBefore(t, digest, source.threadId);
