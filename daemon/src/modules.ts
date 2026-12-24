@@ -40,6 +40,8 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: who proves its made-up releases. */
   proves?: ProvenanceCheck;
+  /** Only a test gives it: the bytes that are free on the disk. */
+  freeForUpdate?: () => Promise<number>;
   /** A newer build has changed the database and did not come up: this one waits for the owner's word (L86). */
   waits?: Waits;
 }): ModuleEntry[] => {
@@ -74,6 +76,7 @@ export const modules = (o: {
         version: () => o.link().health.appVersion,
         ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
         ...(o.proves === undefined ? {} : { proves: o.proves }),
+        ...(o.freeForUpdate === undefined ? {} : { free: o.freeForUpdate }),
       }),
       whenPaused: true,
     },

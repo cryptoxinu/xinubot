@@ -26,6 +26,8 @@ export interface UpdateOptions {
   ca?: string;
   /** For tests: made-up releases are signed by a key of the test. */
   proves?: ProvenanceCheck;
+  /** For tests: the bytes that are free on the disk. */
+  free?: () => Promise<number>;
 }
 
 /** The update of Xinu Host with this daemon (L86). It works while everything else is paused, as it is what pauses it. */
@@ -44,6 +46,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
         ...{ root: o.dir.root, database: o.dir.database, blobs: o.dir.blobs },
         ...{ version: o.version, judged: o.judged, shutdown: o.shutdown, waits: o.waits },
         proves: o.proves ?? checkProvenance,
+        ...(o.free === undefined ? {} : { free: o.free }),
         releases: () =>
           (releases ??= releasesOver(
             new Http({

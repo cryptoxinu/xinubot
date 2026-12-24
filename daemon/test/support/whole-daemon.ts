@@ -120,7 +120,7 @@ export async function wholeDaemon(
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
     /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
-    update?: { version: string; fixtures: FixtureMap; proves: ProvenanceCheck };
+    update?: { version: string; fixtures: FixtureMap; proves: ProvenanceCheck; free?: () => Promise<number> };
     /** The module of this name throws when it starts to work. */
     broken?: string;
     /** The module of this name is not there. */
@@ -195,6 +195,7 @@ export async function wholeDaemon(
         {
           ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
           ...(o.update === undefined ? {} : { proves: o.update.proves }),
+          ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
         },
         () => link,
       )

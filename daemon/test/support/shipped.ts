@@ -15,6 +15,7 @@ interface Options {
   address?: Address;
   web?: Pick<WebOptions, 'net' | 'ca'>;
   proves?: ProvenanceCheck;
+  freeForUpdate?: () => Promise<number>;
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */

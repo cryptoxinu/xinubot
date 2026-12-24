@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, ReleaseEntry, UpdateSeen, UpdateStatus } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
+import { diskError } from '../../src/errors.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -27,6 +29,7 @@ interface Updating {
   seen: UpdateSeen;
   /** Set: Xinu Host checks the build until this is called. */
   check: { hold: Promise<void> | null };
+  disk: { free: number };
   sign(): Promise<JsonObject>;
   status(): Promise<UpdateStatus>;
   state(): string | undefined;
@@ -46,9 +49,10 @@ async function updating(
   const asked: string[] = [];
   const seen: UpdateSeen = { state: 'none', updater: true, repository: REPOSITORY };
   const check: Updating['check'] = { hold: null };
+  const disk = { free: 1000 ** 4 };
   const paused = (): string => String(d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value']);
   const update = {
-    ...{ version: '1.0.0', proves: provesWith(shelf.pub) },
+    ...{ version: '1.0.0', proves: provesWith(shelf.pub), free: () => Promise.resolve(disk.free) },
     fixtures: {
       'system.update.state': () => ({ ...seen }),
       async 'system.update.verify'() {
@@ -73,7 +77,7 @@ async function updating(
   await status();
   await until('the offer', () => d.rows("SELECT 1 FROM meta WHERE key = 'update_offer'").length === 1);
   return {
-    ...{ d, shelf, entry, asked, seen, check, status, state },
+    ...{ d, shelf, entry, asked, seen, check, disk, status, state },
     sign() {
       const { version, commit, sha256: digest } = entry;
       const body = { kind: 'release', version, commit, digest } as const;
@@ -179,6 +183,32 @@ test('the backup is made first, and one that fails stops the update before anyth
   await u.asksToInstall();
   const after = (await rested(d)).sets.map((s) => s.name);
   assert.ok(after.length > 0 && after.every((name) => !before.includes(name)), 'there is a new set');
+});
+
+test('a disk that is full before or in the middle of it stops the update, and nothing of it stays', async (t) => {
+  const u = await updating(t, []);
+  const { d } = u;
+  t.after(() => watchFaults(null));
+  const refused = async (): Promise<void> => {
+    await u.sign();
+    await until('refused', () => u.state() === 'refused' && metaOf(d, 'paused') === '0');
+    assert.equal((await u.status()).state?.reason, 'disk_low');
+    assert.equal(existsSync(join(d.root, 'previous', 'snapshot')), false);
+    assert.equal(u.asked.filter((a) => a.startsWith('install')).length, 0);
+  };
+  u.disk.free = 1000 ** 3;
+  await refused();
+  assert.equal(u.shelf.images(), 0, 'it is not even fetched');
+  u.disk.free = 1000 ** 4;
+  for (const point of ['after_update_fetched', 'before_update_backed_up', 'after_update_copied']) {
+    watchFaults((now) => {
+      if (now === point) throw diskError(Object.assign(new Error('full'), { code: 'ENOSPC' }));
+    });
+    await refused();
+  }
+  watchFaults(null);
+  await u.sign();
+  await u.asksToInstall();
 });
 
 test('what the owner purges after an update is gone from the copy too, and so is its way back', async (t) => {
