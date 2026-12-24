@@ -117,6 +117,15 @@ public struct ThreadScreen: View {
       }
     }
     .scrollPosition($position)
+    // The system leaves out changes that come in one frame, and with them a step to the end. So this looks again.
+    .task(id: follows && !isAtEnd) {
+      if follows, !isAtEnd, reading.isPulledAway() { follows = false }
+      while follows, !isAtEnd {
+        try? await Task.sleep(for: .milliseconds(50))
+        guard !Task.isCancelled else { return }
+        if !reading.isGliding { position.scrollTo(edge: .bottom) }
+      }
+    }
     // Older words came in above. A row that is being read stays where it is, in the same step.
     .onChange(of: model.items.first?.id) { old, _ in
       guard old != nil, !follows, let row = reading.row else { return }
@@ -128,8 +137,9 @@ public struct ThreadScreen: View {
     // New words push the text up only while the end is in view. Whoever reads further up is left alone.
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase in
+      let wasScrolling = isScrolling
       isScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
-      if phase == .idle { follows = isAtEnd }
+      if wasScrolling, phase == .idle { follows = isAtEnd }
     }
     .scrollDismissesKeyboard(.interactively)
     .onScrollGeometryChange(for: Edges.self) { geometry in
@@ -141,14 +151,20 @@ public struct ThreadScreen: View {
         length: geometry.contentSize.height)
     } action: { old, edges in
       isAtEnd = edges.isAtEnd
-      // The bar at the side and the keys of a Mac scroll without a gesture; then only the place changes.
-      let onlyMoved = old.room == edges.room && old.length == edges.length
-      if isScrolling || onlyMoved && (edges.isAtEnd || edges.top < old.top) {
+      // Not the size of `old`: a change in between may have been left out.
+      let onlyMoved = reading.room == edges.room && reading.length == edges.length
+      if !onlyMoved { reading.changed = .now }
+      (reading.room, reading.length) = (edges.room, edges.length)
+      // The bar at the side and the keys of a Mac scroll without a gesture. A move right after a change of size is the
+      // system's own.
+      let isOwnMove = onlyMoved && edges.top < old.top && reading.isSettled
+      if isScrolling || isOwnMove {
         follows = edges.isAtEnd
       } else if follows, !onlyMoved {
         position.scrollTo(edge: .bottom)
+      } else if onlyMoved, edges.isAtEnd {
+        follows = true
       }
-      reading.room = edges.room
       if edges.isAtStart, !edges.isAtEnd, !follows { Task { await model.loadOlder() } }
     }
     .environment(
@@ -165,6 +181,26 @@ public struct ThreadScreen: View {
   @MainActor private final class Reading {
     var rows: [String: CGRect] = [:]
     var room: CGFloat = 0
+    var length: CGFloat = 0
+    var changed = ContinuousClock.now
+    var isSettled: Bool { ContinuousClock.now - changed > .milliseconds(300) }
+    private var pulls: [ContinuousClock.Instant] = []
+
+    /// The system moves a text off its end once or twice. Whoever does it again and again within a second is the owner.
+    func isPulledAway() -> Bool {
+      let now = ContinuousClock.now
+      pulls = pulls.filter { now - $0 < .seconds(1) } + [now]
+      return pulls.count > 3
+    }
+
+    /// The owner asked for the end, and the text is on its way there.
+    private var glide: ContinuousClock.Instant?
+    var isGliding: Bool { glide.map { ContinuousClock.now - $0 < .milliseconds(600) } ?? false }
+
+    func reachesForEnd() {
+      glide = .now
+      pulls = []
+    }
 
     /// The first row that is seen whole, and the point of it that lies at the same point of the screen.
     var row: (id: String, anchor: UnitPoint)? {
@@ -184,6 +220,7 @@ public struct ThreadScreen: View {
 
   private func toEnd() {
     follows = true
+    reading.reachesForEnd()
     withAnimation(Motion.settle) { position.scrollTo(edge: .bottom) }
   }
 

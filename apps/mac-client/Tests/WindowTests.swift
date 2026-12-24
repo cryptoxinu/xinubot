@@ -55,15 +55,18 @@ final class TestWindow {
     override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
   }
 
+  /// Away from a screen nothing asks the views for their next frame, so this does, as often as a screen would.
   func settle(_ time: Duration = .milliseconds(500)) async throws {
-    try await Task.sleep(for: time)
-    window.layoutIfNeeded()
+    let end = ContinuousClock.now + time
+    repeat {
+      try await Task.sleep(for: min(time, .milliseconds(16)))
+      window.layoutIfNeeded()
+    } while ContinuousClock.now < end
   }
 
   func wait(
     _ what: Comment, at place: SourceLocation = #_sourceLocation, _ holds: () -> Bool
   ) async throws {
-    // Away from a screen nothing asks the views for their next frame.
     for _ in 0..<600 where !holds() { try await settle(.milliseconds(25)) }
     #expect(holds(), what, sourceLocation: place)
   }
@@ -194,14 +197,20 @@ final class TestWindow {
     let app = try await TestWindow { demo in await Self.fill(demo, 600) }
     try await app.settle()
     let talk = try #require(app.talk)
+    func scrollUp() async throws {
+      let top = talk.contentView.bounds.minY
+      talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - 60)))
+      talk.reflectScrolledClipView(talk.contentView)
+      try await app.settle(.milliseconds(16))
+    }
+    // While sizes still settle, the talk may go back to its end a few times before it lets go.
+    for _ in 0..<12 { try await scrollUp() }
     var last = app.words()
     var height = talk.documentView?.frame.height ?? 0
     var pages = 0
     for _ in 0..<260 {
       let top = talk.contentView.bounds.minY
-      talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - 60)))
-      talk.reflectScrolledClipView(talk.contentView)
-      try await app.settle(.milliseconds(16))
+      try await scrollUp()
       let now = app.words()
       let length = talk.documentView?.frame.height ?? 0
       if length > height + 1000 { pages += 1 }
