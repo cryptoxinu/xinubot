@@ -14,8 +14,9 @@ export interface Counts {
   /** Pieces of `cacheWrite`, by the time they live. */
   written?: string[];
   /**
-   * `input` leaves out what was read from the cache and written to it, and is stated when the answer starts; the other
-   * formats count all of the input in one and state it at the end.
+   * `input` leaves out what was read from the cache and written to it, and is stated when the answer starts. That count
+   * is an estimate: one that comes with the end stands in its place, also a lower one, such as none for a prompt that was
+   * wholly cached. The other formats count all of the input in one and state it at the end.
    */
   inputApart?: true;
   /** `output` leaves out the reasoning. */
@@ -85,7 +86,9 @@ export class Meter {
       const count = v as number;
       now.set(path, count);
       const before = this.#said.get(path);
-      this.#torn ||= before !== undefined && (before.final ? count !== before.count : count < before.count);
+      const settles = this.#at.inputApart === true && path === this.#at.input && this.#ended;
+      this.#torn ||=
+        before !== undefined && (before.final ? count !== before.count : count < before.count && !settles);
       this.#said.set(path, { count, final: this.#ended });
     }
     this.#final = this.#ended;
