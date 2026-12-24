@@ -120,16 +120,6 @@ function readProfile(row: AccountRow): Profile {
 /** What a request to it reaches: an address, or the program of a plan. */
 const placeOf = (p: Profile): string =>
   p.kind === 'plan_login' ? `plan:${p.runtime}` : `${p.wire} ${p.baseUrl}`;
-/**
- * Whether two sign-ins draw on one limit. Where the owner did not name the limits of both, those of one provider do: two
- * keys of one organisation are no more room than one.
- */
-export const sharesAllowance = (
-  a: Pick<Profile, 'provider' | 'allowance'>,
-  b: Pick<Profile, 'provider' | 'allowance'>,
-): boolean =>
-  a.allowance === null || b.allowance === null ? a.provider === b.provider : a.allowance === b.allowance;
-
 /** Reads the profiles from the database each time, so that a change counts from the next attempt. */
 export class Profiles {
   readonly #store: () => Store;

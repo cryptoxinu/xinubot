@@ -44,8 +44,8 @@ export function control(o: {
     profiles() {
       const credits = o.prices.credits();
       return o.profiles.read().profiles.map((p): ProfileState => {
-        const credit = (profile: string | null): number | undefined =>
-          credits.find((c) => c.provider === p.provider && c.profile === profile)?.leftMicro;
+        const credit = (profile: string | null) =>
+          credits.find((c) => c.provider === p.provider && c.profile === profile);
         const [own, shared] = [credit(p.profile), credit(null)];
         const quota = inForce(client.quota.get(profileKey(p)), o.clock.now());
         return {
@@ -53,8 +53,10 @@ export function control(o: {
           ...(p.kind === 'plan_login' ? { runtime: p.runtime } : {}),
           ...(p.allowance === null ? {} : { allowance: p.allowance }),
           ...(quota === null ? {} : { quota }),
-          ...(own === undefined ? {} : { creditLeftMicro: own }),
-          ...(shared === undefined ? {} : { sharedCreditLeftMicro: shared }),
+          ...(own === undefined ? {} : { creditLeftMicro: own.leftMicro, creditMicro: own.loadedMicro }),
+          ...(shared === undefined
+            ? {}
+            : { sharedCreditLeftMicro: shared.leftMicro, sharedCreditMicro: shared.loadedMicro }),
         };
       });
     },

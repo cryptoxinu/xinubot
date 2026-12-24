@@ -144,7 +144,7 @@ test('handlers.history: what was answered stays with its message over a quiet ti
   assert.ok(all.includes(SHOWN), all);
 });
 
-test('handlers.pass: one that throws, shows nothing or is late has written nothing, and the model is asked', async (t) => {
+test('handlers.pass: one that throws or shows nothing has written nothing, and the model is asked', async (t) => {
   const { x, thread, give, handledBy, shown, asked } = await lab(t, () => 'pass');
   const wrong = (what: (t: Tx, m: FirstMessage) => unknown): Answer => {
     return (m) => ({ handled: (tx) => what(tx, m) as undefined });
@@ -164,10 +164,6 @@ test('handlers.pass: one that throws, shows nothing or is late has written nothi
       card(tx, m);
       return Promise.resolve();
     }),
-    'its writes take too long': wrong((tx, m) => {
-      card(tx, m);
-      void x.clock.jump(201);
-    }),
   };
   for (const [name, answer] of Object.entries(cases)) {
     give.answer = answer;
@@ -179,6 +175,29 @@ test('handlers.pass: one that throws, shows nothing or is late has written nothi
     assert.deepEqual(asked.slice(before), ['a', 'b', 'the test', 'last'], name);
     assert.equal(count(textOf(x.script.seen.at(-1)), name), 1, name);
   }
+});
+
+test('handlers.stall: an answer that is there is used, although the computer stood still before or while it was written', async (t) => {
+  const { x, thread, give, handledBy, shown } = await lab(t, () => 'pass');
+  const stalls: Record<string, Answer> = {
+    'before it answers': (m, ctx) => {
+      void x.clock.jump(5_000);
+      return shows('before')(m, ctx);
+    },
+    'while it writes': (m) => ({
+      handled: (tx) => {
+        void x.clock.jump(5_000);
+        return card(tx, m, 'while') as undefined;
+      },
+    }),
+  };
+  for (const [name, answer] of Object.entries(stalls)) {
+    give.answer = answer;
+    const run = await x.ask(thread, name);
+    assert.deepEqual([x.run(run).state, handledBy(run)], ['succeeded', 'the test'], name);
+  }
+  assert.deepEqual(shown(), ['before', 'while']);
+  assert.equal(x.script.seen.length, 0, 'no model was asked');
 });
 
 test('handlers.late: after 200 ms the run goes on, and what the handler answers then is not written', async (t) => {

@@ -1,161 +1,228 @@
-/**
- * The one resolver (R-148, behaviour rules 1-2). Given a role and the ids of the scopes that apply now, it walks the
- * **one fixed order of scopes** (`SCOPE_ORDER`, narrow to wide) itself, so the answer never depends on the order a
- * caller happened to pass (L40-A8). It takes the choice at the narrowest scope that has one, applies L04's
- * provider-policy filter first (R-114), expands to concrete profiles through L04's `choices()`, and returns one of
- * four outcomes the owner must tell apart:
- *
- * - `ok`: a usable, policy-allowed chain, in order.
- * - `none`: no choice is set for this role at any scope.
- * - `not_allowed`: a choice exists but no provider in it is allowed for this context (a space forbids it).
- * - `exhausted`: a choice exists and is allowed, but every profile in it is unusable now (cooling, quota, lost).
- *
- * It never offers a provider a contributing space forbids and never invents a model id: the refs come from the stored
- * choice, whose ids are L04's catalogue. For the `vision` role with no vision choice set, it falls back to the `talk`
- * choice but keeps only models L04 says can see images.
- */
-import type { AllowedChain, ContextPolicy, ModelControl, ModelRef, Skipped } from '../models/types.ts';
-import { refLabel, roleLabel, scopeLabel } from './labels.ts';
-import { type Resolved, type Role, SCOPE_ORDER, type ScopeKind, type Selection } from './types.ts';
-import type { SelectionStore } from './store.ts';
+import { botModel } from '../bots/models.ts';
+import type { Roster } from '../bots/roster.ts';
+import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import type {
+  Choice,
+  ContextPolicy,
+  ModelControl,
+  ModelRef,
+  ProfileState,
+  Skipped,
+} from '../models/types.ts';
+import type { Clock } from '../ports.ts';
+import { modelsSetUp } from '../prompt/built-in-sources.ts';
+import { contextPolicy } from '../runtime/provider-check.ts';
+import { NONE } from '../tools/labels.ts';
+import { balancedOrder, roomOf } from './balanced.ts';
+import {
+  FROM_WORDS,
+  ROLE_WORDS,
+  nameOf,
+  reasonOf,
+  sameRef,
+  signInNames,
+  speaksFor,
+  timeWords,
+  unique,
+} from './labels.ts';
+import type { Places, ReadPlace } from './places.ts';
+import {
+  type From,
+  type Place,
+  type Resolved,
+  type Role,
+  type Selection,
+  type Where,
+  meant,
+} from './types.ts';
 
-export interface ResolveInput {
+interface Layer {
+  from: From;
   role: Role;
-  /** The id of each keyed scope that applies now. `everyone` needs none and is always considered last. */
-  scopeIds?: Partial<Record<Exclude<ScopeKind, 'everyone'>, string>>;
-  policy: ContextPolicy;
+  choice: Selection;
+}
+export interface ResolverParts {
+  clock: Clock;
+  places: Places;
+  roster: () => Roster | null;
+  control: () => ModelControl | null;
 }
 
-export interface ResolveDeps {
-  store: SelectionStore;
-  allowed: AllowedChain;
-  control: Pick<ModelControl, 'choices' | 'models' | 'profiles'>;
-}
-
-/**
- * Find the narrowest scope with a choice for a role, walking the one fixed order. Exported so change-for-everyone
- * computes a bot's effective choice the same way the resolver does (L40-A7, "one resolver").
- */
-export function selectionAt(
-  role: Role,
-  scopeIds: ResolveInput['scopeIds'],
-  store: SelectionStore,
-): { selection: Selection; from: ScopeKind } | null {
-  for (const kind of SCOPE_ORDER) {
-    if (kind === 'everyone') {
-      const choice = store.read({ kind, role });
-      if (choice !== null) return { selection: choice, from: kind };
-      continue;
-    }
-    const id = scopeIds?.[kind];
-    if (id === undefined) continue;
-    const choice = store.read({ kind, id, role });
-    if (choice !== null) return { selection: choice, from: kind };
-  }
-  return null;
-}
-
-/** Whether a concrete ref may take a request now: its profile is `usable` and `choices()` did not pass it over. */
-function usableRefs(
-  refs: readonly ModelRef[],
+/** Why a model cannot be used now behind all the others: a limit that one of them has reached is not gone around. */
+export function behind(
+  control: ModelControl,
+  others: readonly ModelRef[],
+  ref: ModelRef,
   policy: ContextPolicy,
-  control: ResolveDeps['control'],
-): { usable: ModelRef[]; skipped: Skipped[] } {
-  const profiles = control.profiles();
-  const usable: ModelRef[] = [];
-  const skipped: Skipped[] = [];
-  for (const choice of control.choices(refs, policy)) {
-    if (choice.skipped !== undefined) {
-      skipped.push(choice.skipped);
-      continue;
-    }
-    const st = profiles.find((p) => p.provider === choice.ref.provider && p.profile === choice.ref.profile);
-    if (st !== undefined && !st.usable) {
-      skipped.push({
-        ref: choice.ref,
-        why: st.state === 'sign_in_lost' ? 'auth' : st.state === 'quota' ? 'quota' : 'cooling',
-        detail: `${choice.ref.profile ?? ''} is ${st.state}`,
-        ...(st.until === undefined ? {} : { until: st.until }),
-      });
-      continue;
-    }
-    usable.push(choice.ref);
-  }
-  return { usable, skipped };
+): Skipped | undefined {
+  return control.choices([...others.filter((x) => !sameRef(x, ref)), ref], policy).at(-1)?.skipped;
 }
 
-function fromSelection(
-  selection: Selection,
-  from: ScopeKind,
-  role: Role,
-  a: ResolveInput,
-  deps: ResolveDeps,
-  note = '',
-): Resolved {
-  const allowed = deps.allowed(selection.refs, a.policy);
-  if (allowed.length === 0) {
-    const what = `${a.policy.dataClass}${a.policy.private ? ', private,' : ''} data of ${a.policy.spaces.join(', ') || 'no known space'}`;
-    return {
-      outcome: 'not_allowed',
-      chain: [],
-      mode: selection.mode,
-      from,
-      why: `no provider in the choice for ${scopeLabel(from)} may see ${what}`,
-    };
-  }
-  const { usable, skipped } = usableRefs(allowed, a.policy, deps.control);
-  if (usable.length === 0) {
-    return {
-      outcome: 'exhausted',
-      chain: [],
-      mode: selection.mode,
-      from,
-      why: `every profile for ${roleLabel(role)} (${scopeLabel(from)}) is used up right now`,
-      skipped,
-    };
-  }
-  return {
-    outcome: 'ok',
-    chain: usable,
-    mode: selection.mode,
-    from,
-    why: `${roleLabel(role)}${note}: ${refLabel(usable[0]!)} (${scopeLabel(from)})`,
-    ...(skipped.length === 0 ? {} : { skipped }),
-  };
-}
+/** The one place that says which model, through which sign-in, and why (R-148). */
+export class Resolver {
+  readonly #o: ResolverParts;
 
-export function resolve(a: ResolveInput, deps: ResolveDeps): Resolved {
-  const found = selectionAt(a.role, a.scopeIds, deps.store);
-  if (found !== null) return fromSelection(found.selection, found.from, a.role, a, deps);
+  constructor(o: ResolverParts) {
+    this.#o = o;
+  }
 
-  // Vision with no vision choice: fall back to the talk choice, kept to models that can see images.
-  if (a.role === 'vision') {
-    const talk = selectionAt('talk', a.scopeIds, deps.store);
-    if (talk !== null) {
-      const canSee = (ref: ModelRef): boolean =>
-        ref.profile !== undefined &&
-        deps.control
-          .models(ref.profile)
-          .some((m) => m.model === ref.model && m.capabilities.includes('images'));
-      const refs = talk.selection.refs.filter(canSee);
-      if (refs.length > 0) {
-        return fromSelection(
-          { ...talk.selection, refs },
-          talk.from,
-          'vision',
-          a,
-          deps,
-          ' (from the talking choice, models that can see)',
-        );
-      }
+  /** What was chosen for a role here, narrow to wide, and what is set up behind it. */
+  layers(r: Reader, role: Role, w: Where, given?: ReadPlace): Layer[] {
+    const { places } = this.#o;
+    const read: ReadPlace = given ?? ((p) => places.read(r, p));
+    const at = (scope: Place['scope'], id: string | undefined): Layer[] => {
+      const stored = id === undefined ? null : read({ scope, id, role });
+      if (stored === null) return [];
+      if (stored !== 'writing') return [{ from: scope, role, choice: stored }];
+      const [writing] = this.layers(r, 'write_out', w, given);
+      return writing === undefined ? [] : [{ from: scope, role, choice: writing.choice }];
+    };
+    const { runId, threadId, bot, messageId } = w;
+    const said =
+      runId === undefined || threadId === undefined ? null : places.ofRun(r, runId, threadId, role);
+    return [
+      ...(said === null ? at('message', messageId) : [{ from: 'message' as const, role, choice: said }]),
+      ...at('thread', threadId),
+      ...at('bot', bot),
+      ...at('space', w.space),
+      ...at('everyone', ''),
+      ...this.#setUp(r, role, w),
+    ];
+  }
+
+  #setUp(r: Reader, role: Role, { bot, space }: Where): Layer[] {
+    const base = modelsSetUp(r, space);
+    const own = bot === undefined ? undefined : this.#o.roster()?.find(r, bot)?.file?.model;
+    // A list of its own without a first model stands behind that of the space.
+    const fallback = own?.primary === undefined ? (own?.fallback ?? []) : [];
+    const talk = botModel({ fallback }, base);
+    const refs = {
+      talk: talk === null ? [] : [talk.primary, ...talk.fallback],
+      write_out: base?.writing === undefined ? [] : [base.writing],
+      background: base?.background === undefined ? [] : [base.background],
+      vision: [],
+    }[role];
+    return refs.length === 0 ? [] : [{ from: 'set_up', role, choice: { refs, mode: 'fixed' } }];
+  }
+
+  resolve(r: Reader, role: Role, w: Where, o: { policy?: ContextPolicy; read?: ReadPlace } = {}): Resolved {
+    const policy = o.policy ?? contextPolicy(NONE, w.space);
+    const own = this.layers(r, role, w, o.read);
+    const talk = role === 'talk' ? [] : this.layers(r, 'talk', w, o.read);
+    if (role === 'write_out') {
+      // Nobody else gets the words of another model than the one that was chosen for them, or of the first to talk with.
+      const [first] = own;
+      if (first !== undefined) return this.#answer(r, role, [first], policy);
+      const [one, ...others] = talk;
+      const refs = one?.choice.refs.slice(0, one.choice.mode === 'balanced' ? undefined : 1) ?? [];
+      return this.#answer(
+        r,
+        role,
+        one === undefined ? others : [{ ...one, choice: { ...one.choice, refs } }],
+        policy,
+      );
     }
+    if (role !== 'vision') return this.#answer(r, role, [...own, ...talk], policy);
+    const seeing = talk.map((l) => ({
+      ...l,
+      choice: { ...l.choice, refs: l.choice.refs.filter((ref) => this.#sees(ref)) },
+    }));
+    return this.#answer(r, role, [...own, ...seeing.filter((l) => l.choice.refs.length > 0)], policy);
   }
 
-  return {
-    outcome: 'none',
-    chain: [],
-    mode: 'fixed',
-    from: 'everyone',
-    why: `no model choice is set for ${roleLabel(a.role)}`,
-  };
+  #sees(ref: ModelRef): boolean {
+    const control = this.#o.control();
+    const signIns = control?.profiles().filter((p) => p.provider === ref.provider) ?? [];
+    return signIns
+      .filter((p) => ref.profile === undefined || p.profile === ref.profile)
+      .some((p) =>
+        control?.models(p.profile).some((m) => m.model === ref.model && m.capabilities.includes('images')),
+      );
+  }
+
+  /** Each with its sign-in, in the order in which they are asked. */
+  #written(
+    { refs, mode, headroomPct }: Selection,
+    policy: ContextPolicy,
+    profiles: ProfileState[],
+  ): ModelRef[] {
+    const control = this.#o.control();
+    if (control === null) return [...refs];
+    const stateOf = (ref: ModelRef): ProfileState | undefined =>
+      profiles.find((p) => p.provider === ref.provider && p.profile === ref.profile);
+    /** The first that this space may use; with none, the first at all, so that its refusal is told. */
+    const named = (ref: ModelRef): ModelRef => {
+      if (ref.profile !== undefined) return ref;
+      const inUse = control.choices([ref], policy).filter((c) => c.skipped?.why !== 'paused');
+      return (inUse.find((c) => c.skipped?.why !== 'policy') ?? inUse[0])?.ref ?? ref;
+    };
+    if (mode === 'fixed') return unique(refs.map(named));
+    const all = unique(
+      refs.flatMap((ref) => {
+        if (ref.profile !== undefined) return [ref];
+        const each = control.choices([ref], policy).map((c) => c.ref);
+        return each.some((x) => stateOf(x)?.kind !== 'endpoint') ? [named(ref)] : each;
+      }),
+    );
+    return balancedOrder(
+      all.map((ref) => {
+        const why = behind(control, all, ref, policy)?.why;
+        const p = stateOf(ref);
+        return {
+          ...{ ref, usable: why === undefined, barred: why === 'limit', room: roomOf(p) },
+          plan: p?.runtime ?? null,
+        };
+      }),
+      headroomPct,
+    );
+  }
+
+  #answer(r: Reader, role: Role, layers: readonly Layer[], policy: ContextPolicy): Resolved {
+    const [first] = layers;
+    const what = ROLE_WORDS[role];
+    if (first === undefined)
+      return {
+        ...{ outcome: 'none', chain: [], chosen: [], from: 'set_up', role, mode: 'fixed', skipped: [] },
+        why: `No model is set up for ${what}.`,
+      };
+    const control = this.#o.control();
+    const profiles = control?.profiles() ?? [];
+    const [chosen = [], ...wider] = layers.map((l) => this.#written(l.choice, policy, profiles));
+    const chain = unique([...chosen, ...wider.flat()]);
+    const choices: Choice[] = control?.choices(chain, policy) ?? chain.map((ref) => ({ ref }));
+    const skipped = choices.flatMap((c) => c.skipped ?? []);
+    const now = choices.find((c) => c.skipped === undefined)?.ref;
+    const { mode, headroomPct } = first.choice;
+    const said = {
+      ...{ chain, chosen, from: first.from, role: first.role, mode, skipped },
+      ...(headroomPct === undefined ? {} : { headroomPct }),
+    };
+    const names = signInNames(r);
+    if (now === undefined) {
+      if (skipped.every((s) => s.why === 'policy'))
+        return { ...said, outcome: 'not_allowed', why: `This space may use none of the models for ${what}.` };
+      const until = Math.min(...skipped.flatMap((s) => s.until ?? []));
+      const back = skipped.find((s) => s.until === until);
+      const [one] = skipped;
+      const reason = one === undefined ? '' : ` ${nameOf(one.ref, names)} ${reasonOf(one)}.`;
+      return {
+        ...{ ...said, outcome: 'exhausted' },
+        why: `No model can be used for ${what} now.${reason}${back === undefined ? '' : ` ${this.#backAt(r, nameOf(back.ref, names), until)}`}`,
+      };
+    }
+    const [wanted = now] = chosen;
+    const passed = meant({ mode, chosen }).some((c) => speaksFor(c, now))
+      ? undefined
+      : skipped.find((s) => speaksFor(wanted, s.ref));
+    const because =
+      passed === undefined ? FROM_WORDS[first.from] : `${nameOf(wanted, names, now)} ${reasonOf(passed)}`;
+    const back =
+      passed?.until === undefined ? '' : ` ${this.#backAt(r, nameOf(wanted, names, now), passed.until)}`;
+    return { ...said, outcome: 'ok', now, why: `${nameOf(now, names, wanted)}, because ${because}.${back}` };
+  }
+
+  #backAt(r: Reader, name: string, until: number): string {
+    return `${name} is back ${timeWords(until, this.#o.clock.now(), ownerZone(r))}.`;
+  }
 }

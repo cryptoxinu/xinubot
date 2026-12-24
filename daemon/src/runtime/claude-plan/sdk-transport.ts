@@ -87,8 +87,7 @@ async function load(): Promise<{ sdk: Sdk; z: ZodLike }> {
   }
 }
 
-const isObject = (v: unknown): v is JsonObject =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** One JSON-Schema field as the Zod type shown to the child, so the model sees the real shape of each field (N5). */
 function zodField(z: ZodLike, field: Json): ZodType {

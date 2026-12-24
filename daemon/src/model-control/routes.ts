@@ -1,178 +1,112 @@
-/**
- * The Models surface (L40, section 4). Thin handlers over this lane's store and resolver and L04's model control:
- *
- * - `GET /models/choice` reads the choice stored at a scope and the resolver's view of what would run and why.
- * - `POST /models/choice` sets or clears a scoped choice. Space-level defaults live in the `home/` repo (L11), not
- *   here, so a `space` scope is refused.
- * - `POST /models/everyone/{preview,apply,undo}` drive a change-for-everyone: preview lists which bots move, apply is
- *   one atomic write against the previewed revision, and undo replays the exact inverse writes the apply returned,
- *   once, guarded by the revision (L40-A7).
- * - `GET /models/usage` is the per-profile usage view (what is left, when it resets, provider cost today and month).
- *
- * Every write goes through `SelectionStore.apply`, so a stale revision answers `conflict` and nothing is half-written.
- */
-import type { JsonObject } from '@xinu/proto';
-import { settled } from '../engine/usage.ts';
-import { dayOf, monthOf, ownerZone } from '../engine/zone.ts';
+import type {
+  EveryoneApplyRequest,
+  EveryonePreviewRequest,
+  EveryoneUndoRequest,
+  Json,
+  ModelChoiceQuery,
+  ModelChoiceRequest,
+} from '@xinu/proto';
+import type { Roster } from '../bots/roster.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import type { BotList } from '../gateway/ports.ts';
-import type { AllowedChain, ModelControl } from '../models/types.ts';
+import type { ModelControl } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
-import type { Tx } from '../store/index.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
-import { previewEveryone } from './everyone.ts';
-import type { ResolveInput } from './resolver.ts';
-import { StaleRevision, type SelectionStore, type SelectionWrite } from './store.ts';
-import type { Resolved, Role, ScopeKind, Selection } from './types.ts';
-import { usageView } from './usage-view.ts';
+import type { Changes } from './changes.ts';
+import { type Checks, messageAt, placeOf, threadAt } from './check.ts';
+import { optionsFor } from './options.ts';
+import type { Places } from './places.ts';
+import type { Resolver } from './resolver.ts';
+import { type Place, ROLES, SCOPES, type Scope, type Where } from './types.ts';
+import { useView } from './usage.ts';
 
-export interface RoutesDeps {
-  /** The choices inside the transaction of the route. */
-  store: (t: Tx) => SelectionStore;
-  resolve: (a: ResolveInput) => Resolved;
-  control: () => ModelControl;
-  allowed: () => AllowedChain;
-  bots: () => BotList | null;
+export interface RouteParts {
   clock: Clock;
+  control: () => ModelControl;
+  roster: () => Roster | null;
+  places: Places;
+  resolver: Resolver;
+  changes: Changes;
 }
 
-/** The scope ids the resolver should walk for a picker at one scope: that scope keyed by its id, plus everyone. */
-const scopeIdsFor = (scope: ScopeKind, id: string | undefined): NonNullable<ResolveInput['scopeIds']> =>
-  scope === 'everyone' || id === undefined ? {} : { [scope]: id };
+const ok = (response: object): { status: number; response: Json } => ({
+  status: 200,
+  response: response as Json,
+});
+const HOME_SPACE = 'personal';
 
-/** A `conflict` for a stale revision; anything else is left to propagate. */
-function asConflict(e: unknown): never {
-  if (e instanceof StaleRevision) throw new XinuError('conflict', e.message);
-  throw e;
+/** Where the choice at this place would count. */
+function whereOf(r: Reader, roster: Roster | null, { scope, id }: Place, space?: string): Where {
+  const threadId = scope === 'thread' ? id : scope === 'message' ? messageAt(r, id)?.threadId : undefined;
+  const thread = threadId === undefined ? null : threadAt(r, threadId);
+  if (threadId !== undefined && thread !== null)
+    return { threadId, ...thread, ...(scope === 'message' ? { messageId: id } : {}) };
+  if (scope === 'message') return { space: space ?? HOME_SPACE, messageId: id };
+  if (scope === 'bot')
+    return { bot: id, space: space ?? roster?.find(r, id)?.rights.spaces[0] ?? HOME_SPACE };
+  return { space: scope === 'space' ? id : (space ?? HOME_SPACE) };
 }
 
-export function mountRoutes(deps: RoutesDeps): void {
-  const { store, resolve, control, clock } = deps;
+/** What the screens and cards of the Models surface read and change. */
+export function mountRoutes(p: RouteParts): void {
+  const checks: Checks = { control: p.control, roster: p.roster };
+  /** A place that is not there for lack of a part is not offered. */
+  const scopes = (): readonly Scope[] =>
+    p.roster() === null ? SCOPES.filter((s) => s !== 'bot' && s !== 'space') : SCOPES;
 
-  mount<RouteInput<unknown, { role: Role; scope: ScopeKind; id?: string; space?: string }>, JsonObject>(
-    'GET /models/choice',
-    {
-      handle(t, { query: q }) {
-        const key =
-          q.scope === 'everyone'
-            ? { kind: q.scope, role: q.role }
-            : { kind: q.scope, id: q.id ?? '', role: q.role };
-        const current = store(t).read(key);
-        const resolved = resolve({
-          role: q.role,
-          scopeIds: scopeIdsFor(q.scope, q.id),
-          policy: contextPolicy(NONE, q.space ?? ''),
-        });
-        return { status: 200, response: { current, resolved } as unknown as JsonObject };
-      },
+  mount<RouteInput<unknown, ModelChoiceQuery>, Json>('GET /models/choice', {
+    handle(t, { query: q }, c) {
+      const place = placeOf(t, checks, q, c.deviceId);
+      const where = whereOf(t, p.roster(), place, q.space);
+      const stored = p.places.read(t, place);
+      const current = stored === 'writing' ? null : stored;
+      const policy = contextPolicy(NONE, where.space);
+      const models = optionsFor(t, { clock: p.clock, control: p.control() }, q.role, policy);
+      const resolved = p.resolver.resolve(t, q.role, where, { policy });
+      return ok({ current, resolved, can: { scopes: scopes(), roles: ROLES, models } });
     },
-  );
+  });
 
-  mount<RouteInput<{ role: Role; scope: ScopeKind; id?: string; choice?: Selection }>, JsonObject>(
-    'POST /models/choice',
-    {
-      handle(t, { body: q }) {
-        const s = store(t);
-        const choice = q.choice ?? null;
-        if (q.scope === 'everyone') s.everyone(q.role, choice);
-        else if (q.scope === 'bot') s.setBot(need(q.id, 'a bot'), q.role, choice);
-        else if (q.scope === 'thread' || q.scope === 'automation' || q.scope === 'message')
-          s.override({ kind: q.scope, id: need(q.id, 'an id'), role: q.role }, choice);
-        else
-          throw new XinuError(
-            'unsupported',
-            'space-level model defaults live in the home repo, not the runtime store',
-          );
-        return { status: 200, response: { revision: s.revision() } };
-      },
-    },
-  );
-
-  mount<RouteInput<{ role: Role; choice: Selection; keepPerBot: boolean }>, JsonObject>(
-    'POST /models/everyone/preview',
-    {
-      handle(t, { body: q }) {
-        const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
-        return {
-          status: 200,
-          response: { revision: plan.revision, changes: plan.changes } as unknown as JsonObject,
-        };
-      },
-    },
-  );
-
-  mount<RouteInput<{ role: Role; choice: Selection; keepPerBot: boolean; revision: number }>, JsonObject>(
-    'POST /models/everyone/apply',
-    {
-      handle(t, { body: q }) {
-        // Recompute the plan from the same inputs (deterministic), then apply it against the previewed revision.
-        const plan = previewEveryone(q.role, q.choice, { keepPerBot: q.keepPerBot }, botDeps(t, deps));
-        try {
-          const applied = store(t).apply(q.revision, plan.writes);
-          return {
-            status: 200,
-            response: { revision: applied.revision, inverse: applied.inverse } as unknown as JsonObject,
-          };
-        } catch (e) {
-          return asConflict(e);
-        }
-      },
-    },
-  );
-
-  mount<
-    RouteInput<{ revision: number; writes: (Pick<SelectionWrite, 'key'> & Partial<SelectionWrite>)[] }>,
-    JsonObject
-  >('POST /models/everyone/undo', {
-    handle(t, { body: q }) {
-      try {
-        const applied = store(t).apply(
-          q.revision,
-          // Over the wire a row is cleared by leaving its choice out.
-          q.writes.map(({ key, choice }) => ({ key, choice: choice ?? null })),
+  mount<RouteInput<ModelChoiceRequest>, Json>('POST /models/choice', {
+    handle(t, { body: q }, c) {
+      const place = placeOf(t, checks, q, c.deviceId);
+      if (!scopes().includes(place.scope))
+        throw new XinuError('unsupported', `nothing keeps a choice for a ${place.scope} now`);
+      if (place.scope === 'everyone')
+        throw new XinuError(
+          'invalid_argument',
+          'a change for everyone is shown first: POST /models/everyone/preview, then /models/everyone/apply',
+          { field: 'scope' },
         );
-        return { status: 200, response: { revision: applied.revision } };
-      } catch (e) {
-        return asConflict(e);
-      }
+      const threadId = place.scope === 'thread' ? { threadId: place.id } : {};
+      const made = p.changes.set(t, place, q.choice ?? null, { deviceId: c.deviceId, ...threadId });
+      // One for a space holds only when it is signed, so until then the answer says what still counts.
+      const choice = p.places.read(t, place);
+      return ok({ choice: choice === 'writing' ? null : choice, ...made });
     },
   });
 
-  mount<RouteInput, JsonObject>('GET /models/usage', {
-    handle(t) {
-      const now = clock.now();
-      const zone = ownerZone(t);
-      const providerCost = (provider: string, period: ReturnType<typeof dayOf>): number =>
-        settled(t, { where: 'u.provider = ?', params: [provider], period });
-      const profiles = usageView({
-        control: control(),
-        providerCost,
-        today: dayOf(now, zone),
-        month: monthOf(now, zone),
-      });
-      return { status: 200, response: { profiles } as unknown as JsonObject };
+  mount<RouteInput<EveryonePreviewRequest>, Json>('POST /models/everyone/preview', {
+    handle: (t, { body: { role, choice = null, keepPerBot } }) =>
+      ok(p.changes.preview(t, { role, choice, keepPerBot })),
+  });
+  mount<RouteInput<EveryoneApplyRequest>, Json>('POST /models/everyone/apply', {
+    handle: (t, { body: { id, digest } }, c) => ok(p.changes.apply(t, id, digest, c.deviceId)),
+  });
+  mount<RouteInput<EveryoneUndoRequest>, Json>('POST /models/everyone/undo', {
+    handle: (t, { body: { id } }, c) => ok(p.changes.undo(t, id, c.deviceId)),
+  });
+
+  mount<RouteInput, Json>('GET /models/usage', {
+    handle(t, _, c) {
+      const bots =
+        p
+          .roster()
+          ?.all(t)
+          .map((b) => b.slug) ?? [];
+      return ok(useView(t, { clock: p.clock, control: p.control(), bots, deviceId: c.deviceId }));
     },
   });
 }
-
-/** `previewEveryone`'s bot list and the space each bot is read in, from L04/L11's bot list (its first space). */
-function botDeps(t: Parameters<BotList['list']>[0], deps: RoutesDeps): Parameters<typeof previewEveryone>[3] {
-  const rows =
-    deps
-      .bots()
-      ?.list(t)
-      ?.filter((b) => b.state === 'active') ?? [];
-  const spaceByBot = new Map(rows.map((b) => [b.slug, b.spaces[0]]));
-  return {
-    bots: () => rows.map((b) => b.slug),
-    store: deps.store(t),
-    spaceOf: (bot) => spaceByBot.get(bot),
-  };
-}
-
-const need = (id: string | undefined, what: string): string => {
-  if (id === undefined || id === '') throw new XinuError('invalid_argument', `this scope needs ${what}`);
-  return id;
-};

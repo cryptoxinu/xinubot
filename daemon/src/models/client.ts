@@ -170,6 +170,8 @@ export class FallbackClient implements ModelClient {
     const job: Job = { req, clean, check, pictures: new Map(), signal };
     const { refs, left } = this.#ordered(req);
     const passed: Skipped[] = [];
+    /** Those that were left because a limit was reached, before this request and in it. */
+    const limited = this.#o.chain.limited([...(req.left ?? []), ...left.map((s) => s.ref)]);
     const codes = new Map<Skipped, ErrorCode>();
     const asked = new Set<string>();
     let attempt = 0;
@@ -201,9 +203,14 @@ export class FallbackClient implements ModelClient {
           passed.push(target);
           break;
         }
+        const barred = first ? this.#o.chain.barred(limited, target) : null;
+        if (barred !== null) {
+          passed.push(barred);
+          break;
+        }
         const { ref, profile } = target;
         wanted = ref;
-        const out = yield* this.#attempt(target, job, attempt + 1);
+        const out = yield* this.#attempt(target, job, attempt + 1, passed);
         if (out.kind === 'changed' && ++builds < BUILDS) continue;
         attempt += 1;
         if (out.kind === 'done' || out.kind === 'gone') return;
@@ -242,6 +249,7 @@ export class FallbackClient implements ModelClient {
         this.#o.log().info('models.wait', { provider: ref.provider, profile: profile.profile, ms: wait });
         await this.#pause(wait, signal);
       }
+      limited.push(...this.#o.chain.limited(passed.slice(-1).map((s) => s.ref)));
     }
     const { code, detail, ...rest } = this.#o.chain.exhausted([...passed, ...left], codes, req);
     yield failed(code, detail, rest);
@@ -325,7 +333,12 @@ export class FallbackClient implements ModelClient {
   }
 
   /** One request to one model. Whatever happens, its ticket is settled once and its connection is closed. */
-  async *#attempt(t: Target, job: Job, attempt: number): AsyncGenerator<ModelEvent, Outcome> {
+  async *#attempt(
+    t: Target,
+    job: Job,
+    attempt: number,
+    passed: readonly Skipped[],
+  ): AsyncGenerator<ModelEvent, Outcome> {
     const { clock, breakers, catalogue } = this.#o;
     const { req, check, signal } = job;
     const { ref, profile, entry } = t;
@@ -433,7 +446,10 @@ export class FallbackClient implements ModelClient {
         held.push({ type: 'text', index: 0, text, done: true });
       }
       yield* held;
-      yield { type: 'stop', ref, reason: reason as 'end' | 'tool_calls' | 'length' | 'refused' };
+      yield {
+        ...{ type: 'stop', ref, reason: reason as 'end' | 'tool_calls' | 'length' | 'refused' },
+        ...(passed.length === 0 ? {} : { skipped: this.#o.chain.explained(passed) }),
+      };
       return { kind: 'done' };
     } finally {
       watching.abort();

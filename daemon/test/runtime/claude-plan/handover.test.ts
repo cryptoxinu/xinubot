@@ -17,7 +17,11 @@ test('§5.9: a part cannot close its own frame — the end mark inside owner tex
   const out = buildHandover(history, { now: 0, maxChars: 100_000 }) ?? '';
   // The only real end mark is the one the builder puts after each part; the copy inside the text is defused.
   assert.equal(out.split(END).length - 1, 1, 'exactly one end mark stands, the builder’s own');
-  assert.match(out, /\(end of these words\)/, 'the copy inside the text is defused, not left to close the frame');
+  assert.match(
+    out,
+    /\(end of these words\)/,
+    'the copy inside the text is defused, not left to close the frame',
+  );
 });
 
 test('a tool call and its result are rendered as a record, not as something to run again', () => {
@@ -26,7 +30,11 @@ test('a tool call and its result are rendered as a record, not as something to r
       role: 'assistant',
       parts: [
         part('bot', { type: 'tool_call', id: 'c1', name: 'lookup', args: { op: 'find' } }, HOME),
-        part('result', { type: 'tool_result', callId: 'c1', content: [{ type: 'text', text: '42' }], isError: false }, HOME),
+        part(
+          'result',
+          { type: 'tool_result', callId: 'c1', content: [{ type: 'text', text: '42' }], isError: false },
+          HOME,
+        ),
       ],
       at: 0,
       run: 'r0',

@@ -51,8 +51,10 @@ export const say = (text: string): SdkMessage => ({
 export type Step = (opts: TransportOptions, user: SdkUserMessage) => Promise<SdkMessage[] | 'eof'>;
 
 /** The model says some words and ends the turn. */
-export const answers = (...text: string[]): Step => (): Promise<SdkMessage[]> =>
-  Promise.resolve([...text.map(say), resultOk()]);
+export const answers =
+  (...text: string[]): Step =>
+  (): Promise<SdkMessage[]> =>
+    Promise.resolve([...text.map(say), resultOk()]);
 
 /** The model calls one Xinu tool (so the real executor runs it), then ends the turn with `after`. */
 export const callsTool =

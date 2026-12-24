@@ -1,4 +1,5 @@
 import type { ModelChoice } from '../model-control/module.ts';
+import { meant } from '../model-control/types.ts';
 import type { ModelControl, ModelRef } from '../models/types.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store } from '../store/index.ts';
@@ -7,27 +8,36 @@ import { unique } from './context.ts';
 import { contextPolicy } from './provider-check.ts';
 
 /** What a model is wanted for. */
-export type ModelRole = 'talk' | 'write_out' | 'background';
+export type ModelRole = 'talk' | 'write_out' | 'background' | 'vision';
 /** Whose choice counts. */
 export interface ModelScope {
+  /** The run, whose messages can have a choice of their own. */
+  id?: string;
   bot: string;
   threadId: string;
   space: string;
 }
 /** The models to ask, in their order. Every choice of a model for a request goes through this one function. */
 export type ResolveModels = (role: ModelRole, scope: ModelScope) => Promise<ModelRef[]>;
+export interface Picked {
+  chain: ModelRef[];
+  /** Those of the chain that were meant to answer. None: whichever does is as good. */
+  wanted: ModelRef[];
+}
+const NOBODY: Picked = { chain: [], wanted: [] };
+export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>;
 
 /**
- * The roles of the bot, and the owner's choice for the thread (rule 36). Each entry names its sign-in, so that the same
- * model through another one stays an entry of its own, and one that has failed is not asked again under another name.
+ * What the owner chose (L40), or without that part what the bot is set up with. Each entry names its sign-in, so that
+ * the same model through another one stays an entry of its own, and one that has failed is not asked again under
+ * another name.
  */
-export function modelResolver(p: {
+export function modelPicker(p: {
   store: () => Store;
   sources: () => PromptSources;
   control: () => ModelControl | null;
-  /** L40's scoped model choices. When a choice is set for the role at any scope, its chain wins over bot config. */
-  choice?: () => ModelChoice | null;
-}): ResolveModels {
+  choice: () => ModelChoice | null;
+}): PickModels {
   const named = (chain: ModelRef[], space: string): ModelRef[] => {
     const policy = contextPolicy(NONE, space);
     return chain.map((r) => {
@@ -37,26 +47,27 @@ export function modelResolver(p: {
       return (inUse.find((c) => c.skipped?.why !== 'policy') ?? inUse[0])?.ref ?? r;
     });
   };
-  const choice = (threadId: string): unknown =>
+  const isWriting = (threadId: string): boolean =>
     p.store().readTx((r) => r.prepare('SELECT model_choice FROM threads WHERE id = ?').get([threadId]))?.[
       'model_choice'
-    ];
-  return async (role, { bot, threadId, space }) => {
+    ] === 'writing';
+  return async (role, { id, bot, threadId, space }) => {
+    // Also refuses a bot that does not work in this space.
     const { primary, fallback, writing, background } = (await p.sources().bot(bot, space)).model;
-    const wanted = role === 'talk' && choice(threadId) === 'writing' ? 'write_out' : role;
-    // L40: an explicit scoped choice for this role wins. Only `ok` (a usable, allowed chain) replaces bot config; a
-    // choice that is set but forbidden or used up falls back here so the bot stays alive, and its `not_allowed`/
-    // `exhausted` state is told on the Models surface, not here.
-    const picked = p.choice?.();
-    if (picked != null) {
-      const resolved = picked.resolve({
-        role: wanted,
-        scopeIds: { thread: threadId, bot, space },
-        policy: contextPolicy(NONE, space),
-      });
-      if (resolved.outcome === 'ok') return unique(resolved.chain);
-    }
-    const first = { talk: undefined, write_out: writing, background }[wanted];
-    return unique(named([...(first === undefined ? [] : [first]), primary, ...fallback], space));
+    const found = p.choice()?.resolve(role, {
+      ...{ bot, threadId, space },
+      ...(id === undefined ? {} : { runId: id }),
+    });
+    // Nothing chosen for pictures: the talk goes on with those of its models that can see them.
+    if (role === 'vision')
+      return found?.role === role ? { chain: found.chosen, wanted: meant(found) } : NOBODY;
+    if (found !== undefined && found.outcome !== 'none') return { chain: found.chain, wanted: meant(found) };
+    const first = { talk: isWriting(threadId) ? writing : undefined, write_out: writing, background }[role];
+    const chain = [...(first === undefined ? [] : [first]), primary, ...fallback];
+    return { chain: unique(named(chain, space)), wanted: [] };
   };
 }
+export const modelResolver =
+  (pick: PickModels): ResolveModels =>
+  async (role, scope) =>
+    (await pick(role, scope)).chain;

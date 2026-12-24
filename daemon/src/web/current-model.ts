@@ -23,8 +23,6 @@ export function currentModel(
     const { provider, model } = { provider: String(used['provider']), model: String(used['model']) };
     const profile = used['profile'] === null ? {} : { profile: String(used['profile']) };
     const at = profiles.find({ provider, model, ...profile });
-    // Only an endpoint the daemon calls itself can carry out a native search; a plan_login is answered by the vendor's
-    // own program and has no wire, address or key here (L39/L40 made Profile a union keyed by kind).
     if (at === null || at.kind !== 'endpoint' || at.auth !== 'api_key') return null;
     const known = control()
       ?.models(at.profile)

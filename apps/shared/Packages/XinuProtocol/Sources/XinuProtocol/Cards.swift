@@ -901,6 +901,19 @@ public enum ModelPickerAction: OpenEnum {
   }
 }
 
+/// A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.
+public struct ModelPickerChange: Codable, Sendable, Equatable {
+  public var id: String
+  public var digest: Sha256
+  public var lines: [String]
+
+  public init(id: String, digest: Sha256, lines: [String]) {
+    self.id = id
+    self.digest = digest
+    self.lines = lines
+  }
+}
+
 public struct ModelPickerCard: Codable, Sendable, Equatable {
   public var role: Role
   public var scope: Scope
@@ -908,14 +921,16 @@ public struct ModelPickerCard: Codable, Sendable, Equatable {
   public var current: String
   public var options: [PickerOption]
   public var actions: [ModelPickerAction]
+  public var change: ModelPickerChange?
 
-  public init(role: Role, scope: Scope, title: String, current: String, options: [PickerOption], actions: [ModelPickerAction]) {
+  public init(role: Role, scope: Scope, title: String, current: String, options: [PickerOption], actions: [ModelPickerAction], change: ModelPickerChange? = nil) {
     self.role = role
     self.scope = scope
     self.title = title
     self.current = current
     self.options = options
     self.actions = actions
+    self.change = change
   }
 
   public enum Role: OpenEnum {

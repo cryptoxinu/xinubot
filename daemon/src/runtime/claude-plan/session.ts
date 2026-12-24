@@ -27,8 +27,7 @@ export async function readInit(
   try {
     for (;;) {
       const step = await Promise.race([iterator.next(), deadline]);
-      if (step.done === true)
-        throw new XinuError('provider_error', 'the runtime ended before it was ready');
+      if (step.done === true) throw new XinuError('provider_error', 'the runtime ended before it was ready');
       const msg = step.value;
       if (msg.type === 'result')
         throw new XinuError('provider_error', 'the runtime produced a result before it was ready');

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { Refused } from '../support/scripted-client.ts';
+import { says, sign, threadOf } from '../support/two-models.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const refused = (code: string) => (e: unknown) => e instanceof Refused && e.code === code;
@@ -34,4 +36,20 @@ test('gateway.prices: the phone enters a price and a credit, and reads both back
     ]),
     [['fake', 7]],
   );
+});
+
+test('gateway.models: an entry that was suggested and that the owner signs lets its space use the model', async (t) => {
+  const d = await wholeDaemon(t, [says('fake')]);
+  await d.host.need('bots');
+  const { suggested } = await d.phone.call('GET', '/models?provider=fake&spaces=work');
+  const [first] = suggested as { space: string; entry: JsonObject }[];
+  const value = { ...first?.entry, trains: 'no' };
+  await d.phone.change('POST', '/policy/pending', {
+    items: [{ kind: 'provider_entry', key: 'work/fake', value }],
+  });
+  const id = await threadOf(d, 'primary', 'work');
+  assert.equal(await d.ask(id, 'Hello'), 'failed', 'nothing goes out before the signature');
+  await sign(d);
+  assert.equal(await d.ask(id, 'Hello'), 'succeeded', d.lines.slice(-4).join(''));
+  d.script.check();
 });

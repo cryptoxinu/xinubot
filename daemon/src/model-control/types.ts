@@ -1,48 +1,60 @@
-/**
- * The types this lane (L40, model control) owns. Everything it consumes from the model layer (`ModelRef`,
- * `ProfileState`, `ModelHealth`, `Choice`, `ChainOrder`, `AllowedChain`, `ModelControl`, `Prices`, `ContextPolicy`,
- * `Skipped`, `Effort`) is L04's and imported from `../models/types.ts`; the usage readers are L03's
- * (`../engine/usage.ts`). The local selection type is named `Selection`, distinct from L04's `Choice`, so nothing
- * collides (L40-A2). This file replaces the temporary stand-in `contracts.ts` that part 1 carried before L04/L05/L06
- * were merged (change request L40-CR, now closed).
- */
 import type { ModelRef, Skipped } from '../models/types.ts';
 
-/** The four things a model is chosen for. */
-export type Role = 'talk' | 'write_out' | 'background' | 'vision';
+/** What a model is chosen for. */
+export const ROLES = ['talk', 'write_out', 'background', 'vision'] as const;
+export type Role = (typeof ROLES)[number];
 
-/** The one fixed order of scopes, narrow to wide. The resolver walks exactly this order (L40-A8). */
-export const SCOPE_ORDER = ['message', 'thread', 'automation', 'bot', 'space', 'everyone'] as const;
-export type ScopeKind = (typeof SCOPE_ORDER)[number];
-/** Every scope but `everyone` is keyed and needs an id. */
-export const KEYED_SCOPES: readonly ScopeKind[] = ['message', 'thread', 'automation', 'bot', 'space'];
+/** Whose choice it is, narrow to wide (R-148). An automation has no place for a choice of its own yet. */
+export const SCOPES = ['message', 'thread', 'bot', 'space', 'everyone'] as const;
+export type Scope = (typeof SCOPES)[number];
 
-/** A choice at one scope: an ordered list of refs and the switching mode for that list. L40's own type. */
+/** Models in the order in which they are asked, or by turns. */
 export interface Selection {
   refs: ModelRef[];
+  /** `balanced`: the one with the most room first, and one that has less than `headroomPct` left goes last. */
   mode: 'fixed' | 'balanced';
-  /** Balanced only: move before a limit when a profile is within this percent of its credit. */
   headroomPct?: number;
 }
-
-export interface ScopeRef {
-  kind: ScopeKind;
-  id?: string;
+/** Where a choice stands. `id`: a thread, a bot, a space, or a message as `<device>:<operation>`; '' for everyone. */
+export interface Place {
+  scope: Scope;
+  id: string;
+  role: Role;
 }
 
-/**
- * The resolver's answer. `outcome` separates the four things the owner must tell apart (L40-A8):
- * - `ok`: there is a usable, policy-allowed chain; `chain` is it, in order.
- * - `none`: no choice is set for this role at any scope.
- * - `not_allowed`: a choice was found, but no provider in it is allowed for this context (a space forbids it).
- * - `exhausted`: a choice was found and allowed, but every profile in it is unusable right now.
- */
+/** Where a model is wanted. What is not known here has no say. */
+export interface Where {
+  space: string;
+  bot?: string;
+  threadId?: string;
+  /** The run, whose messages can have a choice of their own. */
+  runId?: string;
+  /** Only this message, in the place of those of a run. */
+  messageId?: string;
+}
+/** `set_up`: what the owner's set-up of the space names, when nobody chose anything. */
+export type From = Scope | 'set_up';
 export interface Resolved {
+  /**
+   * `none`: nothing is set up. `not_allowed`: this space may use none of them. `exhausted`: none can be used now.
+   */
   outcome: 'ok' | 'none' | 'not_allowed' | 'exhausted';
+  /** All that may be asked, in order, each with its sign-in: the choice first, then what is wider. */
   chain: ModelRef[];
+  /** The part of it that was chosen. */
+  chosen: ModelRef[];
+  /** Whose choice that is: `talk` when nothing was chosen for the role itself. */
+  role: Role;
+  from: From;
   mode: Selection['mode'];
-  from: ScopeKind;
+  headroomPct?: number;
+  /** The one that would answer now. */
+  now?: ModelRef;
+  /** A sentence for the owner. */
   why: string;
-  /** For `not_allowed`/`exhausted`: why each ref was passed over, when L04's `choices()` says. */
-  skipped?: Skipped[];
+  /** Those of the chain that would be passed over now. */
+  skipped: Skipped[];
 }
+/** Whichever of these answers, nothing has to be said: the first, or each of those that take turns. */
+export const meant = ({ mode, chosen }: Pick<Resolved, 'mode' | 'chosen'>): ModelRef[] =>
+  mode === 'fixed' ? chosen.slice(0, 1) : chosen;

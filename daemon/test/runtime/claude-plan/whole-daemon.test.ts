@@ -46,19 +46,17 @@ test('audit N1: a plan sign-in bot runs on the runtime lane, not native', async 
   // Make the one account a plan sign-in at the `claude` program; nothing selects the lane from it yet (the bug).
   const account = String(d.rows('SELECT id FROM accounts')[0]?.['id']);
   d.store.tx((tx) =>
-    tx
-      .prepare('UPDATE accounts SET config = ? WHERE id = ?')
-      .run([
-        JSON.stringify({
-          provider: {
-            slug: 'fake',
-            kind: 'plan_login',
-            runtime: 'claude',
-            models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
-          },
-        }),
-        account,
-      ]),
+    tx.prepare('UPDATE accounts SET config = ? WHERE id = ?').run([
+      JSON.stringify({
+        provider: {
+          slug: 'fake',
+          kind: 'plan_login',
+          runtime: 'claude',
+          models: [{ id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000, capabilities: ['cache'] }],
+        },
+      }),
+      account,
+    ]),
   );
   const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
   await d.settled(runId);
@@ -152,7 +150,9 @@ test('audit N12: an attached picture is passed to the child', async (t) => {
   await d.phone.raw('POST', '/blobs', new Uint8Array(png), { headers: { 'content-type': 'image/png' } });
   const file = { type: 'attachment', blob, name: 'pic.png', mediaType: 'image/png', size: png.length };
   const blocks = [...typed('Look at this'), { ...file, inputKind: 'attached' }] as unknown as Json;
-  const runId = (await d.phone.change('POST', `/threads/${threadId}/messages`, { blocks }))['runId'] as string;
+  const runId = (await d.phone.change('POST', `/threads/${threadId}/messages`, { blocks }))[
+    'runId'
+  ] as string;
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
   const content = d.probe.sessions[0]?.pushed[0]?.message.content ?? [];
   assert.ok(

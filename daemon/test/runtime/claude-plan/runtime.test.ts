@@ -362,12 +362,20 @@ test('an owner stop interrupts at once and force-closes a child that lingers pas
   const { events, done: pump } = await inFlight(m);
   m.rt.interrupt();
   await pump;
-  assert.equal(done(events).reason, 'interrupted', 'the owner stop ends the turn without waiting for a frame');
+  assert.equal(
+    done(events).reason,
+    'interrupted',
+    'the owner stop ends the turn without waiting for a frame',
+  );
   const session = m.transport.sessions[0];
   assert.ok((session?.interrupts ?? 0) >= 1, 'the child is interrupted at once');
   assert.equal(session?.closed, false, 'but not yet closed, inside the grace window');
   await m.clock.advance(5_000);
-  assert.equal(session?.closed, true, 'a child that did not stop on its own is force-closed after the grace window');
+  assert.equal(
+    session?.closed,
+    true,
+    'a child that did not stop on its own is force-closed after the grace window',
+  );
 });
 
 // -- A failed request ends with a provider error, not success
@@ -520,21 +528,36 @@ test('§5.3: the system prompt is passed through the provider-outbound filter be
   });
   await turn(m, {}, fakeSpec({ tools: m.executor, toolNames: TOOLS, prefix }));
   const prompt = m.transport.lastOptions?.systemPrompt ?? '';
-  assert.match(prompt, /^\[provider\]/, 'the system prompt is redacted at the provider boundary, as native does');
+  assert.match(
+    prompt,
+    /^\[provider\]/,
+    'the system prompt is redacted at the provider boundary, as native does',
+  );
   assert.ok(m.redactor.places.includes('provider'));
 });
 
 test('§5.6: a later frame that changes the tool list breaks the session', async () => {
   const m = makeRuntime({
     onTurn: () => [
-      { type: 'system', subtype: 'init', apiKeySource: 'none', model: 'claude-sonnet-5-6', tools: ['mcp__xinu__files'], mcp_servers: [{ name: 'xinu', status: 'connected' }] },
+      {
+        type: 'system',
+        subtype: 'init',
+        apiKeySource: 'none',
+        model: 'claude-sonnet-5-6',
+        tools: ['mcp__xinu__files'],
+        mcp_servers: [{ name: 'xinu', status: 'connected' }],
+      },
       resultOk(),
     ],
   });
   const { events } = await turn(m);
   const d = done(events);
   assert.equal(d.reason, 'error');
-  assert.match(d.error?.message ?? '', /lockdown/, 'a mid-session tool-list change is treated as a broken lockdown');
+  assert.match(
+    d.error?.message ?? '',
+    /lockdown/,
+    'a mid-session tool-list change is treated as a broken lockdown',
+  );
 });
 
 test('§5.7: a session that never becomes ready is given up after the start-up deadline', async () => {

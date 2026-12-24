@@ -1229,27 +1229,6 @@
         "headroomPct": { "type": "integer", "minimum": 0, "maximum": 100 }
       }
     },
-    "SelectionKey": {
-      "description": "The scope, its id (absent for `everyone`) and the role one choice is keyed by.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "role"],
-      "properties": {
-        "kind": { "$ref": "#/$defs/ModelScope" },
-        "id": { "type": "string", "maxLength": 128 },
-        "role": { "$ref": "#/$defs/ModelRole" }
-      }
-    },
-    "SelectionWrite": {
-      "description": "One row write: set `choice`, or clear the row by leaving `choice` out.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["key"],
-      "properties": {
-        "key": { "$ref": "#/$defs/SelectionKey" },
-        "choice": { "$ref": "#/$defs/Selection" }
-      }
-    },
     "ModelChoiceQuery": {
       "type": "object",
       "additionalProperties": false,
@@ -1262,7 +1241,7 @@
       }
     },
     "ModelChoiceRequest": {
-      "description": "Set a scoped model choice, or clear it by leaving `choice` out.",
+      "description": "Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`).",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "role", "scope"],
@@ -1275,9 +1254,10 @@
       }
     },
     "EveryonePreviewRequest": {
+      "description": "What a choice for every bot would do, or what taking it away would do when `choice` is left out.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "role", "choice", "keepPerBot"],
+      "required": ["clientOpId", "role", "keepPerBot"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "role": { "$ref": "#/$defs/ModelRole" },
@@ -1286,26 +1266,24 @@
       }
     },
     "EveryoneApplyRequest": {
+      "description": "Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "role", "choice", "keepPerBot", "revision"],
+      "required": ["clientOpId", "id", "digest"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "role": { "$ref": "#/$defs/ModelRole" },
-        "choice": { "$ref": "#/$defs/Selection" },
-        "keepPerBot": { "type": "boolean" },
-        "revision": { "type": "integer", "minimum": 0 }
+        "id": { "type": "string", "maxLength": 64 },
+        "digest": { "$ref": "common.json#/$defs/Sha256" }
       }
     },
     "EveryoneUndoRequest": {
-      "description": "Apply the inverse writes an apply returned, against the revision it left behind (single-use).",
+      "description": "Takes back the change with this id, once. The daemon holds what was there before.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["clientOpId", "revision", "writes"],
+      "required": ["clientOpId", "id"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "revision": { "type": "integer", "minimum": 0 },
-        "writes": { "type": "array", "items": { "$ref": "#/$defs/SelectionWrite" }, "maxItems": 500 }
+        "id": { "type": "string", "maxLength": 64 }
       }
     },
     "ModelInfo": {

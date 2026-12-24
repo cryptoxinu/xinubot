@@ -475,7 +475,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // Record the call, and its result when there is one, in this turn's history so a later session's handover is told
     // the tool ran (N3). A call that only waits for the owner carries no result yet; its record is the call alone.
     const labels = report.result?.labels ?? NONE;
-    this.#toolParts.push(part('bot', { type: 'tool_call', id: report.callId, name: report.name, args: report.args }, labels));
+    this.#toolParts.push(
+      part('bot', { type: 'tool_call', id: report.callId, name: report.name, args: report.args }, labels),
+    );
     if (report.result !== null) this.#toolParts.push(resultPart(report.callId, report.result));
     if (report.privateWithheld === true) this.#privateWithheld = true;
     if (report.wait !== undefined) {
@@ -592,7 +594,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // Hold the sign-in back at the L04 breaker until the reset, so the next message is not simply sent to a fresh
       // child of a vendor that has already said no (N9, standing ruling: never a second sign-in of the same vendor).
       const { plan } = this.#here();
-      this.#deps.reportLimit({ provider: this.#deps.admit.subscriptionProvider, profile: plan.profile }, resets);
+      this.#deps.reportLimit(
+        { provider: this.#deps.admit.subscriptionProvider, profile: plan.profile },
+        resets,
+      );
       const when = resets === undefined ? '' : `; resets ${new Date(resets).toISOString()}`;
       return {
         type: 'done',
@@ -634,8 +639,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // A call the owner has approved has now run; record its result in this turn's history, beside the call the earlier
     // turn already recorded (N3), so a later session's handover is told what became of it.
     for (const r of resumed)
-      if (r.result.wait === undefined)
-        this.#toolParts.push(resultPart(r.callId, r.result));
+      if (r.result.wait === undefined) this.#toolParts.push(resultPart(r.callId, r.result));
     let kept: { step: StoredStep; blob: string; labels: Labels } | null = null;
     ctx.commit((t) => {
       input.take(t);
@@ -789,9 +793,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const words = status === 'done' && turn.said.trim() !== '' ? [textPart('bot', turn.said, labels)] : [];
     const parts = [...toolParts, ...words];
     const output: Entry | null =
-      parts.length > 0
-        ? { role: 'assistant', parts, at: this.#deps.clock.now(), run: ctx.run.id }
-        : null;
+      parts.length > 0 ? { role: 'assistant', parts, at: this.#deps.clock.now(), run: ctx.run.id } : null;
     // ref is set only when the model truly finished a turn (end or tool_calls); a bare stop leaves it null, as native does.
     const answered = status === 'done' && reason !== null;
     const next: StoredStep = {
@@ -826,5 +828,4 @@ export class ClaudePlanRuntime implements AgentRuntime {
       estimatedMicro: spent.estimatedMicro,
     });
   }
-
 }

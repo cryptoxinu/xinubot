@@ -823,6 +823,13 @@ export interface PickerOption {
 
 export type ModelPickerAction = "set" | "change_for_everyone" | "unknown";
 
+/** A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot. */
+export interface ModelPickerChange {
+  id: string;
+  digest: Sha256;
+  lines: string[];
+}
+
 export interface ModelPickerCard {
   role: "talk" | "write_out" | "background" | "vision" | "unknown";
   scope: "message" | "thread" | "automation" | "bot" | "space" | "everyone" | "unknown";
@@ -830,6 +837,7 @@ export interface ModelPickerCard {
   current: string;
   options: PickerOption[];
   actions: ModelPickerAction[];
+  change?: ModelPickerChange;
 }
 
 /** A mutation that needs no more than its id. */
@@ -1625,19 +1633,6 @@ export interface Selection {
   headroomPct?: number;
 }
 
-/** The scope, its id (absent for `everyone`) and the role one choice is keyed by. */
-export interface SelectionKey {
-  kind: ModelScope;
-  id?: string;
-  role: ModelRole;
-}
-
-/** One row write: set `choice`, or clear the row by leaving `choice` out. */
-export interface SelectionWrite {
-  key: SelectionKey;
-  choice?: Selection;
-}
-
 export interface ModelChoiceQuery {
   role: ModelRole;
   scope: ModelScope;
@@ -1645,7 +1640,7 @@ export interface ModelChoiceQuery {
   space?: string;
 }
 
-/** Set a scoped model choice, or clear it by leaving `choice` out. */
+/** Set a scoped model choice, or clear it by leaving `choice` out. One for everyone is shown first (`EveryonePreviewRequest`). */
 export interface ModelChoiceRequest {
   clientOpId: ClientOpId;
   role: ModelRole;
@@ -1654,26 +1649,25 @@ export interface ModelChoiceRequest {
   choice?: Selection;
 }
 
+/** What a choice for every bot would do, or what taking it away would do when `choice` is left out. */
 export interface EveryonePreviewRequest {
   clientOpId: ClientOpId;
   role: ModelRole;
-  choice: Selection;
+  choice?: Selection;
   keepPerBot: boolean;
 }
 
+/** Puts a change in force as the preview with this id showed it; `conflict` when something of it has changed. */
 export interface EveryoneApplyRequest {
   clientOpId: ClientOpId;
-  role: ModelRole;
-  choice: Selection;
-  keepPerBot: boolean;
-  revision: number;
+  id: string;
+  digest: Sha256;
 }
 
-/** Apply the inverse writes an apply returned, against the revision it left behind (single-use). */
+/** Takes back the change with this id, once. The daemon holds what was there before. */
 export interface EveryoneUndoRequest {
   clientOpId: ClientOpId;
-  revision: number;
-  writes: SelectionWrite[];
+  id: string;
 }
 
 export interface ModelInfo {
@@ -2708,6 +2702,7 @@ export interface ReceivedTypes {
   "ModelRef": ModelRef;
   "PickerOption": PickerOption;
   "ModelPickerAction": ModelPickerAction;
+  "ModelPickerChange": ModelPickerChange;
   "ModelPickerCard": ModelPickerCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
@@ -2839,8 +2834,6 @@ export interface ReceivedTypes {
   "ModelRole": ModelRole;
   "ModelScope": ModelScope;
   "Selection": Selection;
-  "SelectionKey": SelectionKey;
-  "SelectionWrite": SelectionWrite;
   "ModelChoiceQuery": ModelChoiceQuery;
   "ModelChoiceRequest": ModelChoiceRequest;
   "EveryonePreviewRequest": EveryonePreviewRequest;

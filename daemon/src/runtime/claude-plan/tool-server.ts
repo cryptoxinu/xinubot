@@ -166,7 +166,14 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
       });
       return errorResult('provider_not_allowed');
     }
-    host.onFinished({ callId, name: tool, outcome: 'ok', summary, args: call.args, result: resultOf(called) });
+    host.onFinished({
+      callId,
+      name: tool,
+      outcome: 'ok',
+      summary,
+      args: call.args,
+      result: resultOf(called),
+    });
     const { text } = host.redactor.redact(plainText(called.content), 'provider');
     return okResult(text);
   };
