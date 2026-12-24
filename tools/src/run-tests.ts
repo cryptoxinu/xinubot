@@ -33,6 +33,15 @@ export function selectTests(root: string, o: { area?: string; package?: string }
  */
 const ALONE = /\/(flood|load|port|reconnect|stream)\.test\.ts$/;
 
+/** Every so-many-th file, so that several computers share the work: `2/4` is the second of four parts. */
+export function partOf(files: readonly string[], part: string): string[] {
+  const [, at = 0, of = 0] = (/^(\d{1,2})\/(\d{1,2})$/.exec(part) ?? []).map(Number);
+  if (at < 1 || at > of) throw new Error('not a valid part, such as 2/4');
+  const some = files.filter((_, i) => i % of === at - 1);
+  if (some.length === 0) throw new Error(`part ${part} has no test`);
+  return some;
+}
+
 /** The packages of these files in which no test ran to its end. A skipped test, or a file without one, does not count. */
 export function withoutTests(files: readonly string[], ran: readonly string[]): string[] {
   const owner = (file: string): string => file.split('/')[0] ?? '';
@@ -102,11 +111,13 @@ if (isMain(import.meta.url)) {
   // `pnpm --filter <package> test -- <name>` runs the tests whose name begins so.
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2).filter((a) => a !== '--'),
-    options: { area: { type: 'string' }, package: { type: 'string' } },
+    options: { area: { type: 'string' }, package: { type: 'string' }, part: { type: 'string' } },
     allowPositionals: true,
   });
   const [name, ...more] = positionals;
   if (more.length > 0 || (name !== undefined && !/^[\w.-]+$/.test(name)))
     throw new Error('give one test name');
-  process.exitCode = runTests(ROOT, selectTests(ROOT, values), name === undefined ? {} : { name });
+  const files = selectTests(ROOT, values);
+  const some = values.part === undefined ? files : partOf(files, values.part);
+  process.exitCode = runTests(ROOT, some, name === undefined ? {} : { name });
 }
