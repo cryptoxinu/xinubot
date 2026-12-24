@@ -39,19 +39,9 @@ export interface EngineControl {
   cancel(runId: string, by: string): void;
   /** The run that this owner message stops, if it does. */
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null;
-}
-
-/** The first level of the kill switch (L03), in three parts so that it commits with the operation that asked for it. */
-export interface PauseSwitch {
-  /** Before the transaction of a pause: from here on nothing goes out. */
-  begin(): void;
-  /** In the caller's transaction: the switch, the audit row and the event. Nothing when the switch stands so already. */
-  write(t: Tx, on: boolean, by: string): void;
-  /**
-   * After the commit, after each repeat and after a transaction that failed. It reads the switch as it is committed, and
-   * makes the barrier and what runs follow it: a repeat may be older than the last change.
-   */
-  after(): Promise<void>;
+  /** `expectedBackAt`: when the Mac is expected back, where the pause comes before a planned stop (R-343). */
+  pause(by: string, expectedBackAt?: number): Promise<void>;
+  resume(by: string): Promise<void>;
 }
 
 export interface CallContext {

@@ -9,6 +9,7 @@ import type {
   SyncPage,
 } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { expectedBackAt } from '../engine/module.ts';
 import type { Host } from '../host.ts';
 import { type OwnerStateRow, type Row, type Tx, cardRecord } from '../store/index.ts';
 import { type Cut, Cuts, type Entry, LISTS, type Place, START, fittingBots, partOf } from './cuts.ts';
@@ -59,8 +60,10 @@ export class Sync {
     };
   }
 
-  #next(): number | null {
-    return this.#owners.now('nextDelivery')?.at() ?? null;
+  /** When a device may expect to hear next: the end of a planned stop while one stands, else the next delivery. */
+  #next(t: Tx): number | null {
+    const back = expectedBackAt(t, this.#h().clock.now());
+    return back ?? this.#owners.now('nextDelivery')?.at() ?? null;
   }
 
   page(t: Tx, deviceId: string, q: { after: number; epoch: number }): SyncPage {
@@ -74,7 +77,7 @@ export class Sync {
     return {
       epoch: head.epoch,
       events: rows.map((e) => frameFor(e, seen, store, deviceId) as unknown as EventFrame),
-      ...{ next, more: next < head.seq, nextExpectedAt: this.#next() },
+      ...{ next, more: next < head.seq, nextExpectedAt: this.#next(t) },
     };
   }
 
@@ -109,7 +112,7 @@ export class Sync {
           stateSeq: store.stateHead(),
           ledgerN: this.#h().optional('ledgerPort')?.head() ?? 0,
         },
-        ...{ nextExpectedAt: this.#next(), inbox: store.inbox(deviceId) },
+        ...{ nextExpectedAt: this.#next(t), inbox: store.inbox(deviceId) },
       },
       ...{ bots, ledger },
       newest: { threads: newest('threads'), cards: newest('cards'), messages: newest('messages') },

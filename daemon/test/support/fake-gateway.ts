@@ -21,7 +21,10 @@ import type {
   PairingHost,
 } from '../../src/gateway/ports.ts';
 import { XinuError } from '../../src/errors.ts';
-import type { AuditSink, EngineControl, PauseSwitch } from '../../src/ports.ts';
+import type { PauseSwitch } from '../../src/engine/types.ts';
+import { engineModule } from '../../src/engine/module.ts';
+import { standIns } from '../../src/engine/stand-ins.ts';
+import type { AuditSink, EngineControl } from '../../src/ports.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { FakeClock } from './fake-clock.ts';
@@ -57,6 +60,16 @@ export class FakeEngine implements EngineControl {
       r.prepare("SELECT id FROM runs WHERE thread_id = ? AND state IN ('queued', 'running')").get([threadId]),
     );
     return row === undefined ? null : String(row['id']);
+  }
+
+  pause(by: string): Promise<void> {
+    this.told.push(`pause ${by}`);
+    return Promise.resolve();
+  }
+
+  resume(by: string): Promise<void> {
+    this.told.push(`resume ${by}`);
+    return Promise.resolve();
   }
 
   cancel(runId: string, by: string): void {
@@ -303,6 +316,8 @@ export interface GatewayOptions {
   /** Ports of later lanes to leave out. */
   without?: ('decision' | 'pairingHost')[];
   ledger?: boolean;
+  /** The engine of L03, with its own switch, in the place of the fakes. */
+  realEngine?: boolean;
   modules?: DaemonModule[];
   /** Registers something as a module of its own, in its `wire`. */
   wire?: (h: Host) => void;
@@ -332,8 +347,10 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
       wire(host) {
         g.host = host;
         host.provide('identity', identityOf(identity));
-        host.provide('engine', g.engine);
-        host.provide('pauseSwitch', g.switch);
+        if (o.realEngine !== true) {
+          host.provide('engine', g.engine);
+          host.provide('pauseSwitch', g.switch);
+        }
         host.provide('audit', g.audit);
         if (!without.includes('pairingHost')) host.provide('pairingHost', g.mac);
         if (!without.includes('decision')) host.provide('decision', g.decisions);
@@ -345,6 +362,9 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
     const listener = o.listener ?? loopback(address);
     const modules = [
       beside(),
+      ...(o.realEngine === true
+        ? [standIns, { module: engineModule({ folder: f.dir.root }), whenPaused: true as const }]
+        : []),
       ...(o.modules ?? []),
       gatewayModule({ listener, release: o.release ?? false }),
     ];

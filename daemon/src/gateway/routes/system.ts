@@ -1,5 +1,5 @@
 import type { Operation, SignedOperation } from '@xinu/proto';
-import type { PauseSwitch } from '../../ports.ts';
+import type { PauseSwitch } from '../../engine/types.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Parts } from '../parts.ts';
 

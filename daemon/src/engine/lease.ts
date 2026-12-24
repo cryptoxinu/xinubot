@@ -3,7 +3,7 @@ import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
-import { stepLimit } from './limits.ts';
+import { STEPS, legOf, stepLimit } from './limits.ts';
 import { automationGate } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
@@ -13,6 +13,7 @@ import {
   type Action,
   type InputEvent,
   LeaseLost,
+  LegEnded,
   type ResumedBy,
   type Run,
   type RunContext,
@@ -106,6 +107,7 @@ export class Workers {
         set: {
           ...this.#lease(queued.generation + 1),
           ...{ mode: plan.mode, model: plan.model, lane: plan.lane, budget_micro: plan.budgetMicro },
+          ...{ step_limit: plan.stepLimit ?? STEPS, leg: plan.inLegs === true ? 1 : null },
           deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time),
           input_seq: headOf(t),
         },
@@ -230,8 +232,11 @@ export class Workers {
       outcome = await this.#e.worker.execute(this.#context(h));
     } catch (e) {
       const known = h.verdict !== undefined || h.unknown || e instanceof LeaseLost;
-      if (!known) this.#e.log.error('engine.worker', e, { run: h.run.id });
-      outcome = { state: 'failed', reason: known ? 'stopped' : errorFields(e).error };
+      if (e instanceof LegEnded) outcome = { state: 'failed', reason: e.by };
+      else {
+        if (!known) this.#e.log.error('engine.worker', e, { run: h.run.id });
+        outcome = { state: 'failed', reason: known ? 'stopped' : errorFields(e).error };
+      }
     }
     // An effect that the worker did not wait for still gets its receipt.
     while (h.effects.size > 0) await Promise.allSettled(h.effects);
@@ -403,25 +408,26 @@ export class Workers {
         FAULT: fault('before_step_begin');
         const result = store.tx((t) => {
           const run = fenced(t);
-          const reached = stepLimit(t, id);
-          if (reached !== null) return reached;
+          const reached = stepLimit(t, run);
+          if (reached !== null) return { reached, ends: run.leg === undefined };
           const step: Step = { id: e.newId('stp'), runId: id, n: nextStep(t, id), ...s };
           t.prepare(
-            `INSERT INTO steps (id, run_id, n, kind, tool, operation, args_digest, labels, status, started_at, created_at)
-             SELECT ?, ?, ?, ?, ?, ?, ?, labels, 'started', ?, ? FROM threads WHERE id = ?`,
+            `INSERT INTO steps (id, run_id, n, kind, tool, operation, args_digest, leg, labels, status, started_at, created_at)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, labels, 'started', ?, ? FROM threads WHERE id = ?`,
           ).run([
             ...[step.id, id, step.n, s.kind, s.tool ?? null, s.operation ?? null, s.argsDigest ?? null],
-            ...[clock.now(), clock.now(), run.threadId],
+            ...[legOf(run), clock.now(), clock.now(), run.threadId],
           ]);
           return step;
         });
         FAULT: fault('after_step_begin');
-        if (typeof result === 'object') {
+        if (!('reached' in result)) {
           h.idleWaits = 0;
           return result;
         }
+        if (!result.ends) throw new LegEnded(result.reached);
         // The engine ends the run, whatever its worker makes of this.
-        void this.stop(id, { state: 'failed', reason: result });
+        void this.stop(id, { state: 'failed', reason: result.reached });
         throw new LeaseLost();
       },
       endStep: (stepId, r, also) => {

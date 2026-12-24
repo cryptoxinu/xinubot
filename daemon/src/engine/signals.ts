@@ -1,6 +1,8 @@
+import { XinuError } from '../errors.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import type { Engine } from './engine.ts';
-import { actionsWhere, findRun, runsWhere } from './rows.ts';
+import { cancelledBy } from './fence.ts';
+import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { EngineSignals, ReviewEnd } from './types.ts';
 import { sendNow } from './undo.ts';
@@ -47,5 +49,14 @@ export class Signals implements EngineSignals {
   handedBack(t: Tx, runId: string): void {
     pushInput(t, findRun(t, runId), { kind: 'handed_back' });
     openOf(t).afterCommit.push(() => this.#e.queue.pulse());
+  }
+
+  nextLeg(t: Tx, runId: string): number {
+    if (isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
+    const run = readRun(t, runId);
+    const goesOn = ['running', 'needs_owner'].includes(run.state) && cancelledBy(run) === null;
+    if (!goesOn || run.leg === undefined) throw new XinuError('conflict', 'this run has no next leg');
+    t.prepare('UPDATE runs SET leg = ?, recoveries = 0 WHERE id = ?').run([run.leg + 1, runId]);
+    return run.leg + 1;
   }
 }

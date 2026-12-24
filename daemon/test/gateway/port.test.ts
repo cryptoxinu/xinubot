@@ -70,7 +70,7 @@ test('port.serving: said once the port is bound, and taken back as a stop begins
       socket.destroy();
     });
   };
-  const wire = (h: Host): void => h.provide('hostStatus', { serving });
+  const wire = (h: Host): void => h.provide('hostStatus', { serving, health: () => null });
   const g = await fakeGateway(t, { wire });
   assert.deepEqual(said, [g.port]);
   await until(() => bound.length === 1);
@@ -167,6 +167,7 @@ test('listener.status: one that throws leaves nothing listening after the stop',
             port = p ?? port;
             if (throws(p)) throw new Error('the helper is gone');
           },
+          health: () => null,
         }),
     });
     assert.ok(g.f.lines.some((l) => l.includes('gateway.status')) === throws(1));

@@ -10,8 +10,6 @@ export interface FakeEngine extends EngineControl {
   /** The runs at work now. */
   readonly busy: ReadonlySet<string>;
   readonly paused: boolean;
-  pause(by: string): Promise<void>;
-  resume(by: string): Promise<void>;
 }
 
 /**
@@ -33,7 +31,7 @@ export function fakeEngine(runs: readonly string[] = ['run_1', 'run_2', 'run_3']
       t.append({ type: to ? 'system.paused' : 'system.resumed', payload: { by } });
     });
   };
-  const engine: EngineControl & Pick<FakeEngine, 'pause' | 'resume'> = {
+  const engine: EngineControl = {
     notify: () => undefined,
     steer: () => undefined,
     cancel: (runId) => void busy.delete(runId),

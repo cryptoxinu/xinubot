@@ -9,6 +9,7 @@ import type {
   DeviceKind,
   DeviceRecord,
   HealthComponent,
+  HealthResult,
   Json,
   MissedEntry,
   OwnerBody,
@@ -18,7 +19,8 @@ import type {
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
-import type { AuditSink, CallContext, EngineControl, PauseSwitch } from '../ports.ts';
+import type { PauseSwitch } from '../engine/types.ts';
+import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
 
@@ -177,10 +179,12 @@ export interface NotifyPort {
 export interface BotList {
   list(t: Tx): BotRecord[];
 }
-/** L08: what `daemon.status` answers about the listener. */
+/** L08: what the daemon knows of the Mac it runs on. */
 export interface HostStatus {
-  /** The port, once it is bound; null as soon as a stop begins. */
+  /** The gateway says the port once it is bound, for `daemon.status`; null as soon as a stop begins. */
   serving(port: number | null): void;
+  /** The last health of Xinu Host; null while it could not be asked. */
+  health(): HealthResult | null;
 }
 /** L08: what only the helper knows, for `GET /health`. */
 export interface HealthParts {

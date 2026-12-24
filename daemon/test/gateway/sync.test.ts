@@ -211,6 +211,36 @@ test('sync.next_expected: the time of the port, or null', async (t) => {
   assert.deepEqual(await both(other.phone), [null, null]);
 });
 
+test('sync.next_expected: a pause before a planned stop says when the Mac is back', async (t) => {
+  const later = 1_900_000_000_000;
+  const { g, phone } = await paired(t, {
+    realEngine: true,
+    wire: (h) => h.provide('nextDelivery', { at: () => later }),
+  });
+  const both = async (): Promise<unknown[]> => [
+    (await phone.call('GET', '/sync?after=0&epoch=1'))['nextExpectedAt'],
+    (await phone.call('GET', '/snapshot'))['nextExpectedAt'],
+  ];
+  const pause = async (minutes: number): Promise<number> => {
+    const at = g.clock.now() + minutes * 60_000;
+    const ended = g.host.port('engine').pause('host', at);
+    await g.clock.advance(2000);
+    await ended;
+    return at;
+  };
+  assert.deepEqual(await both(), [later, later]);
+  const at = await pause(10);
+  assert.deepEqual(await both(), [at, at]);
+  await g.restart();
+  assert.deepEqual(await both(), [at, at], 'the Mac came back, still paused');
+  await g.host.port('engine').resume('host');
+  assert.deepEqual(await both(), [later, later]);
+
+  await pause(5);
+  await g.clock.advance(5 * 60_000);
+  assert.deepEqual(await both(), [later, later], 'the time has passed');
+});
+
 test('two_devices.long_silence: eight days by cursor, thirty-one without a mirror by snapshot', async (t) => {
   const { g, phone, add } = await paired(t, { ledger: true });
   const mac = await add('mac');
