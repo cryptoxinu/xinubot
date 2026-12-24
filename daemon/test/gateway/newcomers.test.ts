@@ -228,22 +228,42 @@ test('newcomer.words: a name stays inside its quotation', async (t) => {
   assert.ok(!/[\n\u202e]/u.test(text));
 });
 
-test('newcomer.download: a file on its way to a device that ends is cut', async (t) => {
+test('newcomer.download: a file on its way to a device that ends is cut, and is closed, as when a phone hangs up', async (t) => {
   const p = await withThread(t);
   const mac = await p.add('mac');
   // More than the buffers between the two hold.
   const bytes = new Uint8Array(16 * 1024 * 1024);
   await mac.call('POST', '/blobs', bytes, { headers: { 'content-type': 'application/octet-stream' } });
+  const blobs = p.g.host.port('blobs');
+  const open = blobs.open.bind(blobs);
+  let inUse = 0;
+  t.mock.method(blobs, 'open', async function* (sha256: string) {
+    inUse++;
+    try {
+      yield* open(sha256);
+    } finally {
+      inUse--;
+    }
+  });
   const path = `/v1/blobs/${sha256Hex(bytes)}`;
-  const headers = mac.headers('GET', path, '');
-  const res = await new Promise<IncomingMessage>((done, no) =>
-    request({ host: '127.0.0.1', port: p.g.port, path, headers }, done).on('error', no).end(),
-  );
-  assert.equal(res.statusCode, 200);
+  const begin = async (): Promise<IncomingMessage> => {
+    const headers = mac.headers('GET', path, '');
+    const res = await new Promise<IncomingMessage>((done, no) =>
+      request({ host: '127.0.0.1', port: p.g.port, path, headers }, done).on('error', no).end(),
+    );
+    assert.equal(res.statusCode, 200);
+    assert.equal(inUse, 1);
+    return res;
+  };
+  (await begin()).destroy();
+  await until(() => inUse === 0, 'the file is closed after the phone hung up');
+
+  const res = await begin();
   await p.phone.answer(cardOf(p, mac), NOT_ME);
   let got = 0;
   await assert.rejects(async () => {
     for await (const part of res) got += (part as Buffer).length;
   });
   assert.ok(got < bytes.length);
+  await until(() => inUse === 0, 'the file is closed after the device ended');
 });

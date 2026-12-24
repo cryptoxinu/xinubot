@@ -411,7 +411,7 @@
         "dueAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
-    "NoticeAction": { "type": "string", "enum": ["ack", "undo", "keep", "raise", "open", "not_me"] },
+    "NoticeAction": { "type": "string", "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "not_me"] },
     "NoticeCard": {
       "type": "object",
       "additionalProperties": false,

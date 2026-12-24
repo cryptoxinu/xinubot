@@ -816,18 +816,20 @@ public struct GrantRenewalCard: Codable, Sendable, Equatable {
 public enum NoticeAction: OpenEnum {
   case ack
   case undo
+  case undoAll
   case keep
   case raise
   case open
   case notMe
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .keep, .raise, .open, .notMe]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .notMe]
 
   public init(rawValue: String) {
     switch rawValue {
     case "ack": self = .ack
     case "undo": self = .undo
+    case "undo_all": self = .undoAll
     case "keep": self = .keep
     case "raise": self = .raise
     case "open": self = .open
@@ -840,6 +842,7 @@ public enum NoticeAction: OpenEnum {
     switch self {
     case .ack: "ack"
     case .undo: "undo"
+    case .undoAll: "undo_all"
     case .keep: "keep"
     case .raise: "raise"
     case .open: "open"

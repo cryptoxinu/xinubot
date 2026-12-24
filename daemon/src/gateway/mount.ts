@@ -45,7 +45,7 @@ export function beforeEachRequest(name: string, check: RequestCheck): void {
   requestChecks.add(name, check);
 }
 
-/** The buttons "Undo" and "Raise" of the notices with this code. */
-export function onNoticeAction(code: string, fn: NoticeAct): void {
-  noticeActs.add(code, fn);
+/** The buttons "Undo", "Undo all" and "Raise" of the notices with this code. `alsoSettled`: after an "OK" too. */
+export function onNoticeAction(code: string, act: NoticeAct, { alsoSettled = false } = {}): void {
+  noticeActs.add(code, { act, alsoSettled });
 }

@@ -230,7 +230,7 @@ export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'raise' | 'not_me',
+  action: 'undo' | 'undo_all' | 'raise' | 'not_me',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /**
@@ -249,7 +249,7 @@ export const transients = new Registry<string, TransientHandler<unknown>>('trans
 export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 export const answerRefs = new Registry<string, ExpandRef>('answer reference');
-export const noticeActs = new Registry<string, NoticeAct>('notice');
+export const noticeActs = new Registry<string, { act: NoticeAct; alsoSettled: boolean }>('notice');
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
 export const requestChecks = new Registry<string, RequestCheck>('check before a request');
 

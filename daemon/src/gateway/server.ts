@@ -605,22 +605,27 @@ export class GatewayServer {
       return { size: Number(row['size']), mediaType: held.mediaType ?? String(row['media_type']) };
     });
     const parts = this.#h.port('blobs').open(sha)[Symbol.asyncIterator]();
-    // The whole file is checked before the first part comes, so a damaged one is still refused with an answer.
-    const head = await parts.next();
-    res.writeHead(200, {
-      ...{ 'content-type': mediaType, 'content-length': size },
-      ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
-      [HEADERS.daemonSignature]: this.#sign(claims.nonce, 200, sha),
-    });
-    const { devices } = this.#p;
-    async function* all(): AsyncGenerator<Uint8Array> {
-      for (let part = head; part.done !== true; part = await parts.next()) {
-        // A large file takes long, and nothing goes on to a device that has ended.
-        if (store.readTx((r) => devices.find(r, device.id))?.revoked !== false) return void res.destroy();
-        yield part.value;
+    try {
+      // The whole file is checked before the first part comes, so a damaged one is still refused with an answer.
+      const head = await parts.next();
+      res.writeHead(200, {
+        ...{ 'content-type': mediaType, 'content-length': size },
+        ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+        [HEADERS.daemonSignature]: this.#sign(claims.nonce, 200, sha),
+      });
+      const { devices } = this.#p;
+      async function* all(): AsyncGenerator<Uint8Array> {
+        for (let part = head; part.done !== true; part = await parts.next()) {
+          // A large file takes long, and nothing goes on to a device that has ended.
+          if (store.readTx((r) => devices.find(r, device.id))?.revoked !== false) return void res.destroy();
+          yield part.value;
+        }
       }
+      await pipeline(Readable.from(all()), res);
+    } finally {
+      // Also when the other side hung up or was cut off, for then nobody reads to the end, where the file is closed.
+      await parts.return?.();
     }
-    await pipeline(Readable.from(all()), res);
   }
 
   // Sockets.

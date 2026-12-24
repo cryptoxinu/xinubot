@@ -22,9 +22,15 @@ export interface DaemonProcess {
 /** The real daemon as a process of its own, started as Xinu Host does it: one end of a socket pair is descriptor 3. */
 export async function startDaemon(
   t: TestContext,
-  o: { data: string; helper?: Omit<FakeHelperOptions, 'stream'>; main?: string; env?: NodeJS.ProcessEnv },
+  o: {
+    data: string;
+    port?: number;
+    helper?: Omit<FakeHelperOptions, 'stream'>;
+    main?: string;
+    env?: NodeJS.ProcessEnv;
+  },
 ): Promise<DaemonProcess> {
-  const port = await freePort();
+  const port = o.port ?? (await freePort());
   const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', String(port)], {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },

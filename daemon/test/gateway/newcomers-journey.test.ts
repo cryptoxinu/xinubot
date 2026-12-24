@@ -75,7 +75,7 @@ test('journey.not_me: a second device is paired, the first one sees it and taps,
   assert.deepEqual(rows('SELECT state FROM grants'), [{ state: 'suspended' }]);
 
   // Its yes counts for nothing any more. What waits is still the owner's to decide.
-  await assert.rejects(d.approve(mac), { code: 'device_revoked' });
+  await assert.rejects(d.approve(undefined, mac), { code: 'device_revoked' });
   assert.equal(post.ran.length, 0);
   assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
   assert.equal(post.ran.length, 1);

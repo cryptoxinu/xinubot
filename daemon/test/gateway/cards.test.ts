@@ -47,7 +47,7 @@ test('cards.answer: a notice is acknowledged, or does what its button says', asy
     wire: () =>
       onNoticeAction('raised', (_t, card, action) => {
         done.push(`${action} ${card.id}`);
-        return undefined;
+        return 'final';
       }),
   });
   const notice = (code: string, ...actions: ('undo' | 'raise' | 'open' | 'keep')[]): string =>

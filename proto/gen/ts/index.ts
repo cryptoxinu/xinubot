@@ -342,6 +342,7 @@ export interface OwnerResume {
   nonce: string;
 }
 
+/** copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. */
 export interface OwnerFolder {
   v: 1;
   kind: "folder";
@@ -353,6 +354,8 @@ export interface OwnerFolder {
   path: string;
   access: "read" | "write";
   space: string;
+  copiedBy?: string;
+  editsCopied?: boolean;
 }
 
 export interface OwnerResolve {
@@ -1795,7 +1798,7 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "keep" | "raise" | "open" | "not_me";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "not_me";
 
 export interface NoticeCard {
   code: string;
@@ -2859,6 +2862,25 @@ export interface SessionState {
   lidClosed?: boolean;
 }
 
+/** path need not exist yet: the nearest folder that does answers for it. */
+export interface FilePlaceParams {
+  path: string;
+}
+
+/** copiedBy: the service that copies it, as the system knows it. shared: with other people, through that service. othersRead: other accounts of this Mac can. */
+export interface FilePlace {
+  copiedBy?: string;
+  shared: boolean;
+  othersRead: boolean;
+}
+
+/** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
+export interface FilePublishParams {
+  path: string;
+  temporary: string;
+  replaces: boolean;
+}
+
 export interface KeepAwakeParams {
   on: boolean;
   reason: "service" | "run";
@@ -3760,6 +3782,8 @@ export type HelperMethod = keyof HelperParams;
 export interface HelperParams {
   "system.health": HealthParams;
   "system.session_state": Nothing;
+  "system.file_place": FilePlaceParams;
+  "system.file_publish": FilePublishParams;
   "system.keep_awake": KeepAwakeParams;
   "system.notify": NotifyParams;
   "system.secret_get": SecretName;
@@ -3839,6 +3863,8 @@ export interface HelperParams {
 export interface HelperResults {
   "system.health": HealthResult;
   "system.session_state": SessionState;
+  "system.file_place": FilePlace;
+  "system.file_publish": Done;
   "system.keep_awake": KeepAwakeResult;
   "system.notify": NotifyResult;
   "system.secret_get": SecretValue;
