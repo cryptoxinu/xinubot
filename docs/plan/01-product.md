@@ -773,8 +773,9 @@ The live check is done once, with a real second person on their own network.
 Setup: the host stands in the owner's home network. Nothing of the house is known yet. The owner is at home with
 the iPhone.
 
-1. **He asks.** "What do I have at home?" The bot answers that it has not looked yet, and the sheet "This is my
-   home network" appears once, with the network's name. He signs it with Face ID.
+1. **He asks.** "What do I have at home?" Nothing has been looked at yet. One sheet asks "Is the server Mac at
+   your home right now?" and shows what code knows: "On Wi-Fi since Tuesday 18:04" and "Your phone is on the same
+   network". No name of a network is read. He answers "Yes, this is home" with Face ID.
 2. **It listens.** Within a minute: "I can see 6 things at home. Add them?" Each is named by what it says of
    itself: a bridge for lights, two plugs, a lamp, a thermostat, a speaker. Nothing was scanned and nothing was
    written to.
