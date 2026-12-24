@@ -74,6 +74,8 @@ import XinuStore
     await second.resumeSync()
     try await eventually("live again") { second.link.isLive }
     await isClean(other)
+    // The app ended. Two that write to one database get in each other's way.
+    await second.close()
     let again = phone.relaunched()
     await again.client.start()
     guard case .open(let third) = again.client.phase else {

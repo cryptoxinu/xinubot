@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import XinuProtocol
 import XinuSigning
@@ -186,6 +187,53 @@ import XinuVerify
     #expect(await told.value.allSatisfy { $0 == .live || $0 == .connecting })
   }
 
+  /// The greeting goes well each time and nothing after it does. Such a server is asked less and less, or a phone would
+  /// be empty by the evening.
+  @Test(arguments: FakeDaemon.Broken.allCases)
+  func aHalfBrokenServerIsAskedLessAndLess(how: FakeDaemon.Broken) async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let clock = NotingClock()
+    let device = try await Device(daemon, id: "dev_1", clock: clock)
+    let workspace = try await device.open()
+    let (seen, waits) = (await daemon.seen.count, clock.waits.count)
+    await daemon.turn {
+      $0.broken = how
+      $0.cut()
+    }
+    // The engine also looks for silence every 5 seconds and for an idle owner after 60, on the second.
+    func pauses() -> [Duration] {
+      clock.waits.dropFirst(waits).filter { $0 != .seconds(5) && $0 != .seconds(60) }
+    }
+    try await eventually("it goes on trying") { pauses().count >= 9 }
+    let all = pauses()
+    try #require(all.count >= 9)
+    let tries = await daemon.seen.count - seen
+    #expect(all[6...].allSatisfy { $0 >= .seconds(12) }, "\(all)")
+    #expect(tries <= 12 * (all.count + 2), "\(tries) requests in \(all.count) tries")
+    await daemon.turn { $0.broken = nil }
+    await workspace.retry()
+    try await eventually("live again") { workspace.link.isLive }
+    await workspace.close()
+  }
+
+  /// The same for one message that the daemon refuses for now, each time.
+  @Test func whatIsRefusedForNowGoesLessAndLessOften() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let clock = NotingClock()
+    let workspace = try await Device(daemon, id: "dev_1", clock: clock).open()
+    let refusal = ErrorBody(code: .paused, message: "", retryable: true)
+    await daemon.turn { $0.refusals["/threads/\(thread)/messages"] = refusal }
+    try await workspace.say("later")
+    try await eventually("the longest wait") {
+      clock.waits.count { $0 == Pauses.refused.steps.last } >= 2
+    }
+    await daemon.turn { $0.refusals = [:] }
+    try await eventually("sent") { try await workspace.texts() == ["later"] }
+    await workspace.close()
+  }
+
   /// The daemon refuses a time from before its own start, and says its time with it.
   @Test func onlyARealDifferenceOfTheClocksIsTold() async throws {
     let daemon = FakeDaemon()
@@ -212,7 +260,7 @@ import XinuVerify
   }
 
   /// Two answers about the clocks, and then no more until the clock changes or the owner asks.
-  @Test(.timeLimit(.minutes(1))) func aWrongClockIsNotAskedAgainAndAgain() async throws {
+  @Test func aWrongClockIsNotAskedAgainAndAgain() async throws {
     let daemon = FakeDaemon()
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
@@ -223,7 +271,12 @@ import XinuVerify
         details: ["now": .integer(Int64(Date(timeIntervalSinceNow: 300).millis))])
       $0.cut()
     }
-    await workspace.engine.gaveUp()
+    let ending = Mutex(false)
+    Task {
+      await workspace.engine.gaveUp()
+      ending.withLock { $0 = true }
+    }
+    try await eventually("no try follows") { ending.withLock { $0 } }
     guard case .clock = workspace.link else {
       Issue.record("\(workspace.link)")
       return

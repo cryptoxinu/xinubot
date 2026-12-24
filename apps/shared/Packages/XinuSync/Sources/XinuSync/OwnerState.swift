@@ -41,6 +41,7 @@ public actor OwnerState: OwnerStateStore {
   private var highest: [ThreadId: Int] = [:]
   /// Files of unsent text that the daemon has.
   private var uploaded: Set<Sha256> = []
+  private var refusals: [StateKey: Pauses] = [:]
   private var conflicts: AsyncStream<StateKey>.Continuation?
 
   init(
@@ -92,10 +93,11 @@ public actor OwnerState: OwnerStateStore {
       let rev = await get(key)?.rev ?? 0
       do {
         let answer = try await engine.put(key, value, baseRev: rev)
+        refusals[key] = nil
         if waiting[key] == value { waiting[key] = nil }
         try await store.applyState([entry(key, answer)], stateSeq: nil)
       } catch DaemonError.refused(let body) where body.isForNow {
-        later { await $0.send(key) }
+        later(key) { await $0.send(key) }
         return
       } catch DaemonError.refused(let body) {
         waiting[key] = nil
@@ -110,9 +112,12 @@ public actor OwnerState: OwnerStateStore {
     }
   }
 
-  private func later(_ work: @escaping @Sendable (OwnerState) async -> Void) {
+  private func later(
+    _ key: StateKey, _ work: @escaping @Sendable (OwnerState) async -> Void
+  ) {
+    let pause = refusals[key, default: .refused].next()
     Task { [weak self, clock] in
-      try? await clock.sleep(for: SyncEngine.retryPause)
+      try? await clock.sleep(for: pause)
       if let self { await work(self) }
     }
   }
@@ -166,6 +171,7 @@ public actor OwnerState: OwnerStateStore {
       try await engine.upload(files.sorted())
       uploaded.formUnion(files)
       let answer = try await engine.put(key, value, baseRev: composer.baseRev)
+      refusals[key] = nil
       try await store.typed(composer.text, took: answer.rev, in: thread)
       try await store.applyState([entry(key, answer)])
     } catch DaemonError.refused(let body) where body.code == .conflict {
@@ -173,7 +179,7 @@ public actor OwnerState: OwnerStateStore {
       _ = try? await store.applyState([stored])
       return stored.rev > composer.baseRev
     } catch DaemonError.refused(let body) where body.isForNow {
-      later { await $0.putUnsent(thread) }
+      later(key) { await $0.putUnsent(thread) }
     } catch DaemonError.refused(let body) where body.code == .notFound && !uploaded.isEmpty {
       // A file can be gone there, as after a restore. It is brought once more.
       let isKnown = composer.text.attachments.contains { !files.contains($0.blob) }

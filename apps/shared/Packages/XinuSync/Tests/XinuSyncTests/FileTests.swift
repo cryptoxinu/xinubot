@@ -51,6 +51,8 @@ import XinuStore
     #expect(await daemon.blob(block.blob) == bytes)
     try await eventually("nothing waits") { try await later.store.outbox().isEmpty }
     try await eventually("the copy goes with it") { kept().isEmpty }
+    // Its bytes come from the daemon now, and only over a link that is live.
+    try await eventually("live") { later.link.isLive }
     #expect(try await later.blob(block.blob) == bytes)
     await later.close()
   }

@@ -50,6 +50,20 @@
     public var partSize = Int.max
     /// The next request for a later part finds that the snapshot is gone.
     public var losesSnapshot = false
+    /// It greets well and then never gets a client through.
+    public enum Broken: Sendable, CaseIterable {
+      /// Each read of the log is answered with "take a snapshot", also right after one.
+      case alwaysTooOld
+      /// A page says that there is more and brings nothing.
+      case neverEnds
+      /// The stream ends as soon as the client is live.
+      case closes
+      /// The first event of a stream comes without the ones before it.
+      case leavesAGap
+    }
+    public var broken: Broken?
+    /// Those that are kept only with a signature: a rule, a recipe, a change of a bot. A plain fact needs none.
+    public var signedProposals: Set<ProposalId> = []
     /// A request whose path begins like this waits for `letGo`, as a large file on a slow line does.
     public var holds: String?
     private var held: [CheckedContinuation<Void, Never>] = []
@@ -387,14 +401,17 @@
       case ("GET", "snapshot", _): return try snapshot(part: number("part") ?? 0)
       case ("GET", "sync", _):
         let after = number("after") ?? 0
-        guard number("epoch") == epoch, after + 1 >= oldest, after <= log.last?.seq ?? 0 else {
+        guard broken != .alwaysTooOld, number("epoch") == epoch, after + 1 >= oldest,
+          after <= log.last?.seq ?? 0
+        else {
           throw refusal(.snapshotRequired)
         }
         let events = Array(log.drop { $0.seq <= after }.prefix(500))
         return try json(
           SyncPage(
             epoch: epoch, events: events, next: events.last?.seq ?? after,
-            more: (events.last?.seq ?? after) < log.last?.seq ?? 0, nextExpectedAt: .null))
+            more: broken == .neverEnds || (events.last?.seq ?? after) < log.last?.seq ?? 0,
+            nextExpectedAt: .null))
       case ("POST", "sync", 2):
         ledgers.append(try read(LedgerRequest.self, body).entries)
         needsLedger.remove(device)
@@ -488,10 +505,15 @@
         }
         try requireOpen(card)
         if fields["decision"] == .string("accept") {
-          guard case .proposal(let signed) = try owner(fields, [.proposal], device),
-            signed.proposalId == words[1], case .proposal(let shown) = card.body,
-            signed.diffDigest == sha256Hex(shown.diff)
-          else { throw refusal(.approvalMismatch) }
+          guard case .proposal(let shown) = card.body else { throw refusal(.notFound) }
+          let replaces = fields["confirmReplace"] == .bool(true)
+          if signedProposals.contains(words[1]) || fields["authority"] != nil {
+            guard case .proposal(let signed) = try owner(fields, [.proposal], device),
+              signed.proposalId == words[1], signed.diffDigest == sha256Hex(shown.diff),
+              signed.confirmReplace == replaces
+            else { throw refusal(.approvalMismatch) }
+          }
+          guard shown.contradicts == nil || replaces else { throw refusal(.conflict) }
         }
         resolve(card.id, by: device)
       case ("policy", "confirm"):
@@ -819,6 +841,16 @@
     private func join(_ socket: FakeSocket, _ text: String, _ challenge: String, _ pub: String) {
       guard let hello = try? read(StreamHello.self, Data(text.utf8)) else {
         if let frame = try? read(StreamPresence.self, Data(text.utf8)) { presence.append(frame) }
+        // A client says this as soon as it is live.
+        switch broken {
+        case .closes: socket.end(TransportError.closed(4409))
+        case .leavesAGap:
+          let event = EventFrame(
+            seq: (log.last?.seq ?? 0) + 2, at: now().millis,
+            payload: .systemResumed(PausedOrResumed(by: "dev_2")))
+          if let text = try? self.text(event) { socket.push(text) }
+        default: break
+        }
         return
       }
       ranges.stream = hello.protocol

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import XinuPlatform
 import XinuProtocol
@@ -27,6 +28,24 @@ struct QuickClock: Clock {
   var minimumResolution: Duration { base.minimumResolution }
   func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
     try await base.sleep(for: base.now.duration(to: deadline) / 1000)
+  }
+}
+
+/// Notes how long each wait would be, and waits as little as the quick one. Its time stands still.
+final class NotingClock: Clock {
+  struct Instant: InstantProtocol {
+    var at: Duration
+    func advanced(by duration: Duration) -> Instant { Instant(at: at + duration) }
+    func duration(to other: Instant) -> Duration { other.at - at }
+    static func < (left: Instant, right: Instant) -> Bool { left.at < right.at }
+  }
+  private let noted = Mutex<[Duration]>([])
+  var waits: [Duration] { noted.withLock { $0 } }
+  var now: Instant { Instant(at: .zero) }
+  var minimumResolution: Duration { .zero }
+  func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+    noted.withLock { $0.append(deadline.at) }
+    try await Task.sleep(for: deadline.at / 1000)
   }
 }
 

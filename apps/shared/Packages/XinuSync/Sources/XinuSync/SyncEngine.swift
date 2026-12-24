@@ -9,7 +9,6 @@ import XinuVerify
 /// follows the stream and empties the outbox.
 public actor SyncEngine {
   static let quietLimit: Duration = .seconds(45)
-  static let delays: [Double] = [0.5, 1, 2, 4, 8, 15]
   private static let backfilledThreads = 20
   /// A busy Mac can refuse connections for some seconds. Until this many tries failed, or this long, the app only says
   /// that it connects.
@@ -17,8 +16,8 @@ public actor SyncEngine {
   private static let quietTime: Duration = .seconds(10)
   /// So many answers in a row about the clocks, and only a changed clock or the owner begins again.
   private static let clockTries = 2
-  /// Before the next try of what the daemon refused for now.
-  static let retryPause: Duration = .seconds(5)
+  /// So many snapshots while it catches up, and it says that the daemon is not well (contracts section 4).
+  private static let snapshotTries = 3
   /// How long a tap waits for a connection that is just coming back.
   private static let tapPatience: Duration = .seconds(15)
 
@@ -44,6 +43,9 @@ public actor SyncEngine {
   private var takesStop = false
   private var flushing: Set<Lane> = []
   private var flushAgain: Set<Lane> = []
+  private var refusals: [Lane: Pauses] = [:]
+  /// Something new came or went over this connection, so it was worth making.
+  private var gotThrough = false
   private var onLive: [@Sendable () async -> Void] = []
 
   init(
@@ -128,10 +130,9 @@ public actor SyncEngine {
     if case .clock = current { await retry() }
   }
 
-  private func rest(after failures: Int) async {
-    let delay = Self.delays[min(max(failures, 1), Self.delays.count) - 1]
+  private func rest(_ pause: Duration) async {
     let nap = Task { [clock] in
-      _ = try? await clock.sleep(for: .seconds(delay * .random(in: 0.8...1.2)))
+      _ = try? await clock.sleep(for: pause * .random(in: 0.8...1.2))
     }
     self.nap = nap
     if Task.isCancelled { nap.cancel() }
@@ -152,22 +153,21 @@ public actor SyncEngine {
     var failures = 0
     var clocks = 0
     var began = ContinuousClock.now
+    var pauses = Pauses.connecting
     while !Task.isCancelled {
       if failures == 0 { began = .now }
+      var liveSince: ContinuousClock.Instant?
+      var readsAgain = false
       do {
-        try await connect { (failures, clocks) = (0, 0) }
+        try await connect { (failures, clocks, liveSince) = (0, 0, .now) }
       } catch is CancellationError {
         break
       } catch StoreError.hole, DaemonError.refused(ErrorBody.snapshotNeeded),
         TransportError.closed(4409)
       {
-        // The next round reads what is missing at once.
-        if failures == 0 {
-          await live.endAll()
-          failures = 1
-          continue
-        }
+        readsAgain = true
         failures += 1
+        if failures >= Self.quietTries { set(.daemonDown) }
       } catch {
         failures += 1
         let error = reason(error)
@@ -182,7 +182,13 @@ public actor SyncEngine {
         if clocks == Self.clockTries { break }
       }
       await live.endAll()
-      await rest(after: failures)
+      let held = liveSince?.duration(to: .now) ?? .zero
+      if gotThrough || held >= pauses.longest { pauses.reset() }
+      gotThrough = false
+      let isFirst = pauses.isFirst
+      let pause = pauses.next()
+      // What is missing is read at once, but only the first time.
+      if !(readsAgain && isFirst) { await rest(pause) }
     }
   }
 
@@ -315,7 +321,8 @@ public actor SyncEngine {
 
   private func read(_ link: inout Link) async throws {
     link = try await store.link()
-    if link.needsSnapshot { try await readSnapshot(link) }
+    var snapshots = 0
+    if link.needsSnapshot { try await readSnapshot(link, &snapshots) }
     var more = true
     while more {
       link = try await store.link()
@@ -323,16 +330,20 @@ public actor SyncEngine {
       do {
         page = try await daemon.get("/sync?after=\(link.lastSeq)&epoch=\(link.epoch)")
       } catch DaemonError.refused(let body) where body.code == .snapshotRequired {
-        try await readSnapshot(link)
+        try await readSnapshot(link, &snapshots)
         continue
       }
       if let epoch = page.epoch, epoch != link.epoch {
-        try await readSnapshot(link)
+        try await readSnapshot(link, &snapshots)
         continue
       }
       try await take(page.read())
       try await store.noteContact(at: daemon.now().millis, nextExpectedAt: page.nextExpectedAt)
       more = page.more
+      // More is said to come, and nothing did.
+      if more, try await store.link().lastSeq <= link.lastSeq {
+        throw DaemonError.refused(.snapshotNeeded)
+      }
     }
     try await fillNumbers()
   }
@@ -348,7 +359,9 @@ public actor SyncEngine {
   }
 
   /// One cut through everything, in parts. Nothing is stored before the last of them is here.
-  private func readSnapshot(_ link: Link) async throws {
+  private func readSnapshot(_ link: Link, _ tries: inout Int) async throws {
+    guard tries < Self.snapshotTries else { throw DaemonError.refused(.snapshotNeeded) }
+    tries += 1
     var snapshot = try Lenient.snapshot(
       await daemon.send("GET", "/snapshot?ledger=\(link.ledgerN)"))
     var next = snapshot.next.value
@@ -356,6 +369,7 @@ public actor SyncEngine {
       let part = try Lenient.snapshot(await daemon.send("GET", "/snapshot?part=\(token)"))
       snapshot.join(part)
       next = part.next.value
+      guard next != token else { throw DaemonError.refused(.snapshotNeeded) }
     }
     await withdraw(snapshot.missed.flatMap(\.refs))
     try await store.replace(with: snapshot)
@@ -419,6 +433,7 @@ public actor SyncEngine {
     // A notice goes before the row, so that a crash in between repeats this and never skips it.
     await withdraw(events.flatMap(Self.handled))
     try await store.apply(events)
+    if !events.isEmpty { gotThrough = true }
     for event in events {
       switch event.payload {
       case .messageCreated(let change):
@@ -501,8 +516,10 @@ public actor SyncEngine {
           _ = try await daemon.send(
             method, path, Daemon.bytes(item.mutation.body), mutation: true)
           try await store.settle(item.id, .accepted)
+          refusals[lane] = nil
+          gotThrough = true
         } catch DaemonError.refused(let body) {
-          if await refused(item, body) { return }
+          if await refused(item, body, lane) { return }
         } catch {
           // The item stays as it is and goes again with the next connection.
           reconnect()
@@ -513,7 +530,7 @@ public actor SyncEngine {
   }
 
   /// Returns true when this lane stops for now.
-  private func refused(_ item: OutboxItem, _ body: ErrorBody) async -> Bool {
+  private func refused(_ item: OutboxItem, _ body: ErrorBody, _ lane: Lane) async -> Bool {
     if let side = body.tooOld {
       // Nothing is wrong with the item. It waits until the two understand each other again.
       try? await store.settle(item.id, .queued)
@@ -528,8 +545,9 @@ public actor SyncEngine {
       return true
     }
     if body.retryable {
+      let pause = refusals[lane, default: .refused].next()
       Task {
-        try? await clock.sleep(for: Self.retryPause)
+        try? await clock.sleep(for: pause)
         await flush()
       }
       return true

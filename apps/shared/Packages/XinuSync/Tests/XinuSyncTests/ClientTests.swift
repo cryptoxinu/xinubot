@@ -252,6 +252,36 @@ private func newClient(
     #expect(try await workspace.store.card("crd_1")?.state == .open)
   }
 
+  /// A plain fact is kept with a tap. A rule asks for the face, and what replaces another fact asks twice.
+  @Test func aProposalAsksForNoMoreThanItNeeds() async throws {
+    await daemon.add(thread: plainThread())
+    for (id, contradicts) in [("fact", nil), ("rule", nil), ("other", "fct_1")] {
+      let body = ProposalCard(
+        proposalId: "prp_\(id)", diff: id, contradicts: contradicts)
+      await daemon.add(
+        card: CardRecord(
+          id: "crd_\(id)", threadId: thread, state: .open, createdBy: .engine,
+          body: .proposal(body)))
+    }
+    await daemon.turn { $0.signedProposals = ["prp_rule"] }
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    func keep(_ id: String, _ more: JSONObject = [:]) async -> ErrorCode? {
+      let body = more.merging(["decision": .string("accept")]) { $1 }
+      do {
+        _ = try await workspace.now(
+          Mutation(kind: .other, route: "POST /proposals/prp_\(id)/resolve", body: body))
+        return nil
+      } catch { return (error as? DaemonError)?.body?.code }
+    }
+    #expect(await keep("fact") == nil)
+    #expect(await keep("rule") == .needsApproval)
+    #expect(await keep("other") == .conflict)
+    #expect(await keep("other", ["confirmReplace": .bool(true)]) == nil)
+    let open = await daemon.cards.filter { $0.state == .open }.map(\.id)
+    #expect(open == ["crd_rule"])
+    await workspace.close()
+  }
+
   /// A large file is on its way. No, Stop and what is left to say do not wait for it.
   @Test func denyWaitsForNoFile() async throws {
     await daemon.add(thread: plainThread())
