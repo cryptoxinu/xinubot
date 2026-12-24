@@ -31,3 +31,9 @@ ignoredOptionalDependencies:
 # (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr). The repaired one was in the tree already.
 overrides:
   'htmlparser2@10>domutils': 4.1.2
+  # `pako` is partly under the Zlib licence, which is not on the list. See the patch below.
+  '@pdf-lib/fontkit>pako': '-'
+
+# The font library unpacks its own tables with the zlib of Node instead of `pako`.
+patchedDependencies:
+  '@pdf-lib/fontkit@1.1.1': patches/pdf-lib-fontkit.patch

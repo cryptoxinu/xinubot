@@ -78,10 +78,10 @@ async function install(
   const url = await registry(t, dir, [fixture]);
   const project = join(dir, 'project');
   mkdirSync(project);
-  const settings = readFileSync(join(ROOT, 'pnpm-workspace.yaml'), 'utf8').replace(
-    /^packages:\n( {2}- .*\n)+/m,
-    '',
-  );
+  // Without the packages of this repository and its patches of others, which this project does not have.
+  const settings = readFileSync(join(ROOT, 'pnpm-workspace.yaml'), 'utf8')
+    .replace(/^packages:\n( {2}- .*\n)+/m, '')
+    .replace(/^patchedDependencies:\n( {2}.*\n)+/m, '');
   assert.match(settings, /^minimumReleaseAge: 10080$/m);
   writeFileSync(join(project, 'pnpm-workspace.yaml'), settings);
   writeFileSync(

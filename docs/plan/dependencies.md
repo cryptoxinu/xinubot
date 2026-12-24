@@ -26,8 +26,10 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@ai-sdk/openai` | 4.0.136 | Apache-2.0 | `ModelClient`, in `daemon/src/models/adapters/` | yes | L04 | 2026-12-23 |
 | `@ai-sdk/openai-compatible` | 3.0.106 | Apache-2.0 | `ModelClient`, in `daemon/src/models/adapters/` | yes | L04 | 2026-12-23 |
 | `@ai-sdk/provider` | 4.0.41 | Apache-2.0 | the types of the four above | yes | L04 | 2026-12-23 |
+| `@cantoo/pdf-lib` | 2.11.1 | MIT | `daemon/src/documents/make/pdf.ts` and `pdf/change.ts`, in the parser process: writes a PDF, fills a form, takes pages over. Loaded only for these. Refused: `pdf-lib` (no release since 2021), `pdfkit` (cannot open a file that exists) | yes | L45b | 2026-12-24 |
 | `@eslint/js` | 10.0.1 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `@mozilla/readability` | 0.6.0 | Apache-2.0 | `daemon/src/web/fetch/readable.ts`, in the process that reads pages: finds the article of a page | yes | L16 | 2026-12-24 |
+| `@pdf-lib/fontkit` | 1.1.1 | MIT | `daemon/src/documents/make/pdf.ts`, in the parser process: puts the used letters of a font into a PDF. `@cantoo/pdf-lib` takes no other; it is old and does one thing. A patch in `patches/` lets it unpack its tables with the zlib of Node: its own `pako` is partly under the Zlib licence, and an override takes it out. The font is the Mac's own Arial, so none is shipped | yes | L45b | 2026-12-24 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/`; in the daemon, the shape of a model's structured answer (L04) | yes | L01 | 2026-12-23 |

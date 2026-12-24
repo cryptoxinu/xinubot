@@ -1,0 +1,36 @@
+diff --git a/dist/fontkit.es.js b/dist/fontkit.es.js
+index 2711b07..558c023 100644
+--- a/dist/fontkit.es.js
++++ b/dist/fontkit.es.js
+@@ -1,4 +1,6 @@
+-import pako from 'pako';
++import { inflateSync } from 'node:zlib';
++// Node's own zlib in place of pako, whose licence is not on the project's list.
++const pako = { inflate: (data) => new Uint8Array(inflateSync(data)) };
+ 
+ var commonjsGlobal = typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : typeof global !== 'undefined' ? global : typeof self !== 'undefined' ? self : {};
+ 
+diff --git a/package.json b/package.json
+index ab090d9..a3a072d 100644
+--- a/package.json
++++ b/package.json
+@@ -2,7 +2,8 @@
+   "name": "@pdf-lib/fontkit",
+   "version": "1.1.1",
+   "description": "An advanced font engine for Node and the browser",
+-  "main": "dist/fontkit.umd.js",
++  "type": "module",
++  "main": "dist/fontkit.es.js",
+   "unpkg": "dist/fontkit.umd.min.js",
+   "module": "dist/fontkit.es.js",
+   "types": "fontkit.d.ts",
+@@ -12,9 +13,6 @@
+     "test": "MODULE_TYPE=commonjs mocha",
+     "coverage": "cross-env BABEL_ENV=cover nyc mocha"
+   },
+-  "dependencies": {
+-    "pako": "^1.0.6"
+-  },
+   "devDependencies": {
+     "@babel/cli": "^7.2.0",
+     "@babel/core": "^7.2.2",

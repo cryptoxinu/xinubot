@@ -34,7 +34,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          paths=(apps proto daemon tools .github package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version)
+          paths=(apps proto daemon tools .github package.json pnpm-lock.yaml pnpm-workspace.yaml patches .node-version)
           changed=true
           if git cat-file -e "$BASE^{commit}" 2>/dev/null && git diff --quiet "$BASE...HEAD" -- "${paths[@]}"; then
             changed=false
