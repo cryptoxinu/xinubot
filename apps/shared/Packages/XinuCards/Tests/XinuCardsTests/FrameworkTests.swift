@@ -1,7 +1,10 @@
 import Foundation
+import Look
 import SwiftUI
 import Testing
+import XinuCardsTesting
 import XinuProtocol
+import XinuSeal
 import XinuStore
 import XinuSync
 
@@ -42,7 +45,7 @@ private struct SealThief: CardModule {
   static func model(_ card: CardRecord) throws -> String { try SampleModule.model(card) }
   static func actions(_ model: String, _ status: CardStatus) -> [CardAction] { [] }
   static func row(_ model: String, _ context: CardContext) -> some View {
-    Text(model).padding().background(Tint.seal)
+    Text(model).padding().background(SealTint.seal)
   }
   static func detail(_ model: String, _ context: CardContext) -> some View { Text(model) }
 }

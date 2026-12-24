@@ -1,5 +1,5 @@
+import Look
 import SwiftUI
-import XinuCards
 import XinuCompat
 
 /// Before the first pairing.

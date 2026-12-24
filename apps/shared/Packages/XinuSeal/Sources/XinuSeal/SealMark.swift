@@ -1,16 +1,18 @@
+import Look
 import SwiftUI
-import XinuCards
 
 /// The app's own mark: a rosette of eight lobes with a check in it. It stands beside "Xinu Bot" on the signing sheet and
 /// beside "Needs you" on the card that points to one, and nowhere else.
-struct SealMark: View {
+public struct SealMark: View {
   @ScaledMetric(relativeTo: .footnote) private var side: CGFloat = 17
 
-  var body: some View {
-    Rosette().fill(Tint.seal)
+  public init() {}
+
+  public var body: some View {
+    Rosette().fill(SealTint.seal)
       .overlay {
         Check().stroke(
-          Tint.onSeal,
+          SealTint.onSeal,
           style: StrokeStyle(lineWidth: 2 * side / 24, lineCap: .round, lineJoin: .round))
       }
       .frame(width: side, height: side)
@@ -46,14 +48,19 @@ struct SealMark: View {
 }
 
 /// The mark with its words, and at the other end the time that is left.
-struct SealHead: View {
-  let words: LocalizedStringKey
-  var time: String?
+public struct SealHead: View {
+  private let words: LocalizedStringKey
+  private let time: String?
 
-  var body: some View {
+  public init(_ words: LocalizedStringKey, time: String? = nil) {
+    self.words = words
+    self.time = time
+  }
+
+  public var body: some View {
     HStack(spacing: Space.paragraph) {
       SealMark()
-      Text(words).font(Letters.small.semibold).foregroundStyle(Tint.seal)
+      Text(words).font(Letters.small.semibold).foregroundStyle(SealTint.seal)
       Spacer(minLength: Space.s)
       if let time {
         Text(verbatim: time).font(Letters.small).monospacedDigit().foregroundStyle(Tint.text2)

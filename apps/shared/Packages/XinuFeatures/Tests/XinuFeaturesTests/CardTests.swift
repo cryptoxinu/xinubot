@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import XinuCardsTesting
 import XinuProtocol
 import XinuSync
 

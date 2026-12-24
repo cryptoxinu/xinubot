@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
@@ -119,7 +120,7 @@ private struct DraftView: View {
       }
       Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil)
       if context.isInTalk, Paragraphs.split(model.draft.text).count > Self.inTalk {
-        WordButton("Read all of it", id: "draft.more", action: context.open)
+        QuietAction(to: Text("Read all of it"), id: "draft.more", action: context.open)
       }
       ForEach(target.attachments, id: \.sha256) {
         FileRow(file: ShownFile($0), stage: context.stage)

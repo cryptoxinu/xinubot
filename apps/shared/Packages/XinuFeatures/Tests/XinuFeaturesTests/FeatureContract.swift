@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import Testing
 import XinuCards
 
@@ -39,7 +40,7 @@ import XinuCards
   }
 
   @Test func nothingLoadsFromOutside() throws {
-    for folder in ["XinuFeatures/Sources", "XinuCards/Sources"] {
+    for folder in ["XinuFeatures/Sources", "XinuCards/Sources", "Look/Sources"] {
       for file in try sources(folder) {
         for word in ["AsyncImage", "WKWebView", "import WebKit", "URLSession", "LPLinkView"] {
           #expect(!file.text.contains(word), "\(file.name) has \(word)")
@@ -48,9 +49,10 @@ import XinuCards
     }
   }
 
-  @Test func onlyTheSheetWearsTheSealColour() throws {
-    for file in try sources("XinuFeatures/Sources") where file.text.contains("Tint.seal") {
-      #expect(["SealMark.swift", "SigningSheet.swift"].contains(file.name), "\(file.name)")
+  /// The mark stands on the signing sheet and on the row that points to it.
+  @Test func onlyTheSheetAndItsRowWearTheMark() throws {
+    for file in try sources("XinuFeatures/Sources") where file.text.contains("XinuSeal") {
+      #expect(["SigningSheet.swift", "ApprovalModule.swift"].contains(file.name), "\(file.name)")
     }
   }
 }

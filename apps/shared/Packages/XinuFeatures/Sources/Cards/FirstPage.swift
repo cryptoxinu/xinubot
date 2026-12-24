@@ -1,3 +1,4 @@
+import Look
 import QuickLookThumbnailing
 import SwiftUI
 import XinuCards

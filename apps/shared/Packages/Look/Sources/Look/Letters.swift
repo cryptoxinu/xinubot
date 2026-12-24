@@ -32,16 +32,16 @@ public enum Letters {
   public static let codeSmall = small.monospaced()
 
   /// Symbols: in a round button, in a tile, beside a word, at the end of a row.
-  static let headerSymbol = Compat.letters(.body, phone: 18, mac: 14)
-  static let tileSymbol = Compat.letters(.body, phone: 18, mac: 16)
-  static let fieldSymbol = Compat.letters(.callout, phone: 15, mac: 13).medium
-  static let wordSymbol = Compat.letters(.footnote, phone: 14, mac: 12)
-  static let chevron = Compat.letters(.footnote, phone: 12, mac: 10).semibold
-  static let emoji = Compat.letters(.title, phone: 30, mac: 26)
-  static let fileKind = Compat.letters(.caption2, phone: 8.5, mac: 8.5).weight(.bold)
-  static let siteLetter = Compat.letters(.caption2, phone: 10, mac: 10).weight(.bold)
-  static let faceLetter = Compat.letters(.title3, phone: 20, mac: 16).semibold
-  static let faceLetterSmall = Compat.letters(.subheadline, phone: 15, mac: 15).semibold
+  public static let headerSymbol = Compat.letters(.body, phone: 18, mac: 14)
+  public static let tileSymbol = Compat.letters(.body, phone: 18, mac: 16)
+  public static let fieldSymbol = Compat.letters(.callout, phone: 15, mac: 13).medium
+  public static let wordSymbol = Compat.letters(.footnote, phone: 14, mac: 12)
+  public static let chevron = Compat.letters(.footnote, phone: 12, mac: 10).semibold
+  public static let emoji = Compat.letters(.title, phone: 30, mac: 26)
+  public static let fileKind = Compat.letters(.caption2, phone: 8.5, mac: 8.5).weight(.bold)
+  public static let siteLetter = Compat.letters(.caption2, phone: 10, mac: 10).weight(.bold)
+  public static let faceLetter = Compat.letters(.title3, phone: 20, mac: 16).semibold
+  public static let faceLetterSmall = Compat.letters(.subheadline, phone: 15, mac: 15).semibold
 }
 
 extension Font {

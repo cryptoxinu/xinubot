@@ -1,7 +1,7 @@
 import CoreGraphics
 import Testing
 
-@testable import XinuCards
+@testable import Look
 
 @Suite struct AvatarTests {
   @Test(arguments: AvatarShape.allCases) func aShapeFillsItsBoxAndHoldsItsEyes(shape: AvatarShape) {

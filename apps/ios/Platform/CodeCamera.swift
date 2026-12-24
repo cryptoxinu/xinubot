@@ -1,6 +1,6 @@
 @preconcurrency import AVFoundation
+import Look
 import SwiftUI
-import XinuCards
 
 /// Reads QR codes with the camera and nothing else: no picture is kept, and there is no way to paste a code.
 struct CodeCamera: View {

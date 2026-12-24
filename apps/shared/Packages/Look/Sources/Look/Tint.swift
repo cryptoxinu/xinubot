@@ -31,7 +31,6 @@ public enum Tint {
     static let raised = Pair(light: 0xFFFFFF, dark: 0x1F1F1F)
     static let ink = Pair(light: inkLight, dark: inkDark)
     static let danger = Pair(light: 0xC8242F, dark: 0xFF6B6B)
-    static let seal = Pair(light: sealLight, dark: sealDark)
   }
 
   static let dangerSoftPart = (light: 0.09, dark: 0.13)
@@ -93,13 +92,6 @@ public enum Tint {
   static let darkEye = Compat.colour(light: inkLight, dark: inkLight)
   /// The chip of a saved secret in the owner's bubble.
   static let chip = Compat.colour(light: 0xFFFFFF, dark: inkLight, opacity: (0.17, 0.12))
-
-  /// The app's mark and its two words beside a decision to sign. No card of a bot has this colour, and a test looks
-  /// for it.
-  public static let seal = plain(.seal)
-  public static let onSeal = Compat.colour(light: 0xFFFFFF, dark: 0x14102B)
-  static let sealLight: UInt32 = 0x5B3DF5
-  static let sealDark: UInt32 = 0xA99BFF
 }
 
 extension Color {

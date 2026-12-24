@@ -1,6 +1,8 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuSeal
 import XinuSync
 import XinuVerify
 
@@ -39,7 +41,7 @@ struct SigningSheet: View {
       .accessibilityIdentifier("signing.sheet")
       .safeAreaInset(edge: .top, spacing: 0) {
         HStack {
-          SealHead(words: "Xinu Bot")
+          SealHead("Xinu Bot")
           RoundButton("Close", "xmark", place: .flat, id: "signing.close") { model.dismiss() }
         }
         .padding(.leading, Space.page).background(Tint.raised)
@@ -51,7 +53,7 @@ struct SigningSheet: View {
       }
     }
     .background(Tint.raised.ignoresSafeArea())
-    .tint(Tint.seal)
+    .tint(SealTint.seal)
     .interactiveDismissDisabled()
     .task { await model.load() }
   }
@@ -360,7 +362,7 @@ private struct SigningBar: View {
             .frame(minHeight: Size.touch).contentShape(.rect)
           }
           .font(Letters.small.semibold)
-          .buttonStyle(.plain).foregroundStyle(Tint.seal)
+          .buttonStyle(.plain).foregroundStyle(SealTint.seal)
           .accessibilityIdentifier("signing.scroll")
         }
       }
@@ -371,7 +373,7 @@ private struct SigningBar: View {
     .frame(maxWidth: Size.column)
     .frame(maxWidth: .infinity)
     .background(Tint.raised.ignoresSafeArea())
-    .overlay(alignment: .top) { Tint.seal.frame(height: Size.line) }
+    .overlay(alignment: .top) { SealTint.seal.frame(height: Size.line) }
     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
   }
 
@@ -388,7 +390,6 @@ private struct SigningBar: View {
           Label(title, systemImage: "faceid").lineLimit(1)
         }
       }
-      .foregroundStyle(model.canSign ? Tint.onSeal : Tint.text2)
       .disabled(!model.canSign)
     }
   }

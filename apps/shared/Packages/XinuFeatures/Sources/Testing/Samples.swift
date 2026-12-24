@@ -1,6 +1,7 @@
 #if DEBUG
+  import XinuCardsTesting
+  import Look
   import Foundation
-  import XinuCards
   import XinuProtocol
   import XinuSigning
   import XinuVerify

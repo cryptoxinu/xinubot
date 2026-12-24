@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 
 /// Draws a bot's words. Each block is drawn again only when its own text changed, so a long answer that is still being
@@ -18,7 +19,7 @@ public struct MarkdownView: View {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
         BlockView(block: block).equatable()
       }
-      if let more { WordButton("Read all of it", id: "text.more", action: more) }
+      if let more { QuietAction(to: Text("Read all of it"), id: "text.more", action: more) }
     }
     .textSelection(.enabled)
   }

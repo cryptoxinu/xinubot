@@ -1,5 +1,8 @@
 #if DEBUG
+  import Look
   import SwiftUI
+  import XinuCards
+  import XinuSeal
   import XinuProtocol
   import XinuStore
   import XinuSync
@@ -132,7 +135,7 @@
       }
       guard drawn else { return false }
       // Plain loops over 32-bit words: a debug build runs this for some hundred pictures.
-      let seals = [Tint.sealLight, Tint.sealDark]
+      let seals = [SealTint.light, SealTint.dark]
       let red = seals.map { Int32($0 >> 16 & 255) }
       let green = seals.map { Int32($0 >> 8 & 255) }
       let blue = seals.map { Int32($0 & 255) }

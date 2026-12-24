@@ -33,9 +33,11 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
   }
 }
 
-/// The bot of a chat. While it works, the pill grows a line that names the task.
+/// The bot of a chat, or a page that it made: its face, and its name or the title of the page. While it works, the pill
+/// grows a line that names the task.
 public struct NamePill: View {
   private let bot: BotLook
+  private let title: String?
   private let state: AvatarState
   private let line: String?
   private let id: String
@@ -44,10 +46,11 @@ public struct NamePill: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(
-    _ bot: BotLook, state: AvatarState, line: String? = nil, id: String,
+    _ bot: BotLook, title: String? = nil, state: AvatarState, line: String? = nil, id: String,
     action: @escaping () -> Void
   ) {
     self.bot = bot
+    self.title = title
     self.state = state
     self.line = line
     self.id = id
@@ -64,7 +67,7 @@ public struct NamePill: View {
           bot, state: state, size: isLive ? Size.Avatar.headerLive : Size.Avatar.header,
           isHead: true)
         VStack(alignment: .leading, spacing: 0) {
-          Text(verbatim: bot.name)
+          Text(verbatim: title ?? bot.name)
             .font(isLive ? Letters.second.medium : Letters.message.medium)
             .foregroundStyle(Tint.ink)
           if let line, !isLargest {
@@ -85,7 +88,7 @@ public struct NamePill: View {
     .accessibilityElement(children: .ignore)
     .accessibilityAddTraits([.isButton, .isHeader])
     .accessibilityLabel(
-      [bot.name, state.word, line].compactMap(\.self).joined(separator: ", ")
+      [title, bot.name, state.word, line].compactMap(\.self).joined(separator: ", ")
     )
     .accessibilityHint("Opens its page")
     .accessibilityIdentifier(id)
