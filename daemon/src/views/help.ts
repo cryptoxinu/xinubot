@@ -174,6 +174,8 @@ export function taught(faults: readonly Fault[], kinds: ReadonlyMap<string, stri
   const told = new Set<string>();
   return faults.slice(0, MOST_FAULTS).map((f) => {
     const id = blockOf(f.path);
+    // An operation of a change is no part of a view.
+    if (/^(ops|rev)\b/.test(f.path)) return f;
     const kind = id === null ? (f.path.startsWith('actions') ? 'action' : 'view') : (kinds.get(id) ?? '');
     const name = kind === 'action' ? 'Action' : kind === 'view' ? 'View' : KINDS.get(kind);
     const example = kind === 'action' ? ACTION : SNIPPETS[kind];

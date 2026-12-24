@@ -12,6 +12,8 @@ export type FaultCode =
   | 'too_many'
   | 'markup'
   | 'same_id'
+  | 'no_such_file'
+  | 'stale'
   | 'no_such_block'
   | 'no_such_action'
   | 'no_such_rows'
@@ -49,6 +51,7 @@ export type MendCode =
   | 'form_of_row'
   | 'from_source'
   | 'total_row'
+  | 'no_picture'
   | 'not_yet';
 
 export interface Fault {

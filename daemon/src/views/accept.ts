@@ -104,7 +104,8 @@ class Blocks {
   }
 }
 
-function namesIn(b: Json, depth: number): string[] {
+/** The ids of a block and of every block written inside it. */
+export function namesIn(b: Json, depth: number): string[] {
   if (!isObject(b) || depth > 4) return [];
   const inside = [
     b['blocks'],

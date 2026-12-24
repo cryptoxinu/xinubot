@@ -19,14 +19,26 @@ export const mediaTypeOf = (given: string): string => {
 const ATTACHED = `SELECT m.thread_id AS id, json_extract(b.value, '$.mediaType') AS media_type, m.rowid AS n
   FROM messages m, json_each(m.blocks) b
   WHERE instr(m.blocks, ?1) > 0 AND json_extract(b.value, '$.blob') = ?1`;
+/** A picture in one of these lists of a block. The cells of a row are free text, so what stands there gives nothing. */
+const inBlocks = (list: string, key: string): string =>
+  `EXISTS (SELECT 1 FROM json_each(x.body, '$.blocks') b, json_each(b.value, '$.${list}') e
+     WHERE CASE WHEN e.type = 'object' THEN json_extract(e.value, '$.${key}') END = ?1)`;
 /** The other rows that show a file, each of which belongs to a thread. A lane that adds one adds it here. */
 const SHOWN = [
   "SELECT c.thread_id AS id FROM cards c WHERE c.kind = 'file' AND json_extract(c.body, '$.blob') = ?1",
   'SELECT d.thread_id AS id FROM drafts d WHERE d.text_blob = ?1',
   'SELECT r.thread_id AS id FROM steps s JOIN runs r ON r.id = s.run_id WHERE s.result_blob = ?1',
   'SELECT r.thread_id AS id FROM actions a JOIN runs r ON r.id = a.run_id WHERE a.payload_blob = ?1',
+  `SELECT v.thread_id AS id FROM view_revs x JOIN views v ON v.id = x.view_id
+     WHERE instr(x.body, ?1) > 0 AND (${inBlocks('pictures', 'blob')} OR ${inBlocks('rows', 'picture')})`,
   'SELECT n.thread_id AS id FROM sessions n WHERE n.prefix_blob = ?1 OR n.observation_blob = ?1',
 ].join(' UNION ALL ');
+
+/** Whether this conversation shows the file, for a part of the host that puts it on another card of it. */
+export const inThread = (r: Reader, sha: string, threadId: string): boolean =>
+  r
+    .prepare(`SELECT 1 FROM (SELECT id FROM (${ATTACHED}) UNION ALL ${SHOWN}) WHERE id = ?2 LIMIT 1`)
+    .get([sha, threadId]) !== undefined;
 
 /**
  * What gives a device a file: its own upload of the last day, or a place that shows the file in a thread it sees. That

@@ -160,7 +160,7 @@ describe('view.owner_words', () => {
     assert.ok(ok && view);
     assert.deepEqual(
       view.blocks.map((b) => b.type),
-      ['text', 'table'],
+      ['left_out', 'table'],
     );
     assert.match(wordsOn(view), /The split by shop didn’t add up\. Ledger is checking it\./);
     assert.equal(faults.length, 1);

@@ -72,6 +72,7 @@ export function context(more: Partial<CheckContext> = {}): CheckContext {
     ...{ id: 'vw_01JZ0000000000000000000099', rev: 1, by: 'bot', bot: { id: 'ledger', name: 'Ledger' } },
     ...{ now: 1_804_757_880_000, today: '2027-03-11', untrusted: false, last: false },
     drawn: new Set([...OFFERED, 'left_out']),
+    picture: () => true,
     rows: ({ name }) => (SOURCES.includes(name) ? [] : null),
     ...more,
   };

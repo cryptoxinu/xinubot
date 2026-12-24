@@ -3,9 +3,9 @@ import { overLimit } from '@xinu/proto/validator';
 import { validateView } from '@xinu/proto/validators';
 import { Agreement, checkCopies, checkShares, countedByCode, withRange, withoutTotalRows } from './agree.ts';
 import { accepted } from './accept.ts';
-import { composed, cutToLimits, leftOutText, without, withoutActions } from './compose.ts';
+import { composed, cutToLimits, leftOutText, shown, without, withoutActions } from './compose.ts';
 import { type DeriveFault, derive } from './derive.ts';
-import { isObject, nodeOf, readAs } from './form.ts';
+import { KINDS, isObject, nodeOf, readAs } from './form.ts';
 import { checkLabels, checkReferences, checkShape } from './joints.ts';
 import { type Fault, type Mend, Report, blockOf } from './report.ts';
 import { type Row, isWorked, omit } from './rows.ts';
@@ -25,6 +25,10 @@ export interface CheckContext {
   untrusted: boolean;
   /** The rows of a source, or null where no lane has registered it. */
   rows(source: { name: string; query?: JsonObject | undefined }): readonly Row[] | null;
+  /** Whether this is a picture that the conversation of the view shows (R-415). */
+  picture(blob: string): boolean;
+  /** Of a change: the parts that stand left out, which stay as they are. */
+  out?: ReadonlyMap<string, LeftOutBlock>;
   /** The kinds the apps can draw. */
   drawn: ReadonlySet<string>;
   /** The second try: what is at fault is left out instead of sent back. */
@@ -33,8 +37,10 @@ export interface CheckContext {
 
 export interface ViewCheck {
   ok: boolean;
-  /** As it is stored. Absent when the bot has to send it again. */
+  /** As the apps get it. Absent when the bot has to send it again. */
   view?: View;
+  /** As it is stored: with the parts that no app draws yet. */
+  whole?: View;
   mended: Mend[];
   leftOut: BlockId[];
   /** For the bot and the record of the run, never for a screen. */
@@ -55,6 +61,18 @@ interface Pass {
 
 /** A view is stored and drawn only as this gives it back, never as it was sent (rules 1 to 10). */
 export function checkView(raw: unknown, ctx: CheckContext): ViewCheck {
+  const found = checkWhole(raw, ctx);
+  if (found.whole === undefined) return found;
+  const report = new Report();
+  const view = shown(found.whole, ctx.drawn, report);
+  const gone = view.blocks.filter((b) => b.type === 'left_out').map((b) => b.id);
+  return {
+    ...{ ...found, view, mended: [...found.mended, ...report.mends] },
+    leftOut: [...new Set([...found.leftOut, ...gone])],
+  };
+}
+
+function checkWhole(raw: unknown, ctx: CheckContext): ViewCheck {
   const first = pass(raw, ctx, { blocks: new Map(), head: new Set() });
   const { faults } = first.report;
   if (faults.length === 0 && first.view !== null)
@@ -76,7 +94,7 @@ export function checkView(raw: unknown, ctx: CheckContext): ViewCheck {
     for (const h of head) out.head.add(h);
     for (const id of blocks)
       out.blocks.set(id, {
-        ...{ type: 'left_out', id, was: now.kinds.get(id) ?? 'part', why: 'fault' },
+        ...{ type: 'left_out', id, was: wasOf(now, id), why: 'fault' },
         text: leftOutText(titleAt(now, id), 'fault', ctx.bot.name),
       });
     now = pass(raw, ctx, out);
@@ -84,6 +102,12 @@ export function checkView(raw: unknown, ctx: CheckContext): ViewCheck {
   if (now.view === null) throw new Error('a view without a fault has a body');
   return { ...done(now.view, now.report.mends, [...out.blocks.keys()], first.kinds), faults };
 }
+
+/** A kind that there is, and never whatever stood in its place. */
+const wasOf = (p: Pass, id: string): string => {
+  const kind = p.kinds.get(id) ?? '';
+  return KINDS.has(kind) ? kind : 'part';
+};
 
 /** The title of a block at fault, unless the title is the fault. */
 const titleAt = (p: Pass, id: string): string | undefined =>
@@ -101,14 +125,11 @@ const headOf = (path: string): string =>
   /^actions\.[^.[]+/.exec(path)?.[0] ?? /^[^.[]*/.exec(path)?.[0] ?? '';
 
 const done = (
-  view: View,
+  whole: View,
   mended: Mend[],
   leftOut: string[],
   kinds: ReadonlyMap<string, string>,
-): ViewCheck => ({
-  ...{ ok: true, view, mended, faults: [], kinds },
-  leftOut: [...new Set([...leftOut, ...view.blocks.filter((b) => b.type === 'left_out').map((b) => b.id)])],
-});
+): ViewCheck => ({ ok: true, whole, mended, leftOut, faults: [], kinds });
 
 function pass(raw: unknown, ctx: CheckContext, out: LeftOut): Pass {
   const report = new Report();
@@ -138,6 +159,7 @@ function pass(raw: unknown, ctx: CheckContext, out: LeftOut): Pass {
   if (actions.gone.size > 0) view = withoutActions(view, actions.gone);
   view = checkReferences(view, { blocks: bad, actions: actions.bad }, report);
   checkLabels(view, ctx, report);
+  view = withPictures(view, ctx, report);
   view = withSources(view, bad, ctx, report);
   if (ctx.by === 'bot') view = inOwnWords(view, report);
   view = withForms(view, ctx, report);
@@ -161,6 +183,29 @@ function pass(raw: unknown, ctx: CheckContext, out: LeftOut): Pass {
     report.fault('', 'not_checkable', `the view does not fit its schema (${f?.rule ?? 'unknown'})`);
   }
   return { view, report, kinds, titles, lead: view.lead };
+}
+
+/** A picture is one that this conversation shows already, by its bytes and never by an address (R-415, point 5). */
+function withPictures(view: View, ctx: CheckContext, report: Report): View {
+  const blocks = view.blocks.map((b): Block => {
+    if (b.type === 'media')
+      for (const [i, p] of b.pictures.entries())
+        if (!ctx.picture(p.blob))
+          report.fault(
+            `blocks.${b.id}.pictures[${i}].blob`,
+            'no_such_file',
+            'this conversation shows no picture with that id; send the picture as a file first, or leave it out',
+          );
+    if (b.type !== 'list') return b;
+    // A row says what it says without its picture.
+    const rows = b.rows.map((r, i) =>
+      r.picture === undefined || ctx.picture(r.picture)
+        ? r
+        : report.mended(`blocks.${b.id}.rows[${i}].picture`, 'no_picture', omit(r, 'picture')),
+    );
+    return { ...b, rows };
+  });
+  return { ...view, blocks };
 }
 
 /** A dot that the bot set on a day without a row is gone, and that is said in the record. */
@@ -193,6 +238,11 @@ function readBlocks(
     const id = isObject(b) && typeof b['id'] === 'string' ? b['id'] : `part${i + 1}`;
     const path = `blocks.${id}`;
     const type = isObject(b) && typeof b['type'] === 'string' ? b['type'] : 'part';
+    const stands = type === 'left_out' ? ctx.out?.get(id) : undefined;
+    if (stands !== undefined) {
+      good.push(stands);
+      continue;
+    }
     if (type === 'left_out' && ctx.by === 'bot') {
       // What was left out, and why, is for code to say.
       report.mended(path, 'fault_talk', null);
@@ -207,7 +257,7 @@ function readBlocks(
       out.blocks.get(id) ?? (readAs({ $ref: '#/$defs/Block' }, b, path, report) as Block | undefined);
     if (read !== undefined && !good.some((g) => g.id === id)) good.push(read);
   }
-  if (gone.size === blocks.length)
+  if (good.length === 0 && gone.size === blocks.length)
     return report.fault('blocks', 'missing', 'a view needs at least one block of its own');
   return { good, gone };
 }
@@ -374,7 +424,11 @@ function plainAnswer(now: Pass, ctx: CheckContext): View {
   const title = withoutNumbers(now.view?.title);
   const faulty = new Set(now.report.faults.map((f) => blockOf(f.path)));
   const lead = now.lead === undefined ? undefined : titleAt(now, now.lead);
-  const text: Block = { type: 'text', id: 'answer', text: leftOutText(lead, 'fault', ctx.bot.name) };
+  // The words of code stand in a block of code, so that a later change does not take them for the bot's.
+  const text: Block = {
+    ...{ type: 'left_out', id: 'answer', was: wasOf(now, now.lead ?? ''), why: 'fault' },
+    text: leftOutText(lead, 'fault', ctx.bot.name),
+  };
   const table = now.view?.blocks.find(
     (b) => (b.type === 'table' || b.type === 'list') && !faulty.has(b.id) && b.id !== 'answer',
   );

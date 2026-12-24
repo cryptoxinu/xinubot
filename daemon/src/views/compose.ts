@@ -2,7 +2,7 @@ import type { Action, Block, FixedNote, LeftOutBlock, View } from '@xinu/proto';
 import type { CheckContext } from './check.ts';
 import { cutRows } from './cut.ts';
 import { nodeOf } from './form.ts';
-import type { Report } from './report.ts';
+import { Report } from './report.ts';
 import { blockRows, fold, isWorked, matches, omit, plainOf, stateOf, textOf } from './rows.ts';
 import { cleaned } from './words.ts';
 
@@ -176,28 +176,30 @@ const LEADS = [...FIRST_LEADS, 'chart', 'table', 'list', 'timeline', 'calendar',
 export function composed(given: View, ctx: CheckContext, report: Report): View {
   let view = ctx.by === 'bot' ? withoutPlainPicks(given, report) : given;
   view = oneMain(view, report);
-  const undrawn = view.blocks.filter((b) => !ctx.drawn.has(b.type));
-  if (undrawn.length > 0) {
-    const blocks = view.blocks.map((b): Block => {
-      if (ctx.drawn.has(b.type)) return b;
-      const title = 'title' in b ? b.title : 'label' in b ? b.label : undefined;
-      const text = leftOutText(title, 'not_yet', ctx.bot.name);
-      return report.mended(`blocks.${b.id}`, 'not_yet', {
-        type: 'left_out',
-        id: b.id,
-        was: b.type,
-        why: 'not_yet',
-        text,
-      });
-    });
-    view = { ...view, blocks };
-  }
   const fixed = ctx.by === 'engine' ? view.fixed : fixedNotes(view, ctx, report);
   view = {
     ...omit(view, 'fixed'),
     ...(fixed === undefined || fixed.length === 0 ? {} : { fixed }),
   };
   return { ...view, ...leadOf(view, report) };
+}
+
+/**
+ * A stored view as the apps get it: each part that they do not draw yet stands as "not yet". It is stored whole, as
+ * other parts may count its rows, and as it is there by itself once it can be drawn.
+ */
+export function shown(view: View, drawn: ReadonlySet<string> = DRAWN, report = new Report()): View {
+  if (view.blocks.every((b) => drawn.has(b.type))) return view;
+  const blocks = view.blocks.map((b): Block => {
+    if (drawn.has(b.type)) return b;
+    const title = 'title' in b ? b.title : 'label' in b ? b.label : undefined;
+    return report.mended(`blocks.${b.id}`, 'not_yet', {
+      ...{ type: 'left_out', id: b.id, was: b.type, why: 'not_yet' },
+      text: leftOutText(title, 'not_yet', ''),
+    });
+  });
+  const now = { ...view, blocks };
+  return { ...now, ...leadOf(now, report) };
 }
 
 /** Exactly one block leads: the one the bot named where it can, else the first that can. */
