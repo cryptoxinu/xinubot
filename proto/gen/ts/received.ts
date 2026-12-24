@@ -36,6 +36,8 @@ export type ChunkId = string;
 
 export type EntityId = string;
 
+export type ViewId = string;
+
 export type ProposalId = string;
 
 export type TombstoneId = string;
@@ -118,6 +120,637 @@ export interface DateRow {
   action: string;
 }
 
+/** The name of a block inside its view. */
+export type BlockId = string;
+
+/** The name of an action inside its view. */
+export type ViewActionId = string;
+
+/** The name of a row. It stands once in the whole view. */
+export type RowId = string;
+
+/** What a cell of a row holds. */
+export type Scalar = string | number | boolean;
+
+/** What code works out from rows (R-405). */
+export type Rule = "count" | "sum" | "share" | "mean" | "min" | "max" | "last" | "booked" | "free_from" | "nights" | "days" | "progress" | "change" | "left" | "per" | "until" | "unknown";
+
+/** Which rows, or when a block stands: the field of a row, or the id of a control. */
+export interface Filter {
+  field: string;
+  is?: Scalar;
+  not?: Scalar;
+  oneOf?: Scalar[];
+  atLeast?: Scalar;
+  atMost?: Scalar;
+  control?: string;
+  set?: boolean;
+}
+
+/** The rows of a block of this view or of a source, and the field to read of each. */
+export interface RowsRef {
+  block?: BlockId;
+  source?: string;
+  field?: string;
+}
+
+/** One value of a source. */
+export interface SourceRef {
+  source: string;
+  row?: RowId;
+  field: string;
+}
+
+/** A rule over rows as one side of left, per or until. It is none of these three itself. */
+export interface Part {
+  rule: Rule;
+  of: RowsRef;
+  where?: Filter;
+  show?: string;
+  as?: "number" | "percent" | "unknown";
+}
+
+/** One side of left, per or until: a number, an amount such as 1200 EUR, a date, the id of a stat, slider, stepper or picker, a cell as block.row.field, or a rule over rows. */
+export type Operand = string | number | Part;
+
+/** A value that code works out. The bot names the rule and the rows; code writes the result beside them. */
+export interface Worked {
+  rule?: Rule;
+  from?: SourceRef;
+  of?: RowsRef;
+  where?: Filter;
+  show?: string;
+  as?: "number" | "percent" | "unknown";
+  a?: Operand;
+  b?: Operand;
+  result?: Scalar;
+  total?: number;
+  missing?: number;
+  unit?: string;
+}
+
+/** A fact as it is, or a value that code works out. */
+export type Value = string | number | Worked;
+
+/** Where a row stands. */
+export type RowState = "done" | "now" | "next" | "problem" | "need" | "not_checked" | "unknown";
+
+/** A few sentences. */
+export interface ProseBlock {
+  type: "text";
+  id: BlockId;
+  when?: Filter;
+  strong?: string;
+  text: string;
+  kind?: "plain" | "warning" | "unknown";
+}
+
+/** One number that matters. With a goal it is a meter, with until a countdown. */
+export interface StatBlock {
+  type: "stat";
+  id: BlockId;
+  when?: Filter;
+  label?: string;
+  value: Value;
+  unit?: string;
+  note?: Value;
+  change?: Value;
+  goal?: Value;
+  until?: string;
+  action?: ViewActionId;
+}
+
+/** One line or one set of bars. */
+export interface Series {
+  name: string;
+  values?: (number | null)[];
+  unit?: string;
+  field?: string;
+  quiet?: boolean;
+}
+
+/** Numbers over time or by name. */
+export interface ChartBlock {
+  type: "chart";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  kind: "line" | "area" | "bars" | "unknown";
+  x?: string[];
+  rows?: string;
+  by?: string;
+  series: Series[];
+  unit?: string;
+  goal?: number;
+  range?: string;
+  pick?: string[];
+  means?: string;
+}
+
+/** One row. */
+export interface ListRow {
+  id?: RowId;
+  title: string;
+  detail?: string;
+  end?: Value;
+  endNote?: Value;
+  done?: boolean;
+  state?: RowState;
+  at?: string;
+  until?: string;
+  readAt?: string;
+  emoji?: string;
+  letters?: string;
+  picture?: Sha256;
+  spark?: number[];
+  group?: string;
+  tag?: string;
+  pick?: boolean;
+  keep?: boolean;
+  cells?: JsonObject;
+  isTotal?: boolean;
+  action?: ViewActionId;
+}
+
+/** Things in rows: tasks, places, people, steps, costs. */
+export interface ListBlock {
+  type: "list";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  lead?: "tick" | "number" | "state" | "time" | "emoji" | "letters" | "picture" | "avatar" | "unknown";
+  rows: ListRow[];
+  unit?: string;
+  source?: string;
+  where?: Filter;
+  sort?: string;
+  more?: string;
+  means?: string;
+  action?: ViewActionId;
+}
+
+/** One part of a score: a column, how much it counts, and which end is good. */
+export interface ScorePart {
+  field: string;
+  control?: BlockId;
+  weight?: number;
+  good: "low" | "high" | "unknown";
+}
+
+/** One column. */
+export interface Column {
+  key: string;
+  title: string;
+  kind?: "text" | "number" | "money" | "time" | "date" | "duration" | "percent" | "change" | "share" | "sum" | "score" | "unknown";
+  unit?: string;
+  decimals?: number;
+  of?: string[];
+  parts?: ScorePart[];
+  decides?: boolean;
+}
+
+/** One row: a value for the key of each column. */
+export interface TableRow {
+  id?: RowId;
+  cells: JsonObject;
+  readAt?: string;
+  group?: string;
+  tag?: string;
+  state?: RowState;
+  pick?: boolean;
+  keep?: boolean;
+  isTotal?: boolean;
+  action?: ViewActionId;
+}
+
+/** Things compared by the same few facts. */
+export interface TableBlock {
+  type: "table";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  columns: Column[];
+  rows: TableRow[];
+  total?: string[];
+  foot?: Worked[];
+  source?: string;
+  where?: Filter;
+  sort?: string;
+  more?: string;
+  means?: string;
+  action?: ViewActionId;
+}
+
+/** One event. */
+export interface TimelineEvent {
+  id?: RowId;
+  at?: string;
+  until?: string;
+  day?: string;
+  title: string;
+  detail?: string;
+  state?: RowState;
+  leg?: string;
+  tag?: string;
+  keep?: boolean;
+  action?: ViewActionId;
+}
+
+/** What happens in order. */
+export interface TimelineBlock {
+  type: "timeline";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  events: TimelineEvent[];
+  more?: string;
+  action?: ViewActionId;
+}
+
+/** One event of a day. */
+export interface CalendarEvent {
+  id?: RowId;
+  at: string;
+  until?: string;
+  title: string;
+  detail?: string;
+  pick?: boolean;
+  action?: ViewActionId;
+}
+
+/** What a day of a month holds. */
+export interface DayValue {
+  day: string;
+  value: number;
+}
+
+/** Days: events, or a value for each day. */
+export interface CalendarBlock {
+  type: "calendar";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  kind: "week" | "month" | "day" | "unknown";
+  from?: string;
+  to?: string;
+  day?: string;
+  events?: CalendarEvent[];
+  values?: DayValue[];
+  max?: number;
+  rows?: string;
+  field?: string;
+  marks?: string[];
+  more?: string;
+  means?: string;
+  action?: ViewActionId;
+}
+
+/** One thing in a lane. */
+export interface Token {
+  id?: RowId;
+  title: string;
+  emoji?: string;
+  letters?: string;
+  pick?: boolean;
+  cells?: JsonObject;
+}
+
+/** One lane. */
+export interface Lane {
+  id?: RowId;
+  title: string;
+  letter?: string;
+  tokens: Token[];
+}
+
+/** Things sorted into lanes, to be dragged. */
+export interface BoardBlock {
+  type: "board";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  lanes: Lane[];
+  means?: string;
+  more?: string;
+}
+
+/** A picture of the owner or of a step, by the digest of its bytes. */
+export interface Picture {
+  blob: Sha256;
+  caption?: string;
+  alt?: string;
+}
+
+/** Pictures; before_after takes two. */
+export interface MediaBlock {
+  type: "media";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  kind: "one" | "row" | "before_after" | "clip" | "unknown";
+  pictures: Picture[];
+}
+
+/** A named place. */
+export interface Stop {
+  id?: RowId;
+  title: string;
+  place?: string;
+  lat?: number;
+  lon?: number;
+  at?: string;
+  state?: RowState;
+}
+
+/** Places in the order they are visited. */
+export interface MapBlock {
+  type: "map";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  stops: Stop[];
+  route?: boolean;
+}
+
+/** One side of a match. */
+export interface Side {
+  title: string;
+  score?: Scalar;
+  won?: boolean;
+}
+
+/** One box. */
+export interface TreeNode {
+  id: RowId;
+  title?: string;
+  detail?: string;
+  to?: RowId;
+  round?: string;
+  sides?: Side[];
+  done?: boolean;
+  pick?: boolean;
+}
+
+/** Who or what follows whom. */
+export interface TreeBlock {
+  type: "tree";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  kind: "cup" | "family" | "chain" | "unknown";
+  nodes: TreeNode[];
+  means?: string;
+}
+
+/** One shape on a grid of 100 by 100. */
+export interface DrawingShape {
+  id?: RowId;
+  kind: "room" | "wall" | "door" | "table" | "seat" | "plate" | "label" | "unknown";
+  x: number;
+  y: number;
+  w?: number;
+  h?: number;
+  x2?: number;
+  y2?: number;
+  turn?: number;
+  title?: string;
+  pick?: boolean;
+}
+
+/** A plan of a room or a table. */
+export interface DrawingBlock {
+  type: "drawing";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  shapes: DrawingShape[];
+  means?: string;
+}
+
+/** One option. */
+export interface ChoiceOption {
+  id?: RowId;
+  title: string;
+  state?: "kept" | "broken" | "unknown";
+  detail?: string;
+}
+
+/** One question of a quiz. */
+export interface Question {
+  title: string;
+  options: string[];
+  right: string;
+  why?: string;
+}
+
+/** One or several of a few. */
+export interface ChoiceBlock {
+  type: "choice";
+  id: BlockId;
+  when?: Filter;
+  label?: string;
+  kind: "chips" | "segment" | "answers" | "quiz" | "unknown";
+  options?: ChoiceOption[];
+  many?: boolean;
+  value?: RowId[];
+  questions?: Question[];
+}
+
+/** A value on a scale. */
+export interface SliderBlock {
+  type: "slider";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  min: number;
+  max: number;
+  step?: number;
+  value: number;
+  unit?: string;
+  words?: string[];
+}
+
+/** A small whole number. */
+export interface StepperBlock {
+  type: "stepper";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  min?: number;
+  max?: number;
+  value: number;
+  unit?: string;
+}
+
+/** One of many, or a date. */
+export interface PickerBlock {
+  type: "picker";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  kind: "one" | "date" | "unknown";
+  options?: ChoiceOption[];
+  value?: string;
+}
+
+/** Words that the owner types. Never for a password, a code or a card. */
+export interface FieldBlock {
+  type: "field";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  lines?: "one" | "few" | "unknown";
+  placeholder?: string;
+  value?: string;
+}
+
+/** An action at this place. */
+export interface ButtonBlock {
+  type: "button";
+  id: BlockId;
+  when?: Filter;
+  action: ViewActionId;
+}
+
+/** A countdown that the device runs. */
+export interface TimerBlock {
+  type: "timer";
+  id: BlockId;
+  when?: Filter;
+  label: string;
+  seconds?: number;
+  until?: string;
+}
+
+/** A heading over blocks, named by their ids. */
+export interface SectionBlock {
+  type: "section";
+  id: BlockId;
+  when?: Filter;
+  title?: string;
+  aside?: Value;
+  blocks: BlockId[];
+  action?: ViewActionId;
+}
+
+/** Two or three blocks side by side. */
+export interface ColumnsBlock {
+  type: "columns";
+  id: BlockId;
+  when?: Filter;
+  blocks: BlockId[];
+}
+
+/** One tab. */
+export interface TabPart {
+  id?: RowId;
+  title: string;
+  blocks: BlockId[];
+}
+
+/** One part at a time. */
+export interface TabsBlock {
+  type: "tabs";
+  id: BlockId;
+  when?: Filter;
+  tabs: TabPart[];
+}
+
+/** Blocks in a row that scrolls sideways. */
+export interface StripBlock {
+  type: "strip";
+  id: BlockId;
+  when?: Filter;
+  blocks: BlockId[];
+}
+
+/** Set by code in the place of a part that is not shown. */
+export interface LeftOutBlock {
+  type: "left_out";
+  id: BlockId;
+  when?: Filter;
+  was: string;
+  why: "fault" | "not_yet" | "unknown";
+  text: string;
+}
+
+/** One part of a view. */
+export type Block = ProseBlock | StatBlock | ChartBlock | ListBlock | TableBlock | TimelineBlock | CalendarBlock | BoardBlock | MediaBlock | MapBlock | TreeBlock | DrawingBlock | ChoiceBlock | SliderBlock | StepperBlock | PickerBlock | FieldBlock | ButtonBlock | TimerBlock | SectionBlock | ColumnsBlock | TabsBlock | StripBlock | LeftOutBlock | UnknownMember;
+
+/** A change of the view itself, on the device. */
+export interface LocalOp {
+  op: "sort" | "filter" | "show" | "open" | "set" | "reset" | "shuffle" | "next" | "copy" | "unknown";
+  block?: BlockId;
+  field?: string;
+  where?: Filter;
+  to?: Scalar;
+}
+
+/** A fact of the owner, written by the lane that owns the row. */
+export interface RecordOp {
+  source: string;
+  op: "tick" | "snooze" | "add" | "set" | "remove" | "unknown";
+  block?: BlockId;
+  row?: RowId;
+  rowRev?: number;
+  fields?: JsonObject;
+  key?: string;
+}
+
+/** One of the four things a tap can do. */
+export interface Does {
+  local?: LocalOp;
+  record?: RecordOp;
+  step?: string;
+  ask?: string;
+}
+
+/** What the owner can do. */
+export interface Action {
+  id: ViewActionId;
+  label: string;
+  role?: "main" | "soft" | "quiet" | "unknown";
+  does: Does;
+}
+
+/** Rows that the host reads. */
+export interface Source {
+  id: string;
+  name: "reminders" | "calendar" | "tracker" | "today" | "task" | "system" | "state" | "unknown";
+  query?: JsonObject;
+}
+
+/** A sentence that code writes. A bot can ask for one and never remove one. */
+export interface FixedNote {
+  kind: "paper" | "not_checked" | "untrusted" | "unknown";
+  text?: string;
+}
+
+/** What a bot shows: typed data that the apps draw (R-401). */
+export interface View {
+  v: 1;
+  id: ViewId;
+  rev: number;
+  title: string;
+  aside?: Value;
+  asOf?: Millis;
+  lead?: BlockId;
+  blocks: Block[];
+  actions?: Action[];
+  sources?: Source[];
+  fixed?: FixedNote[];
+}
+
 /** Offsets count UTF-16 units; end is exclusive. */
 export interface TextRange {
   start: number;
@@ -147,7 +780,22 @@ export interface CardBlock {
   cardId: CardId;
 }
 
-export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | UnknownMember;
+/** A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414). */
+export interface ViewActionBlock {
+  type: "view_action";
+  view: ViewId;
+  rev: number;
+  action: ViewActionId;
+  label: string;
+  ask: string;
+  row?: RowId;
+  rowTitle?: string;
+  about?: string;
+  values: Json;
+  device: DeviceId;
+}
+
+export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ViewActionBlock | UnknownMember;
 
 export type RunState = "queued" | "running" | "needs_owner" | "succeeded" | "nothing_to_do" | "failed" | "cancelled" | "outcome_unknown" | "out_of_budget" | "unknown";
 
@@ -568,6 +1216,13 @@ export interface RecordChanged {
   rev: number;
 }
 
+/** Ids only: an open app reads the new revision and moves the blocks that are named here. */
+export interface ViewChanged {
+  viewId: ViewId;
+  rev: number;
+  blocks: BlockId[];
+}
+
 export interface PausedOrResumed {
   by: string;
   nextExpectedAt?: Millis;
@@ -576,7 +1231,7 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "unknown";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "view" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -841,6 +1496,13 @@ export interface ModelPickerCard {
   change?: ModelPickerChange;
 }
 
+/** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
+export interface ViewCard {
+  viewId: ViewId;
+  rev: number;
+  page?: boolean;
+}
+
 /** A mutation that needs no more than its id. */
 export interface Operation {
   clientOpId: ClientOpId;
@@ -1045,6 +1707,46 @@ export interface MessageRequest {
   clientOpId: ClientOpId;
   blocks: MessageBlock[];
   composerRev?: number;
+}
+
+export interface ViewQuery {
+  rev?: number;
+}
+
+export interface ViewAnswer {
+  view: View;
+  cardId: CardId;
+  state?: Json;
+  changed?: ViewLastChange;
+}
+
+/** The last change, when the bot made it: the foot of the card offers to undo it. */
+export interface ViewLastChange {
+  at: Millis;
+  line: string;
+}
+
+/** A tap whose action is a step or a question. A change of the view itself never leaves the app. */
+export interface ViewActRequest {
+  clientOpId: ClientOpId;
+  rev: number;
+  action: ViewActionId;
+  row?: RowId;
+  values?: Json;
+  digest?: Sha256;
+}
+
+/** Either a message and the run that reads it, or held: nothing was started and nothing waits. */
+export interface ViewActAnswer {
+  messageId?: MessageId;
+  runId?: RunId;
+  seq?: number;
+  held?: ViewHeld;
+}
+
+export interface ViewHeld {
+  why: "at_work" | "too_many" | "unknown";
+  until?: Millis;
 }
 
 export interface MessageAccepted {
@@ -2488,6 +3190,7 @@ export type EventFrame =
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
+  | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "withheld"; payload: Withheld })
@@ -2514,6 +3217,7 @@ export type CardRecord =
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
+  | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -2530,6 +3234,7 @@ export interface ReceivedTypes {
   "FactId": FactId;
   "ChunkId": ChunkId;
   "EntityId": EntityId;
+  "ViewId": ViewId;
   "ProposalId": ProposalId;
   "TombstoneId": TombstoneId;
   "StyleEventId": StyleEventId;
@@ -2597,10 +3302,74 @@ export interface ReceivedTypes {
   "ProofBody": ProofBody;
   "Proof": Proof;
   "ClientEntry": ClientEntry;
+  "BlockId": BlockId;
+  "ViewActionId": ViewActionId;
+  "RowId": RowId;
+  "Scalar": Scalar;
+  "Rule": Rule;
+  "Filter": Filter;
+  "RowsRef": RowsRef;
+  "SourceRef": SourceRef;
+  "Part": Part;
+  "Operand": Operand;
+  "Worked": Worked;
+  "Value": Value;
+  "RowState": RowState;
+  "ProseBlock": ProseBlock;
+  "StatBlock": StatBlock;
+  "Series": Series;
+  "ChartBlock": ChartBlock;
+  "ListRow": ListRow;
+  "ListBlock": ListBlock;
+  "ScorePart": ScorePart;
+  "Column": Column;
+  "TableRow": TableRow;
+  "TableBlock": TableBlock;
+  "TimelineEvent": TimelineEvent;
+  "TimelineBlock": TimelineBlock;
+  "CalendarEvent": CalendarEvent;
+  "DayValue": DayValue;
+  "CalendarBlock": CalendarBlock;
+  "Token": Token;
+  "Lane": Lane;
+  "BoardBlock": BoardBlock;
+  "Picture": Picture;
+  "MediaBlock": MediaBlock;
+  "Stop": Stop;
+  "MapBlock": MapBlock;
+  "Side": Side;
+  "TreeNode": TreeNode;
+  "TreeBlock": TreeBlock;
+  "DrawingShape": DrawingShape;
+  "DrawingBlock": DrawingBlock;
+  "ChoiceOption": ChoiceOption;
+  "Question": Question;
+  "ChoiceBlock": ChoiceBlock;
+  "SliderBlock": SliderBlock;
+  "StepperBlock": StepperBlock;
+  "PickerBlock": PickerBlock;
+  "FieldBlock": FieldBlock;
+  "ButtonBlock": ButtonBlock;
+  "TimerBlock": TimerBlock;
+  "SectionBlock": SectionBlock;
+  "ColumnsBlock": ColumnsBlock;
+  "TabPart": TabPart;
+  "TabsBlock": TabsBlock;
+  "StripBlock": StripBlock;
+  "LeftOutBlock": LeftOutBlock;
+  "Block": Block;
+  "LocalOp": LocalOp;
+  "RecordOp": RecordOp;
+  "Does": Does;
+  "Action": Action;
+  "Source": Source;
+  "FixedNote": FixedNote;
+  "View": View;
   "TextRange": TextRange;
   "TextBlock": TextBlock;
   "AttachmentBlock": AttachmentBlock;
   "CardBlock": CardBlock;
+  "ViewActionBlock": ViewActionBlock;
   "MessageBlock": MessageBlock;
   "RunState": RunState;
   "Needs": Needs;
@@ -2664,6 +3433,7 @@ export interface ReceivedTypes {
   "ConnectionChanged": ConnectionChanged;
   "AutomationChanged": AutomationChanged;
   "RecordChanged": RecordChanged;
+  "ViewChanged": ViewChanged;
   "PausedOrResumed": PausedOrResumed;
   "Withheld": Withheld;
   "CardKind": CardKind;
@@ -2705,6 +3475,7 @@ export interface ReceivedTypes {
   "ModelPickerAction": ModelPickerAction;
   "ModelPickerChange": ModelPickerChange;
   "ModelPickerCard": ModelPickerCard;
+  "ViewCard": ViewCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
   "SignedPairing": SignedPairing;
@@ -2737,6 +3508,12 @@ export interface ReceivedTypes {
   "ThreadEventsPage": ThreadEventsPage;
   "ThreadModelRequest": ThreadModelRequest;
   "MessageRequest": MessageRequest;
+  "ViewQuery": ViewQuery;
+  "ViewAnswer": ViewAnswer;
+  "ViewLastChange": ViewLastChange;
+  "ViewActRequest": ViewActRequest;
+  "ViewActAnswer": ViewActAnswer;
+  "ViewHeld": ViewHeld;
   "MessageAccepted": MessageAccepted;
   "SteerRequest": SteerRequest;
   "CardAnswerRequest": CardAnswerRequest;
