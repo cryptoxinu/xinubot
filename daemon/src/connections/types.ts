@@ -1,4 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
 import type { TokenAddress } from './oauth.ts';
 
 /** Why a connection does not do what it should. The apps have one sentence and one button for each. */
@@ -157,6 +159,8 @@ export interface ConnectionDescriptor {
   removeBy?: string;
   /** The line under which the page lists this account, when the module knows more of it than its name. */
   line?(a: Account): string;
+  /** The change that waits for the owner's signature before this account goes on, or before all of it can be used. */
+  waits?(r: Reader, a: Account): string | null;
   /** Rows of `accounts.config` beside `connection` that this service begins with. */
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */
@@ -227,6 +231,19 @@ export interface ConnectionSource {
   list(): ConnectionDescriptor[];
   /** Of a row that exists. */
   get(a: Account): Promise<ConnectionDescriptor | null> | ConnectionDescriptor | null;
+  /** For a service that the owner describes by hand. It may ask that service who it is, and writes no row. */
+  begin?(definition: Json, q: { service: string; space: string; label?: string }): Promise<Begun>;
+}
+/** A row that is about to be. */
+export interface Begun {
+  /** The id of the descriptor under which it is listed from now on. */
+  service: string;
+  label: string;
+  config: JsonObject;
+  /** In the transaction of the row, once it is there. */
+  made(t: Tx, a: Account): void;
+  /** The row did not come: whatever was made for it goes. */
+  undo(): Promise<void>;
 }
 
 /** The bundle `connector.<account id>`. Only the slot that the row names counts. */

@@ -11,7 +11,7 @@ import type { By, FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
-import { descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
+import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
 import {
@@ -29,6 +29,7 @@ import {
 import type {
   Account,
   AskService,
+  Begun,
   ConnectionDescriptor,
   ConnectionReason,
   ConnectionState,
@@ -158,11 +159,34 @@ export class Connections {
     return { ...read, choices };
   }
 
+  /** Before the transaction of the route: what the owner has described by hand is looked at, and nothing is stored. */
+  async prepare(q: AccountRequest): Promise<Begun | null> {
+    const { definition, service, space, label, parts, suite } = q;
+    if (definition === undefined) return null;
+    if (parts !== undefined || suite !== undefined)
+      throw new XinuError('invalid_argument', 'what is described by hand has no parts', {
+        field: 'definition',
+      });
+    this.#o.flow.guard(space, service);
+    return beginWith(definition, { service, space, ...(label === undefined ? {} : { label }) });
+  }
+  #beginWith(t: Tx, b: Begun, q: AccountRequest): string {
+    const { clock, newId } = this.#p;
+    const kind = descriptorNamed(b.service)?.accountKind;
+    if (kind === undefined) throw new XinuError('not_found', 'there is no such service');
+    this.#o.flow.guard(q.space, b.service);
+    const a = insertRow(t, clock, {
+      ...{ id: newId('acc'), space: q.space, kind, label: b.label, config: b.config },
+      connection: { service: b.service, inForce: 0, since: clock.now(), deadlines: [], named: true },
+    });
+    b.made(t, a);
+    return a.id;
+  }
+
   /** The rows of a new connection, in the transaction of the route. `label`: a name that the owner gave. */
-  create(t: Tx, q: AccountRequest): string[] {
+  create(t: Tx, q: AccountRequest, begun: Begun | null = null): string[] {
     const { service, space, parts, suite } = q;
-    if (q.definition !== undefined)
-      throw new XinuError('unsupported', 'servers cannot be added by their address yet');
+    if (begun !== null) return [this.#beginWith(t, begun, q)];
     if (suite !== undefined) return this.#addPart(t, rowOf(t, suite), service, space);
     this.#o.flow.guard(space, service);
     const whole = suiteOf(service);

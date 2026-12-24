@@ -2547,6 +2547,7 @@ export interface ConnectionView {
   paused: boolean;
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume";
+  pendingId?: ProposalId;
   deadlines: ConnectionDeadline[];
   lastSync?: Millis;
   bots: string[];

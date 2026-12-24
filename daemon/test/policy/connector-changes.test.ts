@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onPolicyChange, onPolicyConfirm, registerServerTools } from '../../src/policy/index.ts';
 import { settingOf } from '../../src/policy/settings.ts';
-import { changesStart, confirm, itemOf, setting, stage } from '../support/policy-changes.ts';
+import { changesStart, confirm, itemOf, setting, stage, waiting } from '../support/policy-changes.ts';
 
 const DIGEST = 'a'.repeat(64);
 const tool = (n: number, server = 'tickets') =>
@@ -79,4 +79,36 @@ test('the tool of a server is for nobody until it is signed, whatever a wider se
   assert.equal(of('mcp:tickets:tool_0'), 'allow');
   await confirm(p, await stage(p, setting('always_ask', '*/*/mcp:tickets:tool_0.call')));
   assert.equal(of('mcp:tickets:tool_0'), 'always_ask');
+});
+
+test('what a part of Xinu Bot asks for stands once, is always what is wanted now, and a no holds for a day', async (t) => {
+  const words = ['first'];
+  const { p } = await start(t, words);
+  const changes = p.port('policyChanges');
+  const items = many(2) as unknown as Parameters<typeof changes.offer>[2];
+  const offer = (x = items): string | null => p.tx((tx) => changes.offer(tx, 'mcp:tickets', x));
+  const open = () => p.read((r) => changes.offered(r, 'mcp:tickets'));
+
+  const first = offer();
+  assert.ok(first !== null);
+  assert.equal(offer(), first);
+  assert.equal(open(), first);
+  assert.equal(waiting(p)[0]?.origin, 'system');
+
+  // Fewer tools, or other words about the same ones: the old text can no longer be signed.
+  const fewer = offer(items.slice(1));
+  assert.notEqual(fewer, first);
+  words[0] = 'second';
+  const renewed = offer(items.slice(1));
+  assert.notEqual(renewed, fewer);
+  assert.equal(waiting(p).length, 1);
+
+  await p.route('POST /policy/pending/{id}/decline', { params: { id: String(renewed) }, body: {} });
+  assert.equal(offer(items.slice(1)), null);
+  // Something else is asked for at once, and the same after a day.
+  assert.notEqual(offer(), null);
+  assert.equal(offer([]), null);
+  assert.equal(open(), null);
+  await p.clock.advance(24 * 60 * 60_000 + 1);
+  assert.notEqual(offer(items.slice(1)), null);
 });

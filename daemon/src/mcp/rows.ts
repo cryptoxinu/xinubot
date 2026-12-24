@@ -13,8 +13,6 @@ import type { LeftOut, OfferedTool } from './tools.ts';
 /** The tools as the server offered them last. */
 export interface ToolsNow {
   at: number;
-  /** How long the server says that its list holds. */
-  ttlMs: number | null;
   list: OfferedTool[];
   leftOut: LeftOut[];
   /** It publishes something that can be read. */
@@ -34,6 +32,10 @@ export interface ServerConfig {
   toolsBinding?: number;
   /** What our own list says of this service, as it was when the owner chose it (L36b). */
   entry?: Known;
+  /** The files of the copy are not those that were signed. It never starts again. */
+  spoiled?: true;
+  /** Of which change of its tools the owner has been told. */
+  told?: string;
 }
 export interface Server extends ServerConfig {
   account: Account;
@@ -134,9 +136,10 @@ export function isSame(s: Server, i: Pick<SignedServer, 'digest' | 'issuer' | 'r
 /** Whether the owner has signed exactly this server, and has not switched it off. */
 export function isInForce(r: Reader, s: Server): boolean {
   const i = signedServer(r, s.server);
-  return i?.enabled === true && isSame(s, i);
+  return i?.enabled === true && isSame(s, i) && s.spoiled !== true;
 }
-export const isConnected = (s: Server): boolean => s.account.state === 'ok' && stateOf(s.account).inForce > 0;
+/** Whether it was ever connected with success. */
+export const hasWorked = (s: Server): boolean => stateOf(s.account).inForce > 0;
 
 /** A tool that a bot can find: signed as the server offers it now, and not blocked. */
 export interface OpenTool {

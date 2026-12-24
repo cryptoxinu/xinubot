@@ -488,7 +488,14 @@ export async function policyStart(
       if (h === undefined) throw new Error(`nobody serves ${id}`);
       const { params = {}, query = {}, body } = q;
       const prepared = await h.prepare?.({ params, query, body }, c);
-      const { response } = tx((t) => h.handle(t, { params, query, body }, c, prepared));
+      const { response } = await (async () => {
+        try {
+          return tx((t) => h.handle(t, { params, query, body }, c, prepared));
+        } catch (e) {
+          await h.undo?.(prepared, c);
+          throw e;
+        }
+      })();
       await h.after?.(response, c);
       return response as T;
     },

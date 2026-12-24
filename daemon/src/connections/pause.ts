@@ -1,6 +1,7 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
+import { dropSettings } from '../policy/setting-rows.ts';
 import type { Tx } from '../store/index.ts';
 import { openOf } from '../store/index.ts';
 import type { Calls } from './calls.ts';
@@ -39,8 +40,10 @@ export class Pauses {
         },
         // The row holds the flag. An item that stayed would say "not paused" of a row that is paused again.
         after: (t, items) => {
-          const drop = t.prepare("DELETE FROM policy_items WHERE kind = 'thing_setting' AND key = ?");
-          for (const { key } of items) drop.run([key]);
+          dropSettings(
+            t,
+            items.map(({ key }) => key),
+          );
         },
       },
       PAUSE_PREFIX,

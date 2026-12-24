@@ -52,7 +52,14 @@ export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): stri
 
 /** A change that waits, as its `proposals` row of kind `rule` keeps it in `source`. */
 export type Waiting =
-  | ({ of: 'items'; items: SettingItem[]; policyVersion: number; again?: Again } & Partial<Asked>)
+  | ({
+      of: 'items';
+      items: SettingItem[];
+      policyVersion: number;
+      again?: Again;
+      /** A part of Xinu Bot asks for it by itself, for this thing of its own (`PolicyChanges.offer`). */
+      about?: string;
+    } & Partial<Asked>)
   | { of: 'folder'; item: FolderItem }
   | ({ of: 'grant' } & NewGrant)
   | FileChange;

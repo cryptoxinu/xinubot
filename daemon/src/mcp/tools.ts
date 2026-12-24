@@ -299,3 +299,41 @@ export const isSummary = (v: unknown): v is string =>
 const TELLS =
   /(?:^|[^a-z])(?:send|post|reply|invite|message|publish|share|email|tweet)(?:s|d|ed|ing)?(?:$|[^a-z])/;
 export const tellsOthers = (name: string): boolean => TELLS.test(plainWords(name, 200).toLowerCase());
+
+/** So much of the arguments of one tool a search shows. A call is held against all of it, and says what is wrong. */
+const SHOWN_SCHEMA = 1500;
+/** The arguments as `tool_search` gives them: whole, or without texts, or only what each is called and what it is. */
+export function shownSchema(schema: JsonObject): JsonObject {
+  const fits = (v: JsonObject): boolean => JSON.stringify(v).length <= SHOWN_SCHEMA;
+  if (fits(schema)) return schema;
+  const bare = (v: Json, isNames = false): Json => {
+    if (Array.isArray(v)) return v.map((x) => bare(x));
+    if (!isObject(v)) return v;
+    const kept = Object.entries(v).filter(([k]) => isNames || !WORDS.has(k));
+    return Object.fromEntries(kept.map(([k, x]) => [k, VALUES.has(k) ? x : bare(x, NAMED.has(k))]));
+  };
+  const short = bare(schema) as JsonObject;
+  if (fits(short)) return short;
+  const fields = isObject(schema['properties']) ? schema['properties'] : {};
+  const required = Array.isArray(schema['required']) ? schema['required'] : [];
+  const names = Object.keys(fields).sort(
+    (a, b) => Number(required.includes(b)) - Number(required.includes(a)),
+  );
+  const properties: JsonObject = {};
+  for (const name of names) {
+    const field = fields[name];
+    const type = isObject(field) ? field['type'] : undefined;
+    properties[name] = type === undefined ? {} : { type };
+    if (JSON.stringify(properties).length > SHOWN_SCHEMA - 200) break;
+  }
+  const left = names.length - Object.keys(properties).length;
+  return {
+    ...{
+      type: 'object',
+      properties,
+      required: required.filter((x) => typeof x === 'string' && x in properties),
+    },
+    ...(left === 0 ? {} : { description: `${left} more fields are not shown.` }),
+  };
+}
+const WORDS = new Set(['description', 'title', 'examples', 'default']);

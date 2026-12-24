@@ -51,6 +51,8 @@ import {
 /** A change with more items than this stands once, in its proposal. */
 const KEPT_WITH_EACH = 20;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
+/** What the owner did not want is not asked for again for so long. */
+const DECLINED_MS = 24 * 60 * 60_000;
 
 export interface ChangeParts {
   clock: Clock;
@@ -182,6 +184,45 @@ export class PolicyChanges {
     return items.every((i) => declined.some((d) => sameJson(d, i)));
   }
 
+  /**
+   * What a part of Xinu Bot asks the owner for by itself. `about` names the thing it speaks of: for each there is one
+   * change at most, and it is always what is wanted now, over the rules of now. Without items nothing is wanted any more.
+   * Null also when the owner has declined exactly this a short while ago.
+   */
+  offer(t: Tx, about: string, given: readonly SettingItem[]): string | null {
+    const items = given.length === 0 ? [] : settingItems(given.map((i) => ({ ...i })));
+    const version = policyVersion(t);
+    let open: string | null = null;
+    for (const { id, w, diff } of this.#waitingRows(t)) {
+      if (w.of !== 'items' || w.about !== about) continue;
+      // Its text may tell of more than its items, and is signed as it was shown.
+      const stands = w.policyVersion === version && sameJson(w.items, items) && itemsText(t, w) === diff;
+      if (open === null && stands) open = id;
+      else this.#settle(t, id, 'lapsed', null);
+    }
+    if (open !== null || items.length === 0) return open;
+    const declined = t
+      .prepare(
+        `SELECT source FROM proposals WHERE kind = 'rule' AND state = 'rejected' AND created_at > ?
+           AND json_extract(source, '$.about') = ?`,
+      )
+      .all([this.#o.clock.now() - DECLINED_MS, about]);
+    if (declined.some((x) => sameJson(itemsOf(JSON.parse(String(x['source'])) as Waiting), items)))
+      return null;
+    checkItems(t, items);
+    const waiting = { of: 'items' as const, items, policyVersion: version, about };
+    return this.#keep(t, waiting, itemsText(t, waiting)).pendingId;
+  }
+  /** The change that waits about this thing. */
+  offered(r: Reader, about: string): string | null {
+    const row = r
+      .prepare(
+        `SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND json_extract(source, '$.about') = ?`,
+      )
+      .get([about]);
+    return row === undefined ? null : String(row['id']);
+  }
+
   /** What a file on the disk asks for now, in the place of what it asked for before. */
   proposeFile(t: Tx, file: RulesFile, lines: FileLine[]): void {
     const [open] = this.#waitingRows(t).filter(({ w }) => w.of === 'file' && w.file === file);
@@ -226,7 +267,7 @@ export class PolicyChanges {
     const [origin, tainted] =
       waiting.of === 'file'
         ? ['untrusted', 1]
-        : ['again' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner', 0];
+        : ['again' in waiting || 'about' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner', 0];
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
        VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,

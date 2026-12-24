@@ -40,6 +40,9 @@ export class Challenge extends XinuError {
   }
 }
 
+/** The conversation is over, so the server took nothing of what was asked. A new one can begin. */
+export class Forgotten extends NotSent {}
+
 export interface RemoteParts {
   http: Http;
   server: string;
@@ -49,6 +52,8 @@ export interface RemoteParts {
   /** Null for a server without a sign-in. Asked before each request, so that a renewed one is used. */
   token: (() => Promise<string>) | null;
   runId?: string;
+  /** The name of the conversation that a server of before has given. */
+  session?: string | null;
 }
 
 const MAX_REDIRECTS = 3;
@@ -64,11 +69,15 @@ export class RemoteLine implements Line {
   readonly #origin: string;
   #id = 0;
   /** Of a server of before: it names each conversation, and wants the name back. */
-  #session: string | null = null;
+  #session: string | null;
 
   constructor(p: RemoteParts) {
     this.#p = p;
     this.#origin = originOf(p.definition);
+    this.#session = p.session ?? null;
+  }
+  get session(): string | null {
+    return this.#session;
   }
 
   async ask(r: Request, version: string, o: Asking): Promise<JsonObject> {
@@ -94,7 +103,7 @@ export class RemoteLine implements Line {
     if (said?.error !== undefined) throw said.error;
     if (got.status === 404 && this.#session !== null) {
       this.#session = null;
-      throw new NotSent('conflict', 'the server has forgotten this conversation');
+      throw new Forgotten('conflict', 'the server has forgotten this conversation');
     }
     if (got.status < 200 || got.status > 299) {
       if (r.method === 'server/discover' && got.status >= 400 && got.status < 500 && !NO_ERA.has(got.status))

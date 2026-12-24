@@ -32,7 +32,7 @@ const changed = (why: string): never => {
 
 /** In `wire`. `after`: once the owner has signed something of these servers. */
 export function registerSettings(o: {
-  after: (t: Tx, servers: { server: string; tools: boolean }[], deviceId: string) => void;
+  after: (t: Tx, servers: { server: string; tools: string[] }[], deviceId: string) => void;
 }): void {
   onPolicyChange(
     'thing_setting',
@@ -40,10 +40,11 @@ export function registerSettings(o: {
       check,
       words,
       after(t, items, deviceId) {
-        const servers = new Map<string, boolean>();
+        const servers = new Map<string, string[]>();
         for (const { key } of items) {
           const at = partsOfKey(key);
-          if (at !== null) servers.set(at.server, (servers.get(at.server) ?? false) || at.tool !== null);
+          if (at === null) continue;
+          servers.set(at.server, [...(servers.get(at.server) ?? []), ...(at.tool === null ? [] : [at.tool])]);
         }
         o.after(
           t,
@@ -127,7 +128,10 @@ function words(r: Reader, { key, value }: ChangedItem): string[] {
   const s = at === null ? null : findServer(r, at.server);
   if (at === null || s === null || value === null) return [];
   if (at.tool === null)
-    return s.definition.kind === 'local' ? localWords(r, s.definition) : remoteWords(s, s.definition);
+    return [
+      ...(s.definition.kind === 'local' ? localWords(r, s.definition) : remoteWords(s, s.definition)),
+      ...(s.tools?.leftOut ?? []).map((x) => `Left out: ${x.name}, because ${x.why}`),
+    ];
   const tool = s.tools?.list.find((x) => x.name === at.tool);
   return tool === undefined ? [] : toolWords(tool);
 }

@@ -14,6 +14,7 @@ import type {
 } from '@xinu/proto';
 import type { By, FinishRequest } from '../../connections/flow.ts';
 import type { Connections } from '../../connections/service.ts';
+import type { Begun } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
@@ -32,7 +33,12 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
   });
 
   mount<RouteInput<AccountRequest>, { ids: string[] }>('POST /accounts', {
-    handle: (t, { body }) => ({ status: 201, response: { ids: all().create(t, body) } }),
+    prepare: ({ body }) => all().prepare(body),
+    undo: (begun) => (begun as Begun | null)?.undo(),
+    handle: (t, { body }, _, begun) => ({
+      status: 201,
+      response: { ids: all().create(t, body, begun as Begun | null) },
+    }),
     after: ({ ids }) => all().begun(ids),
     // The rows are read when the answer goes out, so that a repeated request gives them as they are then.
     present: (t, { ids }, c) => all().show(t, ids, c.deviceId) satisfies AccountAnswer as unknown as Json,
@@ -57,7 +63,10 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
   function noted<B extends { clientOpId: string }>(route: RouteId, q: RouteInput<B>, c: CallContext): By {
     const by = { deviceId: c.deviceId, clientOpId: q.body.clientOpId };
     const accountId = idOf(q);
-    o.store().setOp({ ...by, route }, { status: 'begun', accountId, generation: all().generationOf(accountId) });
+    o.store().setOp(
+      { ...by, route },
+      { status: 'begun', accountId, generation: all().generationOf(accountId) },
+    );
     return by;
   }
   const over = (): never => {

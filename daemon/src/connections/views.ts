@@ -7,6 +7,7 @@ import {
   allGuards,
   allSuites,
   descriptorNamed,
+  descriptorNow,
   descriptorOf,
   guideOf,
   offered,
@@ -78,7 +79,7 @@ export class Views {
   ): ConnectionView {
     const c = stateOf(a);
     const suite = suiteOf(c.service);
-    const d = known.get(a.id) ?? descriptorNamed(c.service) ?? null;
+    const d = known.get(a.id) ?? descriptorNow(a) ?? descriptorNamed(c.service) ?? null;
     const parts = suite === undefined ? [] : partRows(r, a.id);
     const words = wordOf(a, a);
     const under = this.#flow.shown(a.id);
@@ -93,6 +94,7 @@ export class Views {
         ? undefined
         : c.reason;
     const can = suite === undefined ? (d?.can ?? { reads: [], asks: [] }) : canOf(partsOf(suite.id), parts);
+    const sign = words === 'removing' ? null : (d?.waits?.(r, a) ?? null);
     const had = new Set(parts.map((x) => stateOf(x).service));
     const canAdd = words === 'removing' ? [] : partsOf(c.service).filter((x) => !had.has(x.id));
     return {
@@ -103,6 +105,7 @@ export class Views {
         ? {}
         : { step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } }),
       ...(next === undefined ? {} : { next }),
+      ...(sign === null ? {} : { pendingId: sign }),
       deadlines: [...c.deadlines, ...(under === null ? [] : [{ kind: under.phase, at: under.at }])],
       ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
       bots: this.#bots(r).flatMap((b) => (b.spaces.includes(a.space) ? [b.slug] : [])),

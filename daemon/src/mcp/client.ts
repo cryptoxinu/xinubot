@@ -95,6 +95,12 @@ export interface Published {
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** What the first question to a server has found out. It holds until the server says otherwise. */
+export interface Met {
+  version: string;
+  capabilities: JsonObject;
+  name: string | null;
+}
 /** One server, as long as its process or its use lasts. */
 export class McpClient {
   readonly #line: Line;
@@ -102,8 +108,16 @@ export class McpClient {
   #capabilities: JsonObject = {};
   #name: string | null = null;
 
-  constructor(line: Line) {
+  /** `met`: from an earlier use of the same server, so that nothing is asked twice. */
+  constructor(line: Line, met?: Met) {
     this.#line = line;
+    if (met !== undefined)
+      [this.#version, this.#capabilities, this.#name] = [met.version, met.capabilities, met.name];
+  }
+
+  get met(): Met | null {
+    const [version, capabilities, name] = [this.#version, this.#capabilities, this.#name];
+    return version === null ? null : { version, capabilities, name };
   }
 
   get version(): string | null {
