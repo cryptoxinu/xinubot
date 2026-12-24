@@ -48,7 +48,9 @@ struct Device {
   let notifier = TestNotifier()
   let session = TestSession()
   let identities: MemoryIdentityStore
+  let mirror: any MirrorVault
   let client: Client
+  private let daemon: FakeDaemon
 
   init(_ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault()) async throws {
     vault = SoftwareVault()
@@ -59,7 +61,25 @@ struct Device {
     identities = MemoryIdentityStore(
       Identity(
         host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
-    client = Client(
+    self.daemon = daemon
+    self.mirror = mirror
+    client = Self.app(daemon, vault, mirror, notifier, session, identities)
+  }
+
+  private init(_ before: Device) {
+    (vault, keys, identities) = (before.vault, before.keys, before.identities)
+    (daemon, mirror) = (before.daemon, before.mirror)
+    client = Self.app(daemon, vault, mirror, notifier, session, identities)
+  }
+
+  /// The app was ended and starts again.
+  func relaunched() -> Device { Device(self) }
+
+  private static func app(
+    _ daemon: FakeDaemon, _ vault: SoftwareVault, _ mirror: any MirrorVault,
+    _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore
+  ) -> Client {
+    Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
       identities: identities, transport: { _ in daemon.transport }, clock: QuickClock())

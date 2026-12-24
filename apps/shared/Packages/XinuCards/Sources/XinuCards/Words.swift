@@ -69,17 +69,22 @@ public enum Words {
     case OutboxError.full:
       "Too many things wait to be sent. Try again when your Mac can be reached."
     case WorkspaceError.tooLarge: "Too large for Xinu Bot (50 MB). Share a link instead."
+    case WorkspaceError.messageTooLong(let limit): tooLong(limit)
     case WorkspaceError.cannotApprove:
       "This \(Compat.deviceWord) cannot approve. Pair it again to change that."
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
-    case DaemonError.refused(let body): refusal(body.code)
+    case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
     case is TransportError, is DaemonError: "Your Mac cannot be reached. Nothing was done."
     default: "That did not work. Nothing was done."
     }
+  }
+
+  public static func tooLong(_ limit: Int) -> String {
+    "This is too long for one message (\(Int64(limit).formatted(.byteCount(style: .file))) at most). Send it in parts or as a file."
   }
 
   public static func refusal(_ code: ErrorCode) -> String {

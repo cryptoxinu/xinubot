@@ -16,8 +16,7 @@ public enum StoreError: Error, Equatable {
 /// `composer`, `link`).
 public final class Store: Sendable {
   let db: DatabaseQueue
-  /// Files the owner attached and pictures that were fetched. Nil in memory.
-  let files: URL?
+  let files: Files
 
   public init(_ location: StoreLocation, of pairing: PairingId) throws {
     guard location.key == nil else { throw StoreError.sealingUnavailable }
@@ -28,16 +27,13 @@ public final class Store: Sendable {
     }
     if let folder = location.folder {
       try Self.prepare(folder)
-      let files = folder.appending(path: "files", directoryHint: .isDirectory)
-      try FileManager.default.createDirectory(at: files, withIntermediateDirectories: true)
-      self.files = files
       db = try DatabaseQueue(
         path: folder.appending(path: "xinu.db").path(percentEncoded: false),
         configuration: configuration)
     } else {
-      files = nil
       db = try DatabaseQueue(configuration: configuration)
     }
+    files = try Files(location.folder)
     try Self.migrator.migrate(db)
     try db.write { db in
       try db.execute(
@@ -46,6 +42,7 @@ public final class Store: Sendable {
         throw StoreError.anotherPairing
       }
     }
+    try dropForgottenFiles()
   }
 
   /// Every file made in the folder later, the journal included, takes over its protection.
@@ -87,7 +84,7 @@ public final class Store: Sendable {
           CREATE TABLE outbox (
             n INTEGER PRIMARY KEY AUTOINCREMENT, client_op_id TEXT NOT NULL UNIQUE, epoch INTEGER NOT NULL,
             kind TEXT NOT NULL, route TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL,
-            created_at INTEGER NOT NULL, expires_at INTEGER, last_error TEXT, thread_id TEXT, card_id TEXT);
+            created_at INTEGER NOT NULL, expires_at INTEGER, last_error TEXT, max_bytes INTEGER, thread_id TEXT, card_id TEXT);
           CREATE TABLE ledger (
             id TEXT PRIMARY KEY, kind TEXT NOT NULL, refs TEXT NOT NULL, proof TEXT NOT NULL, n INTEGER,
             open INTEGER NOT NULL DEFAULT 0);

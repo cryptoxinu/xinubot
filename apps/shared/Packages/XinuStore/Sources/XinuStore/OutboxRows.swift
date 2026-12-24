@@ -36,6 +36,17 @@ public struct Mutation: Codable, Sendable, Equatable {
   }
 }
 
+extension Mutation {
+  var blocks: [MessageBlock] {
+    guard let blocks = body["blocks"] else { return [] }
+    return (try? decoded([MessageBlock].self, encoded(blocks))) ?? []
+  }
+
+  var files: [Sha256] {
+    blocks.compactMap { if case .attachment(let file) = $0 { file.blob } else { nil } }
+  }
+}
+
 public struct OutboxItem: Sendable, Equatable, Identifiable {
   /// The `clientOpId`, the same at every try.
   public let id: String
@@ -44,12 +55,15 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
   public let state: OutboxState
   public let createdAt: Millis
   public let lastError: ErrorCode?
+  /// What the daemon takes at most, when it refused the item for its size.
+  public let maxBytes: Int?
 
   init(_ row: Row) throws {
     id = row["client_op_id"]
     epoch = row["epoch"]
     state = OutboxState(rawValue: row["state"]) ?? .queued
     createdAt = row["created_at"]
+    maxBytes = row["max_bytes"]
     lastError = (row["last_error"] as String?).map(ErrorCode.init(rawValue:))
     mutation = Mutation(
       kind: Mutation.Kind(rawValue: row["kind"]) ?? .other, route: row["route"],
@@ -58,10 +72,9 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
   }
 
   /// The blocks of a message that waits.
-  public var blocks: [MessageBlock] {
-    guard let blocks = mutation.body["blocks"] else { return [] }
-    return (try? decoded([MessageBlock].self, encoded(blocks))) ?? []
-  }
+  public var blocks: [MessageBlock] { mutation.blocks }
+  /// The files that it owns, by digest.
+  public var files: [Sha256] { mutation.files }
 }
 
 public enum OutboxError: Error, Equatable { case full }
@@ -72,13 +85,19 @@ public enum OutboxLimits {
 }
 
 extension Store {
-  public func enqueue(_ mutation: Mutation, id: UUID, at now: Millis) async throws {
+  /// With `emptying` the unsent text of that thread goes in the same step, so what the owner wrote is always in one of
+  /// the two places.
+  public func enqueue(
+    _ mutation: Mutation, id: UUID, at now: Millis, emptying thread: ThreadId? = nil
+  ) async throws {
     try await db.write { db in
       let waiting = try Int.fetchOne(
         db, sql: "SELECT count(*) FROM outbox WHERE state IN ('queued', 'sending', 'held')")!
       guard waiting < OutboxLimits.items else { throw OutboxError.full }
       try put(mutation, id: id, at: now, db)
+      if let thread { try emptyComposer(thread, db) }
     }
+    mutation.files.forEach(files.settle)
   }
 
   private func put(_ mutation: Mutation, id: UUID, at now: Millis, _ db: Database) throws {
@@ -123,11 +142,13 @@ extension Store {
     }
   }
 
-  public func settle(_ id: String, _ state: OutboxState, error: ErrorCode? = nil) async throws {
+  public func settle(
+    _ id: String, _ state: OutboxState, error: ErrorCode? = nil, maxBytes: Int? = nil
+  ) async throws {
     try await db.write { db in
       try db.execute(
-        sql: "UPDATE outbox SET state = ?, last_error = ? WHERE client_op_id = ?",
-        arguments: [state.rawValue, error?.rawValue, id])
+        sql: "UPDATE outbox SET state = ?, last_error = ?, max_bytes = ? WHERE client_op_id = ?",
+        arguments: [state.rawValue, error?.rawValue, maxBytes, id])
       guard state == .accepted else { return }
       // A message and a decision stay until their event is here. After a lost answer that event can be the first of
       // the two, so a decision whose card is closed already has nothing left to wait for.
@@ -176,9 +197,7 @@ extension Store {
   }
 
   public func discard(_ id: String) async throws {
-    try await db.write {
-      try $0.execute(sql: "DELETE FROM outbox WHERE client_op_id = ?", arguments: [id])
-    }
+    try await db.write { try removeWaiting(where: "client_op_id = ?", [id], $0) }
   }
 }
 

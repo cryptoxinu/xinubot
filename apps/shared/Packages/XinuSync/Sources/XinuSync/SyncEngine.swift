@@ -441,7 +441,7 @@ public actor SyncEngine {
       }
       return true
     }
-    try? await store.settle(item.id, .refused, error: body.code)
+    try? await store.settle(item.id, .refused, error: body.code, maxBytes: body.maxBytes)
     return false
   }
 
@@ -484,6 +484,14 @@ public actor SyncEngine {
 }
 
 extension ErrorBody {
+  /// The limit that was passed, when the refusal is about a size.
+  public var maxBytes: Int? {
+    guard code == .invalidArgument, case .integer(let limit)? = details?["maxBytes"] else {
+      return nil
+    }
+    return Int(limit)
+  }
+
   static let snapshotNeeded = ErrorBody(
     code: .snapshotRequired, message: "", retryable: true)
 }

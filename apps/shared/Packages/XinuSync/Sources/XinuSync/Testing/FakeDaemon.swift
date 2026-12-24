@@ -52,6 +52,8 @@
     /// Another device changes this just before a stream is open.
     public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
+    /// The bytes one message may have as it is sent.
+    public var largestMessage = 1_000_000
     public private(set) var seen: [Seen] = []
     /// Greetings carry nothing but a random number, so they are only counted.
     public private(set) var greetings = 0
@@ -186,6 +188,7 @@
 
     /// How many files were uploaded or kept here.
     public var uploads: Int { blobs.count }
+    public func blob(_ sha: Sha256) -> Data? { blobs[sha] }
 
     public func add(message: MessageRecord) {
       messages.removeAll { $0.id == message.id }
@@ -413,7 +416,14 @@
         add(thread: thread)
         return try json(ThreadAnswer(thread: thread))
       case ("threads", "messages"):
-        return try accept(read(MessageRequest.self, body), in: words[1], device, op)
+        guard body.count <= largestMessage else {
+          throw refusal(.invalidArgument, ["maxBytes": .integer(Int64(largestMessage))])
+        }
+        let request = try read(MessageRequest.self, body)
+        for case .attachment(let file) in request.blocks where blobs[file.blob] == nil {
+          throw refusal(.notFound)
+        }
+        return try accept(request, in: words[1], device, op)
       case ("runs", "cancel"):
         working[words[1]]?.cancel()
         if let thread = runs[words[1]] { run(words[1], .cancelled, in: thread) }

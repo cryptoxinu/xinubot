@@ -9,6 +9,8 @@ import XinuVerify
 
 public enum WorkspaceError: Error, Equatable {
   case tooLarge
+  /// One message has more bytes than the daemon takes.
+  case messageTooLong(Int)
   /// This device has no approval key, or its key died with a change of the enrolled face.
   case cannotApprove
   /// The owner closed Face ID. Nothing was signed.
@@ -21,6 +23,10 @@ public enum WorkspaceError: Error, Equatable {
 @MainActor @Observable
 public final class Workspace {
   public static let largestFile = 50 * 1024 * 1024
+  /// One message as it is sent, files not counted.
+  public static let largestMessage = 1_000_000
+  /// Room for the revision and the id of the operation.
+  private static let messageMargin = 128
 
   public let store: Store
   public let ownerState: OwnerState
@@ -116,19 +122,25 @@ public final class Workspace {
 
   /// Sends what is in the composer of a thread and clears it. Text typed after this stays.
   public func send(_ blocks: [MessageBlock], in thread: ThreadId) async throws {
-    let revision = await ownerState.takeForSending(thread)
     var body: JSONObject = ["blocks": try json(blocks)]
-    if let revision { body["composerRev"] = .integer(Int64(revision)) }
-    try await outbox.enqueue(
+    guard try Daemon.bytes(body).count + Self.messageMargin <= Self.largestMessage else {
+      throw WorkspaceError.messageTooLong(Self.largestMessage)
+    }
+    if let revision = await ownerState.revisionToSend(thread) {
+      body["composerRev"] = .integer(Int64(revision))
+    }
+    try await store.enqueue(
       Mutation(
-        kind: .message, route: "POST /threads/\(thread)/messages", body: body, threadId: thread))
+        kind: .message, route: "POST /threads/\(thread)/messages", body: body, threadId: thread),
+      id: UUID(), at: now().millis, emptying: thread)
+    Task { await engine.flush() }
   }
 
   /// Keeps a copy of the file, which the outbox uploads before the message that names it.
   public func attach(_ data: Data, name: String, mediaType: String) throws -> AttachmentBlock {
     guard data.count <= Self.largestFile else { throw WorkspaceError.tooLarge }
     let sha = sha256Hex(data)
-    try store.keepFile(data, as: sha)
+    try store.keepOwnFile(data, as: sha)
     return AttachmentBlock(
       blob: sha, name: name, mediaType: mediaType, size: data.count, inputKind: "attached")
   }
@@ -165,7 +177,7 @@ public final class Workspace {
     if let data = store.file(sha) { return data }
     let data = try await engine.daemon.send("GET", "/blobs/\(sha)")
     guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
-    try? store.keepFile(data, as: sha)
+    try? store.keepSeenFile(data, as: sha)
     return data
   }
 

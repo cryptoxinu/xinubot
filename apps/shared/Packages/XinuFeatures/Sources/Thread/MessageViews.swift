@@ -129,8 +129,7 @@ struct MessageView: View {
   }
 
   private var words: String {
-    message.blocks.compactMap { if case .text(let block) = $0 { block.text } else { nil } }
-      .joined(separator: "\n\n")
+    MarkedText.words(of: message.blocks)
   }
 
   private var botBlocks: some View {
@@ -192,6 +191,11 @@ struct WaitingMessage: View {
   var body: some View {
     VStack(alignment: .trailing, spacing: Space.xs) {
       OwnerBubble(blocks: item.blocks, stage: stage, isWaiting: item.state != .accepted)
+        .contextMenu {
+          Button("Copy", systemImage: "doc.on.doc") {
+            Compat.copy(MarkedText.words(of: item.blocks))
+          }
+        }
       HStack(spacing: Space.xs) {
         if isStuck {
           Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Tint.bad)
@@ -202,8 +206,11 @@ struct WaitingMessage: View {
       .font(.caption).foregroundStyle(Tint.quiet)
       if isStuck {
         HStack(spacing: Space.s) {
-          Button("Send again") { act { try await outbox.resend(item.id) } }
-            .accessibilityIdentifier("message.resend")
+          // The same words would be refused again. A long press on the message copies them.
+          if item.maxBytes == nil {
+            Button("Send again") { act { try await outbox.resend(item.id) } }
+              .accessibilityIdentifier("message.resend")
+          }
           Button("Delete", role: .destructive) { act { try await outbox.discard(item.id) } }
             .accessibilityIdentifier("message.delete")
         }
@@ -226,7 +233,8 @@ struct WaitingMessage: View {
     case .accepted: "Sent"
     case .expired: "Not sent in time"
     case .held: "From before you paired again"
-    case .refused: item.lastError.map(Words.refusal) ?? "Not taken"
+    case .refused:
+      item.maxBytes.map(Words.tooLong) ?? item.lastError.map(Words.refusal) ?? "Not taken"
     }
   }
 }

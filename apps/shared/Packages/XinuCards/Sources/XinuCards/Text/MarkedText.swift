@@ -4,6 +4,12 @@ import XinuProtocol
 /// Characters that a reader cannot see, or that turn the reading direction, drawn as marks. What the owner signs and
 /// what a link says must look like what it is.
 public enum MarkedText {
+  /// The text of a message as it was written, for a copy.
+  public static func words(of blocks: [MessageBlock]) -> String {
+    blocks.compactMap { if case .text(let block) = $0 { block.text } else { nil } }
+      .joined(separator: "\n\n")
+  }
+
   public enum Piece: Equatable, Sendable {
     case plain(String)
     case mark(String)

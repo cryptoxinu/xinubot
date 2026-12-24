@@ -164,15 +164,13 @@ public actor OwnerState: OwnerStateStore {
     await putUnsent(thread)
   }
 
-  /// The text leaves the composer. Returns the revision that the message names, so that only that one is cleared. A put
-  /// that is on its way is waited for, or it would bring the sent text back.
-  func takeForSending(_ thread: ThreadId) async -> Int? {
+  /// The revision that the message names, so that only that one is cleared. A put that is on its way is waited for, or
+  /// it would bring the sent text back.
+  func revisionToSend(_ thread: ThreadId) async -> Int? {
     pauses[thread]?.cancel()
     let key = StateKey.unsent(thread: thread)
     while sending.contains(key) { try? await clock.sleep(for: .milliseconds(20)) }
     let rev = (try? await store.composer(thread).baseRev) ?? 0
-    try? await store.type(ComposerText.empty.text, in: thread)
-    try? await store.typed(ComposerText.empty.text, took: rev, in: thread)
     return rev > 0 ? rev : nil
   }
 }

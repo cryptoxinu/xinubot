@@ -88,7 +88,7 @@ extension Store {
             last_contact = NULL, paused = 0, needs_snapshot = 1, needs_ledger = 0, inbox = NULL
           """)
     }
-    if let files { try? FileManager.default.removeItem(at: files) }
+    files.dropAll()
   }
 
   // MARK: One event
@@ -193,7 +193,7 @@ extension Store {
       ])
     if let op = message.clientOpId {
       // The daemon's own copy takes the place of the one that waited here.
-      try db.execute(sql: "DELETE FROM outbox WHERE client_op_id = ?", arguments: [op])
+      try removeWaiting(where: "client_op_id = ?", [op], db)
     }
   }
 
@@ -266,18 +266,18 @@ extension Store {
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
-        ("composer", "thread_id"), ("outbox", "thread_id"), ("outbox", "card_id"),
-        ("outbox", "client_op_id"),
+        ("composer", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
       try db.execute(
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE thread_id = ? OR instr(json, ?)",
         arguments: [ref, ref])
-      try db.execute(
-        sql: "DELETE FROM outbox WHERE instr(body, ?)", arguments: [ref])
+      try removeWaiting(
+        where: "thread_id = ? OR card_id = ? OR client_op_id = ? OR instr(body, ?)",
+        [ref, ref, ref, ref], db)
       try db.execute(
         sql: "DELETE FROM owner_state WHERE key = ? OR key = ?",
         arguments: ["unsent:\(ref)", "read:\(ref)"])
-      removeFile(ref)
+      files.drop(ref)
     }
   }
 

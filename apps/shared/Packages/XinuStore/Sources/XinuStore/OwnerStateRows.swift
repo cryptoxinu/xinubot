@@ -108,6 +108,15 @@ extension Store {
     }
   }
 
+  /// What was typed is on its way now. The revision stays, and nothing of it is left to send.
+  func emptyComposer(_ thread: ThreadId, _ db: Database) throws {
+    let rev = try Int.fetchOne(
+      db, sql: "SELECT base_rev FROM composer WHERE thread_id = ?", arguments: [thread])
+    let empty = ComposerText.empty
+    try putComposer(
+      ComposerText(text: empty.text, baseRev: rev ?? 0, dirty: false, other: nil), thread, db)
+  }
+
   public func threadsWithUnsentText() async throws -> [ThreadId] {
     try await db.read {
       try String.fetchAll($0, sql: "SELECT thread_id FROM composer WHERE dirty")
