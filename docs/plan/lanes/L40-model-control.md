@@ -140,14 +140,19 @@ a terminal has no key that approves, and R-264 keeps what holds for every bot of
 9. **In the talk** only whole sentences of a few known forms are taken, and a yes or an undo only when the last thing in the
    talk is about the model. Without `/model` or the word "model" the sentence has to name the model by a word of its name: a
    number alone, or a word that is said of anything ("large", "mini", "one"), is not enough. While a question of the bot is
-   open, in its last message or on a card, only `/model` and "which model are you using" are taken, and all else is the
-   answer. What is not certain goes to the model like any message.
+   open, in its last message or on a card, a sentence is taken only when it says the word "model" itself and the question
+   speaks of no model, neither by that word nor by a name; `/model` and "which model are you using" are always taken. All
+   else is the answer. What is not certain goes to the model like any message.
+   A wish that reaches the bot, it can hand back: `send_card.model` with the owner's words puts up the card, with the model
+   that is meant marked (`wish`). It changes nothing; for everyone the tap first shows what changes. Only in a run that the
+   owner began and watches, not in a child, not once the talk holds input from outside, and a talk has one such card open:
+   that of the last wish.
 10. **The use.** What nobody knows is `unknown` and never 0. A plan is not paid by the request, so no money is told of there.
     What a device may not see of the talks of another is not counted for it.
 
 ## Files
 
-- `daemon/src/model-control/{types,places,resolver,balanced,changes,check,options,talk,words,stand-in,labels,usage,routes,module}.ts`
+- `daemon/src/model-control/{types,places,resolver,balanced,changes,check,options,talk,for-bots,words,stand-in,labels,usage,routes,module}.ts`
 - `daemon/src/bots/model-part.ts`: the part `model` of a `BOT.yaml`, changed and put back
 - `daemon/src/store/migrations/`: the migration `model_choices`
 - `cli/src/commands/model.ts`
@@ -166,7 +171,8 @@ scripted provider.
 | `talk:` | what the owner says, the card, the tap, the undo, and what is not about the model |
 | `stand_in:` | the line, once; back without a word; pictures; writing to others asks |
 | `one_limit:` | keys that take turns do not go around each other's limit, also a message later; nor does the card for writing |
-| `plain_words:` | sentences about something else, also as an answer to a question; `/model` always |
+| `plain_words:` | sentences about something else, also as an answer to a question; `/model` always; with the word "model" also while something else is asked |
+| `for_bots:` | the card that a bot puts up: marked, nothing holds before the tap, one for a talk, who may not, and what it takes of a request |
 | `beside:` | background work told once, with the next answer; a run that nobody watches keeps it |
 | `undo:` | a bot has its spare models and comments back |
 | `migration:` | a filled table `cards` is the same after it was made anew |
