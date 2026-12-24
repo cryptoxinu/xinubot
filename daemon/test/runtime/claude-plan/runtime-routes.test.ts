@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { claudePlanModule } from '../../../src/runtime/claude-plan/module.ts';
 import type { Pins } from '../../../src/runtime/claude-plan/install.ts';
 import { fakeRegistry, member, sha512, tgz } from '../../support/npm-tarball.ts';
@@ -68,15 +69,25 @@ test('runtime.routes: status names the install command, install lays the runtime
   assert.equal(typeof reason, 'string', 'the not-ready status carries a reason');
   assert.match(reason as string, /xinu runtime install claude/, 'the reason names the command');
 
+  // The install answers at once: it reports `started`, not a finished `already` (LN-15).
   const done = await phone.call('POST', '/runtime/install');
   assert.equal(done['runtime'], 'claude');
   assert.equal(done['version'], '1.0.0');
   assert.equal(done['already'], false);
+  assert.equal(done['started'], true);
 
-  const after = await phone.call('GET', '/runtime/status');
+  // The owner follows it through `status`, which flips to ready once the background install has swapped the tree in.
+  let after: JsonObject = {};
+  for (let i = 0; i < 500 && after['ready'] !== true; i++) {
+    after = await phone.call('GET', '/runtime/status');
+    if (after['error'] !== null) assert.fail(`the install failed: ${String(after['error'])}`);
+    if (after['ready'] !== true) await new Promise((r) => setTimeout(r, 10));
+  }
   assert.equal(after['ready'], true, 'the lane loaded the runtime from its folder');
   assert.equal(after['reason'], null);
+  assert.equal(after['installing'], null, 'the progress line is cleared once the install is done');
 
   const again = await phone.call('POST', '/runtime/install');
   assert.equal(again['already'], true, 'installing again does nothing');
+  assert.equal(again['started'], false);
 });

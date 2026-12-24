@@ -56,6 +56,16 @@ export interface ClaudePlanStatus {
   notReady(): Promise<string | null>;
   /** Fetches and installs the pinned runtime through the guarded egress, then loads it. The owner's go-ahead (R-147). */
   install(): Promise<Installed>;
+  /**
+   * Starts {@link install} without waiting, so the route answers at once and the owner reads progress from `status`
+   * rather than a command that gives up mid-download (LN-15). A second call while one runs is ignored (installs are
+   * serialized anyway). Does nothing when the runtime is already whole.
+   */
+  startInstall(): void;
+  /** The current install's last progress line, or null when none is running (LN-15). */
+  installing(): string | null;
+  /** The last install failure's message, cleared when a new install starts, or null (LN-15). */
+  lastError(): string | null;
 }
 
 declare module '../../host.ts' {
@@ -139,9 +149,16 @@ function cleanEnv(src: Readonly<Record<string, string | undefined>>): Record<str
 async function runtimeStatusOf(
   s: ClaudePlanStatus,
   version: string,
-): Promise<{ runtime: string; version: string; ready: boolean; reason: string | null }> {
+): Promise<{
+  runtime: string;
+  version: string;
+  ready: boolean;
+  reason: string | null;
+  installing: string | null;
+  error: string | null;
+}> {
   const reason = await s.notReady();
-  return { runtime: 'claude', version, ready: s.ready(), reason };
+  return { runtime: 'claude', version, ready: s.ready(), reason, installing: s.installing(), error: s.lastError() };
 }
 
 /** Reads a blob's whole contents as base64, or null if it is gone. */
@@ -319,6 +336,10 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       const check = (): Promise<Ready> =>
         verifyInstalled({ dataDir, pins, ...(o.platform === undefined ? {} : { platform: o.platform }) });
 
+      // The progress line of a running install, and the last failure, both read by `GET /runtime/status` so the owner
+      // follows a slow download instead of a command that gives up (LN-15).
+      let installing: string | null = null;
+      let lastError: string | null = null;
       const status: ClaudePlanStatus = {
         ready: () => transport !== null,
         notReady: async () => {
@@ -330,11 +351,30 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
             dataDir,
             fetch: fetchTarball,
             pins,
-            log: (m) => h.log.info('claude-plan.install', { step: m }),
+            log: (m) => {
+              installing = m;
+              h.log.info('claude-plan.install', { step: m });
+            },
             ...(o.platform === undefined ? {} : { platform: o.platform }),
           });
           transport = await createSdkTransport(done.entry);
           return done;
+        },
+        installing: () => installing,
+        lastError: () => lastError,
+        startInstall: () => {
+          if (installing !== null) return; // one is already running (installs are serialized anyway)
+          installing = 'starting';
+          lastError = null;
+          void status
+            .install()
+            .catch((e: unknown) => {
+              lastError = e instanceof Error ? e.message : String(e);
+              h.log.error('claude-plan.install', e, {});
+            })
+            .finally(() => {
+              installing = null;
+            });
         },
       };
       h.provide('claudePlan', status);
@@ -346,10 +386,15 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         prepare: () => runtimeStatusOf(status, pins.version),
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
       });
+      // Answer at once (LN-15): if the runtime is already whole, say so; otherwise start the install in the background
+      // and return `started`, so the owner polls `GET /runtime/status` for progress instead of holding a request open
+      // through a minutes-long download that the client would time out.
       mount<RouteInput, Json>('POST /runtime/install', {
         prepare: async () => {
-          const done = await status.install();
-          return { runtime: 'claude', version: done.version, already: done.already, ready: status.ready() };
+          const r = await check();
+          if (r.ready) return { runtime: 'claude', version: pins.version, already: true, started: false, ready: true };
+          status.startInstall();
+          return { runtime: 'claude', version: pins.version, already: false, started: true, ready: false };
         },
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
       });
