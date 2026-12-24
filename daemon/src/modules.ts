@@ -16,6 +16,7 @@ import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { skillsModule } from './skills/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
+import { tasksModule } from './tasks/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
@@ -49,6 +50,8 @@ export const modules = (o: {
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
   { module: skillsModule({ folder: o.dir.root }) },
+  // What the owner teaches a bot by talking (L89a), above skills and memory.
+  { module: tasksModule() },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },

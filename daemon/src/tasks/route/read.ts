@@ -30,6 +30,8 @@ export interface Reading {
   act?: Act;
   /** For `rename`. */
   to?: string;
+  /** A mode or a permission. The policy engine holds it, and a line of text would not change it. */
+  setting?: true;
 }
 
 const NONE: Reading = { home: null, sure: true };
@@ -79,6 +81,13 @@ const doesSomething = (said: string, opener: RegExpExecArray | null): boolean =>
  * says whether it is sure of it. It calls no model and reads nothing but what it is given.
  */
 export function readSentence(sentence: string, around: Around = {}): Reading {
+  const reading = readingOf(sentence, around);
+  const isRule = reading.home === 'bot_rule' || reading.home === 'all_bots_rule';
+  return isRule && reading.act === undefined && cue.SETTING.test(spokenPlainly(sentence).replace(TAG, ''))
+    ? { ...reading, sure: false, setting: true }
+    : reading;
+}
+function readingOf(sentence: string, around: Around): Reading {
   const plain = spokenPlainly(sentence).replace(TAG, '');
   const said = plain.replace(POLITE, '').replace(/\?+$/u, '');
   if (said === '' || cue.TALK.test(said)) return NONE;

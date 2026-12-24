@@ -1,8 +1,9 @@
+import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
 import { type Library, SkillChanged, isCalled } from '../../skills/library.ts';
 import type { Lacking } from '../../skills/tools-here.ts';
-import type { ListedSkill } from '../../skills/types.ts';
+import { type ListedSkill, NONE } from '../../skills/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Store } from '../../store/index.ts';
 import { facts } from '../files/parts.ts';
@@ -13,6 +14,19 @@ export interface SkillToolParts {
   store: () => Store;
   /** Which of these tools the run lacks. */
   lacking: (names: readonly string[], ctx: ToolContext) => Promise<Lacking>;
+  /** The lane of what the owner teaches (L89a). Null while it is switched off: then a task is an ordinary skill. */
+  tasks: () => TaskPort | null;
+}
+/** What `tasks` does for this tool. */
+export interface TaskPort {
+  /** Keeps what the owner said in these messages of theirs. It takes ids and no word (R-372). */
+  teach(
+    ctx: ToolContext,
+    messageIds: string[],
+    task?: string,
+  ): Promise<{ task?: string; messageId: string; said: string[] }>;
+  /** A task was loaded: its inputs as code found them, and the line that names it. Null for any other skill. */
+  loaded(ctx: ToolContext, name: string): { head: string; inputs: JsonObject; missing: string[] } | null;
 }
 /** More names than these say nothing to a model; the folder can be listed. */
 const MOST_FILES = 50;
@@ -30,6 +44,8 @@ export function skillTool(o: SkillToolParts): Tool {
         ctx.runId,
       );
       const { missing, notAllowed } = await o.lacking(ref.declaredTools, ctx);
+      const task = ref.origin === 'bot' ? (o.tasks()?.loaded(ctx, ref.name) ?? null) : null;
+      if (task !== null) ctx.progress(task.head);
       const { trusted, labels } = ref;
       return {
         ...{ origin: trusted ? 'system' : 'untrusted', labels },
@@ -44,6 +60,7 @@ export function skillTool(o: SkillToolParts): Tool {
             // Said, so that nobody takes the body for the whole of the file.
             ...(hidesNothing(hidden) ? {} : { takenOut: { ...hidden } }),
             ...(trusted ? {} : { note: FOREIGN }),
+            ...(task === null ? {} : { inputs: task.inputs, missing: task.missing }),
           },
           body,
         ),
@@ -52,6 +69,17 @@ export function skillTool(o: SkillToolParts): Tool {
       if (e instanceof SkillChanged) o.library.raise(e, ctx.runId);
       throw e;
     }
+  }
+
+  async function teach(a: { messageIds: string[]; task?: string }, ctx: ToolContext): Promise<ToolResult> {
+    const tasks = o.tasks();
+    if (tasks === null) throw new XinuError('unsupported', 'Not learnt: tasks are off');
+    const { said, ...done } = await tasks.teach(ctx, a.messageIds, a.task);
+    const note =
+      said.length === 0
+        ? 'Nothing was kept: code found no task and no rule in it.'
+        : 'It is kept, and the owner has read this answer already. Do not say it again.';
+    return { origin: 'system', labels: NONE, content: facts({ ...done, answered: said, note }) };
   }
 
   /** A skill that only the owner calls is loaded when their last message says so. */
@@ -84,7 +112,6 @@ export function skillTool(o: SkillToolParts): Tool {
       teach: {
         effect: 'internal_write',
         labels: 'per_result',
-        notYet: 'teach',
         schema: {
           type: 'object',
           properties: {
@@ -100,14 +127,10 @@ export function skillTool(o: SkillToolParts): Tool {
         },
       },
     },
-    notYet: {
-      teach: {
-        kind: 'not_built',
-        what: 'Xinu Bot cannot keep a task that you teach it in a conversation yet. It can do it now, as you say it.',
-        lane: 'L89a',
-      },
-    },
-    run: (_, args, ctx) => load((args as { name: string }).name, ctx),
+    run: (op, args, ctx) =>
+      op === 'teach'
+        ? teach(args as { messageIds: string[]; task?: string }, ctx)
+        : load((args as { name: string }).name, ctx),
     summary: (op) => (op === 'load' ? 'Reading how this is done' : 'Learning a task'),
   };
 }

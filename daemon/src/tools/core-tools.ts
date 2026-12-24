@@ -55,7 +55,11 @@ export function coreToolsModule(o: { folder: string; toTrash?: ToTrash }): Daemo
       h.provide('folders', folders);
       h.provide('fileParts', parts);
 
-      const tools = [askOwnerTool({ store: () => h.store }), filesTool(parts), filesWriteTool(parts)];
+      const tools = [
+        askOwnerTool({ store: () => h.store, tasks: () => h.optional('tasks') }),
+        filesTool(parts),
+        filesWriteTool(parts),
+      ];
       registerOwnKinds(parts);
       h.extend('toolRegistry', (r) => {
         tools.forEach((t) => r.register(t));

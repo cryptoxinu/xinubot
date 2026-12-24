@@ -4,9 +4,8 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Budget } from '../../engine/types.ts';
 import type { AllowedChain, ModelClient, ModelRef } from '../../models/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
-import { BudgetGate } from '../../runtime/budget-gate.ts';
-import { checked, contextPolicy } from '../../runtime/provider-check.ts';
 import { INPUT_TYPES, type TaskJson } from '../schema/types.ts';
+import { askOnce } from './one-call.ts';
 import type { Proposal } from './proposal.ts';
 import type { Said } from './said.ts';
 
@@ -73,11 +72,6 @@ const marked = (name: string, body: string): string =>
 export async function writeUp(p: WriterParts, b: Brief, signal: AbortSignal): Promise<Proposal | null> {
   // The words are the owner's own, whatever else the thread has read: none of that is in here.
   const labels: Labels = { private: false, privateSources: [], spaces: [b.space], untrusted: false };
-  const policy = contextPolicy(labels, b.space);
-  const { chain, refusal } = checked(p.allowed(), await p.chain(b), policy);
-  if (refusal !== null) return null;
-  const gate = new BudgetGate(p.budget());
-  gate.step = { runId: b.runId, stepId: `task:${b.said.at(-1)?.messageId ?? ''}` };
   const names = [
     ...(b.tools.length === 0 ? [] : [`Tools and connections: ${b.tools.slice(0, MOST_NAMES).join(', ')}`]),
     ...(b.items.length === 0 ? [] : [`Items in the vault: ${b.items.slice(0, MOST_NAMES).join(', ')}`]),
@@ -94,33 +88,14 @@ export async function writeUp(p: WriterParts, b: Brief, signal: AbortSignal): Pr
         .slice(-MOST_WORDS),
     ),
   ].join('\n\n');
-  const stop = new AbortController();
-  const timer = p.clock.setTimer(WRITER_MS, () => stop.abort());
-  const both = AbortSignal.any([signal, stop.signal]);
-  let said = '';
-  try {
-    const answer = p.client().stream(
-      {
-        ...{ chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT, cacheTtl: 'long', attempts: gate },
-        system: [{ text: SYSTEM, cacheMark: true }],
-        messages: [
-          { role: 'user', content: [{ type: 'text', text: p.redactor().redact(body, 'provider').text }] },
-        ],
-        output: OUTPUT,
-      },
-      both,
-    );
-    for await (const e of answer) {
-      if (e.type === 'text') said += e.text;
-      else if (e.type === 'error' || (e.type === 'stop' && e.reason === 'refused')) return null;
-    }
-  } catch (e) {
-    if (both.aborted) return null;
-    throw e;
-  } finally {
-    timer.cancel();
-  }
-  return both.aborted ? null : proposalIn(said);
+  const { runId, bot, space, threadId } = b;
+  const said = await askOnce(
+    p,
+    { runId, bot, space, threadId },
+    { system: SYSTEM, body, output: OUTPUT, labels, maxOutputTokens: MOST_OUTPUT, ms: WRITER_MS },
+    signal,
+  );
+  return said === null ? null : proposalIn(said);
 }
 /** Of the task as it stands, what the writer needs to know: its words, and no id. */
 const plainly = (t: TaskJson): Json => ({

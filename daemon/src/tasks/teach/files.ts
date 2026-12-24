@@ -47,6 +47,7 @@ export function textOf(task: TaskJson, space: string): string {
       'Rules of the owner',
       task.rules.map((r) => line(r.words)),
     ),
+    ...part('Not for', task.notFor.map(line)),
     '',
   ].join('\n');
 }

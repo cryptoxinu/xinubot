@@ -272,3 +272,12 @@ export const HAS_A_NUMBER = any(
 /** Numbers that say where or how to reach somebody, and open nothing. */
 export const NO_CREDENTIAL =
   /\b(?:phone|telephone|mobile|cell|handy|fax|zip|postal|post|area|country|dress|colou?r|source|qr|bar|morse|building|house|flat|room|shoe|dress|error|status|exit|legal|penal|tax) ?(?:codes?|numbers?|size)?\b/iu;
+/**
+ * A mode of a bot, or that it may do something without asking: a setting that the policy engine holds. Written down as a
+ * rule it would change nothing, so the model that answers changes it with the tool for it.
+ */
+export const SETTING = any(
+  '(?:read[- ]only|plan|auto(?:matic)?|manual|yolo)(?: mode)|read[- ]only$|only (?:ever )?read(?: things| along| stuff)?$',
+  "(?<!(?:never|not|n't) )(?:you )?(?:may|can|are allowed to|are free to|have my ok to|have permission to|go ahead and)(?! (?:not|never|no)\\b)(?:,? [^\\s.;]+){1,10} without (?:asking|my ok|my okay|my permission|my approval|permission|confirmation|confirming|checking|a yes|approval)",
+  "(?:stop|quit|don't|dont|do not|never|no need to|no longer|you don't (?:need|have) to|you needn't|you do not (?:need|have) to)(?: ever| always)? (?:ask|asking|check|checking|wait|waiting|request|requesting)(?: me| with me)?(?: again)?(?: first)?(?: for (?:my |a |an |any )?(?:permission|ok|okay|approval|confirmation|yes|go-ahead)|(?: to approve(?: things| everything)?)| before (?:you )?\\p{L}+)",
+);

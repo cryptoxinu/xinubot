@@ -264,7 +264,8 @@ export class Teacher {
     const now = this.#p.clock.now();
     let open = false;
     for (const s of statements) {
-      if (!OURS.has(s.home) || done.some((d) => d.start < s.end && s.start < d.end)) continue;
+      if (!OURS.has(s.home) || s.setting === true) continue;
+      if (done.some((d) => d.start < s.end && s.start < d.end)) continue;
       // What code doubts counts when the reading of the memory pass says so too: it has read the same words.
       const agreed = m.items.some(
         (i) => (i.kind === 'rule' || i.kind === 'procedure') && i.start < s.end && s.start < i.end,
