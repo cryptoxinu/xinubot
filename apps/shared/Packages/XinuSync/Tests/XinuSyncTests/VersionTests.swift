@@ -72,6 +72,24 @@ import XinuStore
     await workspace.close()
   }
 
+  /// The Mac was updated between the greeting and the stream.
+  @Test func theStreamCanSayItToo() async throws {
+    await daemon.add(thread: plainThread())
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await daemon.turn {
+      $0.refusals["/stream"] = ErrorBody(code: .clientTooOld, message: "", retryable: false)
+      $0.cut()
+    }
+    try await eventually("it says which side") { workspace.link == .tooOld(.app) }
+    try await workspace.say("waits")
+    #expect(try await workspace.store.outbox().map(\.state) == [.queued])
+    #expect(await !daemon.seen.contains { $0.path.hasSuffix("/messages") })
+    await daemon.turn { $0.refusals["/stream"] = nil }
+    try await eventually("sent") { try await workspace.texts().contains("waits") }
+    await workspace.close()
+  }
+
   /// The daemon can say it as an error too. Only one that it signed lets anything out.
   @Test(arguments: [true, false])
   func theErrorSaysTheSame(isSigned: Bool) async throws {

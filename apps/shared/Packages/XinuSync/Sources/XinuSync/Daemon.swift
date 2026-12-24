@@ -141,7 +141,9 @@ struct Daemon: Sendable {
   }
 
   /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.
-  func stream(epoch: Int, after: Int) async throws -> any Socket {
+  func stream(
+    epoch: Int, after: Int, speaking range: ProtocolRange = .own
+  ) async throws -> any Socket {
     let (request, nonce) = try signed("GET", "/stream", Data(), mutation: false)
     let socket = try await transport.open(request)
     do {
@@ -152,9 +154,9 @@ struct Daemon: Sendable {
         throw DaemonError.notVerified
       }
       let text = Wire.stream(
-        challenge: frame.challenge, epoch: epoch, after: after, protocol: .own)
+        challenge: frame.challenge, epoch: epoch, after: after, protocol: range)
       let hello = StreamHello(
-        epoch: epoch, after: after, protocol: .own, signature: try signer.sign(Data(text.utf8)))
+        epoch: epoch, after: after, protocol: range, signature: try signer.sign(Data(text.utf8)))
       try await socket.send(String(decoding: JSONEncoder().encode(hello), as: UTF8.self))
       return socket
     } catch {

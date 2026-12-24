@@ -688,6 +688,11 @@
         socket.end(TransportError.closed(4401))
         return
       }
+      if let body = refusals["/stream"], body.tooOld != nil {
+        if let body = try? self.text(body) { socket.push(body) }
+        socket.end(TransportError.closed(4426))
+        return
+      }
       guard hello.epoch == epoch, hello.after + 1 >= oldest else {
         if let body = try? self.text(refusal(.snapshotRequired).body) { socket.push(body) }
         socket.end(TransportError.closed(4409))

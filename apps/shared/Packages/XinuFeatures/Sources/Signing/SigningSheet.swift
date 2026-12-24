@@ -412,6 +412,9 @@ private struct SigningBar: View {
       }
       .tint(Tint.bad)
       .disabled(model.isSigning)
+    } else if model.change != nil {
+      QuietButton("Drop", id: "signing.drop") { Task { await model.decline() } }
+        .disabled(model.isSigning)
     } else {
       QuietButton("Not now", id: "signing.not_now") { model.dismiss() }
     }

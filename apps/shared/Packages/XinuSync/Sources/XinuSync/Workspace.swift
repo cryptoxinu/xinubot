@@ -246,6 +246,11 @@ public final class Workspace {
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
   }
 
+  /// Puts a change of the rules away. It leaves the rules as they are, so the device alone is enough.
+  public func decline(change id: ProposalId) async throws {
+    try await now(Mutation(kind: .other, route: "POST /policy/pending/\(id)/decline"))
+  }
+
   /// Signs an owner's request and sends it to the one route that takes its kind.
   public func submit(_ body: OwnerBody, reason: String) async throws {
     let epoch = try await store.link().epoch

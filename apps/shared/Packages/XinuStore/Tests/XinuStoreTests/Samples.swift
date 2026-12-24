@@ -43,7 +43,7 @@ func snapshot(
   Snapshot(
     epoch: epoch, seq: seq, stateSeq: 0, ledgerN: ledgerN, missed: missed, nextExpectedAt: .null,
     threads: threads, messages: messages, bots: [], inbox: InboxChanged(counts: [:], badge: 0),
-    cards: cards, state: state)
+    cards: cards, state: state, next: .null)
 }
 
 func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }

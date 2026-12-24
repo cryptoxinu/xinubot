@@ -179,6 +179,20 @@ final class SigningModel {
     } catch { problem = Words.problem(error) }
   }
 
+  /// The change of the rules that this sheet can put away.
+  var change: ProposalId? {
+    if case .owner(.policy(let policy), _) = content { policy.pendingId } else { nil }
+  }
+
+  func decline() async {
+    guard let change, !isSigning, !isDone else { return }
+    do {
+      try await workspace.decline(change: change)
+      isDone = true
+      close()
+    } catch { problem = Words.problem(error) }
+  }
+
   func dismiss() { if !isSigning { close() } }
 
   private func signing(_ work: () async throws -> Void) async {

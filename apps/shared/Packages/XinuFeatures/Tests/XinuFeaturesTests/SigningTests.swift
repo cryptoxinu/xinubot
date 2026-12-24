@@ -128,6 +128,24 @@ import XinuVerify
     #expect(await model(digest: sha256Hex("another text")).canSign == false)
   }
 
+  @Test func aChangeOfTheRulesIsDroppedWithoutAFace() async throws {
+    let (demo, workspace) = try await open(.empty)
+    var isClosed = false
+    let body = OwnerBody.policy(
+      OwnerPolicy(
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
+        diffDigest: sha256Hex(Samples.diff), policyVersion: 3))
+    let model = SigningModel(
+      SigningItem(request: .owner(body), card: nil), workspace: workspace
+    ) { isClosed = true }
+    await model.load()
+    await model.decline()
+    #expect(isClosed && model.problem == nil)
+    #expect(
+      await demo.daemon.seen.last { $0.method == "POST" }?.path == "/policy/pending/prp_1/decline")
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+  }
+
   @Test func automationsAreNamedWithTheirDigests() {
     let items = [
       AutomationRef(
