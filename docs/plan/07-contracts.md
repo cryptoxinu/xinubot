@@ -73,10 +73,10 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `drafts` | `id`, `card_id`, `thread_id`, `run_id`, `intent_id`, `bot`, `space`, `channel`, `account_id`, `target` (json, `SendTarget`), `text_blob`, `with_signature` (the signature block stored at the provider follows the text), `language`, `newest_message_id?` (of the thread answered, R-109), `claims` (json: each approved metric used, with record id, `rev`, value, unit and date; and each fact still missing, R-125), `voice`, `voice_version`, `voice_reason`, `thread_audience?` (an audience chosen for this conversation only), `exemplar_ids` (json), `model`, `model_revision`, `lint_version`, `lint` (json), `state` (open, prepared, handed_off, sending, sent, discarded, expired), `handoff_id?` (the open one), `action_id?`, `edited_at` (R-017), `rev` (rises with every stored edit; an edit, and a model's rewrite, carries the `rev` it began from, and a stale one answers `conflict` with the stored draft) |
 | `handoffs` | `id`, `draft_id`, `intent_id`, `account_id`, `target_key`, `text_digest` (both as for a send in `actions`), `device_id`, `rev`, `at`, `state` (open, reported, seen, not_sent, unknown), `ended_at?`. No content, so it outlives its draft, a purge and the retention; the duplicate check reads it beside `actions` (R-130) |
 | `owner_state` | `key` (`read:<threadId>`, `unsent:<threadId>` or `roster`), `value` (json), `rev`, `state_seq` (one counter for the table), `device_id`, `updated_at`. What the owner expects to find on the other device and is not in `events` (R-096). `read` holds `{seq}` and is only raised. `unsent` holds `{text, ranges, attachments}`, passes the redactor and is read by no model, index or memory. A message sent from the composer names its `rev`: only that revision is cleared, and the row stays with the value `null` and a higher `rev` (R-112). `roster` holds `{sections: [{id, name, bots[]}], pinned[], hidden[]}` |
-| `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
+| `sessions` | `id`, `thread_id`, `session_no`, `reason` (new, idle, reset, compaction, purge), `prefix_sha`, `prefix_blob`, `started_at`, `compacted_from?`, `observation_blob?` (the digest the session opened with), `labels` (json, of the digest and compaction output), `from_seq` (the last event before the newest reset: what is older belongs to another conversation). A session that starts after an idle time opens with the prefix, that digest and the last two exchanges word for word (R-117) |
 | `blobs` | `sha256`, `size`, `media_type`, `origin`, `labels` (json), `refs`. A row is about the bytes, whoever has them: its `labels` are those of the first time and decide nothing, and equal bytes join nothing on it. What counts are the labels, the space and the thread of each row that refers to it |
 | `runs` | `id`, `root_id`, `parent_id?`, `thread_id`, `bot`, `space`, `source`, `automation?`, `occurrence_id?`, `mode`, `attended`, `state`, `state_reason?`, `needs?`, `wait_ref?` (the waiting step, or the draft for `draft_review`), `wait_until?` (empty while it waits: no time ends the wait), `model`, `lane` (native, runtime), `deadline_at?`, `budget_micro`, `spent_micro`, `generation`, `lease_owner?`, `lease_until?` (both empty while the run waits, R-015), `input_seq` (the last event the run has read), `inputs` (json, ids only: what waits to be read that is no owner message), `recoveries` (how often a start found it running, in its present leg), `step_limit` (of the plan; 50), `leg?` (from 1; empty where a limit of its steps ends the run, R-343), `waiting_since?`, `ended_at?`, `archived_at?` |
-| `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `leg` (in which it was made), `started_at`, `ended_at?` |
+| `steps` | `id`, `run_id`, `n`, `kind` (model, tool), `tool?`, `operation?`, `args_digest?`, `result_blob?`, `labels` (json, of the result), `status`, `leg` (in which it was made), `started_at`, `ended_at?`, `session_id?` (of a model step that is a part of the conversation; empty for a turn aside) |
 | `leases` | `id`, `kind` (tab, desktop, runtime_session, container, vm, live_view, action), `run_id?`, `resource` (an action id for `action`), `pinned`, `expires_at` |
 | `actions` | `id`, `run_id`, `step_id`, `intent_id?` (every send has one), `bot`, `space`, `tool`, `operation`, `account?`, `binding` (that of the account, 0 with no account), `target` (json), `target_key?`, `machine`, `payload_blob`, `text_digest?`, `digest` (of the `ActionContent`, section 7), `labels` (json, of the context when it was proposed), `facts` (json, what step 1 to 7 need to run again: subject, risks and sources, as L06 stores them), `policy_version`, `decision` (json: `answer`, `floor`, `rules`, `covers`), `epoch`, `state` (proposed, approved, dispatched, confirmed, unconfirmed, failed, refused, expired, superseded), `state_reason?`, `dispatched_at?`, `confirmed_at?`, `offer?` (json: what the owner was last offered, without content), `authorised_by?` (`policy`, `grant:<id>` or `approval:<id>`), `undo_until?`, `idempotency_key?`, `receipt?` (json), `receipt_level?` (submitted, read_back), `expires_at`. For a send, `target_key` is an HMAC under `digest_key` over account and destination alone (all recipients of a mail, or the conversation, or the chat), and `text_digest` one over the normalised text, so both outlive a purge |
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
@@ -612,8 +612,8 @@ interface ModelControl {                                // the port `modelContro
 // runtime/
 interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;  send(input: TurnInput): AsyncIterable<RuntimeEvent>;
-  steer(text: string): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is cancel and
-}                                                                          // prompt again, R-068
+  steer(parts: Part[]): void;  interrupt(): void;  stop(): Promise<void>;   // on a vendor run steer is
+}                                                                          // cancel and prompt again, R-068
 // tools/
 interface Tool {
   name: string;  description: string;  load: 'always' | 'deferred';
@@ -621,13 +621,19 @@ interface Tool {
                                                          // the only text of an outside tool in the prefix, R-115
   operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
     flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
-    idempotent?: true }>;                                // only these are retried by a transport; never a send, R-102
+    waits?: true;                                        // a read whose result may have `wait`: it runs alone, and the
+                                                         // wait of any other read is dropped
+    idempotent?: true;                                   // only these are retried by a transport; never a send, R-102
+    notYet?: string }>;                                  // it cannot be done in this build: a row of the table below
+  notYet?: Record<string, Unsupported>;                  // all that it may say of what it cannot do, R-339; a result
+                                                         // names a row as `notYet`, and the executor puts in its words
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;     // result carries origin and Labels
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>; // subject, target, account, risks;
                                                                              // required for external effects
   lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;   // read-only outcome check
   summary?(op: string, args: unknown): string;                               // progress line written by code
 }
+interface Unsupported { kind: 'not_built' | 'not_allowed' | 'needs_you' | 'no_route'; what: string; lane?: string }
 type EffectOf = Effect | ((args: unknown, ctx: ToolContext) => Effect);      // decided in code
 // policy/
 interface Decision { answer: 'allow' | 'ask' | 'block';
@@ -1340,7 +1346,7 @@ Names that wait for their lane, as the rest of this section. Those of R-343 are 
 | L02, L09a, L35a | pairing | `PairingOffer.kind` (`phone`, `mac`); event `device.enrolled` | Any enrolled approval key signs an offer; the event goes to every other device with the signer's key id (R-333) |
 | L03 | columns | `runs.step_limit`, `runs.leg` | Set by `RunPlanner`; rule 6 of L03 counts for the leg (R-338). Built, with `steps.leg`; only `EngineSignals.nextLeg` raises the leg |
 | L03, L08 | pause | `expectedBackAt` on pause; `nextExpectedAt` to devices | A planned stop that says when it is back (R-332). Built: `EngineControl.pause` and `PauseSwitch.write` take it, `expectedBackAt(t, now)` of the engine reads it |
-| L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339) |
+| L05 | tool result | `unsupported.kind`: `not_built`, `not_allowed`, `needs_you`, `no_route`; `what`; `lane?` | Set by code from the tool's own table (R-339). Built: `Tool.notYet`; the step keeps it as `result.unsupported` |
 | L85b | helper | `system.readiness`, `system.power`, `system.keep_awake` | The rows `mains`, `battery`, `sleep`, `lid`, `autorestart`, `os_updates`, `clock`, `login_door` |
 | L85b | route, events, card | `POST /host/restart/prepare`; `host.restarting`, `host.low_power`; card `host_restart` | The signed act before an administrator restarts the Mac. No route restarts it |
 | L85b | "Set up" row | `host` | After `permissions` |

@@ -317,7 +317,7 @@ export interface GatewayOptions {
   /** Ports of later lanes to leave out. */
   without?: ('decision' | 'pairingHost')[];
   ledger?: boolean;
-  /** The policy and the engine as `modules.ts` has them, in the place of the fakes. */
+  /** The policy, the agent loop and the engine as `modules.ts` has them, in the place of the fakes. */
   realEngine?: boolean;
   modules?: DaemonModule[];
   /** Registers something as a module of its own, in its `wire`. */
@@ -329,7 +329,7 @@ export interface GatewayOptions {
   buildKind?: StartOptions['buildKind'];
 }
 
-const REAL: ReadonlySet<string> = new Set(['agent-stand-ins', 'policy', 'engine']);
+const REAL: ReadonlySet<string> = new Set([...['models', 'agent-loop', 'policy', 'engine']]);
 
 /** The gateway in a daemon with the real store, on a port of its own, with fakes for the lanes beside it. */
 export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promise<FakeGateway> {
@@ -350,7 +350,11 @@ export async function fakeGateway(t: TestContext, o: GatewayOptions = {}): Promi
       wire(host) {
         g.host = host;
         host.provide('identity', identityOf(identity));
-        if (o.realEngine !== true) {
+        if (o.realEngine === true) {
+          const none = (): Promise<never> =>
+            Promise.reject(new XinuError('provider_auth', 'there is no key'));
+          host.provide('secretSource', { get: none });
+        } else {
           host.provide('engine', g.engine);
           host.provide('pauseSwitch', g.switch);
           host.provide('audit', g.audit);

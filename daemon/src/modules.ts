@@ -6,8 +6,8 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
-import { agentStandIns } from './policy/stand-ins.ts';
 import type { Redactor } from './ports.ts';
+import { agentLoopModule } from './runtime/module.ts';
 import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import type { Health } from './works.ts';
@@ -27,7 +27,7 @@ export const modules = (o: {
   { module: storeModule(o) },
   { module: helperModule(o), whenPaused: true },
   { module: modelsModule() },
-  { module: agentStandIns }, // until L05 brings the agent loop
+  { module: agentLoopModule() },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },

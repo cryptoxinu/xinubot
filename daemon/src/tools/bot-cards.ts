@@ -1,0 +1,56 @@
+import type { Json, Labels } from '@xinu/proto';
+import * as validators from '@xinu/proto/validators';
+import { XinuError } from '../errors.ts';
+import type { CardContent, NewCard, Tx } from '../store/index.ts';
+import type { BotCardKind, BotCards } from './types.ts';
+
+const CHECKS: Record<BotCardKind, (v: unknown) => boolean> = {
+  text: validators.validateTextCard,
+  question: validators.validateQuestionCard,
+  file: validators.validateFileCard,
+  progress: validators.validateProgressCard,
+  table: validators.validateTableCard,
+  trip: validators.validateTripCard,
+  digest: validators.validateDigestCard,
+};
+
+/** The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rule 25). */
+export function botCards(o: {
+  runId: string;
+  threadId: string;
+  labels: () => Labels;
+  commit: (fn: (t: Tx) => void) => void;
+  made?: (id: string) => void;
+}): BotCards {
+  const checked = (kind: BotCardKind, body: Json): CardContent => {
+    const check = Object.hasOwn(CHECKS, kind) ? CHECKS[kind] : undefined;
+    if (check === undefined) throw new XinuError('invalid_argument', 'a tool makes no card of this kind');
+    if (!check(body)) throw new XinuError('invalid_argument', `this is not the body of a ${kind} card`);
+    return { kind, body } as unknown as CardContent;
+  };
+  return {
+    create(kind, body) {
+      const content = checked(kind, body);
+      let id = '';
+      o.commit((t) => {
+        const card = {
+          ...{ threadId: o.threadId, runId: o.runId, createdBy: 'bot', labels: o.labels() },
+          ...content,
+        } as NewCard;
+        id = t.putCard(card);
+      });
+      o.made?.(id);
+      return id;
+    },
+    update(id, body) {
+      o.commit((t) => {
+        const row = t.prepare('SELECT kind, thread_id, created_by FROM cards WHERE id = ?').get([id]);
+        // The card of another thread, or of the engine, is as good as none.
+        if (row === undefined || row['thread_id'] !== o.threadId || row['created_by'] !== 'bot')
+          throw new XinuError('not_found', 'this thread has no such card');
+        const content = checked(row['kind'] as BotCardKind, body);
+        t.updateCard(id, { body: content.body, labels: o.labels() });
+      });
+    },
+  };
+}
