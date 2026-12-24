@@ -150,7 +150,8 @@ of `07-contracts.md`, section 10: `profile` (`name`, `look`, `soul`, `voices[]`)
 name, text }`), `skills[]` (`name`, `files[]`), `automations[]` (without accounts, approval or run log), `plugins[]`
 (name, source, commit: references only), `gettingStarted` and the optional `tools[]`. Seven starters are in
 `recipes/bots/`: `chief-of-staff`, `fundraising`, `work-comms`, `travel`, `life-admin`, `research` and `bot-designer`,
-whose `tools[]` names `bot_admin.create`, `bot_admin.propose_edit` and `bot_admin.read`. The soul of `chief-of-staff` says that work of
+whose `tools[]` names `bot_admin.create`, `bot_admin.propose_edit` and `bot_admin.read`. Each names every tool with an outward effect
+that its texts promise, `files_write` where it works with files of the owner: what is not named is refused, not asked. The soul of `chief-of-staff` says that work of
 more than a few steps goes to a child (R-122).
 
 **Hook:** `onBotCreated(t: Tx, e: { actionId, slug, spaces, recipeBlob? })` runs in the transaction that records the
