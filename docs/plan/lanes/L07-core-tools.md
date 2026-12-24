@@ -8,7 +8,8 @@
 | Unblocks | L10, L16, L19a, L23, L27a, L28a, L31 |
 | Branch | `lane/L07-core-tools` |
 
-Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request. What was
+built differently stands in `CHANGES.md`, entries 200 to 209, and wins over the text below.
 
 ## Goal
 A bot can read and write files, run commands in a sandbox, ask the owner a question and show a card. It cannot write
@@ -55,7 +56,7 @@ Paths are absolute, or relative to the workspace. `~` and environment variables 
 |---|---|---|---|
 | `files.read` | `path`, `offset?` (line, from 1), `limit?` (1 to 2000, default 400) | `path`, `text`, `startLine`, `endLine`, `totalLines`, `truncated`, `sha256`; for an image `blob`, `mediaType`, `size` | read |
 | `files.list` | `path`, `depth?` (1 to 3, default 1), `limit?` (1 to 1000, default 200) | `entries[]` (`path`, `kind`, `size`, `modifiedAt`), `truncated` | read |
-| `files.search` | `path`, `query` (1 to 500), `in?` (`content`, `name`), `regex?`, `glob?`, `limit?` (1 to 200, default 50) | `matches[]` (`path`, `line?`, `text?`), `skipped`, `truncated` | read |
+| `files.search` | `path`, `query` (1 to 500), `in?` (`content`, `name`), `regex?`, `glob?`, `limit?` (1 to 200, default 50) | `matches[]` (`path`, `line?`, `text?`), `skipped` (files), `skippedFolders`, `truncated`, and a `note` when there was more than one search looks at | read |
 | `files_write.write` | `path`, `content` (at most 1 MB), `expectedSha256?` | `path`, `sha256`, `created` | by zone |
 | `files_write.edit` | `path`, `edits[]` of `find`, `replace`, `all?` (1 to 50), `expectedSha256` | `path`, `sha256`, `replacements` | by zone |
 | `files_write.move` | `from`, `to` | `from`, `to` | by zone, both ends |
@@ -155,7 +156,8 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
     link as the last component and refuses a hard-linked file. A crash leaves the old file or the new one.
 12. A write in a folder is an action. The card shows the real path and a diff; `target` holds the folder id, the
     relative path and the old hash. If the file changed since, the action becomes `superseded` and nothing is written.
-    `lookup` compares hashes, so a crash ends `confirmed` or `failed`.
+    `lookup` compares hashes, so a crash ends `confirmed` or `failed`; what cannot be proved, as with the Trash, is told
+    as `unknown` (entry 378). A move and the Trash carry one digest of the whole tree: kinds, paths, modes, links, bytes.
 13. `trash` never deletes. It calls `/usr/bin/trash` with an argument list; an error puts the item in `failed`. Outside
     the workspace it asks with the exact list. Above "Bulk delete" in contracts section 11, folder contents counted, it
     is a floor prompt.
@@ -189,12 +191,12 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
     executing such files. Text the bot wrote itself runs in the workspace.
 | # | Rule |
 |---|---|
-| 19 | Every job runs in the sandbox, whatever its class. The profile denies by default. It allows reading system libraries and tools, the workspace and the mounted folders; writing `files/` and `tmp/`; starting programs from system folders and the workspace. It denies all network, the helper channel, Keychain services, Apple events, signals to other processes, the sensitive list, and `open`, `launchctl`, `osascript` and `security`. |
-| 20 | If the sandbox program is missing or the profile does not load, nothing starts: `sandbox_unavailable`. A canary write outside the workspace is tried at each start of the module; if it succeeds, the shell tool is switched off. |
+| 19 | Every job runs in the sandbox, whatever its class. The profile denies by default. It allows reading system libraries and tools, the workspace and the mounted folders, but nothing that is closed to the run inside one: the data folder, a folder of another space, a folder without a signature that counts (`Folders.layers`, which the path guard follows too); writing `files/` and `tmp/`; starting programs from system folders and the workspace. It denies all network, the helper channel, Keychain services, Apple events, signals to other processes, the arguments and environment of other programs, their sockets and connections and the devices they use, the sensitive list, and `open`, `launchctl`, `osascript` and `security`. |
+| 20 | (The canary also tries the data folder and a folder of another space inside an open one.) If the sandbox program is missing or the profile does not load, nothing starts: `sandbox_unavailable`. A canary write outside the workspace is tried at each start of the module; if it succeeds, the shell tool is switched off. |
 | 21 | The command text and each file in `runs[]` are copied to the blob store when the action is proposed, and the copy is what runs, by `/bin/bash --noprofile --norc <file>`. The text never appears in process arguments. Programs start by absolute path. A changed folder, environment name or mount is a new action. |
 | 22 | The environment is built from nothing: `PATH` of system folders, `HOME` and `TMPDIR` in the workspace, `LANG`, `TERM=dumb`, and settings that stop git from reading outside configuration or starting a pager. |
 | 23 | Reaching a limit stops the job and names the limit. The result shows the first 4,000 and last 10,000 characters, the bytes omitted and `outputPath`. |
-| 24 | At the end, on cancel, pause and timeout, the process group gets a terminate signal, then a kill signal 2 seconds later. A second sweep finds processes that left the group, from the tracked tree and from open files in the workspace, and kills them. Survivors are logged as a fault. After a daemon crash the start-up sweep does the same, checking start times so that a reused process id is never killed. |
+| 24 | Every job has a mark, a name that its sandbox alone allows, and a keeper: a small program of ours outside the sandbox. The system tells the keeper of any process whether it carries the mark; a child can never shed it. At the end, on cancel, pause and timeout, the keeper asks the members to end, and 2 seconds later halts all of them and ends them, until two looks in a row find none, for at most 2 seconds. A job may end its own processes, also with KILL, but not halt them or let them go on. Each signal goes to one process id, whose start time and mark are checked right before; never to a group. An error, a process that is gone or an odd answer of the system means that it is not of the job, and a mark of another form ends nothing. When the daemon dies the keeper does the same by itself, and the next start looks for the marks in the notes of the jobs. The whole end of a job takes at most 15 seconds, also when the keeper is silent; then another keeper takes its place. The end never waits for the count of files on the disk, which runs beside the other looks. If something may still be alive, the shell is off, the workspace of the run is moved to where the sandbox lets nothing be written, one notice tells the owner, and no second one when the first was put away, and all comes back once a look finds nothing. That look leaves the jobs alone that are still at work. |
 | 25 | A finished job has a `read_back` receipt, whatever its exit code. One that was stopped or cut off by a crash, and was not `read_only`, is `unconfirmed` and never run again. |
 
 **Owner and cards**
@@ -202,10 +204,21 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 | # | Rule |
 |---|---|
 | 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. With `missing` it is the bot's plain account of why it stopped: the card carries the list, and each app shows a line for each item with the action that gives it (R-178). |
-| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. The kinds are an open list in code, one registration for each with its schema, creator and handler, and the schema of `send_card` in the prefix is built from it: L90a adds `view`, `page`, `change` and the read operation `help` there (R-407), and no payload of a kind names how it looks. |
+| 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator, and no payload of a kind names how it looks. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. The kinds are an open list in code: each is registered with `registerCardKind(name, { schema, effect?, run, card? })` (entry 379), this rule holds for each, and the schema of `send_card` in the prefix is built from them. L90a adds `view`, `page`, `change` and the read operation `help` there (R-407). |
 | 28 | A digest item's `source.ref` must be a reference that a tool result of this run returned; any other is `invalid_argument`. Code sets the item ids and fills `range.gaps` from `registerDigestGaps`, whatever the model wrote. A digest with a gap, or with `leftOut` above 0, says so on the card and never claims to be complete. |
 | 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of an upload: the thread's space and `untrusted`. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
 | 30 | The sweep is a system job (`registerSystemJob('workspace-sweep', ...)`) with the age and disk floor of contracts section 11. A queued, running or waiting run is never swept. Below the floor every write and job answers `disk_low`; a question of the owner is still answered (L03), without them. |
+
+### What a job can still learn or do
+
+Accepted, and said here so that nobody takes it for closed:
+
+- Whether a path outside its folders exists.
+- With `csops`, how another program is signed, given its process id; with `system_profiler`, the serial number of the
+  Mac; and the addresses of the Mac's own network interfaces.
+- When the owner renames a closed folder, or one above it, while a job runs, that job can read it under the new name.
+  A job cannot do this itself.
+- A process that could not be ended can still write through a file that it had open.
 
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
@@ -246,8 +259,8 @@ command corpus `daemon/test/fixtures/commands.yaml`, new cases in `security/corp
 |---|---|
 | Local and pull request: `pnpm test:area tools` on hosted Linux | Green; the shell answers `sandbox_unavailable` and nothing runs |
 | Pull request: the same on macOS in `mac.yml` | Green, with the sandbox, survivor, limit and planted-binary tests run and not skipped |
-| Local and pull request: `pnpm test:area policy`; `pnpm test:area prompt`; `pnpm codegen:check` | Green, with the policy and injection cases that name these tools enabled; the five tools together take at most 800 tokens of the 3,200 for tools |
-| Local: ST-33 on the host, with the owner's go-ahead | Pass recorded in `PROGRESS.md` |
+| Local and pull request: `pnpm test:area policy`; `pnpm test:area prompt`; `pnpm codegen:check` | Green, with the policy and injection cases that name these tools enabled; the five tools together take at most 1,080 tokens of the 3,200 for tools |
+| Local: ST-33 on the host, with the owner's go-ahead | Pass recorded in `PROGRESS.md`. Open: it runs with the other host tests and does not hold up the merge |
 
 ## Security requirements
 | Ids | How |

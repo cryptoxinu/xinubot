@@ -1,12 +1,9 @@
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
 import { spacesOfFiles } from '../../bots/file-spaces.ts';
 import { frontOf } from '../../bots/front-matter.ts';
-import { putFile } from '../../bots/git/objects.ts';
 import { originsOf } from '../../bots/home-log.ts';
 import { type HomeKind, kindOf, requirePath } from '../../bots/home-paths.ts';
 import type { Home } from '../../bots/home-repo.ts';
@@ -26,6 +23,7 @@ import { starter, starters } from '../../bots/starters.ts';
 import { actionContent } from '../../engine/freeze.ts';
 import { type Reader, readAction } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
+import type { Workspace } from '../../engine/workspace.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { isFromOutside, labelsOfText } from '../../bots/text-origin.ts';
@@ -53,8 +51,7 @@ export interface BotAdminParts extends Makers {
   proposals: () => Proposals;
   policy: () => Pick<PolicyChanges, 'stageFor'>;
   clock: Clock;
-  /** The folder of the workspaces. */
-  workspaces: string;
+  workspace: () => Pick<Workspace, 'write'>;
 }
 
 const text = (maxLength: number) => ({ type: 'string', minLength: 1, maxLength });
@@ -356,7 +353,10 @@ export function botAdmin(o: BotAdminParts): Tool {
       blocked(`a note names its space in its first lines, here: space: ${space}`);
   }
 
-  function exported(args: { bot: string; includeNotes?: boolean }, ctx: ToolContext): ToolResult {
+  async function exported(
+    args: { bot: string; includeNotes?: boolean },
+    ctx: ToolContext,
+  ): Promise<ToolResult> {
     const { recipe, removed } = o.store().readTx((r) => {
       const bot = botHere(r, args.bot, ctx);
       if (args.bot !== ctx.bot && !forOthers(r, ctx.bot, 'export')) blocked('a bot gives only itself away');
@@ -371,19 +371,18 @@ export function botAdmin(o: BotAdminParts): Tool {
     const data = new TextEncoder().encode(recipeText(recipe));
     if (data.byteLength > MAX_RECIPE_BYTES)
       throw new XinuError('invalid_argument', 'the bot is too large for one file');
-    const folder = join(o.workspaces, ctx.runId);
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    putFile(join(folder, name), data, false);
     const labels: Labels = {
       ...o.labels().read(ctx.threadId).labels,
       spaces: [ctx.space],
     };
+    const relPath = `files/${name}`;
+    await o.workspace().write(ctx.runId, data, { relPath, origin: 'agent', labels });
     const { sha256: blob } = o
       .store()
       .tx((t) => o.blobs().putIn(t, data, { mediaType: 'application/json', origin: 'agent', labels }));
     // The owner sees the file before it goes anywhere (rule 27).
     const cardId = ctx.cards.create('file', { blob, name });
-    return answer({ path: name, cardId, removed: removed.map((r) => ({ ...r })) });
+    return answer({ path: relPath, cardId, removed: removed.map((r) => ({ ...r })) });
   }
 
   return {

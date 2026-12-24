@@ -334,7 +334,10 @@ export class PolicyChanges {
       .prepare("SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND target = ?")
       .get([`folder:${body.folderId}`]);
     const { waiting } = this.#open(t, String(row?.['id'] ?? ''));
-    if (waiting.of !== 'folder' || waiting.item.path !== body.path || waiting.item.access !== body.access)
+    const same = (['path', 'access', 'space'] as const).every(
+      (k) => waiting.of === 'folder' && waiting.item[k] === body[k],
+    );
+    if (waiting.of !== 'folder' || !same)
       throw new XinuError('approval_mismatch', 'another folder was signed');
     const applier = applierOf('folder', '');
     if (applier === undefined) throw new XinuError('unsupported', 'no part of this version reads folders');
@@ -344,7 +347,8 @@ export class PolicyChanges {
     this.#o.audit.append(t, {
       kind: 'policy',
       body: {
-        ...{ folderId: body.folderId, access: body.access, deviceId: body.deviceId, keyId: signed.keyId },
+        ...{ folderId: body.folderId, access: body.access, space: body.space },
+        ...{ deviceId: body.deviceId, keyId: signed.keyId },
         policyVersion: policyVersion(t),
       },
     });

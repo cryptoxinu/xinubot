@@ -153,7 +153,7 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     r.register(
       botAdmin({
         ...{ ...makers, store, blobs, redactor, repo: home, edits, proposals, policy },
-        ...{ labels: () => h.port('labels'), workspaces: join(dir.root, 'workspaces') },
+        ...{ labels: () => h.port('labels'), workspace: () => h.port('workspace') },
       }),
     ),
   );

@@ -191,6 +191,10 @@ test('recipe.export_filter', async (t) => {
     return { said, text };
   };
   const all = await out(true);
+  // It stands where the file tools of the bot find it, with what is known of it.
+  assert.equal(all.said.path, 'files/ada.xinu-recipe.json');
+  const known = b.port('workspace').labelsOf(w.run.id, all.said.path);
+  assert.deepEqual([known.origin, known.labels.spaces, known.labels.untrusted], ['agent', ['work'], true]);
   assert.deepEqual(all.text.match(/CANARY[^\\"]*/g), ['CANARY open']);
   assert.ok(!/canary@|acc_|run_everything|grant/i.test(all.text));
   const counts = Object.fromEntries(all.said.removed.map((r) => [r.kind, r.count]));

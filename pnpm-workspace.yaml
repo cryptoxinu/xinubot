@@ -20,3 +20,5 @@ strictDepBuilds: true
 allowBuilds:
   # Its script only swaps a launcher for the binary that the platform package already brings.
   esbuild: false
+  # It would build a native module. Only the grammar as WebAssembly is used, which the package brings.
+  tree-sitter-bash: false

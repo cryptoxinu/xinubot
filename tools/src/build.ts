@@ -1,12 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { basename, join } from 'node:path';
 import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
 import { ROOT, isMain } from './lib.ts';
 
 const PROGRAMS = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
+  { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
 ];
 
@@ -16,6 +18,12 @@ const FILES = [
   ['daemon/src/prompt', 'default-bot'],
   ['.', 'recipes/bots'],
 ] as const;
+
+/** The grammar of the shell and the program that runs it, out of the packages of the daemon. */
+const fromDaemon = createRequire(join(ROOT, 'daemon/package.json'));
+const WASM = ['web-tree-sitter/web-tree-sitter.wasm', 'tree-sitter-bash/tree-sitter-bash.wasm'].map((path) =>
+  fromDaemon.resolve(path),
+);
 
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
@@ -52,10 +60,14 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
     ),
   );
   // The daemon reads these as files, beside the bundle.
-  for (const [from, name] of FILES) {
+  const files = [
+    ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
+    ...WASM.map((from) => ({ from, name: basename(from) })),
+  ];
+  for (const { from, name } of files) {
     const to = join(o.outDir, name);
     rmSync(to, { recursive: true, force: true });
-    cpSync(join(ROOT, from, name), to, { recursive: true });
+    cpSync(from, to, { recursive: true });
   }
 }
 
