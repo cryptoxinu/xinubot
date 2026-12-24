@@ -12,10 +12,11 @@ import { randomFrom, tempRoot } from '../support/temp-store.ts';
 const CHILD = join(import.meta.dirname, '../support/loop-child.ts');
 /** The daemons mostly wait, so there may be more of them than processors are free. */
 const LANES = 10;
+const REASONS = ['tool_calls', 'length', 'end'];
 const KILLS = 100;
 /** Only for one that hangs without a turn to say so; the child finds the rest itself. */
 const LONGEST_MS = 60_000;
-const MESSAGES = ['more', 'one', 'three', 'two'];
+const MESSAGES = ['more', 'one', 'rule', 'three', 'two'];
 const SENDS = ['more-a', 'one-c', 'one-d', 'three-a', 'three-b', 'three-d', 'two-b', 'two-e'];
 const NOTES = ['two-a', 'two-d'];
 
@@ -114,6 +115,19 @@ function check(
       assert.ok(texts.includes(text) || unsure || cut, `${text}: ${JSON.stringify(of)}`);
     }
 
+    // What code answers is there once with the end of its run, and no model was asked, whatever was killed.
+    const handled = all(
+      `SELECT r.state, r.handled_by, (SELECT count(*) FROM cards c WHERE c.run_id = r.id) AS cards,
+         (SELECT count(*) FROM steps s WHERE s.run_id = r.id) AS steps,
+         (SELECT count(*) FROM runs x WHERE x.thread_id = r.thread_id) AS runs
+       FROM messages m JOIN runs r ON r.id = m.run_id WHERE m.client_op_id = 'rule'`,
+    );
+    const once = { state: 'succeeded', handled_by: 'rules', cards: 1, steps: 0, runs: 1 };
+    assert.deepEqual(
+      handled.map((r) => ({ ...r })),
+      [once],
+    );
+
     assert.deepEqual(all("SELECT id, tool, status FROM steps WHERE status = 'started'"), []);
     assert.deepEqual(all("SELECT id FROM reservations WHERE state = 'held'"), []);
     assert.deepEqual(all('SELECT id FROM leases'), []);
@@ -175,11 +189,11 @@ async function whole(parent: string, port: string): Promise<(what: string) => nu
   return (what) => Number(end.said.find((l) => l.startsWith(`${what} `))?.split(' ')[1]);
 }
 
-test('crash.each_point: killed at every commit of a request, an answer, a receipt and a wait, the loop goes on with what follows', async (t) => {
+test('crash.each_point: killed at every commit of a request, an answer, a receipt, a wait and an end, the loop goes on with what follows', async (t) => {
   const parent = dirname(tempRoot(t));
   const port = await startService(t);
   const number = await whole(parent, port);
-  const points = ['ask', 'answer', 'park', 'receipt'].flatMap((p) => [
+  const points = ['ask', 'answer', 'park', 'receipt', 'terminal'].flatMap((p) => [
     `before_${p}_commit`,
     `after_${p}_commit`,
   ]);
@@ -193,15 +207,25 @@ test('crash.each_point: killed at every commit of a request, an answer, a receip
   let kills = 0;
   /** What the model had said last when the answer was stored and nothing had followed from it yet. */
   const last = new Set<string>();
-  await inLanes(LANES, cases, async (c) => {
+  const each = async (c: Case): Promise<void> => {
     const [first] = await killed(parent, port, c);
     if (first?.killed !== true) return;
     kills += 1;
     if (c.name.startsWith('after_answer_commit')) last.add(first.said.at(-1) ?? '');
-  });
+  };
+  await inLanes(LANES, cases, each);
   console.log(`crash.each_point: ${kills} kills in ${cases.length} cases`);
   assert.ok(kills >= cases.length * 0.9, `only ${kills} kills`);
-  for (const reason of ['tool_calls', 'length', 'end']) assert.ok(last.has(`answer ${reason}`), reason);
+  // Conversations go on side by side, so which answer the third commit holds differs from start to start.
+  const answers = cases.filter((c) => c.name.startsWith('after_answer_commit'));
+  const missed = (): boolean => REASONS.some((reason) => !last.has(`answer ${reason}`));
+  for (let again = 1; again <= 4 && missed(); again++)
+    await inLanes(
+      LANES,
+      answers.map((c) => ({ ...c, name: `${c.name} again ${again}` })),
+      each,
+    );
+  for (const reason of REASONS) assert.ok(last.has(`answer ${reason}`), reason);
 });
 
 test(`crash.random_point: the loop is killed at ${KILLS} random writes and points, and nothing is lost or done twice`, async (t) => {

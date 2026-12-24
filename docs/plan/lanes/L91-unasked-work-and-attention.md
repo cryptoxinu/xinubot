@@ -78,7 +78,7 @@ Only these. Do not load the rest of the plan.
 | Drafts, voices, the dispatcher | L13 |
 | Today's full screen and its place in the apps' navigation | L25a, L35b, on the data of this lane |
 | Tasks he teaches, and the offer to turn repeated work into one | the design of section 26 |
-| Screens a bot composes | the design of section 27 |
+| Screens a bot composes | L90 (section 27 of the rulings). Today is composed by no bot: its card and screen are drawn by the kit's parts from `GET /today` alone, and the ten needs of `07-contracts.md`, section 13.21, hold there (R-420: counts and no text on a locked device, in a widget and in a notice) |
 | A watch app, widgets, alarms through silent mode, health data, the phone's place in the background | not built (R-459's table) |
 
 ## Interfaces

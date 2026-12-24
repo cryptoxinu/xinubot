@@ -274,7 +274,7 @@ nothing is taught: the quiet line reads "Not learnt: tasks are off".
 | 55 | At most two sources of a run are in work at once, by code or by a child. A source has 3 minutes, not counting time it waits for the owner. |
 | 56 | A run asks L17 for a tab and takes its place in the line; the place is shown on the source's line. After 15 minutes in line the source ends `not_checked: busy`. |
 | 57 | Pace for a site and person is one row, `site_pace`: one lookup in work, the gap and the count of a day, from the site's entry or the defaults of R-378, point 7. It is shared by every bot and run of that person. |
-| 58 | The run card holds what R-378, point 8, lists: the task and its inputs, one line for each source in his words with one state and at most one button, updated in place from the first second to the end. Rows go into the comparison as they are read. |
+| 58 | The run card holds what R-378, point 8, lists: the task and its inputs, one line for each source in his words with one state and at most one button, updated in place from the first second to the end. Rows go into the comparison as they are read. Both are views of the kit that the engine creates (`07-contracts.md`, section 13.20): this slice registers the source `task` (R-411), and "Not checked" is a row that no cut may drop (R-406). Drawn as example 10 of `docs/design/screens-made-by-bots.html`. |
 
 ### L89d: sites as they are
 
