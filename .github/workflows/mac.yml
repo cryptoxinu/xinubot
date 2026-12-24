@@ -91,8 +91,7 @@ jobs:
             done
           done
       # The client over real HTTP and WebSockets, against a development build of the daemon.
-      - if: hashFiles('daemon/src/gateway/server.ts') != ''
-        env:
+      - env:
           XINU_SERVER: node ${{ github.workspace }}/daemon/src/main.ts
         run: >-
           swift test --package-path apps/shared/Packages/XinuSync --scratch-path "$RUNNER_TEMP/server"
