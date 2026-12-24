@@ -47,6 +47,7 @@ function isSecret(name: string): boolean {
   const [kind = '', id = '', field, ...more] = name.split('.');
   if (more.length > 0 || !ACCOUNT.test(id)) return false;
   if (kind === 'site') return field !== undefined && ACCOUNT.test(field);
+  if (kind === 'provider' && field !== undefined) return ACCOUNT.test(field);
   return field === undefined && ['provider', 'hook', 'connector', 'mcp'].includes(kind);
 }
 

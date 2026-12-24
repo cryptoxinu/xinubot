@@ -20,7 +20,7 @@ import { type PolicyTest, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds, write } from '../support/policy-table.ts';
 import { settled } from '../support/race.ts';
 import { shippedWithHost } from '../support/shipped.ts';
-import { typed } from '../support/temp-store.ts';
+import { NO_LABELS, typed } from '../support/temp-store.ts';
 
 /** One call for each effect that the fixture tools register, by the name of its place. */
 const callsOf = (p: PolicyTest): Record<string, Call> => ({
@@ -146,8 +146,8 @@ test('policy.reachable: the daemon as it ships asks this policy', async (t) => {
   const { runId } = store.tx((t) => {
     t.prepare(
       `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
-       VALUES (?, 'primary', 'work', 'A thread', 1, '{}', '[]', 0)`,
-    ).run([threadId]);
+       VALUES (?, 'primary', 'work', 'A thread', 1, ?, '[]', 0)`,
+    ).run([threadId, JSON.stringify(NO_LABELS)]);
     return t.acceptOwnerMessage({
       ...{ deviceId: idMaker(f.clock)('dev'), clientOpId: 'op1', threadId, blocks: typed('Go on') },
     });

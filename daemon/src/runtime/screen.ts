@@ -1,0 +1,193 @@
+import type { MessageBlock } from '@xinu/proto';
+import { LeaseLost, type RunContext } from '../engine/types.ts';
+import type { DeltaSink } from '../gateway/ports.ts';
+import type { IdPrefix } from '../ids.ts';
+import type { Redactor } from '../ports.ts';
+import type { Store, Tx } from '../store/index.ts';
+
+interface ScreenParts {
+  store: () => Store;
+  redactor: () => Redactor;
+  deltas: () => DeltaSink | null;
+  newId: (p: IdPrefix) => string;
+}
+
+/** Well under what the store takes for one block, as it cleans each of them once more. */
+const BLOCK = 90_000;
+
+/** All blocks of one message, as they are sent. The gateway refuses a message of 1 MB. */
+const MESSAGE_BYTES = 900_000;
+const sizeOf = (b: MessageBlock): number => Buffer.byteLength(JSON.stringify(b)) + 1;
+
+/** One message of an answer as it is stored: each block at its index. */
+interface Part {
+  id: string;
+  blocks: MessageBlock[];
+  bytes: number;
+}
+/** A text on its way, and how much of it was told. The blocks of an answer come one after the other. */
+interface OpenBlock {
+  text: string;
+  told: number;
+}
+
+/** Cuts at a line where there is one near the end, and never inside a character. */
+function pieces(text: string, most: number): string[] {
+  const all: string[] = [];
+  let rest = text;
+  while (rest.length > most) {
+    const line = rest.lastIndexOf('\n', most - 1) + 1;
+    let at = line > most / 2 ? line : most;
+    if (/[\uD800-\uDBFF]/.test(rest.charAt(at - 1))) at -= 1;
+    all.push(rest.slice(0, at));
+    rest = rest.slice(at);
+  }
+  return [...all, rest];
+}
+
+/** What the owner sees of an attended run while it answers: pieces, then whole blocks, then the message (rule 8). */
+export class Screen {
+  readonly #p: ScreenParts;
+  readonly #ctx: RunContext;
+  /** The ids given to the present answer. One that is made again keeps them, so that it takes the old one's place. */
+  #ids: string[] = [];
+  readonly #open = new Map<number, OpenBlock>();
+  /** The messages of the present answer: more than one only when it is too long for one. */
+  #parts: Part[] = [];
+
+  constructor(p: ScreenParts, ctx: RunContext) {
+    this.#p = p;
+    this.#ctx = ctx;
+  }
+
+  /**
+   * After a crash: writes the messages of answers that were kept and never became one. `answers` are the texts of all
+   * answers of the run, oldest first.
+   */
+  repair(answers: readonly string[][]): void {
+    const { run } = this.#ctx;
+    let { written, open } = this.#p.store().readTx((r) => {
+      const bots = r
+        .prepare("SELECT count(*) AS n FROM messages WHERE run_id = ? AND role = 'bot'")
+        .get([run.id]);
+      const told = r
+        .prepare(
+          `SELECT DISTINCT json_extract(payload, '$.messageId') AS id FROM events
+           WHERE thread_id = ? AND type = 'message.block' AND created_at >= ?
+             AND json_extract(payload, '$.messageId') NOT IN (SELECT id FROM messages) ORDER BY seq`,
+        )
+        .all([run.threadId, run.createdAt]);
+      return { written: Number(bots?.['n']), open: told.map((e) => String(e['id'])) };
+    });
+    for (const texts of answers) {
+      // An answer and all its messages are written together.
+      this.again();
+      for (const text of texts) this.#settle(text);
+      if (this.#parts.length > 0 && written >= this.#parts.length) written -= this.#parts.length;
+      else {
+        this.#parts.forEach((p, i) => (p.id = open[i] ?? p.id));
+        open = open.slice(this.#parts.length);
+        this.#store();
+      }
+    }
+    this.again();
+    this.#ids = open;
+  }
+
+  text(index: number, piece: string, done: boolean): void {
+    let block = this.#open.get(index);
+    if (block === undefined) this.#open.set(index, (block = { text: '', told: 0 }));
+    block.text += piece;
+    // One without a word in it is no block, and has no index.
+    if (block.text.trim() !== '') this.#tell(block);
+    if (!done) return;
+    this.#open.delete(index);
+    const { threadId } = this.#ctx.run;
+    const settled = this.#settle(block.text);
+    if (settled.length === 0) return;
+    this.#write((t) => {
+      for (const payload of settled) t.append({ type: 'message.block', threadId, payload });
+    });
+  }
+
+  /** What was shown of the present message does not count; the next one takes its place. */
+  again(): void {
+    this.#open.clear();
+    this.#parts = [];
+  }
+
+  /** The present answer is whole. */
+  end(): void {
+    for (const { text } of this.#open.values()) this.#settle(text);
+    this.#store();
+  }
+  #store(): void {
+    const parts = this.#parts;
+    this.again();
+    if (parts.length === 0) return;
+    this.#ids = [];
+    const { id: runId, threadId } = this.#ctx.run;
+    this.#write((t) => {
+      for (const { id, blocks } of parts)
+        t.putMessage({ role: 'bot', source: 'bot', origin: 'agent', id, threadId, runId, blocks });
+    });
+  }
+
+  /** A sentence written by code, in the place of an answer that did not come. */
+  say(text: string): void {
+    this.again();
+    const id = this.#id(0);
+    this.#ids = [];
+    const { id: runId, threadId } = this.#ctx.run;
+    const blocks: MessageBlock[] = [{ type: 'text', text }];
+    this.#write((t) =>
+      t.putMessage({ role: 'system', source: 'system', origin: 'system', id, threadId, runId, blocks }),
+    );
+  }
+
+  /** The id of the n-th message of the present answer. */
+  #id(n: number): string {
+    return (this.#ids[n] ??= this.#p.newId('msg'));
+  }
+  #tell(block: OpenBlock): void {
+    const { threadId } = this.#ctx.run;
+    const text = block.text.slice(block.told);
+    block.told = block.text.length;
+    if (text === '') return;
+    const at = Math.max(0, this.#parts.length - 1);
+    const blockIndex = this.#parts[at]?.blocks.length ?? 0;
+    this.#p.deltas()?.push({ threadId, messageId: this.#id(at), blockIndex, text });
+  }
+  /**
+   * Puts a finished text behind what is there, as blocks. Cleaning can make it longer, so it is cut afterwards, and
+   * what is told now is the same as what the messages hold in the end. A new message begins before one is too large.
+   */
+  #settle(text: string): { messageId: string; blockIndex: number; block: MessageBlock }[] {
+    if (text.trim() === '') return [];
+    const clean = this.#p.redactor().redact(text, 'store').text;
+    return pieces(clean, BLOCK).map((piece) => {
+      const block: MessageBlock = { type: 'text', text: piece };
+      const bytes = sizeOf(block);
+      let part = this.#parts.at(-1);
+      if (part === undefined || part.bytes + bytes > MESSAGE_BYTES)
+        this.#parts.push((part = { id: this.#id(this.#parts.length), blocks: [], bytes: 0 }));
+      part.blocks.push(block);
+      part.bytes += bytes;
+      return { messageId: part.id, blockIndex: part.blocks.length - 1, block };
+    });
+  }
+
+  /** What was said before a stop is still written while the run ends; nothing is once another worker has it. */
+  #write(fn: (t: Tx) => void): void {
+    const { run } = this.#ctx;
+    try {
+      this.#ctx.commit(fn);
+    } catch (e) {
+      if (!(e instanceof LeaseLost)) throw e;
+      this.#p.store().tx((t) => {
+        const now = t.prepare('SELECT state, generation FROM runs WHERE id = ?').get([run.id]);
+        if (now?.['state'] === 'running' && now['generation'] === run.generation) fn(t);
+      });
+    }
+  }
+}

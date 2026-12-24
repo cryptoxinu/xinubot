@@ -298,9 +298,9 @@ The ladder has these rungs, in order (R-060):
 | Rung | Way | From |
 |---|---|---|
 | 1 | The account's connector, when the question is about an account | Phase 3 |
-| 2 | The model vendor's own search, when the current provider has one and policy allows | Phase 3 |
-| 3 | Free search providers, for the web and, where offered, for X | Phase 3 |
-| 4 | Paid search providers, X search included, under the limits | Phase 3 |
+| 2 | The model vendor's own search, when the current provider has one and policy allows | Phase 2 (R-458) |
+| 3 | Free search providers, for the web and, where offered, for X | Phase 2 |
+| 4 | Paid search providers, X search included, under the limits | Phase 2 |
 | 5 | A public search page in the agent's browser, for the web or for X, in an empty browser context without the space's cookies | Phase 4 |
 | 6 | The owner's signed-in session in the agent's profile, for a site the owner has connected | Phase 4 |
 | 7 | A hand-off to the owner | Phase 4 |
@@ -881,13 +881,14 @@ X70 to X75 are Xinu Bot additions. A row records what a client shows. It does no
 
 | # | Feature | Mark | Reason | Xinu Bot equivalent |
 |---|---|---|---|---|
-| 72 | Routines | Must | Proactive work is an owner ask | Automations. One that costs nothing and only tells the owner needs no approval (R-155); a reminder is the plainest of them (R-165) |
+| 72 | Routines | Must | Proactive work is an owner ask | Automations. One that costs nothing and only tells the owner needs no approval (R-155); a reminder is the plainest of them (R-165); in Phase 2 since R-458 |
 | 73 | Routine triggers | Must | Time, mail, calendar, Slack first; others follow | Triggers in Arch 11 |
 | 74 | Routine hygiene: test, history, auto-pause | Must | Prevents silent spending | `occurrences`, budgets, auto-pause with holds that end with their cause; a cost line on every job, and the offer to turn a job into code (R-166) |
-| 75 | Notifications with per-bot settings | Must | Needed for approvals and reminders | Push, quiet hours, daily cap |
+| 75 | Notifications with per-bot settings | Must | Needed for approvals and reminders | Push, quiet hours, daily cap. One function decides for all bots whether a thing is a row, a card or a notice, counts what he did with the last ones, and answers "What did you hold back?" (R-437 to R-441) |
 | 76 | Needs-you counts | Must | Shows waiting work at a glance | Counts from the inbox |
-| 77 | Daily or weekly update | Must | Main organising habit for work | One morning card at 07:30 with the night's mail in it, and a Sunday review |
+| 77 | Daily or weekly update | Must | Main organising habit for work | One morning card at 07:30 with the night's mail in it, and a Sunday review that code writes (R-455) |
 | 78 | Suggested tasks and routines | Should | Useful once history exists | Proposals in the inbox |
+| 78a | Work nobody asked for | Must | Owner ask of 2026-12-23: the bots act first, on reminders, the calendar and tracking above all | Twelve kinds of find made by code that ships, each prepared before he is told and ended with one tap; reminders in any wording that a device still fires when the host is down; the calendar's checks; tracking by a sentence or a picture; one "Today". Section 28 of the rulings (R-430 to R-459), lane L91: the first part in Phase 2, the rest in Phase 3 |
 
 ### 4.7 Memory, usage and app
 
@@ -985,6 +986,7 @@ X70 to X75 are Xinu Bot additions. A row records what a client shows. It does no
 
 **Daily, at the end of Phase 3.** Chat, files, a sandboxed shell, approvals, cost and crash recovery; bots with memory
 and voices; mail, calendar, contacts, Slack, texting, trackers, search, fetch and automations, on API-key models.
+Search, fetch, reminders and the first part of what the bots do unasked are there from the end of Phase 2 (R-458).
 Scenarios S1 to S5, S7, S8, S10, S11 and S13 pass in full, and files, pictures, documents and finding a file
 are in. S6 passes for the rungs that need no browser. If spike E5 shows
 that an account the owner depends on needs the browser, the browser service moves into Phase 3.

@@ -320,7 +320,7 @@ private struct Spy: NamespaceHandling {
   }
 
   @Test(arguments: [
-    "", "provider", "provider.", "provider.a.b", "provider.a/b", "provider.é", "site.a", "other.a",
+    "", "provider", "provider.", "provider.a.", "provider.a.b.c", "hook.a.b", "provider.a/b", "provider.é", "site.a", "other.a",
     "daemon.identity ", "daemon", "state", "provider.-a",
   ])
   func otherNamesDoNotExist(name: String) {
@@ -328,6 +328,14 @@ private struct Spy: NamespaceHandling {
     #expect(code { try secrets.put(name, .string("x")) } == .policyBlocked)
     #expect(code { try secrets.store(name, "{}") } == .policyBlocked)
     #expect(code { try secrets.delete(name) } == .policyBlocked)
+  }
+
+  @Test(arguments: ["provider.openai", "provider.openai.acc_1"])
+  func theKeyOfAProviderOrOfOneProfileIsSetAndRead(name: String) throws {
+    try secrets.put(name, .string("canary"))
+    #expect(try secrets.get(name) == "canary")
+    try secrets.delete(name)
+    #expect(code { try secrets.get(name) } == .notFound)
   }
 
   @Test func aSignInIsNeitherSetNorReadWithoutASignature() throws {

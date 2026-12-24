@@ -14,12 +14,12 @@ interface Options {
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */
-export const shipped = (o: Options, link?: HelperLink): ModuleEntry[] =>
+export const shipped = (o: Options, link?: () => HelperLink): ModuleEntry[] =>
   modules({
     ...{ address: { port: 0 }, shutdown: () => undefined, parts: () => [], ...o },
     link() {
       if (link === undefined) throw new Error('no Xinu Host in this test');
-      return link;
+      return link();
     },
   });
 
@@ -29,5 +29,5 @@ export async function shippedWithHost(
 ): Promise<{ helper: FakeHelper; entries: ModuleEntry[] }> {
   const helper = new FakeHelper({ fixtures: {} });
   const link = await connectHelper({ transport: helper.transport, clock: o.clock, log: o.log });
-  return { helper, entries: shipped(o, link) };
+  return { helper, entries: shipped(o, () => link) };
 }
