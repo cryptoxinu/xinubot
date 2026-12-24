@@ -234,6 +234,9 @@ test('citations.unknown_ref: a mark becomes the source that the run found, and n
     'In code `a[s1]` it stays, and [s1](x) too.',
   );
   assert.equal(await show('[s1]', x.p.child(w.run.id)), '[source not found]');
+  // A view draws no links, and says the site.
+  const named = x.p.port('citations').named(w.run.id, 'Good [s1], and [s2, s9]. A [list] stays.');
+  assert.equal(named, 'Good (example.com), and (news.example.com, source not found). A [list] stays.');
   // In a table, and nowhere else on it, by the code that makes the card.
   await x.call(w, 'send_card', { op: 'table', columns: ['Tent', 'Source'], rows: [['Two', '[s2] [s9]']] });
   const [card] = x.p.cards('table');

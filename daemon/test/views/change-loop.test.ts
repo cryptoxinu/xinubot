@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, View } from '@xinu/proto';
+import type { DaemonModule } from '../../src/host.ts';
 import { says } from '../support/loop-lab.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { type ViewLab, only, sends, textAt, viewLab } from './lab.ts';
@@ -191,4 +192,21 @@ test('view.page: what a card of the same answer warns of stands on its page too'
   lab.x.script.add(sends('page', page([list])), says('Here.'));
   await lab.x.ask(lab.thread, 'Only the list');
   assert.equal(lab.views().at(-1)?.body.blocks.length, 1);
+});
+
+test('view.sources: a mark of a source is the name of its site, as a view draws no links', async (t) => {
+  const web: DaemonModule = {
+    ...{ name: 'sources', core: false, requires: [] },
+    wire: (h) =>
+      h.provide('citations', {
+        load: () => Promise.resolve(),
+        render: (_: string, text: string) => text,
+        named: (_: string, text: string) => text.replace('[s1]', '(tents.example)'),
+      } as never),
+  };
+  const view = { title: 'Tents', blocks: [{ type: 'text', id: 'a', text: 'Two people fit [s1].' }] };
+  const lab = await viewLab(t, [sends('view', { view }), says('Here.')], [], [web]);
+  await lab.x.ask(lab.thread, 'Which tent?');
+  const block = lab.views()[0]?.body.blocks[0];
+  assert.equal(block?.type === 'text' && block.text, 'Two people fit (tents.example).');
 });

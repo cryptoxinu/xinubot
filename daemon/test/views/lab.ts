@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { JsonObject, View } from '@xinu/proto';
+import type { DaemonModule } from '../../src/host.ts';
 import { sendCardTool } from '../../src/tools/cards/send-card.ts';
 import type { Tool, ToolResult } from '../../src/tools/types.ts';
 import { viewsModule } from '../../src/views/module.ts';
@@ -42,14 +43,19 @@ export interface ViewLab {
 }
 
 /** The real store, engine, loop and module of the views, and a bot that says what the turns say. */
-export async function viewLab(t: TestContext, turns: Turn[], tools: Tool[] = []): Promise<ViewLab> {
+export async function viewLab(
+  t: TestContext,
+  turns: Turn[],
+  tools: Tool[] = [],
+  more: DaemonModule[] = [],
+): Promise<ViewLab> {
   const results: ViewLab['results'] = [];
   const told = ({ content, isError = false }: ToolResult): void => {
     const [facts = '', more = ''] = content.flatMap((b) => (b.type === 'text' ? [b.text] : []));
     results.push({ isError, facts: facts.startsWith('{') ? (JSON.parse(facts) as JsonObject) : {}, more });
   };
   const x = await loopLab(t, turns, {
-    ...{ modules: [viewsModule()], tools },
+    ...{ modules: [viewsModule(), ...more], tools },
     // Every module has registered its cards by then.
     extend: (h) => h.extend('toolRegistry', (r) => r.register(sendCard(told))),
   });

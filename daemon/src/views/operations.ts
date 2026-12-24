@@ -106,7 +106,7 @@ class BotViews {
   }
 
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
-    const clean = this.#clean(given);
+    const clean = this.#clean(given, ctx.runId);
     const lacks = asPage ? this.#unsaid(clean, ctx.runId) : [];
     const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
@@ -129,7 +129,7 @@ class BotViews {
   }
 
   async change(given: Json, ctx: ToolContext): Promise<ToolResult> {
-    const asked = this.#clean(given);
+    const asked = this.#clean(given, ctx.runId);
     const before = this.#mine(asked, ctx);
     if ('faults' in before) return said(before, '', true);
     const change = isObject(asked) ? asked : {};
@@ -224,8 +224,16 @@ class BotViews {
   }
 
   /** Without secrets, before anything of it is looked at or kept. */
-  #clean(given: Json): Json {
-    return this.#p.host().port('redactor').redactJson(given, 'store').value;
+  /** Without secrets, and with the site of each source that a text names as `[s3]`. */
+  #clean(given: Json, runId: string): Json {
+    const h = this.#p.host();
+    const sources = h.optional('citations');
+    const named = (v: Json): Json => {
+      if (typeof v === 'string') return sources?.named(runId, v) ?? v;
+      if (Array.isArray(v)) return v.map(named);
+      return isObject(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, named(x)])) : v;
+    };
+    return h.port('redactor').redactJson(named(given), 'store').value;
   }
 
   async #around(
