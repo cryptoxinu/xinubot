@@ -499,11 +499,15 @@ bot returns what it has, with citations and a list of what failed. Nothing promi
 automated access. Cache: per space, 15 minutes for news and 24 hours otherwise; a query from a private context is not
 cached across spaces. In Phase 3 the ladder has the rungs that need no browser.
 
-**R-061. Browser profiles.** One profile folder and one Chrome instance per space, started on demand. The tab limits are
-global across both. One account per site per space at launch.
+**R-061. Browser profiles.** One profile folder per space. One Chrome is open at a time for each installation, started
+on demand; a change of space closes it and opens the other profile, except while the owner looks at the view or has
+taken over: work in the other space then waits. Pictures are taken at scale 1. The tab limits are
+global. One account per site per space at launch. (Amended by R-246: it was one Chrome instance per space.)
 
 **R-062. Browser life cycle.** (The control session and its 15 minutes are replaced by R-199.) States: `active`,
-`grace` (ten minutes after the last lease or pin ends; a pinned tab keeps its lease), `stopped`. The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
+`grace` (two minutes after its last use, which is the last action in a tab or the end of the last lease; a pinned
+tab keeps its lease, and Chrome is never closed while the owner looks at the view or has taken over), `stopped`.
+(Amended by R-246: the grace was ten minutes.) The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
 limits; one over the limit is closed. At most two tabs are pinned for a challenge, for up to 24 hours. A live-view
 control session lasts 15 minutes and can be renewed; it is separate from the lease. After a restart, references are
 stale, a pinned challenge is reported as lost (`challenge_lost`, card state `lost`), a page is reopened only by address,
@@ -1342,6 +1346,383 @@ first is that of the Personal mail account. Several mail accounts may be connect
 real Slack workspace: L22 is built against the fake and a test workspace, journey S5 passes there, no phase gate waits
 for a real workspace, and its samples in the second draft review are pasted ones. Slack is not a critical account in the
 sense of spike E5 until a workspace is connected.
+
+## 16. Rules for a second person on the same host
+
+A second person can have a bot of their own on a host that already carries one, with nothing mixed between the two.
+These rules settle how. They were revised after the audit of the first design (CHANGES 90): the first delivery is one
+hosted person, and each rule below answers a finding of that audit. The reasons and the alternatives are in
+`03-decisions.md`, D80 to D89. Each rule names the test that proves it; the tests are in lanes L70 and L71.
+
+**R-240. One owner for each installation.** An installation is one person's whole Xinu Bot: one account of the
+operating system, one Xinu Host, one daemon, one store, one set of keys and one set of paired devices. It has exactly
+one owner, and every rule of this plan that says "the owner" means the owner of that installation. A second person
+never becomes a user inside an installation: no table, type, route, event or file gains a field whose meaning is which
+owner, tenant or installation a row belongs to. People an owner writes to, and the users of a connected account, are
+content and stay as they are. A second person gets an installation of their own. Test: ST-173.
+
+**R-241. The operator.** The person who administers a machine is its operator. On the owner's own host the owner is
+both operator and owner of the first installation. A **hosted installation** is one whose owner is not the operator.
+The operator makes, stops, starts, limits and retires hosted installations with one command, `xinu-install`. The
+operator is never a device, a key or a role inside a hosted installation: nothing the command holds can read, chat,
+approve, pair or change a rule there. The operator's own installation stays the ordinary product: no act of the
+command names it, reads it or changes it. Test: `operator.no_role`.
+
+**R-242. The registry.** A hosted installation exists on a host through one record in a registry that root owns and
+only `xinu-install` writes. The record binds what cannot be mistaken: the account's own identifier and number, the
+identifier of its data volume, a generation, the role `hosted`, its loopback port, its published port, and the folder
+of its release (`07-contracts.md`, section 14).
+
+- The operator's own installation is not in the registry and never reads it. It runs on the defaults of today whether
+  the registry exists or not, so adding, losing or damaging a record cannot move it.
+- A hosted installation starts only on its own record. At its first start its helper stores the generation and the
+  volume's identifier in its own Keychain. From then on a record that is missing, unreadable, a duplicate, or that
+  names another account, volume or generation means no start, with the reason `registry`. No default folder is ever
+  made in its place.
+- A generation is used once on a host. A removed record leaves a marker without any detail of a person, so a port, a
+  release folder or a number is never given to another installation, and an old record put back is refused.
+- Every act of the command reads the account, the volume and the generation again before it does anything, under one
+  lock for the host. An act that destroys shows the account, the first characters of the volume's identifier and the
+  generation, and the operator types them.
+- The helper checks the volume again when it is mounted again and before it reopens a path, and stops the writers
+  when it goes (R-260).
+- Whether an installation is signed out, locked or gone is read from the system by a root service (R-246), never
+  from a file that the installation wrote before it stopped.
+
+Test: ST-168.
+
+**R-243. Nothing is shared by accident.** Two installations on one host share only what this table lists as shared.
+"Own by account" means that the system keeps the thing for each account; it is proven once on the host with both
+accounts signed in (ST-178), since a path convention does not bind every library, the browser or the system.
+
+| Thing | Settled as | By what means |
+|---|---|---|
+| Account, home, data volume, Keychain | Own | R-260. A hosted volume also has a size limit. Its Keychain does not sync |
+| Helper, daemon, the app's program files | Own | A copy of the app for each installation, in a folder that root owns (R-254). The daemon is the helper's child over a socket pair without a name |
+| Store, `home/`, blobs, logs, workspaces, browser profiles, runtimes, staging, snapshot, temporary files, caches | Own | On the data volume. The helper gives the daemon and every child a home, a temporary folder and a cache folder there, so a program that follows the environment writes there too |
+| Port and published port | Own | The registry. A taken port stops the start; no other port is picked (SEC-010) |
+| Identity on the wire | Own | Each daemon ends TLS itself under a key its apps pinned (R-244) |
+| Named sockets, lock files | Own, with one exception | Only in `run/` on the data volume. The exception is the host's lock for heavy jobs (R-246): an empty file of root that no installation can write and that says taken or free, nothing else |
+| Clipboard, crash reports of the account, login items, application group, search index | Own by account | Kept by the system for each account. Our code reads and writes no clipboard and puts no text into a crash report (SEC-117). The volume is never indexed |
+| Vendor programs and their sign-ins | Own | Installed inside the data volume, in the sandbox of R-272, with a settings folder of their own, so a sign-in of another account is never found |
+| Backup relay, destination and recovery key | Own | R-252, R-253 |
+| Push key | Own key, same developer team and topic | R-245 |
+| Nightly jobs | Own hour | From the registry, so heavy jobs do not start together |
+| macOS, Chrome's program files, the private-network client | Shared | One copy for the host, owned by root. An update of one of them is an event for every installation |
+| The app's identity: bundle identifier, developer team, and the permissions macOS gives for the whole machine | Shared | So a hosted installation refuses in code what such a permission would open (R-250) |
+| Processor, memory, start disk | Shared, by rule | R-246 |
+| Names, arguments, times and sizes of processes; the system log; the system's own diagnostics | Shared, accepted | Nothing private is an argument, an environment value or a log line of ours (accepted risks 60 and 41) |
+| What a person copies by hand, and which account they sign in to at a service | A person's act | No account boundary decides it. The set-up shows which account a service reports and asks (R-248) |
+
+**R-244. Reach.** Each installation listens on its own loopback port, and the operator publishes it on its own port of
+the private network as a plain forward. On a host that carries a hosted installation, every daemon ends TLS itself
+with a key of its own. An app pins that key at pairing and checks it in the handshake of every connection, so a
+request that reaches another installation after a changed forward, a reused port or a reconnect ends before one byte
+of it is sent. A hosted person does not join the operator's private network: they have one of their own, the operator
+shares the host with them as one machine, and a rule of the operator's network lets that person's devices reach their
+own published port and nothing else.
+
+- The hosted daemon accepts no connection until `xinu-install reach` has read the forward and found it exact: one
+  published port, one target, the installation's own loopback port, and no public exposure. The helper reads it again
+  at each start and each hour, and a difference stops the listener with the reason `reach`.
+- The command never changes the network's rules. It prints them, and the invitation of R-255 is printed only after
+  the check has passed.
+- At joining the person's app tries every TCP port of the host once, and a short fixed list each week after. Any
+  port but its own that answers sets `reach_open`: the installation accepts no input until it is closed. An open
+  service is a fault to remove, never a number to accept.
+- Logs hold no network identity of a person.
+
+The person learns the host's name on the private network. The operator may see the person's sign-in address there and
+when their devices connect, never what they send. Tests: ST-161, ST-169.
+
+**R-245. One app, one pairing.** There is one build of the iPhone app and one of the Mac app, and it holds nothing of
+any owner: no address, no name, no key.
+
+- **One pairing, kept by the client's own state.** An app is paired to one daemon key. Its mirror, drafts, files,
+  outbox, ledger ids, audit head, extension data and keys belong to that pairing and are opened under no other. A new
+  key for the same bot is accepted only from the daemon it already pinned. After a restore the daemon has a new key:
+  the app moves to it only when the new daemon proves that it holds the pairing's own secret, before the app says
+  which device it is or hands over a ledger id. Every other code is refused with `already_paired` until a wipe has
+  finished. The app writes each step of such a change down first, and after a failed wipe or a crash it stays locked
+  to the old pairing. Test: ST-174.
+- **Push.** Every installation of a host sends under the same developer team and topic, each with a key of its own
+  that never leaves the host. A hosted installation sends no push until its key has been checked for environment,
+  topic and a key id of its own, and until a device address is registered under one pairing and ends with it. A push
+  body is sealed for the pairing. An app that cannot open one shows a fixed line and changes no badge, preview or
+  action. A phone unpaired while offline can still receive such an empty line from its old bot until that bot drops
+  the address. Until push is on, the app says so in Health and the person opens it to see what waits.
+- **Distribution.** A hosted person joins as a tester of a real beta, invited by e-mail, never by a public link. The
+  review build has an invented demo of its own and never a person's data. A test build stops opening 90 days after
+  its upload; the app says so 14 days before; the bot goes on working on the host meanwhile and nothing is lost. A new
+  build is uploaded by day 60. The path after the beta is the owner's decision (`01-product.md`, question 42), and no
+  one is told to rely on the beta beyond it. The Mac app does not expire.
+
+The app carries the developer team of whoever published it, and that team sees the tester's e-mail address, the
+sessions and the crash reports a tester shares. The notice of R-247 says so. Tests: `app.one_bot`, ST-167.
+
+**R-246. Capacity.** macOS reserves no memory for an account and has no hard limit for one. So capacity is a service
+level that is measured and kept by rules, never a promise of the system. The first host was measured: it has room
+for two installations, the operator's own and one hosted, and for no third. Another host is measured before it hosts.
+
+1. **The budget.** Each installation on a shared host has one budget for everything of its account: one figure at
+   rest and one with every part at its limit. It keeps to it through the limits of its parts. The host's reserve is
+   twice the working budget and one heavy job.
+2. **Admission.** `add` and `start` admit a hosted installation only when a measurement of this host exists that is
+   younger than the figure below, holds the host's busiest work, and shows the reserve free. An unknown figure, a
+   measurement that was cut short by pressure, or a missed target of the operator's own installation refuses.
+   `limits` checks again. A second hosted installation is refused with the words "This computer has room for one
+   hosted bot."
+3. **What is counted.** The whole account: helper, daemon, browser, vendor programs and every child, at their limits
+   together, with what the signed-in session itself costs. Spike E13 measures that session first. Above the figure
+   below, the whole budget is worked out again before anybody is invited.
+4. **Who watches.** A small root service of the app, `xinu-warden`, with no network and no input from any
+   installation, measures each hosted account and the host and publishes one of three levels to the hosted
+   installation: `green`, `amber`, `red`. The level comes from free memory with the file cache and from the growth
+   of swap, because the system's own pressure sign came too late in the measurement.
+5. **The order in which work gives way.** The hosted installation gives way first, and chat never. At `amber` it
+   starts no background work and no heavy job. At `red` it also closes its browser after the current step and starts
+   no longer job. A message of its owner is answered at every level. A page that waits for the person, or holds a
+   form half filled, is kept until `red`; then the person is told that it was closed. Work goes on by itself after
+   the calm period. The operator's own installation is never slowed or stopped for a hosted one; its own rule for a
+   loaded host stays as it is.
+6. **Over its budget.** When the hosted account stays over its working budget, the warden stops every process of that
+   account. It may start again after the calm period. After repeated stops it stays off until the operator starts it.
+7. **One heavy job on the host at a time.** Conversion and parsing of files, index runs, backups and large shell
+   jobs are heavy. Chat and a browser within its limits are not. An installation runs a heavy job only while it
+   holds the host's one lock: an empty file that root owns and no installation can write, made by `xinu-install`,
+   opened for reading and locked through the system. It says taken or free and nothing else: no name, no content, no
+   reason. A holder lets go after each slice, and a holder that crashes loses it at once. A waiter waits for the time
+   below, then goes on if its level allows and postpones otherwise. So the lock is a courtesy and never a
+   permission: an installation that held it for ever would delay the other's heavy jobs by that wait and stop
+   nothing. It is the one thing of ours that two installations share (R-243). Where no hosted installation was ever
+   added, the file does not exist and nothing waits.
+8. **Priority.** No daemon is ever put into the system's background class: under load that made answers wait for
+   seconds. A heavy job may run with a lower `nice`, and a hosted installation's heavy jobs lower than the
+   operator's own.
+9. **No virtual machine inside the reserve.** While a hosted installation is switched on, neither installation runs
+   a virtual machine or a container machine out of the reserve. They are off for the hosted one (R-250). The
+   operator's own guest starts only when the room measured at that moment holds its whole size beside the reserve;
+   otherwise its view says `host_busy`.
+10. **The browser,** for every installation: pictures at scale 1; at most three tabs; one open Chrome for each
+    installation, whatever the number of spaces, with the profiles still apart; closed two minutes after its last
+    use, but never while its owner looks at the live view or has taken over; known advertising hosts blocked in the
+    installation's own proxy, with a switch for each site when a page breaks. R-061 and R-062 are amended to this.
+11. **Disk.** A hosted installation writes only to its volume, and the volume's limit stops it before the host is
+    short. Inside the limit it keeps a floor for its journal, its audit log and an orderly stop, and it confirms
+    only what is durably written. The warden also watches the start disk and the hosted account's home there: under
+    the host's floor the hosted installation is stopped first.
+12. **What each person sees.** The hosted person sees in the thread and in Health: "The computer is busy. I can
+    answer, but browsing and longer jobs wait." If the account was stopped or is switched off, Health says so with
+    the time, in fixed words. They never see a figure or a name of anything else on the host. The operator sees in
+    `list` the level, the hosted account's memory now and at its peak, the stops of the last day and whether it is
+    switched off. The operator's own Health shows a notice when memory was short, with the days and times and no
+    word about what the other installation did. `red` on three days of one week means that it no longer fits: the
+    notice then says to free memory on the host or to give the person a Mac of their own.
+
+| Figure | Value, from the measurement of the first host |
+|---|---|
+| Installations on a host | 2: the operator's own and 1 hosted |
+| One installation at rest; with every part at its limit | 1.7 GB; 3.5 GB |
+| Inside that: the signed-in session; daemon restarted above; helper; browser stopped above; embedding model and one runtime session awake | 1.5 GB; 400 MB; 60 MB; 1.2 GB; 0.3 GB |
+| One heavy job, for the whole host | 1 GB |
+| The host's reserve for both | 8 GB |
+| The signed-in session alone, above which the budget is worked out again | 2.5 GB |
+| Age of a measurement that admits; its length | 30 days; 24 hours that hold the host's busiest work |
+| `amber`: free memory with the file cache under | 9 GB for 3 minutes |
+| `red`: the same under, or written to swap | 7 GB for 3 minutes; more than 200 MB in 10 minutes |
+| Calm period before work goes on or an account starts again | 10 minutes |
+| Stop of the hosted account: over its working budget for | 30 seconds |
+| Stops that switch it off | 3 in 24 hours |
+| Days with `red` in one week that mean it no longer fits | 3 |
+| Heavy job: longest slice with the lock; longest wait for it | 2 minutes; 10 minutes |
+| The operator's own first answer under a hosted load, against alone; its lost messages | at most 1.5 times; 0 |
+| Size limit of a hosted volume; floor inside it | 30 GB; 2 GB |
+| Free start disk under which a hosted installation is stopped; its home there | 100 GB; at most 1 GB |
+| Guaranteed size of the operator's own volume | 60 GB |
+| Runs at once in a hosted installation | 2 |
+
+Tests: ST-163, ST-164.
+
+**R-247. What the operator can do and see, and what the person signs.** In normal use the operator sees what
+`xinu-install list` prints: for each hosted installation its number, the name of its system account, its state from a
+fixed list, its app version, the level, disk used and limit, memory now and at its peak, the stops of the last day, the
+time of the last start, the time the last backup copy left the host, and whether it waits for a sign-in after a
+restart. The command shows no name of a bot, a thread or a connected account, no count of messages, no provider and no
+spend, and has no act that reads the store, the keys or the screen. That is a limit on what the command prints. It is
+no limit on an administrator.
+
+Code cannot hold an administrator to anything. So a hosted person reads the notice before pairing and signs it after,
+in the app, in words the app holds and the daemon cannot change:
+
+"This bot runs on a computer that [name] looks after. It is not on a computer of yours.
+
+What they could do if they chose to: read everything your bot knows, your messages, files, sign-ins and the backups
+kept on that computer; change your bot or its software; add a device to it; copy it; stop it. The app gives them no
+button for this and tells you what it notices, but it cannot notice everything, and nothing can make it impossible.
+
+What they see in normal use: that your bot runs, its version, how much disk and memory it uses, when it started and
+when your last backup copy left. Your address on the private network and when your devices connect. Your e-mail
+address as a tester of the app, when you use it, and crash reports if you share them. If they pay for your model: how
+much you use, when and with which model, and at some providers what you wrote.
+
+What others see: sites and services see their internet address behind what your bot does.
+
+Your bot can be slow, or stopped, when that computer is busy or off.
+
+Your recovery key is made on this phone, and only you have it. Keep it, and the backup copy your phone saves, in
+places of your own. With both you can leave at any time.
+
+On a Mac of your own, none of this would apply: nobody but you could look in."
+
+The signed body names the notice's version, the digest of the words shown, the daemon's key and the host's name, so it
+holds for this host and this operator only. After a move, a restore elsewhere or a new version of the words it is
+pending again. Until it is signed a hosted installation answers only the routes of the list in `07-contracts.md`,
+section 14: the greeting, pairing, its own state, the notice itself, health in fixed words, unpairing and Stop. Every
+other route answers `notice_pending`, reading, uploading and streaming included. No job runs, no model is asked and no
+secret is stored. The app shows no composer, draft, attachment or secret form until then. An app too old to know the
+current words is refused with `client_too_old`. The order after pairing is: notice, ledger, synchronisation, "Set
+up". The row stays in Settings with the acts of the operator. In turn the hosted person is never an administrator of
+the host, has no login to it and reaches nothing on it but their own port. Tests: ST-165, ST-170.
+
+**R-248. Accounts and money.** Every sign-in inside an installation is in its owner's own name. That holds for a
+vendor's plan as well: the same vendor runtime the operator uses is installed once more inside the hosted
+installation and signed in with a plan or a seat of the hosted person's own. The login of another person is never
+used, the operator's included: the vendors forbid sharing an account and sending another person's requests through
+one, a block would stop both bots, and both people's text would lie in one account.
+
+Who pays is a separate and ordinary choice, made in "Set up" for each provider entry: "I pay" or "Paid by the person
+who runs this computer". The operator pays either for a plan or seat in the hosted person's name, or for an API key
+made in a workspace or project of its own with a ceiling set at the provider. The hosted person enters the key in
+their own app. The set-up shows the account the service reports, where it reports one, and the person confirms that
+it is theirs before first use and after every new sign-in. A ceiling at a provider can act late and can be passed.
+The installation's own spending limits are the nearer brake, and the payer ends a key by revoking it. Nothing here
+promises a cut-off. Mail, calendar, Slack and Telegram are connected through registrations that the hosted person
+makes in their own name, with the guides every owner uses. Test: ST-177.
+
+**R-249. Life cycle.** `xinu-install` has these acts and no others: `add`, `reach`, `list`, `stop`, `start`, `limits`,
+`place`, `remove`. Each act that changes something is written once to a log that root owns, with an operation id, the
+time it was asked, the time it took effect or failed, and the result. `list` and the checking part of `reach` change
+nothing and are not logged.
+
+1. **Add.** After admission (R-246) one command makes the standard account, the data volume with its size limit, the
+   record, a copy of the app in the installation's own release folder and its start at sign-in, and undoes each step
+   if a later one fails. It prints what only the operator can do: sign in to the new account once, publish the port,
+   share the machine, add the network rule.
+2. **Reach.** R-244. Then the invitation.
+3. **Join.** R-255.
+4. **Stop and start.** `stop` takes effect whether or not anything can be told to the person. The reason shown is one
+   fixed sentence. `start` checks admission again and never starts an installation that the warden switched off
+   without saying so.
+5. **Place.** R-254.
+6. **Leave and remove.** Leaving starts with the person: in the app they make a last backup, their device carries and
+   checks it, and they sign that they have their copy or that they give the data up. `remove` then does, in this
+   order: quiet the work; take away the published port and check that it is gone; let the installation end each
+   connection at its service while it still has its keys and the way out, for a set time; delete keys, start item,
+   volume, home, account, release folder and record; ask the operator to end the share and the rule and to say so.
+   What a service did not confirm is listed for the person to end by hand. Without the person, `remove --discard`
+   does the same after the operator typed that the data is given up. The command writes a receipt outside the
+   installation: what was removed and when, what could not be confirmed, and what stays with others.
+7. **Apart.** No route, event, card, bot or connection of one installation names another. Two installations have no
+   channel to each other: no bot of one can consult, message or hand off to a bot of the other.
+
+Removal takes away the managed data, keys and reach that the plan lists. It does not promise that nothing remains:
+the system's own diagnostics, a snapshot or backup of the host that the operator made, the tester record at the app's
+publisher and the logs of services may outlast it, and the receipt says so. An export by the operator and a move done
+by the operator are not built: the person's own copy and key are the way out (R-252). Tests: `lifecycle.add_remove`,
+ST-166, `apart.no_channel`.
+
+**R-250. What a hosted installation has, and what it does without at first.** It has what its owner's phase has
+built: chat, its own bots and memory, its own browser, mail and calendar through its owner's own registrations, files
+in its workspace, reminders and routines, and a vendor runtime of its own. Off in the first delivery: virtual
+machines, containers, local models, control of the host's screen and input, the Mac's own stores for texts, calendar,
+contacts, reminders and notes, the folders of the host, a node or any other machine joined to it, approval on a Mac
+that runs Xinu Host, and every export run by the operator or on a schedule. The daemon refuses these when it hands
+out work and the helper refuses them again, whatever permission the system holds for the app, because some
+permissions are given to an app for every account at once. A path that cannot be closed this way stays unbuilt for a
+hosted installation. Test: ST-172.
+
+**R-251. Size and order.** The first delivery is one hosted person on a host, and no second. It is no hosting
+service: there is no sign-up, no billing and no directory of installations. Lanes L70 and L71 never go before a lane
+of the owner's own phase that is ready. The harness of L71 lands with each slice. L70a makes and removes an empty
+hosted installation on invented data and a fake model. L70b lets a person join, recover, agree to a new build and
+leave, and passes the whole journey S30 on invented data. Real data waits for R-256. L70c adds the release lane's
+snapshot and its way back after a change of the store, and comes with that lane. One sentence stays true and is in the notice: on a Mac of their own the person would be
+the only one who could look in.
+
+**R-252. Recovery belongs to the person.** In a hosted installation the recovery key is made and shown in the
+person's own app and never at the host's window. The app derives the working key from it and hands that to the
+helper through the secret form; the recovery key itself is stored nowhere. The running host can open its own backup
+sets, and the notice says so.
+
+- **A copy off the host.** The nightly set is written to a relay folder on the installation's own volume. A paired
+  device of the person fetches the sealed files and saves them in a place the person picked on that device, checks
+  every digest and the set's seal, and tells the daemon. Health shows the time the last copy left the host and turns
+  to `late` after the figure of section 14. The app asks for a place that is not only on the phone.
+- **Before real data.** One whole set has left the host and been checked on the person's device, part of the key was
+  typed again, and the light test passed. Within 7 days, and then every 90, the person types the whole key and the
+  app checks it against the copy.
+- **A lost phone.** From another paired device the person revokes it. If it was the only one, the operator stops the
+  installation on the person's word. A new phone is enrolled only with the code at the host and with proof of the
+  recovery key typed on that phone; all earlier devices, approval keys and push addresses then end.
+- **A lost key, host running.** On a paired device the person makes a new key. A new set under it is made, carried
+  and checked before the old sets and the old key go.
+- **No key and no running bot** is a loss, and the page of R-276 says so in those words.
+- **Leaving without anyone.** The Mac release has a tool that opens a carried copy with the recovery key, with no
+  daemon, no network and no account anywhere, and writes the memory files, the database and the attachments into an
+  empty folder.
+
+Test: ST-175.
+
+**R-253. A restore names its source.** For every installation: a set is restored only into an empty installation,
+and the owner names the source by typing its recovery key. The set, the destination's format file and the claim must
+carry that key's fingerprint, and the owner confirms the source installation and the set's time as shown. Everything
+is checked in staging before a live file, a claim or a key changes; the new installation id is taken in one step at
+the end. In normal writing a destination whose claim is another installation's, or cannot be read, is refused
+whatever its epoch. A claim moves only through such a restore. A restore without its deletion ledger stays paused and
+local (R-267). What a set leaves out, browser sign-ins and workspace files among them, is listed before the person
+leaves a host. Test: ST-162.
+
+**R-254. Each installation has its own release.** Each installation runs its own copy of the app from a release
+folder of its own that root owns, moves to a new build on its own, with its owner's signature for that release
+(R-263), its own backup and snapshot taken while its helper still runs, and its own way back to the build before.
+There is no joint switch: the operator's own update does not touch a hosted copy, and a hosted one does not touch
+the operator's. Placing a build in a root-owned folder needs an administrator, which for a hosted installation is
+the operator: `place` checks the build as SEC-144 says, checks that the installation itself made ready for exactly
+that build, records how the installation ran before, stops it, puts the new build beside the old and starts it. A
+build that is not healthy in time stays down as `needs_operator`; `place --back` returns to the build before, which
+restores its own snapshot when the store had changed. Nothing switches back by itself, and an installation that was
+stopped before stays stopped after. What the app still forces every installation to share is in R-243: its identity
+with the permissions of the whole machine, macOS, Chrome and the private-network client. If spike E13 finds that two
+copies of the app cannot start side by side, each in its own account, no person is hosted until that is solved; one
+shared copy with a joint update is not the fallback. Test: ST-171.
+
+**R-255. Joining.** A hosted person joins from an invitation that `xinu-install reach` prints for the operator to
+send: the published address, the hashes of the daemon's identity key and TLS key, the mark `hosted` and the name the
+operator gave themselves. The app opened from it shows the notice first. It then accepts only a pairing code of that
+daemon, checks over the pinned connection that the daemon says `hosted` and has no owner yet, and refuses anything
+else before the pairing completes. Both screens name the role beside the six digits: "your own bot on this Mac" or
+"a hosted bot", so the wrong window is seen on both sides. A hosted installation that has an owner enrols a further
+device only by that owner's approval key, or with the recovery proof of R-252. Xinu Host shows a pairing code only
+when the checks of R-267 pass in that account. Test: ST-179.
+
+**R-256. Before a hosted person's real data.** Until every line holds, a hosted installation runs on invented data
+and a fake model only, and no key, account or personal text is entered.
+
+1. Spikes E13 and E14 each say yes in the direction their briefs name. An open question, or a run cut short by
+   pressure, is a no. Without the separate volume there is no hosted installation: the fallback of R-260 has no size
+   limit.
+2. The host rows of the isolation suite pass with two real accounts (L71), the rehearsal of ST-178 included.
+3. The rehearsal on locked real devices (R-275) has passed, with a hosted pairing among its cases.
+4. A copy carried by a device has been restored on another Mac, and the loss of the only phone has been rehearsed
+   without the operator's help beyond the one code (ST-175).
+5. A cold restart has been rehearsed: nobody signed in, one account signed in, the screen locked, the operator away
+   (ST-176). After a restart every installation counts as offline until the disk is unlocked, its account is signed
+   in, its volume is checked and its services answer; the phone's own notice of a quiet host covers the wait.
+6. Capacity is measured and admits (R-246). Reach is checked and the device's own scan is clean (R-244). Both
+   installations of the host use the pinned connection.
+7. The person can leave: L70b's gate holds a whole retirement.
+
+Push may still be off. Test: the gate of L70b.
 
 ## 17. Freedom inside a balance, reminders, and the systems a bot builds
 
