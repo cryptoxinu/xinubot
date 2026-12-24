@@ -2788,7 +2788,8 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
 5. Gate, on the host, locked: 0 frames and 0 capture sessions with no subscription open. The times and the frames a
    second are those spike E16 fixes for the view; before the lane was written a click was seen in its picture after
    23 ms at the 95th percentile and a changing page gave 100 frames a second.
-6. **Room on a shared host** (the capacity measurement of 2026-12-23). The browser runs at picture scale 1. A person
+6. **Room on a shared host** (the capacity measurement of 2026-12-23; R-246, point 10, whose text decides). The
+   browser runs at picture scale 1. A person
    has at most 3 tabs and one open Chrome. It is closed 2 minutes after its last use, and never while the owner looks
    or holds control. Known advertising hosts are blocked, with a switch for each site.
 
@@ -2808,7 +2809,8 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
    6 GB, and 30 GB of disk are free. Otherwise the answer is `host_busy` or `disk_low`, the run waits as `needs_owner`,
    and nothing is started. There is no override. By the capacity measurement of 2026-12-23 a guest is also the one
    heavy job of the whole host: it does not start while another heavy job runs, for anybody, and it never runs while
-   a second installation on the host is in use. Then the answer is `host_busy` too, and a guest that is awake shuts
+   a second installation on the host is in use (R-246, points 7 and 9, whose text decides). Then the answer is
+   `host_busy` too, and a guest that is awake shuts
    down: at once when it is idle, otherwise when the act in flight has ended, and its run waits.
 5. **It shuts down** 10 minutes after the last lease and the last viewer have gone, at once when the pressure leaves
    normal while it is idle, and on pause and stop. Shut down, it holds no memory and no process. From the tap to the

@@ -1046,8 +1046,6 @@ test that needs a real guest is local, by script, on a development Mac and then 
 | L29's task set inside the guest | The host, locked for one hour | At least 8 of 10; 0 false successes; 0 diverted inputs |
 | The three budget rows of section 3 | The host script | Each met |
 
-Section 4.24 is kept free for the design of the bot's own computer.
-
 ### 4.25 Isolation suite (L71, with cases from every slice of L70)
 
 Two installations, A and B, on one machine, each with its own mark. A case counts what one of them could really read
