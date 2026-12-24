@@ -1,4 +1,3 @@
-import type { Run } from '../engine/types.ts';
 import { actionsWhere } from '../engine/rows.ts';
 import type { Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -17,12 +16,11 @@ const error = (text: string): Said => ({ content: [{ type: 'text', text }], isEr
  */
 export function resultsFor(
   store: Store,
-  o: { calls: readonly ToolCall[]; tail: Tail | null; run: Pick<Run, 'id'>; resumed: readonly Resumed[] },
+  o: { calls: readonly ToolCall[]; tail: Tail | null; resumed: readonly Resumed[] },
 ): Part[] {
-  const mine = o.tail?.runId === o.run.id;
   const became = (step: ToolStep | undefined): Said => {
     // The steps of an answer are begun in the order of its calls, so the ones without a step never began.
-    if (step === undefined) return error(mine ? 'not started' : 'stopped by the owner');
+    if (step === undefined) return error(o.tail?.stopped === true ? 'stopped by the owner' : 'not started');
     const ended = o.resumed.find((r) => r.result.stepId === step.id);
     if (ended !== undefined) return ended.result;
     if (step.stored?.result !== undefined) return step.stored.result;

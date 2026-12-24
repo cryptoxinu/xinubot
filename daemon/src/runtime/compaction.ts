@@ -1,4 +1,4 @@
-import { LeaseLost, type RunContext } from '../engine/types.ts';
+import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
 import type { ModelInfo, ModelRef } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -195,6 +195,7 @@ export class Compactor {
         ];
       }
     } catch (e) {
+      if (e instanceof LegEnded) throw e;
       if (e instanceof LeaseLost && o.ctx.signal.aborted) return;
       log().error('runtime.flush', e, { run: ctx.run.id });
     } finally {

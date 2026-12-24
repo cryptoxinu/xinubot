@@ -2,7 +2,7 @@ import type { ErrorCode, Json, Labels, Origin } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { ContentBlock } from '../models/types.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
-import type { ToolWait } from './types.ts';
+import type { ToolWait, Unsupported } from './types.ts';
 
 /** What the blob of a tool step holds. Without a result the call still waits. */
 export interface StoredCall {
@@ -21,6 +21,7 @@ export interface StoredResult {
   origin: Origin;
   labels: Labels;
   code?: ErrorCode;
+  unsupported?: Unsupported;
   /** The blob with the whole of a long result. */
   full?: string;
 }

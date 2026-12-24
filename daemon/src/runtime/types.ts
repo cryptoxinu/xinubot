@@ -54,7 +54,7 @@ export type RuntimeEvent =
 
 /**
  * One instance for each session. `send` yields the events of one turn and ends with `done`, except that a `waiting`
- * ends it too. `interrupt` makes a turn under way end with `interrupted`.
+ * ends it too. `interrupt` makes a turn under way end with `interrupted`. It throws only `LegEnded`, which it passes on.
  */
 export interface AgentRuntime {
   start(spec: SessionSpec): Promise<SessionHandle>;

@@ -5,6 +5,7 @@ import { LeaseLost } from '../../src/engine/types.ts';
 import type { Tool, ToolResult } from '../../src/tools/types.ts';
 import { atWork, rest, until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { type ToolTest, factsOf, fakeTool, textIn, toolStart, words } from '../support/tool-start.ts';
 
 type Does = NonNullable<Parameters<typeof fakeTool>[1][string]['does']>;
@@ -224,4 +225,56 @@ test('executor.wait: a call that waits is parked whatever its effect, and nothin
     assert.equal(textIn(ended?.result ?? words('')), 'the helper is back: child', effect);
     await w.end();
   }
+});
+
+test('executor.outcome: what the owner allowed on a card is sent by the engine, and its run is told so and not that it failed', async (t) => {
+  let account = '';
+  const facts = (): Promise<ReturnType<typeof factsOf>> => {
+    const to = { channel: 'text', account, chat: 'chat-1', participants: ['sam'] };
+    const target = { ...to, membersDigest: 'm', attachments: [] };
+    return Promise.resolve(factsOf({ account, target, payload: new TextEncoder().encode('Hello') }));
+  };
+  const card = fakeTool('fixture', { card_send: { effect: 'external_effect' } }, { facts });
+  // The engine has the effect `fixture.card_send` as its own; the tool comes from a source beside it.
+  const source = {
+    pattern: 'fixture*',
+    search: () => Promise.resolve([]),
+    resolve: () => Promise.resolve(card),
+  };
+  const module = fakeModule('cards-of-the-test', {
+    core: true,
+    wire: (h) => {
+      h.extend('toolRegistry', (r) => {
+        r.addSource(source);
+      });
+    },
+  });
+  const x = await toolStart(t, [], { more: { more: [module] } });
+  account = x.account;
+  const w = await atWork(x);
+  assert.equal((await x.call(w.ctx, 'fixture', { op: 'card_send' })).wait?.needs, 'approval');
+  const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+  x.approve(id);
+  const [mine] = await x.executor.resume(w.ctx);
+  assert.deepEqual([states(x), card.ran.length], [['approved'], 0]);
+  assert.deepEqual([mine?.result.isError, mine?.result.code], [false, undefined]);
+  assert.match(textIn(mine?.result ?? words('')), /allowed.*sends it itself.*not gone out yet/s);
+  await w.end();
+});
+
+test('executor.ask_again: a card that was held back is asked for with the effect that was judged', async (t) => {
+  const x = await toolStart(t, [fakeTool('desk', { keep: { effect: 'internal_write' } })]);
+  const w = await atWork(x);
+  await x.call(w.ctx, 'desk', { op: 'keep' });
+  const asked: unknown[] = [];
+  const ask = x.policy.requestApproval.bind(x.policy);
+  x.policy.requestApproval = (p) => {
+    asked.push(p.effect);
+    return ask(p);
+  };
+  const card = x.store.readTx((r) => String(r.prepare('SELECT id FROM cards').get()?.['id']));
+  x.tx((tx) => tx.updateCard(card, { state: 'expired' }));
+  await x.executor.resume(w.ctx);
+  assert.deepEqual(asked, ['internal_write']);
+  await w.end();
 });

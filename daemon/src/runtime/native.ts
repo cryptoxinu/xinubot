@@ -1,5 +1,5 @@
 import type { ErrorBody } from '@xinu/proto';
-import { LeaseLost, type RunContext } from '../engine/types.ts';
+import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { ContextPolicy, ModelControl, ModelInfo, ModelRef } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
@@ -175,6 +175,8 @@ export class NativeRuntime implements AgentRuntime {
     try {
       yield yield* this.#turn(input, ctx);
     } catch (e) {
+      // Not the end of the work: whoever runs it in legs begins the next one.
+      if (e instanceof LegEnded) throw e;
       if (e instanceof LeaseLost || ctx.signal.aborted) {
         yield done('interrupted');
         return;
@@ -205,7 +207,7 @@ export class NativeRuntime implements AgentRuntime {
     this.#tell(turn, resumed);
     const calls = callsOf(this.#history.at(-1));
     if (calls.length > 0) {
-      const results = resultsFor(store(), { calls, tail, run: ctx.run, resumed });
+      const results = resultsFor(store(), { calls, tail, resumed });
       const [head, ...rest] = turn.next;
       turn.next =
         head?.role === 'user'

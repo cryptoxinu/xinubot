@@ -1,7 +1,7 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
 import type { ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
-import { LeaseLost, type LimitName } from '../engine/types.ts';
+import { LeaseLost, LegEnded, type LimitName } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { IdPrefix } from '../ids.ts';
@@ -50,6 +50,7 @@ export class Worker implements RunWorker {
     try {
       return await this.#execute(ctx, screen);
     } catch (e) {
+      if (e instanceof LegEnded) throw e;
       if (e instanceof LeaseLost || ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
       this.#p.log().error('runtime.run', e, { run: run.id });
       const known = e instanceof XinuError;

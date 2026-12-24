@@ -94,6 +94,7 @@ export class StepRecords {
       content: full === undefined ? out.content : cutResult(out.content, full),
       ...{ isError: out.isError === true, origin, labels: flags },
       ...(out.code === undefined ? {} : { code: out.code }),
+      ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
       ...(full === undefined ? {} : { full }),
     };
     const value: StoredCall = { ...this.of(at), result, ...(at.late === undefined ? {} : { late: at.late }) };

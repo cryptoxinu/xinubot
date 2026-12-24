@@ -27,6 +27,18 @@ export interface Operation {
   engineOnly?: true;
   /** Only these are tried again by a transport; never a send (R-102). */
   idempotent?: true;
+  /** It cannot be done in this build at all: the row of `Tool.notYet` that says why. It is never judged and never run. */
+  notYet?: string;
+}
+
+/** Why something cannot be done (R-339). */
+export interface Unsupported {
+  /** Not in this build; forbidden by a rule; the owner has to do one thing first; or every way was tried. */
+  kind: 'not_built' | 'not_allowed' | 'needs_you' | 'no_route';
+  /** One or two sentences for the owner: what is missing, the rule and who can change it, the one thing, what was tried. */
+  what: string;
+  /** Of `not_built`: the lane that brings it. */
+  lane?: string;
 }
 
 export interface Tool {
@@ -41,6 +53,8 @@ export interface Tool {
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
   /** Subject, target, account, risks. A tool without it cannot have an external effect. */
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
+  /** All that this tool may say of what it cannot do, by a name of its own. */
+  notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */
   lookup?(op: string, action: Action): Promise<'applied' | 'not_applied' | 'unknown'>;
   /** The progress line, written by code. */
@@ -92,6 +106,11 @@ export interface ToolResult {
   /** Of an error: it is proved that nothing was done. */
   applied?: false;
   wait?: ToolWait;
+  /**
+   * It could not be done, and nothing was: the row of `Tool.notYet` that says why. The executor puts the words of the row
+   * in the place of `content`, so neither the model nor an argument has a part in them.
+   */
+  notYet?: string;
 }
 
 /** The kinds of card that a tool may make, in its own thread. */
@@ -111,6 +130,8 @@ export interface Called extends ToolResult {
   stepId: string;
   /** Set when the tool did not run or failed: `policy_blocked`, `invalid_argument`, `timeout` and so on. */
   code?: ErrorCode;
+  /** With the code `unsupported`, from the table of the tool. */
+  unsupported?: Unsupported;
 }
 export interface Resumed {
   callId: string;
@@ -123,7 +144,7 @@ export interface Resumed {
 /**
  * The only caller of `Tool.run`, for every runtime. It keeps the order itself: calls that a runtime makes at once are
  * started in the order they were made, at most four reads side by side and everything else alone. It throws only
- * `LeaseLost`; whatever else goes wrong is a result that the model can read. A result with `wait` ends the turn.
+ * `LeaseLost` and `LegEnded`; whatever else goes wrong is a result that the model can read. A result with `wait` ends the turn.
  */
 export interface ToolExecutor {
   call(c: ToolCall, ctx: RunContext): Promise<Called>;

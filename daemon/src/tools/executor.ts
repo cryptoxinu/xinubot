@@ -1,5 +1,6 @@
 import type { Effect, Json } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
   type Action,
@@ -23,12 +24,14 @@ import {
   type Outcome,
   brokenOff,
   called,
+  cannot,
   failure,
   fieldsOf,
   outcomeOf,
   refOf,
   refused,
   said,
+  sendsItself,
   stopped,
   targetOf,
   told,
@@ -223,6 +226,7 @@ export class Executor implements ToolExecutor {
       const op = Object.hasOwn(tool.operations, at.operation) ? tool.operations[at.operation] : undefined;
       if (op === undefined || op.engineOnly === true)
         return refused('invalid_argument', `${tool.name} has no such operation`);
+      if (op.notYet !== undefined) return cannot(tool, op.notYet);
       at.limits.allow(op.timeoutMs ?? TOOL_MS);
       return { tool, op };
     } catch (e) {
@@ -394,7 +398,10 @@ export class Executor implements ToolExecutor {
       // The same content was asked for again, so the call waits for that action (rule 17).
       if (typeof next === 'string') return waiting(row(next).expiresAt);
       const a = row(actionId);
-      return SENT.has(a.state) ? told(a, ran) : failure(e);
+      if (SENT.has(a.state)) return told(a, ran);
+      if (!(e instanceof XinuError) || e.code !== 'conflict') return failure(e);
+      // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
+      return a.state === 'approved' && byOwner(a) && sentByEngine(a) ? sendsItself() : told(a, ran);
     }
   }
 
@@ -405,7 +412,7 @@ export class Executor implements ToolExecutor {
     o: { signal?: AbortSignal; effect?: Pick<ToolContext, 'key' | 'approved'> } = {},
   ): Promise<Outcome> {
     try {
-      return await at.limits.run(
+      const out: Outcome = await at.limits.run(
         async (signal) =>
           await tool.run(at.operation, structuredClone(at.args), {
             ...this.#context(at, signal),
@@ -413,6 +420,7 @@ export class Executor implements ToolExecutor {
           }),
         o.signal,
       );
+      return out.notYet === undefined ? out : cannot(tool, out.notYet);
     } catch (e) {
       if (e instanceof LeaseLost) throw e;
       const quiet = e instanceof EffectNotApplied || e instanceof Stopped;
@@ -527,9 +535,10 @@ export class Executor implements ToolExecutor {
     if (!shown) {
       const payload = await readBlob(this.#p.blobs(), action.payloadBlob);
       const { id, runId, stepId, tool, operation, target, machine, labels, account = null } = action;
+      // The effect that was judged is kept among the facts.
       const facts = { ...action.facts, target, machine, labels, account, payload };
       const given = { ...facts, runId, stepId, actionId: id, tool, operation };
-      return this.#settle(at, null, await this.#ask(at, { ...given, effect: 'external_effect' }, action));
+      return this.#settle(at, null, await this.#ask(at, { effect: 'external_effect', ...given }, action));
     }
     return this.#settle(at, null, waiting(action.expiresAt));
   }

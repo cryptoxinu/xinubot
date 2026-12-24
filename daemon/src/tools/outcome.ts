@@ -4,10 +4,10 @@ import { XinuError } from '../errors.ts';
 import { TOOL_CALL } from './call.ts';
 import { NeverBegun, Stopped } from './limits.ts';
 import type { StoredResult } from './stored.ts';
-import type { Called, ToolResult, ToolWait } from './types.ts';
+import type { Called, Tool, ToolResult, ToolWait, Unsupported } from './types.ts';
 
 /** `ours`: the text was written here, so it has no labels to declare. */
-export type Outcome = ToolResult & { code?: ErrorCode; ours?: true };
+export type Outcome = ToolResult & { code?: ErrorCode; unsupported?: Unsupported; ours?: true };
 
 export const said = (text: string, code?: ErrorCode): Outcome => ({
   content: [{ type: 'text', text }],
@@ -17,6 +17,13 @@ export const said = (text: string, code?: ErrorCode): Outcome => ({
   ...(code === undefined ? {} : { code }),
 });
 export const refused = (code: ErrorCode, text: string): Outcome => said(`${code}: ${text}`, code);
+/** What a tool cannot do, in the words of its own table (R-339). Nothing was done. */
+export function cannot({ name, notYet = {} }: Pick<Tool, 'name' | 'notYet'>, row: string): Outcome {
+  const unsupported = Object.hasOwn(notYet, row) ? notYet[row] : undefined;
+  if (unsupported === undefined) throw new XinuError('tool_failed', `${name} has no such row in notYet`);
+  const text = `unsupported (${unsupported.kind}): ${unsupported.what}`;
+  return { ...said(text, 'unsupported'), unsupported, applied: false };
+}
 export const stopped = (): Outcome => said('stopped by the owner');
 
 /** What the model may read about any failure. The message of a stranger's error can hold anything. */
@@ -58,6 +65,14 @@ export function told(a: Action, ran: Outcome | null): Outcome {
   return { content, origin, receipt, isError: false, ...(labels === undefined ? {} : { labels }) };
 }
 
+/** What the owner allowed on a card belongs to the engine: it sends it when the time to take it back is over. */
+export const sendsItself = (): Outcome => ({
+  ...said(
+    'the owner has allowed this, and Xinu Bot sends it itself when the time to take it back is over. It has not gone out yet; do not make this call again',
+  ),
+  isError: false,
+});
+
 export function fieldsOf(args: unknown): { op: string; rest: Json } {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return { op: '', rest: args as Json };
   const { op, ...rest } = args as Record<string, Json>;
@@ -76,6 +91,7 @@ export const refOf = (stepId: string, w: ToolWait): string =>
 export const called = (stepId: string, r: StoredResult): Called => ({
   ...{ stepId, content: r.content, isError: r.isError, origin: r.origin, labels: r.labels },
   ...(r.code === undefined ? {} : { code: r.code }),
+  ...(r.unsupported === undefined ? {} : { unsupported: r.unsupported }),
 });
 
 /** An action as its row alone tells of it, when no result of the tool is at hand. */

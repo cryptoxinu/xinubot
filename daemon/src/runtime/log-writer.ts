@@ -1,6 +1,6 @@
 import type { Labels } from '@xinu/proto';
 import { withDeadline } from '../clock.ts';
-import { LeaseLost, type RunContext } from '../engine/types.ts';
+import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
@@ -206,6 +206,7 @@ async function byModel(p: LogWriterParts, o: LogOrder, earlier: string): Promise
     const notes = parseNotes(whole);
     return lineCount(notes) === 0 ? null : notes;
   } catch (e) {
+    if (e instanceof LegEnded) throw e;
     if (!(e instanceof LeaseLost)) p.log().error('runtime.log', e, { run: o.ctx.run.id });
     return null;
   } finally {
