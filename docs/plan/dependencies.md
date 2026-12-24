@@ -61,3 +61,17 @@ they are pinned.
 
 Both models are fetched by digest when a release is built and copied into our own release, so that a file withdrawn at
 its source changes nothing. `check:licences` gains these rows with L12.
+
+## Services
+
+Search services and page readers, chosen by L16. Terms and prices were read on 2026-12-23 at the pages of each service.
+None is asked without a key or an entry that the owner listed. Prices live in the price book, dated.
+
+| Service | Behind | Price | Terms that matter |
+|---|---|---|---|
+| Tavily | `daemon/src/web/providers/free.ts` | 1,000 searches a month free | it may train on what it is sent; the guide for its key has to tell the owner |
+| Exa | `daemon/src/web/providers/paid.ts` | 7 dollars for 1,000 searches | none found that forbids keeping results |
+| xAI, X search | `daemon/src/web/providers/xai.ts` | 5 dollars for 1,000 posts, 10 for 1,000 profiles, and tokens | no cap of its own |
+| Anthropic and OpenAI, their own search | `daemon/src/web/providers/model.ts` | 10 dollars for 1,000 searches, and tokens | as for their models |
+| Jina Reader | `daemon/src/web/fetch/reader.ts` | free without a key, 20 requests a minute | off until the owner lists it as a `reader` |
+| Brave Search | not taken | | forbids keeping its results |
