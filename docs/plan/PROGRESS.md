@@ -77,7 +77,7 @@ Trial data only. No real account is connected.
 | L16 | Search and fetch | done | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | done | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |
 | L89a | Tasks: teach and save | todo | | | | | | | | After L27a and L12. Its gate uses a set of 200 sentences that the auditor writes and the builder never sees (R-374) |
-| L13a | Voices | todo | | | | | | | | The owner's 30-draft review is at the phase gate, not here |
+| L13a | Voices | done | | | | | Tests of the lane through the whole daemon, 2026-12-24 | | | Voice files, the resolver, exemplars, the lint, the writing call, drafts and their cards, corrections that count from the next draft on, samples by pasting. Open: the samplers and people of mail, Slack and texts (L20a, L22, L23), the screens `voices-start` and drafts (L09b, L25a), anything that sends (L13b). The owner's 30-draft review is at the phase gate, not here |
 | L14 | Bots working together | todo | | | | | | | | |
 | L34 | Backup, restore and the revocation ledger | todo | | | | | | | | Its gate holds one full restore on a clean account before any real data |
 | L36a | Connections: registry and sign-in | todo | | | | | | | | Both suites, Google and Microsoft 365 (R-146) |
