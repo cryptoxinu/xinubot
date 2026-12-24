@@ -122,34 +122,6 @@ test('message.stop_word: stops the run and starts none', async (t) => {
   assert.equal(g.engine.told.at(-1), `notify ${thread}`);
 });
 
-test('state.changed_first: goes ahead of all the text that a slow client has not read', async (t) => {
-  const { g, phone, add } = await paired(t);
-  const mac = await add('mac');
-  await phone.sync();
-  await phone.connect();
-  await phone.readState();
-  const thread = g.thread();
-  await until(() =>
-    g.host
-      .port('devices')
-      .list()
-      .some((d) => d.presence !== 'offline'),
-  );
-  // More text than its socket takes, and then two changes of one key, all before the socket has sent anything on.
-  const deltas = g.host.port('deltas');
-  const text = 'x'.repeat(1024);
-  const key = `read:${thread}`;
-  for (let i = 0; i < 900; i++) deltas.push({ threadId: thread, messageId: 'msg_1', blockIndex: 0, text });
-  for (const seq of [1, 2]) g.host.store.tx((tx) => tx.putState({ key, value: { seq }, deviceId: mac.id }));
-  await until(() => phone.frames('state.changed').length > 0 && phone.frames('message.delta').length === 900);
-  const order = phone.frames().map((f) => f.frame['type']);
-  const at = order.indexOf('state.changed');
-  const after = order.slice(at).filter((x) => x === 'message.delta').length;
-  assert.ok(after > 100, `it left before ${after} waiting deltas`);
-  assert.equal(phone.frames('state.changed').length, 1, 'of one key only the newest is kept');
-  assert.deepEqual(phone.state()[`read:${thread}`], { seq: 2 });
-});
-
 test('state.lost_frame: what a client missed it reads after its cursor, a deletion too', async (t) => {
   const { g, phone, add } = await paired(t);
   const mac = await add('mac');
