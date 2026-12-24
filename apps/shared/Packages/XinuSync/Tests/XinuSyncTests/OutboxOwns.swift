@@ -14,9 +14,9 @@ import XinuStore
 
   private func clean() { try? FileManager.default.removeItem(at: folder) }
 
-  private func device() async throws -> Device {
+  private func device(_ clock: any Clock<Duration> = QuickClock()) async throws -> Device {
     await daemon.add(thread: plainThread())
-    return try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+    return try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder), clock: clock)
   }
 
   private func files(_ count: Int, _ workspace: Workspace) async throws -> [MessageBlock] {
@@ -170,7 +170,8 @@ import XinuStore
   /// The app leaves the screen with a message on its way. That still goes out, and then the app stands still.
   @Test func leavingTheAppFinishesTheMessage() async throws {
     defer { clean() }
-    let device = try await device()
+    // The time that the app gives itself is not shortened here.
+    let device = try await device(ContinuousClock())
     let workspace = try await device.open()
     await daemon.turn { $0.line.isHeld = true }
     try await workspace.send(try await files(2, workspace), in: thread)

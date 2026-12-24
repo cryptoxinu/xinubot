@@ -174,7 +174,7 @@
     }
 
     /// A client reads the stream.
-    public var isWatched: Bool { !sockets.isEmpty }
+    public var isWatched: Bool { sockets.values.contains { !$0.isClosed } }
     /// Streams that were ended here.
     public private(set) var cuts = 0
 
@@ -1025,6 +1025,9 @@
     private let continuation: AsyncThrowingStream<String, any Error>.Continuation
     private let onText: @Sendable (FakeSocket, String) async -> Void
     private let headers: [String: String]
+    private let closed = Mutex(false)
+    /// The client has let go of it.
+    var isClosed: Bool { closed.withLock { $0 } }
 
     init(
       _ device: DeviceId, _ headers: [String: String],
@@ -1047,6 +1050,9 @@
         throw TransportError.hostSilent
       }.value
     }
-    func close() { continuation.finish() }
+    func close() {
+      closed.withLock { $0 = true }
+      continuation.finish()
+    }
   }
 #endif

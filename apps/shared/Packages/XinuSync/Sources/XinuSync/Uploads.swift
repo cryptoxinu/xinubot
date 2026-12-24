@@ -29,6 +29,8 @@ actor Uploads {
   private var running: [Sha256: Task<Void, Never>] = [:]
   private var resting: [Sha256: Task<Void, Never>] = [:]
   private var pauses: [Sha256: Pauses] = [:]
+  /// Ended since the last look at the store began, which may still name them as needed.
+  private var ended: Set<Sha256> = []
   private var isLooking = false
   private var looksAgain = false
 
@@ -54,6 +56,7 @@ actor Uploads {
   }
 
   private func compare() async {
+    ended = []
     guard let engine, let waiting = try? await store.waitingFiles(at: engine.daemon.now().millis)
     else { return }
     let needed = Set(waiting.needed)
@@ -69,7 +72,9 @@ actor Uploads {
     await shares.keep(only: needed, up: waiting.up)
     guard await engine.isLive else { return }
     for sha in waiting.needed
-    where running[sha] == nil && resting[sha] == nil && running.count < Self.atOnce {
+    where running[sha] == nil && resting[sha] == nil && !ended.contains(sha)
+      && running.count < Self.atOnce
+    {
       running[sha] = Task { await carry(sha, engine) }
     }
   }
@@ -109,6 +114,7 @@ actor Uploads {
 
   private func done(_ sha: Sha256) async {
     running[sha] = nil
+    ended.insert(sha)
     await look()
   }
 
