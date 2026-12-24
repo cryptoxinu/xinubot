@@ -20,7 +20,8 @@ test('house.daemon, house.code.no_trace: the started daemon adds a lamp by its c
   const lamp = await home.lamp('Desk lamp');
   const thread = await d.thread();
   const { code } = lamp;
-  assert.deepEqual(await pair(d, code), { state: 'added', words: 'Added: Desk lamp. No room yet.' });
+  const line = 'Added: Desk lamp. No room yet. I could not check who made it.';
+  assert.deepEqual(await pair(d, code), { state: 'added', words: line });
   const [part] = (await view(d)).parts;
   assert.ok(part !== undefined);
 
@@ -44,7 +45,7 @@ test('house.daemon, house.code.no_trace: the started daemon adds a lamp by its c
       .rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id")
       .map((c) => (JSON.parse(String(c['body'])) as HouseCard).line);
   await until('the card says it', () => lines().at(-1) === 'Desk lamp: off.');
-  assert.equal(lines()[0], 'Added: Desk lamp. No room yet.');
+  assert.equal(lines()[0], line);
   assert.equal(d.server.calls().length, 0);
 
   await lamp.set('onOff', { onOff: true });

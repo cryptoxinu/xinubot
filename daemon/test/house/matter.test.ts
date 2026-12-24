@@ -30,6 +30,8 @@ test('house.matter.conformance: a lamp is added, told, set, read and removed', a
   const paired = await r.ask('pair', { proof: { code: lamp.code } });
   const part = first(paired);
   assert.equal(paired.link.kind, 'fabric');
+  assert.equal(paired.unknownMaker, true, 'no list of makers is here');
+  assert.equal((await r.ask('describe', {})).paired[0]?.unknownMaker, undefined, 'said once');
   assert.deepEqual(paired.devices[0]?.parts, [
     { id: part, name: 'Desk lamp', kind: 'light', abilities: ['power', 'level'], tells: true },
   ]);

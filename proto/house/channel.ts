@@ -56,6 +56,8 @@ export interface PairedDevice {
 export interface Paired {
   link: { id: HouseLinkId; driver: string; kind: 'bridge' | 'hub' | 'fabric'; name: string };
   devices: PairedDevice[];
+  /** Only in the answer to an adding: nothing here says that its maker's certificate is a true one. */
+  unknownMaker?: true;
 }
 
 export type State = HouseState & { part: PartId };

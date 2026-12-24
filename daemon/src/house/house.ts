@@ -298,8 +298,9 @@ export class House {
     const isOneRoom = added.every((p) => p.room === first?.room);
     const room = isOneRoom ? rooms.find((r) => r.id === first?.room)?.name : undefined;
     const names = added.map((p) => p.name);
-    const line =
+    const what =
       link.kind === 'fabric' ? words.added(names, room ?? null) : words.handedOver(link.name, added.length);
+    const line = paired.unknownMaker ? `${what} ${words.UNKNOWN_MAKER}` : what;
     const threadId = noticeThread(t, ['personal']);
     if (threadId !== null) {
       const { body, labels } = houseCard(t, { line, parts: added.map((p) => p.id) });

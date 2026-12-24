@@ -34,6 +34,8 @@ export const behind = (bridge: string): string =>
 
 export const added = (names: readonly string[], room: string | null): string =>
   room === null ? `Added: ${names.join(', ')}. No room yet.` : `Added: ${names.join(', ')}, in ${room}.`;
+/** After the line of an adding, while no list of the makers' roots is here that names its maker (CHANGES 437). */
+export const UNKNOWN_MAKER = 'I could not check who made it.';
 export const handedOver = (bridge: string, n: number): string =>
   `${bridge} handed over ${n === 1 ? '1 thing' : `${n} things`}. What it does not pass on stays in its own app.`;
 

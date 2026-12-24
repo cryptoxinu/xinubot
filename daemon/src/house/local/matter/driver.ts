@@ -20,6 +20,7 @@ import {
 import { DescriptorClient } from '@matter/node/behaviors/descriptor';
 import {
   type ClientRead,
+  DeviceAttestationCheck,
   FabricAuthority,
   MaximumCommissionedFabricsReachedError,
   Read,
@@ -66,6 +67,11 @@ const LABEL = 'Xinu Bot';
 const FABRIC = 'fabric';
 /** How long a device may take to be found by its code and to accept it. */
 const FIND_S = 15;
+/** What is found where no list of the makers' roots is here, and where one is and does not name this maker. */
+const UNCHECKED: ReadonlySet<DeviceAttestationCheck> = new Set([
+  DeviceAttestationCheck.DclServiceUnavailable,
+  DeviceAttestationCheck.PaaNotTrusted,
+]);
 /** Devices tell of a change by themselves. After an act that says "done", one that told nothing is asked once. */
 const TELLS_MS = 1_500;
 /**
@@ -252,13 +258,17 @@ export class MatterDriver implements HouseDriver {
   async #add(code: Code, signal: AbortSignal): Promise<Paired> {
     const controller = await this.#open();
     let node: ClientNode;
-    let isCodeRight = false;
+    let [isCodeRight, isMakerKnown] = [false, true];
     try {
       node = await controller.peers.commission({
         ...{ ...code, abort: signal, timeout: Seconds(FIND_S), autoSubscribe: true },
         continueCommissioningAfterPase: () => (isCodeRight = true),
-        // Whether the maker's certificate is a true one could only be asked on the internet. The house asks nobody.
-        onAttestationFailure: (findings) => findings.every((f) => f.level !== 'error'),
+        // Whether the maker's certificate is a true one could only be asked on the internet. The house asks nobody, and
+        // says so where a device is added.
+        onAttestationFailure: (findings) => {
+          isMakerKnown = !findings.some((f) => UNCHECKED.has(f.type));
+          return findings.every((f) => f.level !== 'error');
+        },
       });
     } catch (e) {
       this.#o.log.info('house.pair_failed', { reason: nameOf(e) });
@@ -268,7 +278,7 @@ export class MatterDriver implements HouseDriver {
     const paired = (here.paired ??= this.#describe(here.id, node, here.parts, here.gone));
     await this.#storage?.flush();
     this.#tellAll(here);
-    return paired;
+    return isMakerKnown ? paired : { ...paired, unknownMaker: true };
   }
 
   async unpair(ref: string, signal: AbortSignal): Promise<boolean> {
