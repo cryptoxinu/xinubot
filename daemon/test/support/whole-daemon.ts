@@ -90,9 +90,9 @@ export interface WholeDaemon {
   approve(shown?: ApprovalCard): Promise<string>;
   stop(): Promise<void>;
   /**
-   * Ends what runs here, and starts the real program (`main.ts`, or `main`) as a process of its own on the same folder,
-   * port, keys and model, so that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host`
-   * and `store` have ended, and the program keeps its database to itself, so `rows` reads only when it has ended too.
+   * Ends what runs here, and starts the real program, or `main`, as a process of its own on the same folder, port, keys and
+   * model, so that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have
+   * ended, and the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
   asProcess(env?: NodeJS.ProcessEnv, main?: string): Promise<DaemonProcess>;
 }
