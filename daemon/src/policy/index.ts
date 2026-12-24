@@ -21,6 +21,7 @@ export {
   registerGrantLimit,
   registerHelperGated,
   registerRepliedTo,
+  registerServerTools,
   registerSubjectRule,
   setUnattendedGate,
 } from './registries.ts';

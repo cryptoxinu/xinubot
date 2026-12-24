@@ -2,6 +2,7 @@ import type { AuditSink } from '../ports.ts';
 import type { GrantBody, GrantChanged, JsonObject, SignedAuthority, Subject } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
+import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type Case, sameJson } from './case.ts';
@@ -144,6 +145,15 @@ export function limitOf(c: Case): string | null {
   }
   return null;
 }
+
+/**
+ * The server of a read that asks only because its arguments could tell that server something. Its grant is about telling
+ * that server, for all its tools (L28a, rule 22). A tool that also does something keeps a grant of its own.
+ */
+export const toldServer = (a: Pick<Action, 'tool' | 'facts' | 'decision'>): string | null =>
+  a.facts.effect === 'read' && a.decision.rules.some((r) => r.ruleId === 'tight.disclosure')
+    ? mcpServer(a.tool)
+    : null;
 
 /** Whether the owner has allowed telling things to this server. It allows nothing that the server does. */
 export function coversDisclosureTo(c: Case): boolean {

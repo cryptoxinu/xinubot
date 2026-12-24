@@ -90,6 +90,26 @@ test('disclosure.table', async (t) => {
     assert.equal((await judge(reads, BOTH)).answer, 'ask');
   });
 
+  await t.test('"Always" on a read lets the bot tell that server things, and nothing else', async (t) => {
+    const p = await policyStart(t);
+    const thread = p.thread();
+    p.labels.threads.set(thread, { labels: BOTH, sources: [] });
+    const reads = (tool: string) => ({ ...mcp(p.server, { note: 'x' }, { effect: 'read' }), tool });
+    const w = await p.atWork({ thread });
+    const { action } = await p.propose(w.ctx, reads('mcp:tickets:find'));
+    const { body } = p.card(action?.id ?? '');
+    assert.match(
+      body.disclosure ?? '',
+      /"Always" means: let primary send what it has read to "the ticket server"\.$/,
+    );
+    assert.deepEqual([body.covers, body.grant?.tool, body.grant?.operation], [[], 'mcp:tickets', 'disclose']);
+    p.decide(action?.id ?? '', 'always');
+    // Another tool of the same server that only reads is not asked for again. One that acts is.
+    const again = await p.propose(w.ctx, reads('mcp:tickets:list'));
+    assert.equal(again.decision.answer, 'allow');
+    assert.equal((await p.propose(w.ctx, mcp(p.server))).decision.answer, 'ask');
+  });
+
   await t.test('the card names what goes where', async (t) => {
     const p = await policyStart(t);
     const thread = p.thread();

@@ -13,7 +13,8 @@ export const HOST_APPROVAL = 'mac_approval_on_host';
 
 /** What `policy_items.signature` keeps: the signature, and the text whose digest was signed. */
 export interface KeptSignature extends Pick<OwnerSigned, 'body' | 'keyId' | 'signature'> {
-  diff: string;
+  /** Absent for a large change: then it is that of the proposal which the body names. */
+  diff?: string;
   /** Of a bot that the owner made by approving an action: that action. Its text is `diff`. */
   action?: ActionContent;
 }
@@ -92,12 +93,43 @@ interface Checked {
 }
 const UNSIGNED: Checked = { trust: false, revision: null };
 
+/**
+ * Texts whose digest is known, by it: what such a text says cannot change. A change of two hundred items is one text, and
+ * would else be read and hashed for each of them at every look.
+ */
+const texts = new Map<string, SignedText>();
+const KEPT_TEXTS = 32;
+interface SignedText {
+  text: string;
+  /** Its lines, by what stands before the first colon. */
+  lines: ReadonlyMap<string, string[]>;
+}
+/** The text that was signed by this digest. Null when it is not there, or is another one now. */
+function signedText(r: Reader, digest: string, kept: KeptSignature, pendingId?: string): SignedText | null {
+  const known = texts.get(digest);
+  if (known !== undefined) return kept.diff === undefined || kept.diff === known.text ? known : null;
+  const row =
+    kept.diff !== undefined || pendingId === undefined
+      ? kept.diff
+      : r.prepare('SELECT diff FROM proposals WHERE id = ?').get([pendingId])?.['diff'];
+  if (typeof row !== 'string' || sha256Hex(row) !== digest) return null;
+  const lines = new Map<string, string[]>();
+  for (const line of row.split('\n')) {
+    const about = line.slice(0, line.indexOf(': '));
+    lines.set(about, [...(lines.get(about) ?? []), line]);
+  }
+  const [oldest] = texts.keys();
+  if (texts.size >= KEPT_TEXTS && oldest !== undefined) texts.delete(oldest);
+  texts.set(digest, { text: row, lines });
+  return { text: row, lines };
+}
+
 function check(r: Reader, i: Stored): Checked {
   if (typeof i.signature !== 'string') return UNSIGNED;
   try {
     const kept = JSON.parse(i.signature) as KeptSignature;
     const body = parseSignedBody(kept.body, ['policy', 'limit', 'proposal', 'approval']);
-    const says = saysSo(body, kept, i);
+    const says = saysSo(r, body, kept, i);
     const signer = signerOf(r, kept, i.key);
     if (!says || signer === null || body.deviceId !== signer.deviceId) return UNSIGNED;
     return {
@@ -121,23 +153,23 @@ const saysLimit = (body: OwnerLimit, i: Stored): boolean =>
 export const newBotLine = (slug: string): string => `A new bot: ${slug}\n`;
 
 type SignedBody = ReturnType<typeof parseSignedBody<'policy' | 'limit' | 'proposal' | 'approval'>>;
-function saysSo(body: SignedBody, kept: KeptSignature, i: Stored): boolean {
+function saysSo(r: Reader, body: SignedBody, kept: KeptSignature, i: Stored): boolean {
   if (body.kind === 'limit') return saysLimit(body, i);
-  if (i.kind === 'limit' || !kept.diff.split('\n').some((line) => saysItem(line, i))) return false;
-  if (body.kind === 'policy') return body.diffDigest === sha256Hex(kept.diff);
-  // The proposal of a skill whose card held its whole new text and this setting of it.
-  if (i.kind === 'thing_setting')
-    return i.key.startsWith('skill:') && body.kind === 'proposal' && body.diffDigest === sha256Hex(kept.diff);
-  // The rest is how a new bot comes: in a proposal, or in the one action that makes bots.
-  if (i.kind !== 'bot_permission' || !kept.diff.startsWith(newBotLine(i.key.split('.', 1)[0] ?? '')))
-    return false;
-  if (body.kind === 'proposal') return body.diffDigest === sha256Hex(kept.diff);
+  if (i.kind === 'limit') return false;
   const { action } = kept;
+  const digest = body.kind === 'approval' ? action?.payloadSha256 : body.diffDigest;
+  if (digest === undefined) return false;
+  const signed = signedText(r, digest, kept, body.kind === 'policy' ? body.pendingId : undefined);
+  if (signed?.lines.get(`${i.kind} ${i.key}`)?.some((line) => saysItem(line, i)) !== true) return false;
+  if (body.kind === 'policy') return true;
+  // The proposal of a skill whose card held its whole new text and this setting of it.
+  if (i.kind === 'thing_setting') return i.key.startsWith('skill:') && body.kind === 'proposal';
+  // The rest is how a new bot comes: in a proposal, or in the one action that makes bots.
+  if (i.kind !== 'bot_permission' || !signed.text.startsWith(newBotLine(i.key.split('.', 1)[0] ?? '')))
+    return false;
+  if (body.kind === 'proposal') return true;
   return (
-    action?.tool === 'bot_admin' &&
-    action.operation === 'create' &&
-    action.payloadSha256 === sha256Hex(kept.diff) &&
-    body.digest === actionDigest(action)
+    action?.tool === 'bot_admin' && action.operation === 'create' && body.digest === actionDigest(action)
   );
 }
 

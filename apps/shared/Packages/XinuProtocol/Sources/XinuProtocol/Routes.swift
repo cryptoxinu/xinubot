@@ -1139,7 +1139,7 @@ public struct ProposalResolveAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// All items are of one kind and count as one change (R-143).
+/// All items are of one kind and count as one change (R-143), at most 20 of them. Only those of one connector with the lists of the bots that get it may be more, and of two kinds (L28a).
 public struct PolicyPendingRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var items: [JSONValue]

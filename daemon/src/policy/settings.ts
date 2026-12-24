@@ -2,6 +2,7 @@ import type { Mode } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { SPACES, isSpace } from '../bots/names.ts';
 import { primaryKeys } from './bot-items.ts';
+import { serverToolsRule } from './registries.ts';
 import { FIRST_BOT, botItemCounts, findItem, signedItem } from './signed-items.ts';
 import type { Setting } from './types.ts';
 
@@ -10,8 +11,25 @@ export { FIRST_BOT };
 const SETTINGS: readonly string[] = ['allow', 'always_ask', 'block'];
 export const isSetting = (v: unknown): v is Setting => typeof v === 'string' && SETTINGS.includes(v);
 
-/** What the owner set for this operation: the most exact key wins, and unset is `allow`. */
+/** From the most to the least. */
+const STRICT: readonly Setting[] = ['block', 'always_ask', 'allow'];
+
+/**
+ * What the owner set for this operation. The tool of a server has a setting of its own besides, and the stricter of the
+ * two holds: a tool that was signed for nobody is for nobody, whatever a wider key says.
+ */
 export function settingOf(
+  r: Reader,
+  o: { bot: string; space: string; tool: string; operation: string },
+): Setting {
+  const set = keyedSetting(r, o);
+  if (mcpServer(o.tool) === null) return set;
+  const own = serverToolsRule()?.settingOf(r, o.tool) ?? 'allow';
+  return STRICT.find((s) => s === set || s === own) ?? 'block';
+}
+
+/** The most exact key wins, and unset is `allow`. */
+function keyedSetting(
   r: Reader,
   o: { bot: string; space: string; tool: string; operation: string },
 ): Setting {

@@ -34978,7 +34978,7 @@ return errors === 0;
 }
 
 const checkPolicyPendingRequest = validate927;
-const schema307 = {"type":"object","additionalProperties":false,"required":["clientOpId","items"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"items":{"type":"array","items":{"maxSize":100000},"maxItems":20}}};
+const schema307 = {"type":"object","additionalProperties":false,"required":["clientOpId","items"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"items":{"type":"array","items":{"maxSize":100000},"maxItems":250}}};
 
 function validate927(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -35017,8 +35017,8 @@ let data1 = data.items;
 const _errs3 = errors;
 if(errors === _errs3){
 if(Array.isArray(data1)){
-if(data1.length > 20){
-validate927.errors = [{instancePath:instancePath+"/items",schemaPath:"#/properties/items/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"}];
+if(data1.length > 250){
+validate927.errors = [{instancePath:instancePath+"/items",schemaPath:"#/properties/items/maxItems",keyword:"maxItems",params:{limit: 250},message:"must NOT have more than 250 items"}];
 return false;
 }
 else {

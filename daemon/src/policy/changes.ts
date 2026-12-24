@@ -47,6 +47,8 @@ import {
   targetOf,
 } from './waiting.ts';
 
+/** A change with more items than this stands once, in its proposal. */
+const KEPT_WITH_EACH = 20;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 
 export interface ChangeParts {
@@ -263,7 +265,9 @@ export class PolicyChanges {
     if (waiting.of === 'file') settleEntries(t, waiting.file, lines, this.#o.clock.now());
 
     const hostCounted = hostMayApprove(t);
-    for (const item of items) this.#apply(t, item, body.deviceId, { ...signed, diff });
+    // With each of its items a large change would be there as many times as it has items. The proposal keeps it.
+    const kept = items.length > KEPT_WITH_EACH ? { ...signed } : { ...signed, diff };
+    for (const item of items) this.#apply(t, item, body.deviceId, kept);
     const under = new Map<ChangeRule, SettingItem[]>();
     for (const i of items)
       for (const rule of changeRulesOf(i.kind, i.key)) under.set(rule, [...(under.get(rule) ?? []), i]);

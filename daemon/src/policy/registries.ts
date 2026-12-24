@@ -3,7 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
-import type { AccountKind, NeededFact, ProposedAction } from './types.ts';
+import type { AccountKind, NeededFact, ProposedAction, Setting } from './types.ts';
 
 /** What other modules tell the policy engine in `wire`. All of it closes when wiring ends (R-101). */
 
@@ -25,6 +25,11 @@ export type AppliedKind = 'folder' | 'bot_permission' | 'provider_entry' | 'thin
 export interface ChangeRule {
   /** Refuses an item before the owner is asked, and again before it comes into force. `all`: those of the same change. */
   check?(t: Tx, item: ChangedItem, all: readonly ChangedItem[]): void;
+  /**
+   * More that the owner reads and signs of an item, a line each: what it stands for, in the words that the database holds
+   * now. They stand under its line and further in, so none of them can be taken for the line of an item.
+   */
+  words?(r: Reader, item: ChangedItem, all: readonly ChangedItem[]): string[];
   /** Once, after all items of the change are in force. */
   after?(t: Tx, items: readonly ChangedItem[], deviceId: string): void;
 }
@@ -137,6 +142,18 @@ export const listFacts = (): { tool: string; operation: string; needs: NeededFac
       needs: [...(facts.get(placeKey({ tool, operation, kind: null }))?.fn ?? [])],
     },
   }));
+
+/** How the lane of the connectors reads what the owner has signed of the tools of servers (L28a). */
+export interface ServerTools {
+  /** For `mcp:<server>:<tool>`. What nobody has signed is `block`. */
+  settingOf(r: Reader, tool: string): Setting;
+  /** Whether more is allowed with this value of an item `mcp:…` than without it. */
+  loosens(key: string, value: Json): boolean;
+}
+const serverTools = new Registry<'tools', ServerTools>('settings of the tools of servers');
+export const registerServerTools = (s: ServerTools): void => serverTools.add('tools', s);
+/** Null in a daemon without connectors, which has no such tool either. */
+export const serverToolsRule = (): ServerTools | null => serverTools.get('tools') ?? null;
 
 /** The handles that wrote in the thread a send answers. One function for each kind of account. */
 export function registerRepliedTo(kind: AccountKind, fn: RepliedToRule): void {

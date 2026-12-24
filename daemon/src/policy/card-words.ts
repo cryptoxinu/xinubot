@@ -5,6 +5,7 @@ import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import { isFirstContact } from './contacts-sent.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
+import { toldServer } from './grants.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
 
@@ -149,7 +150,12 @@ function disclosureOf(a: Action): { disclosure?: string } {
   if (!asks('tight.disclosure')) return {};
   const from = firstOf(a.labels.privateSources.map(quoted)) || 'something private';
   const to = a.facts.sink?.names ?? a.tool;
-  return { disclosure: `What was read from ${from} could go to ${to === '' ? 'the receiver' : quoted(to)}.` };
+  const server = toldServer(a);
+  const always =
+    server === null ? '' : ` "Always" means: let ${a.bot} send what it has read to ${quoted(to)}.`;
+  return {
+    disclosure: `What was read from ${from} could go to ${to === '' ? 'the receiver' : quoted(to)}.${always}`,
+  };
 }
 
 /** Where an earlier copy went, for the card that warns of it. Undefined when its content was deleted. */
