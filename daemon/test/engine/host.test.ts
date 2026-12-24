@@ -198,6 +198,18 @@ test('jobs.registry', async (t) => {
   await rest();
   assert.deepEqual(ran.sort(), ['five', 'two']);
 
+  // Counted from a clock that ran a year ahead, with no run since: it does not wait until then.
+  ran.length = 0;
+  x.tx((t) =>
+    t
+      .prepare('UPDATE system_jobs SET last_run_at = NULL, next_due_at = next_due_at + ?')
+      .run([365 * 24 * HOUR]),
+  );
+  await x.crash();
+  await x.clock.advance(10 * MINUTE);
+  await rest();
+  assert.deepEqual([...new Set(ran)].sort(), ['five', 'two']);
+
   fails = true;
   await x.clock.advance(15 * MINUTE);
   await rest();

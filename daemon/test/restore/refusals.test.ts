@@ -5,17 +5,13 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { openBytes, sealBytes, withTag } from '../../src/backup/seal.ts';
-import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
-import { connectHelper } from '../../src/helper/host-ports.ts';
-import { createLogger } from '../../src/log.ts';
-import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { putMeta } from '../../src/backup/claim.ts';
+import { openOf } from '../../src/store/index.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
-import { placeRestore } from '../../src/restore/place.ts';
 import { openDataDir } from '../../src/store/datadir.ts';
-import { type BackupLab, backupLab, plainFiles } from '../support/backup-lab.ts';
-import { FakeHelper } from '../support/fake-helper.ts';
-import { type NewMac, newMac } from '../support/new-mac.ts';
+import { type BackupLab, backupLab, flip, plainFiles } from '../support/backup-lab.ts';
+import { type NewMac, newMac, step3 } from '../support/new-mac.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -31,19 +27,6 @@ async function twoSets(t: TestContext) {
   return { lab, older, newer, disk: lab.to.root };
 }
 
-/** Step 3 of a start on a new Mac, as the daemon does it. */
-async function step3(mac: NewMac, o: { free?: number } = {}): Promise<void> {
-  const helper = new FakeHelper({ fixtures: {}, secrets: mac.secrets, backup: mac.backup });
-  const log = createLogger({ write: () => undefined, clock: systemClock, redactor: new PatternRedactor() });
-  const { client } = await connectHelper({ transport: helper.transport, clock: systemClock, log });
-  openDataDir(mac.root);
-  try {
-    const { free } = o;
-    await placeRestore(client, mac.root, free === undefined ? {} : { free: () => Promise.resolve(free) });
-  } finally {
-    client.close();
-  }
-}
 const nothingThere = (root: string): void => {
   assert.equal(existsSync(join(root, 'xinu.db')), false);
   for (const folder of ['blobs', 'home', 'ledger'])
@@ -71,12 +54,6 @@ async function forge(lab: BackupLab, set: string, change: (m: Record<string, unk
   rmSync(path);
   await sealBytes(Buffer.from(withTag(JSON.stringify(m), lab.key)), path, lab.key);
 }
-function flip(path: string, at: number): void {
-  const bytes = readFileSync(path);
-  bytes[at < 0 ? bytes.length + at : at] = (bytes.at(at) ?? 0) ^ 1;
-  writeFileSync(path, bytes);
-}
-
 test('restore.refusals: a changed byte in any file of a set puts nothing in place, and the older set restores', async (t) => {
   const { lab, older, newer, disk } = await twoSets(t);
   const { key } = lab;
@@ -99,9 +76,9 @@ test('restore.refusals: a changed byte in any file of a set puts nothing in plac
   const path = join(disk, 'blobs', `${alone?.stored}.age`);
   flip(path, -200);
   const mac = newMac(t, { disk, key, set: newer });
-  await refused(mac, 'set_damaged');
+  await refused(mac, 'files_lost');
   rmSync(path);
-  await refused(mac, 'blob_missing');
+  await refused(mac, 'files_lost');
   // What Xinu Host offers then: the next older set, in the same folder.
   mac.files.write({ v: 1, kind: 'restore', set: older, minEpoch: 1, startedAt: 1, step: 'begun' });
   await step3(mac);
@@ -124,6 +101,40 @@ test('restore.refusals: another key, a newer version, half a set, an unknown one
   await refused(newMac(t, { disk, key, set: newer }), 'file_missing');
   rmSync(join(disk, 'format.json'));
   await refused(newMac(t, { disk, key, set: newer }), 'no_backup');
+});
+
+test('restore.refusals: a set under the right key whose parts do not agree with each other', async (t) => {
+  const { lab, newer, disk } = await twoSets(t);
+  const { key } = lab;
+  const path = join(disk, 'sets', newer, 'manifest.age');
+  const right = readFileSync(path);
+  for (const [name, change] of [
+    ['schemaVersion', (m) => (m['schemaVersion'] = Number(m['schemaVersion']) - 1)],
+    ['homeCommit', (m) => (m['homeCommit'] = '0'.repeat(40))],
+    ['auditHead', (m) => (m['auditHead'] = { n: 7, hash: '0'.repeat(64) })],
+  ] as [string, (m: Record<string, unknown>) => void][]) {
+    await forge(lab, newer, change);
+    await assert.rejects(
+      step3(newMac(t, { disk, key, set: newer })),
+      { details: { reason: 'set_damaged' } },
+      name,
+    );
+    writeFileSync(path, right);
+  }
+
+  // Sealed, whole and of one state, but the record of what was done has been written over.
+  lab.store.tx((tx) => {
+    const { db } = openOf(tx);
+    const hash = 'f'.repeat(64);
+    db.prepare(
+      `INSERT INTO audit_log (n, prev_hash, hash, kind, body, salt, body_digest, at, created_at)
+       VALUES (1, ?, ?, 'policy', '{}', 's', 'not this one', 0, 0)`,
+    ).run(['0'.repeat(64), hash]);
+    putMeta(tx, 'audit_head', JSON.stringify({ n: 1, hash }), 0);
+  });
+  await lab.clock.advance(DAY);
+  await lab.runner.run('nightly');
+  await refused(newMac(t, { disk, key, set: lab.sets().at(-1) ?? '' }), 'set_damaged');
 });
 
 test('restore.refusals: a full disk, a disk that is away, a folder with data and a damaged journal', async (t) => {

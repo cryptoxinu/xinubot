@@ -88,7 +88,21 @@ export class Citations {
       )
       .join('');
   }
+
+  /** The same with `[s3]` as the name of the site, in brackets. Without a source in the run it is no mark. */
+  named(runId: string, text: string): string {
+    const list = this.#runs.get(runId);
+    if (!text.includes('[s') || list === undefined || list.byRef.size === 0) return text;
+    return text.replaceAll(MARK, (_, refs: string) => `(${sitesOf(list, refs)})`);
+  }
 }
+
+/** The sites of these sources, for a place that draws no links. */
+const sitesOf = (list: List, refs: string): string =>
+  refs
+    .split(/\s*[,;]\s*/)
+    .map((ref) => URL.parse(list.byRef.get(ref)?.url ?? '')?.host.replace(/^www\./, '') ?? 'source not found')
+    .join(', ');
 
 /** Fenced code, or code in a line; the split leaves it at the odd places. */
 const CODE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;

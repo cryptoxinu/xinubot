@@ -116,6 +116,7 @@ test('ledger.first_start: a ledger that never was is built from the database, wi
   assert.equal(isPaused(x), false);
   assert.equal(x.ledger.state(), 'ok');
   assert.deepEqual([x.meta('ledger_n'), x.ledger.head()], ['3', 3]);
+  assert.equal(x.meta('ledger_rebuilt'), null, 'nothing was lost, so old sets may go as ever');
 });
 
 test('ledger.union: a torn end, a shortened, a changed and a lost file all heal, and no number is used twice', async (t) => {
@@ -129,6 +130,7 @@ test('ledger.union: a torn end, a shortened, a changed and a lost file all heal,
   await x.p.crash(() => appendFileSync(x.path, '{"n":4,"prev":"ab'));
   assert.deepEqual([ids(), isPaused(x)], [all, false], 'a torn end was never told to anybody');
   assert.equal(readFileSync(x.path, 'utf8'), whole);
+  assert.equal(x.meta('ledger_rebuilt'), null);
 
   const damage: [string, () => void, string[]][] = [
     [
@@ -147,12 +149,14 @@ test('ledger.union: a torn end, a shortened, a changed and a lost file all heal,
     await x.p.crash((db) => {
       db.exec("UPDATE meta SET value = '0' WHERE key = 'paused'");
       db.exec("UPDATE meta SET value = '3' WHERE key = 'ledger_n'");
+      db.exec("DELETE FROM meta WHERE key = 'ledger_rebuilt'");
       writeFileSync(x.path, whole);
       spoil();
     });
     assert.deepEqual(ids(), wanted, name);
     assert.equal(isPaused(x), true, `${name}: the owner looks first`);
     assert.equal(x.ledger.state(), 'corrupt');
+    assert.equal(x.meta('ledger_rebuilt'), '2', `${name}: the next two runs remove no set`);
     assert.equal(x.purger.again.length, 3, `${name}: all of it is done again`);
     await x.ledger.exchange(new LedgerPlace().place);
     assert.equal(x.ledger.state(), 'ok');
@@ -272,6 +276,12 @@ test('ledger.trust_lines: what ended stays ended in a copy from before, and a sw
   await x.p.crash();
   assert.equal(x.p.port('hostApproval').allowed(), true, 'the owner signed it on again after that line');
   assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 1);
+  // Also when the file is damaged elsewhere and every line is gone through again.
+  const [first = '', ...rest] = readFileSync(x.path, 'utf8').split('\n');
+  await x.p.crash(() => writeFileSync(x.path, [`${first}?`, ...rest].join('\n')));
+  assert.equal(x.meta('ledger_rebuilt'), '2');
+  assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 1);
+  assert.equal(x.p.port('hostApproval').allowed(), true);
   hostOff(x);
   assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 2, 'each time has its own line');
 });

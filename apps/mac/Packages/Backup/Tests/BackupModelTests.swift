@@ -93,6 +93,38 @@ import XinuProtocol
     #expect(bench.control.params(.daemonBackupConfigure).count == 1)
   }
 
+  /// The old backups stay where they are, under the old key, and the new one counts once it is on paper.
+  @Test func whoLostThePaperGetsANewKeyInANewFolder() async throws {
+    try isKept()
+    let old = try #require(try bench.service.secrets.backupKey())
+    try bench.scratch.write("disk/format.json", #"{"v":1,"fingerprint":"\#(old.fingerprint)"}"#)
+    try bench.state.change { $0.switches.insert("backup") }
+    await model.look()
+    model.askForKey()
+    await model.choose(bench.disk, isPaperLost: true)
+    #expect(model.fault == "A new key needs a folder without backups.")
+    let other = try bench.scratch.folder("other")
+    await model.choose(other, isPaperLost: true)
+    let key = try #require(shown)
+    #expect(try bench.service.secrets.backupKey() == old, "until it is on paper")
+    // The window is closed: all is as before.
+    model.forget()
+    await model.look()
+    #expect(model.stage == .kept && bench.place.load()?.folder()?.lastPathComponent == "disk")
+
+    await model.choose(other, isPaperLost: true)
+    let second = try #require(shown)
+    #expect(second != key)
+    model.wroteItDown()
+    typeBack(second)
+    await model.check()
+    #expect(model.stage == .kept && model.fault == nil)
+    #expect(try bench.service.secrets.backupKey() == second.derive().bundle)
+    #expect(bench.place.load()?.folder()?.lastPathComponent == "other")
+    let print = try second.derive().bundle.fingerprint
+    #expect(bench.control.params(.daemonBackupConfigure).last?["fingerprint"] == .string(print))
+  }
+
   /// Rule 29: the key from paper is compared here, and the daemon hears only that it may begin.
   @Test func theDrillTakesTheKeyFromPaper() async throws {
     let key = RecoveryKey.make()
@@ -168,6 +200,45 @@ import XinuProtocol
     try status("running")
     await model.look()
     #expect(bench.control.params(.daemonBackupConfigure).count == 1)
+  }
+
+  private func isKept() throws {
+    let derived = try RecoveryKey.make().derive()
+    try bench.service.secrets.keepBackupKey(derived.bundle, vaultPoint: derived.vaultPoint)
+    bench.place.save(try BackupPlace(bench.disk))
+  }
+
+  /// Rule 5: the backup still has it, so one button brings it back.
+  @Test func aDamagedFileThatTheBackupHasIsPutBack() async throws {
+    try isKept()
+    try bench.control.says(.daemonBackupPutBack, #"{"ok":true}"#)
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"damaged","filesLost":1,"filesToPutBack":2,"sets":[],"destination":"ok","ledger":"ok"}"#
+    )
+    await model.look()
+    #expect(model.headline == "Some of your files are damaged")
+    #expect(model.gone == 1 && model.toPutBack == 2)
+    try status("running")
+    await model.putBack()
+    #expect(bench.control.params(.daemonBackupPutBack) == [[:]])
+    #expect(model.fault == nil && model.toPutBack == 0 && model.headline == "Copying now")
+    // What is damaged only over there is sent again without anybody.
+    try status("damaged")
+    await model.look()
+    #expect(model.headline == "The backup repairs itself")
+  }
+
+  /// Rule 34: the one that the owner sits at goes on.
+  @Test func ofTwoCopiesTheOwnerChoosesThisOne() async throws {
+    try isKept()
+    try status("second_copy")
+    await model.look()
+    #expect(model.isSecondCopy && model.headline == "Another copy of this Mac backs up here")
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty, "not by itself")
+    try status("running")
+    await model.goOnHere()
+    #expect(bench.control.params(.daemonBackupConfigure).count == 1 && !model.isSecondCopy)
   }
 
   /// Rule 21: the owner alone, and for the one that was shown.

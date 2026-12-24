@@ -90,13 +90,16 @@ public final class BackupModel {
 
   // -- The first time, and another place
 
-  /// A new key only where none is: the one on paper goes on opening what was sealed with it.
-  func choose(_ folder: URL) async {
+  /// A new key only where none is, or when the paper is lost: the one on paper goes on opening what was sealed with it.
+  func choose(_ folder: URL, isPaperLost: Bool = false) async {
     fault = nil
     do {
       let root = try BackupPlace.root(in: folder)
       let there = try BackupFormat(in: root)
-      let own = try parts.service.secrets.backupKey()
+      let own = isPaperLost ? nil : try parts.service.secrets.backupKey()
+      if isPaperLost, there != nil {
+        throw HelperFailure(.conflict, "a new key needs a folder without backups")
+      }
       if let there, there.fingerprint != own?.fingerprint {
         throw HelperFailure(.conflict, "this folder holds the backups of another Xinu Bot")
       }
@@ -216,6 +219,32 @@ public final class BackupModel {
     await look()
   }
 
+  // -- What is damaged, and two copies of one Mac
+
+  /// Damaged on this Mac, with a good copy in the backup.
+  var toPutBack: Int { isPresent ? status?.filesToPutBack ?? 0 : 0 }
+  /// Damaged on this Mac, and no backup has it.
+  var gone: Int { status?.filesLost ?? 0 }
+  var isSecondCopy: Bool { status?.state == "second_copy" }
+
+  func putBack() async {
+    fault = nil
+    do {
+      let _: Done = try await parts.control.daemon().call(.daemonBackupPutBack, Nothing())
+    } catch { fault = sentence(error) }
+    await look()
+  }
+
+  /// The owner says that this is the Mac that goes on. The other one stops by itself.
+  func goOnHere() async {
+    fault = nil
+    do {
+      guard let place, let key = try parts.service.secrets.backupKey() else { return }
+      try await tell(parts.control.daemon(), place, key)
+    } catch { fault = sentence(error) }
+    await look()
+  }
+
   // -- Backups that still hold what was purged
 
   var stale: [BackupSet] { status?.sets.filter { $0.stale && !$0.kept } ?? [] }
@@ -245,6 +274,9 @@ public final class BackupModel {
     case "running": "Copying now"
     case "destination_full": "The backup disk is full"
     case "superseded": "Another Mac has taken over"
+    case "second_copy": "Another copy of this Mac backs up here"
+    case "damaged":
+      gone > 0 || toPutBack > 0 ? "Some of your files are damaged" : "The backup repairs itself"
     case "late", "failed", "destination_missing": "The last backup did not work"
     case "prune_pending": "Older backups wait to be cleared"
     default: "Your backup is being set up"

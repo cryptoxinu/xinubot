@@ -233,6 +233,41 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(flow.olderSet() == nil, "there is none before it")
   }
 
+  /// Rule 23: the word is for the files that were shown, and for nothing else.
+  @Test func itGoesOnWithoutTheFilesThatTheOwnerSaw() async throws {
+    try ready()
+    await flow.begin()
+    try fails("set_damaged")
+    #expect(flow.lostFiles().isEmpty)
+    let (a, b) = (String(repeating: "a", count: 64), String(repeating: "b", count: 64))
+    let lost = { (sha: String, more: String) in
+      #"{"sha256":"\#(sha)","kind":"picture","at":1798083000000,"thread":"th_1",\#(more)}"#
+    }
+    try bench.scratch.write(
+      "data/restore/staging/lost.json",
+      "[\(lost(a, #""talk":"Holiday","name":"a.png""#)),\(lost(b, #""talk":null,"name":null"#))]")
+    try fails("files_lost")
+    await flow.look()
+    let files = flow.lostFiles()
+    #expect(files.map(\.title) == ["a.png", "A picture"])
+    #expect(files[0].line.hasPrefix("Holiday · "))
+    #expect(flow.olderSet()?.text == older, "an older backup may have it")
+
+    let before = try #require(journal)
+    let starts = bench.control.now.withLock { $0.starts }
+    await flow.goOn(without: [files[0]])
+    let after = try #require(journal)
+    #expect(after.without == [a] && after.error == nil)
+    #expect([after.set, after.step] == [before.set, before.step])
+    #expect(after.startedAt == before.startedAt, "it is the same restore")
+    #expect(bench.control.now.withLock { $0.starts } == starts + 1)
+    // Another one turned up.
+    try fails("files_lost")
+    await flow.goOn(without: [files[1]])
+    #expect(journal?.without == [a, b])
+    #expect(flow.stage == .underWay(stopped: nil))
+  }
+
   @Test func onceFilesAreInTheirPlaceNoOtherSetIsTaken() async throws {
     try ready()
     await flow.begin()
@@ -256,6 +291,7 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(
       report.lines.map(\.symbol).first == "exclamationmark.triangle", "a missing list comes first")
     #expect(report.lines.contains { $0.text.hasPrefix("1 message may have gone out") })
+    #expect(report.lines.contains { $0.text.hasPrefix("1 file did not come back") })
     #expect(report.lines.contains { $0.text.hasPrefix("2 devices pair again") })
     #expect(report.lines.contains { $0.text.hasPrefix("5 things wait") })
     #expect(bench.state.now.epoch == nil)
@@ -281,7 +317,7 @@ private let older = "20261223T033000Z-e7-s1100"
     """
     {"state":"awaiting_owner","journal":null,"report":{"kind":"restore","set":"\(newest)","setAt":1798083000000,
     "epoch":1798100000,"installId":"i","checks":[],"ledgerCopy":"\(ledger)","replayed":3,"remaining":[],
-    "unresolved":[],"devicesRevoked":2,"olderThanPurges":1,"expired":0,"unconfirmed":["act_1"],"draftsExpired":0,
+    "unresolved":[],"lost":["\(String(repeating: "a", count: 64))"],"devicesRevoked":2,"olderThanPurges":1,"expired":0,"unconfirmed":["act_1"],"draftsExpired":0,
     "grantsSuspended":["g1","g2"],"automationsHeld":2,"accountsToSignIn":["a"],"settingsToSign":["s"]}}
     """
   }

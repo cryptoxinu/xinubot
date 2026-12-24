@@ -22,12 +22,14 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
-  ...['model_choices', 'model_changes'],
+  ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
 export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
+  // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
+  kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };
 

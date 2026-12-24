@@ -12,20 +12,20 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { statfs } from 'node:fs/promises';
-import { randomInt } from 'node:crypto';
 import { join } from 'node:path';
 import { readHolder } from '../backup/claim.ts';
 import { reasonOf, trouble } from '../backup/destination.ts';
 import { type BackupManifest, damaged, isNewer } from '../backup/manifest.ts';
 import type { SealedPlace, Worker } from '../backup/place.ts';
-import { type Check, manifestOf } from '../backup/service.ts';
+import { type Check, isUnreadable, manifestOf, opens, setsThere } from '../backup/service.ts';
 import { blobName, inSet, readSetName } from '../backup/set.ts';
+import type { Whereabouts } from '../backup/whereabouts.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { DISK_FLOOR } from '../engine/disk.ts';
 import { XinuError, diskError } from '../errors.ts';
 import { readCopy } from '../ledger/copy.ts';
 import { shippedMigrations } from '../store/migrate.ts';
-import type { Found, RestoreFiles } from './journal.ts';
+import type { Found, LostFile, RestoreFiles } from './journal.ts';
 
 /** The plain parts in `restore/staging/`. */
 export const partsOf = (staging: string) => ({
@@ -35,26 +35,39 @@ export const partsOf = (staging: string) => ({
   home: join(staging, 'home'),
   blobs: join(staging, 'blobs'),
   ledger: join(staging, 'revocations.jsonl'),
+  /** What the owner knows the lost files as, for Xinu Host: `Whereabouts[]`. */
+  lost: join(staging, 'lost.json'),
 });
 
 /** What a set names, or a snapshot of this Mac. */
 type Wanted = Pick<BackupManifest, 'epoch' | 'headSeq' | 'schemaVersion' | 'homeCommit' | 'auditHead'> & {
   blobs: string[];
+  /** Files that were lost before the set was made. */
+  lost: string[];
 };
 /** What is known before anything is opened. */
-interface Fetched extends Pick<Found, 'setAt' | 'ledgerN' | 'keys' | 'claimEpoch' | 'ledgerCopy'> {
+interface Fetched extends Pick<
+  Found,
+  'setAt' | 'ledgerN' | 'purges' | 'keys' | 'claimEpoch' | 'ledgerCopy' | 'lost'
+> {
   wanted: Wanted;
+  /** Opened, and right. */
   tried: string[];
+  /** They lie in staging. The weekly test only reads them. */
+  kept: boolean;
 }
 
-/** Brings a set into staging, opened. What is there already with the right digest is kept (step `fetched`). */
+/**
+ * Brings a set into staging, opened. What is there already with the right digest is kept (step `fetched`). A file of a
+ * talk that does not open is noted and ends nothing: whether it goes on without is for the owner to say.
+ */
 export async function fetchSet(o: {
   place: SealedPlace;
   worker: Worker;
   set: string;
   files: RestoreFiles;
-  /** Takes this many of the blobs, chosen at random; without it all of them. */
-  sample?: number;
+  /** Reads only these of the blobs and keeps none; without it all of them come. */
+  sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
   free?: () => Promise<number>;
 }): Promise<void> {
   const { place, worker, set, files } = o;
@@ -69,13 +82,14 @@ export async function fetchSet(o: {
   const { claim } = await readHolder(place);
   const copy = await ledgerOf(place);
   mkdirSync(parts.blobs, { recursive: true, mode: 0o700 });
-  const blobs = o.sample === undefined ? m.blobs : someOf(m.blobs, o.sample);
+  const { sample } = o;
+  const blobs = sample === undefined ? m.blobs : sample(m.blobs);
   // The owner may have tried another set before this one.
-  const named = new Set(blobs.map((b) => b.plain));
+  const named = new Set(sample === undefined ? blobs.map((b) => b.plain) : []);
   for (const name of readdirSync(parts.blobs)) if (!named.has(name)) rmSync(join(parts.blobs, name));
   rmSync(parts.ledger, { force: true });
-  await isThere(place, m);
-  await room(files, [...m.files, ...blobs], o.free);
+  // Those of a sample are there one after the other, so the largest is all the room they take.
+  await room(files, sample === undefined ? [...m.files, ...blobs] : m.files, blobs, o.free);
 
   for (const f of m.files) {
     const to = f.name === 'db.age' ? parts.database : parts.pack;
@@ -85,26 +99,34 @@ export async function fetchSet(o: {
     if (made.sha256 !== f.sha256 || made.plainSha256 !== f.plainSha256 || made.size !== f.size)
       damaged(f.name === 'db.age' ? 'database' : 'history of the files');
   }
+  const tried: string[] = [];
+  const lost: LostFile[] = (m.lost ?? []).map((l) => ({ plain: l.plain, stored: null }));
   for (const b of blobs) {
     const to = join(parts.blobs, b.plain);
-    if ((await worker.do('digest', { path: to })) === b.plain) continue;
-    rmSync(to, { force: true });
-    try {
-      const made = await place.getFile(blobName(b.stored), to);
-      if (made.sha256 !== b.stored || made.plainSha256 !== b.plain || made.size !== b.size)
-        damaged('stored file');
-    } catch (e) {
-      throw reasonOf(e) === 'file_missing' ? trouble('blob_missing') : e;
+    const isHere = (await worker.do('digest', { path: to })) === b.plain;
+    if (!isHere) {
+      rmSync(to, { force: true });
+      if (!(await opens(place, b, to))) {
+        rmSync(to, { force: true });
+        lost.push({ plain: b.plain, stored: b.stored });
+        continue;
+      }
     }
+    if (sample !== undefined) rmSync(to, { force: true });
+    tried.push(b.plain);
   }
+  if (sample !== undefined) lost.push(...(await goneThere(place, m, lost)));
   if (copy !== null) writeNew(parts.ledger, copy.text);
   const { epoch, headSeq, schemaVersion, homeCommit, auditHead } = m;
   const fetched: Fetched = {
-    ...{ setAt: m.at, ledgerN: m.ledgerN, claimEpoch: claim?.epoch ?? 0 },
+    ...{ setAt: m.at, ledgerN: m.ledgerN, purges: m.purges, claimEpoch: claim?.epoch ?? 0 },
     keys: [...new Set([...(copy?.keys ?? []), m.identityPub])],
     ledgerCopy: copy === null ? 'missing' : 'ok',
-    wanted: { epoch, headSeq, schemaVersion, homeCommit, auditHead, blobs: m.blobs.map((b) => b.plain) },
-    tried: blobs.map((b) => b.plain),
+    wanted: {
+      ...{ epoch, headSeq, schemaVersion, homeCommit, auditHead },
+      ...{ blobs: m.blobs.map((b) => b.plain), lost: (m.lost ?? []).map((l) => l.plain) },
+    },
+    ...{ tried, lost, kept: sample === undefined },
   };
   writeNew(parts.manifest, JSON.stringify(fetched));
   flushFolder(parts.blobs);
@@ -133,17 +155,19 @@ export async function fetchSnapshot(o: {
   if (facts.schemaVersion > shippedMigrations().length) isNewer();
   for (const { sha256 } of facts.blobs) {
     const path = join(from.blobs, sha256);
-    if (!existsSync(path)) throw trouble('blob_missing');
-    clone(path, join(parts.blobs, sha256));
+    if (existsSync(path)) clone(path, join(parts.blobs, sha256));
   }
   const blobs = facts.blobs.map((b) => b.sha256);
+  const gone = blobs.filter((name) => !existsSync(join(parts.blobs, name)));
   const { epoch, headSeq, schemaVersion, auditHead, ledgerN } = facts;
   const homeCommit = facts.homeCommit ?? damaged('database');
   const at = readFileSync(from.about, 'utf8');
   const fetched: Fetched = {
-    ...{ setAt: (JSON.parse(at) as { at: number }).at, ledgerN, keys: [], ledgerCopy: 'ok', tried: blobs },
+    ...{ setAt: (JSON.parse(at) as { at: number }).at, ledgerN, purges: null, keys: [], ledgerCopy: 'ok' },
     claimEpoch: await o.claimed(),
-    wanted: { epoch, headSeq, schemaVersion, homeCommit, auditHead, blobs },
+    wanted: { epoch, headSeq, schemaVersion, homeCommit, auditHead, blobs, lost: [] },
+    ...{ tried: blobs.filter((name) => !gone.includes(name)), kept: true },
+    lost: gone.map((plain) => ({ plain, stored: null })),
   };
   writeNew(parts.manifest, JSON.stringify(fetched));
   flushFolder(parts.blobs);
@@ -174,38 +198,53 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
   );
   const head = facts.auditHead.n === wanted.auditHead.n && facts.auditHead.hash === wanted.auditHead.hash;
   if (!same || !head || !audit.ok) damaged(audit.ok ? 'database' : 'audit log');
-  const named = new Set(wanted.blobs);
+  const named = new Set([...wanted.blobs, ...wanted.lost]);
   if (facts.blobs.length !== named.size || facts.blobs.some((b) => !named.has(b.sha256)))
     throw trouble('blob_missing');
-  for (const sha256 of f.tried) {
-    const got = await worker.do('digest', { path: join(parts.blobs, sha256) });
-    if (got !== sha256) throw trouble('blob_missing');
+  const lost = [...f.lost];
+  for (const sha256 of f.kept ? f.tried : []) {
+    const path = join(parts.blobs, sha256);
+    if ((await worker.do('digest', { path })) === sha256) continue;
+    rmSync(path, { force: true });
+    lost.push({ plain: sha256, stored: null });
   }
+  const gone = new Set(lost.map((l) => l.plain));
+  const opened = f.tried.filter((name) => !gone.has(name));
+  const names: Whereabouts[] =
+    lost.length === 0 ? [] : await worker.do('whereabouts', { path: parts.database, files: [...gone] });
+  writeNew(parts.lost, JSON.stringify(names));
   rmSync(parts.home, { recursive: true, force: true });
   await worker.do('unpack', { pack: parts.pack, to: parts.home, commit: wanted.homeCommit });
   const database = (await worker.do('digest', { path: parts.database })) ?? damaged('database');
   flushFolder(files.staging);
   const checks: Check[] = [
     ...['seal', 'database', 'audit', 'home'].map((name) => ({ name, ok: true })),
-    { name: 'blobs', ok: true, detail: `${f.tried.length} of ${wanted.blobs.length} opened` },
+    { name: 'blobs', ok: gone.size === 0, detail: `${opened.length} of ${named.size} opened` },
     f.ledgerCopy === 'ok'
       ? { name: 'ledger', ok: true }
       : { name: 'ledger', ok: false, detail: 'there is no copy of the ledger' },
   ];
-  const { setAt, ledgerN, keys, claimEpoch, ledgerCopy } = f;
+  const { setAt, ledgerN, purges, keys, claimEpoch, ledgerCopy } = f;
   return {
-    ...{ v: 1, setAt, ledgerN, keys, claimEpoch, ledgerCopy, checks, database },
+    ...{ v: 1, setAt, ledgerN, purges, keys, claimEpoch, ledgerCopy, checks, database, lost },
     ...{ epoch: wanted.epoch, auditHead: wanted.auditHead, homeCommit: wanted.homeCommit },
-    ...{ blobs: wanted.blobs, tried: f.tried.length },
+    ...{ blobs: wanted.blobs.filter((name) => !gone.has(name)), opened, kept: f.kept },
   };
 }
 
-/** The ledger as it lies there; null when there is none, or none that can be opened (rule 23). */
+/**
+ * The ledger as it lies there; null when there is none, none that can be opened, or one that ends before what any set
+ * there has known (rule 23): a folder that went back in time holds a ledger that is right in itself and lacks the end.
+ */
 async function ledgerOf(place: SealedPlace): Promise<{ keys: string[]; text: string } | null> {
   try {
     const text = await place.getText('ledger.age');
     if (text === null) return null;
-    const { keys } = readCopy(text);
+    const { keys, lines } = readCopy(text);
+    const head = lines.at(-1)?.n ?? 0;
+    const has = new Set(lines.flatMap((l) => (l.kind === 'purge' ? [l.tombstoneId] : [])));
+    for (const m of await manifestsAt(place))
+      if (m.ledgerN > head || m.purges.some((id) => !has.has(id))) return null;
     return { keys, text: text.slice(text.indexOf('\n') + 1) };
   } catch (e) {
     if (['set_damaged', 'set_forged'].includes(reasonOf(e) ?? '')) return null;
@@ -213,33 +252,46 @@ async function ledgerOf(place: SealedPlace): Promise<{ keys: string[]; text: str
   }
 }
 
-/** Every blob that the manifest names lies there with its size, before the first one is fetched. */
-async function isThere(place: SealedPlace, m: BackupManifest): Promise<void> {
-  const there = new Map((await place.to.list('blobs/')).map((f) => [f.name, f.size]));
-  if (m.blobs.some((b) => there.get(blobName(b.stored)) !== b.size)) throw trouble('blob_missing');
+/** Every manifest there that this program can read. */
+async function manifestsAt(place: SealedPlace): Promise<BackupManifest[]> {
+  const found: BackupManifest[] = [];
+  for (const [set, files] of await setsThere(place.to)) {
+    if (!files.has('manifest.age') || readSetName(set) === null) continue;
+    try {
+      found.push(await manifestOf(place, set));
+    } catch (e) {
+      if (!isUnreadable(e)) throw e;
+    }
+  }
+  return found;
 }
 
-/** Each file is on this disk twice for a moment, sealed and opened. */
+/** The weekly test opens some of the files and looks at the others by name and size. */
+async function goneThere(
+  place: SealedPlace,
+  m: BackupManifest,
+  known: readonly LostFile[],
+): Promise<LostFile[]> {
+  const there = new Map((await place.to.list('blobs/')).map((f) => [f.name, f.size]));
+  return m.blobs
+    .filter((b) => there.get(blobName(b.stored)) !== b.size && !known.some((l) => l.plain === b.plain))
+    .map((b) => ({ plain: b.plain, stored: b.stored }));
+}
+
+/** Each file is on this disk twice for a moment, sealed and opened. `passing`: these too, and one at a time. */
 async function room(
   files: RestoreFiles,
   parts: readonly { size: number }[],
+  passing: readonly { size: number }[],
   free = async () => {
     const { bavail, bsize } = await statfs(files.root);
     return bavail * bsize;
   },
 ): Promise<void> {
   const all = parts.reduce((sum, p) => sum + p.size, 0);
-  const largest = parts.reduce((most, p) => Math.max(most, p.size), 0);
-  if ((await free()) - all - largest < DISK_FLOOR)
+  const largest = [...parts, ...passing].reduce((most, p) => Math.max(most, p.size), 0);
+  if ((await free()) - all - 2 * largest < DISK_FLOOR)
     throw new XinuError('disk_low', 'there is no room for this backup');
-}
-
-function someOf<T>(all: readonly T[], count: number): T[] {
-  const left = [...all];
-  return Array.from({ length: Math.min(count, all.length) }, () => {
-    const [one] = left.splice(randomInt(left.length), 1);
-    return one as T;
-  });
 }
 
 function writeNew(path: string, text: string): void {

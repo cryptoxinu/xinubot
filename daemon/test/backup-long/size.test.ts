@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { openOf } from '../../src/store/index.ts';
@@ -18,6 +19,27 @@ const ROWS = 200_000;
 const LONGEST_RUN_MS = 10 * 60_000;
 /** No answer waits longer than this for the backup. By the time of the thread, so a busy computer changes nothing. */
 const LONGEST_WORK_MS = 100;
+
+/** By the clock, on a computer that is quiet: one where a process that does nothing is never away for as long as this. */
+const LONGEST_PAUSE_MS = 250;
+const QUIET_MS = 50;
+
+interface Loop {
+  longestMs: number;
+  workMs: number;
+}
+const loopsIn = (lines: string[]): Loop[] =>
+  lines.filter((l) => l.startsWith('{"event":"loop"')).map((l) => JSON.parse(l) as Loop);
+/** A process beside the daemon that does nothing: how long it is away is the doing of the computer. */
+function idler(t: TestContext, watch: string): () => Loop[] {
+  const p = spawn(process.execPath, [`--import=${watch}`, '-e', 'setInterval(() => undefined, 1e6)'], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  t.after(() => p.kill());
+  let said = '';
+  p.stderr.on('data', (d) => (said += String(d)));
+  return () => loopsIn(said.split('\n').slice(0, -1));
+}
 
 /** Messages of a few hundred letters with their index, and files of random bytes that messages name. */
 async function fill(s: TempStore): Promise<void> {
@@ -85,6 +107,7 @@ test('backup.size: a year of use goes out and comes back, and the daemon answers
   while (!d.lines().some((l) => l.includes('"step":"work"'))) await setTimeout(20);
   // What the start itself does is over.
   await setTimeout(1000);
+  const idle = idler(t, watch);
   const from = d.lines().length;
   const asked = performance.now();
   await d.helper.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
@@ -99,16 +122,21 @@ test('backup.size: a year of use goes out and comes back, and the daemon answers
   const ms = performance.now() - asked;
   assert.equal(now.state, 'ok', JSON.stringify(now));
   // The modules start one after another in the first minute. What that takes is not the backup.
-  const during = d
-    .lines()
-    .slice(from)
-    .filter((l, n, all) => l.startsWith('{"event":"loop"') && !all[n - 1]?.includes('module.ready'))
-    .map((l) => JSON.parse(l) as { longestMs: number; workMs: number });
+  const during = loopsIn(
+    d
+      .lines()
+      .slice(from)
+      .filter((_, n, all) => !all[n - 1]?.includes('module.ready')),
+  );
   const longest = (what: 'longestMs' | 'workMs'): number => Math.max(...during.map((l) => l[what]));
   t.diagnostic(`backup ${seconds(ms)}, slowest answer ${Math.round(slowest)} ms`);
   t.diagnostic(`longest pause ${longest('longestMs')} ms, longest work in one go ${longest('workMs')} ms`);
   assert.ok(ms < LONGEST_RUN_MS);
   assert.ok(longest('workMs') < LONGEST_WORK_MS);
+  const idlest = Math.max(...idle().map((l) => l.longestMs));
+  t.diagnostic(`meanwhile a process that does nothing was away for up to ${idlest} ms`);
+  if (idlest < QUIET_MS)
+    assert.ok(longest('longestMs') < LONGEST_PAUSE_MS, 'also with its waits for the disk');
   const set = now.sets[0]?.name ?? '';
   t.diagnostic(`at the destination ${mb(sizeOf(disk))}`);
   d.child.kill('SIGTERM');

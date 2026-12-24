@@ -65,6 +65,7 @@ export function backupModule(o: { dir: DataDir }): DaemonModule {
           await h.port('engine').pause('backup');
           backups.replaced();
         },
+        twin: (at) => backups.twinSeen(at),
       });
       const backups = new Backups({
         ...{ clock: h.clock, log: h.log, store, audit: () => h.port('audit'), runner },
@@ -109,7 +110,7 @@ export function backupModule(o: { dir: DataDir }): DaemonModule {
       return Promise.resolve();
     },
     async stop() {
-      await parts?.backups.halt();
+      await parts?.backups.close();
     },
   };
 }
@@ -128,9 +129,14 @@ function answerHost(client: HostAnswers, b: Backups, losses: LossList): void {
   // Xinu Host has compared the key from the owner's paper with the one in the Keychain (rule 29).
   client.handle('daemon.restore_drill', ({ set }) => {
     startable(b);
-    if (b.newestGood() === null)
+    if (b.newestToTest() === null)
       throw new XinuError('not_found', 'there is no backup yet', { reason: 'no_backup' });
     b.beginTest(set === undefined ? undefined : requireSet(set), 'drill');
+    return { ok: true };
+  });
+  client.handle('daemon.backup_put_back', () => {
+    startable(b);
+    b.beginPutBack();
     return { ok: true };
   });
   client.handle('daemon.loss_list', () => ({ items: losses.list() }));

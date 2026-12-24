@@ -13,6 +13,7 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
   let ledgerCopy: String
   let remaining: [String]
   let unresolved: [String]
+  let lost: [String]?
   let devicesRevoked: Int
   let olderThanPurges: Int
   let unconfirmed: [String]
@@ -53,6 +54,11 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
       "doc.text",
       Self.count(remaining.count, "file", "files") { "\($0) may still hold something you deleted." }
     )
+    add(
+      "photo.badge.exclamationmark",
+      Self.count(lost?.count ?? 0, "file", "files") {
+        "\($0) did not come back: the backup of it was damaged."
+      })
     if olderThanPurges > 0 {
       add(
         "clock",

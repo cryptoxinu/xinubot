@@ -59,7 +59,10 @@ struct RestoreView: View {
   }
 
   @ViewBuilder private func underWay(_ stopped: String?, _ doing: String) -> some View {
-    if let stopped {
+    let lost = flow.lostFiles()
+    if stopped != nil, !lost.isEmpty {
+      without(lost)
+    } else if let stopped {
       let older = flow.olderSet()
       Page(title: "The restore has stopped", line: stopped, fault: flow.fault) {
       } actions: {
@@ -78,6 +81,41 @@ struct RestoreView: View {
           .trimmingCharacters(in: .whitespaces)
       ) {
       } actions: {
+      }
+    }
+  }
+
+  /// Everything else is whole, so this is the one thing to decide.
+  private func without(_ lost: [LostFile]) -> some View {
+    Page(
+      title: lost.count == 1 ? "One file is damaged" : "\(lost.count) files are damaged",
+      line: "Everything else in this backup is whole.", fault: flow.fault
+    ) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 12) {
+          ForEach(lost) { file in
+            VStack(alignment: .leading, spacing: 2) {
+              Text(file.title).lineLimit(1).truncationMode(.middle)
+              Text(file.line).font(.subheadline).foregroundStyle(Ink.text2).lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+          }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .scrollBounceBehavior(.basedOnSize)
+      .frame(maxHeight: 220)
+    } actions: {
+      Button(lost.count == 1 ? "Go On Without It" : "Go On Without Them") {
+        Task { await flow.goOn(without: lost) }
+      }
+      .buttonStyle(PillStyle())
+      Button("Try Again") { Task { await flow.tryAgain() } }.buttonStyle(WordStyle())
+      if let older = flow.olderSet() {
+        Button("Take the One from \(Self.when(older.at))…") {
+          Task { await flow.take(older: older) }
+        }
+        .buttonStyle(WordStyle())
       }
     }
   }

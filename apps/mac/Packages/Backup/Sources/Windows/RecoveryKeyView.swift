@@ -72,6 +72,7 @@ struct TypeBackView: View {
 struct TryKeyView: View {
   let model: BackupModel
   @Bindable var key: KeyForm
+  let newKey: () -> Void
 
   var body: some View {
     Page(
@@ -85,6 +86,7 @@ struct TryKeyView: View {
         .buttonStyle(PillStyle())
         .disabled(!key.isComplete)
         .keyboardShortcut(.defaultAction)
+      Button("The Paper Is Lost…", action: newKey).buttonStyle(WordStyle())
       Button("Not Now") { model.leaveKey() }.buttonStyle(WordStyle())
     }
   }

@@ -16,7 +16,7 @@ import { commitRestore } from './transaction.ts';
 /** What the parts that end a restore tell the one that began it. */
 export interface RestoreSteps {
   /** The ledger, at the end of its `reconcile`. */
-  replayed(done: Replayed, purges: readonly { n: number }[]): Promise<void>;
+  replayed(done: Replayed, purges: readonly { n: number; id: string }[]): Promise<void>;
   /** The ledger could not be gone through. */
   failed(e: unknown): void;
   /** The backup, after a run that worked or failed: with one that worked the claim is written, and the restore ends. */

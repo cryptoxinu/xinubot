@@ -303,12 +303,14 @@ public struct BackupSet: Codable, Sendable, Equatable {
   public var at: Millis
   public var kept: Bool
   public var stale: Bool
+  public var damaged: Int?
 
-  public init(name: String, at: Millis, kept: Bool, stale: Bool) {
+  public init(name: String, at: Millis, kept: Bool, stale: Bool, damaged: Int? = nil) {
     self.name = name
     self.at = at
     self.kept = kept
     self.stale = stale
+    self.damaged = damaged
   }
 }
 
@@ -319,16 +321,20 @@ public struct BackupStatus: Codable, Sendable, Equatable {
   public var lastDrillAt: Millis?
   public var drillDueAt: Millis?
   public var sets: [BackupSet]
+  public var filesLost: Int?
+  public var filesToPutBack: Int?
   public var destination: String
   public var ledger: String
 
-  public init(state: String, lastGoodAt: Millis? = nil, lastTestAt: Millis? = nil, lastDrillAt: Millis? = nil, drillDueAt: Millis? = nil, sets: [BackupSet], destination: String, ledger: String) {
+  public init(state: String, lastGoodAt: Millis? = nil, lastTestAt: Millis? = nil, lastDrillAt: Millis? = nil, drillDueAt: Millis? = nil, sets: [BackupSet], filesLost: Int? = nil, filesToPutBack: Int? = nil, destination: String, ledger: String) {
     self.state = state
     self.lastGoodAt = lastGoodAt
     self.lastTestAt = lastTestAt
     self.lastDrillAt = lastDrillAt
     self.drillDueAt = drillDueAt
     self.sets = sets
+    self.filesLost = filesLost
+    self.filesToPutBack = filesToPutBack
     self.destination = destination
     self.ledger = ledger
   }
@@ -521,6 +527,107 @@ public struct MessageRequest: Codable, Sendable, Equatable {
     self.clientOpId = clientOpId
     self.blocks = blocks
     self.composerRev = composerRev
+  }
+}
+
+public struct ViewQuery: Codable, Sendable, Equatable {
+  public var rev: Int?
+
+  public init(rev: Int? = nil) {
+    self.rev = rev
+  }
+}
+
+public struct ViewAnswer: Codable, Sendable, Equatable {
+  public var view: KitView
+  public var cardId: CardId
+  public var state: JSONValue?
+  public var changed: ViewLastChange?
+
+  public init(view: KitView, cardId: CardId, state: JSONValue? = nil, changed: ViewLastChange? = nil) {
+    self.view = view
+    self.cardId = cardId
+    self.state = state
+    self.changed = changed
+  }
+}
+
+/// The last change, when the bot made it: the foot of the card offers to undo it.
+public struct ViewLastChange: Codable, Sendable, Equatable {
+  public var at: Millis
+  public var line: String
+
+  public init(at: Millis, line: String) {
+    self.at = at
+    self.line = line
+  }
+}
+
+/// A tap whose action is a step or a question. A change of the view itself never leaves the app.
+public struct ViewActRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var rev: Int
+  public var action: ViewActionId
+  public var row: RowId?
+  public var values: JSONValue?
+  public var digest: Sha256?
+
+  public init(clientOpId: ClientOpId, rev: Int, action: ViewActionId, row: RowId? = nil, values: JSONValue? = nil, digest: Sha256? = nil) {
+    self.clientOpId = clientOpId
+    self.rev = rev
+    self.action = action
+    self.row = row
+    self.values = values
+    self.digest = digest
+  }
+}
+
+/// Either a message and the run that reads it, or held: nothing was started and nothing waits.
+public struct ViewActAnswer: Codable, Sendable, Equatable {
+  public var messageId: MessageId?
+  public var runId: RunId?
+  public var seq: Int?
+  public var held: ViewHeld?
+
+  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil) {
+    self.messageId = messageId
+    self.runId = runId
+    self.seq = seq
+    self.held = held
+  }
+}
+
+public struct ViewHeld: Codable, Sendable, Equatable {
+  public var why: Why
+  public var until: Millis?
+
+  public init(why: Why, until: Millis? = nil) {
+    self.why = why
+    self.until = until
+  }
+
+  public enum Why: OpenEnum {
+    case atWork
+    case tooMany
+    case unknown(String)
+
+    public static let known: [Self] = [.atWork, .tooMany]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "at_work": self = .atWork
+      case "too_many": self = .tooMany
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .atWork: "at_work"
+      case .tooMany: "too_many"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -1346,7 +1453,7 @@ public struct RecordRemove: Codable, Sendable, Equatable {
   }
 }
 
-public enum RecordEdit: Codable, Sendable, Equatable {
+public indirect enum RecordEdit: Codable, Sendable, Equatable {
   case upsert(RecordUpsert)
   case remove(RecordRemove)
   case unknown(String, JSONValue)
@@ -1392,7 +1499,7 @@ public struct WikiQuery: Codable, Sendable, Equatable {
   }
 }
 
-public enum WikiPageRequest: Codable, Sendable, Equatable {
+public indirect enum WikiPageRequest: Codable, Sendable, Equatable {
   case person(WikiPersonPage)
   case company(WikiCompanyPage)
   case project(WikiProjectPage)
@@ -2043,7 +2150,7 @@ public struct LoopbackRedirect: Codable, Sendable, Equatable {
   }
 }
 
-public enum Redirect: Codable, Sendable, Equatable {
+public indirect enum Redirect: Codable, Sendable, Equatable {
   case appScheme(AppSchemeRedirect)
   case loopback(LoopbackRedirect)
   case unknown(String, JSONValue)
@@ -2776,6 +2883,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/cards/{id}/answer", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/notify", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/seen", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/views/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/views/{id}/act", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/drafts/{id}/prepare", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/decision", auth: .device, approvalKey: ["approval", "grant"], mutation: true, transient: false),
     Route(method: "POST", path: "/actions/{id}/resolve", auth: .device, approvalKey: ["resolve"], mutation: true, transient: false),

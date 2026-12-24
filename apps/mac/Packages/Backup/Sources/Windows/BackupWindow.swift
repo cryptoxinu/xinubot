@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 import XinuProtocol
 
 public struct BackupWindow: View {
-  private enum Purpose { case backUp, restore }
+  private enum Purpose { case backUp, newKey, restore }
 
   @Bindable private var model: BackupModel
   @State private var purpose: Purpose?
@@ -41,6 +41,7 @@ public struct BackupWindow: View {
         guard let folder = try? result.get() else { return }
         switch purpose {
         case .backUp: Task { await model.choose(folder) }
+        case .newKey: Task { await model.choose(folder, isPaperLost: true) }
         case .restore: model.restore.open(folder)
         case nil: break
         }
@@ -58,7 +59,7 @@ public struct BackupWindow: View {
         RecoveryKeyView(key: key, fault: model.fault) { model.wroteItDown() }
       case .typeBack(_, let groups): TypeBackView(model: model, groups: groups)
       case .kept: kept
-      case .tryKey: TryKeyView(model: model, key: model.drill)
+      case .tryKey: TryKeyView(model: model, key: model.drill) { purpose = .newKey }
       }
     }
   }
@@ -84,11 +85,28 @@ public struct BackupWindow: View {
           "This folder is on a disk of this Mac and is lost with it.",
           systemImage: "exclamationmark.triangle")
       }
+      if model.isSecondCopy {
+        Text("This one has stopped, so that neither harms the backups of the other.")
+      }
+      if model.toPutBack > 0 {
+        Text(Self.files(model.toPutBack, "has", "have") + " a good copy in the backup.")
+      }
+      if model.gone > 0 {
+        Text(Self.files(model.gone, "is", "are") + " in no backup. The chat says which.")
+      }
       ForEach(model.stale, id: \.name) { set in stale(set) }
       if showsLosses { LossesView(items: model.losses) }
     } actions: {
+      if model.isSecondCopy {
+        Button("Go On with This Mac") { Task { await model.goOnHere() } }.buttonStyle(PillStyle())
+      } else if model.toPutBack > 0 {
+        Button(model.toPutBack == 1 ? "Put It Back" : "Put Them Back") {
+          Task { await model.putBack() }
+        }
+        .buttonStyle(PillStyle())
+      }
       Button("Use Another Folder…") { purpose = .backUp }
-        .buttonStyle(PillStyle(kind: model.goesWithThisMac ? .main : .pale))
+        .buttonStyle(PillStyle(kind: isFolderTheQuestion ? .main : .pale))
       if model.mayTryKey {
         Button("Try My Key…") { model.askForKey() }
           .buttonStyle(WordStyle(colour: model.isDrillDue ? Ink.ink : Ink.text2))
@@ -99,6 +117,15 @@ public struct BackupWindow: View {
       }
       .buttonStyle(WordStyle())
     }
+  }
+
+  /// One black button at a time, for what matters most.
+  private var isFolderTheQuestion: Bool {
+    model.goesWithThisMac && !model.isSecondCopy && model.toPutBack == 0
+  }
+
+  private static func files(_ n: Int, _ one: String, _ many: String) -> String {
+    n == 1 ? "1 damaged file \(one)" : "\(n) damaged files \(many)"
   }
 
   private func stale(_ set: BackupSet) -> some View {

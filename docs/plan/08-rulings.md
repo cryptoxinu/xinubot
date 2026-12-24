@@ -511,7 +511,10 @@ space). (Amended by R-246: it was one Chrome instance per space.)
 **R-062. Browser life cycle.** (The control session and its 15 minutes are replaced by R-199.) States: `active`,
 `grace` (two minutes after its last use, which is the last action in a tab or the end of the last lease; a pinned
 tab keeps its lease, and Chrome is never closed while the owner looks at the view or has taken over), `stopped`.
-(Amended by R-246: the grace was ten minutes.) The memory watchdog stops Chrome at once. Pop-ups and new targets count against both
+(Amended by R-246: the grace was ten minutes.) (Amended after spike E3, CHANGES 211:) a browser that never rests is
+restarted when it holds more than 0.5 GB with no tab open, or after 12 hours, whichever comes first, and only while no
+run and no owner holds a lease on it; what is signed in stays, since it lies in the profile. The memory watchdog stops
+Chrome at once. Pop-ups and new targets count against both
 limits; one over the limit is closed. At most two tabs are pinned for a challenge, for up to 24 hours. A live-view
 control session lasts 15 minutes and can be renewed; it is separate from the lease. After a restart, references are
 stale, a pinned challenge is reported as lost (`challenge_lost`, card state `lost`), a page is reopened only by address,
@@ -1596,7 +1599,8 @@ for two installations, the operator's own and one hosted, and for no third. Anot
 10. **The browser,** for every installation: pictures at scale 1; at most three tabs; one open Chrome for each
     installation, whatever the number of spaces, with the profiles still apart; closed two minutes after its last
     use, but never while its owner looks at the live view or has taken over; known advertising hosts blocked in the
-    installation's own proxy, with a switch for each site when a page breaks. R-061 and R-062 are amended to this.
+    installation's own proxy, with a switch for each site when a page breaks. While such a switch is on, or the list of
+    hosts is missing or broken, one tab (spike E3). R-061 and R-062 are amended to this.
 11. **Disk.** A hosted installation writes only to its volume, and the volume's limit stops it before the host is
     short. Inside the limit it keeps a floor for its journal, its audit log and an orderly stop, and it confirms
     only what is durably written. The warden also watches the start disk and the hosted account's home there: under
@@ -1894,7 +1898,15 @@ command is no condition: `sudo` is refused, and any other job is judged by what 
   unchanged; they are kept with the version, and the daemon fetches them. Anything worked out needs a sheet (R-282);
 - a page a bot makes for the owner alone (R-270);
 - adding to a store that is the owner's own (R-269) where it can be taken back: a reminder, a note, an event with no
-  other person.
+  other person;
+- a change to a plain document in a folder the owner opened for writing, when the earlier version is kept (added
+  2026-12-24, CHANGES 430). The owner signed that folder for writing. It holds under three conditions: the file is of a
+  kind that nothing runs, obeys or loads from, nobody else has the folder, and what is kept stays marked as outside
+  content (L42, rule 7). Nobody else has it when Xinu Host answers that it is on a disk of this Mac, that no service
+  copies it, that it is shared with nobody and that no other account can read it; no answer means that the bot asks. A
+  folder that a service copies is not the owner's alone by itself. For iCloud the owner can say once, in the act that
+  opens the folder, that bots may edit there without asking although it is copied. In a folder of any other service a
+  bot always asks, as only iCloud says which folder in it is shared. A shared folder is never free.
 
 **No question is not no check.** A write through a connector stays on the path of every effect: who has access is
 read fresh before it, and the action is judged again at dispatch. New free reminders, automations and systems are
@@ -2897,7 +2909,8 @@ socket to a client; the view (lane L54) calls `ComputerSource` and nothing else 
 6. **Room on a shared host** (the capacity measurement of 2026-12-23; R-246, point 10, whose text decides). The
    browser runs at picture scale 1. A person
    has at most 3 tabs and one open Chrome. It is closed 2 minutes after its last use, and never while the owner looks
-   or holds control. Known advertising hosts are blocked, with a switch for each site.
+   or holds control. Known advertising hosts are blocked, with a switch for each site. While that switch is on, or the
+   list is missing or broken, one tab is open and not three (spike E3).
 
 **R-222. The bot's Mac: one guest, our own code, awake only for work.**
 
@@ -4477,10 +4490,41 @@ something that looks drawn:
 booked as five and one, a count of two on the phone and three on the Mac, a dot that does not match its day. So a
 count, a sum, a share, a mean, a change, the hours booked, "free from", the nights and days of a range, the progress
 of a list and the dots of a calendar are never typed by the bot. It names the rule and the rows (`Value` in R-401);
-code works the number out, once, at the host, and the same number stands in every place. A number that a bot types
-into a text beside the rows it could be counted from is found by code (a number in a sentence that equals or nearly
-equals a countable value of the view) and replaced by the worked-out one, or the sentence is refused (R-406).
-Numbers that are facts of the world, a price or a temperature, are rows with their source and time.
+code works the number out, once, at the host, and the same number stands in every place. What a bot writes in free
+words stays as it wrote it (below, "Changed"). Numbers that are facts of the world, a price or a temperature, are rows
+with their source and time.
+
+*Extended on 2026-12-24.* Three worked values join these, as many screens need a difference, a quotient or the days to
+a date: `left` (a minus b), `per` (a by b, with the unit "x per y") and `until` (the days from today to a date, worked
+out again on each day it is drawn). Their operands are a worked value, a cell, a constant of the view or a slider. At
+most two steps stand inside each other; there are no other operators and no formula as text. A figure that the bot typed
+although code could have worked it out is marked in the record of the run. A slider that no value, no column and no `ask`
+reads is a fault. No number may be without end or larger than 1e15 in size, neither typed nor worked out.
+
+*Changed on 2026-12-24.* Code used to look for a number in a sentence, a title or a stat, hold it against the rows and
+replace it or refuse the sentence. Two audits showed that this fails both ways: it changed right numbers, refused true
+sentences and still let wrong ones pass, as the rows of a view are seldom the whole truth. So code stops guessing:
+
+1. Code never changes, cuts or removes a number, a sentence or a warning that the bot wrote, not for rounding either.
+2. Code vouches for the typed figures only: `total`, `foot`, `left`, `per`, `until` and the change of a chart. It works
+   them out and draws its own value; where the bot sent another one, the reply says both (`typed`).
+3. A literal number is questioned in one case: a stat, a foot or a total cell whose label is a word for a total, beside
+   exactly one complete list or column of the same unit (no `more`, no row unread, nothing left out). The view goes back
+   once, with both numbers and the form that settles it. Sent again as it was, it stands and is drawn.
+4. A sentence, a note or a warning is never sent back for a number. At most the reply holds one line, `look`, with both
+   numbers, and the view is drawn.
+5. A cell with a figure that code cannot read is no missing one: a sum over it has no value, and the bot is told which
+   cell it was (`unclear_number`).
+6. Code knows an order only from dates with a year, or from months, weekdays or quarters in even steps: forwards, or
+   backwards all the way through. Plain numbers, clocks, weeks and days without a year have none. Without a known order
+   there is no first and last, no change is said (`no_dates`), and a chart is drawn as the bot gave it.
+7. A row that is a total of others is no row to any rule: a total, a subtotal, a tax or a net sum between them is out
+   before a sum, a share, a change, a filter's count or "and 4 more" is made. A row is one when it has the name of a
+   total and the rows above it make its number (all of them, those since the last such row, or the last such rows
+   together), or when the bot marks it with `isTotal`. One with the name and another number is asked about once. Sent
+   again it counts as an ordinary row, and code vouches for no sum, mean, share, least or most over that list
+   (`unclear_total`). Such a row becomes the foot of a table only when it holds nothing but its name and sums that agree
+   exactly.
 
 **R-406. A view is checked by code before he sees it, mended where the answer is certain, and else not shown.**
 In this order, at the host, on every view and every change of one:

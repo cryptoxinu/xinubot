@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
@@ -9,7 +9,16 @@ import type { BackupManifest } from '../../src/backup/manifest.ts';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import type { PurgeLine } from '../../src/backup/retention.ts';
 import { openBytes, openFile } from '../../src/backup/seal.ts';
-import { BackupRunner, type LedgerSide, type ServiceParts } from '../../src/backup/service.ts';
+import {
+  BackupRunner,
+  type LedgerSide,
+  type ServiceParts,
+  type Tried,
+  manifestOf,
+  opens,
+} from '../../src/backup/service.ts';
+import { putMeta } from '../../src/backup/claim.ts';
+import { RUNS_AFTER_REBUILD, choosePlace, noteRemovesNothing } from '../../src/backup/known.ts';
 import { blobName, readSetName } from '../../src/backup/set.ts';
 import { importInto } from '../../src/bots/home-repo.ts';
 import { identityFrom } from '../../src/helper/identity.ts';
@@ -28,6 +37,10 @@ export class HandLedger implements LedgerSide {
   head(): number {
     return this.list.at(-1)?.n ?? 0;
   }
+  /** The file was lost and is made again: these lines, under these numbers. */
+  again(lines: PurgeLine[]): void {
+    this.list.splice(0, Infinity, ...lines);
+  }
   exchange(): Promise<void> {
     this.exchanged += 1;
     return Promise.resolve();
@@ -45,8 +58,16 @@ export interface BackupLab extends HomeTest {
   superseded: number;
   /** A message of the owner, with a file of random bytes when `file` is set. Gives the name of the file. */
   say(text: string, file?: number): Promise<string | null>;
+  /** So many small files, in messages of ten. */
+  many(count: number): Promise<void>;
   /** A purge as the ledger sees it. */
   purge(id: string, at?: number): void;
+  /** As the ledger does it at a start that finds its file damaged. */
+  ledgerAgain(lines: PurgeLine[]): void;
+  /** The owner has chosen the place. */
+  configured(): void;
+  /** What a test does with a set, less the rehearsal: `light` opens the files whose turn it is, `drill` all of them. */
+  readBack(mode?: 'light' | 'drill', set?: string): Promise<Tried>;
   /** The names of the sets that lie there, oldest first. */
   sets(): string[];
   /** The runner of a new process. */
@@ -107,17 +128,49 @@ export async function backupLab(t: TestContext): Promise<BackupLab> {
       );
       return blob?.sha256 ?? null;
     },
+    async many(count: number) {
+      const put = async (n: number): Promise<MessageBlock> => {
+        const data = Buffer.from(`file ${n} ${randomBytes(8).toString('hex')}`);
+        const about = { mediaType: 'text/plain', origin: 'owner', labels: NO_LABELS, maxBytes: 100 } as const;
+        const { sha256, size } = await h.blobs.put(new Blob([data]).stream(), about);
+        const file = { type: 'attachment', mediaType: 'text/plain', name: `${n}.txt` } as const;
+        return { ...file, inputKind: 'attached', blob: sha256, size };
+      };
+      for (let n = 0; n < count; n += 10) {
+        const blocks = [...typed(`from ${n}`)];
+        for (let i = n; i < Math.min(count, n + 10); i++) blocks.push(await put(i));
+        h.store.tx((tx) =>
+          tx.acceptOwnerMessage({ threadId, clientOpId: `op-${++said}`, deviceId: DEVICE, blocks }),
+        );
+      }
+    },
     purge(id: string, at = h.clock.now()) {
       lab.ledger.list.push({ n: lab.ledger.head() + 1, id, at });
-      h.store.tx((tx) =>
-        tx
-          .prepare(
-            `INSERT INTO meta (key, value, created_at) VALUES ('ledger_n', ?, 0)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-          )
-          .run([String(lab.ledger.head())]),
-      );
+      h.store.tx((tx) => putMeta(tx, 'ledger_n', lab.ledger.head(), 0));
     },
+    ledgerAgain(lines: PurgeLine[]) {
+      lab.ledger.again(lines);
+      h.store.tx((tx) => {
+        putMeta(tx, 'ledger_n', lab.ledger.head(), 0);
+        noteRemovesNothing(tx, RUNS_AFTER_REBUILD, 0);
+      });
+    },
+    configured: () =>
+      h.store.tx((tx) => choosePlace(tx, { label: 'Disk', fingerprint: key.fingerprint }, h.clock.now())),
+    readBack: (mode: 'light' | 'drill' = 'drill', set = lab.sets().at(-1) ?? '') =>
+      lab.runner.lend(async (trial) => {
+        const { blobs } = await manifestOf(trial.place, set);
+        const tried: Tried = { set, opened: [], bad: [], broken: false };
+        for (const b of mode === 'light' ? trial.choose(blobs) : blobs) {
+          const to = join(trial.folder, 'file');
+          rmSync(to, { force: true });
+          if (await opens(trial.place, b, to)) tried.opened.push(b.plain);
+          else tried.bad.push(b.stored);
+        }
+        await h.store.snapshotInto(join(trial.folder, 'db'));
+        await trial.noted(tried, join(trial.folder, 'db'));
+        return tried;
+      }),
     sets: () => setsIn(outside),
     restart: () => (lab.runner = new BackupRunner(lab.parts)),
     open: (set: string) => openSet(t, outside, key, set),
@@ -191,10 +244,17 @@ export async function openSet(t: TestContext, root: string, key: KeyBundle, set:
     const named = one.prepare('SELECT sha256 FROM blobs WHERE refs > 0 ORDER BY sha256').all();
     assert.deepEqual(
       named.map((r) => r['sha256']),
-      manifest.blobs.map((b) => b.plain),
+      [...manifest.blobs, ...(manifest.lost ?? [])].map((b) => b.plain).sort(),
     );
   });
   return opened;
+}
+
+/** Changes one bit of a file. `at`: from the end when it is below 0. */
+export function flip(path: string, at: number): void {
+  const bytes = readFileSync(path);
+  bytes[at < 0 ? bytes.length + at : at] = (bytes.at(at) ?? 0) ^ 1;
+  writeFileSync(path, bytes);
 }
 
 /** What lies in `backup/`, which between two runs is nothing. */

@@ -9,6 +9,7 @@ import type { ChildLab } from '../support/backup-child.ts';
 import {
   type BackupLab,
   backupLab,
+  flip,
   newIdentity,
   openSet,
   plainFiles,
@@ -51,19 +52,20 @@ async function before(t: TestContext): Promise<{ lab: BackupLab; copy: (name: st
   await lab.say('tonight', 2000);
   await lab.say('and this', 70_000);
   await lab.edit({ path: 'bots/ada/SOUL.md', text: 'another soul\n' });
+  return { lab, copy: copies(lab) };
+}
+/** Closes a lab, and makes as many copies of its folders as there are cases. */
+function copies(lab: BackupLab): (name: string) => string {
   const parent = dirname(lab.dir.root);
   const { list: purges } = lab.ledger;
   const told: ChildLab = { now: lab.clock.now(), key: lab.key, identity: newIdentity(), purges };
   lab.close();
   let n = 0;
-  return {
-    lab,
-    copy(name) {
-      const to = join(parent, `case-${++n}-${name.replaceAll(/\W/g, '-')}`);
-      for (const part of ['data', 'outside']) cpSync(join(parent, part), join(to, part), { recursive: true });
-      writeFileSync(join(to, 'lab.json'), JSON.stringify(told), { mode: 0o600 });
-      return to;
-    },
+  return (name) => {
+    const to = join(parent, `case-${++n}-${name.replaceAll(/\W/g, '-')}`);
+    for (const part of ['data', 'outside']) cpSync(join(parent, part), join(to, part), { recursive: true });
+    writeFileSync(join(to, 'lab.json'), JSON.stringify(told), { mode: 0o600 });
+    return to;
   };
 }
 
@@ -74,9 +76,9 @@ test('backup.crash_matrix: killed at every step and at every change at the desti
   const whole = await runChild(copy('whole'));
   assert.ok(whole.said !== null, whole.errors);
   const points = faultPoints().filter((p) =>
-    /^(before|after)_(snapshot|home_pack|blob_put|db_put|manifest_put|verify|prune)$/.test(p),
+    /^(before|after)_(snapshot|home_pack|blob_put|db_put|manifest_put|verify|mend|prune)$/.test(p),
   );
-  assert.equal(points.length, 14);
+  assert.equal(points.length, 16);
   const cases: Record<string, string>[] = [
     ...points.map((p) => ({ XINU_FAULT: `${p}:1` })),
     { XINU_FAULT: 'after_blob_put:2' },
@@ -117,4 +119,58 @@ test('backup.crash_matrix: killed at every step and at every change at the desti
   });
   assert.equal(kills, cases.length);
   t.diagnostic(`${kills} kills`);
+});
+
+test('backup.crash_matrix: killed while older sets are mended, each of them opens or is known to be damaged', async (t) => {
+  const lab = await backupLab(t);
+  const shared = await lab.say('in every set', 2000);
+  for (const night of [1, 2, 3]) {
+    await lab.say(`night ${night}`, 1000);
+    await lab.runner.run('nightly');
+    await lab.clock.advance(DAY);
+  }
+  const old = setsIn(lab.to.root);
+  assert.equal(old.length, 3);
+  const { manifest } = await lab.open(old[0] ?? '');
+  const stored = manifest.blobs.find((b) => b.plain === shared)?.stored;
+  flip(join(lab.to.root, 'blobs', `${stored}.age`), -100);
+  await lab.readBack();
+  const copy = copies(lab);
+  const whole = await runChild(copy('whole'));
+  assert.ok(whole.said !== null, whole.errors);
+  const cases = Array.from({ length: whole.said.calls }, (_, i) => [
+    { XINU_CHILD_CALL: `before ${i + 1}` },
+    { XINU_CHILD_CALL: `after ${i + 1}` },
+  ]).flat();
+  // The file, the database and home/ of the new set with its manifest, three older manifests, and what goes.
+  assert.ok(whole.said.calls >= 7, String(whole.said.calls));
+  await inLanes(3, cases, async (fault) => {
+    const name = fault.XINU_CHILD_CALL;
+    const root = copy(name);
+    const outside = join(root, 'outside');
+    const first = await runChild(root, fault);
+    assert.ok(first.killed, `${name}: ${first.errors}`);
+    const withManifest = setsIn(outside).filter((s) =>
+      readdirSync(join(outside, 'sets', s)).includes('manifest.age'),
+    );
+    for (const s of old) assert.ok(withManifest.includes(s), `${name}: an old set is gone`);
+    const second = await runChild(root);
+    assert.ok(second.said !== null, `${name}: ${second.errors}`);
+    for (const s of setsIn(outside))
+      if (readdirSync(join(outside, 'sets', s)).includes('manifest.age'))
+        await openSet(t, outside, lab.key, s);
+    const index = JSON.parse(readFileSync(join(root, 'data', 'backup-index.json'), 'utf8')) as {
+      sets: Record<string, { bad: string[] }>;
+    };
+    assert.ok(
+      Object.values(index.sets).every((s) => s.bad.length === 0),
+      name,
+    );
+    assert.equal(
+      readdirSync(join(outside, 'blobs')).length,
+      4,
+      `${name}: each file once, and no damaged one`,
+    );
+  });
+  t.diagnostic(`${cases.length} kills`);
 });

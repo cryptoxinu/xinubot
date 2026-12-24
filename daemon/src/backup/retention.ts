@@ -15,30 +15,28 @@ const weekOf = (at: number, zone: string): string => {
 
 /**
  * The sets that stay: the newest of each of the 14 most recent days that have one, and of each of the 8 most recent
- * weeks before those. It counts sets in the order in which they were made and asks no clock what day it is, so a wrong
- * clock never empties the destination.
+ * weeks before those. Of one day or week a set that is whole goes before a newer one that is damaged. It counts sets in
+ * the order in which they were made and asks no clock what day it is, so a wrong clock never empties the destination.
  */
-export function keptByAge(sets: readonly SetName[], zone: string): Set<string> {
-  const kept = new Set<string>();
-  const days = new Set<string>();
-  const weeks = new Set<string>();
-  for (const s of sets.toSorted(inOrder).toReversed()) {
-    const day = dayOf(s.at, zone).name;
-    if (days.has(day)) continue;
-    if (days.size < DAYS_KEPT) {
-      days.add(day);
-      kept.add(s.name);
-      continue;
-    }
-    const week = weekOf(s.at, zone);
-    if (weeks.has(week) || weeks.size === WEEKS_KEPT) continue;
-    weeks.add(week);
-    kept.add(s.name);
+export function keptByAge(sets: readonly KnownSet[], zone: string): Set<string> {
+  const newestFirst = sets.toSorted(inOrder).toReversed();
+  const days = bestOfEach(newestFirst, (s) => dayOf(s.at, zone).name);
+  const recent = new Set([...days.keys()].slice(0, DAYS_KEPT));
+  const older = newestFirst.filter((s) => !recent.has(dayOf(s.at, zone).name));
+  const weeks = bestOfEach(older, (s) => weekOf(s.at, zone));
+  const kept = [...[...days.values()].slice(0, DAYS_KEPT), ...[...weeks.values()].slice(0, WEEKS_KEPT)];
+  return new Set(kept.map((s) => s.name));
+}
+function bestOfEach(newestFirst: readonly KnownSet[], of: (s: KnownSet) => string): Map<string, KnownSet> {
+  const best = new Map<string, KnownSet>();
+  for (const s of newestFirst) {
+    const there = best.get(of(s));
+    if (there === undefined || (there.damaged > 0 && s.damaged === 0)) best.set(of(s), s);
   }
-  return kept;
+  return best;
 }
 
-/** A purge as a line of the ledger. */
+/** A purge as a line of the ledger. By its number it is known only here: a ledger that is made again gives new ones. */
 export interface PurgeLine {
   n: number;
   id: string;
@@ -46,13 +44,16 @@ export interface PurgeLine {
 }
 /** What is known of a set at the destination. `kept`: the purges in spite of which the owner keeps it; null: not kept. */
 export interface KnownSet extends SetName {
-  ledgerN: number;
+  /** The purges that were over when it was made. */
+  purges: readonly string[];
   kept: string[] | null;
+  /** So many of its files cannot be opened. */
+  damaged: number;
 }
 
 /** The purges that a set does not know, less those that the owner has accepted for it. */
 export const missedBy = (s: KnownSet, purges: readonly PurgeLine[]): PurgeLine[] =>
-  purges.filter((p) => p.n > s.ledgerN && s.kept?.includes(p.id) !== true);
+  purges.filter((p) => !s.purges.includes(p.id) && s.kept?.includes(p.id) !== true);
 export const isStale = (s: KnownSet, purges: readonly PurgeLine[]): boolean => missedBy(s, purges).length > 0;
 
 /**
@@ -78,7 +79,7 @@ export function toRemove(o: {
   return o.sets
     .filter((s) => {
       if (s.name === best.name || inOrder(s, best) > 0) return false;
-      const due = missedBy(s, o.purges).some((p) => p.n <= best.ledgerN && p.at + STALE_MS <= o.now);
+      const due = missedBy(s, o.purges).some((p) => best.purges.includes(p.id) && p.at + STALE_MS <= o.now);
       return due || (!stays(s) && !kept.has(s.name));
     })
     .map((s) => s.name);

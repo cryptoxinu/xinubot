@@ -17,9 +17,10 @@ public enum CardKind: OpenEnum {
   case grantRenewal
   case notice
   case modelPicker
+  case view
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .view]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -38,6 +39,7 @@ public enum CardKind: OpenEnum {
     case "grant_renewal": self = .grantRenewal
     case "notice": self = .notice
     case "model_picker": self = .modelPicker
+    case "view": self = .view
     default: self = .unknown(rawValue)
     }
   }
@@ -59,6 +61,7 @@ public enum CardKind: OpenEnum {
     case .grantRenewal: "grant_renewal"
     case .notice: "notice"
     case .modelPicker: "model_picker"
+    case .view: "view"
     case .unknown(let value): value
     }
   }
@@ -813,17 +816,19 @@ public struct GrantRenewalCard: Codable, Sendable, Equatable {
 public enum NoticeAction: OpenEnum {
   case ack
   case undo
+  case undoAll
   case keep
   case raise
   case open
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .keep, .raise, .open]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open]
 
   public init(rawValue: String) {
     switch rawValue {
     case "ack": self = .ack
     case "undo": self = .undo
+    case "undo_all": self = .undoAll
     case "keep": self = .keep
     case "raise": self = .raise
     case "open": self = .open
@@ -835,6 +840,7 @@ public enum NoticeAction: OpenEnum {
     switch self {
     case .ack: "ack"
     case .undo: "undo"
+    case .undoAll: "undo_all"
     case .keep: "keep"
     case .raise: "raise"
     case .open: "open"
@@ -1002,6 +1008,19 @@ public struct ModelPickerCard: Codable, Sendable, Equatable {
   }
 }
 
+/// A view that a bot made (R-401). The view itself is read with GET /views/{id}.
+public struct ViewCard: Codable, Sendable, Equatable {
+  public var viewId: ViewId
+  public var rev: Int
+  public var page: Bool?
+
+  public init(viewId: ViewId, rev: Int, page: Bool? = nil) {
+    self.viewId = viewId
+    self.rev = rev
+    self.page = page
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -1032,6 +1051,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case grantRenewal(GrantRenewalCard)
     case notice(NoticeCard)
     case modelPicker(ModelPickerCard)
+    case view(ViewCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1051,6 +1071,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .grantRenewal: "grant_renewal"
       case .notice: "notice"
       case .modelPicker: "model_picker"
+      case .view: "view"
       case .unknown(let tag, _): tag
       }
     }
@@ -1099,6 +1120,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "grant_renewal": self.body = .grantRenewal(try values.decode(GrantRenewalCard.self, forKey: .body))
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
     case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
+    case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1130,6 +1152,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .grantRenewal(let value): try values.encode(value, forKey: .body)
     case .notice(let value): try values.encode(value, forKey: .body)
     case .modelPicker(let value): try values.encode(value, forKey: .body)
+    case .view(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

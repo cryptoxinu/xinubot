@@ -30,8 +30,10 @@ export type BackupTrouble =
   | 'destination_full'
   | 'other_key'
   | 'superseded'
+  | 'second_copy'
   | 'snapshot_slow'
   | 'copy_damaged'
+  | 'home_damaged'
   | 'blob_missing'
   | 'not_as_written'
   | 'stopped';
@@ -43,8 +45,10 @@ const SAYS: Readonly<Record<BackupTrouble, [ErrorCode, string]>> = {
   destination_full: ['disk_low', 'the place for backups is full'],
   other_key: ['conflict', 'the place holds backups under another recovery key'],
   superseded: ['conflict', 'another Mac has taken over from this one'],
+  second_copy: ['conflict', 'a second copy of this installation writes backups to the same place'],
   snapshot_slow: ['timeout', 'the copy of the database took too long'],
   copy_damaged: ['tool_failed', 'the copy of the database is damaged'],
+  home_damaged: ['tool_failed', 'the history of the files in home/ is damaged'],
   blob_missing: ['tool_failed', 'a file that the database names is missing or damaged'],
   not_as_written: ['tool_failed', 'the place for backups does not hold what was written there'],
   stopped: ['conflict', 'the backup was stopped'],

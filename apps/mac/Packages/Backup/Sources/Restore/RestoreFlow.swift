@@ -233,6 +233,28 @@ final class RestoreFlow {
     return found.sets.first { $0 < now }
   }
 
+  /// Those that the restore waits for a word about. Empty when it stopped for another reason.
+  func lostFiles() -> [LostFile] {
+    guard case .underWay(let journal) = parts.files.look(),
+      journal.error == RestoreTrouble.filesLost
+    else { return [] }
+    return parts.files.lost()
+  }
+
+  /// The word is for the files that were on the screen. One that is found damaged later is asked for again.
+  func goOn(without files: [LostFile]) async {
+    guard case .underWay(var journal) = parts.files.look(),
+      journal.error == RestoreTrouble.filesLost, !files.isEmpty
+    else { return }
+    fault = nil
+    journal.without = Set(files.map(\.sha256)).union(journal.without ?? []).sorted()
+    journal.error = nil
+    do {
+      try parts.files.write(journal)
+      await tryAgain()
+    } catch { fault = sentence(error) }
+  }
+
   func take(older set: SetName) async {
     guard case .underWay(let journal) = parts.files.look(), olderSet() == set else { return }
     fault = nil

@@ -12,6 +12,8 @@ public struct RestoreJournal: Codable, Sendable, Equatable {
   let startedAt: Int
   var step = "begun"
   var error: String?
+  /// The owner's word: go on without these files.
+  var without: [String]?
 
   /// Nothing is in its place yet, so another set can be taken.
   var isBeforePlacing: Bool { ["begun", "fetched", "verified"].contains(step) }
@@ -54,6 +56,12 @@ public struct RestoreFiles: Sendable {
   }
   public var isUnderWay: Bool { look() != .none }
 
+  /// The files that the backup cannot give back, in the words that the owner knows them by.
+  func lost() -> [LostFile] {
+    let file = folder.appending(path: "staging/lost.json")
+    return (try? JSONDecoder().decode([LostFile].self, from: Data(contentsOf: file))) ?? []
+  }
+
   func write(_ journal: RestoreJournal) throws {
     try FileManager.default.createDirectory(
       at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
@@ -61,7 +69,26 @@ public struct RestoreFiles: Sendable {
   }
 }
 
+/// A picture or a file that was sent in a chat, and that no copy of can be opened.
+struct LostFile: Decodable, Sendable, Equatable, Identifiable {
+  let sha256: String
+  let kind: String
+  let at: Int
+  let talk: String?
+  let name: String?
+  var id: String { sha256 }
+
+  var title: String { name ?? (kind == "picture" ? "A picture" : "A file") }
+  var line: String {
+    let day = Date(timeIntervalSince1970: Double(at) / 1000)
+      .formatted(date: .abbreviated, time: .omitted)
+    return talk.map { "\($0) · \(day)" } ?? day
+  }
+}
+
 enum RestoreTrouble {
+  static let filesLost = "files_lost"
+
   static func sentence(_ reason: String) -> String {
     switch reason {
     case "destination_missing": "The disk with the backup is not connected."
@@ -74,6 +101,7 @@ enum RestoreTrouble {
     case "host_locked": "This Mac has to be unlocked first."
     case "blob_missing", "copy_damaged", "not_as_written", "set_damaged", "file_missing":
       "This backup is damaged."
+    case filesLost: "Some files in this backup are damaged."
     case "no_backup", "no_snapshot", "not_found": "This backup is not there any more."
     default: "The restore stopped (\(reason.replacing("_", with: " ")))."
     }

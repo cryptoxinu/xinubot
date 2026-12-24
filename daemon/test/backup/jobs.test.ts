@@ -1,57 +1,17 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import type { HealthChanged, JsonObject } from '@xinu/proto';
-import { type BackupsParts, Backups } from '../../src/backup/jobs.ts';
-import { FIRST_DRILL_MS, noteDrill, noteTested, placeOf } from '../../src/backup/known.ts';
-import { LossList, ownLosses } from '../../src/backup/loss-list.ts';
+import type { JsonObject } from '@xinu/proto';
+import { FIRST_DRILL_MS, noteDrill } from '../../src/backup/known.ts';
+import { LossList, STEP, ownLosses } from '../../src/backup/loss-list.ts';
+import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { STALE_MS } from '../../src/backup/retention.ts';
-import { putMeta } from '../../src/backup/claim.ts';
-import { type BackupLab, GB, backupLab } from '../support/backup-lab.ts';
-
-const HOUR = 60 * 60 * 1000;
-const DAY = 24 * HOUR;
-
-interface Jobs {
-  b: Backups;
-  /** Every test that was asked for, and what it says. */
-  tests: { asked: (string | undefined)[]; ok: boolean };
-  notices: () => string[];
-  health: (component?: string) => string[];
-  hour: () => Promise<void>;
-}
-function jobsOf(lab: BackupLab, more: Partial<BackupsParts> = {}): Jobs {
-  const tests: Jobs['tests'] = { asked: [], ok: true };
-  const b = new Backups({
-    ...{ clock: lab.clock, log: lab.log, store: () => lab.store, audit: () => lab.audit, runner: lab.runner },
-    destination: () => (lab.store.readTx((r) => placeOf(r)) === null ? null : lab.to),
-    test: () => (set) => {
-      tests.asked.push(set);
-      const name = lab.runner.newestGood()?.name ?? '';
-      if (tests.ok) lab.store.tx((tx) => noteTested(tx, name, lab.clock.now()));
-      return Promise.resolve({ set: name, ok: tests.ok });
-    },
-    ledger: () => 'ok',
-    ...more,
-  });
-  const all = (sql: string): Record<string, unknown>[] => lab.store.readTx((r) => r.prepare(sql).all());
-  return {
-    ...{ b, tests },
-    notices: () =>
-      all("SELECT json_extract(body, '$.code') AS c FROM cards WHERE kind = 'notice' ORDER BY rowid").map(
-        (c) => String(c['c']),
-      ),
-    health: (component = 'backup') =>
-      all("SELECT payload FROM events WHERE type = 'health.changed' ORDER BY seq")
-        .map((e) => JSON.parse(String(e['payload'])) as HealthChanged)
-        .filter((p) => p.component === component)
-        .map((p) => p.state),
-    async hour() {
-      await lab.clock.advance(HOUR);
-      await b.housekeeping();
-      await b.idle();
-    },
-  };
-}
+import { metaOf, putMeta } from '../../src/backup/claim.ts';
+import { watchFaults } from '../../src/engine/fault.ts';
+import { GB, backupLab, plainFiles } from '../support/backup-lab.ts';
+import { DAY, HOUR, jobsOf } from '../support/jobs-lab.ts';
 
 test('gate.first_account: each condition by itself, a key that changes, and a drill that never passed', async (t) => {
   const lab = await backupLab(t);
@@ -117,6 +77,173 @@ test('destination.missing: health says so within the hour, a notice comes after 
   const calls = lab.to.calls.length;
   await hour();
   assert.equal(lab.to.calls.length, calls, 'nothing is due, so nothing is written');
+});
+
+test('backup.told: with the reason after two nights, again after seven days and then every fourteen', async (t) => {
+  const lab = await backupLab(t);
+  const { b, words, hour } = jobsOf(lab);
+  b.configure({ label: 'Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  const good = lab.clock.now();
+  lab.free = 0;
+  const days: number[] = [];
+  for (let day = 1; day <= 60; day++) {
+    const before = words('backup_failed').length;
+    await lab.clock.advance(good + day * DAY - lab.clock.now() - HOUR);
+    await hour();
+    if (words('backup_failed').length > before) days.push(day);
+  }
+  assert.deepEqual(days, [3, 7, 21, 35, 49]);
+  for (const text of words('backup_failed'))
+    assert.match(text, /The last good one is of \d+ \w+\. This Mac has too little free space/);
+});
+
+test('backup.told: a last good set in the future counts as none, and the owner hears of a disk that is away', async (t) => {
+  const lab = await backupLab(t);
+  const { b, words, hour } = jobsOf(lab);
+  b.configure({ label: 'Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  lab.store.tx((tx) => putMeta(tx, 'backup_last_good_at', lab.clock.now() + 400 * DAY, 0));
+  lab.to.present = false;
+  await hour();
+  assert.equal(b.status().state, 'destination_missing');
+  assert.equal(words('backup_failed').length, 1);
+  assert.doesNotMatch(words('backup_failed')[0] ?? '', /The last good one/);
+  assert.match(words('backup_failed')[0] ?? '', /disk is not connected/);
+  for (let day = 0; day < 30; day++) {
+    await lab.clock.advance(DAY - HOUR);
+    await hour();
+  }
+  assert.equal(words('backup_failed').length, 4, 'and after two, seven and twenty-one days');
+  lab.to.present = true;
+  await hour();
+  assert.equal(b.status().state, 'ok');
+});
+
+test('claim.second_copy: a copy of this Mac stops writing, both say so, and the one that the owner chooses goes on', async (t) => {
+  const lab = await backupLab(t);
+  const { b, notices, hour } = jobsOf(lab);
+  lab.parts.twin = (at) => b.twinSeen(at);
+  b.configure({ label: 'Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  // The disk of the Mac is cloned here. From now on each of the two has a memory of its own.
+  const wrote = (): string | null => lab.store.readTx((r) => metaOf(r, 'backup_wrote'));
+  const as = (memory: string | null): void => lab.store.tx((tx) => putMeta(tx, 'backup_wrote', memory, 0));
+  const clone = wrote();
+  await lab.say('on the first');
+  await lab.clock.advance(DAY);
+  await b.run('nightly');
+  const first = wrote();
+  const sets = lab.sets();
+  const calls = lab.to.calls.length;
+
+  as(clone);
+  await lab.say('on the second');
+  await lab.clock.advance(HOUR);
+  await assert.rejects(b.run('nightly'), { details: { reason: 'second_copy' } });
+  await assert.rejects(b.copyLedger(), { details: { reason: 'second_copy' } });
+  assert.deepEqual(lab.sets(), sets);
+  assert.deepEqual(lab.to.calls.slice(calls), ['put claim.age'], 'its last word there, once');
+  assert.equal(b.status().state, 'second_copy');
+  assert.deepEqual(notices(), ['backup_second_copy']);
+
+  as(first);
+  await b.run('nightly');
+  assert.equal(b.status().state, 'ok');
+  await lab.clock.advance(DAY);
+  await b.run('nightly');
+  assert.deepEqual(notices(), ['backup_second_copy', 'backup_second_copy_there'], 'each once');
+  const second = wrote();
+
+  // The owner means the other one. Then it is the first that has to stop.
+  as(clone);
+  b.configure({ label: 'Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  await hour();
+  assert.equal(b.status().state, 'ok');
+  as(second);
+  await lab.say('once more on the first');
+  await assert.rejects(b.run('nightly'), { details: { reason: 'second_copy' } });
+});
+
+test('claim.second_copy: a crash around a set does not make it look like that of another', async (t) => {
+  const lab = await backupLab(t);
+  lab.configured();
+  await lab.runner.run('nightly');
+  t.after(() => watchFaults(null));
+  for (const at of ['before_manifest_put', 'after_manifest_put', 'before_verify', 'after_verify']) {
+    await lab.say(at);
+    await lab.clock.advance(DAY);
+    let kept: string[] = [];
+    watchFaults((point) => {
+      if (point !== at) return;
+      kept = lab.sets();
+      // As after a kill: nothing is tidied up at the destination any more.
+      lab.to.present = false;
+      throw new Error('killed');
+    });
+    await assert.rejects(lab.runner.run('nightly'));
+    watchFaults(null);
+    lab.to.present = true;
+    assert.deepEqual(lab.sets(), kept);
+    lab.restart();
+    await lab.say(`${at}, again`);
+    await lab.runner.run('nightly');
+  }
+});
+
+test('key.changed_in_a_run: what goes on under the old key ends, and counts for nothing', async (t) => {
+  const lab = await backupLab(t);
+  const { b } = jobsOf(lab);
+  lab.configured();
+  t.after(() => watchFaults(null));
+  const other = await deriveBundle(randomBytes(32));
+  for (const at of ['after_snapshot', 'before_db_put', 'before_verify']) {
+    let done = false;
+    watchFaults((point) => {
+      if (point !== at || done) return;
+      done = true;
+      // Xinu Host puts the new key into the Keychain, and then says so.
+      lab.parts.key = () => Promise.resolve(other);
+      b.configure({ label: 'Disk', fingerprint: other.fingerprint });
+    });
+    await assert.rejects(b.run('nightly'), { details: { reason: 'stopped' } }, at);
+    await b.idle();
+    const { lastGoodAt, state } = b.status();
+    assert.deepEqual([lastGoodAt, state], [undefined, 'failed'], at);
+    watchFaults(null);
+    lab.parts.key = () => Promise.resolve(lab.key);
+    b.configure({ label: 'Disk', fingerprint: lab.key.fingerprint });
+    await b.idle();
+    assert.equal(b.status().state, 'ok');
+  }
+});
+
+test('a stop: what is on its way from the disk arrives before the folder is left empty, and a disk that hangs holds nobody up', async (t) => {
+  for (const hangs of [false, true]) {
+    const lab = await backupLab(t);
+    const { b } = jobsOf(lab);
+    lab.configured();
+    await lab.say('one');
+    const get = lab.to.get.bind(lab.to);
+    const [asked, answer] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    lab.to.get = async (name, to) => {
+      asked.resolve();
+      await answer.promise;
+      return get(name, to);
+    };
+    b.begin('nightly');
+    await asked.promise;
+    let isOver = false;
+    const closed = b.close().then(() => (isOver = true));
+    if (hangs) while (!isOver) await lab.clock.advance(500);
+    else answer.resolve();
+    await closed;
+    assert.deepEqual(plainFiles(lab.dir.root), []);
+    answer.resolve();
+    await b.idle();
+    assert.deepEqual(plainFiles(lab.dir.root), []);
+  }
 });
 
 test('space.floors: a full disk on either side fails without harm, and a disk shared with the data is told once', async (t) => {
@@ -213,4 +340,20 @@ test('loss.list: accounts, devices and the names of secrets, a suite once, and n
     ],
   );
   assert.ok(!JSON.stringify(list.list()).includes('canary'));
+});
+
+test('loss.list: the printed page has every step of the list under its number', () => {
+  const page = readFileSync(
+    join(import.meta.dirname, '../../../docs/operations/loss-export-retirement.md'),
+    'utf8',
+  );
+  const [, list = ''] = /## 2\. The Mac that runs([^]*?)\n## 3\./.exec(page) ?? [];
+  const steps = [...list.matchAll(/^(\d)\. \*\*(.+?)\.\*\*/gm)].map(([, n, what]) => [Number(n), what]);
+  const names: Record<keyof typeof STEP, string> = {
+    ...{ host: 'The Mac', relay: 'The relay', web_session: 'Web sign-ins', suite: 'Suites' },
+    ...{ account: 'Other accounts', key: 'Keys', vault: 'Logins in the vault' },
+    ...{ vendor: 'Vendors and other Macs', node: 'Vendors and other Macs', device: 'Your devices' },
+  };
+  const wanted = new Map(Object.entries(STEP).map(([kind, n]) => [n, names[kind as keyof typeof STEP]]));
+  assert.deepEqual(steps, [...wanted]);
 });

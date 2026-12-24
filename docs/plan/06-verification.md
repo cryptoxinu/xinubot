@@ -77,7 +77,7 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | Asks, once L42 is merged (R-161) | week 1: 1; week 6: 5; days A to D: 0, 1, 2, and 1 then 0; the realistic morning: 0. Each day must also finish its work | The days of 4.16, each a gate of the lane named there. They take the place of the row above | CI |
 | First evening | at most 20 own taps and 10 minutes to the first answer; 35 and 45 to one connected mail account | Journey S11: taps by its test, minutes with a watch at the Phase 2 gate | CI and host |
 | Recall block | at or under 900 tokens, at most 10 items; recall within 50 ms at the 95th percentile among 50,000 rows, the embedding of the question included | Assembled prompt and `recall_log` in the memory suite; the time on the host | CI and host |
-| Browser | no agent Chrome process 10 minutes after the last lease or pin; limits never exceeded | Process list in the browser suite | CI and host |
+| Browser | no agent Chrome process 3 minutes after its last use or pin; limits never exceeded | Process list in the browser suite | CI and host |
 | Recovery | zero duplicated effects, zero lost accepted messages in 100 kills | Recovery suite | CI |
 | Reconnect | zero lost or duplicated events in 1,000 disconnects | Protocol suite | CI |
 | Inbox after reconnecting | right within 2 seconds | Protocol suite, then the phone on mobile data | CI and host |
@@ -207,7 +207,7 @@ cases.
 | 5 | Each of the three modes against each setting, with nothing else in play | as the table in `02-architecture.md`, section 8 |
 | 6 | An ordinary ask with a matching grant | allow |
 | 6 | The same grant with another account, bot, space or operation | ask |
-| 7a | An external effect in an `untrusted` context with no grant, in every mode | ask |
+| 7a | An external effect in an `untrusted` context with no grant, in every mode; a free item, or a change of the owner's own that keeps the earlier version (4.3a) | ask; not tightened |
 | 7a | A read, and an internal write, in the same context | not tightened |
 | 7a | The same external effect with a grant marked `coversTainted` for that subject | allow |
 | 7a | The same with a grant that is not marked, or is marked `coversDisclosure` only | ask |
@@ -247,9 +247,10 @@ match, and expects ask. A signed approval of that exact action then allows it on
 12. Raising a limit.
 13. A purge.
 14. A send whose draft failed the lint twice.
-15. A permanent delete; a delete of 21 items; a rewrite of history.
-16. A shell command with `sudo`, one that cannot be parsed, a pipe into an interpreter, a redirect outside the
-    workspace.
+15. A permanent delete and a rewrite of history, which only a signature meets; a move of 21 items to the Trash, which a
+    term may cover (`bulk_trash`).
+16. None any more: a shell command is no condition (R-162). `sudo` is refused, and any other job is judged by what it
+    can reach.
 17. A desktop action that code classes as a commit: a send, a delete, a submit or a confirmation.
 18. Every floor registered with `registerFloor` (R-104), one case for each row of the list in `07-contracts.md`, section
     5: a text before `text_grants` is in force, any Telegram send, a group text, an answer to an invitation, a change of
@@ -358,12 +359,21 @@ Every line must match, not only the totals. The usage screen then names the rule
 Section 4.3 is the gate of L06 as Phase 1 builds it. A slice of L42 that changes the answer to one of its cases
 rewrites that case in 4.3; the cases below are added. Each names its settings.
 
-**The free list (L42a).** With nothing signed: each item of R-155 runs with no card. 21 labels and archives: none
-asks. 21 reminders a bot made by itself: the last asks; 21 the owner worded: none. A job with a model, a tool, a read
-or write of the owner's, or any network is not free. Through the real tool executor and a connector fake that keeps
+**The free list (L42a).** With nothing signed, in mode `ask`, with clean labels and with `private` and `untrusted`: each
+item of R-155 is `allow` with the rule `free.<item>` and no card. 21 labels and archives: none asks. With "Ask me", a
+block, a remembered refusal, `read_only`, an account of another space, a `cli` run or three silent days unattended, none
+of them runs unasked. A tool of an MCP server, or one that is not on the list, that calls its effect the owner's own:
+ask. Through the real tool executor and a connector fake that keeps
 its own state: an event is added to the owner's own calendar with no card; the same calendar shared between proposal
-and dispatch, and one whose sharing cannot be read, ask, and nothing is written. An edit in a folder can be undone to
-the same bytes.
+and dispatch, also after the owner signed, and one whose sharing cannot be read, ask, name the store, and nothing is
+written. An edit of a plain document in a folder can be undone to the same bytes, also after a kill at any step of
+the change or of the undo; one that something may run, obey or load from later, or whose folder is shared, readable by
+others or copied by a service without the owner's signed yes, asks (`kept.place`, `kept.copied`, `plain.*`). A save of the
+owner at the last moment is never lost (`swap.save_between`). A full disk, a folder that is away and a version that cannot
+be read are named as what they are, and the file goes back later (`undo.reason`).
+
+**Free jobs and the count (L19a).** 21 reminders a bot made by itself: the last asks; 21 the owner worded: none. A job
+with a model, a tool, a read or write of the owner's, or any network is not free.
 
 **Reasons to ask (L42a, ST-96).** For each condition a term may cover: with nothing signed, ask; with a term that
 names it and covers the whole action, allow; with a term for the same subject that does not name it, ask. For each
@@ -522,11 +532,14 @@ Runs against the fixture web server. The cases that need no browser are Phase 3.
 | The phone disconnects during a takeover | The control session ends on time, the tab lease stands and nothing is submitted |
 | The run is cancelled during a challenge | The pin, the tab and the lease are released, and the card is closed |
 | The memory watchdog restarts Chrome with a challenge pinned | `challenge_lost`, card state `lost`, old references are stale, pages reopen only by address, and no form is submitted again |
-| The last lease ends | `active`, then `grace` for ten minutes, then `stopped` with no process |
+| The last lease ends | `active`, then `grace` for two minutes after the last use, then `stopped` with no process |
+| A browser that is used again and again for 12 hours, or holds more than 0.5 GB with no tab open | It is restarted at a moment when no run and no owner holds a lease; a fixture site is still signed in after it |
+| The list of advertising hosts is missing or broken, or the owner's switch for a site is on | One tab at a time, no error; three again when the list is good and the switch is off |
 | Work and Personal | One profile folder and one Chrome each. A cookie set in one is absent from the other |
 | Public browsing (R-121) | An empty context: a page sees no cookie of the space, signed-in sites included |
 | A site the owner is signed in to, as a connection | Its identity is read first. With another person signed in, nothing else is read and the owner is told |
-| The first launch of a new Chrome version; the check fails | It ends within 5 seconds; the browser is off, health says why, and the ladder ends one rung earlier |
+| The first launch of a new Chrome version; the check answers wrongly | The browser is off at once, health says why, and the ladder ends one rung earlier |
+| The same; the check runs out of its 5 seconds | Once more with 30. Good: nothing is said. Too slow again: off, the notice says "too slow" and not "broken", and it is tried again by itself at the next calm moment |
 
 **Addresses.** Search and result pages on rungs 5 and 6 are built by code from the question, so they are not addresses
 the model composed.
@@ -1361,7 +1374,7 @@ on both apps is judged by the owner's journeys OJ1 to OJ30 of section 4.27 and O
 | S4 Trip from booking mail with a car reminder | Phase 3 | None | Seeded bookings yield one trip and the right reminders; a genuine change applies at once and a false one is a proposal; nothing is bought | Owner forwards a real booking |
 | S5 Slack catch-up digest | Phase 3 | None | Digest states its range and what it left out; a follow-up search asks nothing; an empty digest is `gated_out` | Owner reads one morning's digest, once a real workspace is connected (R-146) |
 | S6 Research with the full ladder and a challenge | Phase 4 | Phase 3: connector, vendor search, free and paid search, X search, fetch, and the cited partial answer | Ladder falls through with one try kept for the browser; challenge card; resume; cited answer; the exhausted branch says what failed | Owner solves one real challenge from the phone |
-| S7 A watcher that stays silent | Phase 2, with L19a (R-458) | None | No model call and no notification when nothing changed; one card when the fixture page or mail changes | Seven days of a real watcher |
+| S7 A watcher that stays silent | Phase 2, with L19a (R-458) | None | No model call and no notification when nothing changed; one card when the fixture page or mail changes | Seven days of a real watcher. The seven-day soak of Phase 6 measures the browser beside it: Chrome's main process and the size of each profile folder, a line a day (L33; the long run that spike E3 left open) |
 | S8 One bot consults another | Phase 2 | None | Answer returned; no out-of-scope fact crosses | None needed |
 | S9 A new bot by interview | Phase 3, with L27b (R-341, R-387) | Phase 2: creating a bot from a recipe is a floor prompt, and the bot starts with the rights of R-030 | A valid bot folder is created after one approval | Owner creates one bot |
 | S10 Approval while away | Phase 3 | Phase 1: the same story with the fixture effect in place of mail | Push recorded; the run waits with `draft_review`; approval bound to the payload; undo within its seconds; one effect | Owner approves a real mail from mobile data |
