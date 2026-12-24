@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
@@ -26,7 +27,9 @@ public enum ChallengeModule: CardModule {
   }
 
   public static func row(_ model: ChallengeCard, _ context: CardContext) -> some View {
-    AtTheMac(what: model.site, why: Text(MarkedText.attributed(model.reason)))
+    AtTheMac(
+      symbol: "hand.raised", what: Text("A check on \(Text(MarkedText.attributed(model.site)))"),
+      why: Text(MarkedText.attributed(model.reason)))
   }
 
   public static func detail(_ model: ChallengeCard, _ context: CardContext) -> some View {
@@ -53,7 +56,10 @@ public enum SignInModule: CardModule {
   }
 
   public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
-    AtTheMac(what: model.accountId, why: Text(words(model.reason)))
+    AtTheMac(
+      symbol: "person.badge.key",
+      what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)))"),
+      why: Text(words(model.reason)))
   }
 
   public static func detail(_ model: SignInCard, _ context: CardContext) -> some View {
@@ -78,13 +84,13 @@ public enum SignInModule: CardModule {
 }
 
 private struct AtTheMac: View {
-  let what: String
+  let symbol: String
+  let what: Text
   let why: Text
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text(MarkedText.attributed(what)).font(Letters.strong)
-      why.font(Letters.text).fixedSize(horizontal: false, vertical: true)
+      TileRow(symbol, title: what, line: why).exactly()
       NoteLine(symbol: "desktopcomputer", text: Text("Finish this at your Mac"))
     }
   }
@@ -130,7 +136,7 @@ public enum ProposalModule: CardModule {
   public static func row(_ model: ProposalCard, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.m) {
       if let line = model.oneLine, !line.isEmpty {
-        Text(MarkedText.attributed(line)).font(Letters.text)
+        Text(MarkedText.attributed(line))
       } else {
         content(model)
       }
@@ -194,8 +200,9 @@ public enum NoticeModule: CardModule {
 
   public static func row(_ model: NoticeCard, _ context: CardContext) -> some View {
     let look = look(model.code)
-    return HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-      Image(systemName: look.symbol).foregroundStyle(look.tint).accessibilityHidden(true)
+    return HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
+      Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
+        .accessibilityHidden(true)
       Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
     }
   }
@@ -204,14 +211,14 @@ public enum NoticeModule: CardModule {
     row(model, context)
   }
 
-  private static func look(_ code: String) -> (symbol: String, tint: Color) {
+  private static func look(_ code: String) -> (symbol: String, isUrgent: Bool) {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
-      return ("exclamationmark.octagon.fill", Tint.bad)
+      return ("exclamationmark.triangle", true)
     }
-    if code.contains("device") { return ("key.fill", Tint.warn) }
+    if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
-      return ("gauge.with.dots.needle.67percent", Tint.warn)
+      return ("gauge.with.dots.needle.67percent", true)
     }
-    return ("info.circle.fill", Tint.accent)
+    return ("info.circle", false)
   }
 }

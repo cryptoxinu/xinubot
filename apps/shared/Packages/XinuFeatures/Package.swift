@@ -14,13 +14,14 @@ let package = Package(
     .package(path: "../XinuProtocol"), .package(path: "../XinuPlatform"),
     .package(path: "../XinuSecurity"), .package(path: "../XinuStore"),
     .package(path: "../XinuSync"),
-    .package(path: "../XinuCards"),
+    .package(path: "../XinuCards"), .package(path: "../Look"), .package(path: "../XinuSeal"),
   ],
   targets: [
     .target(
       name: "XinuFeatures",
       dependencies: [
-        "XinuProtocol", "XinuStore", "XinuSync", "XinuCards",
+        "Look", "XinuSeal", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards",
+        .product(name: "XinuCardsTesting", package: "XinuCards"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuCompat", package: "XinuPlatform"),
         .product(name: "XinuVerify", package: "XinuSecurity"),
@@ -29,14 +30,17 @@ let package = Package(
     .target(
       name: "XinuDemo",
       dependencies: [
-        "XinuFeatures", "XinuProtocol", "XinuSync", "XinuCards",
+        "XinuFeatures", "Look", "XinuProtocol", "XinuStore", "XinuSync", "XinuCards",
         .product(name: "XinuPlatform", package: "XinuPlatform"),
         .product(name: "XinuSecurity", package: "XinuSecurity"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
       ], path: "Demo"),
     .testTarget(
       name: "XinuFeaturesTests",
-      dependencies: ["XinuFeatures", "XinuDemo", "XinuSync", "XinuCards"]),
+      dependencies: [
+        "XinuFeatures", "XinuDemo", "Look", "XinuSync", "XinuCards",
+        .product(name: "XinuCardsTesting", package: "XinuCards"),
+      ], exclude: ["Pictures"]),
   ],
   swiftLanguageModes: [.v6]
 )

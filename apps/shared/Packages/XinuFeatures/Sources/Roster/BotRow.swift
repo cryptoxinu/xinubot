@@ -1,91 +1,65 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// A bot in the list: its face and name, its last words, the time and what waits.
+/// A bot in the list: its avatar, its name, the time and one line.
 struct BotRow: View {
   let entry: RosterModel.Entry
   let model: RosterModel
-  let isPinned: Bool
   let open: () -> Void
-  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
+    let state = model.state(entry)
+    let line = model.line(entry)
     Button(action: open) {
-      Group {
-        if typeSize.isAccessibilitySize {
-          VStack(alignment: .leading, spacing: Space.s) {
-            HStack(spacing: Space.m) {
-              Face(entry.face, size: Size.faceRow)
-              name
-              Spacer(minLength: 0)
-              mark
-            }
-            status.font(Letters.text).lineLimit(3)
-            if let time { Text(time).font(Letters.text).foregroundStyle(Tint.quiet) }
+      HStack(spacing: Space.card) {
+        Avatar(entry.face, state: state, size: Size.Avatar.row)
+        if textSize.isAccessibilitySize {
+          VStack(alignment: .leading, spacing: Space.hair) {
+            name
+            time
+            LineOfBot(line: line).lineLimit(2)
           }
+          .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-          HStack(spacing: Space.m) {
-            Face(entry.face, size: Size.faceRow)
-            VStack(alignment: .leading, spacing: Space.hair) {
-              HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                name
-                Spacer(minLength: Space.s)
-                if let time { Text(time).font(Letters.text).foregroundStyle(Tint.quiet) }
-              }
-              HStack(alignment: .top, spacing: Space.s) {
-                status.font(Letters.text).lineLimit(2, reservesSpace: true)
-                  .frame(maxWidth: .infinity, alignment: .leading)
-                mark
-              }
+          VStack(alignment: .leading, spacing: Space.hair) {
+            HStack(alignment: .firstTextBaseline, spacing: Space.s) {
+              name.frame(maxWidth: .infinity, alignment: .leading)
+              time
             }
+            LineOfBot(line: line).lineLimit(1)
           }
         }
       }
+      .padding(.horizontal, Space.page)
+      .padding(.vertical, textSize.isAccessibilitySize ? Space.m : 0)
+      .frame(minHeight: Size.rosterRow)
       .contentShape(.rect)
     }
-    .buttonStyle(.plain)
-    .accessibilityElement(children: .combine)
-    .accessibilityAddTraits(.isButton)
-    .accessibilityIdentifier("bot.\(entry.id)")
+    .buttonStyle(RowStyle())
+    .botLabel(entry, state: state, line: line, time: when)
   }
 
   private var name: some View {
-    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-      Text(entry.face.name).font(Letters.strong).lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
-      if isPinned {
-        Image(systemName: "pin.fill").font(Letters.smallSymbol).foregroundStyle(Tint.quiet)
-          .accessibilityLabel("Pinned")
-      }
+    Text(verbatim: entry.face.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
+      .nameLines()
+  }
+
+  @ViewBuilder private var time: some View {
+    if let when {
+      Text(verbatim: when).font(Letters.small).foregroundStyle(Tint.text2)
+        .fixedSize(horizontal: true, vertical: false)
     }
   }
 
-  /// How many cards wait for the owner, or a dot for what was not read yet.
-  @ViewBuilder private var mark: some View {
-    if entry.waiting > 0 {
-      Text(entry.waiting, format: .number).font(Letters.badge).monospacedDigit()
-        .foregroundStyle(Tint.onBubble)
-        .padding(.horizontal, Space.s).padding(.vertical, Space.hair)
-        .background(Tint.bubble, in: .capsule)
-        .accessibilityLabel("\(entry.waiting) waiting for you")
-    } else if entry.isUnread {
-      Circle().fill(Tint.accent).frame(width: Size.dot, height: Size.dot)
-        .padding(.top, Space.xs)
-        .accessibilityLabel("Unread")
+  private var when: String? {
+    entry.newest?.last.map {
+      Words.when(Date(millis: $0.createdAt), now: model.workspace.now())
     }
-  }
-
-  private var status: Text {
-    if let run = entry.working, model.workspace.link.isLive {
-      return Text(WorkingLine.words(run)).foregroundStyle(Tint.quiet)
-    }
-    guard let last = entry.toOpen?.last else {
-      return Text("Write a message to begin").foregroundStyle(Tint.quiet)
-    }
-    let words = Self.preview(last)
-    return Text(last.role == .owner ? "You: \(words)" : words).foregroundStyle(Tint.quiet)
   }
 
   /// The first words, without the signs of Markdown.
@@ -102,7 +76,7 @@ struct BotRow: View {
     return "Sent a card"
   }
 
-  private static func plain(_ block: Markdown.Block) -> String? {
+  nonisolated static func plain(_ block: Markdown.Block) -> String? {
     switch block {
     case .paragraph(let text), .heading(_, let text), .item(_, _, let text), .quote(let text):
       String(Markdown.inline(text).characters).replacingOccurrences(of: "\n", with: " ")
@@ -111,18 +85,60 @@ struct BotRow: View {
     case .rule: nil
     }
   }
+}
 
-  private var time: String? {
-    guard let last = entry.toOpen?.last else { return nil }
-    let date = Date(millis: last.createdAt)
-    let now = model.workspace.now()
-    let calendar = Calendar.current
-    if calendar.isDate(date, inSameDayAs: now) {
-      return date.formatted(date: .omitted, time: .shortened)
+/// A pinned bot, large on top of the list.
+struct PinnedBot: View {
+  let entry: RosterModel.Entry
+  let model: RosterModel
+  let open: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    let state = model.state(entry)
+    let line = model.line(entry)
+    Button(action: open) {
+      VStack(spacing: Space.ten) {
+        Avatar(entry.face, state: state, size: Size.Avatar.pin)
+        VStack(spacing: Space.xs) {
+          Text(verbatim: entry.face.name).font(Letters.small.medium).foregroundStyle(Tint.ink)
+            .minimumScaleFactor(textSize.isAccessibilitySize ? Fade.shrinkName : 1)
+          LineOfBot(line: line, font: Letters.caption)
+        }
+        .lineLimit(textSize > .large ? 2 : 1).multilineTextAlignment(.center)
+      }
+      .frame(maxWidth: .infinity)
+      .contentShape(.rect)
     }
-    if now.timeIntervalSince(date) < 6 * 24 * 60 * 60 {
-      return date.formatted(.dateTime.weekday(.wide))
-    }
-    return date.formatted(date: .numeric, time: .omitted)
+    .buttonStyle(RowStyle())
+    .botLabel(entry, state: state, line: line, time: nil)
+  }
+}
+
+private struct LineOfBot: View {
+  let line: RosterModel.Line
+  var font = Letters.second
+
+  var body: some View {
+    Text(verbatim: line.words)
+      .font(line.rank == .needs ? font.semibold : font)
+      .foregroundStyle(line.rank == .plain ? Tint.text2 : Tint.ink)
+      .contentTransition(.opacity)
+  }
+}
+
+extension View {
+  /// "Mara, needs you: Pay 18.40 EUR?, 9:12"
+  fileprivate func botLabel(
+    _ entry: RosterModel.Entry, state: AvatarState, line: RosterModel.Line, time: String?
+  ) -> some View {
+    let lead = [entry.face.name, state.word].compactMap(\.self).joined(separator: ", ")
+    let unread = line.rank == .unread ? "unread" : nil
+    return accessibilityElement(children: .ignore)
+      .accessibilityLabel(
+        ["\(lead): \(line.words)", unread, time].compactMap(\.self).joined(separator: ", ")
+      )
+      .accessibilityAddTraits(.isButton)
+      .accessibilityIdentifier("bot.\(entry.id)")
   }
 }

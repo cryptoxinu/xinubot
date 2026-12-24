@@ -1,3 +1,4 @@
+import Look
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -10,12 +11,17 @@ import XinuSync
 struct Composer: View {
   @Bindable var model: ThreadModel
   let botName: String
+  /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
+  /// here it would depend on the very gap that is made of it.
+  let kept: CGFloat
   let openThread: (ThreadId) -> Void
   let didSend: () -> Void
   @State private var isFocused = false
+  @State private var sent = 0
   @State private var picksPhotos = false
   @State private var picksFiles = false
   @State private var photos: [PhotosPickerItem] = []
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
@@ -25,7 +31,7 @@ struct Composer: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       if let problem = model.problem {
-        Text(problem).font(Letters.note).foregroundStyle(Tint.bad)
+        Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
       }
       GlassEffectContainer(spacing: Space.s) {
@@ -35,9 +41,10 @@ struct Composer: View {
         }
       }
     }
-    .padding(.horizontal, Space.m)
-    .padding(.bottom, Space.s)
-    .frame(maxWidth: Size.reading + Space.xxl)
+    .padding(.horizontal, Compat.isPhone ? Space.composer : Space.xl)
+    .padding(.top, Space.s)
+    .padding(.bottom, gap)
+    .frame(maxWidth: Size.column + 2 * Space.xl)
     .frame(maxWidth: .infinity)
     .photosPicker(
       isPresented: $picksPhotos, selection: $photos, maxSelectionCount: 10, matching: .images
@@ -47,11 +54,19 @@ struct Composer: View {
     ) { result in
       if case .success(let urls) = result { urls.forEach(take) }
     }
+    .sensoryFeedback(.impact(weight: .light), trigger: sent)
     .onChange(of: photos) { _, items in
       guard !items.isEmpty else { return }
       photos = []
       Task { for item in items { await take(item) } }
     }
+  }
+
+  /// The bar stands as far from the lower edge as from the sides, so it reaches into the part of the home bar. Over
+  /// the keyboard it stands close.
+  private var gap: CGFloat {
+    guard Compat.isPhone else { return Space.l }
+    return kept > Size.keyboard ? Space.s : Space.composer - kept
   }
 
   // MARK: Parts
@@ -61,11 +76,9 @@ struct Composer: View {
       Button("Photo", systemImage: "photo") { picksPhotos = true }
       Button("File", systemImage: "doc") { picksFiles = true }
     } label: {
-      IconLabel("Add", "plus", font: Letters.symbol)
+      RoundLabel("Add", "plus")
     }
     .buttonStyle(.plain)
-    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-    .floating(.button)
     .accessibilityIdentifier("composer.add")
   }
 
@@ -74,47 +87,55 @@ struct Composer: View {
       if !model.attachments.isEmpty { files }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
-          text: $model.text, isFocused: $isFocused, label: String(localized: "Message \(botName)"),
-          onChange: model.edited, onSubmit: send
+          text: $model.text, isFocused: $isFocused, label: String(localized: "Ask \(botName)"),
+          maxLines: Size.fieldLines, onChange: model.edited, onSubmit: send
         )
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
-            Text("Message \(botName)").foregroundStyle(Tint.quiet).allowsHitTesting(false)
-              .accessibilityHidden(true)
-              .lineLimit(1)
+            Text("Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
+              .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
         }
-        .padding(.vertical, Space.m - Space.hair)
+        .padding(.vertical, Space.ten)
+        .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
         actions
       }
     }
-    .padding(.leading, Space.l)
-    .padding(.trailing, Space.xs)
+    .padding(.leading, Corner.menu)
+    .padding(.trailing, (Size.field - Size.fieldButton) / 2)
     .floating(.field)
   }
 
   /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
   private var actions: some View {
-    HStack(spacing: Space.m) {
+    // The circles are smaller than what a finger hits, and that must not touch either.
+    HStack(spacing: Size.field - Size.fieldButton + Space.m) {
       if model.canStop {
-        Button {
+        button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
           Task { await model.stop() }
-        } label: {
-          SendLabel("Stop", stops: true, isReady: !model.isStopping)
         }
-        .disabled(model.isStopping)
         .keyboardShortcut(".", modifiers: .command)
-        .accessibilityIdentifier("composer.stop")
       }
       if model.offersSend {
-        Button(action: send) { SendLabel("Send", isReady: model.canSend) }
-          .disabled(!model.canSend)
-          .accessibilityIdentifier("composer.send")
+        if model.text.isEmpty, model.attachments.isEmpty, !model.canSend, Compat.isPhone {
+          // The keyboard brings the dictation of the system, so this opens it.
+          button(.dictate, "Dictate", id: "composer.dictate") { isFocused = true }
+        } else {
+          button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
+        }
       }
     }
-    .buttonStyle(.plain)
-    .dynamicTypeSize(...DynamicTypeSize.large)
-    .sensoryFeedback(.impact(weight: .light), trigger: model.canSend) { old, new in old && !new }
+    .padding(.bottom, (Size.field - Size.fieldButton) / 2)
+  }
+
+  private func button(
+    _ kind: ComposerButton.Act, _ name: LocalizedStringKey, id: String, isReady: Bool = true,
+    act: @escaping () -> Void
+  ) -> some View {
+    Button(action: act) { ComposerButton(kind, isReady: isReady).accessibilityLabel(name) }
+      .buttonStyle(.plain)
+      .disabled(!isReady)
+      .accessibilityIdentifier(id)
   }
 
   private var files: some View {
@@ -122,15 +143,17 @@ struct Composer: View {
       HStack(spacing: Space.s) {
         ForEach(model.attachments, id: \.blob) { file in
           HStack(spacing: Space.xs) {
-            Image(systemName: ShownFile(file).symbol).foregroundStyle(Tint.accent)
-              .accessibilityHidden(true)
-            Text(file.name).font(Letters.note).lineLimit(1).truncationMode(.middle)
+            Image(systemName: ShownFile(file).isPicture ? "photo" : "doc.text").foregroundStyle(
+              Tint.ink
+            )
+            .accessibilityHidden(true)
+            Text(file.name).font(Letters.small).lineLimit(1).truncationMode(.middle)
             Button("Remove \(file.name)", systemImage: "xmark.circle.fill") { model.remove(file) }
-              .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.quiet)
+              .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(Tint.text2)
               .frame(minWidth: Space.xl, minHeight: Size.touch - Space.s)
           }
           .padding(.leading, Space.m)
-          .background(Tint.well, in: .capsule)
+          .background(Tint.fillSoft, in: .capsule)
           .frame(maxWidth: Size.tableColumn)
         }
       }
@@ -143,34 +166,34 @@ struct Composer: View {
     Button {
       Task { if let new = await model.askInNewThread() { openThread(new) } }
     } label: {
-      Label("Ask in a new thread", systemImage: "plus.bubble").font(Letters.lineButton)
-        .padding(.horizontal, Space.m).frame(minHeight: Size.touch - Space.s)
+      Banner(Text("Ask in a new thread"), symbol: "plus.bubble").contentShape(.capsule)
     }
-    .buttonStyle(.plain).foregroundStyle(Tint.accent)
-    .floating(.pill)
+    .buttonStyle(RowStyle())
+    .frame(maxWidth: .infinity)
     .accessibilityIdentifier("composer.new_thread")
   }
 
   private func offer(_ other: UnsentText) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text("You also wrote this on another device").font(Letters.note).foregroundStyle(Tint.quiet)
-      Text(Composition.offered(other)).font(Letters.text).lineLimit(3)
+      Text("You also wrote this on another device").font(Letters.small).foregroundStyle(Tint.text2)
+      Text(Composition.offered(other)).font(Letters.second).lineLimit(3)
       HStack(spacing: Space.s) {
-        QuietButton("Use this", .line, id: "composer.other.use") { model.settle(useOther: true) }
-        QuietButton("Keep mine", .line, id: "composer.other.keep") {
+        WordButton("Use this", .ink, id: "composer.other.use") { model.settle(useOther: true) }
+        WordButton("Keep mine", id: "composer.other.keep") {
           model.settle(useOther: false)
         }
       }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.m)
-    .ground(.block)
+    .ground(.card)
   }
 
   // MARK: Acting
 
   private func send() {
     guard model.canSend else { return }
+    sent += 1
     didSend()
     Task { await model.send() }
   }

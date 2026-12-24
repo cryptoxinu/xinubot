@@ -48,7 +48,7 @@ public struct EntryView {
       view.delegate = context.coordinator
       view.pasteDelegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
-      view.font = .preferredFont(forTextStyle: .body)
+      view.font = .preferredFont(forTextStyle: .callout)
       view.adjustsFontForContentSizeCategory = true
       view.backgroundColor = .clear
       view.textContainerInset = .zero
@@ -157,7 +157,7 @@ public struct EntryView {
       let view = EntryTextView()
       view.delegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
-      view.font = .preferredFont(forTextStyle: .body)
+      view.font = .systemFont(ofSize: 15)
       view.isRichText = false
       view.importsGraphics = false
       view.allowsUndo = true
