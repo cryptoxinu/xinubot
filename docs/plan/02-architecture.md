@@ -757,7 +757,7 @@ counted in the transaction that dispatches the act.
   |---|---|---|
   | By hand | The owner signs in themselves in the view of the bot's browser, and the session is reused. The bot never holds the password | With the browser itself |
   | Fill from Passwords | The app shows two fields of its own; the system's picker fills them from Apple Passwords; "Sign in" is one Face ID for that one fill. The login is held in the helper's memory and typed into the stored sign-in page. "Keep it" is ticked by itself: after a sign-in that worked the login goes into the vault | Lanes L18a and L52a |
-  | A kept login | It lies in the vault (R-310 onward) with the owner's choice for it. "Ask me", where every item starts: one approval for each fill. "Always": without asking, in a run the owner started by naming the account, or in a recurring job whose use of it the owner signed; four times a day. "Never": no bot is given it | After the audits of L18a and L18b |
+  | A kept login | It lies in the vault (R-310 onward) with the owner's choice for it. "Ask me", where every item starts: one approval for each fill. "Always": without asking, in every run that comes from the owner (their message, a job or system they set up, proactive work they switched on, and child runs); a run started by another person or a guest asks. "Never": no bot is given it | After the audits of L18a and L18b |
 
 - **How a fill works.** The helper looks up the secret and releases it only against a valid signed authority, to one
   small module in `xinud`. That module checks that the page's top-level origin matches the origin stored with the

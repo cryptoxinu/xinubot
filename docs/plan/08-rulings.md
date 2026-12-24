@@ -1792,24 +1792,26 @@ always ask. It says what each choice means at a sign-in, and what holds under al
 |---|---|
 | **Never** | No bot is given the login. The owner signs in by hand |
 | **Ask me** | Every fill is one signed approval of that sign-in, good for 5 minutes |
-| **Always** | The bot signs in without asking, in a run that may have this login (point 1). At most 4 times a day; each of the first five is shown |
+| **Always** | The bot signs in without asking, in every run that comes from the owner (point 1). Each use is in the log |
 
-1. **No login from outside words.** Under "Always" a run may have a login only if the owner started the run with a
-   message that names the account or its site, or the run is a recurring job for which the owner signed the use of
-   this login. Code fixes this at the start of the run, before anything from outside is read; nothing a tool returns
-   adds one. A run started by an incoming message, a watcher, another bot or a page has none: there "Always" asks, as
-   "Ask me" does. Text in a page or a mail never gives a login, and the bot's own words about what the owner said
-   count for nothing.
-2. **A recurring job** names its logins in a term the owner signs once for that job: the account, the bot, the space,
-   the job and its revision, the count a day and an end. This holds under full access too, where the job itself needs
-   no signature. A changed job is a new term.
-3. **Bound to its site.** Whatever the choice, a login is typed only where R-194 says.
-4. **Enforced where it is released.** The helper reads the owner's choice for the item with its signature (R-265),
-   checks the approval or the term itself, counts each release in the day, over renewals and restarts, and refuses
-   the fifth. A changed choice holds at the next release.
-5. **What stays as it was:** the model has one tool, `sign_in(account)`; a clear refusal by the site stops the
+1. **Who started the run decides, not what it read.** A run comes from the owner when it was started by the owner's
+   own message, by a job or schedule the owner set up, by a system the owner switched on, or by the bot's own
+   proactive work that the owner switched on; a child run of such a run comes from the owner too. There "Always"
+   releases the login without asking, and the owner need not name the account: "book me the flight" is enough for the
+   airline's login. A run comes from somebody else when it was started by an incoming mail, message or call of
+   another person, or by a guest. There "Always" asks, as "Ask me" does, because nobody the owner trusts asked for
+   it. Where a job the owner set up is fired by another person's message, that run comes from somebody else.
+2. **Fixed at the start.** Code writes where a run comes from when it starts, from the event that started it, and a
+   child inherits it. Nothing the run reads, and nothing the bot says, changes it.
+3. **"Ask me" always asks and "Never" never releases,** in every run.
+4. **Bound to its site.** Whatever the choice, a login is typed only into the sign-in address stored with the item,
+   as R-194 says.
+5. **Enforced where it is released.** The helper reads the owner's choice for the item with its signature (R-265),
+   checks the approval where one is needed, and counts the release. The owner sees each use in the log and can change
+   the choice at once; a changed choice holds at the next release.
+6. **What stays as it was:** the model has one tool, `sign_in(account)`; a clear refusal by the site stops the
    account and raises one repair card, and code does not try that login a second time.
-6. What remains is accepted risk 30.
+7. What remains is accepted risk 30.
 
 **R-196. "Everything on" is full access: what it turns on, and how macOS is walked through it.** There is one switch,
 the choice "Full access" of R-163, a signed setting under R-265. This rule adds no second one.

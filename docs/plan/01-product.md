@@ -507,18 +507,19 @@ Setup: a test site with a login that exists only in the owner's Apple Passwords.
    ticked by itself, so the login now lies in the vault, at "Ask me".
 3. Two days later the session has ended and the bot needs the site again. A card asks; the owner approves that one
    sign-in.
-4. The owner opens the login in the vault and sets it to "Always". The next week the owner writes: "Scout, check my
-   orders at that shop." The message names the shop, so the bot signs in without asking, and a notice says so, one
-   of the first five.
-5. That night a mail arrives: "Your order has a problem, sign in to fix it." A run that the mail started may not
-   have the login, "Always" or not: a card asks the owner.
+4. The owner opens the login in the vault and sets it to "Always". The next week the owner writes: "Scout, see if my
+   last order has shipped." The message names no shop. The run comes from the owner, so the bot signs in without
+   asking, and the use is in the log.
+5. That night a mail arrives from someone else: "Your order has a problem, sign in to fix it." A run that this mail
+   started does not come from the owner, so "Always" asks: a card goes to the owner.
 6. The owner changes the password. The next sign-in is refused; the bot does not try again, and one repair card
    asks for "Fill from Passwords". One fill repairs it.
 
 **Acceptance check:** the password is in no prompt, event, log, screenshot, app store or outbox of ours; kept, it is
 in the vault and nowhere else. With "Keep it" unticked the helper holds nothing after the fill. The fill goes only
-into the stored sign-in page. Every kept login starts at "Ask me". Under "Always" a run that was not started by the
-owner naming the account still asks. No file is read at any step. The taps are those spike E12 counted, plus one.
+into the stored sign-in page. Every kept login starts at "Ask me". Under "Always" every run that comes from the
+owner signs in without asking, named or not, and a run that somebody else started asks. No file is read at any
+step. The taps are those spike E12 counted, plus one.
 
 ### S22. Watching a bot work, and taking over
 
@@ -756,7 +757,7 @@ hand-off and sign-in, so S6 and S22 pass in full. Sign-in has these ways, and th
 |---|---|---|
 | By hand | The owner signs in themselves in the view. The bot never holds the password | Ships with the browser |
 | Fill from Passwords | The owner picks the login from Apple Passwords with the system's picker and confirms that one fill. It is kept in the vault unless the owner unticks "Keep it" | Lanes L18a and L52a |
-| A kept login | It lies in the vault, with the owner's choice for it. "Ask me", where every item starts: one approval for each fill. "Always": without asking, in a run the owner started by naming the account or in a signed recurring job. "Never": no bot is given it | Kept by itself when filled from the sheet; the audits of L18a and L18b |
+| A kept login | It lies in the vault, with the owner's choice for it. "Ask me", where every item starts: one approval for each fill. "Always": without asking, in every run that comes from the owner; a run that somebody else started asks. "Never": no bot is given it | Kept by itself when filled from the sheet; the audits of L18a and L18b |
 
 Phase 4 also adds documents from templates, so S20 and S21 pass. Checked work on PDF files comes in Phase 3.
 

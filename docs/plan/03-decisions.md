@@ -1224,8 +1224,8 @@ login is kept in the vault by itself, unless the owner unticks "Keep it"; and se
 transfer of chosen entries, if spike E12 shows that only the chosen ones arrive. The vault (R-310 onward) keeps every
 item and the owner's choice for each: "Always", "Ask me" or "Never", starting at "Ask me". This design keeps how
 Apple Passwords is reached, the fill of a page and its binding to the site, and the sign-in card. Under "Always" a
-login is released without asking only in a run the owner started by naming the account, or in a recurring job whose
-use of it the owner signed; the helper enforces that.
+login is released without asking in every run that comes from the owner, and a run that somebody else started asks;
+who started the run decides, not what it read. The helper enforces the choice.
 
 **What each way breaks on.**
 
@@ -1240,7 +1240,7 @@ use of it the owner signed; the helper enforces that.
 
 **Rejected.**
 - **"By itself" for any run that reads the site's page** (the first draft). Every sign-in happens in front of a page,
-  so that rule let any mail lead to a sign-in. Authority now comes from the owner's own message or a signed job,
+  so that rule let any mail lead to a sign-in. Authority now comes from who started the run, the owner or somebody else,
   fixed before anything from outside is read.
 - **A store of our own for logins, classes of login that may not be kept or must always ask, and two choices on
   the sheet** (the design as audited). The owner decided that the bot keeps anything they give it, in one vault, and
@@ -1253,8 +1253,10 @@ use of it the owner signed; the helper enforces that.
 - **Scripting Passwords; reading an exported file.**
 
 **Weak.** A name inside text the owner pasted may count as the owner's own naming where the app cannot tell typed from
-pasted text. "Always" still asks in a run the owner did not start by naming the site, and a recurring job needs one
-signature for its login; the vault's screen must say so beside the choice. That a run was started by the owner is the daemon's word to the helper.
+pasted text. That was the reading before the owner's ruling; it no longer matters, since the account need not be
+named. What is weak now: inside a run of the owner's, text the run reads can lead the bot to sign in to another item
+on "Always" (accepted risk 30); and a job of the owner's that another person's message fires counts as that
+person's run, which the vault's screen should say beside the choice. That a run was started by the owner is the daemon's word to the helper.
 Drift is repaired and not prevented.
 
 **Revisit when.** Apple publishes a delegated interface for Passwords, or E12 fails on both systems.
