@@ -290,11 +290,13 @@ public struct StatePutAnswer: Codable, Sendable, Equatable {
   public var rev: Int
   public var stateSeq: Int
   public var value: JSONValue
+  public var localOnly: Bool?
 
-  public init(rev: Int, stateSeq: Int, value: JSONValue) {
+  public init(rev: Int, stateSeq: Int, value: JSONValue, localOnly: Bool? = nil) {
     self.rev = rev
     self.stateSeq = stateSeq
     self.value = value
+    self.localOnly = localOnly
   }
 }
 
@@ -1297,13 +1299,15 @@ public struct MemorySearchQuery: Codable, Sendable, Equatable {
   public var q: String?
   public var space: Slug?
   public var bot: Slug?
+  public var before: String?
   public var places: Int?
   public var refs: String?
 
-  public init(q: String? = nil, space: Slug? = nil, bot: Slug? = nil, places: Int? = nil, refs: String? = nil) {
+  public init(q: String? = nil, space: Slug? = nil, bot: Slug? = nil, before: String? = nil, places: Int? = nil, refs: String? = nil) {
     self.q = q
     self.space = space
     self.bot = bot
+    self.before = before
     self.places = places
     self.refs = refs
   }
@@ -1321,6 +1325,133 @@ public struct ForgetRequest: Codable, Sendable, Equatable {
     self.refs = refs
     self.reason = reason
     self.undo = undo
+  }
+}
+
+/// Either refs with to, or undo with an audit id. For to = bot, that bot alone.
+public struct AudienceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var refs: [FactId]?
+  public var to: To?
+  public var bot: Slug?
+  public var undo: String?
+
+  public init(clientOpId: ClientOpId, refs: [FactId]? = nil, to: To? = nil, bot: Slug? = nil, undo: String? = nil) {
+    self.clientOpId = clientOpId
+    self.refs = refs
+    self.to = to
+    self.bot = bot
+    self.undo = undo
+  }
+
+  public enum To: OpenEnum {
+    case bot
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct AudienceAnswer: Codable, Sendable, Equatable {
+  public var auditId: String
+
+  public init(auditId: String) {
+    self.auditId = auditId
+  }
+}
+
+/// What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.
+public struct AddFactRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var space: Slug
+  public var bot: Slug
+  public var text: String
+  public var to: To?
+
+  public init(clientOpId: ClientOpId, space: Slug, bot: Slug, text: String, to: To? = nil) {
+    self.clientOpId = clientOpId
+    self.space = space
+    self.bot = bot
+    self.text = text
+    self.to = to
+  }
+
+  public enum To: OpenEnum {
+    case bot
+    case all
+    case unknown(String)
+
+    public static let known: [Self] = [.bot, .all]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "bot": self = .bot
+      case "all": self = .all
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .bot: "bot"
+      case .all: "all"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct AddFactAnswer: Codable, Sendable, Equatable {
+  public var status: Status
+  public var id: String
+
+  public init(status: Status, id: String) {
+    self.status = status
+    self.id = id
+  }
+
+  public enum Status: OpenEnum {
+    case applied
+    case queued
+    case duplicate
+    case unknown(String)
+
+    public static let known: [Self] = [.applied, .queued, .duplicate]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "applied": self = .applied
+      case "queued": self = .queued
+      case "duplicate": self = .duplicate
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .applied: "applied"
+      case .queued: "queued"
+      case .duplicate: "duplicate"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -2784,6 +2915,94 @@ public struct PushRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// Where the value stood. The answer never holds it: the message comes back with its event.
+public struct VaultPutBackRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var cardId: CardId?
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.cardId = cardId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, cardId
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
+  }
+}
+
+public struct VaultPutBackAnswer: Codable, Sendable, Equatable {
+  public var runId: RunId?
+
+  public init(runId: RunId? = nil) {
+    self.runId = runId
+  }
+}
+
+public struct VaultForgetAnswer: Codable, Sendable, Equatable {
+  public var tombstoneId: TombstoneId
+
+  public init(tombstoneId: TombstoneId) {
+    self.tombstoneId = tombstoneId
+  }
+}
+
+/// A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear.
+public struct VaultSaveRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var messageId: MessageId?
+  public var message: VaultSaveMessage?
+
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, message: VaultSaveMessage? = nil) {
+    self.clientOpId = clientOpId
+    self.messageId = messageId
+    self.message = message
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case clientOpId, messageId, message
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.message = try values.decodeIfPresent(VaultSaveMessage.self, forKey: .message)
+    try decoder.require([self.messageId != nil, self.message != nil].count { $0 } == 1, "not exactly one of messageId, message")
+  }
+}
+
+public struct VaultSaveMessage: Codable, Sendable, Equatable {
+  public var threadId: ThreadId
+  public var blocks: [MessageBlock]
+
+  public init(threadId: ThreadId, blocks: [MessageBlock]) {
+    self.threadId = threadId
+    self.blocks = blocks
+  }
+}
+
+public struct VaultSaveAnswer: Codable, Sendable, Equatable {
+  public var messageId: MessageId
+  public var item: ItemId
+  public var runId: RunId?
+
+  public init(messageId: MessageId, item: ItemId, runId: RunId? = nil) {
+    self.messageId = messageId
+    self.item = item
+    self.runId = runId
+  }
+}
+
 /// entry names one value inside a bundle.
 public struct SecretRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -3208,6 +3427,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/policy/confirm", auth: .device, approvalKey: ["policy", "grant", "folder"], mutation: true, transient: false),
     Route(method: "GET", path: "/memory/search", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/memory/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/memory/audience", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/memory/facts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/memory/purge", auth: .device, approvalKey: ["purge"], mutation: true, transient: false),
     Route(method: "GET", path: "/entities", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/entities/{id}/merge", auth: .device, approvalKey: nil, mutation: true, transient: false),
@@ -3252,6 +3473,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/items/{id}/forget", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/save", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/devices", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/devices/enrol", auth: .device, approvalKey: ["device"], mutation: true, transient: false),

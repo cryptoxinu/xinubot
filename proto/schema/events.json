@@ -222,6 +222,18 @@
         "proof": { "$ref": "signing.json#/$defs/Proof" }
       }
     },
+    "MemoryKept": {
+      "description": "What was kept from a message of the owner: ids only. With undone, it is gone again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "messageId", "refs"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "undone": { "type": "boolean" }
+      }
+    },
     "LeaseChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -296,6 +308,39 @@
         "collection": { "$ref": "common.json#/$defs/Slug" },
         "recordId": { "$ref": "common.json#/$defs/RecordId" },
         "rev": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultSaved": {
+      "description": "An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chip", "version", "how"],
+      "properties": {
+        "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 },
+        "how": { "type": "string", "enum": ["new", "version", "same", "pending"] },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "blockIndex": { "type": "integer", "minimum": 0 },
+        "range": { "$ref": "entities.json#/$defs/TextRange" }
+      }
+    },
+    "VaultChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chip", "version"],
+      "properties": {
+        "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "VaultRemoved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "why"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "why": { "type": "string", "enum": ["put_back", "forgotten"] }
       }
     },
     "ViewChanged": {
@@ -391,6 +436,7 @@
     "home.changed": { "payload": { "$ref": "#/$defs/HomeChanged" } },
     "proposal.created": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
     "proposal.resolved": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
+    "memory.kept": { "payload": { "$ref": "#/$defs/MemoryKept" } },
     "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
@@ -404,6 +450,9 @@
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
-    "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true }
+    "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
+    "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
+    "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
+    "vault.removed": { "payload": { "$ref": "#/$defs/VaultRemoved" } }
   }
 }
