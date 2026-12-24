@@ -13,7 +13,8 @@ import type { ReadArgs } from './text.ts';
 
 export type SheetAsk = Extract<Ask, { op: 'describe' | 'sample' | 'query' | 'find' }>;
 /** What a file answered, or why it did not, with where it comes from and the labels that this gives it. */
-export type Answer = { known: Known } & ({ answer: JsonObject } | { fault: DocFault });
+/** `path`: as `files` names it, so that it begins with `/` for a file outside the workspace and for no other. */
+export type Answer = { known: Known } & ({ path: string; answer: JsonObject } | { fault: DocFault });
 
 /** Tables of workbooks and CSV files, worked out by code (L45). */
 export interface Workbooks {
@@ -89,7 +90,7 @@ export class DocumentReader implements Workbooks, DocText {
       const made = this.#note(file, got, ctx.space, reading);
       if (ask.op === 'read' && made?.wantsEntries === true)
         this.#p.later((s) => this.#index(file, ctx, s, made.id));
-      return { known, answer: got.answer };
+      return { known, path: file.name, answer: got.answer };
     } catch (e) {
       if (!(e instanceof Unread)) throw e;
       return { known: e.tag === '' ? NOTHING : file.knownOf(e.tag), fault: e.fault };

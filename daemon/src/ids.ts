@@ -4,22 +4,8 @@ import type { Clock } from './ports.ts';
 /** The prefixes of the ids in `proto/schema/common.json`. */
 export const ID_PREFIXES = [
   ...(['thr', 'msg', 'run', 'stp', 'act', 'apr', 'crd', 'drf', 'dev', 'occ', 'fct', 'chk', 'ent'] as const),
-  ...([
-    'prp',
-    'tmb',
-    'sty',
-    'tsk',
-    'rec',
-    'wks',
-    'wkp',
-    'wkl',
-    'lse',
-    'grt',
-    'acc',
-    'fld',
-    'dfl',
-    'pic',
-  ] as const),
+  ...(['prp', 'tmb', 'sty', 'tsk', 'rec', 'wks', 'wkp', 'wkl', 'lse', 'grt', 'acc', 'fld'] as const),
+  ...(['dfl', 'vw', 'pic'] as const),
 ] as const;
 export type IdPrefix = (typeof ID_PREFIXES)[number];
 

@@ -28,6 +28,7 @@ class Figure {
   readonly #skipped: Skipped;
   #count = 0;
   #sum: Decimal = ZERO;
+  /** The lowest or highest; for other figures the first, whose kind all must have. */
   #best: Value | null = null;
   readonly #keys = new Set<string>();
   readonly units = new Set<string>();
@@ -66,8 +67,11 @@ class Figure {
       this.units.add(this.#field.column.unitOf(v));
       this.#sum = add(this.#sum, n);
     }
-    const by = this.#best === null ? 1 : compareValues(v, this.#best);
-    if (this.#best === null || (fn === 'min' ? by < 0 : by > 0)) this.#best = v;
+    if (this.#best === null) this.#best = v;
+    else if (fn === 'min' || fn === 'max') {
+      const by = compareValues(v, this.#best);
+      if (fn === 'min' ? by < 0 : by > 0) this.#best = v;
+    }
   }
 
   /** Null when no value was there: a sum of nothing is not known to be zero. */

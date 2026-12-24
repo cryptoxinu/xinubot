@@ -91,6 +91,7 @@ export interface LoopTest extends EngineTest {
     id: Parameters<typeof routes.get>[0],
     params: Record<string, string>,
     body?: JsonObject,
+    query?: JsonObject,
   ): Promise<JsonObject>;
 }
 
@@ -359,11 +360,11 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     if (session === null) throw new Error('no session yet');
     return { session, history: await new Contexts(y.clock, store, blobs).load(session, '') };
   };
-  y.route = async (id, params, body = {}) => {
+  y.route = async (id, params, body = {}, query = {}) => {
     const handler = routes.get(id) as RouteHandler<unknown, JsonObject> | undefined;
     if (handler === undefined) throw new Error(`nobody mounted ${id}`);
     const c = { deviceId: DEVICE, kind: 'mac', epoch: 1 } as const;
-    const q = { params, body };
+    const q = { params, body, query };
     const prepared = await handler.prepare?.(q, c);
     return y.tx((tx) => handler.handle(tx, q, c, prepared)).response;
   };

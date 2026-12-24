@@ -7,6 +7,10 @@ interface Tag {
   isSelfClosing: boolean;
 }
 interface Parser {
+  /** Where it stands; `STATE.TEXT` between two tags. */
+  readonly state: number;
+  /** The open elements, the outermost first. */
+  readonly tags: readonly Tag[];
   onopentag: (tag: Tag) => void;
   onclosetag: (name: string) => void;
   ontext: (text: string) => void;
@@ -19,5 +23,6 @@ interface Parser {
 
 /** `sax` 1.8.1. */
 export const sax = untyped as {
+  readonly STATE: { readonly TEXT: number };
   parser(strict: boolean, o: { position?: boolean; strictEntities?: boolean; maxTagDepth?: number }): Parser;
 };

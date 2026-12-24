@@ -30,6 +30,10 @@ interface Open {
   hasValue: boolean;
 }
 
+/** A cell as nearly every program writes it: place, style, kind, formula, value, and nothing else. */
+const PLAIN =
+  /<c r="([A-Z]{1,3}[1-9]\d{0,6})"(?: s="(\d{1,5})")?(?: t="([A-Za-z]+)")?>(?:<f>([^<&]*)<\/f>)?<v>([^<&]*)<\/v><\/c>/y;
+
 /** Reads the cells of one sheet into its grid, and what else is on it. */
 export async function readSheet(p: Package, part: string, grid: Grid): Promise<SheetFacts> {
   const facts: SheetFacts = { protected: false, keeps: new Set() };
@@ -41,6 +45,13 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
   let cell: Open | null = null;
   let [inside, phonetic] = ['', false];
 
+  const begin = (ref: string | undefined, type = 'n', style = 0): Open => {
+    const place = ref === undefined ? { row, column: column + 1 } : parseRef(ref);
+    if (place?.row !== row) throw broken('a cell lies outside its row');
+    column = place.column;
+    checkPlace(row, column);
+    return { row, column, type, style, value: '', formula: null, shared: null, hasValue: false };
+  };
   const end = (c: Open): void => {
     const formula = formulaOf(c);
     const at = store(c, formula !== null);
@@ -64,7 +75,7 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
     switch (c.type) {
       case 's': {
         const i = Number(c.value);
-        if (!c.hasValue) return isFormula ? add(HOLDS.nothing, '') : null;
+        if (c.value === '') return isFormula ? add(HOLDS.nothing, '') : null;
         if (!Number.isInteger(i) || i < 0 || i >= strings)
           throw broken('a cell names a text that is not there');
         return add(HOLDS.shared, i);
@@ -99,21 +110,28 @@ export async function readSheet(p: Package, part: string, grid: Grid): Promise<S
     }
   };
 
+  const whole = (t: string): string => {
+    text.add(t);
+    return own(text.take());
+  };
   await p.xml(part, {
+    whole: {
+      path: ['worksheet', 'sheetData', 'row'],
+      start: '<c r="',
+      pattern: PLAIN,
+      take: ([, ref, style, type, formula, value = '']) => {
+        const c = begin(ref, type, Number(style ?? 0));
+        if (formula !== undefined) c.formula = whole(formula);
+        c.value = whole(value);
+        c.hasValue = true;
+        end(c);
+      },
+    },
     open: (tag, a) => {
       switch (tag) {
-        case 'c': {
-          const ref = a['r'];
-          const place = ref === undefined ? { row, column: column + 1 } : parseRef(ref);
-          if (place?.row !== row) throw broken('a cell lies outside its row');
-          column = place.column;
-          checkPlace(row, column);
-          cell = {
-            ...{ row, column, type: a['t'] ?? 'n', style: Number(a['s'] ?? 0) },
-            ...{ value: '', formula: null, shared: null, hasValue: false },
-          };
+        case 'c':
+          cell = begin(a['r'], a['t'], Number(a['s'] ?? 0));
           return;
-        }
         case 'v':
           inside = 'v';
           return;

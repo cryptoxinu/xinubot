@@ -179,7 +179,7 @@ public struct AppSubject: Codable, Sendable, Equatable {
   }
 }
 
-public enum Subject: Codable, Sendable, Equatable {
+public indirect enum Subject: Codable, Sendable, Equatable {
   case contact(ContactSubject)
   case conversation(ConversationSubject)
   case site(SiteSubject)
@@ -389,7 +389,7 @@ public struct TextTarget: Codable, Sendable, Equatable {
   }
 }
 
-public enum SendTarget: Codable, Sendable, Equatable {
+public indirect enum SendTarget: Codable, Sendable, Equatable {
   case mail(MailTarget)
   case slack(SlackTarget)
   case text(TextTarget)
@@ -1010,7 +1010,7 @@ public struct OwnerResume: Codable, Sendable, Equatable {
   }
 }
 
-/// copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does.
+/// copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. index: false when nothing in it may go into the search; without it, it may.
 public struct OwnerFolder: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1024,8 +1024,9 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
   public var space: String
   public var copiedBy: String?
   public var editsCopied: Bool?
+  public var index: Bool?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String, copiedBy: String? = nil, editsCopied: Bool? = nil) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, folderId: String, path: String, access: Access, space: String, copiedBy: String? = nil, editsCopied: Bool? = nil, index: Bool? = nil) {
     self.v = 1
     self.kind = "folder"
     self.expiresAt = expiresAt
@@ -1038,14 +1039,15 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.space = space
     self.copiedBy = copiedBy
     self.editsCopied = editsCopied
+    self.index = index
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space, copiedBy, editsCopied
+    case v, kind, expiresAt, epoch, deviceId, nonce, folderId, path, access, space, copiedBy, editsCopied, index
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space", "copiedBy", "editsCopied"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space", "copiedBy", "editsCopied", "index"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1069,6 +1071,7 @@ public struct OwnerFolder: Codable, Sendable, Equatable {
     self.copiedBy = try values.decodeIfPresent(String.self, forKey: .copiedBy)
     try decoder.require(self.copiedBy == nil || (self.copiedBy!.utf16.count <= 64), "copiedBy")
     self.editsCopied = try values.decodeIfPresent(Bool.self, forKey: .editsCopied)
+    self.index = try values.decodeIfPresent(Bool.self, forKey: .index)
   }
 
   public enum Access: String, Codable, Sendable, CaseIterable {
@@ -1253,7 +1256,7 @@ public struct OwnerDevice: Codable, Sendable, Equatable {
   }
 }
 
-public enum OwnerBody: Codable, Sendable, Equatable {
+public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case policy(OwnerPolicy)
   case limit(OwnerLimit)
   case proposal(OwnerProposal)

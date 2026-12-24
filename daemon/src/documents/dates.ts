@@ -110,6 +110,7 @@ function yearOf(text: string): number {
 /** Null for a text that is no date in any order. */
 export function dateText(text: string): DateText | null {
   const t = text.trim();
+  if (!/\d/.test(t)) return null;
   const same = (day: string | null, rest: string[]): DateText | null => {
     const time = timeOf(rest);
     return day === null || time === null ? null : { days: { dmy: day, mdy: day, ymd: day }, ...time };

@@ -8,6 +8,21 @@ export interface XmlReader {
   /** A long text comes in several parts. */
   text?: (text: string) => void;
   close?: (name: string) => void;
+  whole?: Whole;
+}
+
+/**
+ * Small elements that come a million times, taken in one step. The parser looks at every sign, and a sheet of 100,000
+ * rows kept it busy for longer than all the rest. It still judges the part: only an element that is whole, balanced and
+ * free of `&` is taken out of what it reads, and only where it says that it stands directly inside `path`.
+ */
+export interface Whole {
+  path: readonly string[];
+  /** How each of them begins. */
+  start: string;
+  /** Sticky, and matches one whole element or nothing. */
+  pattern: RegExp;
+  take: (found: RegExpExecArray) => void;
 }
 
 const locals = new Map<string, string>();
@@ -49,6 +64,27 @@ function decoderFor(first: Buffer): TextDecoder {
   return new TextDecoder(name, { fatal: true });
 }
 
+/** Gives a piece to the parser, but for the elements that `whole` takes. What is not of its form goes the slow way. */
+function feed(parser: ReturnType<typeof sax.parser>, piece: string, whole: Whole): void {
+  const { path, start, pattern } = whole;
+  const isInside = (): boolean =>
+    parser.state === sax.STATE.TEXT &&
+    parser.tags.length === path.length &&
+    path.every((name, i) => parser.tags[i]?.name === name);
+  let from = 0;
+  for (let at = piece.indexOf(start); at !== -1; at = piece.indexOf(start, Math.max(at + 1, from))) {
+    parser.write(piece.slice(from, at));
+    from = at;
+    if (!isInside()) continue;
+    pattern.lastIndex = at;
+    for (let found = pattern.exec(piece); found !== null; found = pattern.exec(piece)) {
+      whole.take(found);
+      from = pattern.lastIndex;
+    }
+  }
+  parser.write(piece.slice(from));
+}
+
 /** Reads one part as it unpacks. No type definition, no entity but the five of XML, nothing followed. */
 export async function readXml(part: string, chunks: AsyncIterable<Buffer>, r: XmlReader): Promise<void> {
   const parser = sax.parser(true, { position: false, strictEntities: true, maxTagDepth: LIMITS.xmlDepth });
@@ -65,7 +101,9 @@ export async function readXml(part: string, chunks: AsyncIterable<Buffer>, r: Xm
   try {
     for await (const chunk of chunks) {
       decoder ??= decoderFor(chunk);
-      parser.write(decoder.decode(chunk, { stream: true }));
+      const piece = decoder.decode(chunk, { stream: true });
+      if (r.whole === undefined) parser.write(piece);
+      else feed(parser, piece, r.whole);
     }
     parser.write(decoder?.decode() ?? '').close();
   } catch (e) {

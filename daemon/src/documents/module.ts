@@ -11,7 +11,9 @@ import { docTool } from '../tools/doc/doc.ts';
 import { sheetTool } from '../tools/sheet/sheet.ts';
 import type {} from '../tools/shell/module.ts';
 import type { SandboxRunner } from '../tools/shell/runner.ts';
+import { registerLinks } from '../web/address-record.ts';
 import { DocFiles, type EntryIndex, type FilesPlace } from './index.ts';
+import { documentLinks } from './links.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
 
@@ -118,7 +120,11 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         r.register(sheetTool({ files: parts, workbooks: made }));
         r.register(docTool({ files: parts, text: made }));
       });
-      for (const tool of ['sheet', 'doc']) registerFacts(tool, '*', []);
+      for (const tool of ['sheet', 'doc']) {
+        registerFacts(tool, '*', []);
+        // An address in a document of the owner may stand in another one. It opens no page.
+        registerLinks(tool, documentLinks, { opens: false });
+      }
       for (const [suffix, by] of Object.entries(READ_BY))
         registerFilePreview(suffix, () => Promise.resolve(null), by);
       registerSystemJob('documents.upkeep', 'every@10m', () => Promise.try(() => references.tidy()));

@@ -4,38 +4,18 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
-import { canonicalJson } from '@xinu/proto/signing';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { oneDisk } from '../support/mac-disk.ts';
+import { openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-
-/** What the owner does in the app: names a folder and signs that bots may write in it. */
-async function openFolder(d: WholeDaemon, path: string, signs: JsonObject = {}): Promise<void> {
-  const item = { kind: 'folder', path, access: 'write', space: 'personal', label: 'Papers' };
-  const said = await d.phone.change('POST', '/policy/pending', { items: [item] });
-  const [row] = d.rows(
-    "SELECT json_extract(source, '$.item.folderId') AS id FROM proposals WHERE id = ?",
-    said['pendingId'] as string,
-  );
-  const key = d.phone.approve ?? assert.fail('this phone cannot approve');
-  const body = canonicalJson({
-    ...{ v: 1, kind: 'folder', folderId: String(row?.['id']), path, access: 'write', space: 'personal' },
-    ...{ expiresAt: d.host.clock.now() + 60_000, deviceId: d.phone.id, nonce: d.phone.nonce() },
-    epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
-    ...signs,
-  });
-  await d.phone.change('POST', '/policy/confirm', {
-    authority: { body, keyId: key.keyId, signature: key.sign(body) },
-  });
-}
 
 const writes = (args: JsonObject): Turn => ({
   events: [{ tool_call: { name: 'files_write', args: { op: 'write', ...args } } }, { stop: 'tool_calls' }],
@@ -108,6 +88,28 @@ test('kept.daemon_untrusted: with the words of others in the chat an edit of a d
 
   assert.equal(await d.ask(thread, 'And the data.'), 'needs_owner');
   assert.deepEqual([existsSync(page), approvals(d).length], [false, 1]);
+});
+
+test('kept.daemon_address: an address that was read goes into a document, and one with more in it asks', async (t) => {
+  const { folder, path } = plan(t);
+  const shop = 'https://shop.example/x';
+  writeFileSync(path, `The shop is ${shop}.`);
+  const [good, bad] = [join(folder, 'good.md'), join(folder, 'bad.md')];
+  const d = await wholeDaemon(
+    t,
+    [
+      calls('files', { op: 'read', path }),
+      writes({ path: good, content: `[Shop](${shop})` }),
+      writes({ path: bad, content: `[Shop](${shop}?q=private)` }),
+      says('It is done.'),
+    ],
+    { swap: onOneDisk },
+  );
+  assert.equal(await d.host.need('core-tools'), 'ready');
+  assert.equal(await d.host.need('web'), 'ready');
+  await openFolder(d, folder);
+  assert.equal(await d.ask(await d.thread(), 'Make a list of the shops.'), 'needs_owner');
+  assert.deepEqual([existsSync(good), existsSync(bad), approvals(d).length], [true, false, 1]);
 });
 
 test('kept.daemon_copied: in a folder that iCloud copies the owner is asked, unless the owner signed that it is not wanted', async (t) => {
