@@ -1,0 +1,185 @@
+import type { ApprovalBody, SignedAuthority } from '@xinu/proto';
+import { actionDigest, parseSignedBody } from '@xinu/proto/signing';
+import { actionContent } from '../engine/freeze.ts';
+import { type Reader, epochOf, readAction } from '../engine/rows.ts';
+import type { Action } from '../engine/types.ts';
+import { XinuError } from '../errors.ts';
+import type { Logger } from '../log.ts';
+import type { AuditSink, Clock } from '../ports.ts';
+import type { Tx } from '../store/index.ts';
+import { sendIdOf } from './approvals.ts';
+import { type Case, caseOf, findAccount } from './case.ts';
+import { type Copy, earlierCopies } from './duplicates.ts';
+import { tellGrant } from './grants.ts';
+import { type Judged, blockedBy, judge } from './judge.ts';
+import { joinLabels, labelsAround } from './labels.ts';
+import { checkSigned } from './keys.ts';
+import { readPayload } from './payload.ts';
+import { blockOf } from './steps.ts';
+import { record, traceOf } from './trace.ts';
+import { type LabelStore, type ProposedAction, RefusedNow, StricterAnswer } from './types.ts';
+
+export type Verify = (t: Tx, actionId: string) => void;
+
+export interface VerifyParts {
+  clock: Clock;
+  audit: AuditSink;
+  log: Logger;
+  labels: () => LabelStore;
+  dataRoot: string;
+  blobs: string;
+}
+
+/** What the engine ends or asks again. Any other failure would leave the action approved, to be tried without end. */
+const KNOWN: ReadonlySet<string> = new Set([
+  ...['stale_policy', 'superseded', 'approval_mismatch', 'bad_signature', 'stale_epoch', 'device_revoked'],
+  ...['approval_expired', 'duplicate_unresolved'],
+]);
+
+/**
+ * The last word before an effect (rule 17), inside the transaction that dispatches it. It works from the stored row,
+ * payload and facts and from the rules of this moment, waits for nothing, and uses the authority up. Whatever fails
+ * throws, and the whole dispatch is taken back.
+ */
+export const verifier =
+  (o: VerifyParts): Verify =>
+  (t, actionId) => {
+    try {
+      verify(t, readAction(t, actionId), o);
+    } catch (e) {
+      if (e instanceof StricterAnswer || (e instanceof XinuError && KNOWN.has(e.code))) throw e;
+      // Not to know is not to allow, and the action does not stay as if nothing had happened.
+      o.log.error('policy.verify', e, { action: actionId });
+      throw new XinuError('stale_policy', 'the action could not be judged again');
+    }
+  };
+
+function verify(t: Tx, a: Action, o: VerifyParts): void {
+  const now = o.clock.now();
+  if (a.epoch !== epochOf(t)) throw new XinuError('stale_epoch', 'the data was restored since');
+  const account = a.account === undefined ? null : findAccount(t, a.account);
+  if ((a.account === undefined ? 0 : account?.binding) !== a.binding)
+    throw new XinuError('superseded', 'the account is another one since');
+  if (actionDigest(actionContent(a)) !== a.digest)
+    throw new XinuError('approval_mismatch', 'the action is not the one that was approved');
+  const payload = readPayload(o.blobs, a.payloadBlob);
+
+  const send = sendIdOf(a);
+  const copies = send === null ? [] : earlierCopies(t, send, now);
+  const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
+  const c = judgedAgain(t, a, payload, o, now);
+  if (by === 'approval') return byApproval(t, a, id, { ...o, c, copies, now });
+  const grant = by === 'grant' && id !== '' ? id : null;
+  if (grant === null && (by !== 'policy' || a.decision.answer !== 'allow'))
+    throw new XinuError('stale_policy', 'nothing allows this action');
+
+  // Under the policy no grant may help now, and under a grant only that one.
+  const judged = judge(c, { dataRoot: o.dataRoot, grant });
+  const { decision } = judged;
+  if (copies.some((x) => x.rule === 'dup.unresolved')) throw duplicate(o, c, judged);
+  if (decision.answer !== 'allow') throw new StricterAnswer(decision, traceOf(o, c, judged));
+  record(t, o, c.a, judged);
+  if (grant === null) return;
+  if (decision.grantId !== grant) throw new XinuError('superseded', 'the grant is not what allows this now');
+  use(t, 'UPDATE grants SET uses = uses + 1 WHERE id = ? AND (max_uses IS NULL OR uses < max_uses)', [grant]);
+  tellGrant(t, grant);
+}
+
+/** An approval of this exact action: only a block, a pause or a copy that the owner did not see stops it. */
+function byApproval(
+  t: Tx,
+  a: Action,
+  id: string,
+  o: VerifyParts & { c: Case; copies: readonly Copy[]; now: number },
+): void {
+  const row = t.prepare('SELECT * FROM approvals WHERE id = ? AND action_id = ?').get([id, a.id]);
+  if (row === undefined || typeof row['body'] !== 'string')
+    throw new XinuError('approval_mismatch', 'the action has no approval');
+  if (row['consumed_at'] !== null) throw new XinuError('approval_mismatch', 'the approval was used');
+  const signed = {
+    ...{ kind: 'approval', body: row['body'], keyId: String(row['key_id']) },
+    signature: String(row['signature']),
+  } as const;
+  const body = parseSignedBody(signed.body, ['approval']);
+  checkSigned(t, signed, body);
+  checkFields(a, body, o.now);
+  if (body.decision === 'never') throw new XinuError('approval_mismatch', 'the owner refused this');
+  const despite = new Set(body.despite ?? []);
+  const { c, dataRoot } = o;
+  if (!o.copies.every((x) => despite.has(x.id)))
+    throw duplicate(o, c, judge(c, { dataRoot, grant: undefined }));
+
+  const block = blockOf(c, { dataRoot, signed: true });
+  if (block !== null) {
+    const blocked = blockedBy(block);
+    throw new RefusedNow(
+      'stale_policy',
+      'the policy now refuses this',
+      blocked.decision,
+      traceOf(o, c, blocked),
+    );
+  }
+  use(t, 'UPDATE approvals SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL', [o.now, id]);
+}
+
+/** Whether the signed body speaks of this action, exactly as it is stored. */
+export function checkFields(a: Action, body: ApprovalBody, now: number): void {
+  const same =
+    body.actionId === a.id &&
+    body.digest === a.digest &&
+    body.epoch === a.epoch &&
+    body.policyVersion === a.policyVersion;
+  if (!same) throw new XinuError('approval_mismatch', 'the approval is for another action');
+  if (body.expiresAt > a.expiresAt)
+    throw new XinuError('approval_mismatch', 'the approval outlives the action');
+  if (body.expiresAt <= now) throw new XinuError('approval_expired', 'the approval has expired');
+}
+
+const duplicate = (o: VerifyParts, c: Case, judged: Judged): RefusedNow =>
+  new RefusedNow(
+    ...(['duplicate_unresolved', 'an earlier copy may have gone', judged.decision] as const),
+    traceOf(o, c, judged),
+  );
+
+function use(t: Tx, sql: string, p: (string | number)[]): void {
+  if (t.prepare(sql).run(p).changes !== 1)
+    throw new XinuError('superseded', 'the authority was used up meanwhile');
+}
+
+/** The stored action as a case of this moment: its labels are those of then and those of its threads or draft now. */
+export function judgedAgain(
+  t: Tx,
+  a: Action,
+  payload: Uint8Array,
+  o: Pick<VerifyParts, 'labels'>,
+  now: number,
+): Case {
+  const labels = joinLabels(a.labels, presentLabels(t, a, o.labels()));
+  const p: ProposedAction = {
+    ...a.facts,
+    ...{ runId: a.runId, stepId: a.stepId, actionId: a.id, tool: a.tool, operation: a.operation },
+    ...{ effect: a.facts.effect ?? 'external_effect', target: a.target, account: a.account ?? null },
+    ...{ machine: a.machine, payload },
+    ...(a.intentId === undefined ? {} : { intentId: a.intentId }),
+  };
+  return caseOf(t, p, now, labels, sendIdOf(a));
+}
+
+function presentLabels(t: Tx, a: Action, labels: LabelStore): Action['labels'] {
+  const draft = t
+    .prepare('SELECT c.labels FROM drafts d JOIN cards c ON c.id = d.card_id WHERE d.action_id = ?')
+    .get([a.id]);
+  if (draft !== undefined) return JSON.parse(String(draft['labels'])) as Action['labels'];
+  return labelsAround(t, labels, a.runId).labels;
+}
+
+/** What the owner signed for this action, for a helper that checks it again with its own keys (rule 25). */
+export function authorityOf(r: Reader, a: Action): SignedAuthority | null {
+  const [by, id = ''] = (a.authorisedBy ?? '').split(':', 2);
+  if (by !== 'approval' && by !== 'grant') return null;
+  const row = r
+    .prepare(`SELECT body, key_id, signature FROM ${by === 'approval' ? 'approvals' : 'grants'} WHERE id = ?`)
+    .get([id]);
+  if (row === undefined || typeof row['body'] !== 'string') return null;
+  return { kind: by, body: row['body'], keyId: String(row['key_id']), signature: String(row['signature']) };
+}

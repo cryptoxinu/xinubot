@@ -1,0 +1,166 @@
+import type { JsonObject } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { Action } from '../engine/types.ts';
+import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
+import { isFirstContact } from './contacts-sent.ts';
+import type { DuplicateRule } from './duplicates.ts';
+import { floorSentence } from './floor.data.ts';
+import { oddCharacters, visible } from './odd-characters.ts';
+import type { LabelStore, StoredFacts } from './types.ts';
+
+/** Words of a tool, a server or a sender are cut here in a sentence of the card. */
+const MAX_WORDS = 80;
+/** Of the people whom the owner has written to before. */
+const SHOWN = 5;
+
+const OTHER_RULES: Readonly<Record<string, string>> = {
+  'mode.ask': 'Your mode asks before anything has an effect outside.',
+  'mode.computer': 'This app could reach somebody, or what the bot read could have steered it.',
+  other_space: 'This looks into an account of another space.',
+  unattended_cap: 'Nobody was there, so this asks.',
+  cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  'grant.limit': 'A grant fits, but its limit is reached.',
+  'tight.untrusted': 'This run has read something from outside that you did not write.',
+  'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
+  'tight.disclosure': 'This could tell others something private.',
+  'tight.control': 'Code could not tell what this control does.',
+};
+
+export type Rules = Action['decision']['rules'];
+export interface Said {
+  summary: string;
+  rule: string;
+  taintSource?: string;
+  disclosure?: string;
+}
+
+/** Somebody else's words in a sentence of ours: marked as such, on one line, and never long enough to push it away. */
+export function quoted(words: string): string {
+  const one = visible(words).replaceAll('"', "'");
+  return `"${one.length > MAX_WORDS ? `${one.slice(0, MAX_WORDS)}…` : one}"`;
+}
+/** A name that code gave needs no marks. */
+const nameOf = (words: string): string => (/^[\w:./-]{1,80}$/.test(words) ? words : quoted(words));
+
+/** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
+export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
+  const floor = new Set([...copies, ...rules.filter((r) => r.step === 4).map((r) => r.ruleId)]);
+  if (floor.size > 0)
+    return [...floor].sort((a, b) => Number(b.startsWith('dup.')) - Number(a.startsWith('dup.')));
+  const first =
+    rules.find((r) => r.step === 7) ??
+    rules.find((r) => r.ruleId === 'grant.limit') ??
+    rules.find((r) => r.step === 5);
+  return first === undefined ? [] : [first.ruleId];
+}
+
+interface Receiver {
+  handle: string;
+  fields: string[];
+  isNew: boolean;
+}
+
+/** Who gets it, by the field in which they stand, and whether anything was ever sent there. */
+function receiversOf(r: Reader, a: Action): Receiver[] {
+  const send = sendTargetOf(a.target);
+  const fields = new Map<string, string[]>();
+  if (send?.channel === 'mail')
+    for (const [field, handles] of [
+      ['To', send.to],
+      ['Cc', send.cc],
+      ['Bcc', send.bcc],
+    ] as const)
+      for (const h of handles.map(handleOf)) fields.set(h, [...(fields.get(h) ?? []), field]);
+  // Who wrote in the thread counts only where the judgement believed it.
+  const wrote = a.decision.rules.some((x) => x.ruleId === 'floor.first_contact')
+    ? []
+    : (a.facts.repliedTo ?? []);
+  return recipientsOf(send, a.facts.recipients ?? []).map(({ account, handle }) => ({
+    ...{ handle, fields: [...new Set(fields.get(handle) ?? [])] },
+    isNew: isFirstContact(r, account, handle, wrote),
+  }));
+}
+
+const shown = ({ handle, fields }: Receiver): string =>
+  fields.length === 0 ? visible(handle) : `${visible(handle)} (${fields.join(', ')})`;
+
+/** Those to whom nothing was ever sent stand first and are never cut (SEC-036). */
+function peopleIn(receivers: readonly Receiver[]): string[] {
+  const strangers = receivers.filter((x) => x.isNew);
+  const known = receivers.filter((x) => !x.isNew);
+  return [
+    ...(strangers.length === 0 ? [] : [`New: ${strangers.map(shown).join(', ')}.`]),
+    ...(known.length === 0 ? [] : [`To: ${firstOf(known.map(shown))}.`]),
+  ];
+}
+
+const sizeOf = (text: string): string => {
+  const [n, lines] = [[...text].length, text.split(/\r\n|[\n\r]/).length];
+  return `${n} ${n === 1 ? 'character' : 'characters'} in ${lines} ${lines === 1 ? 'line' : 'lines'}.`;
+};
+
+/** What the card says of an action in words of code. What others chose is quoted, and looked at for odd characters. */
+export function wordsFor(
+  r: Reader,
+  a: Action,
+  o: { text: string | null; asked: readonly string[]; sources: ReturnType<LabelStore['read']>['sources'] },
+): Said {
+  const source = o.sources.find((s) => s.label === 'untrusted');
+  const others = [
+    ...[a.tool, a.operation, a.facts.typed?.origin ?? '', a.facts.sink?.names ?? ''],
+    ...[...a.labels.privateSources, source?.tool ?? '', source?.stepId ?? ''],
+  ];
+  const receivers = receiversOf(r, a);
+  const strangers = receivers.filter((x) => x.isNew);
+  const sentence = (ruleId: string): string => {
+    if (ruleId === 'floor.first_contact' && strangers.length > 0)
+      return `Nothing was ever sent to ${strangers.map(shown).join(', ')} before.`;
+    return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
+  };
+  return {
+    summary: [
+      `${nameOf(a.tool)}: ${nameOf(a.operation)}.`,
+      ...peopleIn(receivers),
+      ...(o.text === null ? [] : [sizeOf(o.text)]),
+      ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
+    ].join(' '),
+    rule: [
+      ...o.asked.map((id) => `${sentence(id)} (${id})`),
+      ...(o.text === null ? ['It cannot be shown whole, so it can only be refused.'] : []),
+    ].join(' '),
+    ...(a.labels.untrusted
+      ? {
+          taintSource:
+            source === undefined
+              ? 'Something read earlier in this chat'
+              : `${nameOf(source.tool)} (${nameOf(source.stepId)})`,
+        }
+      : {}),
+    ...disclosureOf(a),
+  };
+}
+
+function disclosureOf(a: Action): { disclosure?: string } {
+  const asks = (id: string): boolean => a.decision.rules.some((r) => r.ruleId === id);
+  if (asks('tight.typed') && a.facts.typed !== undefined)
+    return {
+      disclosure: `Use this site for this task: ${quoted(a.facts.typed.origin)}. The bot may then write to it without asking again.`,
+    };
+  if (!asks('tight.disclosure')) return {};
+  const from = firstOf(a.labels.privateSources.map(quoted)) || 'something private';
+  const to = a.facts.sink?.names ?? a.tool;
+  return { disclosure: `What was read from ${from} could go to ${to === '' ? 'the receiver' : quoted(to)}.` };
+}
+
+/** Where an earlier copy went, for the card that warns of it. Undefined when its content was deleted. */
+export function placeOf(target: string, facts: string | null): string | undefined {
+  const t = JSON.parse(target) as JsonObject;
+  if ('purged' in t) return undefined;
+  const { recipients = [] } = JSON.parse(facts ?? '{}') as Partial<StoredFacts>;
+  const people = recipientsOf(sendTargetOf(t), recipients).map((p) => visible(p.handle));
+  if (people.length === 0) return undefined;
+  return firstOf(people);
+}
+
+const firstOf = (all: readonly string[]): string =>
+  `${all.slice(0, SHOWN).join(', ')}${all.length > SHOWN ? ` and ${all.length - SHOWN} more` : ''}`;

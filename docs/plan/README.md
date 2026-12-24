@@ -44,8 +44,8 @@ Where any document or brief disagrees with `08-rulings.md`, the ruling wins.
   memory, keys, browser and backups. Nothing in one names the other. The operator of the machine sees its state and never its content in normal
   use; as administrator they could look in, and the person reads that before they join (`02-architecture.md`,
   section 16).
-- **Xinu Bot for iPhone and for Mac** are two native apps from the same code, kept in step within a second over the
-  owner's private network. Approvals are signed with Face ID or Touch ID.
+- **Xinu Bot for iPhone and for Mac** are two native apps from the same code, kept in step within a second, from
+  any network, sealed end to end, with no VPN app (R-350). Approvals are signed with Face ID or Touch ID.
 - **Any model** through an API key in the daemon's own loop; vendors' own programs on a subscription login only if a
   real task needs them.
 - **Connecting a service is one sign-in** on one screen, as with the plug-ins of the big assistants (R-098).

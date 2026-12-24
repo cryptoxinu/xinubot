@@ -27,7 +27,10 @@ export class HealthReports {
   }
 
   isOk(component: string): boolean {
-    return (this.#last.get(component) ?? 'ok') === 'ok';
+    return this.is(component, 'ok');
+  }
+  is(component: string, state: string): boolean {
+    return (this.#last.get(component) ?? 'ok') === state;
   }
 }
 

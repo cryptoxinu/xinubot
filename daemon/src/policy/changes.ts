@@ -1,0 +1,393 @@
+import type {
+  AutomationRef,
+  Json,
+  OwnerSigned,
+  PolicyPendingAnswer,
+  ProposalRecord,
+  SignedAuthority,
+} from '@xinu/proto';
+import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
+import { type Reader, meta } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { idMaker } from '../ids.ts';
+import type { AuditSink, Clock } from '../ports.ts';
+import type { Row, Tx } from '../store/index.ts';
+import type { Bots } from './bots.ts';
+import { sameJson } from './case.ts';
+import { type RulesFile, settleEntries } from './file-state.ts';
+import type { LedgerPort } from '../gateway/ports.ts';
+import { checkSigned } from './keys.ts';
+import { checkMinted, putGrant } from './minting.ts';
+import { applierOf } from './registries.ts';
+import { HOST_APPROVAL, type KeptSignature, hostMayApprove } from './signed-items.ts';
+import {
+  type SettingItem,
+  diffOf,
+  folderDiff,
+  folderItem,
+  grantText,
+  mintFrom,
+  settingItems,
+  textOf,
+  wholeEntry,
+} from './staging.ts';
+import type { AutomationDigests, Grants, OwnerBodyOf } from './types.ts';
+import {
+  type FileChange,
+  type FileLine,
+  type Waiting,
+  fileText,
+  grantsOf,
+  itemsOf,
+  shownLines,
+  targetOf,
+} from './waiting.ts';
+
+const KEEP_MS = 7 * 24 * 60 * 60_000;
+
+export interface ChangeParts {
+  clock: Clock;
+  audit: AuditSink;
+  newId: ReturnType<typeof idMaker>;
+  digests: () => AutomationDigests | null;
+  ledger: () => LedgerPort | null;
+  bots: Bots;
+  grants: () => Grants;
+}
+
+export const policyVersion = (r: Reader): number => Number(meta(r, 'policy_version') ?? 0);
+
+/** Changes of the policy (rules 20, 28, 33 and 34). Nothing is in force before the owner has signed exactly that. */
+export class PolicyChanges {
+  readonly #o: ChangeParts;
+
+  constructor(o: ChangeParts) {
+    this.#o = o;
+  }
+
+  /** What a device asks for. */
+  stage(t: Tx, given: readonly Json[]): PolicyPendingAnswer {
+    const [first] = given;
+    const kind = typeof first === 'object' && first !== null && !Array.isArray(first) ? first['kind'] : null;
+    if (kind === 'grant') {
+      const { bots, clock, newId } = this.#o;
+      const { item, body } = mintFrom(t, given, { grantId: newId('grt'), now: clock.now(), bots });
+      const switches = { tainted: item.coversTainted === true, disclosure: item.coversDisclosure === true };
+      return this.#keep(t, { of: 'grant', body, switches }, textOf([grantText(body, switches)]));
+    }
+    if (kind === 'folder') {
+      const item = folderItem(given, () => this.#o.newId('fld'));
+      return this.#keep(t, { of: 'folder', item }, folderDiff(item));
+    }
+    const items = settingItems(given).map((i) => wholeEntry(t, i));
+    const waiting: Waiting = { of: 'items', items, policyVersion: policyVersion(t) };
+    const automations = this.#affected(items);
+    return {
+      ...this.#keep(t, waiting, diffOf(t, items)),
+      ...(automations.length === 0 ? {} : { automations }),
+    };
+  }
+
+  /** What a file on the disk asks for now, in the place of what it asked for before. */
+  proposeFile(t: Tx, file: RulesFile, lines: FileLine[]): void {
+    const [open] = this.#waitingRows(t).filter(({ w }) => w.of === 'file' && w.file === file);
+    if (open !== undefined) {
+      if (open.w.of === 'file' && lines.length > 0 && this.#stands(t, open.w, open.diff, lines)) return;
+      this.#settle(t, open.id, 'lapsed', null);
+    }
+    if (lines.length === 0) return;
+    const change: FileChange = { of: 'file', file, lines, policyVersion: policyVersion(t) };
+    this.#keep(t, change, fileText(t, change));
+  }
+
+  /** Whether the change that waits still says what the file does, over the rules of now. */
+  #stands(t: Tx, w: FileChange, diff: string, lines: readonly FileLine[]): boolean {
+    // Each reading mints a grant anew, with an id and an end of its own.
+    const asked = (all: readonly FileLine[]): Json =>
+      all.map(({ grant, ...line }) => ({
+        ...line,
+        ...(grant === undefined
+          ? {}
+          : { grant: { ...grant, body: { ...grant.body, grantId: '', notAfter: 0 } } }),
+      })) as unknown as Json;
+    const soon = this.#o.clock.now() + KEEP_MS;
+    try {
+      return (
+        w.policyVersion === policyVersion(t) &&
+        sameJson(asked(w.lines), asked(lines)) &&
+        w.lines.every((l) => l.grant === undefined || l.grant.body.notAfter > soon) &&
+        fileText(t, w) === diff
+      );
+    } catch {
+      return false; // a grant of it has ended
+    }
+  }
+
+  #keep(t: Tx, waiting: Waiting, diff: string): PolicyPendingAnswer {
+    const id = this.#o.newId('prp');
+    const source = canonicalJson(waiting as unknown as Json);
+    if (t.clean(diff) !== diff || t.clean(source) !== source)
+      throw new XinuError('invalid_argument', 'a rule holds no secret');
+    // What was changed on the disk could have been changed by any program.
+    const [origin, tainted] = waiting.of === 'file' ? ['untrusted', 1] : ['owner', 0];
+    t.prepare(
+      `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
+       VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,
+    ).run([id, targetOf(waiting), diff, origin, source, tainted, this.#o.clock.now()]);
+    this.#tell(t, 'proposal.created', id);
+    return { pendingId: id, diff, diffDigest: sha256Hex(diff), policyVersion: policyVersion(t) };
+  }
+
+  /**
+   * Puts a change in force. `body` is what the gateway has checked, `signed` the bytes that are kept, and `grants` the
+   * signed body of every new grant that an edited file asks for.
+   */
+  confirm(
+    t: Tx,
+    body: OwnerBodyOf<'policy'>,
+    signed: OwnerSigned,
+    grants: readonly SignedAuthority[] = [],
+  ): void {
+    checkSigned(t, signed, body);
+    const { row, waiting } = this.#open(t, body.pendingId);
+    if (waiting.of !== 'items' && waiting.of !== 'file')
+      throw new XinuError('approval_mismatch', 'this change is signed in another form');
+    const version = policyVersion(t);
+    if (waiting.policyVersion !== version || body.policyVersion !== version)
+      throw new XinuError('conflict', 'the rules have changed since this was shown', {
+        policyVersion: version,
+      });
+    const diff = String(row['diff']);
+    const text = waiting.of === 'file' ? fileText(t, waiting) : diffOf(t, waiting.items);
+    if (body.diffDigest !== sha256Hex(diff) || diff !== text)
+      throw new XinuError('approval_mismatch', 'the change is not the one that was shown');
+    const items = itemsOf(waiting);
+    const automations = this.#named(items, body.automations ?? []);
+    const lines = waiting.of === 'file' ? waiting.lines : [];
+    this.#exchange(t, lines, grants, body.deviceId);
+    if (waiting.of === 'file') settleEntries(t, waiting.file, lines, this.#o.clock.now());
+
+    const hostCounted = hostMayApprove(t);
+    for (const item of items) this.#apply(t, item, body.deviceId, { ...signed, diff });
+    if (automations.length > 0) this.#o.digests()?.approve(t, automations);
+    if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
+    this.#bump(t, version + 1);
+    this.#settle(t, body.pendingId, 'accepted', body.deviceId);
+    // What else waits was shown over the rules of before.
+    for (const { id, w } of this.#waitingRows(t))
+      if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
+    this.#o.audit.append(t, {
+      kind: 'policy',
+      body: {
+        ...{ pendingId: body.pendingId, diffDigest: body.diffDigest, policyVersion: version + 1 },
+        ...{ deviceId: body.deviceId, keyId: signed.keyId },
+        ...(waiting.of === 'file' ? { file: waiting.file } : {}),
+        items: items.map(({ kind, key, value }) => ({
+          ...{ kind, key, set: value !== null, valueSha256: sha256Hex(canonicalJson(value)) },
+        })),
+        ...(automations.length === 0 ? {} : { automations: automations.map((a) => `${a.bot}/${a.slug}`) }),
+      },
+    });
+  }
+
+  /** The grants of an edited file: those that go, and those that come, each with a signature of its own (R-106). */
+  #exchange(t: Tx, lines: readonly FileLine[], signed: readonly SignedAuthority[], deviceId: string): void {
+    const wanted = lines.flatMap((l) => (l.grant === undefined ? [] : [l.grant]));
+    const byId = new Map(signed.map((s) => [grantIdOf(s), s]));
+    if (byId.size !== wanted.length || signed.length !== wanted.length)
+      throw new XinuError('approval_mismatch', 'each new grant of this change is signed, and nothing else');
+    const now = this.#o.clock.now();
+    for (const { body: minted, switches } of wanted) {
+      const s = byId.get(minted.grantId);
+      if (s === undefined) throw new XinuError('approval_mismatch', 'another grant was signed');
+      this.#o.bots.require(t, minted.bot, minted.space);
+      putGrant(t, this.#o.audit, s, checkMinted(t, s, { minted, switches, deviceId, now }), now);
+    }
+    for (const { ends } of lines) if (ends !== undefined) this.#o.grants().revoke(t, ends, 'replaced');
+  }
+
+  /**
+   * The owner does not want this: all of it, or some lines of an edited file. It takes nothing but the device, for it
+   * only leaves the rules as they are.
+   */
+  decline(t: Tx, id: string, keys: readonly string[] | undefined, deviceId: string): void {
+    const { waiting } = this.#open(t, id);
+    if (waiting.of === 'file') {
+      const lines = waiting.lines.filter((l) => keys?.includes(l.key) ?? true);
+      if (lines.length === 0 || (keys !== undefined && lines.length !== new Set(keys).size))
+        throw new XinuError('invalid_argument', 'this change has no such line');
+      settleEntries(t, waiting.file, lines, this.#o.clock.now());
+    } else if (keys !== undefined)
+      throw new XinuError('invalid_argument', 'only the change of a file is declined by the line');
+    this.#settle(t, id, 'rejected', deviceId);
+    const declined = keys === undefined ? 'all' : [...new Set(keys)];
+    this.#o.audit.append(t, { kind: 'policy', body: { pendingId: id, declined, deviceId } });
+  }
+
+  /** In the transaction that removes a bot: what waits for it is for nobody any more. */
+  endBot(t: Tx, bot: string): void {
+    const names = (i: SettingItem): boolean => i.key.startsWith(`${bot}/`) || i.key.startsWith(`${bot}.`);
+    for (const { id, w } of this.#waitingRows(t))
+      if (grantsOf(w).some((g) => g.body.bot === bot) || itemsOf(w).some(names))
+        this.#settle(t, id, 'lapsed', null);
+  }
+
+  /** A folder is signed by its path, so that the helper can check the same body. */
+  confirmFolder(t: Tx, body: OwnerBodyOf<'folder'>, signed: OwnerSigned): void {
+    checkSigned(t, signed, body);
+    const row = t
+      .prepare("SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND target = ?")
+      .get([`folder:${body.folderId}`]);
+    const { waiting } = this.#open(t, String(row?.['id'] ?? ''));
+    if (waiting.of !== 'folder' || waiting.item.path !== body.path || waiting.item.access !== body.access)
+      throw new XinuError('approval_mismatch', 'another folder was signed');
+    const applier = applierOf('folder', '');
+    if (applier === undefined) throw new XinuError('unsupported', 'no part of this version reads folders');
+    applier.fn(t, { ...waiting.item, authority: { ...signed } });
+    this.#bump(t, policyVersion(t) + 1);
+    this.#settle(t, String(row?.['id']), 'accepted', body.deviceId);
+    this.#o.audit.append(t, {
+      kind: 'policy',
+      body: {
+        ...{ folderId: body.folderId, access: body.access, deviceId: body.deviceId, keyId: signed.keyId },
+        policyVersion: policyVersion(t),
+      },
+    });
+  }
+
+  /** Rule 33. False when no such grant waits here. */
+  confirmGrant(t: Tx, grantId: string, signed: SignedAuthority, deviceId: string): boolean {
+    const row = t
+      .prepare("SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND target = ?")
+      .get([`grant:${grantId}`]);
+    if (row === undefined) return false;
+    const { waiting } = this.#open(t, String(row['id']));
+    if (waiting.of !== 'grant') return false;
+    this.#o.bots.require(t, waiting.body.bot, waiting.body.space);
+    const now = this.#o.clock.now();
+    const body = checkMinted(t, signed, {
+      ...{ minted: waiting.body, switches: waiting.switches, deviceId, now },
+    });
+    putGrant(t, this.#o.audit, signed, body, now);
+    this.#settle(t, String(row['id']), 'accepted', deviceId);
+    return true;
+  }
+
+  /** Those that wait, for `GET /policy`. */
+  waiting(r: Reader): Json[] {
+    return this.#waitingRows(r).map(({ id, w, diff, createdAt }) => {
+      const automations = this.#affected(itemsOf(w));
+      return {
+        ...{ pendingId: id, diff, diffDigest: sha256Hex(diff), createdAt, fromDisk: w.of === 'file' },
+        ...(w.of === 'items' ? { items: w.items, policyVersion: w.policyVersion } : {}),
+        ...(w.of === 'folder' ? { folder: { ...w.item } } : {}),
+        ...(w.of === 'grant' ? { grant: w.body, switches: w.switches } : {}),
+        ...(w.of === 'file' ? { file: w.file, policyVersion: w.policyVersion, lines: shownLines(r, w) } : {}),
+        ...(automations.length === 0 ? {} : { automations }),
+      } as unknown as Json;
+    });
+  }
+
+  /** What nobody has confirmed for a week is asked for again when it is still wanted. An edited file still stands. */
+  sweep(t: Tx): void {
+    const old = this.#o.clock.now() - KEEP_MS;
+    for (const { id, w, createdAt } of this.#waitingRows(t))
+      if (w.of !== 'file' && createdAt <= old) this.#settle(t, id, 'lapsed', null);
+  }
+
+  #waitingRows(r: Reader): { id: string; w: Waiting; diff: string; createdAt: number }[] {
+    return r
+      .prepare(
+        "SELECT id, source, diff, created_at FROM proposals WHERE kind = 'rule' AND state = 'open' ORDER BY id",
+      )
+      .all()
+      .map((x) => ({
+        ...{ id: String(x['id']), w: JSON.parse(String(x['source'])) as Waiting },
+        ...{ diff: String(x['diff']), createdAt: Number(x['created_at']) },
+      }));
+  }
+
+  #open(t: Tx, id: string): { row: Row; waiting: Waiting } {
+    const row = t.prepare("SELECT * FROM proposals WHERE id = ? AND kind = 'rule'").get([id]);
+    if (row === undefined) throw new XinuError('not_found', 'no such change');
+    if (row['state'] !== 'open')
+      throw new XinuError('conflict', 'the change is no longer open', { state: String(row['state']) });
+    return { row, waiting: JSON.parse(String(row['source'])) as Waiting };
+  }
+
+  #apply(t: Tx, item: SettingItem, deviceId: string, signed: KeptSignature): void {
+    const { kind, key, value } = item;
+    if (kind === 'denial') {
+      t.prepare('DELETE FROM denials WHERE id = ?').run([key]);
+      return;
+    }
+    t.prepare("DELETE FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'").run([kind, key]);
+    if (value !== null)
+      t.prepare(
+        `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
+         VALUES (?, ?, ?, ?, 'in_force', ?, ?, ?)`,
+      ).run([
+        ...[`${this.#o.newId('prp')}`, kind, key, JSON.stringify(value), deviceId, JSON.stringify(signed)],
+        this.#o.clock.now(),
+      ]);
+    applierOf(kind, key)?.fn(t, { ...item });
+  }
+
+  #bump(t: Tx, version: number): void {
+    t.prepare(
+      `INSERT INTO meta (key, value, created_at) VALUES ('policy_version', ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    ).run([String(version), this.#o.clock.now()]);
+  }
+
+  /** The automations whose digest these items alter, as the lane of bots and that of automations see it. */
+  #affected(items: readonly SettingItem[]): AutomationRef[] {
+    const digests = this.#o.digests();
+    if (digests === null) return [];
+    const found = new Map<string, AutomationRef>();
+    for (const item of items) {
+      const after = applierOf(item.kind, item.key)?.bot?.({ ...item });
+      if (after === undefined || after === null) continue;
+      for (const ref of digests.affected(after.bot, { tools: after.tools, mode: after.mode }))
+        found.set(`${ref.bot}/${ref.slug}`, ref);
+    }
+    return [...found.values()];
+  }
+
+  /** Rule 34: each automation that was signed is still touched by this change, and is the one that was shown. */
+  #named(items: readonly SettingItem[], named: readonly AutomationRef[]): AutomationRef[] {
+    const affected = named.length === 0 ? [] : this.#affected(items);
+    if (named.some((n) => !affected.some((a) => sameJson(a, n))))
+      throw new XinuError('conflict', 'an automation has changed since, or is not touched by this');
+    return [...named];
+  }
+
+  #settle(t: Tx, id: string, state: 'accepted' | 'rejected' | 'lapsed', by: string | null): void {
+    t.prepare('UPDATE proposals SET state = ?, decided_by = ? WHERE id = ?').run([state, by, id]);
+    this.#tell(t, 'proposal.resolved', id);
+  }
+
+  #tell(t: Tx, type: 'proposal.created' | 'proposal.resolved', id: string): void {
+    const row = t.prepare('SELECT * FROM proposals WHERE id = ?').get([id]);
+    if (row === undefined) return;
+    const proposal: ProposalRecord = {
+      ...{ id, kind: 'rule', target: String(row['target']), diff: String(row['diff']) },
+      ...{
+        origin: row['origin'] as ProposalRecord['origin'],
+        source: JSON.parse(String(row['source'])) as Json,
+      },
+      ...{ tainted: row['tainted'] === 1, state: row['state'] as ProposalRecord['state'] },
+      ...(row['decided_by'] === null ? {} : { decidedBy: String(row['decided_by']) }),
+      createdAt: Number(row['created_at']),
+    };
+    t.append({ type, payload: { proposal } });
+  }
+}
+
+function grantIdOf(s: SignedAuthority): string {
+  try {
+    return parseSignedBody(s.body, ['grant']).grantId;
+  } catch {
+    throw new XinuError('approval_mismatch', 'this is no signed grant');
+  }
+}

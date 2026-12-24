@@ -26,12 +26,15 @@ up once. After that it asks you nothing about it.
    the volume is locked to it, and who the administrators of this Mac are. Read that list. Everything must be green
    before it shows a pairing code.
 6. **Lock the screen. Do not sign out.** Xinu Bot keeps working behind the lock.
-7. **Open its one port on your private network.** Do this from the administrator account, which stays signed in.
+7. **Nothing to open.** Your phone and your Mac find this Mac by themselves: no VPN app, no router setting, no account.
+   Allow "Local Network" when it is asked; it makes the way at home faster.
 8. **Pair your phone** with the code that Xinu Host shows. Right after pairing the phone asks you to confirm the list
    of administrators with Face ID. From then on a new administrator on this Mac is reported to you as a fault.
 9. **Optional: texts.** If Xinu Bot should read or send texts itself, sign its user in to Messages only, with iCloud
    left off. Until that has been tested on your Mac, a text opens on your phone for you to send.
-10. **Go on with "Set up" on the phone:** spending limits, one model key, a first question, the backup, your accounts.
+10. **Optional: a relay of your own.** Until then a free public one passes the sealed bytes when no direct way exists. Your
+    own costs about a dollar or two a month in use: `relay/README.md` has the steps, and Settings, Connection the switch.
+11. **Go on with "Set up" on the phone:** spending limits, one model key, a first question, the backup, your accounts.
 
 ## After a restart
 

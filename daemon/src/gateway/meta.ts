@@ -1,0 +1,39 @@
+import type { Json } from '@xinu/proto';
+import type { SqlDriver, Tx } from '../store/index.ts';
+
+type Reader = Pick<SqlDriver, 'prepare'>;
+
+/** The rows of `meta` that the gateway keeps, each a JSON value. */
+export type MetaKey =
+  | 'owner_nonces'
+  | 'spent_offers'
+  | 'enrol_notes'
+  | 'host_calls'
+  | `digest_done:${string}`
+  | `card_notify:${string}`
+  | `card_notify_op:${string}`
+  | `blob_upload:${string}`;
+
+export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
+  const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
+  return row === undefined ? empty : (JSON.parse(String(row['value'])) as T);
+}
+
+export function writeMeta(t: Tx, key: MetaKey, value: Json, now: number): void {
+  t.prepare(
+    'INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+  ).run([key, JSON.stringify(value), now]);
+}
+
+/** The public halves of earlier daemon keys, written by L34. */
+export function formerKeys(r: Reader): string[] {
+  const row = r.prepare("SELECT value FROM meta WHERE key = 'former_identity_keys'").get();
+  const list = row === undefined ? [] : (JSON.parse(String(row['value'])) as unknown);
+  return Array.isArray(list) ? list.filter((k) => typeof k === 'string') : [];
+}
+
+export const epochOf = (r: Reader): number =>
+  Number(r.prepare("SELECT value FROM meta WHERE key = 'epoch'").get()?.['value']);
+
+export const isPaused = (r: Reader): boolean =>
+  r.prepare("SELECT value FROM meta WHERE key = 'paused'").get()?.['value'] === '1';

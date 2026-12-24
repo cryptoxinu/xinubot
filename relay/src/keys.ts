@@ -1,0 +1,81 @@
+import { createPublicKey, verify } from 'node:crypto';
+
+/** What a host sends to say which keys may use the relay besides its own. */
+export interface KeyList {
+  v: 1;
+  kind: 'relay_keys';
+  /** The address of the relay it is meant for, so that no other relay can pass it on. */
+  relay: string;
+  at: number;
+  keys: string[];
+}
+
+export const MAX_KEYS = 64;
+/** A list whose time is further away than this is refused. */
+export const MAX_SKEW_MS = 120_000;
+export const LIST_PREFIX = 'XINU1RELAYKEYS\n';
+
+const KEY = /^[0-9a-f]{64}$/;
+
+export function readHostKeys(text: string): string[] {
+  const keys = text.split(',').map((k) => k.trim().toLowerCase());
+  if (keys.some((k) => !KEY.test(k)))
+    throw new Error('HOST_KEYS: 64 hexadecimal digits each, a comma between');
+  return [...new Set(keys)];
+}
+
+function signedBy(host: string, body: Buffer, signature: string): boolean {
+  const key = createPublicKey({
+    key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(host, 'hex').toString('base64url') },
+    format: 'jwk',
+  });
+  return verify(null, Buffer.concat([Buffer.from(LIST_PREFIX), body]), key, Buffer.from(signature, 'base64'));
+}
+
+function parse(body: Buffer): KeyList | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(body.toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (typeof v !== 'object' || v === null) return null;
+  const l = v as Partial<KeyList>;
+  const fits =
+    l.v === 1 &&
+    l.kind === 'relay_keys' &&
+    typeof l.relay === 'string' &&
+    Number.isSafeInteger(l.at) &&
+    Array.isArray(l.keys) &&
+    l.keys.length <= MAX_KEYS &&
+    l.keys.every((k) => typeof k === 'string' && KEY.test(k));
+  return fits ? (l as KeyList) : null;
+}
+
+/** Who may use this relay: the hosts by configuration, and what each host listed last. Kept in memory only. */
+export class Admission {
+  readonly #relay: string;
+  readonly #now: () => number;
+  readonly #lists = new Map<string, { at: number; keys: ReadonlySet<string> }>();
+
+  constructor(o: { hosts: readonly string[]; relay: string; now?: () => number }) {
+    this.#relay = o.relay;
+    this.#now = o.now ?? Date.now;
+    for (const h of o.hosts) this.#lists.set(h, { at: 0, keys: new Set() });
+  }
+
+  admits(key: string): boolean {
+    return this.#lists.has(key) || [...this.#lists.values()].some((l) => l.keys.has(key));
+  }
+
+  /** Takes a list as a whole in place of the one before it. False when anything about it is wrong. */
+  take(host: string, signature: string, body: Buffer): boolean {
+    const known = this.#lists.get(host);
+    if (known === undefined || !signedBy(host, body, signature)) return false;
+    const list = parse(body);
+    if (list === null || list.relay !== this.#relay) return false;
+    if (Math.abs(this.#now() - list.at) > MAX_SKEW_MS || list.at <= known.at) return false;
+    this.#lists.set(host, { at: list.at, keys: new Set(list.keys) });
+    return true;
+  }
+}

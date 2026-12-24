@@ -10,6 +10,10 @@ const PROGRAMS = [
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
 ];
 
+/** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
+const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
+const require = xinuRequire(import.meta.url);`;
+
 /** The commit the tree is at, or 'uncommitted' when it holds changes or is no checkout. */
 function currentCommit(): string {
   try {
@@ -33,6 +37,7 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         format: 'esm',
         target: 'node26',
         logLevel: 'warning',
+        banner: { js: REQUIRE },
         // The named places where a test stops the process are not in what the owner runs.
         dropLabels: o.kind === 'release' ? ['FAULT'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },

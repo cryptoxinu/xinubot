@@ -1033,17 +1033,19 @@ public struct DeviceRecord: Codable, Sendable, Equatable {
   public var name: String
   public var kind: DeviceKind
   public var state: State
+  public var revokedAt: Millis?
   public var lastSeenAt: Millis?
   public var canApprove: Bool
   public var approvalKeyId: String?
   public var hostInstalled: Bool
   public var presence: Presence
 
-  public init(id: DeviceId, name: String, kind: DeviceKind, state: State, lastSeenAt: Millis? = nil, canApprove: Bool, approvalKeyId: String? = nil, hostInstalled: Bool, presence: Presence) {
+  public init(id: DeviceId, name: String, kind: DeviceKind, state: State, revokedAt: Millis? = nil, lastSeenAt: Millis? = nil, canApprove: Bool, approvalKeyId: String? = nil, hostInstalled: Bool, presence: Presence) {
     self.id = id
     self.name = name
     self.kind = kind
     self.state = state
+    self.revokedAt = revokedAt
     self.lastSeenAt = lastSeenAt
     self.canApprove = canApprove
     self.approvalKeyId = approvalKeyId
