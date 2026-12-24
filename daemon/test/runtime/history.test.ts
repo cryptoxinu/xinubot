@@ -5,6 +5,7 @@ import type { Labels, MessageBlock } from '@xinu/proto';
 import { promptPart } from '../../src/prompt/parts.ts';
 import type { Question } from '../../src/runtime/answer.ts';
 import { type Part, part } from '../../src/runtime/history.ts';
+import { wasStopped } from '../../src/runtime/input.ts';
 import type { AgentRuntime } from '../../src/runtime/types.ts';
 import type { Tx } from '../../src/store/index.ts';
 import { readJson } from '../../src/tools/stored.ts';
@@ -367,6 +368,15 @@ test('pictures.once: an empty answer was an answer, so the question after it doe
     x.asked.map((r) => JSON.stringify(r.messages).split('"type":"image"').length - 1),
     [1, 0],
   );
+});
+
+// A stop names who said it: the device, when it comes over the gateway.
+test('stopped.by: a run whose effect is in doubt was stopped, whoever the owner stopped it with', () => {
+  for (const reason of ['owner', 'dev_00000000000000000000000000', 'pause', 'parent'])
+    assert.ok(wasStopped({ state: 'outcome_unknown', reason }), reason);
+  for (const reason of [null, 'step_limit', 'provider_error', 'restore'])
+    assert.ok(!wasStopped({ state: 'outcome_unknown', reason }), String(reason));
+  assert.ok(!wasStopped({ state: 'failed', reason: 'timeout' }));
 });
 
 // -- S3: a reset

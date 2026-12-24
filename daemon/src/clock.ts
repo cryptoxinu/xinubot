@@ -6,6 +6,7 @@ const LONGEST = 2 ** 31 - 1;
 /** The only place that reads the time or sets a timer; a lint rule keeps it so. */
 export const systemClock: Clock = {
   now: () => Date.now(),
+  elapsed: () => performance.now(),
   setTimer(ms, fn) {
     let timer: NodeJS.Timeout;
     const wait = (left: number): void => {

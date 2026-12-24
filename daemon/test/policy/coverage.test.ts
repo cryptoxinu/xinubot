@@ -132,7 +132,7 @@ test('policy.coverage', async (t) => {
 test('policy.reachable: the daemon as it ships asks this policy', async (t) => {
   const f = fakeStart(t);
   const service = new Counting();
-  const [, ...others] = modules({ dir: f.dir, redactor: new PatternRedactor() });
+  const [, ...others] = modules({ dir: f.dir, redactor: new PatternRedactor(), address: { port: 0 } });
   const tools = fakeModule('tools', {
     wire() {
       for (const spec of fixtureSpecs(service, () => 0)) registerEffect(spec);

@@ -139,6 +139,7 @@ interface Store {
   bumpEpoch(reason: 'restore', atLeast: number): number;    // also sets meta 'paused' = '1' in the same transaction
   onCommit(fn: (events: EventRow[]) => void): () => void;   // after commit, in seq order
   ownerState(q: { after: number } | { key: string }): OwnerStateRow[];     // in state_seq order
+  unsentWith(sha256: string): { threadId: string; mediaType: string }[];  // whose unsent text has this file attached
   onState(fn: (rows: OwnerStateRow[]) => void): () => void; // after commit; the source of `state.changed`
 }
 interface Tx {
@@ -164,7 +165,8 @@ interface BlobStore {
 ```
 **Shared ports** (`daemon/src/ports.ts`):
 ```ts
-interface Clock { now(): number; setTimer(ms: number, fn: () => void): { cancel(): void } }
+interface Clock { now(): number; elapsed(): number;   // `elapsed` only goes forward, whatever the clock is set to
+  setTimer(ms: number, fn: () => void): { cancel(): void } }
 type RedactPlace = 'store' | 'provider' | 'log';
 type RedactKind = 'private_key' | 'api_key' | 'token' | 'password' | 'card_number' | 'one_time_code';
 interface Redactor {                                    // edits: where text changed, so ranges can be moved with it
@@ -206,7 +208,7 @@ and `blobs` and requires none; `reconcile` removes leftover temporary files. `Ho
 | 9 | **Migrations** are numbered, forward-only SQL files. The database is opened and migrated once in a start, in step 4, also after a restore. Each runs in one transaction with its version update. The digest of an applied migration is stored; a changed file stops the start. A database newer than the code stops the start. |
 | 10 | **Data folder.** The daemon's folders in contracts section 12 are created 0700 and files 0600, owned by the current user, with no extra access-control entries. An existing wrong one stops the start and names the path; it is not repaired. |
 | 11 | **Epoch.** `meta.epoch` is a safe integer starting at 1; after a restore it is about 1.8 billion, so no code or type assumes a small one. Only `bumpEpoch` changes it, to the higher of the next number and `atLeast`, and only L34's part of `reconcile` calls that. `meta.former_identity_keys` holds the public halves of earlier daemon keys. The first start also writes `meta.digest_key`, 32 random bytes that are never logged or sent. |
-| 12 | **Blobs.** `put` streams to a temporary file in the same volume, hashes, flushes, then renames. Over `maxBytes` it stops, removes the file and throws `invalid_argument`. An existing digest is not rewritten; its labels become the union. After a crash, leftover temporary files are removed at start. `open` re-hashes and throws `tool_failed` on a mismatch. |
+| 12 | **Blobs.** `put` streams to a temporary file in the same volume, hashes, flushes, then renames. Over `maxBytes` it stops, removes the file and throws `invalid_argument`. An existing digest is not rewritten and its labels are not joined: the labels of a file are those of the row that refers to it, so who makes a `file` card, or gives one another file, hands them over (entry 36). After a crash, leftover temporary files are removed at start. `open` re-hashes and throws `tool_failed` on a mismatch. |
 | 13 | A blob row and its reference are written in the transaction that uses it. `sweep` removes only files with no reference and older than the given age, so an upload in progress survives. **`putIn`** writes and flushes a temporary file inside the transaction, after which the caller stores the reference; right after the commit the file gets its name, and on a rollback it is deleted at once. At start a temporary file of `putIn` whose digest has a row gets its name, and every other one is deleted, before anything can read or purge. |
 | 14 | **Redaction before storage.** `putMessage`, `acceptOwnerMessage`, `putCard`, `updateCard`, `putState`, `append` and the answers of `runOp` pass text through the redactor before anything is written, the full-text mirror included. When it changes a text block, `ranges` move with the text in the same step. A redactor that throws aborts the write. |
 | 15 | **What it finds.** Private keys; provider and connector keys; bearer tokens; passwords in assignments and in addresses; card numbers that pass the checksum; one-time codes near words such as "code". A hit becomes `[removed: <kind>]`. The same input always gives the same output, and redacting twice changes nothing more. |
@@ -244,7 +246,7 @@ daemon/test/{store,redact}/                           daemon/test/support/{temp-
 | `store.snapshot_into`, `store.pragmas`, `store.thread_space_fixed`, `datadir.modes` | integration | The pinned Node has the online backup call; a copy made during writes opens and is consistent; an epoch of 1.8 billion survives store, wire and Swift. Each wrong mode or link is refused and named; rule 7 is read back; a thread's space cannot change |
 | `migrate.contract`, `migrate.constraints`, `migrate.tampered_or_newer` | integration | The migrated database equals `store.json`, column by column. The database itself refuses a second active approval key of a device, a deleted key row, a second row with one `identity_key` and a catalogue price of zero; a changed migration or a newer database stops the start with nothing changed |
 | `owner_state.store`, `inbox.badge` | integration | `rev` and the counter rise with each put; a cleared value is listed as `null` with a higher `rev`; a message with an older `composerRev` leaves the newer text; a canary is redacted and in no event, index, prompt or log; `onState` fires after the commit only; `badge` follows a card, a new message and a read mark |
-| `blobs.lifecycle` | integration | Deduplication, label union, size limit, crash leftovers, corrupt file, sweep |
+| `blobs.lifecycle` | integration | Deduplication with no union of labels, size limit, crash leftovers, corrupt file, sweep |
 | `redact.before_write`, `redact.table` | integration | ST-30, store part: 30 canaries are absent from every table, the full-text index, files and logs after a write through each function. Each pattern; order numbers, hashes, phone numbers and prices are left alone; ranges still cover the same words |
 | `blob.put_in` | integration | A rolled-back transaction, and a kill before the commit, leave no byte of the content anywhere under the data folder after the next start; a kill between commit and rename leaves a blob that opens |
 | `start.order`, `start.closed`, `start.missing_port`, `start.core_fails` | integration | ST-86: fake modules record the eight steps, with one open and one migration also after a restore. A failure in each step before `serve` leaves nothing listening and names the module. A late tool, route, hook, job and floor each throw; two modules that `extend` each other both arrive, in either order, and `settled` answers `ready`, or `off` after a failed first try; a missing port and a second owner stop the start by name |

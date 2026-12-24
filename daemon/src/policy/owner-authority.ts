@@ -3,7 +3,7 @@ import { XinuError } from '../errors.ts';
 import type { CallContext } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { sameJson } from './case.ts';
-import type { OwnerSignedCheck } from './gateway-ports.ts';
+import type { OwnerSignedCheck } from '../gateway/ports.ts';
 import type { OwnerAuthority, OwnerBodyOf, OwnerKind } from './types.ts';
 
 /** Rule 20: a body that the owner signed counts for the request that it names, and for no other. */

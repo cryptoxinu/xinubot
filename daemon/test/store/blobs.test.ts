@@ -15,7 +15,7 @@ async function* chunks(...parts: string[]): AsyncGenerator<Uint8Array> {
 const row = (s: TempStore, name: string) =>
   s.store.readTx((r) => r.prepare('SELECT * FROM blobs WHERE sha256 = ?').get([name]));
 
-test('blobs.lifecycle: the same bytes are kept once, with the labels of both', async (t) => {
+test('blobs.lifecycle: the same bytes are kept once, and what came with them again is not joined', async (t) => {
   const s = tempStore(t);
   const labels = (space: string, isPrivate: boolean): Labels => ({
     ...NO_LABELS,
@@ -31,10 +31,7 @@ test('blobs.lifecycle: the same bytes are kept once, with the labels of both', a
   s.store.tx((tx) => s.blobs.putIn(tx, Buffer.from('one two'), ABOUT));
   assert.deepEqual(readdirSync(s.dir.blobs), [first.sha256]);
   assert.equal(statSync(join(s.dir.blobs, first.sha256)).mode & 0o777, 0o600);
-  assert.deepEqual(JSON.parse(String(row(s, first.sha256)?.['labels'])), {
-    ...labels('personal', true),
-    spaces: ['personal', 'work'],
-  });
+  assert.deepEqual(JSON.parse(String(row(s, first.sha256)?.['labels'])), labels('work', false));
   assert.equal(Buffer.concat(await Array.fromAsync(s.blobs.open(first.sha256))).toString(), 'one two');
 });
 

@@ -4,7 +4,7 @@ import { offerProofText, parseSignedBody } from '@xinu/proto/signing';
 import { epochOf } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Host } from '../../src/host.ts';
-import type { DeviceService, LedgerPort, OnRevoked } from '../../src/policy/gateway-ports.ts';
+import type { DeviceService, LedgerPort, OnRevoked } from '../../src/gateway/ports.ts';
 import { checkSigned } from '../../src/policy/keys.ts';
 import type { KeyProof } from '../../src/policy/types.ts';
 import type { Tx } from '../../src/store/index.ts';
@@ -15,7 +15,9 @@ import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
  * Stands for the device service of the gateway (L02) and its ledger (L34): the same writes in the same transactions.
  * The ledger is a list that outlives the database, as the copy off the host does.
  */
-export class FakeDevices implements DeviceService, LedgerPort {
+export class FakeDevices
+  implements Pick<DeviceService, 'onRevoked' | 'dropApproval' | 'revoke'>, Pick<LedgerPort, 'hostApprovalOff'>
+{
   readonly ledger: string[] = [];
   #hooks: OnRevoked[] = [];
   #p: PolicyTest | null = null;
@@ -23,8 +25,9 @@ export class FakeDevices implements DeviceService, LedgerPort {
   /** For `policyStart({ wire })`. */
   wire = (h: Host): void => {
     this.#hooks = [];
-    h.provide('devices', this);
-    h.provide('ledgerPort', this);
+    // The policy engine calls no other method of the two.
+    h.provide('devices', this as unknown as DeviceService);
+    h.provide('ledgerPort', this as unknown as LedgerPort);
     h.provide('ownerSigned', {
       check: <K extends OwnerBody['kind']>(t: Tx, s: OwnerSigned, kinds: readonly K[], callerId?: string) => {
         const body = parseSignedBody(s.body, kinds) as OwnerBody;

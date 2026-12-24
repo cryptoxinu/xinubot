@@ -2,6 +2,7 @@ import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
 import { moveOffset } from '../redact/pattern-redactor.ts';
 import { addRef, dropRef } from './blob-rows.ts';
 import type { Row, SqlDriver } from './driver.ts';
+import { checkItem, fitting } from './events.ts';
 import { type Open, type OwnerStateRow, cleaned, deepFreeze, fail, isObject, json, num, text } from './tx.ts';
 
 const KEY = /^(?:roster|(?:read|unsent):thr_[0-9A-Z]{26})$/;
@@ -47,13 +48,35 @@ export function readState(db: SqlDriver, key: string): OwnerStateRow | undefined
   return row === undefined ? undefined : toState(row);
 }
 
-export function readStates(db: SqlDriver, q: { after: number } | { key: string }): OwnerStateRow[] {
-  const rows =
-    'key' in q
-      ? db.prepare('SELECT * FROM owner_state WHERE key = ?').all([q.key])
-      : db.prepare('SELECT * FROM owner_state WHERE state_seq > ? ORDER BY state_seq').all([q.after]);
-  return rows.map(toState);
+/** In the order of `stateSeq`. `maxBytes`: ends at a whole value before it; only the sizes of `limit` are read. */
+export type StateQuery = { after: number; limit?: number; maxBytes?: number } | { key: string };
+
+export function readStates(db: SqlDriver, q: StateQuery): OwnerStateRow[] {
+  if ('key' in q) return db.prepare('SELECT * FROM owner_state WHERE key = ?').all([q.key]).map(toState);
+  const rows = (columns: string, limit: number): Row[] =>
+    db
+      .prepare(`SELECT ${columns} FROM owner_state WHERE state_seq > ? ORDER BY state_seq LIMIT ?`)
+      .all([q.after, limit]);
+  const most = q.limit ?? -1;
+  const limit =
+    q.maxBytes === undefined ? most : fitting(rows('octet_length(value) AS size', most), q.maxBytes);
+  return rows('*', limit).map(toState);
 }
+
+/** The threads whose unsent text has this file attached, with the media type it is attached as. */
+export const unsentWith = (db: SqlDriver, sha256: string): { threadId: string; mediaType: string }[] =>
+  db
+    .prepare(
+      `SELECT substr(s.key, length('unsent:') + 1) AS thread_id, json_extract(a.value, '$.mediaType') AS media_type
+       FROM owner_state s, json_each(s.value, '$.attachments') a
+       WHERE s.key GLOB 'unsent:*' AND json_extract(a.value, '$.blob') = ?`,
+    )
+    .all([sha256])
+    .map((r) => ({ threadId: text(r, 'thread_id'), mediaType: text(r, 'media_type') }));
+
+/** The number of the newest change. */
+export const stateHead = (db: SqlDriver): number =>
+  num(db.prepare('SELECT ifnull(max(state_seq), 0) AS n FROM owner_state').get() ?? {}, 'n');
 
 /** Unsent text becomes a message, so it has the limits of one. */
 function checkSize({ text: words, attachments }: JsonObject): void {
@@ -63,33 +86,36 @@ function checkSize({ text: words, attachments }: JsonObject): void {
   }
 }
 
+/** The value as it is stored: cleaned, and the ranges moved with the text they point into. */
+export function asStored(o: Open, given: Json | null): Json {
+  if (!isObject(given) || typeof given['text'] !== 'string') return cleaned(o, given);
+  // The text is cleaned once, together with the ranges.
+  const value = cleaned(o, { ...given, text: '' });
+  if (!isObject(value)) return value;
+  const ranges = (Array.isArray(given['ranges']) ? given['ranges'] : []) as unknown as Range[];
+  const clean = cleanRanged(o, given['text'], ranges);
+  return {
+    ...value,
+    text: clean.text,
+    ...(ranges.length > 0 ? { ranges: clean.ranges as unknown as Json } : {}),
+  };
+}
+
 /** Stores a value the owner expects on the other device (R-096). Null clears it; the row stays with a higher `rev`. */
 export function putState(o: Open, s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow {
   if (!KEY.test(s.key)) fail('invalid_argument', 'no such key of owner state');
   const old = readState(o.db, s.key);
-  const ranged = isObject(s.value) && typeof s.value['text'] === 'string';
-  let value: Json = cleaned(o, ranged ? { ...(s.value as JsonObject), text: '' } : s.value);
-  if (isObject(s.value) && isObject(value) && typeof s.value['text'] === 'string') {
-    const ranges = (Array.isArray(s.value['ranges']) ? s.value['ranges'] : []) as unknown as Range[];
-    const clean = cleanRanged(o, s.value['text'], ranges);
-    value = {
-      ...value,
-      text: clean.text,
-      ...(ranges.length > 0 ? { ranges: clean.ranges as unknown as Json } : {}),
-    };
-  }
+  const value = asStored(o, s.value);
   if (isObject(value)) checkSize(value);
   const row: OwnerStateRow = {
     key: s.key,
     rev: (old?.rev ?? 0) + 1,
-    stateSeq: num(
-      o.db.prepare('SELECT ifnull(max(state_seq), 0) + 1 AS n FROM owner_state').get() ?? {},
-      'n',
-    ),
+    stateSeq: stateHead(o.db) + 1,
     deviceId: s.deviceId,
     at: o.clock.now(),
     value,
   };
+  const words = checkItem(JSON.stringify(value));
   // The new references first, so that a blob in both values is never without one.
   for (const sha of blobsOf(value)) addRef(o.db, sha);
   for (const sha of blobsOf(old?.value ?? null)) dropRef(o.db, sha);
@@ -99,7 +125,7 @@ export function putState(o: Open, s: { key: string; value: Json | null; deviceId
        ON CONFLICT (key) DO UPDATE SET value = excluded.value, rev = excluded.rev, state_seq = excluded.state_seq,
          device_id = excluded.device_id, updated_at = excluded.updated_at`,
     )
-    .run([row.key, JSON.stringify(value), row.rev, row.stateSeq, row.deviceId, row.at, row.at]);
+    .run([row.key, words, row.rev, row.stateSeq, row.deviceId, row.at, row.at]);
   o.states.push(deepFreeze(row));
   if (s.key.startsWith('read:')) o.inboxTouched = true;
   return row;

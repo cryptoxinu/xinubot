@@ -5,7 +5,7 @@ import { parseArgs } from 'node:util';
 import { compareWithContracts, generateInventory } from './gen-inventory.ts';
 import { generateSwift, generateSwiftTypeList } from './gen-swift.ts';
 import { generateIndex, generateReceived } from './gen-ts.ts';
-import { generateValidators } from './gen-validators.ts';
+import { generateChecks, generateValidators } from './gen-validators.ts';
 import { type Problem, lintSchema } from './lint.ts';
 import { generateFixtures } from './samples.ts';
 import { buildSchema, readRaw } from './schema.ts';
@@ -24,6 +24,7 @@ function generate(root: string): Map<string, string> {
     [`${TS}/index.ts`, generateIndex(schema)],
     [`${TS}/received.ts`, generateReceived(schema)],
     [`${TS}/validators.ts`, generateValidators(schema)],
+    [`${TS}/checks.ts`, generateChecks(schema)],
     ['proto/INVENTORY.md', generateInventory(schema)],
     ['proto/fixtures/types.json', generateFixtures(schema)],
     [`${PACKAGE}/Tests/XinuProtocolTests/AllTypes.swift`, generateSwiftTypeList(schema)],

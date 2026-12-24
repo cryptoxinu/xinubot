@@ -107,11 +107,11 @@ export function unread(
   return [...news, ...messages];
 }
 
-/** Why a run ended whose owner said that it should. */
-const STOPS: ReadonlySet<string> = new Set(['owner', 'pause', 'parent', 'held']);
+/** Why a run ended whose owner said that it should: one of these, or the device on which they said it. */
+const STOPS = /^(owner|pause|parent|held|dev_.*)$/;
 /** The owner has stopped it, also when an effect of it is still in doubt. */
 export const wasStopped = (r: { state: unknown; reason: unknown }): boolean =>
-  r.state === 'cancelled' || (r.state === 'outcome_unknown' && STOPS.has(String(r.reason)));
+  r.state === 'cancelled' || (r.state === 'outcome_unknown' && STOPS.test(String(r.reason)));
 
 const OVER =
   ': the owner stopped the work before this message, so it is over. Do not take it up again unless they ask for it.';

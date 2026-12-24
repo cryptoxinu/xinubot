@@ -1286,7 +1286,7 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   public let v: Int
   public var offerId: String
   public var name: String
-  public let kind: String
+  public var kind: Kind
   public var signPub: String
   public var approvePub: String?
   public var hostInstalled: Bool
@@ -1294,11 +1294,11 @@ public struct PairingOffer: Codable, Sendable, Equatable {
   public var expiresAt: Int
   public var proof: String
 
-  public init(offerId: String, name: String, signPub: String, approvePub: String? = nil, hostInstalled: Bool, issuedAt: Int, expiresAt: Int, proof: String) {
+  public init(offerId: String, name: String, kind: Kind, signPub: String, approvePub: String? = nil, hostInstalled: Bool, issuedAt: Int, expiresAt: Int, proof: String) {
     self.v = 1
     self.offerId = offerId
     self.name = name
-    self.kind = "mac"
+    self.kind = kind
     self.signPub = signPub
     self.approvePub = approvePub
     self.hostInstalled = hostInstalled
@@ -1320,8 +1320,7 @@ public struct PairingOffer: Codable, Sendable, Equatable {
     try decoder.require(self.offerId.utf16.count <= 128, "offerId")
     self.name = try values.decode(String.self, forKey: .name)
     try decoder.require(self.name.utf16.count <= 255, "name")
-    self.kind = try values.decode(String.self, forKey: .kind)
-    try decoder.require(self.kind == "mac", "kind")
+    self.kind = try values.decode(Kind.self, forKey: .kind)
     self.signPub = try values.decode(String.self, forKey: .signPub)
     try decoder.require(self.signPub.utf16.count <= 128, "signPub")
     self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
@@ -1333,6 +1332,135 @@ public struct PairingOffer: Codable, Sendable, Equatable {
     try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
     self.proof = try values.decode(String.self, forKey: .proof)
     try decoder.require(self.proof.utf16.count <= 128, "proof")
+  }
+
+  public enum Kind: String, Codable, Sendable, CaseIterable {
+    case phone = "phone"
+    case mac = "mac"
+  }
+}
+
+/// After a restore: the id the device had and the epoch it last knew (R-044).
+public struct RePair: Codable, Sendable, Equatable {
+  public var deviceId: String
+  public var epoch: Int
+
+  public init(deviceId: String, epoch: Int) {
+    self.deviceId = deviceId
+    self.epoch = epoch
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case deviceId, epoch
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["deviceId", "epoch"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+  }
+}
+
+/// Claims a pairing code. Signed by the key that signPub names.
+public struct PairingBody: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var code: String
+  public var daemonKeyHash: String
+  public var name: String
+  public var deviceKind: DeviceKind
+  public var signPub: String
+  public var approvePub: String?
+  public var approveKeyKind: ApproveKeyKind?
+  public var rePair: RePair?
+
+  public init(code: String, daemonKeyHash: String, name: String, deviceKind: DeviceKind, signPub: String, approvePub: String? = nil, approveKeyKind: ApproveKeyKind? = nil, rePair: RePair? = nil) {
+    self.v = 1
+    self.kind = "pairing"
+    self.code = code
+    self.daemonKeyHash = daemonKeyHash
+    self.name = name
+    self.deviceKind = deviceKind
+    self.signPub = signPub
+    self.approvePub = approvePub
+    self.approveKeyKind = approveKeyKind
+    self.rePair = rePair
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, code, daemonKeyHash, name, deviceKind, signPub, approvePub, approveKeyKind, rePair
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "code", "daemonKeyHash", "name", "deviceKind", "signPub", "approvePub", "approveKeyKind", "rePair"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "pairing", "kind")
+    self.code = try values.decode(String.self, forKey: .code)
+    try decoder.require(self.code.utf16.count <= 128, "code")
+    self.daemonKeyHash = try values.decode(String.self, forKey: .daemonKeyHash)
+    try decoder.require(self.daemonKeyHash.utf16.count <= 64, "daemonKeyHash")
+    self.name = try values.decode(String.self, forKey: .name)
+    try decoder.require(self.name.utf16.count <= 255, "name")
+    self.deviceKind = try values.decode(DeviceKind.self, forKey: .deviceKind)
+    self.signPub = try values.decode(String.self, forKey: .signPub)
+    try decoder.require(self.signPub.utf16.count <= 128, "signPub")
+    self.approvePub = try values.decodeIfPresent(String.self, forKey: .approvePub)
+    try decoder.require(self.approvePub == nil || (self.approvePub!.utf16.count <= 128), "approvePub")
+    self.approveKeyKind = try values.decodeIfPresent(ApproveKeyKind.self, forKey: .approveKeyKind)
+    self.rePair = try values.decodeIfPresent(RePair.self, forKey: .rePair)
+  }
+
+  public enum DeviceKind: String, Codable, Sendable, CaseIterable {
+    case phone = "phone"
+    case mac = "mac"
+    case cli = "cli"
+    case node = "node"
+  }
+
+  public enum ApproveKeyKind: String, Codable, Sendable, CaseIterable {
+    case enclave = "enclave"
+    case software = "software"
+  }
+}
+
+/// The answer of the new device's owner to the six digits. Signed by the claimed or offered key.
+public struct PairingAnswer: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var deviceId: String
+  public var daemonKeyHash: String
+  public var match: Bool
+
+  public init(deviceId: String, daemonKeyHash: String, match: Bool) {
+    self.v = 1
+    self.kind = "pairing_answer"
+    self.deviceId = deviceId
+    self.daemonKeyHash = daemonKeyHash
+    self.match = match
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, deviceId, daemonKeyHash, match
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "deviceId", "daemonKeyHash", "match"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "pairing_answer", "kind")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.daemonKeyHash = try values.decode(String.self, forKey: .daemonKeyHash)
+    try decoder.require(self.daemonKeyHash.utf16.count <= 64, "daemonKeyHash")
+    self.match = try values.decode(Bool.self, forKey: .match)
   }
 }
 
