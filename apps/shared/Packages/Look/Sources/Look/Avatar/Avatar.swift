@@ -62,14 +62,24 @@ private struct MovingFigure: View {
   @State private var began = Date.distantPast
   @State private var before: Pose?
   @State private var isChanging = false
+  /// The movement of `done` is over.
+  @State private var isFinished = false
 
   /// A change of pose takes as long as `Motion.move`.
   private static let change = 0.2
   /// After this the movement of a finished run is over, and the clock can stop.
   private static let finished = 0.7
+  /// Breathing is slow, so half of the frames show the same.
+  private static let calmly = 1.0 / 30
+
+  private func goesOn(_ state: AvatarState) -> Bool { moves && !(state == .done && isFinished) }
+
+  private var isCalm: Bool { [.idle, .waiting].contains(state) && !isChanging }
 
   var body: some View {
-    TimelineView(.animation(paused: !moves && !isChanging)) { context in
+    TimelineView(
+      .animation(minimumInterval: isCalm ? Self.calmly : nil, paused: !goesOn(state) && !isChanging)
+    ) { context in
       AvatarFigure(look: look, isAsleep: state == .asleep, pose: pose(at: context.date))
     }
     .onChange(of: state) { old, new in
@@ -80,9 +90,11 @@ private struct MovingFigure: View {
     }
     .onAppear { if moves { began = Date() } }
     .onChange(of: moves) { _, moves in if moves, !isChanging { began = Date() } }
-    .task(id: state) {
+    .task(id: "\(state) \(moves)") {
+      isFinished = false
       try? await Task.sleep(for: .seconds(Self.finished))
-      isChanging = false
+      guard !Task.isCancelled else { return }
+      (isChanging, isFinished) = (false, true)
     }
   }
 
@@ -93,7 +105,7 @@ private struct MovingFigure: View {
   }
 
   private func pose(_ state: AvatarState, at date: Date) -> Pose {
-    moves
+    goesOn(state)
       ? .at(state, step: look.shape.step, time: date.timeIntervalSince(began)) : .still(state)
   }
 }

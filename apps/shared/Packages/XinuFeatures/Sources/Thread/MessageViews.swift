@@ -11,16 +11,21 @@ struct OwnerBubble: View {
   let blocks: [MessageBlock]
   let stage: Stage
   var isWaiting = false
+  /// Nothing stands below it then. The eye sees it in the pale bubble, and a listener hears it.
+  var isSending = false
 
   var body: some View {
     TalkSide(isOwner: true) {
       VStack(alignment: .trailing, spacing: Space.sender) {
         ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-          switch block {
-          case .text(let text): Bubble(text.text, from: .owner)
-          case .attachment(let file): AttachmentView(file: file, stage: stage)
-          default: EmptyView()
+          Group {
+            switch block {
+            case .text(let text): Bubble(text.text, from: .owner)
+            case .attachment(let file): AttachmentView(file: file, stage: stage)
+            default: EmptyView()
+            }
           }
+          .accessibilityValue(isSending ? Text("Sending") : Text(verbatim: ""))
         }
       }
     }
@@ -41,13 +46,13 @@ struct AttachmentView: View {
           .clipped(to: .bubble)
           .accessibilityLabel(Text("Picture: \(file.name)"))
       } else {
-        FileView(file: ShownFile(file), stage: stage)
+        FileView(file: ShownFile(file), stage: stage, hasPage: !ShownFile(file).isPicture)
       }
     }
     // It comes only over a verified link, so it is asked for again when there is one.
     .task(id: "\(file.blob) \(stage.host.link.isLive)") {
       guard ShownFile(file).isPicture, image == nil,
-        let data = try? await stage.host.blob(file.blob)
+        let data = try? await stage.host.unaskedBlob(file.blob)
       else { return }
       image = await Compat.picture(data, longest: Int(Size.column) * 3)
     }
@@ -141,12 +146,15 @@ struct WaitingMessage: View {
 
   var body: some View {
     VStack(alignment: .trailing, spacing: Space.tight) {
-      OwnerBubble(blocks: item.blocks, stage: stage, isWaiting: item.state != .accepted)
-        .contextMenu {
-          Button("Copy", systemImage: "doc.on.doc") {
-            Compat.copy(MarkedText.words(of: item.blocks))
-          }
+      OwnerBubble(
+        blocks: item.blocks, stage: stage, isWaiting: isWaiting,
+        isSending: isWaiting && words == nil
+      )
+      .contextMenu {
+        Button("Copy", systemImage: "doc.on.doc") {
+          Compat.copy(MarkedText.words(of: item.blocks))
         }
+      }
       if let words {
         FootLine(Text(verbatim: words), isDanger: isStuck, id: "message.state") {
           if isStuck {
@@ -170,6 +178,8 @@ struct WaitingMessage: View {
   private func act(_ work: @escaping () async throws -> Void) {
     Task { do { try await work() } catch { stage.problem = Words.problem(error) } }
   }
+
+  private var isWaiting: Bool { item.state != .accepted }
 
   private var isStuck: Bool { [.expired, .refused, .held].contains(item.state) }
 
