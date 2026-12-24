@@ -109,6 +109,28 @@
       "error": { "code": "invalid_argument" }
     },
     {
+      "method": "system.policy_seen",
+      "params": {
+        "kind": "thing_setting",
+        "key": "*/*/files.write",
+        "value": "allow",
+        "signed": { "body": "{}", "keyId": "k", "signature": "s" },
+        "diff": "thing_setting */*/files.write: not set -> \"allow\" (loosens)"
+      },
+      "result": { "verdict": "refused" }
+    },
+    { "method": "system.policy_seen", "params": { "kind": "thing_setting" }, "error": { "code": "invalid_argument" } },
+    {
+      "method": "system.policy_known",
+      "params": {},
+      "result": {
+        "rules": [],
+        "grants": ["grt_01JZ0000000000000000000000"],
+        "keys": ["k"],
+        "devices": ["dev_01JZ0000000000000000000000"]
+      }
+    },
+    {
       "method": "apple.notes.list",
       "params": { "limit": 5 },
       "error": { "code": "permission_missing", "details": { "reason": "switched_off" } }
