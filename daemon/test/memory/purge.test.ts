@@ -1,0 +1,423 @@
+import assert from 'node:assert/strict';
+import { globSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import type { ActionState } from '@xinu/proto';
+import { earlierCopies } from '../../src/policy/duplicates.ts';
+import type { PlaceItem, PurgePlace } from '../../src/ports.ts';
+import { item } from '../support/capture-lab.ts';
+import { columnsWith, traces } from '../support/canary.ts';
+import { allowed, atWork } from '../support/engine-start.ts';
+import { FakeLedger } from '../support/fake-ledger.ts';
+import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { crashAt, reasonOf, settled } from '../support/race.ts';
+import { says } from '../support/loop-lab.ts';
+
+const SAID = 'Orla Quist rents the boathouse at quokkatown.';
+const NOTE = 'bots/primary/notes/orla.md';
+/** A file that is not searched for what a row says until the owner ticks it. */
+const SOUL = 'bots/primary/SOUL.md';
+const ASKS = 'Where does Orla Quist rent?';
+
+interface Lab {
+  x: MemoryTest;
+  ledger: FakeLedger;
+  thread: string;
+  fact: string;
+  message: string;
+}
+/** The owner said it, a row was kept from it, another chat was told of it, and a note holds it too. */
+async function told(t: TestContext): Promise<Lab> {
+  const ledger = new FakeLedger();
+  const x = await memoryStart(t, { extend: ledger.extend });
+  x.writer = (said) =>
+    said.includes('quokkatown')
+      ? [item({ subject: 'Orla Quist', predicate: 'rents', value: 'boathouse at quokkatown' })]
+      : [];
+  const thread = x.chat();
+  await x.tell(thread, SAID, says('Noted.'));
+  x.put({
+    [NOTE]: '---\nspace: work\n---\nOrla rents the boathouse at quokkatown.\n\nIt has two boats.\n',
+    [SOUL]: 'It is kind.\nIt knows the boathouse at quokkatown.\n',
+  });
+  await x.wait(1);
+  const [row] = x.rows();
+  assert.equal(row?.value, 'boathouse at quokkatown');
+  const message = x.store.readTx((r) =>
+    String(r.prepare("SELECT id FROM messages WHERE role = 'owner' ORDER BY n").get()?.['id']),
+  );
+  return { x, ledger, thread, fact: row.id, message };
+}
+/** The whole way of the owner's route: what is named and what was ticked goes. */
+async function purge(x: MemoryTest, refs: string[]): Promise<string> {
+  const p = x.port('purger');
+  const g = await p.gather(refs);
+  const id = x.tx((t) => p.begin(t, g, false));
+  await p.written(id);
+  await p.idle();
+  return id;
+}
+const everywhere = async (x: MemoryTest, ref: string): Promise<string[]> => [
+  ref,
+  ...(await x.port('purger').card([ref])).places.map((p) => p.ref),
+];
+const health = (x: MemoryTest): string =>
+  String(
+    x.store.readTx((r) =>
+      r
+        .prepare(
+          `SELECT payload ->> 'state' AS s FROM events WHERE type = 'health.changed'
+             AND payload ->> 'component' = 'purge' ORDER BY seq DESC`,
+        )
+        .get(),
+    )?.['s'],
+  );
+const notice = (x: MemoryTest): string =>
+  JSON.stringify(x.openCards('notice').find((c) => c.body['code'] === 'purge_done')?.body['text']);
+
+test('purge.card: other places are listed, and only those go that were ticked', async (t) => {
+  const { x, fact, message } = await told(t);
+  const card = await x.port('purger').card([fact]);
+  assert.deepEqual(
+    card.items.filter((i) => i.goesWith === undefined).map((i) => i.ref),
+    [fact],
+  );
+  assert.ok(
+    card.items.some((i) => i.goesWith === true && i.kind === 'file'),
+    'the note loses its line',
+  );
+  // The message once, and none of its copies in events, searches, tool answers and rounds.
+  assert.deepEqual(card.places.map((p) => [p.place, p.kind]).sort(), [
+    ['home/', 'file'],
+    ['messages', 'message'],
+  ]);
+  assert.ok(card.places.every((p) => /quokkatown/i.test(p.preview)));
+  assert.ok(card.clearOnly.includes('profiles/') && card.notSearched.includes('sent_copies'));
+  assert.equal(x.count("SELECT count(*) FROM cards WHERE body LIKE '%quokkatown%'"), 0, 'no copy is kept');
+
+  await purge(x, [fact, message]);
+  assert.equal(x.count('SELECT count(*) FROM facts'), 0);
+  assert.equal(x.count("SELECT count(*) FROM messages WHERE blocks LIKE '%quokkatown%'"), 0);
+  assert.equal(x.file(NOTE), '---\nspace: work\n---\n\nIt has two boats.\n');
+  assert.match(x.file(SOUL), /quokkatown/);
+  assert.match(notice(x), /still stand in the places that you left/);
+});
+
+test('purge.long_diff: with a proposal goes the file that holds its whole text, unless another one still needs it', async (t) => {
+  const x = await memoryStart(t);
+  const whole = `Orla Quist rents the boathouse at quokkatown.\n${'It has two boats.\n'.repeat(4_000)}`;
+  const propose = (target: string): string =>
+    x.propose({
+      ...{ kind: 'home_edit', target, diff: whole, short: 'A long page', origin: 'agent' },
+      ...{ source: {}, change: { target }, tainted: false },
+    });
+  const [one, two] = [propose('one.md'), propose('two.md')];
+  const kept = (): number[] => [
+    x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', blob),
+    x.count('SELECT count(*) FROM proposals WHERE diff_blob = ?', blob),
+    readdirSync(x.dir.blobs).filter((name) => name === blob).length,
+  ];
+  const blob = x.store.readTx((r) =>
+    String(r.prepare('SELECT diff_blob FROM proposals').get()?.['diff_blob']),
+  );
+  assert.deepEqual(kept(), [1, 2, 1]);
+  await purge(x, [one]);
+  assert.deepEqual(kept(), [1, 1, 1]);
+  await purge(x, [two]);
+  await x.port('blobs').sweep(0);
+  assert.deepEqual(kept(), [0, 0, 0]);
+});
+
+test('purge.derivatives: a row, a round and a tool answer that came from a message go with it, whatever words they use', async (t) => {
+  // A paraphrase that shares no word with its source.
+  const { x, thread, message, fact } = await told(t);
+  const rest = `kind, scope, space, subject, valid_from, origin, labels, sensitivity, known_by, unsure,
+    source_msg, confidence, search_terms, created_at`;
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO facts (id, predicate, value, ${rest}) SELECT ?, 'summer', 'a hut by the lake', ${rest} FROM facts WHERE id = ?`,
+      )
+      .run([x.e.newId('fct'), fact]),
+  );
+  const first = x.sessions(thread).length;
+  const card = await x.port('purger').card([message]);
+  assert.ok(card.items.some((i) => i.goesWith === true && i.preview === 'a hut by the lake'));
+  await purge(x, [message]);
+  assert.equal(x.count('SELECT count(*) FROM facts'), 0);
+  assert.equal(x.count("SELECT count(*) FROM chunks WHERE kind = 'round'"), 0);
+  // The chat goes on in a new session that is made from what is left.
+  const request = await x.tell(thread, 'And how are you?');
+  assert.ok(!/Orla Quist rents|hut by/.test(request));
+  assert.equal(x.sessions(thread).length, first + 1);
+  assert.equal(x.count("SELECT count(*) FROM sessions WHERE reason = 'purge'"), 1);
+});
+
+test('purge.wording: nothing here says that all is gone', async (t) => {
+  const { x, fact } = await told(t);
+  await purge(x, [fact]);
+  assert.match(notice(x), /Copies that were sent, and what providers keep, stay where they are/);
+  const root = join(import.meta.dirname, '../../..');
+  const files = globSync(
+    ['daemon/src/**/*.{ts,md,yaml,sql}', 'apps/*/**/*.{swift,strings,xcstrings}', 'proto/schema/*.json'],
+    { cwd: root },
+  );
+  assert.ok(files.length > 100);
+  assert.deepEqual(
+    files.filter((f) => /deleted everywhere/i.test(readFileSync(join(root, f), 'utf8'))),
+    [],
+  );
+});
+
+for (const state of ['dispatched', 'unconfirmed'] satisfies ActionState[])
+  test(`purge.unconfirmed: of a send that is ${state} the words go, and what stops a second one stays`, async (t) => {
+    const ledger = new FakeLedger();
+    const x = await memoryStart(t, { extend: ledger.extend });
+    x.service.canLook = false;
+    const w = await atWork(x);
+    const text = 'Meet me at quokkatown';
+    const { id, targetKey = '', textDigest = '', runId } = await allowed(x, w, { text, intentId: 'msg:one' });
+    x.tx((tx) => x.e.states.dispatch(tx, id, id, { run: w.ctx.run.generation }));
+    if (state === 'unconfirmed') x.tx((tx) => x.e.states.unconfirm(tx, id, 'timeout', null));
+    await w.end();
+    assert.ok(runId.startsWith('run_'));
+
+    const older = x.copy();
+    const stillStops = (): void => {
+      assert.deepEqual(columnsWith(x), []);
+      assert.deepEqual(traces(x.dir.root), []);
+      const again = { targetKey, textDigest, intentId: 'msg:two', actionId: null };
+      const copies = x.store.readTx((r) => earlierCopies(r, again, x.clock.now()));
+      assert.deepEqual(
+        copies.map((c) => [c.id, c.rule]),
+        [[id, 'dup.unresolved']],
+      );
+      assert.match(notice(x), new RegExp(`Nobody knows whether 1 message went out: ${id}`));
+    };
+    const all = await everywhere(x, id);
+    await purge(x, all);
+    stillStops();
+
+    const [line] = ledger.purges();
+    assert.ok(line !== undefined);
+    await older();
+    assert.notDeepEqual(traces(x.dir.root), []);
+    const done = await x.port('purger').reapply(line);
+    assert.deepEqual(done.unresolved, [id]);
+    stillStops();
+
+    await older();
+    await crashAt(
+      'purge_after_places',
+      () => x.port('purger').reapply(line),
+      () => x.crash(),
+    );
+    stillStops();
+  });
+
+test('purge.ledger_seam: the line comes first, and without it nothing is taken away', async (t) => {
+  const { x, ledger, fact } = await told(t);
+  const p = x.port('purger');
+  const g = await p.gather([fact]);
+  ledger.broken = true;
+  const id = x.tx((tx) => p.begin(tx, g, false));
+  assert.equal(reasonOf(await settled(() => p.written(id))), 'tool_failed');
+  assert.equal(x.rows().length, 1);
+  assert.equal(x.count("SELECT count(*) FROM events WHERE type = 'purge.applied'"), 0);
+  assert.equal(health(x), 'degraded');
+
+  ledger.broken = false;
+  let there = 0;
+  ledger.before = () => void (there = x.rows().length);
+  await x.wait(61_000);
+  await p.idle();
+  assert.deepEqual([there, x.rows().length, ledger.purges().length], [1, 0, 1]);
+  const line = JSON.stringify(ledger.lines);
+  assert.ok(line.includes(fact) && !/quokkatown/i.test(line), 'ids and digests, no words');
+  const [event] = x.events('purge.applied');
+  assert.deepEqual((event as { proof?: unknown }).proof, { keyId: 'k'.repeat(22), sig: `proof of ${id}` });
+  assert.equal(health(x), 'ok');
+});
+
+test('purge.ledger_seam: an older copy gets the same treatment, by the whole line and by ids alone', async (t) => {
+  const { x, ledger, fact } = await told(t);
+  const older = x.copy();
+  await purge(x, await everywhere(x, fact));
+  assert.deepEqual(traces(x.dir.root), []);
+  const [line] = ledger.purges();
+  assert.ok(line !== undefined);
+
+  await older();
+  assert.equal(x.rows().length, 1);
+  const p = x.port('purger');
+  assert.equal((await p.reapply(line)).tombstoneId, line.tombstoneId);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(traces(x.dir.root), []);
+  const now = (): unknown[] => [x.store.head().seq, x.count('SELECT count(*) FROM memory_audit')];
+  const before = now();
+  await p.reapply(line);
+  assert.deepEqual(now(), before, 'a second time changes nothing');
+  // One that this copy never had is no error.
+  await p.reapply({
+    ...line,
+    tombstoneId: 'tmb_01JZ0000000000000000000000',
+    refs: [`fct_${'0'.repeat(26)}`],
+  });
+
+  await older();
+  const { remaining } = await x.port('purger').reapply({ refs: [fact] });
+  assert.equal(x.rows().length, 0);
+  assert.ok(
+    remaining.some((ref) => ref.startsWith('home:')) && x.file(SOUL).includes('quokkatown'),
+    'the file still holds it, and that is said',
+  );
+});
+
+const DERIVED = 'pic_01JZ0000000000000000000000';
+/** A place of another lane: descriptions of pictures, each made from a message. */
+function pictures(of: () => string) {
+  const calls = { hidden: [] as [string[], boolean][], removed: [] as string[][], dropped: [] as string[] };
+  const row: PlaceItem = { ref: DERIVED, kind: 'picture', at: 1, preview: 'a green door' };
+  const place: PurgePlace = {
+    ...{ name: 'pictures.text', ids: ['pic_'] },
+    find: () => Promise.resolve([]),
+    derived: (refs) =>
+      Promise.resolve(
+        refs.includes(of()) ? { items: [row], digests: ['pictures:work:abc'] } : { items: [], digests: [] },
+      ),
+    remove: (refs, _, digests) => {
+      calls.removed.push([
+        ...refs.filter((r) => r.startsWith('pic_')),
+        ...digests.filter((d) => d.startsWith('pictures:')),
+      ]);
+      return Promise.resolve();
+    },
+    hide: (_, refs, __, undone) => void calls.hidden.push([refs.filter((r) => r.startsWith('pic_')), undone]),
+    dropDeleted: (e) => Promise.resolve(void calls.dropped.push(e.id)),
+  };
+  return { place, calls };
+}
+
+test('place.hooks: another part says what goes with a thing, hides its own and drops what a service deleted', async (t) => {
+  const { x, ledger, message, fact } = await told(t);
+  const { place, calls } = pictures(() => message);
+  x.port('purger').place(place);
+  x.port('purger').place({
+    ...{ name: 'logs.text', ids: ['log_'], find: () => Promise.resolve([]), remove: () => Promise.resolve() },
+  });
+  const older = x.copy();
+
+  const memory = x.port('memoryService');
+  const one = await memory.forget([DERIVED], 'mine');
+  const two = await memory.forget([DERIVED], 'again');
+  await memory.unforget(one.tombstoneId);
+  assert.deepEqual(
+    calls.hidden,
+    [
+      [[DERIVED], false],
+      [[DERIVED], false],
+    ],
+    'the other one still names it',
+  );
+  await memory.unforget(two.tombstoneId);
+  assert.deepEqual(calls.hidden.at(-1), [[DERIVED], true]);
+  assert.equal(reasonOf(await settled(() => memory.forget(['log_1'], ''))), 'unsupported');
+
+  ledger.before = (e) => {
+    if (e.kind === 'purge')
+      assert.deepEqual(
+        [e.refs.includes(DERIVED), e.digests.includes('pictures:work:abc'), calls.removed],
+        [true, true, []],
+      );
+  };
+  const id = await purge(x, [message]);
+  assert.deepEqual(calls.removed, [[DERIVED, 'pictures:work:abc']]);
+  const { refs } = JSON.parse(
+    x.store.readTx((r) =>
+      String(r.prepare('SELECT match FROM tombstones WHERE id = ?').get([id])?.['match']),
+    ),
+  ) as { refs: string[] };
+  assert.ok(refs.includes(DERIVED) && refs.includes(fact));
+
+  await older();
+  const p = x.port('purger');
+  // In the older copy nothing leads to it any more; the line does.
+  p.place(Object.fromEntries(Object.entries(place).filter(([k]) => k !== 'derived')) as never);
+  const [forgot] = ledger.lines;
+  assert.equal(forgot?.kind, 'forget');
+  const hidden = calls.hidden.length;
+  await p.reapply(forgot);
+  await p.reapply({ ...forgot, kind: 'forget_undone' });
+  assert.deepEqual(calls.hidden.slice(hidden), [
+    [[DERIVED], false],
+    [[DERIVED], true],
+  ]);
+  const [line] = ledger.purges();
+  assert.ok(line !== undefined);
+  await p.reapply(line);
+  assert.deepEqual(calls.removed.at(-1), [DERIVED, 'pictures:work:abc']);
+  await p.reapply({ v: 1, kind: 'service_delete', id: 'm-1', at: 1, account: 'acc_1', digests: ['x'] });
+  assert.deepEqual(calls.dropped, ['m-1']);
+});
+
+test('vectors.forget: a forgotten row is in no scan, and a purged one has no vector in the file or its log', async (t) => {
+  const { x, fact } = await told(t);
+  const near = async (): Promise<string> => {
+    await x.tell(x.chat(), ASKS);
+    return x.recalled();
+  };
+  assert.match(await near(), /quokkatown/);
+  x.woken();
+  await x.wait(3_000);
+  const v = x.store.readTx((r) => r.prepare('SELECT v FROM vectors WHERE item = ?').get([fact])?.['v']);
+  assert.ok(v instanceof Uint8Array, 'it has a vector');
+  const bytes = Buffer.from(v);
+  const holds = (): string[] =>
+    ['xinu.db', 'xinu.db-wal'].filter((f) => {
+      try {
+        return readFileSync(join(x.dir.root, f)).includes(bytes);
+      } catch {
+        return false;
+      }
+    });
+  assert.notDeepEqual(holds(), []);
+  await x
+    .port('memoryService')
+    .forget(await everywhere(x, fact).then((r) => r.filter((i) => /^(fct|chk|msg)_/.test(i))), '');
+  assert.ok(!(await near()).includes('quokkatown'));
+  await purge(x, [fact]);
+  assert.equal(x.count('SELECT count(*) FROM vectors WHERE item = ?', fact), 0);
+  assert.deepEqual(holds(), []);
+});
+
+test('forget.after_restore: what was forgotten after the copy was made is hidden in it too, and what was undone is not', async (t) => {
+  const { x, ledger, fact } = await told(t);
+  x.put({ [NOTE]: null });
+  const older = x.copy();
+  const memory = x.port('memoryService');
+  const first = await memory.forget([fact], 'wrong');
+  await memory.unforget(first.tombstoneId);
+  const undone = [...ledger.lines];
+  await memory.forget([fact], 'wrong after all');
+  const all = [...ledger.lines];
+  const recalls = async (): Promise<boolean> => {
+    await x.tell(x.chat(), ASKS);
+    return x.recalled().includes('rents');
+  };
+
+  await older();
+  for (const e of undone) await x.port('purger').reapply(e);
+  assert.equal(await recalls(), true);
+
+  await older();
+  await crashAt(
+    'store_after_commit',
+    () => x.port('purger').reapply(all.at(-1) as never),
+    () => x.crash(),
+  ).catch(() => undefined);
+  for (const e of all) await x.port('purger').reapply(e);
+  assert.equal(await recalls(), false);
+  const audits = x.count('SELECT count(*) FROM memory_audit');
+  for (const e of all.slice(-1)) await x.port('purger').reapply(e);
+  assert.equal(x.count('SELECT count(*) FROM memory_audit'), audits);
+});
