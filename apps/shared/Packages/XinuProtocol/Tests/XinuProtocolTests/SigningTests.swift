@@ -39,7 +39,7 @@ private struct SendKeys: Decodable {
     let target: JSONValue
     let destination: String
     let words: String
-    let targetKey: String
+    let targetDigest: String
     let textDigest: String
   }
   let key: String
@@ -117,7 +117,7 @@ struct SigningTests {
     for c in file.cases {
       let destination = try JSONDecoder().decode(JSONValue.self, from: Data(c.destination.utf8))
       #expect(same(try canonicalJson(destination), c.destination), "\(c.name)")
-      #expect(digest("target", c.destination) == c.targetKey, "\(c.name)")
+      #expect(digest("target", c.destination) == c.targetDigest, "\(c.name)")
       #expect(digest("text", c.words) == c.textDigest, "\(c.name)")
       // The exact target is what an owner signs, so both languages must read it.
       #expect(

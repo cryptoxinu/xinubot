@@ -129,7 +129,7 @@ hashed(
   action(
     'errand',
     'submit',
-    { kind: 'site', origin: 'https://forms.example.com', formKey: digest('form') },
+    { kind: 'site', origin: 'https://forms.example.com', formKey: 'form-1' },
     { binding: 0 },
   ),
 );

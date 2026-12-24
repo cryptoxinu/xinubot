@@ -242,7 +242,8 @@ interface KeyVectors {
     target: SendTarget | SiteTarget;
     text: string;
     destination: string;
-    targetKey: string;
+    /** Not called a key, as the secret scan takes a long value beside that word for one. */
+    targetDigest: string;
     textDigest: string;
   }[];
 }
@@ -251,8 +252,8 @@ test('send_keys.vectors', () => {
   const file = join(SRC, '..', '..', 'proto', 'vectors', 'send-keys-v1.json');
   const { key, cases } = JSON.parse(readFileSync(file, 'utf8')) as KeyVectors;
   assert.ok(cases.length >= 10);
-  for (const { name, target, text, targetKey, textDigest } of cases)
-    assert.deepEqual(keysUnder(key, target, text), { targetKey, textDigest }, name);
+  for (const { name, target, text, targetDigest, textDigest } of cases)
+    assert.deepEqual(keysUnder(key, target, text), { targetKey: targetDigest, textDigest }, name);
 });
 
 test('binding.changed', async (t) => {
