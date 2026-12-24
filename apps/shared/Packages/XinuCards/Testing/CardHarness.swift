@@ -64,7 +64,9 @@
         if drawn.contains(where: { String(localized: $0.title).isEmpty }) {
           problems.append("\(fixture.name): an action without a title")
         }
-        if state != .open, drawn.contains(where: { !$0.afterExpiry }) {
+        if state != .open,
+          drawn.contains(where: { state == .resolved ? !$0.afterAnswer : !$0.afterExpiry })
+        {
           problems.append("\(fixture.name): an action on a card that is \(state.rawValue)")
         }
         status.outbox = .queued
@@ -198,6 +200,8 @@
       guard let data = blobs[sha] else { throw TransportError.hostSilent }
       return data
     }
+
+    public func unaskedBlob(_ sha: Sha256) async throws -> Data { try await blob(sha) }
 
     /// The harness never opens the viewer.
     public func viewerCopy(_ data: Data, named name: String) async throws -> URL {

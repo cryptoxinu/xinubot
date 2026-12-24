@@ -79,6 +79,16 @@ import XinuSync
     #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
   }
 
+  @Test func undoOfFilesStaysAfterTheOK() {
+    let changed = Samples.notice(
+      "Changed plan.md.", code: "files_changed", [.undo, .undoAll, .ack])
+    #expect(ids(changed) == ["undo", "undo_all", "ack"])
+    #expect(ids(changed, CardStatus(state: .resolved)) == ["undo", "undo_all"])
+    #expect(ids(changed, CardStatus(state: .expired)) == [])
+    let other = Samples.notice("A plan was changed.", code: "x", [.undo, .ack])
+    #expect(ids(other, CardStatus(state: .resolved)) == [])
+  }
+
   @Test func aSignatureNeedsALiveLink() {
     var status = CardStatus()
     status.link = .noInternet
@@ -127,6 +137,19 @@ import XinuSync
     static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
       EmptyView()
     }
+  }
+
+  /// Beside another device or a refusal nobody can say that it was done.
+  @Test func anApprovalWasAnswered() {
+    #expect(Words.done(Samples().card(Samples().approval(), state: .resolved)) == "Answered")
+    #expect(Words.done(Samples().card(Samples.draft(state: .discarded))) == "Discarded")
+  }
+
+  /// A file that is too large to be loaded unasked still says what it is.
+  @Test func aFileThatWaitsSaysItsSize() {
+    let file = ShownFile(FileCard(blob: "aa", name: "Harbour plans.pdf", preview: "3 pages"))
+    #expect(file.facts == "PDF · 3 pages")
+    #expect(file.waiting(31_000_000).facts == "PDF · 31 MB")
   }
 
   @Test func timesOfATripAreThoseOfThePlace() {

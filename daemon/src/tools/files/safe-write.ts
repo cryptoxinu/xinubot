@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { constants, lstatSync } from 'node:fs';
-import { type FileHandle, mkdir, open, rename, rm } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { constants, lstatSync, renameSync } from 'node:fs';
+import { type FileHandle, mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, join } from 'node:path';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { XinuError, diskError } from '../../errors.ts';
 import { openReal, pathError } from '../paths/open.ts';
@@ -80,6 +80,174 @@ export async function replaceFile(
   } catch (e) {
     await rm(temporary, { force: true });
     throw e instanceof XinuError ? e : diskError(e);
+  }
+}
+
+/** A file that takes the name `path`, from the same folder. `replaces`: the two change places in one step. */
+export interface Publication {
+  path: string;
+  temporary: string;
+  replaces: boolean;
+}
+/** Xinu Host does it. A volume that has no such step answers `unsupported`. */
+export type Publish = (p: Publication) => Promise<void>;
+export const temporaryFor = (real: string): string =>
+  join(dirname(real), `.${basename(real).slice(0, 60)}.${randomUUID()}.new`);
+
+/** Where it is written, until all of it is there. */
+const partOf = (temporary: string): string => `${temporary}.part`;
+
+export interface OwnWrite {
+  /** What the caller has seen there, by its digest, and null for nothing. */
+  old: string | null;
+  /** From `temporaryFor`. */
+  temporary: string;
+  publish: Publish;
+  /** The file stands in its place now; `false` when it was taken back out. */
+  isOut: (now: boolean) => void;
+}
+
+/**
+ * The same for a file of the owner, who may save at any moment (rule 7). The two files change places, so what was
+ * displaced can be looked at. A save that came in between goes back into its place, and the answer is `conflict`.
+ */
+export async function replaceOwn(real: string, data: Uint8Array, o: OwnWrite): Promise<void> {
+  const { temporary, old } = o;
+  const ours = sha256(data);
+  const changed = (savedAs?: string): XinuError =>
+    new XinuError(
+      'conflict',
+      `${real} has changed meanwhile; read it again. Nothing was changed`,
+      savedAs === undefined ? undefined : { savedAs },
+    );
+  await mkdir(dirname(real), { recursive: true, mode: 0o700 }).catch((e: unknown) =>
+    refuse(e, dirname(real)),
+  );
+  FAULT: await faultAt('file_before_temp');
+  try {
+    const before = await present(real);
+    const part = partOf(temporary);
+    const file = await openReal(part, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL);
+    try {
+      await file.writeFile(data);
+      if (before !== null) await file.chmod(before.mode & 0o777);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    // Under the name of the temporary file there is never half of one, so what is there is ours or was displaced.
+    await rename(part, temporary);
+    FAULT: await faultAt('file_after_temp');
+    if (((await present(real))?.sha256 ?? null) !== old) throw changed();
+    FAULT: await faultAt('file_before_rename');
+    await exchange(real, ours, o);
+  } catch (e) {
+    await rm(partOf(temporary), { force: true });
+    // What it was exchanged for may be a save of the owner. Only our own bytes go here; `settle` sees to the rest.
+    if ((await digestOf(temporary).catch(() => null)) === ours) await rm(temporary, { force: true });
+    throw e instanceof XinuError ? e : diskError(e);
+  }
+  o.isOut(true);
+  FAULT: await faultAt('file_after_rename');
+  const { kept } = await settle(real, { ...o, ours });
+  if (kept !== 'nothing') {
+    o.isOut(false);
+    throw kept === 'in its place' ? changed() : changed(kept);
+  }
+  await syncFolder(dirname(real));
+}
+
+/** Throws when the new file is not in its place, whatever the answer was: a late one may have been carried out. */
+async function exchange(real: string, ours: string, o: OwnWrite): Promise<void> {
+  const { temporary, old, publish } = o;
+  try {
+    await publish({ path: real, temporary, replaces: old !== null });
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'unsupported') return renameOver(real, o);
+    if ((await digestOf(temporary)) !== ours) return;
+    throw e instanceof XinuError && e.code !== 'outcome_unknown'
+      ? e
+      : new XinuError('tool_failed', 'Xinu Host did not answer. Nothing was changed');
+  }
+}
+
+/** For a volume that cannot exchange. The look and the step follow each other with nothing in between. */
+async function renameOver(real: string, { temporary, old }: OwnWrite): Promise<void> {
+  const conflict = (): XinuError =>
+    new XinuError('conflict', `${real} has changed meanwhile; read it again. Nothing was changed`);
+  if (old === null) {
+    if (lstatSync(real, { throwIfNoEntry: false }) !== undefined) throw conflict();
+    renameSync(temporary, real);
+    return;
+  }
+  const file = await openReal(real, constants.O_RDONLY);
+  try {
+    const read = async (): Promise<Buffer> => {
+      const all = Buffer.alloc((await file.stat()).size);
+      await file.read(all, 0, all.length, 0);
+      return all;
+    };
+    const seen = await file.stat({ bigint: true });
+    if (sha256(await read()) !== old) throw conflict();
+    const now = lstatSync(real, { bigint: true });
+    if (now.ino !== seen.ino || now.mtimeNs !== seen.mtimeNs || now.size !== seen.size) throw conflict();
+    renameSync(temporary, real);
+    // A program that had it open can have written to what is gone now. That goes back.
+    const later = await read();
+    if (sha256(later) === old) return;
+    await writeFile(temporary, later, { flag: 'wx', mode: Number(seen.mode) & 0o777 });
+    renameSync(temporary, real);
+    throw conflict();
+  } finally {
+    await file.close();
+  }
+}
+
+/** The digest of a plain file, and null for nothing. */
+const digestOf = async (real: string): Promise<string | null> =>
+  lstatSync(real, { throwIfNoEntry: false }) === undefined ? null : sha256((await readWhole(real)).data);
+
+/**
+ * What became of the file beside it, also after a stop at any step. It holds our bytes, or those that it replaced: then
+ * it goes. Or the owner saved at that moment: then that save goes back into
+ * its place, and where a newer one stands there already it gets a name of its own. `kept`: where the save is now.
+ */
+export async function settle(
+  real: string,
+  {
+    temporary,
+    ours,
+    old,
+    publish,
+  }: { temporary: string; ours: string; old: string | null; publish: Publish },
+): Promise<{ kept: 'nothing' | 'in its place' | (string & {}) }> {
+  const drop = (): Promise<void> => rm(temporary, { force: true });
+  await rm(partOf(temporary), { force: true });
+  const [beside, live] = [await digestOf(temporary), await digestOf(real)];
+  if (beside === null) return { kept: 'nothing' };
+  if (beside === ours || beside === old) {
+    await drop();
+    return { kept: 'nothing' };
+  }
+  if (live === ours) {
+    await publish({ path: real, temporary, replaces: true });
+    if ((await digestOf(temporary)) === ours) {
+      await drop();
+      return { kept: 'in its place' };
+    }
+  }
+  const name = nameBeside(real);
+  renameSync(temporary, name);
+  return { kept: name };
+}
+
+/** `plan (saved 2).md`: a name that nothing has. */
+function nameBeside(real: string): string {
+  const kind = extname(real);
+  const stem = join(dirname(real), basename(real, kind));
+  for (let n = 1; ; n += 1) {
+    const name = `${stem} (saved${n === 1 ? '' : ` ${n}`})${kind}`;
+    if (lstatSync(name, { throwIfNoEntry: false }) === undefined) return name;
   }
 }
 

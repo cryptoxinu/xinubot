@@ -97,9 +97,10 @@ struct Daemon: Sendable {
 
   func send(
     _ method: String, _ path: String, _ body: Data = Data(), type: String = "application/json",
-    mutation: Bool = false
+    mutation: Bool = false, atMost limit: Int? = nil
   ) async throws -> Data {
-    let (request, nonce) = try signed(method, path, body, type: type, mutation: mutation)
+    var (request, nonce) = try signed(method, path, body, type: type, mutation: mutation)
+    request.largestAnswer = limit
     let answer = try await transport.send(request)
     let genuine = verifySignature(
       Wire.answer(nonce: nonce, status: answer.status, bodyDigest: sha256Hex(answer.body)),

@@ -862,6 +862,34 @@
       },
       "primaryKey": ["path", "n"]
     },
+    "kept_files": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "folder_id": { "type": "text", "mark": "metadata" },
+        "path": { "type": "text", "mark": "content" },
+        "temporary": { "type": "text", "optional": true, "mark": "content" },
+        "old_blob": { "type": "text", "optional": true, "mark": "content" },
+        "new_digest": { "type": "text", "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "not_after": { "type": "integer", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["kept", "written", "crossed", "undo", "undone", "left"],
+          "mark": "metadata"
+        },
+        "asked_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "back_card": { "type": "text", "optional": true, "mark": "metadata" },
+        "why": {
+          "type": "text",
+          "optional": true,
+          "values": ["edited", "gone", "no_room", "away", "closed", "no_access", "unlike", "lost", "failed"],
+          "mark": "metadata"
+        },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "imports": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

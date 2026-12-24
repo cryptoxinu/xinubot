@@ -354,3 +354,4 @@ differ.
 | Fields the phone sets in a `GrantBody` | `deviceId`, `nonce`, `issuedAt` (at the moment of signing, on the phone and in the shared signer on the Mac), and either switch the daemon offered. Everything else stays as the daemon minted it. A test signs after a review of 61 seconds |
 | How the daemon learns the build's expiry | An optional `buildExpiresAt` on `/push/register`, kept in `devices.build_expires_at` |
 | Outbox limits; Markdown; simulator signing | 50 items, 48 hours; a small permissive parser with its own SwiftUI renderer; a software signer in the test build only, accepted by a development daemon only |
+| Two sheets of the design that need words from the daemon | They stay as they are here. That a payment names its act and its amount in the question, on the pill and in the inbox (pictures 6a, 6b and 7a) is owed by L83; that a change of the rules is said in words and not as a difference of files (picture 6r) is owed by L82 |

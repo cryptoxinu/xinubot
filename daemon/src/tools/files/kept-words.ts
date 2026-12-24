@@ -1,0 +1,118 @@
+import { visible } from '../../policy/odd-characters.ts';
+import type { Folder } from '../paths/folders.ts';
+
+export type State = 'kept' | 'written' | 'crossed' | 'undo' | 'undone' | 'left';
+/** Why a file is not back yet, or was left as it is. */
+export type Why = keyof typeof WHY;
+export interface Row {
+  id: number;
+  runId: string;
+  folderId: string;
+  path: string;
+  temporary: string | null;
+  oldBlob: string | null;
+  newDigest: string;
+  cardId: string | null;
+  state: State;
+  askedAt: number | null;
+  backCard: string | null;
+  why: Why | null;
+  createdAt: number;
+}
+
+/** How long the version before is kept (R-155), and how long at least, however much there is. */
+export const KEPT_DAYS = 30;
+export const LEAST_DAYS = 7;
+/** So many files a notice names. */
+const NAMED = 5;
+
+const WHY = {
+  edited: 'It was changed since.',
+  gone: 'It is not there now.',
+  no_room: 'There was no room on the disk.',
+  away: 'Its folder is not there now.',
+  closed: 'Its folder is not open for writing now.',
+  no_access: 'macOS did not let Xinu Bot write it.',
+  unlike: 'It is a link now, or has a second name somewhere else.',
+  lost: 'The version before could not be read.',
+  failed: 'It could not be written.',
+} as const;
+
+export interface WordParts {
+  folders: readonly Folder[];
+  now: number;
+  zone: string;
+}
+
+/** The files by the name that the owner gave their folder. */
+function names(rows: readonly Row[], { folders }: WordParts): string {
+  const all = [...new Map(rows.map((r) => [r.path, r])).values()].map(({ path, folderId }) => {
+    const folder = folders.find((f) => f.id === folderId);
+    return visible(folder === undefined ? path : `${folder.label}${path.slice(folder.path.length)}`);
+  });
+  const more = all.length - NAMED;
+  return more > 0 ? `${all.slice(0, NAMED).join(', ')} and ${more} more` : all.join(', ');
+}
+
+function changes(rows: readonly Row[], p: WordParts): string {
+  const crossed = rows.filter((r) => r.state === 'crossed');
+  const sure = rows.filter((r) => r.state !== 'crossed');
+  const made = new Set(sure.filter((r) => r.oldBlob === null).map((r) => r.path));
+  const [edited, isNew] = [sure.filter((r) => !made.has(r.path)), sure.filter((r) => made.has(r.path))];
+  return [
+    ...(edited.length === 0 ? [] : [`Changed ${names(edited, p)}.`]),
+    ...(isNew.length === 0 ? [] : [`Made ${names(isNew, p)}.`]),
+    ...(crossed.length === 0
+      ? []
+      : [`${names(crossed, p)} got another change while Xinu Bot was at it. See whether all is well there.`]),
+  ].join(' ');
+}
+
+const lastRun = (rows: readonly Row[]): string | undefined => rows.at(-1)?.runId;
+export const ofLastRun = (rows: readonly Row[]): Row[] => rows.filter((r) => r.runId === lastRun(rows));
+
+/** What the notice says while something can be taken back. `rows` in the order of the changes. */
+export function changedText(rows: readonly Row[], p: WordParts): string {
+  const last = ofLastRun(rows);
+  const files = new Set(rows.map((r) => r.path)).size;
+  const since = timeOf(rows[0]?.createdAt ?? p.now, p);
+  return [
+    ...(last.length === rows.length
+      ? [changes(rows, p), 'Undo puts back what was there before.']
+      : [
+          `${files} ${files === 1 ? 'file' : 'files'} changed since ${since}. The last time: ${changes(last, p)}`,
+          `Undo takes back the last time, "Undo all" everything since ${since}.`,
+        ]),
+    `This works for ${KEPT_DAYS} days, or for at least ${LEAST_DAYS} when many versions are kept.`,
+  ].join(' ');
+}
+export const goneText = (rows: readonly Row[], p: WordParts): string =>
+  `${changes(rows, p)} What was there before is not kept any more.`;
+
+/** `9:00` today, and `24 Dec, 9:00` on any other day. */
+function timeOf(at: number, { now, zone }: WordParts): string {
+  const [then, today] = [at, now].map((ms) => new Date(ms).toLocaleDateString('en-GB', DAY(zone)));
+  const time = new Date(at).toLocaleTimeString('en-GB', {
+    ...{ timeZone: zone, hour: 'numeric', minute: '2-digit' },
+  });
+  return then === today ? time : `${String(then)}, ${time}`;
+}
+const DAY = (timeZone: string) => ({ timeZone, day: 'numeric', month: 'short' }) as const;
+
+/** What the notice says after Undo was pressed. `rows` are those of one press. */
+export function backText(rows: readonly Row[], p: WordParts): string {
+  const [left, waits] = [rows.filter((r) => r.state === 'left'), rows.filter((r) => r.state === 'undo')];
+  const others = new Set([...left, ...waits].map((r) => r.path));
+  const back = rows.filter((r) => r.state === 'undone' && !others.has(r.path));
+  const because = (what: string, some: readonly Row[]): string[] =>
+    [...new Set(some.map((r) => r.why ?? 'failed'))].map((why) => {
+      const its = some.filter((r) => (r.why ?? 'failed') === why);
+      return `${what}: ${names(its, p)}. ${WHY[why]}`;
+    });
+  return [
+    ...(back.length === 0 ? [] : [`As before: ${names(back, p)}.`]),
+    ...because('Left as it is', left),
+    ...because('Not back yet', waits),
+    ...(waits.length === 0 ? [] : ['Xinu Bot tries again by itself.']),
+  ].join(' ');
+}

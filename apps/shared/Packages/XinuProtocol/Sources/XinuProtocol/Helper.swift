@@ -144,6 +144,41 @@ public struct SessionState: Codable, Sendable, Equatable {
   }
 }
 
+/// path need not exist yet: the nearest folder that does answers for it.
+public struct FilePlaceParams: Codable, Sendable, Equatable {
+  public var path: String
+
+  public init(path: String) {
+    self.path = path
+  }
+}
+
+/// copiedBy: the service that copies it, as the system knows it. shared: with other people, through that service. othersRead: other accounts of this Mac can.
+public struct FilePlace: Codable, Sendable, Equatable {
+  public var copiedBy: String?
+  public var shared: Bool
+  public var othersRead: Bool
+
+  public init(copiedBy: String? = nil, shared: Bool, othersRead: Bool) {
+    self.copiedBy = copiedBy
+    self.shared = shared
+    self.othersRead = othersRead
+  }
+}
+
+/// Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have.
+public struct FilePublishParams: Codable, Sendable, Equatable {
+  public var path: String
+  public var temporary: String
+  public var replaces: Bool
+
+  public init(path: String, temporary: String, replaces: Bool) {
+    self.path = path
+    self.temporary = temporary
+    self.replaces = replaces
+  }
+}
+
 public struct KeepAwakeParams: Codable, Sendable, Equatable {
   public var on: Bool
   public var reason: Reason
@@ -2035,6 +2070,8 @@ public struct BackupKeepParams: Codable, Sendable, Equatable {
 public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemHealth = "system.health"
   case systemSessionState = "system.session_state"
+  case systemFilePlace = "system.file_place"
+  case systemFilePublish = "system.file_publish"
   case systemKeepAwake = "system.keep_awake"
   case systemNotify = "system.notify"
   case systemSecretGet = "system.secret_get"

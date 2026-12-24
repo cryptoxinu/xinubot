@@ -5,6 +5,8 @@ let helperSchemaText = #"""
   {"methods":{
   "system.health":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/HealthParams"},"result":{"$ref":"#/$defs/HealthResult"}},
   "system.session_state":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/Nothing"},"result":{"$ref":"#/$defs/SessionState"}},
+  "system.file_place":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/FilePlaceParams"},"result":{"$ref":"#/$defs/FilePlace"}},
+  "system.file_publish":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/FilePublishParams"},"result":{"$ref":"#/$defs/Done"}},
   "system.keep_awake":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/KeepAwakeParams"},"result":{"$ref":"#/$defs/KeepAwakeResult"}},
   "system.notify":{"from":"daemon","changes":true,"params":{"$ref":"#/$defs/NotifyParams"},"result":{"$ref":"#/$defs/NotifyResult"}},
   "system.secret_get":{"from":"daemon","changes":false,"params":{"$ref":"#/$defs/SecretName"},"result":{"$ref":"#/$defs/SecretValue"}},
@@ -145,6 +147,9 @@ let helperSchemaText = #"""
   "FileListParams":{"type":"object","additionalProperties":false,"required":[],"properties":{"place":{"$ref":"#/$defs/Place"},"depth":{"type":"integer","minimum":1,"maximum":3},"limit":{"type":"integer","minimum":1,"maximum":1000}}},
   "FileListResult":{"type":"object","additionalProperties":false,"required":[],"properties":{"entries":{"type":"array","items":{}},"truncated":{"type":"boolean"},"folders":{"type":"array","items":{"$ref":"#/$defs/FolderInfo"}}}},
   "FileMoveParams":{"type":"object","additionalProperties":false,"required":["from","to"],"properties":{"from":{"$ref":"#/$defs/Place"},"to":{"$ref":"#/$defs/Place"}}},
+  "FilePlace":{"type":"object","additionalProperties":false,"required":["shared","othersRead"],"properties":{"copiedBy":{"type":"string","maxLength":64},"shared":{"type":"boolean"},"othersRead":{"type":"boolean"}}},
+  "FilePlaceParams":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"type":"string","maxLength":4096}}},
+  "FilePublishParams":{"type":"object","additionalProperties":false,"required":["path","temporary","replaces"],"properties":{"path":{"type":"string","maxLength":4096},"temporary":{"type":"string","maxLength":4096},"replaces":{"type":"boolean"}}},
   "FileReadParams":{"type":"object","additionalProperties":false,"required":["place","offset","length"],"properties":{"place":{"$ref":"#/$defs/Place"},"offset":{"type":"integer","minimum":0,"maximum":9007199254740991},"length":{"type":"integer","minimum":1,"maximum":2097152}}},
   "FileReadResult":{"type":"object","additionalProperties":false,"required":["data","size","sha256"],"properties":{"data":{"type":"string"},"size":{"type":"integer","minimum":0,"maximum":9007199254740991},"sha256":{"$ref":"#/$defs/Sha256"}}},
   "FileStat":{"type":"object","additionalProperties":false,"required":["kind","size","modifiedAt"],"properties":{"kind":{"type":"string"},"size":{"type":"integer","minimum":0,"maximum":9007199254740991},"modifiedAt":{"$ref":"#/$defs/Millis"},"sha256":{"$ref":"#/$defs/Sha256"}}},

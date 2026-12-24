@@ -14,7 +14,9 @@ import {
 import { keyIdOf } from '@xinu/proto/keys';
 import { helperMethods, validateErrorBody } from '@xinu/proto/validators';
 import { FakeVault, VaultRefusal } from './fake-vault.ts';
+import { XinuError } from '../../src/errors.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
+import { swapFiles } from './swap-files.ts';
 
 type Fixture = Json | { error: ErrorCode; details?: JsonObject } | ((params: Json) => Json | Promise<Json>);
 export type FixtureMap = Partial<Record<HelperMethod, Fixture>>;
@@ -225,6 +227,20 @@ export class FakeHelper {
         return this.#health();
       case 'system.session_state':
         return { loggedIn: true, onConsole: true, locked: false, displayOn: true, ...this.#o.session };
+      case 'system.file_place':
+        if (!str(p['path']).startsWith('/')) throw new Refusal('invalid_argument', 'no whole path');
+        return { shared: false, othersRead: false };
+      case 'system.file_publish':
+        try {
+          swapFiles({
+            path: str(p['path']),
+            temporary: str(p['temporary']),
+            replaces: p['replaces'] === true,
+          });
+        } catch (e) {
+          throw e instanceof XinuError ? new Refusal(e.code, e.message) : e;
+        }
+        return { ok: true };
       case 'system.keep_awake':
         return { active: p['on'] === true };
       case 'system.notify':
