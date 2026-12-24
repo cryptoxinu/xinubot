@@ -58,6 +58,12 @@ class DemoCase: XCTestCase {
 
   func tap(_ id: String, _ line: UInt = #line) { see(id, line).tap() }
 
+  /// The page of the camera slides in, and a touch on the way goes beside the button.
+  func reads(_ code: String, _ line: UInt = #line) {
+    comesToRest(code, line)
+    tap(code, line)
+  }
+
   func seeText(_ words: String, _ line: UInt = #line) {
     let found = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", words))
       .firstMatch

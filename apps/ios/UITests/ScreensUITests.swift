@@ -65,7 +65,7 @@ final class ScreensUITests: DemoCase {
     tap("welcome.pair")
     see("pairing.scan")
     shot("pairing-scan")
-    tap("demo.code")
+    reads("demo.code")
     see("pairing.digits")
     shot("pairing-digits")
     app.terminate()

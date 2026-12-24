@@ -125,7 +125,7 @@ final class AccessibilityUITests: DemoCase {
     start("unpaired", ["XINU_FACTS": "0"])
     try audit("welcome", with: "welcome.pair")
     tap("welcome.pair")
-    tap("demo.code")
+    reads("demo.code")
     try audit("digits", with: "pairing.digits")
   }
 }
