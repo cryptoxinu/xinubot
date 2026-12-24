@@ -27,6 +27,7 @@ export function inventory(): { tables: Map<string, string[]>; paths: string[] } 
 
 const ulid = (prefix: string, n: number): string => `${prefix}_01JZ${String(n).padStart(22, '0')}`;
 const VIEW = ulid('vw', 1);
+const ITEM = ulid('itm', 1);
 const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
 /** The columns that say something themselves, where a made-up word will not do. */
 const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
@@ -60,6 +61,18 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   views: { id: VIEW, card_id: ulid('crd', 9), rev: 1, origin: 'trusted', body: VIEW_BODY },
   view_revs: { view_id: VIEW, rev: 1, by: 'bot', body: VIEW_BODY },
   view_state: { view_id: VIEW },
+  vault_items: {
+    kind: 'note',
+    title_by: 'code',
+    version: 1,
+    choice: 'ask',
+    state: 'in_force',
+    id: ITEM,
+    origin: 'owner',
+  },
+  vault_versions: { item_id: ITEM, version: 1 },
+  vault_takes: { source: ulid('msg', 9), item_id: ITEM, version: 1, how: 'new' },
+  vault_files: { source: ulid('crd', 9), item_id: ITEM },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
 };
 const PREFIX: Readonly<Record<string, string>> = {

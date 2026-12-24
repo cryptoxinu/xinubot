@@ -264,7 +264,9 @@ test('purge.kept: an earlier version of a file goes with the talk, its row or it
     const message = x.store.readTx((r) =>
       String(r.prepare('SELECT id FROM messages WHERE run_id = ?').get([mine.run])?.['id']),
     );
-    const ref = { msg_: message, 'kpt:': `kpt:${String(mine.ids[0])}`, crd_: mine.card, back: mine.back }[way];
+    const ref = { msg_: message, 'kpt:': `kpt:${String(mine.ids[0])}`, crd_: mine.card, back: mine.back }[
+      way
+    ];
     await purge(x, [ref]);
 
     const left = x.store.readTx((r) => r.prepare('SELECT id FROM kept_files ORDER BY id').all());
