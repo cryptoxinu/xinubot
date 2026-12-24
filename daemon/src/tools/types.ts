@@ -1,4 +1,14 @@
-import type { Effect, ErrorCode, Json, JsonObject, Labels, Needs, Origin, Receipt } from '@xinu/proto';
+import type {
+  CardKind,
+  Effect,
+  ErrorCode,
+  Json,
+  JsonObject,
+  Labels,
+  Needs,
+  Origin,
+  Receipt,
+} from '@xinu/proto';
 import type { Action, ResumedBy, RunContext } from '../engine/types.ts';
 import type { ContentBlock, JSONSchema } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -119,10 +129,9 @@ export interface ToolResult {
   notYet?: string;
 }
 
-/** The kinds of card that a tool may make, in its own thread. */
-export type BotCardKind = 'text' | 'question' | 'file' | 'progress' | 'table' | 'trip' | 'digest';
+/** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  create(kind: BotCardKind, body: Json): string;
+  create(kind: CardKind, body: Json): string;
   update(id: string, body: Json): void;
 }
 

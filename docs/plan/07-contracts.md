@@ -392,11 +392,11 @@ of its draft (R-144).
 | Kind | Body | Created by | Owner actions |
 |---|---|---|---|
 | `text` | markdown | bot | none |
-| `question` | prompt, options?, allowFreeText, answer? (the owner's words, once resolved) | bot | answer |
+| `question` | prompt, options?, allowFreeText, missing? (a list of `{kind, name}`, R-178), answer? (the owner's words, once resolved) | bot | answer |
 | `draft` | draft id, `rev`, `state`, `actionId?` (the action now linked), `target` (`SendTarget`), resolved recipient names, text, `withSignature`, voice, voice version, voice reason, `language`, `flags` (below), claims with their dates, lint result, whether a grant may send it, `undoUntil?`, `held?` (approved, and waiting for "Send now"), `handoff?`, `settles?` (`{ handoffId }` or `{ actionId }`: this card has no editor and only settles a send whose outcome is unknown, R-144), `canSend?` (a `CanSend`, only when it is not `ok`, so the card can lead with "Open in Messages" or "Copy text"), `earlier[]` (copies that may have gone) | engine, from `draft_message` | send (signed). Without a signature: `edit`, `signature` (on, off), `discard`, `audience` (for the person or `thread` only), `join` ("Same person"), `undo`, `send_now` and `check_again` with the `actionId` on the card, `reopen`, `handoff` (`apple_messages` only), `reported_sent`, `not_sent` |
 | `approval` | action id, summary, target, account, machine, full payload or diff, `digestInput` (the canonical `ActionContent` that is hashed), `expiresAt`, `epoch` and `policyVersion` (both signed in `ApprovalBody`), rule that asked, `floor`, taint source, disclosure (what would go where), `earlier[]` (copies that may have gone or were sent, each with its state, its time and, unless it was purged, `to`: where it went), choices offered and, for `task` or `always`, the whole `GrantBody` on the same sheet, with one switch and sentence for `coversTainted` and one for `coversDisclosure`; both start off (R-106) | engine only | once, task, always, never (signed); deny; `check_again`; `ask_again` after expiry |
 | `file` | blob, name, preview? | bot | open, save |
-| `progress` | title, steps with states | bot | stop |
+| `progress` | title, steps, each with a state, note?, action? (`{kind, url?}`: `sign_in`, `open_computer`, `open_link`) | bot | stop |
 | `table` | columns, rows, source tracker? | bot | open |
 | `trip` | trip name, segments with their record ids | bot | open |
 | `digest` | title, `range` (from, to, gaps), `leftOut` (a count), items; each item has an id, a title, a summary, a source reference, `section?` (its heading on the card), `asksOwner` and its own actions. It never claims completeness after a gap (R-123) | bot | per item: draft a reply, open, dismiss |
@@ -560,7 +560,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'proposal'; proposalId: string; diffDigest: string; confirmReplace: boolean; automations?: AutomationRef[] }
   | { kind: 'automation'; purpose: 'enable' | 'restore'; items: AutomationRef[] }      // each digest named, R-120, R-132
   | { kind: 'purge'; refs: string[] } | { kind: 'resume' }
-  | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write' }
+  | { kind: 'folder'; folderId: string; path: string; access: 'read' | 'write'; space: string }
   | { kind: 'resolve'; actionId: string; outcome: 'confirmed' | 'failed' }
   | { kind: 'release'; version: string; commit: string; digest: string }   // one for each release; the helper checks it, R-263
   | { kind: 'device'; offerId: string; offerIssuedAt: number; offerExpiresAt: number; name: string;
