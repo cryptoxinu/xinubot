@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import type { Clock } from '../../src/ports.ts';
 import { Extractor } from '../../src/web/fetch/extractor.ts';
-import { readerRules } from '../../src/web/fetch/page-process.ts';
+import { type ReaderParts, readerRules } from '../../src/web/fetch/page-process.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { page } from '../support/fixture-web.ts';
 import { pdfOf } from '../support/hostile-pages.ts';
@@ -19,8 +22,10 @@ const MANY = `<!doctype html><title>x</title>${'<b>x</b><i>y</i>'.repeat(60_000)
 /** Within the limits, and takes a while. */
 const SLOW = `<!doctype html><title>x</title>${'<p>word <a href="/x">word</a></p>'.repeat(20_000)}`;
 
-function lab(t: TestContext, clock: Clock = systemClock) {
-  const e = new Extractor({ clock, records: null });
+const ODD = join(import.meta.dirname, '../support/odd-reader.ts');
+
+function lab(t: TestContext, clock: Clock = systemClock, more: Partial<ReaderParts> = {}) {
+  const e = new Extractor({ clock, records: null, ...more });
   onEnd(t, () => e.stop());
   const html = (text: string, by = 'one') =>
     e.read(by, { kind: 'html', url: 'https://example.com/' }, Buffer.from(text));
@@ -28,7 +33,7 @@ function lab(t: TestContext, clock: Clock = systemClock) {
 }
 /** The programs that read pages for this process. */
 const readers = (): number[] => {
-  const { stdout } = spawnSync('pgrep', ['-P', String(process.pid), '-f', 'page-reader'], {
+  const { stdout } = spawnSync('pgrep', ['-P', String(process.pid), '-f', 'page-reader|odd-reader'], {
     encoding: 'utf8',
   });
   return stdout.split('\n').filter(Boolean).map(Number);
@@ -51,16 +56,26 @@ test('extractor.life: there while there is work, for half a minute longer, and a
   while (e.running > 0) await new Promise((r) => setImmediate(r));
   assert.deepEqual(readers(), []);
 
-  // A page that takes too long takes its program with it, and the next one gets a new one.
   assert.equal((await html(page('Two', LONG))).title, 'Two');
-  const failed = assert.rejects(html(SLOW), {
-    code: 'unsupported',
-    message: 'this page takes too long to read',
-  });
-  await new Promise((r) => setImmediate(r));
-  await clock.advance(10_001);
+});
+
+test('extractor.late: a page that takes too long takes its program with it, and the next one gets a new one', async (t) => {
+  const clock = new FakeClock(0);
+  const { e } = lab(t, clock, { reader: ODD });
+  const read = (does: string) =>
+    e.read('one', { kind: 'html', url: `https://example.com/${does}` }, Buffer.from('x'));
+  await read('good');
+  let isOver = false;
+  const failed = assert
+    .rejects(read('never'), { code: 'unsupported', message: 'this page takes too long to read' })
+    .finally(() => (isOver = true));
+  // In small steps, for the keeper is asked by this clock and answers in real time.
+  for (let i = 0; i < 200 && !isOver; i++) {
+    await clock.advance(400);
+    await new Promise((r) => setTimeout(r, 50));
+  }
   await failed;
-  assert.equal((await html(page('Three', LONG))).title, 'Three');
+  assert.equal((await read('next')).title, 'next');
 });
 
 test('extractor.heavy: a page that is too much ends alone, also two at once, and the daemon goes on', async (t) => {
@@ -92,6 +107,55 @@ test('extractor.death: a program that dies while it reads is a plain answer, and
   process.kill(next, 'SIGKILL');
   assert.equal((await html(page('Three', LONG))).title, 'Three');
 });
+
+test('extractor.stray: what was not asked for answers no page, and an answer without end ends the program', async (t) => {
+  const { e } = lab(t, systemClock, { reader: ODD });
+  const title = async (does: string): Promise<string> =>
+    (await e.read('one', { kind: 'html', url: `https://example.com/${does}` }, Buffer.from('x'))).title;
+  for (const does of ['twice', 'rest', 'late']) {
+    assert.equal(await title(does), does);
+    const [first] = readers();
+    assert.equal(await title('next'), 'next', `after ${does}`);
+    assert.equal(await title('good'), 'good', `after ${does}`);
+    if (first !== undefined) assert.ok(!readers().includes(first), `after ${does}`);
+  }
+  await assert.rejects(title('flood'), { message: 'this page is too large to read' });
+  assert.equal(await title('next'), 'next');
+});
+
+test(
+  'extractor.keeper: a page is read again when its keeper was lost, and is not called too large',
+  { skip: process.platform !== 'darwin' && 'only on a Mac a reader has a keeper' },
+  async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'xinu-keeper-'));
+    onEnd(t, () => rmSync(dir, { recursive: true, force: true }));
+    const [program, starts] = [join(dir, 'keeper.mjs'), join(dir, 'starts')];
+    // The first so many go when they are asked to look.
+    writeFileSync(
+      program,
+      `import { appendFileSync, readFileSync } from 'node:fs';
+      const [starts, lost] = process.argv.slice(4);
+      appendFileSync(starts, 'x');
+      const isLost = readFileSync(starts, 'utf8').length <= Number(lost);
+      const say = () => console.log('{"all":1,"members":[]}');
+      say();
+      process.stdin.on('data', () => (isLost ? process.exit() : say()));
+      process.stdin.on('end', () => process.exit());`,
+    );
+    const started = (): number => readFileSync(starts, 'utf8').length;
+    writeFileSync(starts, '');
+    const lostOnce = lab(t, systemClock, { keeper: [program, starts, '1'] });
+    assert.equal((await lostOnce.html(SLOW)).title, 'x');
+    assert.equal(started(), 2);
+    writeFileSync(starts, '');
+    const always = lab(t, systemClock, { keeper: [program, starts, '9'] });
+    await assert.rejects(always.html(SLOW), {
+      code: 'tool_failed',
+      message: 'the part that reads pages does not start on this Mac',
+    });
+    assert.equal(started(), 2);
+  },
+);
 
 test('extractor.turns: two at a time, and the pages of one run do not hold up another', async (t) => {
   const { e, html } = lab(t);

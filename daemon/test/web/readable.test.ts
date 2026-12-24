@@ -146,3 +146,35 @@ test('readable.facts: when and by whom, joined cells, pictures in cells and a si
   assert.ok((table[3]?.length ?? 0) < 500);
   assert.equal(read('<form><input type="password"></form>').signIn, true);
 });
+
+test('readable.size: icons and the text of scripts do not make a page deep or large', () => {
+  const path = '<path d="M0 0>1" fill="none"/>';
+  const row = `<li><a href="/x">A row</a> <svg viewBox="0 0 9 9"><title>go</title>${path.repeat(4)}</svg> that says something</li>`;
+  const script = `<script>${'for(let i=0;i<n;i++){a<b;} "<b>"; '.repeat(70_000)}</script><style>/* <i><u> */</style>`;
+  const page = (rows: number, more = ''): string =>
+    `<!doctype html><title>Rows</title>${script}<!-- ${'<div>'.repeat(9000)} --><ul>${row.repeat(rows)}</ul>${more}`;
+  const { text } = readHtml(page(1300), URL_);
+  assert.equal(text.match(/that says something/g)?.length, 1300);
+
+  // Outside of a picture the slash closes nothing, and neither do a value, a comment or a script hide what follows.
+  const deep = '<div/>'.repeat(5001);
+  for (const start of [
+    '',
+    '<svg></svg>',
+    '<svg><foreignObject>',
+    '<svg><!-- </svg>',
+    '<p title="<svg>">',
+    '<!-- <script> -->',
+    '<!x <script>',
+    '<script/>',
+    '<p title="<script>">',
+    "<p don't>",
+  ]) {
+    const began = performance.now();
+    const body =
+      start === '<svg><!-- </svg>' ? `${start}-->${'<path d=M0/>'.repeat(5001)}` : `${start}${deep}`;
+    assert.throws(() => readHtml(`<!doctype html>${body}`, URL_), /nested too deep/, start);
+    assert.ok(performance.now() - began < 2000, start);
+  }
+  assert.throws(() => readHtml(`<svg>${'<path/>'.repeat(60_001)}</svg>`, URL_), /too many elements/);
+});
