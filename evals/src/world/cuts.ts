@@ -64,8 +64,8 @@ export const CUTS = {
   /** The Mac never hears of a change of what the owner has read, typed and sorted. */
   loses_state: cuts({
     file: 'gateway/stream.ts',
-    from: 'for (const r of rows) if (seen.stateKey(r.key)) client.state(r);',
-    to: "for (const r of rows) if (seen.stateKey(r.key) && client.device.kind !== 'mac') client.state(r);",
+    from: 'if (seen.stateKey(r.key))',
+    to: "if (seen.stateKey(r.key) && client.device.kind !== 'mac')",
   }),
   /** One request of the day goes without the marks that let the provider keep what it has read. */
   loses_a_mark: cuts({
