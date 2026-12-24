@@ -13,22 +13,20 @@
     init(_ daemon: FakeDaemon) { self.daemon = daemon }
 
     private static let bots = [
-      bot("sage", "Sage", "#2F6FDE", "leaf.fill", primary: true, ["personal", "work"]),
-      bot("quill", "Quill", "#B83B6B", "pencil.and.scribble", ["personal"]),
-      bot("atlas", "Atlas", "#0F7F8C", "airplane", ["personal"]),
-      bot("ledger", "Ledger", "#8A6A12", "chart.bar.fill", ["work"]),
-      bot("pixel", "Pixel", "#C2571A", nil, ["work"]),
+      bot("sage", "Sage", "sky", "bean", primary: true, ["personal", "work"]),
+      bot("quill", "Quill", "berry", "petal", ["personal"]),
+      bot("atlas", "Atlas", "teal", "drop", ["personal"]),
+      bot("ledger", "Ledger", "cocoa", "block", ["work"]),
+      bot("pixel", "Pixel", "tangerine", "spark", ["work"]),
     ]
 
     private static func bot(
-      _ slug: Slug, _ name: String, _ colour: String, _ symbol: String?, primary: Bool = false,
+      _ slug: Slug, _ name: String, _ colour: String, _ shape: String, primary: Bool = false,
       _ spaces: [Slug]
     ) -> BotRecord {
-      var look: JSONObject = ["colour": .string(colour)]
-      if let symbol { look["symbol"] = .string(symbol) }
-      return BotRecord(
+      BotRecord(
         slug: slug, name: name, state: .active, primary: primary, spaces: spaces,
-        look: .object(look))
+        look: BotLook(shape: shape, colour: colour))
     }
 
     /// One talk that is being filled.

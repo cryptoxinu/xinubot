@@ -9,18 +9,8 @@ public struct BotFace: Sendable, Equatable {
   public let symbol: String?
   let rgb: UInt32
 
-  private struct Look: Decodable {
-    var colour: String?
-    var symbol: String?
-  }
-
   public init(_ bot: BotRecord) {
-    let look: Look? = bot.look.flatMap { value in
-      (try? JSONEncoder().encode(value)).flatMap {
-        try? JSONDecoder().decode(Look.self, from: $0)
-      }
-    }
-    self.init(slug: bot.slug, name: bot.name, colour: look?.colour, symbol: look?.symbol)
+    self.init(slug: bot.slug, name: bot.name, colour: bot.look?.colour)
   }
 
   public init(slug: Slug, name: String, colour: String? = nil, symbol: String? = nil) {
@@ -60,7 +50,15 @@ enum Colours {
     return standard[Int(sum) % standard.count]
   }
 
+  /// As `docs/design/DESIGN.md` names them, section 7.
+  private static let named: [String: UInt32] = [
+    "tomato": 0xF23A3A, "tangerine": 0xFF6A13, "honey": 0xF5A30A, "lime": 0x8CC21F,
+    "leaf": 0x17B95B, "teal": 0x0FB5A6, "sky": 0x1A8CFF, "pink": 0xF0379A, "berry": 0xC2255C,
+    "cocoa": 0x9A6A3C, "slate": 0x6E7480, "ink": 0x1C1C1C,
+  ]
+
   static func parse(_ text: String) -> UInt32? {
+    if let colour = named[text] { return colour }
     guard text.hasPrefix("#"), text.count == 7 else { return nil }
     return UInt32(text.dropFirst(), radix: 16)
   }
