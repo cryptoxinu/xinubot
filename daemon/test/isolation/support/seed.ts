@@ -20,6 +20,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   actions: { state: 'confirmed', expires_at: 8e15 },
   grants: { state: 'revoked' },
   policy_items: { state: 'pending', kind: 'text_rule' },
+  rule_changes: { kind: 'text_rule' },
   outward_text: { how: 'learned' },
   facts: { scope: 'owner' },
   // Text is kept of what was said, and a file of what was added: each has a row.

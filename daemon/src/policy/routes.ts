@@ -26,7 +26,8 @@ import { type PolicyChanges, policyVersion } from './changes.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import { folderPlace } from './registries.ts';
 import type { Renewal } from './renewal.ts';
-import { hostMayApprove, isBroken, itemsInForce, limitKey } from './signed-items.ts';
+import { noteRule } from './rule-log.ts';
+import { hostMayApprove, isBroken, itemsInForce, limitKey, raises } from './signed-items.ts';
 import type { FoundPlace } from './staging.ts';
 import type { Grants, OwnerAuthority } from './types.ts';
 
@@ -99,6 +100,10 @@ export function mountPolicy(o: RouteParts): void {
       const { limit, runId, ceilingMicro } = o.authority.require(c, 'limit', {});
       const key = keyOfLimit(t, limit, runId);
       const now = o.clock.now();
+      noteRule(t, {
+        ...{ kind: 'limit', key, after: { ceilingMicro }, deviceId: c.deviceId, at: now },
+        loosens: raises(t, key, ceilingMicro),
+      });
       t.prepare("DELETE FROM policy_items WHERE kind = 'limit' AND key = ? AND state = 'in_force'").run([
         key,
       ]);

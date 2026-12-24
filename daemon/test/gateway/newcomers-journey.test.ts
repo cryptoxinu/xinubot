@@ -72,7 +72,7 @@ test('journey.not_me: a second device is paired, the first one sees it and taps,
   assert.deepEqual(rows('SELECT state, retired_why FROM approval_keys WHERE device_id = ?', mac.id), [
     { state: 'retired', retired_why: 'revoked' },
   ]);
-  assert.deepEqual(rows('SELECT state FROM grants'), [{ state: 'suspended' }]);
+  assert.deepEqual(rows('SELECT state FROM grants'), [{ state: 'revoked' }]);
 
   // Its yes counts for nothing any more. What waits is still the owner's to decide.
   await assert.rejects(d.approve(undefined, mac), { code: 'device_revoked' });

@@ -12,6 +12,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 type Notice = NoticeCard & Required<Pick<NoticeCard, 'device'>>;
 
 export const ENROLLED = 'device_enrolled';
+/** What was taken back when the owner said "This was not me". */
+export const ENDED = 'device_ended';
 /** As much of a name as a sentence on a card can take. */
 const NAME_LENGTH = 60;
 /** What a device says of itself stands on one line, and cannot end the quotation it stands in. */
@@ -39,7 +41,7 @@ export class Newcomers {
     const d = this.#devices.find(t, id);
     // An open question about this device stands, with those it was put to. A device that is let in once more by a
     // stranger's own helper would otherwise choose who is asked.
-    if (d === null || this.#asked(t).some((n) => n.device.id === id)) return;
+    if (d === null || this.#asked(t).some((n) => n.code === ENROLLED && n.device.id === id)) return;
     const others = t
       .prepare("SELECT id, kind FROM devices WHERE state = 'enrolled' AND id <> ? ORDER BY created_at, id")
       .all([id]);
@@ -54,7 +56,8 @@ export class Newcomers {
   /** In the transaction that ends a device: nobody is asked about it any more, nor asks where nobody is left to ask. */
   left(t: Tx): void {
     const isIn = (id: string): boolean => this.#devices.find(t, id)?.revoked === false;
-    const stands = (n: Notice): boolean => isIn(n.device.id) && n.device.shownTo.some(isIn);
+    const stands = (n: Notice): boolean =>
+      (n.code !== ENROLLED || isIn(n.device.id)) && n.device.shownTo.some(isIn);
     for (const { id, notice } of openNotices(t))
       if (!stands(notice)) t.updateCard(id, { state: 'superseded' });
     const owed = this.#owed(t);
@@ -63,7 +66,8 @@ export class Newcomers {
 
   /**
    * "This was not me": in the transaction of the tap the device ends, with every one that came in through it since. A
-   * stranger could else let in a second device before the owner looks, and stay.
+   * stranger could else let in a second device before the owner looks, and stay. What they began ends with them, and a
+   * card says what that was.
    */
   notMe(t: Tx, card: CardRecord, c: Pick<CallContext, 'deviceId'>): 'stays' {
     const device = card.kind === 'notice' ? card.body.device : undefined;
@@ -78,8 +82,20 @@ export class Newcomers {
            WHERE d.id NOT IN (SELECT value FROM json_each(?2)))
          SELECT id FROM strangers`,
       )
-      .all([device.id, JSON.stringify(device.shownTo)]);
-    for (const s of strangers) this.#devices.revokeIn(t, String(s['id']), c.deviceId);
+      .all([device.id, JSON.stringify(device.shownTo)])
+      .map((s) => String(s['id']));
+    const name = this.#devices.find(t, device.id)?.name ?? '';
+    const taken = this.#devices.disownIn(t, strangers, c.deviceId);
+    const others =
+      strangers.length === 1
+        ? ''
+        : ` So ${strangers.length === 2 ? 'is one device' : `are ${strangers.length - 1} devices`} that came in through it.`;
+    const shownTo = device.shownTo.filter((id) => this.#devices.find(t, id)?.revoked === false);
+    if (taken.length > 0 && shownTo.length > 0)
+      this.#ask(t, {
+        ...{ code: ENDED, text: [`${quoted(name)} is out.${others}`, ...taken].join('\n'), actions: ['ack'] },
+        device: { id: device.id, shownTo },
+      });
     return 'stays';
   }
 

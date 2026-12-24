@@ -121,6 +121,7 @@ function lastWords(r: Reader, threadId: string): string {
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
+         AND d.disowned_at IS NULL
        ORDER BY m.rowid DESC LIMIT 1`,
     )
     .get([threadId]);

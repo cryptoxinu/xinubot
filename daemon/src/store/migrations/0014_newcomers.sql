@@ -4,3 +4,21 @@
 ALTER TABLE devices ADD COLUMN let_in_by TEXT;
 -- 32 random bytes that the device gave after its pairing. With them a restored daemon proves that it is the same one.
 ALTER TABLE devices ADD COLUMN continuity TEXT;
+-- When the owner said that this device was never theirs. What it wrote is not told to a model as the owner's words.
+ALTER TABLE devices ADD COLUMN disowned_at INTEGER;
+
+-- Each change of a rule, with the row that it replaced: what a stranger's device changed goes back to what the owner had
+-- signed, with that signature (R-333).
+CREATE TABLE rule_changes (
+  n INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('thing_setting', 'text_rule', 'limit', 'provider_entry', 'bot_permission', 'denial')),
+  key TEXT NOT NULL,
+  -- The whole row as it was. Null: there was none.
+  before TEXT CHECK (json_valid(before)),
+  -- The new value. Null: the change took the rule away.
+  after TEXT CHECK (json_valid(after)),
+  device_id TEXT NOT NULL,
+  loosens INTEGER NOT NULL CHECK (loosens IN (0, 1)),
+  created_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX rule_changes_key ON rule_changes (kind, key, n);

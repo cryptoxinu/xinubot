@@ -131,6 +131,20 @@ export interface LedgerPort {
   proof(id: string): Proof | null;
 }
 
+/** What the owner has said was never theirs. */
+export interface Disowned {
+  /** The device, and those that came in through it. All of them have ended. */
+  devices: readonly string[];
+  /** The runs that took words or an answer from one of them, and every run below these. */
+  runs: readonly string[];
+  /** The device of the owner that said so. */
+  by: string;
+}
+/**
+ * Takes back what these devices began. It answers with what the owner is to know of it, one sentence for each thing; they
+ * stand on one card.
+ */
+export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
 export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
@@ -140,6 +154,11 @@ export interface DeviceService {
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
   onRevoked(fn: OnRevoked): void;
+  /**
+   * In `wire`, through `Host.extend`: runs in the transaction of "This was not me", after every one of these devices has
+   * ended, in the order in which the modules were wired.
+   */
+  onDisowned(fn: OnDisowned): void;
   /**
    * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
    * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.

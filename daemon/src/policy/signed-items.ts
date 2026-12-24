@@ -160,6 +160,11 @@ export function ceilingOf(r: Reader, key: string): number | null {
   if (item === null || (isWidening(key) && item.trust !== 'in_force')) return null;
   return statedCeiling(item.value);
 }
+/** Whether more may be spent under this ceiling than under what counts now. */
+export function raises(r: Reader, key: string, ceilingMicro: number): boolean {
+  const now = ceilingOf(r, key);
+  return now === null ? isWidening(key) : ceilingMicro > now;
+}
 function statedCeiling(value: unknown): number {
   const { ceilingMicro } = (value ?? {}) as { ceilingMicro?: unknown };
   return typeof ceilingMicro === 'number' && ceilingMicro >= 0 ? ceilingMicro : 0;

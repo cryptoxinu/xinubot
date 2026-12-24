@@ -593,7 +593,12 @@ export class GatewayServer {
       maxBytes: MAX_BLOB_BYTES,
     });
     const mediaType = mediaTypeOf(req.headers['content-type'] ?? '');
-    store.tx((t) => noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now() }));
+    store.tx((t) => {
+      // It may have ended while the file came.
+      if (this.#p.devices.find(t, device.id)?.revoked !== false)
+        throw new XinuError('device_revoked', 'the device was revoked');
+      noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now() });
+    });
     this.#send(res, 201, { sha256, size }, claims.nonce);
   }
 

@@ -26,6 +26,7 @@
         "last_owner_act_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "let_in_by": { "type": "text", "optional": true, "mark": "metadata" },
         "continuity": { "type": "text", "optional": true, "mark": "content" },
+        "disowned_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -495,6 +496,23 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "rule_changes": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "denial"],
+          "mark": "metadata"
+        },
+        "key": { "type": "text", "mark": "metadata" },
+        "before": { "type": "json", "optional": true, "mark": "content" },
+        "after": { "type": "json", "optional": true, "mark": "content" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "loosens": { "type": "flag", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["n"]
     },
     "policy_items": {
       "columns": {

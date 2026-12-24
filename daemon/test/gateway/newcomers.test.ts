@@ -89,6 +89,21 @@ test('newcomer.card: shown to those that were there, in every place, and to the 
   assert.equal(g.rows("SELECT id FROM devices WHERE state = 'revoked'").length, 0);
 });
 
+test('newcomer.upload: a file that a device was sending when it ended is not remembered as sent', async (t) => {
+  const p = await withThread(t);
+  const mac = await p.add('mac');
+  const blobs = p.g.host.port('blobs');
+  const put = blobs.put.bind(blobs);
+  t.mock.method(blobs, 'put', async (...file: Parameters<typeof put>) => {
+    const kept = await put(...file);
+    await p.phone.answer(cardOf(p, mac), NOT_ME);
+    return kept;
+  });
+  const { status, body } = await mac.raw('POST', '/blobs', new TextEncoder().encode('Late'));
+  assert.deepEqual([status, body['code']], [403, 'device_revoked']);
+  assert.deepEqual(p.g.rows("SELECT key FROM meta WHERE key GLOB 'blob_upload:*'"), []);
+});
+
 test('newcomer.not_me: one tap ends its keys, its stream and what the helper knows, and a repeat changes nothing', async (t) => {
   const p = await withThread(t);
   const { g, phone } = p;

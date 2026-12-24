@@ -3,7 +3,8 @@ import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { signProof } from './identity.ts';
-import type { DeviceService, OnRevoked } from './ports.ts';
+import type { DeviceService, OnDisowned, OnRevoked } from './ports.ts';
+import { forgetUploadsOf } from './files.ts';
 import type { HostCalls } from './host-calls.ts';
 import type { Newcomers } from './newcomers.ts';
 import type { PresenceBook } from './presence.ts';
@@ -64,6 +65,7 @@ export class Devices implements DeviceService {
   readonly #calls: HostCalls;
   readonly #newcomers: () => Newcomers;
   readonly #hooks: OnRevoked[] = [];
+  readonly #takers: OnDisowned[] = [];
   readonly #seen = new Map<string, number>();
   #late: { cancel(): void } | null = null;
 
@@ -76,6 +78,10 @@ export class Devices implements DeviceService {
 
   onRevoked(fn: OnRevoked): void {
     this.#hooks.push(fn);
+  }
+
+  onDisowned(fn: OnDisowned): void {
+    this.#takers.push(fn);
   }
 
   find(r: Reader, id: string): Device | null {
@@ -225,6 +231,38 @@ export class Devices implements DeviceService {
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
     this.#newcomers().left(t);
+  }
+
+  /**
+   * Ends devices that were never the owner's, with all that they began, in the caller's transaction. What each part took
+   * back, in words.
+   */
+  disownIn(t: Tx, devices: readonly string[], by: string): string[] {
+    for (const id of devices) this.revokeIn(t, id, by);
+    const all = JSON.stringify(devices);
+    t.prepare('UPDATE devices SET disowned_at = ? WHERE id IN (SELECT value FROM json_each(?))').run([
+      this.#h().clock.now(),
+      all,
+    ]);
+    for (const id of devices) forgetUploadsOf(t, id);
+    const runs = t
+      .prepare(
+        // A message that only stopped a run gave it nothing to do.
+        `WITH RECURSIVE theirs (id) AS (
+           SELECT m.run_id FROM messages m
+           WHERE m.role = 'owner' AND m.run_id IS NOT NULL AND m.device_id IN (SELECT value FROM json_each(?1))
+             AND NOT EXISTS (SELECT 1 FROM events e WHERE e.thread_id = m.thread_id AND e.type = 'message.created'
+               AND json_extract(e.payload, '$.message.id') = m.id
+               AND json_extract(e.payload, '$.message.runId') IS NOT NULL)
+           UNION SELECT c.run_id FROM cards c
+           WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'draft')
+             AND c.resolved_by IN (SELECT value FROM json_each(?1))
+           UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
+         SELECT id FROM theirs ORDER BY id`,
+      )
+      .all([all])
+      .map((x) => String(x['id']));
+    return this.#takers.flatMap((fn) => fn(t, { devices, runs, by }));
   }
 
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {

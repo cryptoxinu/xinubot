@@ -42,6 +42,11 @@ export interface ChangedItem {
   value: Json;
 }
 
+/** A rule of any kind, as it stands after a change. Null: it is not there. */
+export interface RuleItem extends ChangedItem {
+  kind: string;
+}
+
 /** Where a rule holds. Tool and operation may end in `*`; a kind of null means every account. */
 interface Place {
   tool: string;
