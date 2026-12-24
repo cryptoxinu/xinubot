@@ -23,7 +23,7 @@ import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
 import { freePort } from '../../support/program.ts';
 import { quickStore } from '../../support/quick-store.ts';
 import { ScriptedClients, type ScriptedDevice } from '../../support/scripted-client.ts';
-import { ScriptedProvider, type Turn } from '../../support/scripted-provider/script.ts';
+import { ScriptedProvider, nothingToKeep, type Turn } from '../../support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../support/scripted-provider/wire-server.ts';
 import { type Mark, formOf, newMark } from './marks.ts';
 import type { Place } from './places.ts';
@@ -98,7 +98,7 @@ export class Installation {
     this.port = await freePort();
     const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
     const models = [{ provider: 'fake', ...main, capabilities: ['cache' as const] }];
-    const script = new ScriptedProvider({ models, turns: [] }, systemClock);
+    const script = new ScriptedProvider({ models, turns: [], answer: nothingToKeep }, systemClock);
     const clock = new FakeClock();
     const server = await wireServer(this.#t, { script, clock, provider: { anthropic: 'fake' } });
     this.model = { script, server, clock };
@@ -278,6 +278,15 @@ export class Installation {
   }
   rows(sql: string, ...params: (string | number)[]): Row[] {
     return this.read((db) => db.prepare(sql).all(...params) as Row[]);
+  }
+
+  /** Waits until memory has read all that the owner said, which it does behind the answers. */
+  async allRead(): Promise<void> {
+    const end = performance.now() + LONGEST_MS;
+    while (this.rows('SELECT 1 FROM memory_due WHERE read = 0').length > 0) {
+      if (performance.now() > end) throw new Error(`memory of ${this.id} did not read what was said`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
   }
 
   async thread(title = 'A thread'): Promise<string> {

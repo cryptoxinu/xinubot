@@ -28,6 +28,8 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'policy',
       'engine',
       'ledger',
+      'purge',
+      'memory',
       'backup',
       'vault',
       'views',

@@ -1,5 +1,4 @@
-import type { MemoryLedgerEntry } from '../../src/ledger/entries.ts';
-import type { Purger, RevocationLedger } from '../../src/ledger/port.ts';
+import type { MemoryLedgerEntry, Purger, RevocationLedger } from '../../src/ports.ts';
 import { dropRef } from '../../src/store/blob-rows.ts';
 import { type Store, openOf } from '../../src/store/index.ts';
 
@@ -8,7 +7,7 @@ import { type Store, openOf } from '../../src/store/index.ts';
  * a forget hides them, an undo shows them again. As the real one it notes a tombstone first, asks for its line, and only then removes; and a repeat of what
  * it knows ends the work without a new tombstone.
  */
-export class FakePurger implements Purger {
+export class FakePurger implements Pick<Purger, 'reapply'> {
   readonly #store: () => Store;
   readonly #ledger: () => RevocationLedger | null;
   /** In order, what a start or a client made it do again. */

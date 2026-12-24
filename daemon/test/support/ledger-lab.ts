@@ -91,7 +91,7 @@ export async function ledgerLab(
         purger: new FakePurger({ store: () => h.store, ledger: () => h.optional('revocationLedger') }),
         backups: new FakeBackups(),
       };
-      h.provide('purger', now.purger);
+      h.provide('purger', now.purger as unknown as PortMap['purger']);
       h.provide('backupService', now.backups as unknown as PortMap['backupService']);
       h.provide('identity', identity.now);
       // A thing of its own that the owner can stop, kept in `meta`.

@@ -13,7 +13,7 @@ import { proofHolds, signProof } from '../gateway/identity.ts';
 import { formerKeys } from '../gateway/meta.ts';
 import type { IdentityKey, LedgerPort } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
-import type { AuditSink, Clock } from '../ports.ts';
+import type { AuditSink, Clock, MemoryLedgerEntry, PurgeEntry, Purger } from '../ports.ts';
 import { mustReplayAll, replayedAll } from '../restore/restored.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
 import { Clients } from './clients.ts';
@@ -21,8 +21,6 @@ import { type Copy, readCopy, writeCopy } from './copy.ts';
 import {
   type LedgerEntry,
   type LedgerLine,
-  type MemoryLedgerEntry,
-  type PurgeEntry,
   type SwitchEntry,
   type TrustEntry,
   entryOf,
@@ -32,7 +30,7 @@ import {
   proofBodyOf,
 } from './entries.ts';
 import { LedgerFile, type NewLine } from './file.ts';
-import type { LedgerState, PurgeOf, Purger, Replayed, RevocationLedger } from './port.ts';
+import type { LedgerState, PurgeOf, Replayed, Revocations } from './port.ts';
 import { type StopAgain, trustIn } from './trust.ts';
 
 FAULT: defineFaultPoints('ledger', [
@@ -53,7 +51,7 @@ export interface LedgerParts {
   store: () => Store;
   identity: () => IdentityKey;
   audit: () => AuditSink;
-  purger: () => Purger | null;
+  purger: () => Pick<Purger, 'entries' | 'reapply'> | null;
   /** Does what a line on trust says, where the database lacks it. */
   end: (t: Tx, e: TrustEntry) => void;
   backups: () => { halt(): Promise<void>; copyLedger(): Promise<void> } | null;
@@ -64,7 +62,7 @@ export interface LedgerParts {
  * What was purged, forgotten and revoked. A line is on the disk before anything goes, and a start does again what the
  * database does not have, so that an older copy of the database never brings back what was taken away.
  */
-export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
+export class Ledger implements Revocations, LedgerPort, LedgerSide {
   readonly #p: LedgerParts;
   readonly #file: LedgerFile;
   readonly #said: Said;
@@ -247,7 +245,10 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
       // Before the file is whole again: killed in between, the next start would see nothing wrong with it.
       if (!isFirst) store().tx((t) => noteRemovesNothing(t, RUNS_AFTER_REBUILD, clock.now()));
       const kept = LedgerFile.salvage(this.#p.path).filter((l) => this.#isOurs(l));
-      if (kept.length + known.length > 0) this.#file.rewrite([...kept, ...known]);
+      // The purge of an item of the vault is known to the vault and to the purger. What the file still has comes first.
+      const whole = new Map([...known, ...kept].map((l) => [nameOf(l.entry), l]));
+      const lines = [...kept, ...known].filter((l) => whole.get(nameOf(l.entry)) === l);
+      if (lines.length > 0) this.#file.rewrite(lines);
     } else for (const line of known) if (this.#file.find(line.entry) === null) this.#file.add(line);
 
     const from = all || isDamaged || found === 'missing' ? 0 : noted;
@@ -413,7 +414,7 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
   }
 
   /** Rule 19. What the destination knows and this Mac does not is done here first. */
-  async exchange(place: SealedPlace): Promise<void> {
+  async exchange(place: SealedPlace): Promise<number> {
     const there = await this.#fetch(place);
     const { store, identity, clock } = this.#p;
     const noted = store().readTx(notedIn);
@@ -434,6 +435,7 @@ export class Ledger implements RevocationLedger, LedgerPort, LedgerSide {
     this.#corrupt = false;
     store().tx((t) => putMeta(t, SYNCED, head, clock.now()));
     this.#say();
+    return head;
   }
   /** One that cannot be opened holds nothing for us: ours is written over it. */
   async #fetch(place: SealedPlace): Promise<{ text: string; copy: Copy } | null> {

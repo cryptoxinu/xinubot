@@ -11,8 +11,7 @@ import type {
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import { idMaker } from '../ids.ts';
-import type { PurgeEntry } from '../ledger/entries.ts';
-import type { AuditSink, Clock } from '../ports.ts';
+import type { AuditSink, Clock, PurgeEntry } from '../ports.ts';
 import { type KeptWords, sentenceOf } from '../redact/kept.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';

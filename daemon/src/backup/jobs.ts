@@ -17,6 +17,7 @@ import {
   toldBy,
 } from './health.ts';
 import {
+  type Told,
   choosePlace,
   chosen,
   drillDueAt,
@@ -224,24 +225,31 @@ export class Backups {
     this.#said.say('restore_test', ok ? 'ok' : 'failed', ...(ok ? [] : [why]));
   }
 
-  /** Files that are damaged on this Mac, each once. Of what is right again a later damage is news. */
+  /**
+   * Files that are damaged on this Mac, each once. Of what is right again a later damage is news, and so is that the
+   * backup does not have a file after all.
+   */
   tellFiles(): void {
     const { store, clock, runner } = this.#p;
     const here = runner.filesHere();
     if (here === null) return;
     store().tx((t) => {
       const told = toldFiles(t);
-      const isNew = (f: { sha256: string }): boolean => !told.includes(f.sha256);
+      const news = <T extends { sha256: string }>(files: T[], kind: 'lost' | 'here'): T[] =>
+        files.filter((f) => told[f.sha256] !== kind);
       tellFiles(
         t,
         'backup_file_lost',
-        here.lost.filter(isNew).map((f) => ({ ...f, since: 0 })),
+        news(here.lost, 'lost').map((f) => ({ ...f, since: 0 })),
         clock.now(),
       );
-      tellFiles(t, 'backup_file_damaged', here.toPutBack.filter(isNew), clock.now());
-      const all = [...here.lost, ...here.toPutBack].map((f) => f.sha256);
-      const next = here.ofRun ? all : [...new Set([...told, ...all])];
-      if (next.join() !== told.join()) noteTold(t, next, clock.now());
+      tellFiles(t, 'backup_file_damaged', news(here.toPutBack, 'here'), clock.now());
+      const next: Told = {
+        ...(here.ofRun ? {} : told),
+        ...Object.fromEntries(here.lost.map((f) => [f.sha256, 'lost'])),
+        ...Object.fromEntries(here.toPutBack.map((f) => [f.sha256, 'here'])),
+      };
+      noteTold(t, next, clock.now());
     });
   }
   /** A file that waits for its good copy; what failed twice waits for the next run, or for the owner. */

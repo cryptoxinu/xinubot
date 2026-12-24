@@ -22,8 +22,10 @@ export interface RestoreReport {
   remaining: string[];
   /** Sends whose text was purged and that may have gone out. */
   unresolved: string[];
-  /** Files that could not be brought back. The owner let the restore go on without them. */
+  /** Files that the backup should have and that do not open. The owner let the restore go on without them. */
   lost: string[];
+  /** Files that were lost before the backup was made, also those that the owner had let go. */
+  lostBefore: string[];
   devicesRevoked: number;
   /** Purges that are newer than the set. They were done again. */
   olderThanPurges: number;
@@ -54,7 +56,7 @@ export function reportOf(
     olderThanPurges: purges.filter((p) =>
       found.purges === null ? p.n > found.ledgerN : !found.purges.includes(p.id),
     ).length,
-    lost: found.lost.map((l) => l.plain),
+    ...{ lost: found.lost.map((l) => l.plain), lostBefore: found.lostBefore },
     ...did,
     settingsToSign: itemsInForce(r)
       .filter((i) => i.trust === 'lapsed')

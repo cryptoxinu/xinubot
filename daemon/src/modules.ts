@@ -7,6 +7,8 @@ import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
+import { memoryModule } from './memory/module.ts';
+import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
@@ -56,6 +58,9 @@ export const modules = (o: {
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: engineModule({ folder: o.dir.root }), whenPaused: true },
   { module: ledgerModule({ dir: o.dir }), whenPaused: true },
+  // Behind the ledger, which knows at a start what a purge that was cut off has written there.
+  { module: purgeModule({ dir: o.dir }), whenPaused: true },
+  { module: memoryModule({ dir: o.dir }) },
   { module: backupModule({ dir: o.dir }), whenPaused: true },
   { module: vaultModule(), whenPaused: true },
   { module: viewsModule(), whenPaused: true },

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
@@ -72,7 +72,8 @@ test('restore.vault: items come back as they were sealed, one that was removed s
   await was.host.port('backupService').idle();
   await was.stop();
 
-  const d = await onNewMac(t, newMac(t, { disk, key, set }), []);
+  const mac = newMac(t, { disk, key, set });
+  const d = await onNewMac(t, mac, []);
   const isGone = (r: Record<string, unknown>): boolean => (r['id'] ?? r['item_id']) === gone;
   const left = (tables: Record<string, unknown>[][]) => tables.map((rows) => rows.filter((r) => !isGone(r)));
   assert.deepEqual(left(vaultOf(d)), left(sealed), 'each envelope byte for byte');
@@ -97,4 +98,15 @@ test('restore.vault: items come back as they were sealed, one that was removed s
   const [, commit = ''] = byHand.split('\n')[0]?.split(' ') ?? [];
   assert.match(gitIn(itsHome, 'show', `${commit}:${SOUL}`), /A thought of mine\./);
   assert.equal(gitIn(itsHome, 'fsck', '--strict', '--no-dangling'), '');
+  // The vault and the purger of memory both know of what was removed: a ledger that is made again has it once.
+  await d.stop();
+  const ledger = join(d.root, 'ledger', 'revocations.jsonl');
+  rmSync(ledger);
+  const next = await onNewMac(t, mac, []);
+  assert.equal(
+    next.rows("SELECT value FROM meta WHERE key = 'ledger_rebuilt'").length,
+    1,
+    'it was made again',
+  );
+  assert.equal(readFileSync(ledger, 'utf8').split(tombstoneId as string).length - 1, 1);
 });
