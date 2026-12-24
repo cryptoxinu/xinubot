@@ -10,6 +10,14 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## To settle when this lane is opened (R-197, R-199)
+
+This lane stays in Phase 6 and is not changed now. Before a node's screen is shown in the view of L54, its brief must
+say how frames and the owner's input travel on the node link within bounds, how the node itself enforces the screen
+grant, the holder and a lost line, and how a viewer is cut within one second: the 30 seconds after which a node counts
+as offline are too long for that. The view suite of L54 is then run on two Macs.
+
+
 ## Goal
 Desktop control runs on a second Mac, because the host is normally locked. A **node** is
 Xinu Host, the same signed app, on that Mac, dialling in to `xinud` over the private network and lending its screen and
@@ -209,6 +217,7 @@ also writes `devices.namespaces`.
 | `never_offered` | integration | Every operation in the "Never" column is refused even if a hostile daemon or node offers it |
 | `host_watch` | unit, fake clock | One notice after the limit, none while asleep or off the network, a different one for a failed identity check |
 | `daemon.nodes` | integration | The built daemon starts, a fake node pairs, connects and answers `computer.apps`; with the module off the socket is refused and the daemon serves |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K48. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 | Command or step | Where | Passes when |

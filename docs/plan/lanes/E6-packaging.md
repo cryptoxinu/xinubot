@@ -45,6 +45,7 @@ Agree on these before the first host step.
 | Q11 | Does the system's share service open Messages on this Mac with recipient and text filled in, from a sandboxed app? | `compose` |
 | Q12 | Can the helper recognise the owner's own message in the Messages store, wherever it was sent? | `own_message` |
 | Q13 | What works when the helper and the daemon run in the installation's own standard account (R-260) while another account is at the screen? Four parts: screen capture of that account's own session; the data-protection Keychain and a named secret for the daemon; the login item and its permissions, given once inside that account; Messages signed in there alone, with no iCloud, for reading and for sending | `own_account` |
+| Q14 | Does the embedding program of R-300, signed with the app and started by the daemon in the command sandbox, read its model file from the bundle, listen on a Unix socket in `run/` and hold no privacy grant; how long does its very first start take after an install, and does starting it once at install remove that wait? (E8 saw 10 seconds once) | `embedder` |
 
 The helper holds every macOS privacy grant: a program that can make our signed daemon run its code gains them too.
 

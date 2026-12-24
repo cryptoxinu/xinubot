@@ -133,7 +133,7 @@ characters, no scripts.
 | Skill | What it must teach |
 |---|---|
 | `skill-authoring` | When a repeated task deserves a skill and when it does not; a description that says what and when; a short body with detail in sibling files; one worked example; improving a skill before adding a near copy |
-| `automation-authoring` | From a wish to a trigger, a gate script, a delivery, a budget, a priority and an end date. Plain code for the check, a model only for judgement. Read one real page or event first, so that `schedule.test_gate` has something recorded: a test has no network in any mode. Then ask the owner to turn it on |
+| `automation-authoring` | Worked examples on top of `schedule.guide`, which ships with L19a and holds the order itself (R-166). From a wish to a trigger, a gate script, a delivery, a budget, a priority and an end date. Plain code for the check, a model only for judgement. Read one real page or event first, so that `schedule.test_gate` has something recorded: a test has no network in any mode. Then ask the owner to turn it on |
 | `adding-a-connector` | What a connection is. Name the service as Connections lists it, say whether it needs setup once and what the owner will sign; only for a service that is not listed, find the vendor's own address. The bot cannot add, sign in, resume or change one, and points to the Connections screen in either app |
 | `sign-in-and-secrets` | Use `sign_in(account)` only. Never ask for a password, token or code in chat. If one is pasted, say so and point to the secure form. A service account is signed in to in Connections; use its own sentence for each failure (L36a) |
 | `designing-a-bot` | Rules 23 to 28: up to six questions, look for an existing bot first, one narrow job, least tools, clear "never" lines, a short `SOUL.md`, three sample answers, corrections, one `create` call |
@@ -231,6 +231,7 @@ daemon/src/bots/designer.ts   daemon/test/skills/   recipes/skills/   evals/test
 | `daemon.skills` | integration | the built daemon starts and a run loads a starter skill; with the module off a question is still answered |
 | `journey-s9` | journey | every sentence of the S9 acceptance check, from the interview to the revert that removes the bot from the roster |
 | `starter-prefix` | integration | each starter bot with the eight starter skills is under the cap; `bot-designer` can call `create` |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K46 and K47. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 | Command | Where | Passes when |

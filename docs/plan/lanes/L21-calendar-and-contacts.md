@@ -243,6 +243,7 @@ daemon/test/{calendar,contacts}/   daemon/test/support/fake-calendar/   security
 | `AppleCalendarTests`, `AppleContactsTests` | unit (Swift) | Request limits, version guard, one switch a namespace, denied permission, notes never returned, fuzzed requests (ST-32) |
 | `daemon.calendar` | integration, macOS | The built daemon starts, a scripted run lists a fixture event through `calendar`, and `GET /entities` answers |
 | `calendar.audience` | integration | ST-183 for a calendar: shared, unknown and own on the fake of each provider and of the Mac's store; an own calendar shared between proposal and dispatch stops the write |
+| `tasks.k*` | journey | The tasks of the suite this lane writes, before the feature: K23. The golden trace passes and each of the five wrong traces fails the checker (L10 rules 37 to 42; `06-verification.md`, section 4.19) |
 
 ## Gate
 
