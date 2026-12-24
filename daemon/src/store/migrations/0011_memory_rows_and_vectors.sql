@@ -88,6 +88,12 @@ DROP TABLE messages_before;
 CREATE INDEX messages_by_thread ON messages (thread_id, created_at);
 CREATE INDEX messages_unread ON messages (thread_id) WHERE run_id IS NULL AND role = 'owner';
 CREATE INDEX messages_by_run ON messages (run_id) WHERE run_id IS NOT NULL;
+-- As 0010 made it: it went with the table before.
+CREATE TRIGGER model_choices_of_message AFTER DELETE ON messages
+WHEN OLD.device_id IS NOT NULL AND OLD.client_op_id IS NOT NULL BEGIN
+  DELETE FROM model_choices WHERE scope_kind = 'message' AND scope_id = OLD.device_id || ':' || OLD.client_op_id;
+  DELETE FROM model_changes WHERE scope_kind = 'message' AND scope_id = OLD.device_id || ':' || OLD.client_op_id;
+END;
 
 -- 384 whole numbers for a fact or a chunk. `model`: the number of the pinned
 -- file that made them; those of another are never compared.
@@ -205,9 +211,13 @@ CREATE INDEX memory_due_by_thread ON memory_due (thread_id, read);
 CREATE INDEX memory_due_by_age ON memory_due (read, created_at);
 INSERT INTO memory_due (message_id, thread_id, created_at)
   SELECT m.id, m.thread_id, m.created_at FROM messages m JOIN threads t ON t.id = m.thread_id
-  WHERE m.role = 'owner' AND t.private_to IS NULL;
+  WHERE m.role = 'owner' AND t.private_to IS NULL
+    AND NOT EXISTS (SELECT 1 FROM runs r WHERE r.id = m.run_id AND r.handled_by IS NOT NULL);
 CREATE TRIGGER messages_due AFTER INSERT ON messages
   WHEN NEW.role = 'owner' AND EXISTS (SELECT 1 FROM threads t WHERE t.id = NEW.thread_id AND t.private_to IS NULL)
 BEGIN INSERT INTO memory_due (message_id, thread_id, created_at) VALUES (NEW.id, NEW.thread_id, NEW.created_at); END;
 CREATE TRIGGER messages_not_due AFTER DELETE ON messages
 BEGIN DELETE FROM memory_due WHERE message_id = OLD.id; END;
+-- "Switch to the other model", answered by code: a command that is done, and nothing to remember.
+CREATE TRIGGER messages_handled AFTER UPDATE OF handled_by ON runs WHEN NEW.handled_by IS NOT NULL
+BEGIN DELETE FROM memory_due WHERE message_id IN (SELECT id FROM messages WHERE run_id = NEW.id); END;

@@ -182,6 +182,29 @@ test('migrate.row_ids: a row that stays as it is cannot be moved by its hidden n
   });
 });
 
+test('migrate.made_anew: a table that a later migration makes anew keeps every index and trigger that it had', (t) => {
+  const shipped = shippedMigrations();
+  const made = (n: number): Set<string> =>
+    tempStore(t, { migrations: shipped.slice(0, n) }).raw(
+      (db) =>
+        new Set(
+          db
+            .prepare("SELECT type || ' ' || name AS x FROM sqlite_schema WHERE type IN ('index', 'trigger')")
+            .all()
+            .map((r) => String(r['x'])),
+        ),
+    );
+  for (const [n, m] of shipped.entries()) {
+    if (n === 0 || !/ALTER TABLE \w+ RENAME TO/.test(m.sql)) continue;
+    const [before, after] = [made(n), made(n + 1)];
+    assert.deepEqual(
+      [...before].filter((x) => !after.has(x)),
+      [],
+      m.name,
+    );
+  }
+});
+
 test('migrate.tampered_or_newer: a changed migration or a newer database stops the start and changes nothing', (t) => {
   const s = tempStore(t);
   s.close();

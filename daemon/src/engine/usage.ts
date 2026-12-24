@@ -90,3 +90,22 @@ export function ratioOf(r: Reader, provider: string, model: string): number | nu
     .get([provider, model]);
   return typeof row?.['n'] === 'number' ? row['n'] : null;
 }
+
+/** How many requests, tokens and what cost, by the value of an expression; its key is null where that has none. */
+export function countBy(
+  r: Reader,
+  column: string,
+  s: Scope,
+): { key: string | null; requests: number; tokens: number; costMicro: number }[] {
+  return r
+    .prepare(
+      `SELECT ${column} AS key, count(*) AS requests, sum(u.cost_micro) AS cost,
+         sum(u.input + u.cached_read + u.cache_write + u.output) AS tokens
+       FROM usage u ${FROM} WHERE ${s.where}${during(s.period)} GROUP BY ${column} ORDER BY cost DESC, key`,
+    )
+    .all([...s.params, ...times(s.period)])
+    .map((x) => ({
+      key: x['key'] === null ? null : String(x['key']),
+      ...{ requests: Number(x['requests']), tokens: Number(x['tokens']), costMicro: Number(x['cost']) },
+    }));
+}

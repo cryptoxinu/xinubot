@@ -27,6 +27,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   tasks: { state: 'done' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
+  model_changes: { state: 'undone' },
 };
 /** The one column that is marked as content and holds none: 16 random bytes that `audit_log` itself makes. */
 const RANDOM = ['audit_log.salt'];

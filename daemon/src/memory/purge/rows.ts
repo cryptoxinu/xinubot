@@ -182,6 +182,11 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: 'DELETE FROM policy_items WHERE id = :key',
   },
   {
+    // What a change of a model would give back holds the part of a bot's file as it stood.
+    ...{ name: 'model_changes.steps', table: 'model_changes', kind: 'setting', ids: 'mdl:', key: 'x.id' },
+    ...{ at: 'x.created_at', remove: 'DELETE FROM model_changes WHERE id = :key' },
+  },
+  {
     ...{ name: 'outward_text.origin outward_text.learned_from', table: 'outward_text', kind: 'log' },
     ...{ ids: 'out:', key: 'x.id', at: 'x.created_at' },
     remove: `UPDATE outward_text SET origin = '', learned_from = iif(learned_from IS NULL, NULL, '') WHERE id = :key`,

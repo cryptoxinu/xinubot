@@ -54,6 +54,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   accounts: { kind: 'mail', state: 'ok', tier: 0 },
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
+  model_changes: { state: 'applied', scope_kind: 'bot', role: 'talk' },
 };
 const PREFIX: Readonly<Record<string, string>> = {
   ...{

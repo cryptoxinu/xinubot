@@ -3,7 +3,14 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { type Budget, LeaseLost, type RunContext } from '../engine/types.ts';
 import { errorFields } from '../errors.ts';
 import type { Logger } from '../log.ts';
-import type { AllowedChain, ContentBlock, ModelClient, ModelRef, ModelRequest } from '../models/types.ts';
+import type {
+  AllowedChain,
+  ContentBlock,
+  ModelClient,
+  ModelRef,
+  ModelRequest,
+  Skipped,
+} from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
@@ -32,6 +39,8 @@ export interface AnswerParts {
 export interface Question {
   ctx: RunContext;
   chain: ModelRef[];
+  /** What this step has left before, so that no limit is gone around. */
+  left?: readonly ModelRef[];
   /**
    * Runs inside the transaction that keeps the step, before anything leaves: what the blob holds, and the whole of what
    * is sent. Entries alone are taken, so nothing goes to a model that does not say which labels it has.
@@ -49,6 +58,8 @@ export type Answer =
       output: Entry | null;
       reason: EndReason;
       size?: NonNullable<StoredStep['size']>;
+      /** The entries before it that did not answer. */
+      passed: Skipped[];
     }
   | { kind: 'stopped'; output: Entry | null }
   | {
@@ -164,10 +175,19 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const gate = gateOf(ctx, stepId);
   const pieces = new Pieces();
   let size: StoredStep['size'];
-  let end: { ref: ModelRef; reason: Extract<Answer, { kind: 'answer' }>['reason'] } | null = null;
+  let end: Pick<Extract<Answer, { kind: 'answer' }>, 'ref' | 'reason' | 'passed'> | null = null;
   try {
     const messages = forModel(entries);
-    const request = { ...q.request, chain, policy, messages, cacheTtl: 'short', attempts: gate } as const;
+    const left = q.left ?? [];
+    const request = {
+      ...q.request,
+      chain,
+      left,
+      policy,
+      messages,
+      cacheTtl: 'short',
+      attempts: gate,
+    } as const;
     for await (const e of p.client().stream(request, signal)) {
       if (e.type === 'text') {
         pieces.text(e.index, e.text, e.done);
@@ -179,7 +199,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
         const reported = usage.input + usage.cachedRead + usage.cacheWrite;
         size = reported > 0 ? { estimate, reported } : undefined;
         yield { type: 'usage', ref, usage, costMicro };
-      } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason };
+      } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason, passed: e.skipped ?? [] };
       else {
         const { code, detail, retryable, hadOutput, ref, skipped } = e;
         const limit = code === 'out_of_budget' ? gate.refusal?.limit : undefined;
@@ -241,7 +261,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     ...{ estimate, reported: size?.reported, calls, reason: end.reason },
   });
   return {
-    ...{ kind: 'answer', ref: end.ref, output, reason: end.reason },
+    ...{ kind: 'answer', ref: end.ref, output, reason: end.reason, passed: end.passed },
     ...(size === undefined ? {} : { size }),
   };
 }

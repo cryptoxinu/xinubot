@@ -13,7 +13,7 @@ import type { RevocationLedger } from '../ports.ts';
 import { registerFacts } from '../policy/index.ts';
 import { promptPart } from '../prompt/parts.ts';
 import type { Prefix } from '../prompt/types.ts';
-import { modelResolver } from '../runtime/resolve-models.ts';
+import { modelPicker, modelResolver } from '../runtime/resolve-models.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { EventRow, Store, Tx } from '../store/index.ts';
 import { memoryTool } from '../tools/memory/index.ts';
@@ -179,9 +179,12 @@ function build(h: Host, o: MemoryOptions) {
 
   // -- What is kept of what the owner says
 
-  const chain = modelResolver({
-    ...{ store, sources: () => h.port('promptSources'), control: () => h.optional('modelControl') },
-  });
+  const chain = modelResolver(
+    modelPicker({
+      ...{ store, sources: () => h.port('promptSources') },
+      ...{ control: () => h.optional('modelControl'), choice: () => h.optional('modelChoice') },
+    }),
+  );
   const capture = once(
     () =>
       new Capture({
