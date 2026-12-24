@@ -90,9 +90,9 @@ export interface WholeDaemon {
   approve(shown?: ApprovalCard): Promise<string>;
   stop(): Promise<void>;
   /**
-   * Ends what runs here, and starts the real program as a process of its own on the same folder, port and model, so that
-   * a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have ended, and the
-   * program keeps its database to itself, so `rows` reads only when it has ended too.
+   * Ends what runs here, and starts the real program as a process of its own on the same folder, port, keys and model, so
+   * that a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have ended, and
+   * the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
   asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
 }
@@ -256,12 +256,9 @@ export async function wholeDaemon(
       serve: (h) => h.port('gateway').listen(),
     },
   });
-  let ended = false;
+  let stopped: Promise<void> | null = null;
   let process: DaemonProcess | null = null;
-  const stop = async (): Promise<void> => {
-    if (!ended) await running.stop();
-    ended = true;
-  };
+  const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
   if (o.root === undefined) store.tx(setUp);
 
@@ -269,7 +266,7 @@ export async function wholeDaemon(
     .device('phone')
     .pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
-    if (!ended) return store.readTx((r) => r.prepare(sql).all(params));
+    if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));
     const db = new DatabaseSync(dir.database, { readOnly: true, timeout: 5_000 });
     try {
       return db.prepare(sql).all(...params);
@@ -328,8 +325,11 @@ export async function wholeDaemon(
     },
     async asProcess(env = {}) {
       await stop();
-      const helper = { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets) };
-      const child = await startDaemon(t, { data: root, port, env, helper });
+      const child = await startDaemon(t, {
+        ...{ data: root, port, env },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets) },
+      });
+      // Its gateway listens before any module begins to work.
       await child.logged('start.step', { step: 'work' });
       process = child;
       void child.ended.then(() => (process = null));

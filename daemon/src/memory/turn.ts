@@ -17,6 +17,7 @@ import type { Capture } from './pass/capture.ts';
 import type { Result } from './pass/apply.ts';
 import { UNAVAILABLE, blockOf, fitting, tokensOf } from './retrieve/block.ts';
 import { type HybridRetriever, LIMITS } from './retrieve/retriever.ts';
+import { ASKED_IN_TALK } from './retrieve/unsettled.ts';
 import { staysInside } from './rounds.ts';
 import { MASK, masked } from './secrets.ts';
 import { holds, plain } from './tombstones.ts';
@@ -126,6 +127,9 @@ export class TurnRecall {
       const items = fitting([...now, ...found.items.filter((i) => !shown.has(i.ref))], { ...FITS, zone });
       const asked = found.asked.filter((ref) => items.some((i) => i.ref === ref));
       if (asked.length > 0) ledger.widen(t, asked, [ctx.bot], 'asked', runId);
+      const asks = items.flatMap(({ unsettled: u }) => (u?.asks === 'talk' ? [u.cardId] : []));
+      for (const target of new Set(asks))
+        ledger.audit(t, { op: ASKED_IN_TALK, target, origin: 'system', runId });
       if (about.byOwner)
         markWanted(t, { ctx, text: o.text, runId, stems: retriever.stems, now: clock.now() });
       this.#logged(t, { runId, text: o.text, items, gated: false });

@@ -8,10 +8,11 @@ import { CURRENT, NONE_VALUE, factOf } from '../ledger.ts';
 import { predicateOf } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Embedder, Fact, Reader, RecallItem, RecallQuery, Retriever } from '../types.ts';
-import { fitting } from './block.ts';
+import { fitting, labelled } from './block.ts';
 import { careWords, caredFor } from './care.ts';
 import { type Question, Visible, namesIn, numbersIn, questionOf, searches } from './question.ts';
 import { Stems } from './stems.ts';
+import { marked } from './unsettled.ts';
 import { type Hit, type ShortVectors, isVector } from './vectors.ts';
 import { KEPT, type Reach, codeOf, statements, valuesOf } from './where.ts';
 
@@ -48,6 +49,7 @@ export interface Found {
   /** Rows of another bot that the owner has just asked this one for (rule 34). */
   asked: string[];
 }
+type Asking = Pick<RecallQuery, 'ctx' | 'onBehalfOf' | 'ownWords'>;
 interface Candidate {
   code: number;
   item: RecallItem;
@@ -85,11 +87,11 @@ export class HybridRetriever implements Retriever {
   }
 
   /** These facts, of those that the bot may read now. */
-  factsOf(r: Reader, q: Pick<RecallQuery, 'ctx' | 'onBehalfOf'>, ids: readonly string[]): RecallItem[] {
+  factsOf(r: Reader, q: Asking, ids: readonly string[]): RecallItem[] {
     return this.itemsOf(r, q, ids).filter((i) => i.subject !== undefined);
   }
   /** Of these refs, as a search gave them, what the bot may read now. */
-  itemsOf(r: Reader, q: Pick<RecallQuery, 'ctx' | 'onBehalfOf'>, refs: readonly string[]): RecallItem[] {
+  itemsOf(r: Reader, q: Asking, refs: readonly string[]): RecallItem[] {
     if (refs.length === 0) return [];
     const codes = r
       .prepare(
@@ -105,7 +107,11 @@ export class HybridRetriever implements Retriever {
       rounds: { threads: [ctx.threadId], before: Number.MAX_SAFE_INTEGER },
       ...(onBehalfOf === undefined ? {} : { onBehalfOf }),
     };
-    return this.#read(r, reach, codes).map((c) => c.item);
+    return marked(
+      r,
+      q,
+      this.#read(r, reach, codes).map((c) => c.item),
+    );
   }
 
   /** The vector of a question, or null when it does not come in its time. */
@@ -181,10 +187,10 @@ export class HybridRetriever implements Retriever {
     const chosen = this.#settled(context, [...care, ...kept, ...first, ...ranked], care.length + kept.length);
     const asked = chosen.filter((c) => !c.knows);
     const untrusted = q.ownWords?.untrusted === true;
-    const items = fitting(
-      chosen.map((c) => (c.knows || !untrusted ? c.item : held(c.item, this.#p.nameOf))),
-      { limit: q.limit, maxTokens: q.maxTokens, zone },
-    );
+    const given = chosen.map((c) => (c.knows || !untrusted ? c.item : held(c.item, this.#p.nameOf)));
+    const items = fitting(q.asOf === undefined ? marked(r, q, given) : given, {
+      ...{ limit: q.limit, maxTokens: q.maxTokens, zone },
+    });
     const shown = new Set(items.map((i) => i.ref));
     return {
       ...{ items, by: vector === null ? ('words' as const) : ('hybrid' as const) },
@@ -423,11 +429,6 @@ const chunkItem = (r: Row): RecallItem => {
     labels: labelled(JSON.parse(String(r['labels'])) as Labels, r['space'] as string | null, false),
     ...(r['partial'] === 1 ? { partial: true } : {}),
   };
-};
-/** Whatever is recalled is private, and names memory as where it comes from (R-023). */
-const labelled = (l: Labels, space: string | null, sensitive: boolean): Labels => {
-  const source = `memory:${space ?? 'owner'}${sensitive ? ':sensitive' : ''}`;
-  return { ...l, private: true, privateSources: [...new Set([...l.privateSources, source])].sort() };
 };
 
 const sessionStart = (r: Reader, threadId: string): number =>

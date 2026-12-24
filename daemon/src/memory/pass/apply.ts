@@ -6,11 +6,12 @@ import { NONE } from '../../tools/labels.ts';
 import { withIsoDays } from '../dates.ts';
 import { choicesOf } from './pointed.ts';
 import { type Ledger, NONE_VALUE } from '../ledger.ts';
-import { secondOf, spoken } from '../predicates.ts';
+import { secondOf, spoken, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import { type Decision, SAID, type Statement } from './decide.ts';
-import { isDebt, isMoney } from './matter.ts';
+import { isDebt, isMoney, isOtherThing } from './matter.ts';
+import { unanswered } from '../retrieve/unsettled.ts';
 
 export interface Said {
   id: string;
@@ -196,17 +197,24 @@ function factOf(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): NewFact
   };
 }
 
+type Which = Extract<Decision, { do: 'which' }>;
 /** "It is 10 mg now", and nothing says of what: it is kept beside what is known, and the owner says what it changes. */
-function which(
-  t: Tx,
-  ledger: Ledger,
-  g: Group,
-  d: Extract<Decision, { do: 'which' }>,
-  m: Said,
-): Result | null {
+function which(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Result | null {
+  const said = saidAgain(t, ledger, g, d, m);
+  if (said !== null) return { messageId: m.id, id: said.id, status: 'known' };
   const rows = standing(t, ledger, d.refs, m);
   const beside = keep(t, ledger, g, d.statement, m);
   if (rows.length === 0 || beside?.status !== 'saved') return beside;
+  isChangeOf(t, ledger, g, { d, rows, beside: beside.id }, m);
+  return beside;
+}
+function isChangeOf(
+  t: Tx,
+  ledger: Ledger,
+  g: Group,
+  { d, rows, beside }: { d: Which; rows: readonly Fact[]; beside: string },
+  m: Said,
+): void {
   const options = choicesOf(rows, g.bot);
   const fact = { ...factOf(t, ledger, g, d.statement, m), value: d.value };
   const [name] = Object.keys(options);
@@ -217,9 +225,30 @@ function which(
       ? `"${what}": is that instead of "${name ?? ''}"?`
       : `Is "${what}" a change of one of these?`;
   question(t, ledger, g, prompt, [...Object.keys(options), SOMETHING_NEW], {
-    ...{ do: 'amend', options, fact, beside: beside.id, messageId: m.id },
+    ...{ do: 'amend', options, fact, beside, messageId: m.id },
   });
-  return beside;
+}
+/**
+ * One side of what the owner was asked, said once more: no second row of it. Of such a thing only a tap decides, so the
+ * question comes to the talk in which they speak of it, unless it stands there already.
+ */
+function saidAgain(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Fact | null {
+  const says = (f: Fact): boolean =>
+    !isOtherThing(d.statement, f) &&
+    (ledger.same(t, f.value, d.statement.value) ||
+      ledger.same(t, f.value, withAmount(f.value, d.value) ?? ''));
+  for (const q of unanswered(t, d.refs)) {
+    const beside = q.pending.do === 'amend' ? ledger.read(t, q.pending.beside ?? '') : null;
+    if (beside === null) continue;
+    const said = [beside, ...q.rows].find(says);
+    if (said === undefined) continue;
+    if (q.askedAt >= m.at || (q.isOpen && q.threadId === g.threadId)) return said;
+    if (q.isOpen) t.updateCard(q.cardId, { state: 'superseded' });
+    ledger.audit(t, { op: 'answered', target: q.cardId, origin: 'system' });
+    isChangeOf(t, ledger, g, { d, rows: said === beside ? q.rows : [beside], beside: said.id }, m);
+    return said;
+  }
+  return null;
 }
 /** What a card can offer: what is still in force and was not said after these words. */
 const standing = (t: Tx, ledger: Ledger, refs: readonly string[], m: Said): Fact[] =>

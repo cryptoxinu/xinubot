@@ -298,7 +298,8 @@ function keeping(i: PassItem & Pick<Fact, 'kind'>, t: Turn, f: Found): Decision[
     ...{ sensitive, past: i.stance === 'past' || times.to !== undefined, byBot },
     unsure: i.stance === 'guessed' || !isNamedIn(subject, `${own} ${said}`, t.shown),
   };
-  if (ask.length === 0 || beside.length > 0 || statement.past || again !== undefined)
+  // What is known already of a thing that only the owner can settle may be the answer to what they were asked.
+  if (ask.length === 0 || beside.length > 0 || statement.past || (again !== undefined && !isCared(key)))
     return [...beside, statement];
   return [{ do: 'which', refs: ask.map((x) => x.id), statement, value: isNew }];
 }
