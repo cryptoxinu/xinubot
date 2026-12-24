@@ -8,7 +8,8 @@
 | Unblocks | L10, L16, L19a, L23, L27, L28a, L31 |
 | Branch | `lane/L07-core-tools` |
 
-Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
+Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request. What was
+built differently stands in `CHANGES.md`, entries 200 to 209, and wins over the text below.
 
 ## Goal
 A bot can read and write files, run commands in a sandbox, ask the owner a question and show a card. It cannot write
