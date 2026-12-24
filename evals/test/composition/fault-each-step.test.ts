@@ -45,9 +45,11 @@ async function toTheEnd(w: World, message: () => Promise<unknown>): Promise<numb
         else if (a['tool'] === 'fixture_mail' && a['undo_until'] === null)
           await w.onDraft(w.phone, id, 'send_now');
       }
+      // A draft whose send came to nothing is open again, and it waits for as long as the owner likes.
       const open = await w.rows(
-        `SELECT 1 FROM runs WHERE state NOT IN (${ENDED.map((s) => `'${s}'`).join()}) UNION ALL
-         SELECT 1 FROM actions WHERE state IN ('proposed', 'approved', 'dispatched')`,
+        `SELECT 1 FROM runs r WHERE state NOT IN (${ENDED.map((s) => `'${s}'`).join()})
+           AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.run_id = r.id AND d.state = 'open' AND d.action_id IS NULL)
+         UNION ALL SELECT 1 FROM actions WHERE state IN ('proposed', 'approved', 'dispatched')`,
       );
       if (open.length === 0 && w.daemon.lives) return deaths;
       await w.later(TICK_MS);
@@ -115,14 +117,13 @@ for (const part of ['audit', 'state', 'reserve'])
     await w.daemon.arm({ fails: part });
     const action = await w.actionOf(run);
     await w.approve(w.phone, action);
-    await w.sees(
-      'the end of the try',
-      async () =>
-        !['running', 'needs_owner'].includes(String((await w.run(run))['state'])) ||
-        (await w.action(action))['state'] !== 'approved',
-    );
+    // The run hears that it was not done and goes on to the mail.
+    await w.sees('the end of the try', () => w.provider.seen.length > 1);
+    await w.runIs(run, 'needs_owner');
     await w.daemon.arm({});
-    await w.later(60_000);
-    assert.equal(w.outside.done.filter((d) => d.key === action).length, 0);
+    await w.later(61 * 60_000);
+    await w.actionIs(action, 'expired');
+    assert.equal(w.outside.done.length, 0);
     assert.deepEqual(await w.rows("SELECT 1 FROM audit_log WHERE kind = 'dispatch'"), []);
+    assert.deepEqual(await w.rows("SELECT 1 FROM reservations WHERE state = 'held'"), []);
   });
