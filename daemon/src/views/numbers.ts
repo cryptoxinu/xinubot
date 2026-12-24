@@ -2,7 +2,7 @@ import type { Json } from '@xinu/proto';
 
 /**
  * How a view reads a number and a time out of a cell, and how it says them again. `Rules/Numbers.swift` in XinuKit does
- * the same, and `proto/vectors/views-derive-v1.json` holds both to it.
+ * the same, and `proto/vectors/views-v1.json` holds both to it.
  */
 export interface Amount {
   n: number;

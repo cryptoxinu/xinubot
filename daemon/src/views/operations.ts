@@ -1,0 +1,214 @@
+import type { Json, JsonObject, View, ViewCard } from '@xinu/proto';
+import { dayOf, ownerZone } from '../engine/zone.ts';
+import type { Host } from '../host.ts';
+import type { JSONSchema } from '../models/types.ts';
+import type { Tx } from '../store/index.ts';
+import type { ToolContext, ToolResult } from '../tools/types.ts';
+import { CHANGE_EXAMPLE, allFresh, changed, sameView, standsOut } from './change.ts';
+import { type CheckContext, type ViewCheck, checkView } from './check.ts';
+import { DRAWN, shown } from './compose.ts';
+import { isObject } from './form.ts';
+import { help, lessonJson, taught } from './help.ts';
+import { picturesFor } from './pictures.ts';
+import { type Fault, Report } from './report.ts';
+import { type StoredView, type ViewRows, askedAsPage, cardOf, newestOf, readView } from './store.ts';
+
+/**
+ * The four operations that `send_card` gains (R-407). The tool is L07's: each has the form of its `SendKind`, so that
+ * one line for each registers it. The card and the answers to it are registered by `module.ts`.
+ */
+export interface SendOperation {
+  schema: JSONSchema;
+  effect?: 'read';
+  run(args: JsonObject, ctx: ToolContext): Promise<ToolResult>;
+}
+
+const object = (name: string, required = true): JSONSchema => ({
+  type: 'object',
+  properties: { [name]: name === 'words' ? { type: 'string' } : { type: 'object' } },
+  ...(required ? { required: [name] } : {}),
+  additionalProperties: false,
+});
+
+/** What the description of `send_card` says of them. Together with their names it is all that each request pays for. */
+export const SEND_CARD_LINE = 'For numbers, plans, choices: help, then view.';
+
+export function viewOperations(p: {
+  host: () => Host;
+  rows: () => ViewRows;
+  guide: string;
+}): Record<'view' | 'page' | 'change' | 'help', SendOperation> {
+  const views = new BotViews(p);
+  return {
+    view: { schema: object('view'), run: (args, ctx) => views.send(args['view'] ?? null, ctx, false) },
+    page: { schema: object('view'), run: (args, ctx) => views.send(args['view'] ?? null, ctx, true) },
+    change: { schema: object('change'), run: (args, ctx) => views.change(args['change'] ?? null, ctx) },
+    help: {
+      ...{ schema: object('words', false), effect: 'read' },
+      run: (args) => {
+        const { words } = args;
+        const text = help(p.guide, typeof words === 'string' ? { words } : {});
+        return Promise.resolve({ origin: 'system', content: [{ type: 'text', text }] });
+      },
+    },
+  };
+}
+
+const said = (value: Json, more = '', isError = false): ToolResult => ({
+  origin: 'system',
+  content: [
+    { type: 'text', text: JSON.stringify(value) },
+    ...(more === '' ? [] : [{ type: 'text' as const, text: more }]),
+  ],
+  ...(isError ? { isError: true, applied: false } : {}),
+});
+
+const AGAIN = 'Nothing was shown. Put this right and send the whole view once more.';
+const CHANGE_AGAIN = 'Nothing was changed. Put this right and send the change once more.';
+const NOT_CHANGED = 'Nothing was changed: the view stands as it was. Say what is new in words.';
+const MOST_RUNS = 1000;
+
+class BotViews {
+  readonly #p: { host: () => Host; rows: () => ViewRows };
+  /** The runs whose last view, or last change, was sent back. */
+  readonly #sentBack = new Set<string>();
+
+  constructor(p: { host: () => Host; rows: () => ViewRows }) {
+    this.#p = p;
+  }
+
+  async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
+    const raw = this.#clean(given);
+    const last = this.#sentBack.has(`view ${ctx.runId}`);
+    const id = this.#p.rows().newId();
+    const found = checkView(raw, await this.#around(raw, ctx, { id, rev: 1, last }));
+    const { whole } = found;
+    if (whole === undefined) return this.#sendBack('view', ctx, found);
+    const cardId = ctx.cards.create('view', (t, labels) => ({
+      body: { ...cardOf(whole, asPage) },
+      then: (card) => {
+        const { bot, space, threadId } = ctx;
+        const row = { ...{ bot, space, threadId, cardId: card, whole }, untrusted: labels.untrusted };
+        this.#p.rows().add(t, row, { by: 'bot', labels });
+      },
+    }));
+    this.#sentBack.delete(`view ${ctx.runId}`);
+    return said(answerOf(found, whole, cardId));
+  }
+
+  async change(given: Json, ctx: ToolContext): Promise<ToolResult> {
+    const asked = this.#clean(given);
+    const before = this.#mine(asked, ctx);
+    if ('faults' in before) return said(before, '', true);
+    const report = new Report();
+    const raw = changed(before.whole, isObject(asked) ? (asked['ops'] ?? []) : [], report);
+    if (raw === undefined) return this.#sendBack('change', ctx, { faults: report.faults, kinds: new Map() });
+    const around = await this.#around(raw, ctx, { id: before.id, rev: before.rev + 1, last: false });
+    const found = checkView(raw, {
+      ...{ ...around, out: standsOut(before.whole) },
+      untrusted: around.untrusted || before.untrusted,
+    });
+    // A part that is at fault never takes the place of one that was right.
+    if (found.whole === undefined) return this.#sendBack('change', ctx, found);
+    // What was not sent again is as old as it was.
+    const fresh = allFresh(before.whole, found.whole);
+    const whole: View = { ...found.whole, ...(fresh ? {} : { asOf: before.whole.asOf ?? ctx.clock.now() }) };
+    this.#sentBack.delete(`change ${ctx.runId}`);
+    if (sameView(before.whole, whole)) return said(answerOf(found, before.whole, before.cardId));
+    const page = this.#isPage(before);
+    ctx.cards.update(before.cardId, (t, labels) => ({
+      body: { ...cardOf(whole, page) },
+      then: () => this.#p.rows().next(t, before, whole, { by: 'bot', labels, untrusted: labels.untrusted }),
+    }));
+    return said(answerOf(found, whole, before.cardId));
+  }
+
+  /** The view that a change names, or why it cannot be changed: it is not this bot's here, or it has moved on. */
+  #mine(asked: Json, ctx: ToolContext): StoredView | { faults: Json; [k: string]: Json } {
+    const { id, rev } = isObject(asked) ? asked : {};
+    const { bot, threadId } = ctx;
+    const store = this.#p.host().store;
+    const fault = (path: string, code: Fault['code'], says: string): { faults: Json } => ({
+      faults: [{ path, code, says, example: CHANGE_EXAMPLE }],
+    });
+    const view = typeof id === 'string' ? store.readTx((r) => readView(r, id)) : null;
+    if (view === null || view.bot !== bot || view.threadId !== threadId) {
+      const newest = store.readTx((r) => newestOf(r, { bot, threadId }));
+      const hint = newest === null ? 'send one with `view` first' : `the newest is ${newest}`;
+      return fault('id', 'missing', `\`id\` names a view that you made in this conversation; ${hint}`);
+    }
+    if (rev === view.rev) return view;
+    const blocks = view.whole.blocks.map((b) => ({ id: b.id, type: b.type }));
+    const stale = fault(
+      'rev',
+      'stale',
+      `the view stands at revision ${view.rev} now, with the blocks below; send the change for that revision`,
+    );
+    return { ...stale, id: view.id, rev: view.rev, title: view.whole.title, blocks };
+  }
+
+  #isPage(v: StoredView): boolean {
+    const { store } = this.#p.host();
+    const row = store.readTx((r) => r.prepare('SELECT body FROM cards WHERE id = ?').get([v.cardId]));
+    return askedAsPage(JSON.parse(String(row?.['body'])) as ViewCard, v.whole);
+  }
+
+  /** Without secrets, before anything of it is looked at or kept. */
+  #clean(given: Json): Json {
+    return this.#p.host().port('redactor').redactJson(given, 'store').value;
+  }
+
+  async #around(
+    raw: Json,
+    ctx: ToolContext,
+    o: { id: string; rev: number; last: boolean },
+  ): Promise<CheckContext> {
+    const h = this.#p.host();
+    const now = ctx.clock.now();
+    const pictures = await picturesFor({ store: h.store, blobs: ctx.blobs }, raw, ctx.threadId);
+    const { labels } = h.port('labels').read(ctx.threadId);
+    return h.store.readTx((r) => ({
+      ...{ ...o, by: 'bot', bot: { id: ctx.bot, name: nameOf(h, r, ctx.bot) } },
+      ...{ now, today: dayOf(now, ownerZone(r)).name, untrusted: labels.untrusted, drawn: DRAWN },
+      picture: (blob) => pictures.has(blob),
+      // L90b registers the sources. Until then a part that names one stands as "not yet".
+      rows: () => null,
+    }));
+  }
+
+  /** Once with what is wrong and one example; the second time a view goes out without the part at fault. */
+  #sendBack(
+    what: 'view' | 'change',
+    ctx: ToolContext,
+    found: Pick<ViewCheck, 'faults' | 'kinds'>,
+  ): ToolResult {
+    const key = `${what} ${ctx.runId}`;
+    const second = this.#sentBack.delete(key);
+    const [oldest] = this.#sentBack;
+    if (this.#sentBack.size >= MOST_RUNS && oldest !== undefined) this.#sentBack.delete(oldest);
+    if (!second) this.#sentBack.add(key);
+    const faults = taught(found.faults, found.kinds).map(lessonJson);
+    return said({ faults }, what === 'view' ? AGAIN : second ? NOT_CHANGED : CHANGE_AGAIN, true);
+  }
+}
+
+/** The name that the sentences of code use: that of the list of bots, else the short one with a capital. */
+function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {
+  const all = h.optional('botList')?.list(r as Tx) ?? [];
+  const name = all.find((b) => b.slug === bot)?.name ?? bot;
+  return name.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+}
+
+/** The result of the step, which is the record of the run: what code changed, and what it left out and why (rule 10). */
+function answerOf(found: ViewCheck, whole: View, cardId: string): Json {
+  const { mended, faults } = found;
+  const leftOut = shown(whole).blocks.flatMap((b) => (b.type === 'left_out' ? [b.id] : []));
+  return {
+    ...{ viewId: whole.id, rev: whole.rev, cardId },
+    mended: mended.slice(0, 20).map(({ path, code }) => ({ path, code })),
+    leftOut,
+    ...(faults.length === 0
+      ? {}
+      : { faults: faults.slice(0, 12).map(({ path, code, says }) => ({ path, code, says })) }),
+  };
+}

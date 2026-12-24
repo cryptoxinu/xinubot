@@ -1,6 +1,8 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Block, Json, JsonObject, View } from '@xinu/proto';
+import type { CheckContext } from '../../src/views/check.ts';
+import { OFFERED } from '../../src/views/form.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
 
@@ -61,3 +63,28 @@ export function viewOf(blocks: object[], more: object = {}): View {
 
 export const read = (name: string): Json => JSON.parse(readFileSync(join(ROOT, name), 'utf8')) as Json;
 export const pathOf = (name: string): string => join(ROOT, name);
+
+const SOURCES: readonly string[] = ['reminders', 'calendar', 'tracker', 'today', 'task', 'system', 'state'];
+
+/** What stands around a check in these tests: every kind is drawn and every source is there, with no rows of its own. */
+export function context(more: Partial<CheckContext> = {}): CheckContext {
+  return {
+    ...{ id: 'vw_01JZ0000000000000000000099', rev: 1, by: 'bot', bot: { id: 'ledger', name: 'Ledger' } },
+    ...{ now: 1_804_757_880_000, today: '2027-03-11', untrusted: false, last: false },
+    drawn: new Set([...OFFERED, 'left_out']),
+    picture: () => true,
+    rows: ({ name }) => (SOURCES.includes(name) ? [] : null),
+    ...more,
+  };
+}
+
+/** The same value with its fields in the order of their names. */
+export function sorted(v: Json): Json {
+  if (Array.isArray(v)) return v.map(sorted);
+  if (!isObject(v)) return v;
+  return Object.fromEntries(
+    Object.entries(v)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([k, x]) => [k, sorted(x)]),
+  );
+}
