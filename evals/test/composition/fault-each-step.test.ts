@@ -22,32 +22,53 @@ const OTHER_PARTS = /^(vault\.|intake\.|purge_|kept_|file_|home_|rewrite_)/;
 const TICK_MS = 5000;
 const TICKS = 60;
 
-const [NOTE, MAIL, SECOND] = ['the note', 'the mail', 'one more mail'];
+const [NOTE, MAIL, NOTE_2, MAIL_2] = ['the note', 'the mail', 'one more note', 'one more mail'];
 /** The second message is there so that a point which the first one meets once is met twice. */
-const ASKS = ['Tell them about lunch, and write to Sam.', 'Write to Sam once more.'];
+const [FIRST, SECOND] = ['Tell them about lunch, and write to Sam.', 'Do both once more.'];
 
 /**
  * How a story ends that was killed at a point: what went out, and the actions that did not. Whatever is not named here
- * ends as if nothing had happened: all three are out, once each, and every action is confirmed.
+ * ends as if nothing had happened: all four are out, once each, every action is confirmed and the bot hears no trouble.
  */
 interface End {
   out: string[];
   /** The states of the actions that did not end as confirmed. */
   others?: string[];
+  /** What the bot is told of a call that did not do its work, so that it says nothing else to the owner. */
+  told?: string[];
 }
-const ALL: End = { out: [NOTE, MAIL, SECOND] };
-const ENDS: Readonly<Record<string, End>> = {};
+const ALL: End = { out: [NOTE, MAIL, NOTE_2, MAIL_2] };
+const [LOST_NOTE, LOST_MAIL] = [
+  [MAIL, NOTE_2, MAIL_2],
+  [NOTE, NOTE_2, MAIL_2],
+];
+const UNKNOWN = 'interrupted, result unknown';
+const NOT_DONE = 'it was not done';
+const ENDS: Readonly<Record<string, End>> = {
+  // The call was cut before anything could go out. The bot may ask or try again, and nothing does so by itself.
+  'after_answer_commit:1': { out: LOST_NOTE, told: [UNKNOWN] },
+  'before_step_begin:2': { out: LOST_NOTE, told: [UNKNOWN] },
+  'after_step_begin:2': { out: LOST_NOTE, told: [UNKNOWN] },
+  'after_step_end:1': { out: LOST_NOTE, told: [UNKNOWN] },
+  'before_propose_commit:1': { out: LOST_NOTE, told: [UNKNOWN] },
+  'after_answer_commit:2': { out: LOST_MAIL, told: [UNKNOWN] },
+  'after_step_end:2': { out: LOST_MAIL, told: [UNKNOWN] },
+  'before_propose_commit:2': { out: [NOTE, MAIL, MAIL_2], told: [UNKNOWN] },
+  // It was on its way and had not left. The look-up finds that out, so it is told as not done and never sent by itself.
+  'after_dispatch_commit:1': { out: LOST_NOTE, others: ['failed'], told: [NOT_DONE] },
+  'before_effect_call:1': { out: LOST_NOTE, others: ['failed'], told: [NOT_DONE] },
+  // The same with the mail: its draft is open again, and here the owner puts it away.
+  'after_dispatch_commit:2': { out: LOST_MAIL, others: ['failed'], told: [] },
+  'before_effect_call:2': { out: LOST_MAIL, others: ['failed'], told: [] },
+};
 
 /** Posts a note, then writes a mail, then says so; however often it is asked, it does each once as far as it knows. */
 function next(seen: Seen): Turn {
   const said = JSON.stringify(seen.blocks);
-  if (said.includes(ASKS[1] ?? '')) {
-    if (said.includes(SECOND)) return says('Sent once more.');
-    return calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: SECOND });
-  }
-  if (!said.includes(NOTE)) return calls('fixture_post', { op: 'send', text: NOTE });
-  if (!said.includes(MAIL))
-    return calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: MAIL });
+  const [note, mail] = said.includes(SECOND) ? [NOTE_2, MAIL_2] : [NOTE, MAIL];
+  if (!said.includes(note)) return calls('fixture_post', { op: 'send', text: note });
+  if (!said.includes(mail))
+    return calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: mail });
   return says('Both are done.');
 }
 
@@ -69,10 +90,11 @@ async function toTheEnd(w: World, message: () => Promise<unknown>): Promise<numb
         else if (a['tool'] === 'fixture_mail' && a['undo_until'] === null)
           await w.onDraft(w.phone, id, 'send_now');
       }
-      // A draft whose send came to nothing is open again, and it waits for as long as the owner likes.
+      // A draft whose send came to nothing is open again, and it would wait for as long as the owner likes.
+      for (const d of await w.rows("SELECT card_id FROM drafts WHERE state = 'open' AND action_id IS NULL"))
+        await w.phone.answer(String(d['card_id']), { action: 'discard' });
       const open = await w.rows(
-        `SELECT 1 FROM runs r WHERE state NOT IN (${ENDED.map((s) => `'${s}'`).join()})
-           AND NOT EXISTS (SELECT 1 FROM drafts d WHERE d.run_id = r.id AND d.state = 'open' AND d.action_id IS NULL)
+        `SELECT 1 FROM runs WHERE state NOT IN (${ENDED.map((s) => `'${s}'`).join()})
          UNION ALL SELECT 1 FROM actions WHERE state IN ('proposed', 'approved', 'dispatched')`,
       );
       if (open.length === 0 && w.daemon.lives) return deaths;
@@ -100,7 +122,7 @@ async function story(
   const thread = await w.thread();
   await w.daemon.arm(o);
   let deaths = 0;
-  for (const text of ASKS) {
+  for (const text of [FIRST, SECOND]) {
     let sent: string | undefined;
     deaths += await toTheEnd(w, () => {
       // The same message with the same id, as the outbox of a phone sends it again.
@@ -114,18 +136,21 @@ async function story(
   const texts = w.outside.texts();
   assert.equal(new Set(texts).size, texts.length, `sent twice: ${texts.join()}`);
   const asked = await w.rows("SELECT id FROM messages WHERE role = 'owner'");
-  assert.equal(asked.length, ASKS.length, 'each message is there once');
+  assert.equal(asked.length, 2, 'each message is there once');
   return { w, deaths };
 }
 
 /** What became of it, from the outside and from what the owner is told. */
-async function endOf(w: World): Promise<End & { runs: string[] }> {
+async function endOf(w: World): Promise<Required<End> & { runs: string[] }> {
   const runs = await w.rows('SELECT state FROM runs ORDER BY created_at, id');
   const others = await w.rows("SELECT state FROM actions WHERE state <> 'confirmed' ORDER BY id");
+  const results = w.provider.seen.at(-1)?.blocks.filter((b) => b.type === 'tool_result') ?? [];
+  const told = results.map((b) => b.body).filter((x) => /interrupt|not done|unknown|nobody|stopped/.test(x));
   return {
     runs: runs.map((r) => String(r['state'])),
     out: w.outside.texts(),
-    ...(others.length === 0 ? {} : { others: others.map((a) => String(a['state'])) }),
+    others: others.map((a) => String(a['state'])),
+    told: told.map((x) => [UNKNOWN, NOT_DONE].find((known) => x.includes(known)) ?? x),
   };
 }
 
@@ -144,7 +169,9 @@ for (const count of [1, 2])
           const { w, deaths } = await story(t, { fault: `${point}:${count}` });
           assert.equal(deaths, 1, 'the story does not come to this point');
           const end = ENDS[`${point}:${count}`] ?? ALL;
-          assert.deepEqual(await endOf(w), { runs: ['succeeded', 'succeeded'], ...end });
+          assert.deepEqual(await endOf(w), {
+            ...{ runs: ['succeeded', 'succeeded'], others: [], told: [], ...end },
+          });
         }),
       ),
     );
