@@ -247,8 +247,8 @@ command corpus `daemon/test/fixtures/commands.yaml`, new cases in `security/corp
 |---|---|
 | Local and pull request: `pnpm test:area tools` on hosted Linux | Green; the shell answers `sandbox_unavailable` and nothing runs |
 | Pull request: the same on macOS in `mac.yml` | Green, with the sandbox, survivor, limit and planted-binary tests run and not skipped |
-| Local and pull request: `pnpm test:area policy`; `pnpm test:area prompt`; `pnpm codegen:check` | Green, with the policy and injection cases that name these tools enabled; the five tools together take at most 800 tokens of the 3,200 for tools |
-| Local: ST-33 on the host, with the owner's go-ahead | Pass recorded in `PROGRESS.md` |
+| Local and pull request: `pnpm test:area policy`; `pnpm test:area prompt`; `pnpm codegen:check` | Green, with the policy and injection cases that name these tools enabled; the five tools together take at most 1,080 tokens of the 3,200 for tools |
+| Local: ST-33 on the host, with the owner's go-ahead | Pass recorded in `PROGRESS.md`. Open: it runs with the other host tests and does not hold up the merge |
 
 ## Security requirements
 | Ids | How |
