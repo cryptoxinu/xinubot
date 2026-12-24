@@ -26,6 +26,27 @@ Only these. Do not load the rest of the plan.
 - "Interfaces" of L82 (`vault.release`, the use card), L46 (the errand record, the final press, `submit`), L17 (the
   snapshot, frames), L43 (rules 15 and 24, which this lane takes over for purchases)
 
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| A purchase is a hard block: an action with the risk `purchase` or the reach `money` is refused before any mode, grant or signature is looked at | `daemon/src/policy/hard-blocks.ts` | Rule 1 is the built state. This lane changes that one function so that a purchase through its gate is an effect, and `gate.blocked_before` keeps the old answer for everything else |
+| `purchase` is the one risk that is not a floor: the floor list leaves it out because the block comes first | `daemon/src/policy/floor.ts` | When the block opens for this gate, the gate registers its own floor with `registerFloor`: rule 6's card is that floor, and rule 7 is the function that names no reason |
+| A card is an item of the vault like any other, and nothing gives its number out | `daemon/src/vault/kinds.ts`, `proto/schema/helper.json` | Rule 2 rests on L82a's `vault.release`; until L82a is merged there is nothing to pay with |
+| The words a button of a view may not carry ("pay", "buy", "order") are a built list | `daemon/src/views/label-words.ts` | A bot-made screen cannot draw a button that looks like this gate. Nothing to add |
+| The table `purchases`, the card `purchase` and the tool `buy` are not in the schema | 07 section 13.16 | This lane adds them in its first commit |
+| The browser, the fill, the errand record and the vault's release (L17, L18, L46b, L82a) are not merged | | The lane opens after them |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| A card of his in the vault, and one real purchase of a small thing he wants, under "Ask me" and then under "Always" | Gate | The gate is run at the fixture shop alone and says that no real payment was made |
+| The limits of a card. They are never asked for ahead: the first purchase offers them (rule 18) | At the first purchase | Every purchase asks, which is the safe state |
+| Which payment services' frames are on the list of the build is not his to give: it is checked by a maintainer against each service's public documentation | Before the lane starts | A frame that is not listed is `handed_over`, and he types in the view |
+
 ## In scope
 
 - The gate of R-324; the `purchases` table and its states; the limits of a card; the list of payment services'
@@ -98,6 +119,13 @@ state and the receipt's reference.
 16. The limits are changed on the item (L81 rule 21). A higher limit is signed; a lower one needs only the device
     and holds at the next reservation.
 17. Every purchase is a row of the item's use log, with shop and sum, and a line in the brief of that day.
+18. **The limit is offered where it is needed.** The `purchase` card of a card on "Ask me" has one line under its
+    button, "Always at" and the shop's domain. It opens a step of the same sheet: the shop, and two sums as pills,
+    for one purchase (this sum, rounded up to the next ten) and for a month (three times that). Its button signs
+    `vault_choice` with exactly that `CardLimit` and then pays this once. The line is not there for a look-alike,
+    a charge that repeats, a run of the origin `other`, or a shop that a page led to (rule 8). "You may buy at
+    this shop up to 50 without asking", said to a bot, changes nothing: it is answered by a `notice` whose action
+    `open` opens the limits of that card with the shop and the sum filled in, where raising is signed (rule 16).
 
 ## Files
 
@@ -121,6 +149,8 @@ daemon/test/checkout/      apps/shared/Packages/XinuFeatures/Sources/Vault/Purch
 | `unknown.lookup` | integration | Found on the order page or in the mail: `paid`; not found: stays `unknown`, counts against the month, and only a signed `resolve` ends it |
 | `receipt.scrubbed` | integration | The receipt holds the order number and the sum and no card number beyond four digits |
 | `canary.everywhere` | journey | L80's test with a card paid at the fixture shop |
+| `limit.offered` | integration, UI | Rule 18: the line signs a choice with exactly the shop and the two sums shown, and the next purchase inside them has no card; no line on a look-alike, a repeating charge or a run of the origin `other`; the sentence to a bot opens the limits and changes none |
+| `daemon.checkout` | whole daemon | The daemon as `modules.ts` starts it, with the real helper of a test build, the fixture shop and the fake provider: he asks a bot to buy one thing; the cart is read by code and one `purchase` card comes; one signature pays once, and the receipt is a file in the thread; the process is ended after the press and started again, and nothing is pressed a second time; a second purchase under the limit he signed has no card, and one over it asks and says which part; no request to the provider holds a digit of the card beyond four |
 
 ## Gate
 

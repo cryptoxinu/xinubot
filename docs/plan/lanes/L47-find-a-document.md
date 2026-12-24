@@ -24,7 +24,7 @@ and where it could not.
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L47a | 3 | L12, L20a, L23, L36c | 1 to 22 | `daemon/src/find/`, the tool, the `files` card, the helper operation `files.find` | `find.rank.*`, `find.sources.*`, `find.card.*`, `find.pick.*`, `find.fifty`, `find.idle`, `daemon.find` | "Host and services" below |
-| L47b | 3 | E21, L35a, L47a | 23 to 33 | `apps/shared/.../MacFiles/`, `apps/mac-client/.../Finder/`, `daemon/src/find/mac.ts` | `MacFiles*`, `find.mac.*` | "The owner's Mac" below. Built only when E21 says yes |
+| L47b | 3 | E21, L35a, L47a | 23 to 34 | `apps/shared/.../MacFiles/`, `apps/mac-client/.../Finder/`, `daemon/src/find/mac.ts` | `MacFiles*`, `find.mac.*` | "The owner's Mac" below. Built only when E21 says yes |
 
 ## Read first
 
@@ -37,6 +37,27 @@ and where it could not.
   (`MailConnector.attachments`, `read` with `saveAttachments`), L23 (helper `files`, folders with `opened_by:
   helper`), L36 (the part "Files": search and download), L02 (`onCardAnswer`, `POST /blobs`), L09a (card framework),
   L35a (the Mac app's target, store and lock), L08 (load and disk reports); the result of E21
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| Nothing of the search is built. L12, L20a, L23 and L36c are not merged; E21 is open | `PROGRESS.md` | L47a opens when they are merged. A source whose lane is missing is not registered, and `looked` does not name it |
+| The words of the files the bots used (R-173) are kept and read through a port | `daemon/src/bots/file-words.ts` (`fileWords`) | Rule 3 reads the port and stores no words of its own |
+| The helper's `files.stat`, `.list`, `.read`, `.write`, `.move` and `.trash` are in the schema; the helper has no code that asks Spotlight | `proto/schema/helper.json` | `files.find` is added by this lane, in the schema and in the helper |
+| The card kinds are a closed list without `files`; the answer of a card reaches code through the route `/cards/{id}/answer` | `proto/schema/cards.json`, `daemon/src/gateway/mount.ts` (`onCardAnswer`) | The `files` card is a new kind with one handler, and the `Pick` of rule 14 is made there and nowhere else |
+| What cannot be done says so by itself | `daemon/src/tools/types.ts` (`Unsupported`) | A place that cannot be searched is a line of `looked`; the tool has no `notYet` row for it, since the search still answers |
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| The tap on the right file | At each search | Nothing is opened, copied or attached |
+| L47b: "Let my bots look here" on his own Mac, and the folders in the system's panel | Once for a Mac, when a search first offers it (rule 34) | That Mac is not searched; the answer says so |
+| L47b: five real requests at the gate, counted by him | Once | The gate stays open |
+| Nothing else. No folder list for the host, no index to build, no kind to name | | |
 
 ## In scope
 
@@ -191,6 +212,7 @@ the registries of L20 and L36 where they are on. A source whose module is off is
 | 31 | **Several Macs.** Each is a source with its name. The host is never searched through this path; it has its own. |
 | 32 | **Removing the Mac.** Revoking the device or turning the switch off ends its source, its pending searches and its stored picks' right to fetch. Files already copied stay where they were put. |
 | 33 | **Purge and late work.** `find_picks`, `find_pending`, the stored queries and the copies are purge places. A pending search that ends after a purge or after the switch went off writes nothing. |
+| 34 | **The switch is offered where it is missing.** When a search stayed under the bar and a paired Mac of the owner has the switch off, `looked` lists that Mac as `not_allowed_yet` and the card has one line: "I may not look on {name of the Mac}." Shown on that Mac, the line carries the button "Let my bots look here", which is the switch of rule 23 and opens the same panel; on any other device it says on which Mac to tap. It is offered at most once in 7 days for a Mac and never again after "No". So nobody has to find a setting before the first search. |
 
 ## Tasks this lane brings
 
@@ -224,8 +246,9 @@ daemon/test/find/   daemon/test/fixtures/find/ (5,000 invented file records, 50 
 | `find.load` | integration, macOS | A search over a folder of 20,000 files: processor time and memory of our processes within rule 21 |
 | `HelperFindTests` | unit, macOS | `files.find` stays inside its folder, refuses the sensitive list, stops at 3 seconds and 200 hits |
 | `MacFilesNeverRead` | unit, macOS | Each kind on the list of rule 24, by path and by type, is in no result and is refused by `send`, also when asked by path; the two cloud folders are searched only when chosen by name |
+| `find.mac.offered` | integration; UI, Mac | Rule 34: a search under the bar with one Mac switched off: the one line; on that Mac the button and the panel; on the phone the name of the Mac and no button; not a second time within 7 days, never after "No"; a search that found the file offers nothing |
 | `MacFilesSwitch`, `find.mac.offline`, `find.mac.pending` | UI, Mac; integration | Off by default; off drops access; an offline Mac is said with its time, in one card and not also a question; the kept search runs at connect with no model call |
-| `daemon.find` | integration, macOS | The built daemon starts; `find_file.search` answers from the fixture index with every other source off |
+| `daemon.find` | whole daemon, macOS | The daemon as `modules.ts` starts it, with this module, the fixture index and the fake mail. He writes "find the contract we signed with the paper supplier last spring": one `files` card with at most 3 candidates and no file opened. He taps one and "attach it to the draft": the draft holds that file by digest. The same request a week later puts his pick first. A request nothing fits gets the list of places and no weak match. With every other source off, `find_file.search` still answers from the fixture index |
 
 ## Gate
 

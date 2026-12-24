@@ -41,6 +41,25 @@ HTTPS). A **plug-in** is a folder that brings skills, connectors or both.
 - The public MCP specification, revision `2026-07-28`: transports, tools, resources, authorization. Check for a newer
   revision and record which one was built.
 
+## What is there already
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+This part is for L28b; L28a is built (CHANGES 525 to 529).
+
+| Fact | Where | What follows |
+|---|---|---|
+| The proposal kind `extension` is in the closed list of kinds, and a proposal is accepted or rejected in one place | `proto/schema/entities.json`, `daemon/src/bots/proposals.ts` | Rules 33 and 37 use it as built. L28b adds what an accepted `extension` does, not a second kind of card |
+| The routes `/imports`, `/extensions` and `/policy/confirm` and the table `imports` are in the schema | `proto/schema/routes.json`, `store.json` | L28b fills them. It adds no route of its own |
+| What a tool cannot do is told in a typed way: `Unsupported` with `not_built` and the lane that brings it | `daemon/src/tools/types.ts`, `executor.ts` (R-339) | Rule 39 says it that way: a part that waits for the container answers `not_built` with the lane L31, in words "not yet" |
+| Where a folder lives and who copies it is asked of the helper | `system.file_place`, `daemon/src/tools/files/place.ts` | Rule 47 shows what that answered and asks the folder nothing again |
+| Outside requests go through the guarded dialer | `daemon/src/web/` | The git fetch of rule 35 has no other way out |
+| The skill loader and its rows are built; a skill's body is loaded on use | `daemon/src/skills/` | Rule 38 turns instruction-only skills on as rows of that loader. L27b, which lets a bot propose a change to a skill, is not merged |
+
+## What only the owner can give
+| What | When | Without it |
+|---|---|---|
+| The first folder he wants to try, at the live check of Phase 5 | Once L28b is merged | The slice is checked with the made-up folders of the tests only |
+| Nothing else. No account, no key and no setting is needed for a plug-in that brings only skills | | |
+
 ## In scope
 - **L28a.** Connectors, local and remote; the pinned copy; one secret bundle per server; MCP discovery for L36a's flow;
   tools through `tool_search` and `tool_call`; local summaries; per-tool settings; result caps; resources; "Add by
@@ -98,7 +117,7 @@ holds L36's slots. The owner's values go through `POST /secrets/connector.<accou
 ```ts
 interface McpHub extends DeferredSource {        // L28a; L05's registry: search and resolve, operation always 'call'
   servers(ctx: SpaceContext): Promise<ServerLine[]>;               // for the prompt
-  directory(list: () => readonly Listed[]): void;                  // L36b's list, in wire (contracts 13.24)
+  directory(list: () => readonly Listed[]): void;                  // L36b's list, in wire (contracts 13.26)
   stop(server: string, reason: string): Promise<void>;             // L36a calls it before a pause answers
   forget(server: string): Promise<void> }                          // L36a calls it when the row is removed
 interface ServerChild { stdin: Writable; stdout: Readable; stderr: Readable; exited: Promise<number | null>;
@@ -245,7 +264,7 @@ refers to a variable; an undefined name is an error.
 | 36 | The trust screen shows every `TrustItem` with its own switch, all off. Unsupported files, hooks first, and skipped ones are listed. Descriptions are cut to 200 characters; invisible characters are revealed. |
 | 37 | **Installing** is a floor prompt: accepting the proposal takes the approval key over a diff that names the digest. It pins the copy and turns nothing on. Rejecting deletes the copy. |
 | 38 | **Turning on** is a second signed step, `POST /policy/confirm`. Instruction-only skills can be turned on together, without the rest, as L27's `skill:` rows; each has a `localSummary` made as in rule 19, and its body is `untrusted` when loaded. A remote server becomes a connection in the same list, with both signatures of rules 3 and 4, even when the directory knows it. |
-| 39 | **Executable parts** (scripts, bundled local servers) have state `needs_container`: switch disabled, calls answer `unsupported`, until L31's `PluginRunner` runs them, each signed. Such a server can be added alone through L28a. |
+| 39 | **Executable parts** (scripts, bundled local servers) have state `needs_container`: switch disabled, calls answer `not_built` with the lane L31 (the built `Unsupported`, R-339), until L31's `PluginRunner` runs them, each signed. Such a server can be added alone through L28a. |
 | 40 | A hook is listed as "Not supported. It will never run". No code path reads a hook file except to hash and list it. |
 | 41 | The digest is checked at daemon start and before each load or start. A mismatch disables the extension: `notice`. `extensions/` is in no backup set: after a restore each extension and local server is disabled and offered again. |
 | 42 | **Updates** happen only when the owner asks, as a new import with a file diff. New and changed items and tools start off or as `block`; unchanged ones keep their setting. One old copy stays; going back is one signed confirmation. |
@@ -303,9 +322,10 @@ L28a's screens are pages of the one sheet of Connections (CHANGES 529); its card
 | `manifest.order`, `trust.itemised` | unit, integration | the first manifest wins, none works too; every item is listed and off after install |
 | `install.signed` | integration | a device-key accept is refused; nothing works after install alone; skills can be enabled without the rest |
 | `plugin.injection` | integration | the Phase 3 set again, arriving through a plug-in, and 10 more cases in its texts (ST-58); a skill's description is not in the prefix, its body is `untrusted` (ST-83) |
-| `parts.need_container` | integration | a script and a bundled local server answer `unsupported`, before and after every signature |
+| `parts.need_container` | integration | a script and a bundled local server answer `not_built` with the lane L31, before and after every signature, and the bot says "not yet" and never "I cannot" |
 | `digest.checked`, `update.blocks_new`, `remove.complete`, `import.crash` | integration | one changed byte disables; after a restore everything is off and offered again; new and changed items off or blocked; going back works; no file, bundle, setting or grant is left; the service sees the revocation; a kill at each step gives rule 46 |
 | `TrustScreenTests` | UI, iPhone and Mac | all items, hooks, long command lines and odd characters in full |
+| `daemon.plugin` | whole daemon | The daemon as `modules.ts` starts it, with a made-up folder of two skills, one script and one hook: a paired app posts the import, the card comes, the install is signed, and nothing works yet; the two skills are turned on with one signature and a bot finds and loads one, its body `untrusted`; the script answers "not yet" with its lane; the hook file was hashed and never opened again; one byte changed on disk disables the extension at the next start with one `notice`; Remove leaves no file, no row of a skill and no grant |
 
 ## Gate
 **List A, slice L28a**

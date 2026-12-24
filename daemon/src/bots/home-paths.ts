@@ -20,7 +20,8 @@ export type HomeKind =
   | 'note'
   | 'journal'
   | 'skill'
-  | 'automation';
+  | 'automation'
+  | 'house';
 
 const SLUG = '[a-z0-9][a-z0-9-]{0,63}';
 /** The name `house` is kept for the house (`isBotSlug`). */
@@ -48,10 +49,11 @@ const KINDS: readonly [HomeKind, string, number?][] = [
   ['journal', `bots/${BOT}/journal/\\d{4}-\\d{2}-\\d{2}\\.md`],
   ['skill', `(?:bots/${BOT}/)?skills/${SLUG}/${BELOW}`],
   ['automation', `bots/${BOT}/automations/${SLUG}/${BELOW}`],
+  ['house', 'house/rooms\\.json'],
 ];
 const TABLE = KINDS.map(([kind, form, cap]) => ({ kind, form: new RegExp(`^${form}$`), cap }));
 /** The folders that hold such files. `rules/` belongs to the policy engine, whose copy of the policy it is. */
-export const HOME_FOLDERS = ['owner', 'spaces', 'bots', 'skills'] as const;
+export const HOME_FOLDERS = ['owner', 'spaces', 'bots', 'skills', 'house'] as const;
 
 const MAX_PATH = 400;
 export const MAX_TEXT = 500_000;
