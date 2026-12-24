@@ -96,11 +96,14 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
    new version. For an item the host cannot open, it becomes a pending version that is dropped at the item's next
    opening if it was the same.
 7. A new value for a known site and user name is a new version; ten are kept.
-8. A sign-in code is found only with words of signing in around it, is removed and not kept, and `codes` counts it.
+8. A sign-in code is found only with the words of a code that is good once around it (R-313), is removed and not kept,
+   and `codes` counts it.
 9. With no owner key yet, the envelope is sealed to the host key and marked `provisional` (R-313).
 10. When the helper cannot be reached, a message with a find is answered `unavailable` and not stored.
 11. The store refuses a block of the owner's in which the redactor still finds something; the gateway then takes
     what the redactor names as a `note` and writes again.
+11a. **Files under `home/`** go through the same intake (R-311, point 7): the owner's edits on a route and in a proposal
+    before the write, an edit by hand at the next look, with a line and Undo. A value that anybody else writes is refused.
 
 ### L80a: the chip and its taps
 12. The event of the message carries the chip's data: item, kind, title, hint.
@@ -175,8 +178,9 @@ proto/schema/{store,helper,routes}.json
 | `redact.three_faults` | unit | Rule 18, each with the case from the study |
 
 **The canary test.** One made-up value of each kind goes in by each way this lane has (typed, pasted, dictated text,
-"Save this", a card answer with text, a shared text). Then the test searches for each value, whole and in its usual
-spellings, in: the database and its write-ahead file, the index, every blob, `home/` and its git objects, every log
+"Save this", a card answer with text, a shared text, a file under `home/`, a second message), and is typed as unsent
+text, as the title of a thread and as the name of a file, where nothing is kept. Then the test searches for each value, whole and in its usual
+spellings, in: the database and its write-ahead file, every table that its schema names, the index, every blob, `home/` and its git objects, every log
 and the egress log, the audit rows, a crash text forced after the seal, a backup set opened with the test's key,
 every request to the fake provider, every notice, the outbox and the mirror of both fake apps, and the helper's and
 the daemon's memory after the seal, by a dump in the test build. It passes with 0 hits outside the envelope. L81,
