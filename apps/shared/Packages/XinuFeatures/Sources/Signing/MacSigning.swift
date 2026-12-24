@@ -1,6 +1,8 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuSeal
 import XinuSync
 import XinuVerify
 
@@ -15,7 +17,7 @@ struct MacSigning<Content: View>: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       TimelineView(.periodic(from: .now, by: 1)) { _ in
-        SealHead(words: "Xinu Bot", time: model.approval.flatMap(timeLeft))
+        SealHead("Xinu Bot", time: model.approval.flatMap(timeLeft))
       }
       ScrollViewReader { scroll in
         ScrollView {

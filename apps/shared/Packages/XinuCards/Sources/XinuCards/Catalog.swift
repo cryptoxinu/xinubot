@@ -44,7 +44,7 @@ struct ErasedModule {
 }
 
 @MainActor
-struct LoadedCard {
+package struct LoadedCard {
   let look: CardLook
   let actions: (CardStatus) -> [CardAction]
   let row: (CardContext) -> AnyView
@@ -106,7 +106,7 @@ public final class Catalog {
   public var kinds: Set<String> { Set(modules.keys) }
 
   /// Nil for an unknown kind, a body that cannot be read and a card from the wrong creator. The fallback is shown then.
-  func load(_ card: CardRecord) -> LoadedCard? {
+  package func load(_ card: CardRecord) -> LoadedCard? {
     guard card.createdBy == Self.creator(of: card.body) else { return nil }
     return modules[card.kind]?.load(card)
   }

@@ -1,7 +1,6 @@
 #if DEBUG
   import Foundation
   import Synchronization
-  import XinuCards
   import XinuFeatures
   import XinuPlatform
   import XinuProtocol

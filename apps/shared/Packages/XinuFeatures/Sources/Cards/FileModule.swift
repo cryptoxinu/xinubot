@@ -1,3 +1,4 @@
+import Look
 import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers

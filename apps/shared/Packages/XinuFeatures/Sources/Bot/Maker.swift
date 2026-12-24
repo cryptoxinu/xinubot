@@ -1,5 +1,5 @@
+import Look
 import SwiftUI
-import XinuCards
 import XinuCompat
 
 /// A new bot in two steps: how it looks, then its name and its job in one sentence. It only collects; `make` gets what

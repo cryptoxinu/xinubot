@@ -1,7 +1,7 @@
 import SwiftUI
 import Testing
 
-@testable import XinuCards
+@testable import Look
 
 /// The parts of the look beside the pictures of them in `Pictures`.
 @MainActor @Suite struct PictureTests {
@@ -62,6 +62,12 @@ import Testing
         RoundButton("Back", "chevron.left", id: "f") {}
         RoundButton("Close", "xmark", place: .flat, id: "g") {}
         NamePill(mara, state: .working, line: "Comparing 3 shops", id: "h") {}
+      }
+      NamePill(poppy, title: "Trip to Utrecht", state: .idle, id: "k") {}
+      ButtonRow(spacing: 24) {
+        QuietAction(.undo, id: "l") {}
+        QuietAction(.stop, id: "m") {}
+        QuietAction(to: Text(verbatim: "All 14 rows"), id: "n") {}
       }
       ThreePills(["Always", "Ask me", "Never"], picked: 1, id: "i") { _ in }
       NeedPill(count: 3, bots: [poppy, mara, ledger], id: "j") {}

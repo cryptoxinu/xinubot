@@ -1,6 +1,6 @@
 #if DEBUG
+  import Look
   import SwiftUI
-  import XinuCards
   import XinuFeatures
   import XinuProtocol
   import XinuSync

@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 
@@ -96,7 +97,7 @@ public struct CanDoPlace: View {
     ListAndItem(desk: desk) {
       HeaderBar {
       } middle: {
-        NamePill(bot, state: .idle, title: "What \(bot.name) can do", id: "can_do.title") {
+        NamePill(bot, title: "What \(bot.name) can do", state: .idle, id: "can_do.title") {
           desk.back()
         }
       } trailing: {

@@ -40,26 +40,26 @@ extension EnvironmentValues {
   @Entry public var headerLead: CGFloat = 0
 }
 
-/// The bot of a chat. While it works, the pill grows a line that names the task.
+/// The bot of a chat, or a page that it made: its face, and its name or the title of the page. While it works, the pill
+/// grows a line that names the task.
 public struct NamePill: View {
   private let bot: BotLook
+  private let title: String?
   private let state: AvatarState
   private let line: String?
-  private let title: String
   private let id: String
   private let action: () -> Void
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  /// `title` stands in the place of the bot's name on a page about the bot.
   public init(
-    _ bot: BotLook, state: AvatarState, line: String? = nil, title: String? = nil, id: String,
+    _ bot: BotLook, title: String? = nil, state: AvatarState, line: String? = nil, id: String,
     action: @escaping () -> Void
   ) {
     self.bot = bot
+    self.title = title
     self.state = state
     self.line = line
-    self.title = title ?? bot.name
     self.id = id
     self.action = action
   }
@@ -76,7 +76,7 @@ public struct NamePill: View {
               bot, state: state, size: isLive ? Size.Avatar.headerLive : Size.Avatar.header,
               isHead: true)
             VStack(alignment: .leading, spacing: 0) {
-              Text(verbatim: title)
+              Text(verbatim: title ?? bot.name)
                 .font(isLive ? Letters.second.medium : Letters.message.medium)
                 .foregroundStyle(Tint.ink)
               if let line, !isLargest {
@@ -101,7 +101,7 @@ public struct NamePill: View {
     .accessibilityElement(children: .ignore)
     .accessibilityAddTraits([.isButton, .isHeader])
     .accessibilityLabel(
-      [title, state.word, line].compactMap(\.self).joined(separator: ", ")
+      [title, bot.name, state.word, line].compactMap(\.self).joined(separator: ", ")
     )
     .accessibilityHint("Opens its page")
     .accessibilityIdentifier(id)
@@ -111,7 +111,7 @@ public struct NamePill: View {
   private var beside: some View {
     HStack(spacing: Space.paragraph) {
       Avatar(bot, state: state, size: Size.Avatar.macHeader, isHead: true)
-      Text(verbatim: title).font(Letters.row).foregroundStyle(Tint.ink).layoutPriority(1)
+      Text(verbatim: title ?? bot.name).font(Letters.row).foregroundStyle(Tint.ink).layoutPriority(1)
       if let line {
         Text(verbatim: line).font(Letters.row.weight(.regular)).foregroundStyle(Tint.text2)
           .transition(.opacity)

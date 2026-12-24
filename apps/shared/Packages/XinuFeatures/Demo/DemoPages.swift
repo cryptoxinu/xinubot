@@ -1,6 +1,6 @@
 #if DEBUG
+  import Look
   import SwiftUI
-  import XinuCards
   import XinuFeatures
 
   /// Pages whose data no contract has yet, filled with samples, so that the design can be seen and judged. Nothing in

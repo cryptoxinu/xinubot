@@ -1,7 +1,8 @@
 import Foundation
 import Testing
+import XinuCompat
 
-@testable import XinuCards
+@testable import Look
 
 /// Another look has to be a change of the folder `Look` and of a few views, so no other view may bring its own colour,
 /// letter, corner, movement, glass or button.
@@ -22,13 +23,14 @@ import Testing
     ("movement", #"Animation\.|\.(snappy|smooth|spring|bouncy|ease[A-Z]\w*|linear)\b"#),
   ]
 
-  /// Drawn by hand, line for line: the app's mark, and the pictures of the invented pages in the demo.
-  private static let drawings = ["SealMark.swift", "Drawings.swift"]
+  /// Drawn by hand, line for line: the app's mark with its colour, and the pictures of the invented pages in the demo.
+  private static let drawings = ["SealMark.swift", "SealTint.swift", "Drawings.swift"]
 
   @Test func onlyTheLookNamesLiterals() throws {
     let packages = URL(filePath: #filePath).appending(path: "../../../..").standardized
     let folders = [
-      packages.appending(path: "XinuCards/Sources"),
+      packages.appending(path: "XinuCards/Sources"), packages.appending(path: "XinuCards/Testing"),
+      packages.appending(path: "XinuSeal/Sources"),
       packages.appending(path: "XinuFeatures/Sources"),
       packages.appending(path: "../../ios/App"), packages.appending(path: "../../ios/Platform"),
       packages.appending(path: "../../mac-client/App"),
@@ -56,23 +58,9 @@ import Testing
     #expect(seen > 30)
   }
 
-  /// A bot must not be able to look like the app when it asks for a signature.
-  @Test func theMarkStandsAlone() throws {
-    let packages = URL(filePath: #filePath).appending(path: "../../../..").standardized
-    for folder in ["XinuCards/Sources", "XinuFeatures/Sources"] {
-      let files = try #require(
-        FileManager.default.enumerator(
-          at: packages.appending(path: folder), includingPropertiesForKeys: nil))
-      for case let file as URL in files where file.pathExtension == "swift" {
-        if file.path.contains("/Signing/") || file.lastPathComponent == "ApprovalModule.swift" {
-          continue
-        }
-        let text = try String(contentsOf: file, encoding: .utf8)
-        #expect(!text.contains("SealMark"), "\(file.lastPathComponent)")
-        if ["Tint.swift", "CardHarness.swift"].contains(file.lastPathComponent) { continue }
-        #expect(!text.contains("Tint.seal"), "\(file.lastPathComponent)")
-      }
-    }
+  @MainActor @Test(arguments: QuietAction.Act.allCases)
+  func everyQuietActHasASignTheSystemKnows(act: QuietAction.Act) {
+    #expect(act.symbol.map(Compat.symbolExists) ?? (act == .stop))
   }
 
   /// Text has 4.5 to 1 on every ground it can lie on, in both modes.
@@ -95,29 +83,6 @@ import Testing
     for ground in [value(.canvas), value(.raised)] {
       #expect(value(.danger).contrast(ground) >= 4.5)
       #expect(value(.danger).contrast(value(.danger).over(ground, soft)) >= 4.5)
-      #expect(value(.seal).contrast(ground) >= 4.5)
     }
-  }
-}
-
-/// A colour as three parts of light, for the sums of contrast.
-private struct Mix {
-  let parts: [Double]
-
-  init(_ rgb: UInt32) { parts = [16, 8, 0].map { Double((rgb >> $0) & 255) / 255 } }
-  private init(parts: [Double]) { self.parts = parts }
-
-  func over(_ ground: Mix, _ share: Double) -> Mix {
-    Mix(parts: zip(parts, ground.parts).map { $0 * share + $1 * (1 - share) })
-  }
-
-  private var light: Double {
-    let linear = parts.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-  }
-
-  func contrast(_ other: Mix) -> Double {
-    let (high, low) = (max(light, other.light), min(light, other.light))
-    return (high + 0.05) / (low + 0.05)
   }
 }

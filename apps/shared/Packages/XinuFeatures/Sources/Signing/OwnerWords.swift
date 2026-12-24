@@ -1,5 +1,4 @@
 import Foundation
-import XinuCards
 import XinuProtocol
 
 /// What the owner's own signed requests do, in full sentences.

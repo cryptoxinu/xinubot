@@ -18,7 +18,9 @@ targets:
       - package: XinuPlatform
         product: XinuPlatform
       - package: XinuSync
+      - package: Look
       - package: XinuCards
+        product: XinuCards
       - package: XinuFeatures
         product: XinuFeatures
       # Everything in it is inside `#if DEBUG`, so a release build links an empty module.
@@ -54,6 +56,8 @@ packages:
     path: ../shared/Packages/XinuPlatform
   XinuSync:
     path: ../shared/Packages/XinuSync
+  Look:
+    path: ../shared/Packages/Look
   XinuCards:
     path: ../shared/Packages/XinuCards
   XinuFeatures:

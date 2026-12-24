@@ -1,6 +1,6 @@
 import Testing
 
-@testable import XinuCards
+@testable import Look
 
 /// A row of a comparison is read aloud as one sentence, with the same facts as the columns.
 @MainActor @Suite struct OfferTableTests {

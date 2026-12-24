@@ -22,12 +22,12 @@ public enum Space {
   public static let xxl: CGFloat = 40
   /// Beside the buttons of the first screen.
   public static let welcome: CGFloat = 34
-  static let bubbleSide: CGFloat = Compat.isPhone ? 16 : 14
+  public static let bubbleSide: CGFloat = Compat.isPhone ? 16 : 14
   /// One more than the design names, for the system sets a line without the space that a browser puts around it.
-  static let bubbleEdge: CGFloat = Compat.isPhone ? 10 : 9
+  public static let bubbleEdge: CGFloat = Compat.isPhone ? 10 : 9
   /// The Mac sets the space between lines below each of them, so its letters start lower.
-  static let bubbleTop: CGFloat = Compat.isPhone ? bubbleEdge : 10
-  static let bubbleFoot: CGFloat = Compat.isPhone ? bubbleEdge : 6
+  public static let bubbleTop: CGFloat = Compat.isPhone ? bubbleEdge : 10
+  public static let bubbleFoot: CGFloat = Compat.isPhone ? bubbleEdge : 6
   /// Between two paragraphs of one bubble.
   public static let paragraph: CGFloat = 7
   /// From the edge of the phone to a bubble.
@@ -47,18 +47,18 @@ public enum Corner {
   public static let panel: CGFloat = 16
   public static let macSheet: CGFloat = 28
   public static let macRow: CGFloat = 12
-  static let key: CGFloat = 7
-  static let siteIcon: CGFloat = 5
-  static let fileKind: CGFloat = 8
-  static let shapeCell: CGFloat = 20
-  static let pinned: CGFloat = 22
+  public static let key: CGFloat = 7
+  public static let siteIcon: CGFloat = 5
+  public static let fileKind: CGFloat = 8
+  public static let shapeCell: CGFloat = 20
+  public static let pinned: CGFloat = 22
 }
 
 public enum Size {
   /// The smallest thing a finger hits, and the smallest for a pointer.
   public static let touch: CGFloat = 44
   public static let pointer: CGFloat = 24
-  static let target: CGFloat = Compat.isPhone ? touch : pointer
+  public static let target: CGFloat = Compat.isPhone ? touch : pointer
 
   public enum Avatar {
     public static let inline: CGFloat = 20
@@ -120,30 +120,30 @@ public enum Size {
   public static let bubbleShare: CGFloat = 0.85
   public static let ownerShare: CGFloat = 0.71
   public static let linkCard: CGFloat = 222
-  static let linkPicture: CGFloat = 118
+  public static let linkPicture: CGFloat = 118
   public static let document: CGFloat = 300
-  static let paper: CGFloat = 196
+  public static let paper: CGFloat = 196
   /// The tallest picture in a talk, and the usual width of one.
   public static let picture: CGFloat = 260
   public static let pictureWidth: CGFloat = 232
 
   public static let rosterRow: CGFloat = 68
   public static let row: CGFloat = 60
-  static let pageCard: CGFloat = 108
-  static let tile: CGFloat = 40
-  static let tileSmall: CGFloat = 32
-  static let key: CGFloat = 26
-  static let mark: CGFloat = 22
-  static let emptyRing: CGFloat = 9
-  static let factLabel: CGFloat = 74
-  static let voicePlay: CGFloat = 30
-  static let shapeCell: CGFloat = 64
-  static let shapeAvatar: CGFloat = 44
-  static let colourDot: CGFloat = 36
+  public static let pageCard: CGFloat = 108
+  public static let tile: CGFloat = 40
+  public static let tileSmall: CGFloat = 32
+  public static let key: CGFloat = 26
+  public static let mark: CGFloat = 22
+  public static let emptyRing: CGFloat = 9
+  public static let factLabel: CGFloat = 74
+  public static let voicePlay: CGFloat = 30
+  public static let shapeCell: CGFloat = 64
+  public static let shapeAvatar: CGFloat = 44
+  public static let colourDot: CGFloat = 36
   public static let line: CGFloat = 0.5
   /// The stroke beside a quotation.
-  static let quote: CGFloat = 3
-  static let bar: CGFloat = 4
+  public static let quote: CGFloat = 3
+  public static let bar: CGFloat = 4
   public static let tableColumn: CGFloat = 220
   public static let tableRowsInThread = 6
 }
@@ -168,7 +168,7 @@ public enum Motion {
   }
 
   /// How far a bubble rises when it arrives.
-  static let rise: CGFloat = 8
+  public static let rise: CGFloat = 8
 }
 
 extension AnyTransition {
@@ -188,6 +188,6 @@ public enum Fade {
   public static let changedLine = 0.1
   /// How far a number that must stay on one line may shrink.
   public static let shrink = 0.5
-  static let pressed = 0.7
-  static let disabled = 0.4
+  public static let pressed = 0.7
+  public static let disabled = 0.4
 }

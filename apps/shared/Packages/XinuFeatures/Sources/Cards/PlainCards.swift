@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
@@ -57,9 +58,8 @@ public enum TableModule: CardModule {
       } else {
         TableGrid(rows: [model.columns] + model.rows, limit: limit)
         if let limit, model.rows.count > limit {
-          WordButton(.ink, id: "table.all", action: context.open) {
-            Text("All \(model.rows.count) rows")
-          }
+          QuietAction(
+            to: Text("All \(model.rows.count) rows"), id: "table.all", action: context.open)
         }
       }
     }

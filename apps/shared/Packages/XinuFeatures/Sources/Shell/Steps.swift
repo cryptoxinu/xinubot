@@ -1,5 +1,5 @@
+import Look
 import SwiftUI
-import XinuCards
 
 /// A calm page: a few words in the middle and its buttons at the bottom.
 struct Steps<Content: View, Buttons: View>: View {
