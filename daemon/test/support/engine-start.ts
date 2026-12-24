@@ -394,6 +394,18 @@ export function setPolicy(x: EngineTest, key: string, value: unknown): void {
   });
 }
 
+/** The owner's phone, whose time zone days and months follow. */
+export function phone(x: EngineTest, zone: string): void {
+  x.tx((t) => {
+    t.prepare('DELETE FROM devices').run();
+    t.prepare(
+      `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities,
+         last_seen_at, time_zone, created_at) VALUES ('dev_00000000000000000000000001', 'p', 'phone', 0, 'enrolled', 'p', 'k',
+         '[]', '[]', 1, ?, 1)`,
+    ).run([zone]);
+  });
+}
+
 interface NewRun {
   thread: string;
   parent?: string;
