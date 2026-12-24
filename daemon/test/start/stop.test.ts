@@ -94,19 +94,23 @@ test('stop.deadline: the engine is told at once and has time to write, whatever 
   let told = -1;
   const daemon = await f.start(
     [
-      fakeModule('engine', {
-        core: true,
-        work: (_, tried) => {
-          tried.signal.addEventListener('abort', () => (told = f.clock.now() - began));
-          return Promise.resolve();
-        },
-        stop: async (deadline) => {
-          await new Promise<void>((resolve) => void f.clock.setTimer(1, resolve));
-          assert.ok(deadline - f.clock.now() >= 1_000);
-          f.host?.store.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'engine' } }));
-          flushed.push('engine');
-        },
-      }),
+      ...['one', 'two', 'three', 'four'].map((name) => fakeModule(name, { core: true, stop: hang })),
+      {
+        stopMs: 3_000,
+        module: fakeModule('engine', {
+          core: true,
+          work: (_, tried) => {
+            tried.signal.addEventListener('abort', () => (told = f.clock.now() - began));
+            return Promise.resolve();
+          },
+          stop: async (deadline) => {
+            await new Promise<void>((resolve) => void f.clock.setTimer(1, resolve));
+            assert.ok(deadline - f.clock.now() >= 2_500);
+            f.host?.store.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'engine' } }));
+            flushed.push('engine');
+          },
+        }),
+      },
       fakeModule('gate', { core: true, stop: hang }),
       fakeModule('mail', { stop: hang }),
       fakeModule('files', { stop: hang }),

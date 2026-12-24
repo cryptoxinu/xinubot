@@ -4,6 +4,10 @@ import { calls, says } from '../../src/world/story.ts';
 import { newWorld } from '../../src/world/world.ts';
 
 const MINUTE_MS = 60_000;
+/** What a send that is under way has, at a pause, a cancel and a stop. */
+const SEND_MS = 2000;
+/** `Supervisor.orderly` of Xinu Host. */
+const HOST_WAITS_MS = 10_000;
 
 test('composition.pause_mid_dispatch: what is under way ends, and what waits goes out only after the owner resumed', async (t) => {
   const w = await newWorld(t, {
@@ -78,4 +82,52 @@ test('composition.restart_paused: a daemon that comes back paused stays paused a
   );
   // What was held still waits for the owner's word.
   assert.equal(w.outside.done.length, 0);
+});
+
+test('composition.stop_mid_send: an orderly stop lets a send that is under way end, and its receipt is kept', async (t) => {
+  const w = await newWorld(t, { turns: [calls('fixture_post', { op: 'send', text: 'the first' })] });
+  const run = await w.ask('Tell them when lunch is.');
+  await w.runIs(run, 'needs_owner');
+  const post = await w.actionOf(run);
+  w.outside.hold();
+  await w.approve(w.phone, post);
+  await w.outside.arrived(1);
+  const stopped = w.stop();
+  await w.sees('the stop has begun', () =>
+    w.phone.call('GET', '/health').then(
+      () => false,
+      () => true,
+    ),
+  );
+  w.outside.release();
+  await stopped;
+  // Known before the end, so nobody has to look it up and the owner is asked nothing.
+  assert.equal((await w.action(post))['state'], 'confirmed');
+  w.provider.add(says('They know.'));
+  await w.start();
+  await w.runIs(run, 'succeeded');
+  assert.deepEqual([w.outside.texts(), w.outside.looks], [['the first'], 0]);
+  w.provider.check();
+  assert.deepEqual(await w.faults(), []);
+});
+
+test('composition.stop_hung_send: a send that never ends is cut after two seconds, and the whole stop stays in its time', async (t) => {
+  const w = await newWorld(t, { turns: [calls('fixture_post', { op: 'send', text: 'the first' })] });
+  const run = await w.ask('Tell them when lunch is.');
+  await w.runIs(run, 'needs_owner');
+  const post = await w.actionOf(run);
+  w.outside.hold();
+  await w.approve(w.phone, post);
+  await w.outside.arrived(1);
+  const began = performance.now();
+  await w.stop();
+  const ms = performance.now() - began;
+  assert.ok(ms >= SEND_MS, `it was cut after ${ms} ms`);
+  // Xinu Host asks, and sends a signal that ends it only after these.
+  assert.ok(ms < HOST_WAITS_MS, `it took ${ms} ms`);
+  assert.equal((await w.action(post))['state'], 'unconfirmed', 'and that was written down');
+  w.outside.release();
+  await w.start();
+  await w.actionIs(post, 'confirmed');
+  assert.deepEqual(w.outside.texts(), ['the first']);
 });

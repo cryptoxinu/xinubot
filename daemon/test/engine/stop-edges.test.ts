@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { Receipt } from '@xinu/proto';
 import type { InputEvent } from '../../src/engine/module.ts';
 import { Wakes } from '../../src/engine/wakes.ts';
 import {
@@ -352,34 +353,57 @@ test('start.paused_mark', async (t) => {
 });
 
 test('stop.signals', async (t) => {
-  const x = await engineStart(t);
-  const w = await atWork(x);
-  const a = await allowed(x, w);
-  x.worker.next.push(untilStopped);
-  const other = x.say(x.thread(), 'Hello');
-  await rest();
-  // An effect that listens, as every one with a request does.
-  let listens = false;
-  const sent = w.ctx.effects.dispatch(
-    a.id,
-    (_, signal) =>
-      new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => reject(new Error('aborted')));
-        listens = true;
-      }),
-  );
-  await until('the effect is on its way', () => listens);
-  assert.equal(x.state(a.id), 'dispatched');
-  const stopped = x.e.stop();
-  assert.ok(w.ctx.signal.aborted);
-  await stopped;
-  await sent;
-  assert.equal(x.state(a.id), 'unconfirmed', 'its result was written before the end');
-  // Neither run is over: the next start goes on with them.
-  assert.deepEqual([x.run(w.run.id).state, x.run(other).state], ['running', 'running']);
-  const calls = x.worker.seen.length;
-  await x.crash();
-  assert.equal(x.worker.seen.length, calls + 2);
+  // An effect that listens, as every one with a request does. `by`: the run, or the engine for the owner's card.
+  for (const by of ['run', 'card'] as const)
+    for (const answers of [true, false])
+      await t.test(`a send of the ${by} that ${answers ? 'ends in time' : 'does not end'}`, async (t) => {
+        const x = await engineStart(t);
+        setPolicy(x, 'undo_seconds', 0);
+        const w = await atWork(x);
+        let cutAt: number | null = null;
+        let out = false;
+        const answer = Promise.withResolvers<Receipt>();
+        const listens = (signal: AbortSignal): Promise<Receipt> => {
+          signal.addEventListener('abort', () => {
+            cutAt = x.clock.now();
+            answer.reject(new Error('aborted'));
+          });
+          out = true;
+          return answer.promise;
+        };
+        let id: string;
+        if (by === 'run') {
+          id = (await allowed(x, w)).id;
+          void w.ctx.effects.dispatch(id, (_, signal) => listens(signal)).catch(() => undefined);
+        } else {
+          x.service.listens = listens;
+          id = (await draftSend(x, w.ctx)).action.id;
+          x.approve(id);
+        }
+        await until('the effect is on its way', () => out);
+        x.worker.next.push(untilStopped);
+        const other = x.say(x.thread(), 'Hello');
+        await rest();
+        assert.equal(x.state(id), 'dispatched');
+
+        const from = x.clock.now();
+        let over = false;
+        const stopped = x.e.stop().then(() => (over = true));
+        assert.ok(w.ctx.signal.aborted, 'the worker hears of it at once');
+        await x.clock.advance(1999);
+        assert.deepEqual([cutAt, over], [null, false], 'what is on its way has two seconds, as in a pause');
+        if (answers) answer.resolve({ level: 'submitted', ref: {}, at: x.clock.now() });
+        else await x.clock.advance(1);
+        await stopped;
+        // Its result was written before the end.
+        assert.deepEqual([x.state(id), cutAt], answers ? ['confirmed', null] : ['unconfirmed', from + 2000]);
+        // Neither run is over: the next start goes on with them.
+        assert.deepEqual([x.run(w.run.id).state, x.run(other).state], ['running', 'running']);
+        const calls = x.worker.seen.length;
+        x.service.listens = null;
+        await x.crash();
+        assert.equal(x.worker.seen.length, calls + 2);
+      });
 });
 
 test('wakes.one_throws', async () => {
