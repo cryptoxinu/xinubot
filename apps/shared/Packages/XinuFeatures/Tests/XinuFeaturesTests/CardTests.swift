@@ -97,6 +97,12 @@ import XinuSync
     // The screen for signing in comes with a later lane. Until then there is no button that does nothing.
     #expect(buttons(catalog) == [nil, "open_link", nil, nil])
     #expect(buttons(Catalog(registrations + [.surface(SignInSample.self)]))[0] == "sign_in")
+    // What is over, left out or not begun asks nothing of the owner.
+    for state in [ProgressStep.State.done, .skipped, .todo] {
+      var step = card.steps[1]
+      step.state = state
+      #expect(step.button(in: catalog) == nil)
+    }
     #expect(card.steps[0].shownNote == "It asks for a sign-in")
     #expect(card.steps[2].shownNote?.count == 80)
   }
