@@ -11,7 +11,7 @@ import { docTool } from '../tools/doc/doc.ts';
 import { sheetTool } from '../tools/sheet/sheet.ts';
 import type {} from '../tools/shell/module.ts';
 import type { SandboxRunner } from '../tools/shell/runner.ts';
-import { DocFiles, type EntryIndex } from './index.ts';
+import { DocFiles, type EntryIndex, type FilesPlace } from './index.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
 
@@ -36,6 +36,8 @@ export interface DocumentsOptions {
   folder: string;
   /** The search that the entries go to. It comes with L12; without it files are read and nothing is indexed. */
   search?: (h: Host) => EntryIndex | null;
+  /** Takes the place where a purge finds what this module keeps. It comes with L12 too. */
+  places?: (h: Host, place: FilesPlace) => void;
   /** For tests on machines that have no sandbox. */
   sandbox?: SandboxRunner;
 }
@@ -103,6 +105,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         ...{ clock: h.clock, store: () => h.store, newId: idMaker(h.clock) },
         search: () => o.search?.(h) ?? null,
       });
+      o.places?.(h, references.purgePlace());
       const made = new DocumentReader({
         ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job) },
         parser: new ParserProcess({ folder: o.folder, sandbox: () => o.sandbox ?? proven(h) }),

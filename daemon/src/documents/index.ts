@@ -30,6 +30,16 @@ export interface PlaceItem {
   preview: string;
 }
 
+/** What the purge of the memory (L12) needs of this module. */
+export interface FilesPlace {
+  name: string;
+  ids: readonly string[];
+  find: (text: string) => Promise<PlaceItem[]>;
+  read: (refs: string[]) => Promise<{ item: PlaceItem; text: string }[]>;
+  remove: (refs: string[], tombstoneId: string, digests: string[]) => Promise<void>;
+  derived: (refs: string[]) => Promise<{ items: PlaceItem[]; digests: string[] }>;
+}
+
 interface DocFilesParts {
   clock: Clock;
   store: () => Store;
@@ -38,19 +48,40 @@ interface DocFilesParts {
   search: () => EntryIndex | null;
 }
 
+/** A reading that is under way: what was purged meanwhile must not come back with its result (rule 14). */
+export interface Reading {
+  gone: Set<string>;
+}
+const keyOf = (space: string, { thread = '', place }: Reference): string => `${space} ${thread} ${place}`;
+
 /** The references to documents that bots have read, and their entries for the search (L45, rules 13 and 14). */
 export class DocFiles {
   readonly #p: DocFilesParts;
+  readonly #readings = new Set<Reading>();
 
   constructor(p: DocFilesParts) {
     this.#p = p;
   }
 
-  /** Notes that this file was read. Answers its id, and whether entries of these bytes are still to be made. */
-  note(f: Read): { id: string; wantsEntries: boolean } {
+  begin(): Reading {
+    const reading: Reading = { gone: new Set() };
+    this.#readings.add(reading);
+    return reading;
+  }
+  end(reading: Reading): void {
+    this.#readings.delete(reading);
+  }
+
+  /**
+   * Notes that this file was read. Answers its id, and whether entries of these bytes are still to be made; null when
+   * the file was purged while it was read.
+   */
+  note(f: Read, reading: Reading): { id: string; wantsEntries: boolean } | null {
     const { clock, newId, store } = this.#p;
     const { place, thread = null } = f.reference;
+    if (reading.gone.has(keyOf(f.space, f.reference))) return null;
     return store().tx((t) => {
+      if (!isThere(t, f.reference)) return null;
       const [labels, name] = [JSON.stringify(f.labels), t.clean(f.name)];
       const there = t
         .prepare(
@@ -64,9 +95,10 @@ export class DocFiles {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).run([id, f.space, thread, f.kind, place, name, f.tag, labels, clock.now()]);
       else
-        t.prepare('UPDATE doc_files SET kind = ?, name = ?, tag = ?, labels = ? WHERE id = ?').run([
-          ...[f.kind, name, f.tag, labels, id],
-        ]);
+        // One that was asked for by its digest alone keeps the name it came with.
+        t.prepare(
+          'UPDATE doc_files SET kind = ?, name = coalesce(?, name), tag = ?, labels = ? WHERE id = ?',
+        ).run([...[f.kind, f.name === f.tag ? null : name, f.tag, labels, id]]);
       const isIndexed = there?.['indexed_tag'] === f.tag && there['labels'] === labels;
       return { id, wantsEntries: !isIndexed && this.#p.search() !== null && mayIndex(t, f.reference) };
     });
@@ -81,7 +113,7 @@ export class DocFiles {
           `SELECT indexed_tag FROM doc_files WHERE space = ? AND ifnull(thread_id, '') = ? AND place = ?`,
         )
         .get([space, reference.thread ?? '', reference.place]);
-      return row?.['indexed_tag'] !== tag && mayIndex(r, reference);
+      return row?.['indexed_tag'] !== tag && isThere(r, reference) && mayIndex(r, reference);
     });
   }
 
@@ -106,6 +138,11 @@ export class DocFiles {
     store().tx((t) => t.prepare('UPDATE doc_files SET indexed_tag = ? WHERE id = ?').run([f.tag, id]));
   }
 
+  isKept(id: string): boolean {
+    return this.#p
+      .store()
+      .readTx((r) => r.prepare('SELECT 1 AS n FROM doc_files WHERE id = ?').get([id]) !== undefined);
+  }
   #has(id: string, f: Read): boolean {
     return this.#p.store().readTx((r) => {
       const row = r.prepare('SELECT tag FROM doc_files WHERE id = ?').get([id]);
@@ -117,7 +154,15 @@ export class DocFiles {
     const search = this.#p.search();
     for (const id of ids) {
       search?.drop(t, id);
-      t.prepare('DELETE FROM doc_files WHERE id = ?').run([id]);
+      const row = t.prepare('DELETE FROM doc_files WHERE id = ? RETURNING space, thread_id, place').get([id]);
+      if (row === undefined) continue;
+      const {
+        space,
+        thread_id: thread,
+        place,
+      } = row as { space: string; thread_id: string | null; place: string };
+      const key = keyOf(space, { place, ...(thread === null ? {} : { thread }) });
+      for (const reading of this.#readings) reading.gone.add(key);
     }
   }
 
@@ -140,14 +185,7 @@ export class DocFiles {
   }
 
   /** As a place of the purge (L12, `PurgePlace`). The entries themselves are rows of the search and go with it. */
-  purgePlace(): {
-    name: string;
-    ids: readonly string[];
-    find(text: string): Promise<PlaceItem[]>;
-    read(refs: string[]): Promise<{ item: PlaceItem; text: string }[]>;
-    remove(refs: string[], tombstoneId: string, digests: string[]): Promise<void>;
-    derived(refs: string[]): Promise<{ items: PlaceItem[]; digests: string[] }>;
-  } {
+  purgePlace(): FilesPlace {
     const { store } = this.#p;
     const rows = (sql: string, ...args: string[]) => store().readTx((r) => r.prepare(sql).all(args));
     const itemOf = (row: Record<string, unknown>): PlaceItem => ({
@@ -196,6 +234,12 @@ export class DocFiles {
         }),
     };
   }
+}
+
+/** The store still has it, when it is kept there. */
+function isThere(r: Reader, { place }: Reference): boolean {
+  if (!place.startsWith('blob:')) return true;
+  return r.prepare('SELECT 1 AS n FROM blobs WHERE sha256 = ?').get([place.slice(5)]) !== undefined;
 }
 
 /** A folder gives entries unless what the owner signed for it says no. */

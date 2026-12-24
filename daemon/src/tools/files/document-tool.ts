@@ -4,7 +4,7 @@ import type { Answer } from '../../documents/reader.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 import { readEffect, readFacts, readOnce } from './outside.ts';
-import { type FileParts, facts } from './parts.ts';
+import { type FileParts, bytes, facts } from './parts.ts';
 
 /** A file on this Mac, or one of a cloud account. */
 interface Given {
@@ -42,11 +42,9 @@ export function documentTool(o: {
     { source, ...args }: Given & JsonObject,
     ctx: ToolContext,
   ): Promise<ToolResult> {
-    const { path, account, fileId } = source;
-    if (path === undefined && account !== undefined && fileId !== undefined)
+    const path = localPath(source);
+    if (path === null)
       return { content: [], origin: 'system', labels: NOTHING, isError: true, notYet: 'online' };
-    if (path === undefined || account !== undefined || fileId !== undefined)
-      throw new XinuError('invalid_argument', 'source is {path}, or {account, fileId} for a file online');
     const { known, ...got } = await o.read(op, path, args, ctx);
     if ('fault' in got) {
       const { code, message } = got.fault;
@@ -72,9 +70,22 @@ export function documentTool(o: {
       },
     },
     run: (op, given, ctx) => readOnce(ctx, () => run(op, given as Given & JsonObject, ctx)),
-    facts: (_, given, ctx) =>
-      readFacts(o.files(), { path: (given as Given).source.path ?? '', says: 'Read this file' }, ctx),
+    facts(_, given, ctx) {
+      const { source } = given as Given;
+      const path = localPath(source);
+      return path === null
+        ? // No account is touched, as the answer is that this is not built.
+          Promise.resolve({ ...NO_RISK, target: { file: source.fileId ?? '' }, payload: bytes('') })
+        : readFacts(o.files(), { path, says: 'Read this file' }, ctx);
+    },
     summary: () => o.summary,
   };
 }
+/** Null for a file online. */
+function localPath({ path, account, fileId }: Given['source']): string | null {
+  if (path !== undefined && account === undefined && fileId === undefined) return path;
+  if (path === undefined && account !== undefined && fileId !== undefined) return null;
+  throw new XinuError('invalid_argument', 'source is {path}, or {account, fileId} for a file online');
+}
+const NO_RISK = { subject: null, risks: [], account: null, machine: 'host' };
 const NOTHING = { spaces: [], private: false, untrusted: false, privateSources: [] };

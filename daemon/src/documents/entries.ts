@@ -18,18 +18,17 @@ class Taken {
   isWhole = true;
   /** False when nothing more fits. */
   add(e: EntryDraft): boolean {
-    const entry = {
-      at: short(e.at, 100),
-      title: short(e.title, 200),
-      text: e.text.slice(0, ENTRY_CAPS.each),
-    };
+    const title = short(e.title, 200);
+    // The title counts too.
+    const most = ENTRY_CAPS.each - title.length;
+    const entry = { at: short(e.at, 100), title, text: e.text.slice(0, most) };
     // In bytes, as the limit of the file is.
     const size = Buffer.byteLength(entry.text) + Buffer.byteLength(entry.title);
     if (this.entries.length >= ENTRY_CAPS.entries || size > this.#left) {
       this.isWhole = false;
       return false;
     }
-    if (e.text.length > ENTRY_CAPS.each) this.isWhole = false;
+    if (e.text.length > most) this.isWhole = false;
     this.#left -= size;
     this.entries.push(entry);
     return true;
