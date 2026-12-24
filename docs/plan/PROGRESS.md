@@ -70,7 +70,7 @@ Trial data only. No real account is connected.
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
-| L11 | Bots and spaces | todo | | | | | | | | |
+| L11 | Bots and spaces | done | | | | | | | | |
 | L12 | Memory | todo | | | | | | | | |
 | L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
 | L27a | Skills: the loader | todo | | | | | | | | Needs only L07 and L11 (R-387). Registers the name `skill.teach`, which L89a fills |

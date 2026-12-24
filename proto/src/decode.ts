@@ -3,6 +3,7 @@ import common from '../schema/common.json' with { type: 'json' };
 import entities from '../schema/entities.json' with { type: 'json' };
 import events from '../schema/events.json' with { type: 'json' };
 import helper from '../schema/helper.json' with { type: 'json' };
+import recipe from '../schema/recipe.json' with { type: 'json' };
 import routes from '../schema/routes.json' with { type: 'json' };
 import signing from '../schema/signing.json' with { type: 'json' };
 import type { Json, JsonObject } from '../gen/ts/index.ts';
@@ -18,7 +19,7 @@ import {
 } from './schema.ts';
 import { overLimit } from './validator.ts';
 
-const files = { cards, common, entities, events, helper, routes, signing };
+const files = { cards, common, entities, events, helper, recipe, routes, signing };
 const schema = buildSchema(files as unknown as RawSchema);
 
 export class DecodeError extends Error {}

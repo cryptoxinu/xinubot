@@ -1,3 +1,4 @@
+import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
@@ -33,6 +34,7 @@ export const modules = (o: {
   { module: helperModule(o), whenPaused: true },
   { module: modelsModule() },
   { module: agentLoopModule() },
+  { module: botsModule({ dir: o.dir }), whenPaused: true },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },

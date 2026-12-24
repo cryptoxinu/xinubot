@@ -4,6 +4,7 @@ import type {
   ApprovalBody,
   ApprovalCard,
   ApprovalDecision,
+  BotRecord,
   GrantBody,
   Json,
   JsonObject,
@@ -13,10 +14,12 @@ import type {
   OwnerBody,
   RouteId,
 } from '@xinu/proto';
+import { botsModule } from '../../src/bots/module.ts';
 import type { Engine } from '../../src/engine/engine.ts';
 import { engineModule, registerEffect } from '../../src/engine/module.ts';
 import { type Reader, epochOf, readAction, readRun } from '../../src/engine/rows.ts';
 import type { Action, Run, RunContext } from '../../src/engine/types.ts';
+import { RunWorkspaces } from '../../src/engine/workspace.ts';
 import type { DaemonModule, Host, ModuleEntry, PortMap, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
@@ -34,6 +37,7 @@ import { routes } from '../../src/routes.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, SqlValue, Tx } from '../../src/store/index.ts';
 import { unionLabels } from '../../src/store/tx.ts';
+import { Tools } from '../../src/tools/registry.ts';
 import type { Health } from '../../src/works.ts';
 import { type Call, fixtureSpecs, fixtureSubjects } from '../fakes/fixture-tools.ts';
 import { Counting } from './counting.ts';
@@ -142,11 +146,15 @@ export interface PolicyTest {
   signedRoute(
     id: RouteId,
     body: JsonObject,
-    o?: { params?: Record<string, string>; by?: Signer; grants?: SignedAuthority[] },
+    o?: { params?: Record<string, string>; by?: Signer; grants?: SignedAuthority[]; beside?: JsonObject },
   ): Promise<JsonObject>;
   auditRows(kind?: string): { n: number; kind: string; body: JsonObject }[];
 }
 
+/** The bots of a test that names no others. */
+const BOTS = ['primary', 'main', 'other', 'writer', 'nobody', 'ada'].map((slug): BotRecord => ({
+  ...{ slug, name: slug, state: 'active', primary: slug === 'primary', spaces: ['work', 'personal'] },
+}));
 const ACCOUNTS = [
   ['mail', 'mail'],
   ['slack', 'slack'],
@@ -170,6 +178,8 @@ export async function policyStart(
   o: {
     wire?: (h: Host) => void;
     more?: (DaemonModule | ModuleEntry)[];
+    /** `real`: the module of the bots with its files, in place of a list. */
+    bots?: (() => BotRecord[]) | 'real';
     /** The real tools: `wire` provides the labels, and these modules bring what it calls. */
     tools?: (dir: DataDir) => DaemonModule[];
   } = {},
@@ -181,6 +191,13 @@ export async function policyStart(
   const { clock } = f;
   let host: Host | null = null;
   let running: Running | null = null;
+  /** Of the core tools the real bots want no more than this. */
+  const workspaces = fakeModule('workspaces', {
+    wire: (h) => {
+      const parts = { blobs: () => h.port('blobs'), store: () => h.store };
+      h.provide('workspace', new RunWorkspaces({ dataRoot: f.dir.root, ...parts }));
+    },
+  });
   const fakes = fakeModule('fakes', {
     core: true,
     wire(h) {
@@ -191,6 +208,8 @@ export async function policyStart(
       for (const spec of fixtureSpecs(service, () => clock.now())) registerEffect(spec);
       fixtureSubjects();
       o.wire?.(h);
+      if (o.bots === 'real') h.provide('toolRegistry', new Tools());
+      else h.provide('botList', { list: o.bots ?? (() => BOTS) });
     },
   });
   const port = <K extends keyof PortMap>(k: K): PortMap[K] => {
@@ -212,6 +231,9 @@ export async function policyStart(
       fakes,
       { module: policyModule({ dir: f.dir }), whenPaused: true },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
+      ...(o.bots === 'real'
+        ? [{ module: botsModule({ dir: f.dir }), whenPaused: true as const }, { module: workspaces }]
+        : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),
     ]);
@@ -465,12 +487,13 @@ export async function policyStart(
       const h = routes.get(id);
       if (h === undefined) throw new Error(`nobody serves ${id}`);
       const { params = {}, query = {}, body } = q;
-      const { response } = tx((t) => h.handle(t, { params, query, body }, c, undefined));
+      const prepared = await h.prepare?.({ params, query, body }, c);
+      const { response } = tx((t) => h.handle(t, { params, query, body }, c, prepared));
       await h.after?.(response, c);
       return response as T;
     },
     signedRoute(id, body, more = {}) {
-      const { by = p.phone, params = {}, grants } = more;
+      const { by = p.phone, params = {}, grants, beside } = more;
       const full = {
         ...{
           v: 1,
@@ -481,7 +504,7 @@ export async function policyStart(
         },
         ...body,
       } as unknown as OwnerBody;
-      const sent = { authority: by.sign(full), ...(grants === undefined ? {} : { grants }) };
+      const sent = { ...beside, authority: by.sign(full), ...(grants === undefined ? {} : { grants }) };
       return p.route(id, { params, body: sent }, p.context(by, full));
     },
     auditRows: (kind) =>

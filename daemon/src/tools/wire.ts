@@ -30,8 +30,10 @@ export function wireTools(h: Host): { tools: Tools; labels: ThreadLabels; execut
       log: () => h.log,
       mayUse: (bot, tool, operation) => {
         const own = tools.all().find((t) => t.name === tool);
-        // Reading is not in that list: the policy judges it by other things.
-        return own?.operations[operation]?.effect === 'read' || mayUse(store(), bot, tool, operation);
+        const effect = own?.operations[operation]?.effect;
+        // Only effects outside are in that list: reads and writes inside follow the space (L11, rule 20).
+        const isInside = typeof effect === 'string' && effect !== 'external_effect';
+        return isInside || mayUse(store(), bot, tool, operation);
       },
     }),
   );
