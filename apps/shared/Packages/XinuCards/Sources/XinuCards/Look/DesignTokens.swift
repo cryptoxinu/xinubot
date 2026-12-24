@@ -25,6 +25,9 @@ public enum Space {
   static let bubbleSide: CGFloat = Compat.isPhone ? 16 : 14
   /// One more than the design names, for the system sets a line without the space that a browser puts around it.
   static let bubbleEdge: CGFloat = Compat.isPhone ? 10 : 9
+  /// The Mac sets the space between lines below each of them, so its letters start lower.
+  static let bubbleTop: CGFloat = Compat.isPhone ? bubbleEdge : 10
+  static let bubbleFoot: CGFloat = Compat.isPhone ? bubbleEdge : 6
   /// Between two paragraphs of one bubble.
   public static let paragraph: CGFloat = 7
   /// From the edge of the phone to a bubble.
@@ -59,6 +62,8 @@ public enum Size {
 
   public enum Avatar {
     public static let inline: CGFloat = 20
+    /// In a fact on the signing sheet of the Mac.
+    public static let fact: CGFloat = 18
     /// Before a word in a sentence.
     public static let sentence: CGFloat = 24
     public static let header: CGFloat = 28
@@ -82,6 +87,8 @@ public enum Size {
   public static let sidebar: CGFloat = 280
   public static let panel: CGFloat = 452
   public static let panelWide: CGFloat = 600
+  /// The narrowest that a page beside the talk can be laid out for.
+  public static let panelLeast: CGFloat = 520
   public static let macSheet: CGFloat = 560
   public static let list: CGFloat = 372
 

@@ -23,10 +23,13 @@ public struct EntryView {
   let onChange: (TextChange) -> Void
   /// Return on a hardware keyboard. Shift and Return make a new line.
   let onSubmit: () -> Void
+  /// Files that were pasted on the Mac.
+  let onFiles: ([URL]) -> Void
 
   public init(
     text: Binding<String>, isFocused: Binding<Bool>, label: String, maxLines: Int = 8,
-    onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void
+    onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void,
+    onFiles: @escaping ([URL]) -> Void = { _ in }
   ) {
     _text = text
     _isFocused = isFocused
@@ -34,6 +37,7 @@ public struct EntryView {
     self.maxLines = maxLines
     self.onChange = onChange
     self.onSubmit = onSubmit
+    self.onFiles = onFiles
   }
 }
 
@@ -157,7 +161,17 @@ public struct EntryView {
       let view = EntryTextView()
       view.delegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
-      view.font = .systemFont(ofSize: 15)
+      view.onFiles = { [weak coordinator = context.coordinator] in
+        coordinator?.parent.onFiles($0)
+      }
+      view.onFocus = { [weak coordinator = context.coordinator] isFocused in
+        guard let coordinator, coordinator.parent.isFocused != isFocused else { return }
+        coordinator.parent.isFocused = isFocused
+      }
+      view.wantsFocus = { [weak coordinator = context.coordinator] in
+        coordinator?.parent.isFocused == true
+      }
+      view.font = .systemFont(ofSize: 14)
       view.isRichText = false
       view.importsGraphics = false
       view.allowsUndo = true
@@ -180,7 +194,13 @@ public struct EntryView {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
       if view.string != text, !view.hasMarkedText() { view.string = text }
-      if isFocused, let window = view.window, window.firstResponder !== view {
+      let isEnabled = context.environment.isEnabled
+      if view.isEditable != isEnabled {
+        view.isEditable = isEnabled
+        view.isSelectable = isEnabled
+        if !isEnabled, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
+      }
+      if isFocused, isEnabled, let window = view.window, window.firstResponder !== view {
         window.makeFirstResponder(view)
       }
     }
@@ -219,14 +239,52 @@ public struct EntryView {
         parent.text = view.string
       }
 
-      public func textDidBeginEditing(_ notification: Notification) { parent.isFocused = true }
-      public func textDidEndEditing(_ notification: Notification) { parent.isFocused = false }
     }
   }
 
   public final class EntryTextView: NSTextView {
     var onSubmit: () -> Void = {}
+    var onFiles: ([URL]) -> Void = { _ in }
+    var wantsFocus: () -> Bool = { false }
+    var onFocus: (Bool) -> Void = { _ in }
     private(set) var isPasting = false
+
+    public override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      if wantsFocus() { window?.makeFirstResponder(self) }
+    }
+
+    public override func becomeFirstResponder() -> Bool {
+      report(super.becomeFirstResponder(), true)
+    }
+    public override func resignFirstResponder() -> Bool {
+      report(super.resignFirstResponder(), false)
+    }
+
+    /// Told after the change, which may itself come out of an update of the views.
+    private func report(_ did: Bool, _ isFocused: Bool) -> Bool {
+      if did { Task { onFocus(isFocused) } }
+      return did
+    }
+
+    /// Tab leads on to the next control. A message has no use for a tab.
+    public override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
+    public override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
+
+    /// A file that is dropped here goes to the talk behind this field, and not its path into the text.
+    public override var acceptableDragTypes: [NSPasteboard.PasteboardType] {
+      super.acceptableDragTypes.filter { !Self.files.contains($0) }
+    }
+
+    private static let files: Set<NSPasteboard.PasteboardType> = [
+      .fileURL, NSPasteboard.PasteboardType("NSFilenamesPboardType"),
+    ]
+
+    public override func paste(_ sender: Any?) {
+      let options = [NSPasteboard.ReadingOptionKey.urlReadingFileURLsOnly: true]
+      let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: options)
+      if let urls = urls as? [URL], !urls.isEmpty { onFiles(urls) } else { super.paste(sender) }
+    }
 
     /// Every paste, drop and service ends here.
     public override func readSelection(

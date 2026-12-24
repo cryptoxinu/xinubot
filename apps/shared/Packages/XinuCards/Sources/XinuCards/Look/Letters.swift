@@ -12,11 +12,19 @@ public enum Letters {
   public static let lead = Compat.letters(.title3, phone: 19, mac: 18).semibold
   /// A task that reads as a note, and the words of the big pill.
   public static let note = Compat.letters(.body, phone: 17, mac: 15)
+  /// A sentence with pills, on the Mac.
+  public static let sentence = Compat.letters(.title3, phone: 19, mac: 17).medium
   /// Nothing in a talk names this one: it is set once, around all of it.
   public static let message = Compat.letters(.callout, phone: 16, mac: 15)
+  /// What the owner writes.
+  public static let entry = Compat.letters(.callout, phone: 16, mac: 14)
   public static let row = Compat.letters(.callout, phone: 16, mac: 14).medium
   /// The line of a row, facts on a sheet, the words of a pill.
   public static let second = Compat.letters(.subheadline, phone: 15, mac: 13)
+  /// The words of a pill and of an act beside it, the step under a talk, a fact on a sheet.
+  public static let act = Compat.letters(.subheadline, phone: 15, mac: 14)
+  /// A step of a task.
+  static let step = Compat.letters(.callout, phone: 16, mac: 16)
   /// Lines in small cards and tables.
   public static let detail = Compat.letters(.subheadline, phone: 14, mac: 13)
   public static let small = Compat.letters(.footnote, phone: 13, mac: 12)
@@ -34,6 +42,7 @@ public enum Letters {
   /// Symbols: in a round button, in a tile, beside a word, at the end of a row.
   static let headerSymbol = Compat.letters(.body, phone: 18, mac: 14)
   static let tileSymbol = Compat.letters(.body, phone: 18, mac: 16)
+  static let check = Compat.letters(.caption, phone: 12, mac: 13).medium
   static let fieldSymbol = Compat.letters(.callout, phone: 15, mac: 13).medium
   static let wordSymbol = Compat.letters(.footnote, phone: 14, mac: 12)
   static let chevron = Compat.letters(.footnote, phone: 12, mac: 10).semibold

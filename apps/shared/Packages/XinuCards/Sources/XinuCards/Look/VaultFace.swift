@@ -129,11 +129,14 @@ public struct CardFace: View {
   private let name: String
   private let ending: String
   private let until: String
+  private let isSmall: Bool
 
-  public init(name: String, ending: String, until: String) {
+  /// The small one stands beside a list on the Mac.
+  public init(name: String, ending: String, until: String, isSmall: Bool = false) {
     self.name = name
     self.ending = ending
     self.until = until
+    self.isSmall = isSmall
   }
 
   nonisolated static let colours = [Color(rgb: 0x22355F), Color(rgb: 0x4A6FC0)]
@@ -142,20 +145,23 @@ public struct CardFace: View {
   public var body: some View {
     let shape = RoundedRectangle(cornerRadius: 16)
     VStack(alignment: .leading) {
-      Text(verbatim: name).font(Letters.message.semibold)
+      Text(verbatim: name).font(.system(size: 16, weight: .semibold))
       Spacer(minLength: 0)
       RoundedRectangle(cornerRadius: 6).fill(Self.chip).frame(width: 36, height: 26)
       Spacer(minLength: 0)
       HStack(alignment: .firstTextBaseline) {
-        Text(verbatim: "•••• " + ending).font(Letters.note.medium.monospaced()).tracking(0.5)
+        Text(verbatim: "•••• " + ending).font(
+          .system(size: 17, weight: .medium, design: .monospaced)
+        )
+        .tracking(0.5)
         Spacer(minLength: 0)
-        Text(verbatim: until).font(Letters.small).opacity(0.85)
+        Text(verbatim: until).font(.system(size: 13)).opacity(0.85)
       }
     }
     .dynamicTypeSize(.large)
     .foregroundStyle(Color.white)
     .padding(.horizontal, 18).padding(.vertical, 14)
-    .frame(width: 236, height: 149)
+    .frame(width: isSmall ? 210 : 236, height: isSmall ? 132 : 149)
     .background(
       LinearGradient(colors: Self.colours, startPoint: .topLeading, endPoint: .bottomTrailing),
       in: shape

@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// One of several things to choose from: a key with a letter, and the choice.
 public struct ChoiceRow: View {
@@ -35,7 +36,7 @@ public struct ChoiceRow: View {
           .multilineTextAlignment(.leading)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
-      .frame(minHeight: Size.touch)
+      .frame(minHeight: Compat.isPhone ? Size.touch : Size.choice)
     }
     .buttonStyle(RowStyle())
     .accessibilityAddTraits(state == .picked ? .isSelected : [])
@@ -157,9 +158,9 @@ public struct ThreePills: View {
           Text(title).font(Letters.second.medium)
             .foregroundStyle(index == picked ? Tint.onInk : Tint.ink)
             .padding(.horizontal, Space.s)
-            .frame(maxWidth: .infinity, minHeight: Size.touch)
+            .frame(maxWidth: .infinity, minHeight: Self.height)
             .background(
-              index == picked ? Tint.ink : Tint.fill, in: .rect(cornerRadius: Size.touch / 2))
+              index == picked ? Tint.ink : Tint.fill, in: .rect(cornerRadius: Self.height / 2))
         }
         .buttonStyle(RowStyle())
         .accessibilityAddTraits(index == picked ? .isSelected : [])
@@ -167,4 +168,5 @@ public struct ThreePills: View {
       }
     }
   }
+  private static var height: CGFloat { Compat.isPhone ? Size.touch : 34 }
 }

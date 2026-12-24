@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// Side by side, and one below the other at the largest text sizes, where two columns would break every word.
 struct Abreast<Content: View>: View {
@@ -69,7 +70,8 @@ public struct GroupLabel: View {
       if let note { Text(verbatim: note).font(Letters.small).foregroundStyle(Tint.text2) }
     }
     .foregroundStyle(Tint.ink)
-    .padding(.horizontal, Space.page).padding(.top, Corner.menu).padding(.bottom, Space.xs)
+    .padding(.horizontal, Space.page)
+    .padding(.top, Compat.isPhone ? Corner.menu : Space.card).padding(.bottom, Space.xs)
   }
 }
 
@@ -91,8 +93,8 @@ public struct FactRow<Value: View>: View {
         .frame(width: textSize.isAccessibilitySize ? nil : width, alignment: .leading)
       value.foregroundStyle(Tint.ink).frame(maxWidth: .infinity, alignment: .leading)
     }
-    .font(Letters.second)
-    .padding(.vertical, Corner.tile)
+    .font(Letters.act)
+    .padding(.vertical, Compat.isPhone ? Corner.tile : Space.ten)
     .accessibilityElement(children: .combine)
   }
 }
@@ -194,7 +196,7 @@ public struct StepRow: View {
       Group {
         switch state {
         case .done:
-          Image(systemName: "checkmark").font(Letters.caption.medium).foregroundStyle(Tint.text2)
+          Image(systemName: "checkmark").font(Letters.check).foregroundStyle(Tint.text2)
         case .now: Avatar(bot, state: .working, size: Size.mark)
         case .toCome:
           Circle().strokeBorder(Tint.faint, lineWidth: Self.ring)
@@ -206,7 +208,7 @@ public struct StepRow: View {
       .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
       .frame(width: mark, height: mark)
       .accessibilityHidden(true)
-      text.font(state == .now ? Letters.message.medium : Letters.message)
+      text.font(state == .now ? Letters.step.medium : Letters.step)
         .foregroundStyle(state == .now ? Tint.ink : Tint.text2)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -275,7 +277,7 @@ public struct PlaceRow<End: View>: View {
     .accessibilityElement(children: .combine)
   }
 
-  private static var height: CGFloat { Size.pillLarge }
+  private static var height: CGFloat { Compat.isPhone ? 52 : 44 }
 }
 
 /// One offer beside others: what it is and where it was seen, and what it costs with what comes on top.

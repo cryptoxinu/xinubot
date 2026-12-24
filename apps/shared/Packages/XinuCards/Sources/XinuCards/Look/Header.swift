@@ -6,6 +6,7 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
   private let leading: Leading
   private let middle: Middle
   private let trailing: Trailing
+  @Environment(\.headerLead) private var lead
 
   public init(
     @ViewBuilder leading: () -> Leading = { EmptyView() },
@@ -20,7 +21,7 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
   public var body: some View {
     // Closer than the container's own distance the shapes would flow into each other at rest.
     GlassEffectContainer(spacing: Space.xs) {
-      HStack(spacing: Space.s) {
+      HStack(spacing: Compat.isPhone ? Space.s : Space.tight) {
         leading
         middle
         Spacer(minLength: 0)
@@ -29,8 +30,14 @@ public struct HeaderBar<Leading: View, Middle: View, Trailing: View>: View {
     }
     // The name grows downwards while its bot works, and the page below stays where it is.
     .frame(minHeight: Compat.isPhone ? Size.headerLive : Size.header, alignment: .top)
-    .padding(.horizontal, Space.l).padding(.top, Size.headerTop)
+    .padding(.leading, lead).padding(.horizontal, Compat.isPhone ? Space.l : Space.m)
+    .padding(.top, Compat.isPhone ? Size.headerTop : Size.Mac.headerTop)
   }
+}
+
+extension EnvironmentValues {
+  /// How much of the header at its left belongs to buttons that the window draws over it.
+  @Entry public var headerLead: CGFloat = 0
 }
 
 /// The bot of a chat. While it works, the pill grows a line that names the task.
@@ -38,18 +45,21 @@ public struct NamePill: View {
   private let bot: BotLook
   private let state: AvatarState
   private let line: String?
+  private let title: String
   private let id: String
   private let action: () -> Void
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+  /// `title` stands in the place of the bot's name on a page about the bot.
   public init(
-    _ bot: BotLook, state: AvatarState, line: String? = nil, id: String,
+    _ bot: BotLook, state: AvatarState, line: String? = nil, title: String? = nil, id: String,
     action: @escaping () -> Void
   ) {
     self.bot = bot
     self.state = state
     self.line = line
+    self.title = title ?? bot.name
     self.id = id
     self.action = action
   }
@@ -59,24 +69,30 @@ public struct NamePill: View {
     let isLargest = textSize.isAccessibilitySize
     let height = isLargest ? Size.headerLargest : isLive ? Size.headerLive : Size.header
     Button(action: action) {
-      HStack(spacing: Space.s) {
-        Avatar(
-          bot, state: state, size: isLive ? Size.Avatar.headerLive : Size.Avatar.header,
-          isHead: true)
-        VStack(alignment: .leading, spacing: 0) {
-          Text(verbatim: bot.name)
-            .font(isLive ? Letters.second.medium : Letters.message.medium)
-            .foregroundStyle(Tint.ink)
-          if let line, !isLargest {
-            Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2)
-              .transition(.opacity)
+      Group {
+        if Compat.isPhone {
+          HStack(spacing: Space.s) {
+            Avatar(
+              bot, state: state, size: isLive ? Size.Avatar.headerLive : Size.Avatar.header,
+              isHead: true)
+            VStack(alignment: .leading, spacing: 0) {
+              Text(verbatim: title)
+                .font(isLive ? Letters.second.medium : Letters.message.medium)
+                .foregroundStyle(Tint.ink)
+              if let line, !isLargest {
+                Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2)
+                  .transition(.opacity)
+              }
+            }
           }
+          .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+          .padding(.leading, Space.s).padding(.trailing, isLive ? Corner.menu : Space.l)
+          .frame(minHeight: height)
+        } else {
+          beside
         }
-        .lineLimit(1)
       }
-      .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-      .padding(.leading, Space.s).padding(.trailing, isLive ? Corner.menu : Space.l)
-      .frame(minHeight: height)
+      .lineLimit(1)
       .contentShape(.capsule)
       .floating(.pill)
     }
@@ -85,10 +101,24 @@ public struct NamePill: View {
     .accessibilityElement(children: .ignore)
     .accessibilityAddTraits([.isButton, .isHeader])
     .accessibilityLabel(
-      [bot.name, state.word, line].compactMap(\.self).joined(separator: ", ")
+      [title, state.word, line].compactMap(\.self).joined(separator: ", ")
     )
     .accessibilityHint("Opens its page")
     .accessibilityIdentifier(id)
+  }
+
+  /// On the Mac the task stands beside the name, and the pill keeps its height.
+  private var beside: some View {
+    HStack(spacing: Space.paragraph) {
+      Avatar(bot, state: state, size: Size.Avatar.macHeader, isHead: true)
+      Text(verbatim: title).font(Letters.row).foregroundStyle(Tint.ink).layoutPriority(1)
+      if let line {
+        Text(verbatim: line).font(Letters.row.weight(.regular)).foregroundStyle(Tint.text2)
+          .transition(.opacity)
+      }
+    }
+    .padding(.leading, Space.tight).padding(.trailing, Space.m)
+    .frame(height: Size.header)
   }
 }
 
@@ -100,9 +130,10 @@ public struct TitlePill: View {
   public init(_ title: LocalizedStringKey) { self.title = title }
 
   public var body: some View {
-    Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink).lineLimit(1)
+    Text(title).font(Compat.isPhone ? Letters.message.medium : Letters.row)
+      .foregroundStyle(Tint.ink).lineLimit(1)
       .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-      .padding(.horizontal, Corner.menu)
+      .padding(.horizontal, Compat.isPhone ? Corner.menu : Space.card)
       .frame(minHeight: textSize.isAccessibilitySize ? Size.headerLargest : Size.header)
       .floating(.pill)
       .accessibilityAddTraits(.isHeader)
@@ -163,6 +194,7 @@ public struct Hero: View {
       Avatar(bot, state: state, size: size)
       HeroWords(title: title, line: line).padding(.top, Space.card)
     }
+    .frame(maxWidth: Compat.isPhone ? .infinity : Size.Mac.hero)
     .frame(maxWidth: .infinity).padding(.horizontal, Space.xl)
   }
 }
@@ -237,15 +269,27 @@ public struct NeedPill: View {
 
   public var body: some View {
     Button(action: action) {
-      HStack(spacing: Space.ten) {
-        AvatarStack(bots: bots, size: Size.Avatar.inbox)
-        Text(count == 1 ? "1 needs you" : "\(count) need you").font(Letters.message.medium)
-        Image(systemName: "chevron.right").font(Letters.chevron).accessibilityHidden(true)
+      let words: LocalizedStringKey = count == 1 ? "1 needs you" : "\(count) need you"
+      Group {
+        if Compat.isPhone {
+          HStack(spacing: Space.ten) {
+            AvatarStack(bots: bots, size: Size.Avatar.inbox)
+            Text(words).font(Letters.message.medium)
+            Image(systemName: "chevron.right").font(Letters.chevron).accessibilityHidden(true)
+          }
+          .padding(.leading, Space.ten).padding(.trailing, Corner.menu)
+          .frame(minHeight: Size.needPill)
+        } else {
+          HStack(spacing: Space.s) {
+            AvatarStack(bots: Array(bots.prefix(1)), size: Size.Avatar.inline)
+            Text(words).font(Letters.detail.medium)
+          }
+          .padding(.leading, Corner.tileSmall).padding(.trailing, Space.m)
+          .frame(minHeight: Size.Mac.needPill)
+        }
       }
       .foregroundStyle(Tint.onInk)
       .dynamicTypeSize(...DynamicTypeSize.accessibility3)
-      .padding(.leading, Space.ten).padding(.trailing, Corner.menu)
-      .frame(minHeight: Size.needPill)
       .background(Tint.ink, in: .capsule)
     }
     .buttonStyle(RowStyle()).accessibilityIdentifier(id)

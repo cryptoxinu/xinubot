@@ -42,7 +42,7 @@ public enum PillSize: Sendable {
   var font: Font {
     switch self {
     case .small: Letters.detail.medium
-    case .regular: Letters.second.medium
+    case .regular: Letters.act.medium
     case .large: Letters.note.medium
     }
   }
@@ -169,7 +169,7 @@ extension WordButton where Words == Text {
 
 struct WordStyle: ButtonStyle {
   var kind = WordKind.quiet
-  var font = Letters.second.medium
+  var font = Letters.act.medium
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -210,9 +210,24 @@ public struct WordMenu<Words: View, Items: View>: View {
     Menu {
       items
     } label: {
-      words.font(Letters.second.medium).foregroundStyle(Tint.text2).target(drawn: Size.pointer)
+      words.font(Letters.act.medium).foregroundStyle(Tint.text2).target(drawn: Size.pointer)
     }
-    .buttonStyle(.plain).accessibilityIdentifier(id)
+    .menuIndicator(.hidden).buttonStyle(.plain).accessibilityIdentifier(id)
+  }
+}
+
+/// A choice that can be changed, as a word that leads on.
+public struct ChoiceWord: View {
+  private let words: LocalizedStringKey
+
+  public init(_ words: LocalizedStringKey) { self.words = words }
+
+  public var body: some View {
+    HStack(spacing: Space.xs) {
+      Text(words)
+      Image(systemName: "chevron.down").font(Letters.chevron).accessibilityHidden(true)
+    }
+    .foregroundStyle(Tint.ink)
   }
 }
 

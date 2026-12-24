@@ -16,7 +16,7 @@ public struct ProgressLine: View {
     HStack(spacing: Space.ten) {
       Avatar(bot, state: state, size: Size.Avatar.header)
       if let words {
-        Text(verbatim: words).font(Letters.second).foregroundStyle(Tint.text2)
+        Text(verbatim: words).font(Letters.act).foregroundStyle(Tint.text2)
           .contentTransition(.opacity)
       }
     }
