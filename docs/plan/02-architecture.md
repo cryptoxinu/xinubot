@@ -840,7 +840,7 @@ The bot keeps anything the owner gives it, and saves it without being told (R-31
 - **Paying with a card** runs through one gate: the final page read by code, a reservation against the card's
   limits, one press, and an unclear result looked up and never repeated (L83).
 - **One vault for each installation.** A hosted installation has its own items, keys and choices; nothing of one is
-  visible to another (section 3 of `08-rulings.md`, part 16).
+  visible to another (R-240 to R-256).
 
 ## 10. Reaching the world, in order of preference
 
