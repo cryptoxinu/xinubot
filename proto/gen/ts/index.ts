@@ -93,7 +93,7 @@ export interface Attachment {
   sha256: string;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -851,6 +851,7 @@ export interface RecordChanged {
 
 export interface PausedOrResumed {
   by: string;
+  nextExpectedAt?: Millis;
 }
 
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
@@ -892,6 +893,7 @@ export interface EarlierCopy {
   id: string;
   state: string;
   at: Millis;
+  to?: string;
 }
 
 /** One of the two: what this card settles (R-144). */
@@ -1508,7 +1510,13 @@ export interface PolicyPendingAnswer {
   automations?: AutomationRef[];
 }
 
-/** authority is of kind policy or folder; grants hold the signed bodies of grants. */
+/** lines holds keys of the lines of an edited file; without it the whole change is declined. */
+export interface PolicyDeclineRequest {
+  clientOpId: ClientOpId;
+  lines?: string[];
+}
+
+/** authority is of kind policy or folder; grants hold the signed bodies of a sheet, or beside authority those of an edited grants file. */
 export interface PolicyConfirmRequest {
   clientOpId: ClientOpId;
   authority?: OwnerSigned;
@@ -1820,10 +1828,11 @@ export interface ReauthRequest {
   redirect?: Redirect;
 }
 
-/** spaces is a list with commas, one space at least. */
+/** spaces is a list with commas, one space at least. Without a profile it speaks of the first in use. */
 export interface ModelsQuery {
   provider: Slug;
   spaces: string;
+  profile?: AccountId;
 }
 
 export interface ModelInfo {
@@ -1833,6 +1842,7 @@ export interface ModelInfo {
   maxOutputTokens: number;
   capabilities: string[];
   priced: boolean;
+  efforts?: ("minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
 }
 
 export interface SuggestedEntry {
@@ -2633,7 +2643,7 @@ export interface LiveEventPayloads {
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","purge.applied","lease.changed","health.changed","device.changed","connection.changed","automation.changed","record.changed","system.paused","system.resumed","withheld"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];
@@ -2704,6 +2714,7 @@ export const ROUTES = {
   "POST /proposals/{id}/resolve": {"method":"POST","path":"/proposals/{id}/resolve","auth":"device","approvalKey":["proposal"],"approvalKeyWhen":"accepting a rule, automation, bot, recipe or extension, or a skill or home_edit that holds a script or changes one of these","mutation":true,"transient":false},
   "GET /policy": {"method":"GET","path":"/policy","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /policy/pending": {"method":"POST","path":"/policy/pending","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /policy/pending/{id}/decline": {"method":"POST","path":"/policy/pending/{id}/decline","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /policy/confirm": {"method":"POST","path":"/policy/confirm","auth":"device","approvalKey":["policy","grant","folder"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /memory/search": {"method":"GET","path":"/memory/search","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /memory/forget": {"method":"POST","path":"/memory/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

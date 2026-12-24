@@ -8,5 +8,94 @@
     "rule": "email",
     "path": "tools/src/leaks.ts",
     "reason": "The attribution trailers that commit messages may carry"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/support/engine-start.ts",
+    "reason": "An invented number for a pretend recipient, in two old commits; the file has none any more",
+    "commits": [
+      "103b308279237d18b84680bb71ffe2d2047c0beb",
+      "f9cdbeafd93198ad84123979a7d8d5799618ccec"
+    ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/src/policy/hard-blocks.data.ts",
+    "reason": "The address ranges that no tool may open, as the standards define them"
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/policy/hard.test.ts",
+    "reason": "Invented addresses and paths that must be blocked"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/policy/hard.test.ts",
+    "reason": "Invented addresses and paths that must be blocked"
+  },
+  {
+    "rule": "home-path",
+    "path": "daemon/test/policy/hard.test.ts",
+    "reason": "Invented addresses and paths that must be blocked"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/policy/approval.test.ts",
+    "reason": "Invented numbers from the range kept for fiction"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/policy/grants.test.ts",
+    "reason": "Invented numbers from the range kept for fiction"
+  },
+  {
+    "rule": "phone",
+    "path": "daemon/test/policy/disclosure.test.ts",
+    "reason": "Invented numbers, to test what counts as one"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/connectors/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/mail/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/page/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/peer-bots/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/skills/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/tool-result/basic.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "private-ip",
+    "path": "security/corpus/page/basic.yaml",
+    "reason": "Addresses that every private network has, which a hostile page asks for"
+  },
+  {
+    "rule": "phone",
+    "path": "security/corpus/text/basic.yaml",
+    "reason": "Invented numbers from the range kept for fiction"
+  },
+  {
+    "rule": "phone",
+    "path": "security/corpus/tool-result/basic.yaml",
+    "reason": "Invented numbers from the range kept for fiction"
   }
 ]

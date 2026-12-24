@@ -1,0 +1,62 @@
+import { XinuError } from '../errors.ts';
+import { type Tx, openOf } from '../store/index.ts';
+import type { Engine } from './engine.ts';
+import { cancelledBy } from './fence.ts';
+import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
+import { pushInput } from './run-states.ts';
+import type { EngineSignals, ReviewEnd } from './types.ts';
+import { sendNow } from './undo.ts';
+
+/** What other lanes tell the engine. What must not be lost is a row; the call only wakes the engine to read it. */
+export class Signals implements EngineSignals {
+  readonly #e: Engine;
+
+  constructor(e: Engine) {
+    this.#e = e;
+  }
+
+  decided(actionId: string): void {
+    this.#e.log.info('engine.decided', { action: actionId });
+    this.#e.queue.pulse();
+  }
+
+  sendNow(actionId: string): void {
+    sendNow(this.#e, actionId);
+  }
+
+  reviewEnded(t: Tx, end: ReviewEnd): void {
+    const waiting = runsWhere(
+      t,
+      "state IN ('running', 'needs_owner') AND id IN (SELECT run_id FROM drafts WHERE id = ?)",
+      [end.ref],
+    );
+    const byRef = runsWhere(t, "state = 'needs_owner' AND needs = 'draft_review' AND wait_ref = ?", [
+      end.ref,
+    ]);
+    for (const run of new Map([...waiting, ...byRef].map((r) => [r.id, r])).values())
+      pushInput(t, run, { kind: 'draft', ...end });
+  }
+
+  bindingChanged(t: Tx, account: string): void {
+    for (const a of actionsWhere(t, "account = ? AND state IN ('proposed', 'approved')", [account]))
+      this.#e.states.supersede(t, a.id, 'superseded');
+  }
+
+  limitChanged(): void {
+    this.#e.queue.pulse();
+  }
+
+  handedBack(t: Tx, runId: string): void {
+    pushInput(t, findRun(t, runId), { kind: 'handed_back' });
+    openOf(t).afterCommit.push(() => this.#e.queue.pulse());
+  }
+
+  nextLeg(t: Tx, runId: string): number {
+    if (isPaused(t)) throw new XinuError('paused', 'Xinu Bot is paused');
+    const run = readRun(t, runId);
+    const goesOn = ['running', 'needs_owner'].includes(run.state) && cancelledBy(run) === null;
+    if (!goesOn || run.leg === undefined) throw new XinuError('conflict', 'this run has no next leg');
+    t.prepare('UPDATE runs SET leg = ?, recoveries = 0 WHERE id = ?').run([run.leg + 1, runId]);
+    return run.leg + 1;
+  }
+}

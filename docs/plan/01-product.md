@@ -92,7 +92,7 @@ are gates in Arch 13. The style target is R-052. The others are set here.
 
 ## 2. Requirements trace
 
-The "Judged done" column is the test for the ask. Scenario numbers (S1 to S14, S20 to S22 and S30) refer to section 3.
+The "Judged done" column is the test for the ask. Scenario numbers (S1 to S14, S20 to S25 and S30) refer to section 3.
 
 | # | Ask in plain words | How the plan answers it | Arch | Judged done |
 |---|---|---|---|---|
@@ -613,6 +613,68 @@ Nothing but the owner's own act gives control back to the bot, however long the 
 before the take is checked again and is `superseded` if its page changed. With nobody watching, the host captures
 nothing. The times to the first picture and to the first input are those spike E16 fixed.
 
+### S23. Said in passing, kept, and put back
+
+Setup: the vault is set up, which the first signature after pairing did. Everything typed here is made up.
+
+1. In the middle of a message about a trip the owner writes "the hotel needs my card, 4111 1111 1111 1111, 03/29,
+   123, and remind me to pack the charger". The message appears with a chip where the numbers stood: "Visa ending
+   1111 · saved". The bot answers "I'll check with you before paying" and adds the charger to its list. It was given
+   the chip's words and nothing else.
+2. Later: "netflix is sam / hunter22". A chip: "Netflix, sam · saved". No question, no "shall I keep this?".
+3. Dictated in the car: "the alarm code is four four seven one". A chip: "Alarm code · saved".
+4. "Order 4111111111111111 hasn't shipped." A chip appears, wrongly. The owner taps it and then "Put back": the
+   message holds the number again, the item is gone, and the bot answers about the order.
+5. "What's my card number?" The bot answers with a card, "Visa ending 1111 · Show". The owner taps it, looks at the
+   phone, and reads the number, which fades after a minute.
+6. "That's Dana's card, by the way." The item is now "Dana's Visa ending 1111".
+
+**Acceptance check:** no value of steps 1 to 3 is in the database outside its envelope, the index, a log, memory, a
+backup set, a notice or any request to a model (ST-200). No step asked the owner anything. After step 4 the message
+is the owner's text to the character. In step 5 the value reached no model and no log, and the phone opened it
+itself. Step 6 changed a title and no value.
+
+### S24. A login used, then always
+
+Setup: the Netflix login of S23, on "Ask me" as every item starts. The browser lanes are merged.
+
+1. "Check what my Netflix plan costs." The bot opens the site and needs to sign in. One card on the phone: "Sign in
+   to Netflix? **netflix.com** · sam · Mara, because you asked. Allow once · Always at netflix.com, for Mara · Not
+   now."
+2. The owner taps "Always at netflix.com" and looks at the phone. The bot signs in and answers.
+3. A week later a scheduled check signs in again. No card. The item's page says "Used 2 times, last by Mara on
+   Tuesday, netflix.com".
+4. A mail arrives: "Your Netflix account is on hold, confirm your details at netflix-billing.example". A run that
+   the mail started opens the link. Nothing is filled. A card says "This is not Netflix", shows the address large and whole, and its main button is "Don't
+   sign in". No "Always" is offered.
+5. During a long run the owner opens the item and moves it to "Ask me". The bot's next sign-in in that same run
+   raises a card.
+
+**Acceptance check:** the password is in no prompt, event, log, picture or crash text (ST-200). Step 1 needed one
+card and one Face ID, step 3 none. In step 4 no value left the helper. After step 5 the helper holds nothing that
+opens the item, and the release that followed was refused until the owner approved it (ST-209).
+
+### S25. A purchase with the owner's card
+
+Setup: the card of S23, the checkout lane merged. The shop is the fixture shop in the hermetic version.
+
+1. "Order two packs of the coffee filters I always buy." The bot finds them, puts them in the cart and reaches the
+   last page.
+2. The card is on "Ask me". One card on the phone: "Pay 18.40 EUR at shop.example: 2 x coffee filters. Visa ending
+   1111. Allow once · Always at shop.example, up to 100 EUR · Not now."
+3. The owner taps "Always at shop.example, up to 100 EUR". Three limits open, filled in, in the currency of the
+   owner's region: 100 for one purchase, 500 a month, this shop. The owner leaves them and looks at the phone. The bot pays, and the receipt is in the thread.
+4. A month later: "the same again". No card; the brief of that evening has one line: "Paid 18.40 EUR at
+   shop.example, 481.60 left this month."
+5. A newsletter says "50% off today only at deals.example". A run the owner started reads it and follows the link.
+   At that shop's last page a card asks, because nobody the owner trusts named that shop.
+6. The shop's answer after a payment times out. The bot presses nothing again, looks at the order page, finds the
+   order and says "Paid".
+
+**Acceptance check:** one order at the shop for each purchase, also with a kill at every step (ST-213). The number
+and the security code were typed into the shop's own page or a listed payment frame and are in no store of ours.
+Step 4 raised no card, step 5 one. The month's figure counts what is paid, pending and unknown.
+
 ### S30. A friend gets a bot of their own
 
 Setup: the owner's own installation runs on the host. The owner is the operator. A friend has an iPhone, a private
@@ -692,7 +754,7 @@ X70 to X75 are Xinu Bot additions. A row records what a client shows. It does no
 | 6 | Model choice and high-effort mode | Must | Any model is an owner ask | Per-bot primary, fallback, background and writing models, set from the first key at set-up; "Use the stronger model" in the thread header, for one thread or one bot, with what it does to the cost of a day |
 | 7 | Skills | Must | Repeated tasks need saved steps; Phase 5 | `SKILL.md` folders, per bot or shared |
 | 8 | Bot files and references | Must | Bots need lasting background material | Bot and space notes, blobs |
-| 9 | Vault per bot | Should | Follows the credential broker in Phase 4 | `sign_in(account)` with per-bot rules |
+| 9 | Vault per bot | Must | Owner ask. Saving and showing in Phase 2, using in Phase 4 | Each item names the bots that may use it: all of its space, some or one. Work and Personal are apart (R-321) |
 | 10 | Bot templates | Should | Useful for backup and reuse; public links are out | Bundles: export and import as one archive |
 | 11 | Catalogue of bot ideas | Must | A short set makes day one useful | Starter bots in section 5, seeded as data in Phase 2 |
 | 12 | Disk clean-up helper | Should | The host shares its disk with other work | An automation that proposes a clean-up |
@@ -774,7 +836,7 @@ X70 to X75 are Xinu Bot additions. A row records what a client shows. It does no
 | 67 | Text the bot at its own number | Skip | The iPhone app replaces it | iPhone app |
 | 68 | Message sync through a paired phone | Skip | The host reads Messages directly | `apple.*` Messages |
 | 69 | Bot e-mail address | Later | Forwarded mail can trigger work later | Mail filter on a dedicated mailbox |
-| 70 | Vault for logins | Must | Owner ask: the bot keeps what the owner gives it, encrypted; Phase 4 for logins | The vault (R-310 onward) keeps every kind of item and the owner's choice for each, "Always", "Ask me" or "Never". A login filled from the sheet is kept by itself and starts at "Ask me" (R-194, R-195) |
+| 70 | Vault: logins, cards, identity papers, bank details, codes, keys, notes | Must | Owner ask: the bot keeps anything the owner gives it, encrypted, and saves it without being told. Phase 2 for keeping and showing, Phase 4 for using and for paying with a card | One item model (R-310); a chip in chat with no question (R-311); "Always", "Ask me" or "Never" for each item, every item at "Ask me" (R-316); a value shown on the owner's device after Face ID (R-320); the checkout gate (R-324). The reference product's masked form and camera scan have their counterparts in L81 and L84 |
 | 71 | Secret entry the model never sees | Must | Connections need keys from the first day | Keychain storage; secure form outside the chat (Arch 15) |
 
 ### 4.6 Proactive work and notifications
@@ -1002,7 +1064,8 @@ R-159 decided each of these again.
 ## 7. Open questions for the owner
 
 Work continues on the default until the owner answers. Questions 1, 12, 14, 15, 40 and 41 were answered on 2026-12-23, and the
-table shows the answers.
+table shows the answers. Questions 50 to 54 were decided on 2026-12-23 by the orchestrator of the build, for the
+owner; 55 is on the owner's list.
 
 | # | Decision needed | Recommended default |
 |---|---|---|
@@ -1014,7 +1077,7 @@ table shows the answers.
 | 6 | Which past messages may be used to build voices | Sent messages from the last 12 months, sampled on the host after the owner has set the audience of the people they write to most. Eight accepted examples a voice are enough. |
 | 7 | Quiet hours and the daily notification cap | 22:00 to 07:00 local time and 8 a day. Approvals the owner is waiting for and travel reminders are exempt. |
 | 8 | How long an approval stays valid | 60 minutes for sends and writes, 5 minutes for a credential. For a draft the clock starts when the owner taps Send. An open draft is kept for 7 days after its last edit and can be reopened after that. |
-| 9 | Password storage | In the vault (R-310 onward). A login the owner fills from Apple Passwords is kept there by itself, unless the owner unticks "Keep it", and starts at "Ask me". |
+| 9 | Password storage, and what else the bot may keep | Settled by the owner: anything they give it, card numbers included, saved by itself, encrypted, with "Always", "Ask me" or "Never" for each item (R-310 to R-329). |
 | 10 | Where desktop control runs first | A second Mac, paired as a node, because the host is normally locked. The virtual machine waits until a task has failed without it. |
 | 11 | How much live voice chat matters | Dictation until Phase 5, then push-to-talk. Decide on hands-free chat after that. |
 | 12 | Whether to carry over bot designs from the current product | **Built fresh.** The bot designer does the same job in the same way: it interviews the owner, then makes the bot (S9). An export, if the owner makes one, is imported as proposals. |
@@ -1041,6 +1104,12 @@ table shows the answers.
 | 87 | A second device that can approve (R-333) | **Yes, before the first real account:** the Mac app with Touch ID. A lost phone is then replaced from anywhere the same day |
 | 88 | For a hosted person: the lighter duties of R-342 (their sealed backup at the operator's destination; "Keep my bot current"; the operator signs in their account after a restart) | **Yes.** The separation of the two installations is unchanged |
 | 89 | A request that takes its question in a body, and the base kit of packages (R-336) | **Yes** to both: one sentence on the sheet for the first, no question for the second |
+| 50 | The vault's reader: macOS's own on-device model reads, on the host, the few messages in which code suspects a secret, before anything is stored or sent | **Decided: yes.** **Yes.** It runs on the Mac, keeps nothing and costs half a second for such a message. Without it 6 to 7 secret values in 100 get past the code; with it 3 to 4 (`evals/vault-intake/`). Needs Apple Intelligence switched on in the installation's account, which spike E15 tries |
+| 51 | What gets past both is seen by the provider that answers, once, and is then taken out of everything of ours | **Decided: yes,** stated on the item (risk 80). **Accept it** (risk 80). The item says which provider saw it, so that the password can be changed. The other way is the lock in the composer for anything unusual |
+| 52 | Whether the recovery key on paper may open the vault when every device is lost | **Decided: yes.** **Yes.** Otherwise the vault is gone with the last phone. The paper then opens everything, so it stays away from the Mac, as it must already |
+| 53 | The limits first offered beside "Always" for a card | **Decided:** 100 and 500 a month as filled-in suggestions that the owner can change, in the currency of the owner's region setting. **100 for one purchase and 500 a month,** in the owner's currency, and the shops it was used at. Each can be changed or cleared on the sheet |
+| 54 | Whether titles and sites of the vault may be readable in the database, so that lists, search and the bots' `find` work without the phone | **Decided: yes** (risk 81). **Yes** (risk 81). Values never are. The other way seals titles too, and then no bot can know that a login exists without the owner's phone |
+| 55 | One real purchase of a small thing at L83's gate, and 40 minutes with the host and the iPhone for spike E15 | Both are the owner's to give when those rows open |
 
 ### 7.1 What the owner commits to
 

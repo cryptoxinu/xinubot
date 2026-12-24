@@ -10,6 +10,19 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## Added by the vault (R-194, R-319; CHANGES 176)
+
+1. **A password typed by hand is kept.** While a frame says `secureFocus`, the app shows its own masked field in
+   place of sending keys. What is typed there goes to L18's stage (`POST /secrets/stage/{stageId}/{field}`) and is
+   typed into the page by the helper under the owner's `site_fill` signature, as a fill from the sheet is; the login
+   is kept in the vault when the sign-in worked. The user name of that form is read from the page by the fill, not by
+   a model. Where the view cannot tell that the focus is in a password field, keys go to the page as before, nothing
+   is kept, and the sign-in card says so in one line. Test: `typed.kept`, with a canary that is in the vault and in
+   no other store.
+2. **Pictures after a use.** In a run that used any item of the vault, a picture of a tab goes through the helper's
+   `vault.scrub` before it reaches a model or "Last steps"; one in which a value stands is not given and not kept.
+   The cover after a fill stands as it is.
+
 ## Goal
 
 The owner opens "Computer" on the iPhone or the Mac and sees what a bot is doing in its browser, live: the picture,

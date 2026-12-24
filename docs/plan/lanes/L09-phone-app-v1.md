@@ -10,6 +10,12 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
+## Added by the vault (CHANGES 176)
+
+Rule 35 stands for the named secrets of providers and connectors. A site's login and everything of the vault never
+go to `POST /secrets/{name}`: they go to `POST /secrets/stage/{stageId}/{field}` (L18) or `POST /secrets/vault`
+(L81), and the helper refuses `secret_put` for a name that begins with `site.` or `vault.`.
+
 ## Goal
 The owner pairs the iPhone, chats with a bot, watches it work, and approves or denies an action with Face ID from
 anywhere, with no other app installed (R-350). A dropped connection loses and doubles nothing, and bot text cannot pass for an

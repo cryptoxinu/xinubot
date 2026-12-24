@@ -222,6 +222,7 @@
         "duplicate_unresolved",
         "use_search",
         "out_of_budget",
+        "accounting_failed",
         "price_unknown",
         "provider_capacity",
         "provider_not_allowed",

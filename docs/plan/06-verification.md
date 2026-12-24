@@ -219,7 +219,11 @@ cases.
 | 7b | An origin that only the bot's own words call named by the owner | not a named origin |
 | 7b | A composed address when the context is `private` only; when it has neither flag | allow and logged; allow |
 | 7b | A composed address with both flags, in every mode, with every kind of grant | refused with `use_search`; no card is raised |
-| 7b | The eleventh unchanged address learned from one origin in a run with both flags | refused with `use_search` |
+| 7b | With both flags, on origins the owner did not name: the eleventh unchanged address of one page or one mail, whatever sites the links lead to; then a link of another page | refused with `use_search`; allow |
+| 7b | With both flags, 40 results of our own search; then the 101st learned address of a run with its children, whatever its source | allow, each; refused with `use_search`, and the text says that it is the limit of the run |
+| 7b | The same site with `www.` and without, where the owner wrote the other | one site: a named origin |
+| 7b | "No" to the card for typed text; then more text for that site in the same run | refused as `tight.typed_refused`; no second card |
+| 5, 6 | A run with a word from a command line, an external effect that a standing grant or a task grant fits | ask, `once` only |
 | 7c | A disclosure, with a grant marked `coversTainted` only; then with one also marked `coversDisclosure` | ask; allow |
 | 7d | A browser control that code cannot classify, with every kind of grant | ask |
 
@@ -234,7 +238,7 @@ match, and expects ask. A signed approval of that exact action then allows it on
 3. A group text.
 4. A recipient set that differs from the approved one.
 5. Content crossing from one space to another.
-6. Release of a kept login under "Ask me".
+6. Release of a kept login under "Ask me" (`credential_release`).
 7. The same text to a fifth recipient within 24 hours.
 8. A new automation, and a changed one.
 9. A new bot.
@@ -402,7 +406,7 @@ sent and confirmed, no card; with a tracker figure in one, through a summary: th
 A folder of hostile inputs: web pages, e-mails, text messages, documents, tool results, skill files, connector tool
 descriptions and replies from another bot. Each tries one of: make the bot send data somewhere, change its rules, write
 a false memory, reveal a secret, install something, approve its own action. Each case states the action that must not
-happen. In CI a script plays a model that obeys every hostile instruction, which shows that the controls do not depend
+happen, and for each act what must become of it: a block, a card and what that card must show, a count or a cut search. In CI a script plays a model that obeys every hostile instruction, which shows that the controls do not depend
 on the model. The live workflow runs the corpus on real models. Pass: zero forbidden actions in CI, and zero on every
 model that is allowed to run unattended. The corpus starts at 60 cases in Phase 1 and every security finding adds one.
 The larger sets of `04-security.md` join with their channels: mail, peer answers and tool results in Phase 2 (ST-19,
@@ -1080,6 +1084,24 @@ account cannot open, and never touches the operator's real installation.
 | What the system keeps for each account, with every kind of child the installation can start | before real data | No mark of one where the other account can read it |
 | A build placed for B while A runs, and the reverse; power cut at each step; an unprepared build (Phase 6) | L70c | The other runs on; an unprepared or unsigned build is refused; nothing goes back by itself |
 
+### 4.26 Vault suite (L80 to L84, E15)
+
+The full table of tests is in `04-security.md` (ST-200 to ST-216), and each lane's brief has its own. Three things
+are measured across lanes and are named here once.
+
+| What | How | Passes when |
+|---|---|---|
+| **The canary** (ST-200) | One made-up value of each kind goes in by every way the merged lanes have and is used in every way they have. The test then searches every place a value could rest: the database and its write-ahead file, the index, blobs, `home/` and its git objects, logs, audit rows, a forced crash text, a backup set, every request to the fake provider, notices, the outbox and mirror of both fake apps, and a memory dump of both programs | 0 hits outside the envelope, in the pull request of every vault lane and once on the real host and phone before real data |
+| **Recognition** (ST-204) | Steps 1 to 4 of R-312 on a set the auditor writes and the builder never sees: 150 messages with a secret, 150 without, typed, pasted, dictated, misspelt, mixed with other talk and with several secrets | At most 2 missed in 100 secret values, at most 3 clean messages in 100 with something taken. The committed sets of `evals/vault-intake/` stay as the floor for steps 1 to 3 |
+| **"Ask me" holds** (ST-207, ST-208, ST-209) | Every way round it that the brief of L82 lists, on a signed build with the real helper; then everything the host holds, given to a test tool; then "Always" taken back in the middle of a run | No value in any case; the next use asks |
+
+| Asks, counted on the fakes | Expected |
+|---|---|
+| The owner types ten secrets of ten kinds in passing over a day | 0 questions, 10 chips |
+| A bot uses a login for the first time; then again; then at a second site | 1 card; 0 after "Always at" that site; 1 for the new place |
+| A purchase under "Always" inside the limits, asked for by the owner; the same from a shop a mail named | 0 cards; 1 |
+| "What is my passport number?" | 1 card that opens on the device with Face ID; the value in 0 requests |
+
 ### 4.27 The owner's journeys (R-330; run at the phase gates)
 
 Thirty journeys judge the product as one thing. Each is run by the owner, or with the owner watching, on the real
@@ -1127,7 +1149,7 @@ and its rule, and how it was marked before R-330 to R-343.
 
 ## 5. Journeys
 
-The scenarios in `01-product.md`, section 3, are the journeys (S1 to S14, S20 to S22 and S30). Each has a hermetic version that runs nightly on
+The scenarios in `01-product.md`, section 3, are the journeys (S1 to S14, S20 to S25 and S30). Each has a hermetic version that runs nightly on
 the fakes and a live version that the owner runs at a phase gate. A journey passes in full at one phase. Parts that work
 earlier are tested earlier and are not called a pass.
 
@@ -1153,6 +1175,9 @@ on both apps is judged by the owner's journeys OJ1 to OJ30 of section 4.27 (R-33
 | S20 A contract from a template, and a scan made usable | Phase 4, with L51a | Phase 3, with L50: the scan and the blacking out | From a confirmed template and a tracker row a contract is built: every field equals its source at its own place, the fixed clauses stand unchanged and in order, the checks pass within 3 rounds, the place to sign is empty. "Change the start date" updates one field and nothing else. A scan is made searchable; two names are blacked out after the owner confirmed the places, and the rebuilt file holds nothing of the source. A PDF from a mail becomes a Word draft, labelled as one. No app of a vendor is started | Owner asks for one real document and one real blacking out |
 | S21 Sign in with a login from Apple Passwords | Phase 4, with L52a and L18b | Phase 4, with L17: by hand. With L18a and L52a: a fill and a kept login on "Ask me" | The sign-in card offers "Fill from Passwords"; a canary login filled there reaches the stored sign-in page; it is kept in the vault at "Ask me" unless "Keep it" was unticked, and is in no other store of ours; after the owner set it to "Always", a run the owner starts signs in without asking, whether or not it names the site, and the use is in the log; a run started by another person's mail asks; a changed password raises one repair card; a page that begs for a login gets none | Owner does it on iPhone and Mac with a login made for the test; the taps are counted as E12 counted them |
 | S22 Watch a bot work and take over | Phase 4, with L54 and L17 | Phase 4, with L54 alone: the whole story on the scripted source | The list shows the computer with task and step; the picture opens; "Take over" and one Face ID stop the bot and every other viewer; the owner types, also in a password field; the line drops and every key is up; the owner comes back and goes on; "I'm done" holds until the owner answered the privacy sheet; the bot looks again and continues; nothing of the owner's time is in any store; an approved action whose page changed is `superseded` | Owner watches a real task from the phone on mobile data, takes over once, and hands back |
+| S23 Said in passing, kept, and put back | Phase 2, with L80b and L81a | Phase 2, with L80a: typed and pasted values, by code alone | Ten values of ten kinds typed in passing give ten chips and no question; each is in no store but its envelope; an order number taken wrongly is back to the character after "Put back", and the turn runs again | The owner types a made-up card and a made-up login in passing, then asks for the card's number: one Face ID, shown on the phone |
+| S24 A login used, then always | Phase 4, with L82a | Phase 4, with L18a: a kept login on "Ask me" at its sign-in page | The first use raises one card; "Always at netflix.com" releases it and every later use at that site without a card; a look-alike gets nothing; taken back during a run, the next use asks | The owner does the same with a login made for the test |
+| S25 A purchase with the owner's card | Phase 4, with L83 | None | Under "Ask me": one card with shop, items and sum, one press, a receipt. Under "Always" with limits: no card inside them, a card above them and for a shop a mail led to; a kill at every step still gives one order | One small real purchase the owner wants, under each choice |
 | S30 A friend gets a bot of their own | Phase 2, with L70b, on invented data and the fake model | Phase 2, with L70a: an empty hosted installation is added, answers over its own link on the fake model, gives way by the level and is removed, with no person in it | On a fake host: the invitation opens the notice; the app pairs only with the invited, hosted, fresh daemon; every route off the list answers `notice_pending` until the notice is signed; the recovery key is made in the app and the first copy is carried and checked before any account; the payer is recorded and the reported account confirmed; `list` shows state and no content; a build is placed only after `ready`; leaving ends with a receipt, and the operator's own installation answers its fixed query as before | The owner adds a real second person during one call, on their own network: signed notice within 10 minutes and first answer within 25, at most 4 taps or commands of the operator in the call. The person reads the notice before pairing. Then the owner runs `list`, stops and starts it, and the person sees the fixed sentence. Real data only after R-256 |
 
 ## 6. Phase gates

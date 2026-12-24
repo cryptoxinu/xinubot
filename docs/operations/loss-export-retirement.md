@@ -10,6 +10,15 @@ works from another device alone. The rules behind it are SEC-125 and R-276 in `d
 - You have restored once on a clean account with trial data, and you repeat that every 90 days.
 - This page was printed after the last account or device was added.
 
+## What the vault holds, and who can open it
+
+- What you gave the bot to keep (logins, cards, papers, codes) is sealed. A phone or a Mac you use keeps the names
+  and no value, unless you switched "Keep on this device" on for an item.
+- An item on "Ask me" or "Never" opens only with your face or finger on one of your devices, or with the recovery
+  key from paper. Nothing on the Mac that runs Xinu Bot opens it.
+- An item on "Always" can be opened by that Mac. If that Mac is lost or taken over, treat those items as seen:
+  change their passwords and block those cards first. The printed list names them.
+
 ## 1. A phone or a Mac you use is lost
 
 1. From another paired device: remove the lost one in Xinu Bot. Do this first. It ends its connection within seconds.
