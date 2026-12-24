@@ -6,7 +6,7 @@ import type { Selection } from '../../src/model-control/types.ts';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
 
-/** The real store, whose shipped migrations now include 0009_model_choices.sql (this lane's table). */
+/** The real store, whose shipped migrations now include 0010_model_choices.sql (this lane's table). */
 const migrations = shippedMigrations();
 
 const fixed = (model: string): Selection => ({ refs: [{ provider: 'anthropic', model }], mode: 'fixed' });

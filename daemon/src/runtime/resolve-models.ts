@@ -42,7 +42,7 @@ export function modelResolver(p: {
       'model_choice'
     ];
   return async (role, { bot, threadId, space }) => {
-    const { primary, fallback, writing, background } = (await p.sources().bot(bot)).model;
+    const { primary, fallback, writing, background } = (await p.sources().bot(bot, space)).model;
     const wanted = role === 'talk' && choice(threadId) === 'writing' ? 'write_out' : role;
     // L40: an explicit scoped choice for this role wins. Only `ok` (a usable, allowed chain) replaces bot config; a
     // choice that is set but forbidden or used up falls back here so the bot stays alive, and its `not_allowed`/

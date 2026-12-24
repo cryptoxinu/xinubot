@@ -1,0 +1,117 @@
+import type { Json, QuestionCard } from '@xinu/proto';
+import { XinuError } from '../../errors.ts';
+import type { Store, Tx } from '../../store/index.ts';
+import { facts, wordsOnly } from '../files/parts.ts';
+import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+
+interface AskArgs {
+  prompt: string;
+  options?: string[];
+  allowFreeText?: boolean;
+  missing?: NonNullable<QuestionCard['missing']>;
+}
+const ANSWER_MS = 24 * 60 * 60_000;
+const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
+
+/** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
+export function askOwnerTool(o: { store: () => Store }): Tool {
+  /** The card of this call. A run asks one question at a time, so it is the last one. */
+  const cardOf = (t: Pick<Tx, 'prepare'>, ctx: ToolContext) =>
+    t
+      .prepare(
+        `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'question'
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get([ctx.runId, ctx.threadId]);
+
+  return {
+    name: 'ask_owner',
+    description:
+      'Ask the owner one question and wait. `missing` names what you would have needed. An answer approves nothing.',
+    load: 'always',
+    operations: {
+      ask: {
+        effect: 'internal_write',
+        labels: { readsPrivate: false, returnsUntrusted: false },
+        schema: {
+          type: 'object',
+          properties: {
+            prompt: { type: 'string', minLength: 1, maxLength: 1000 },
+            options: {
+              ...{ type: 'array', minItems: 2, maxItems: 6, uniqueItems: true },
+              items: { type: 'string', minLength: 1, maxLength: 80 },
+            },
+            allowFreeText: { type: 'boolean' },
+            missing: {
+              ...{ type: 'array', minItems: 1, maxItems: 4 },
+              items: {
+                type: 'object',
+                properties: {
+                  kind: { type: 'string', enum: KINDS },
+                  name: { type: 'string', minLength: 1, maxLength: 120 },
+                },
+                required: ['kind', 'name'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['prompt'],
+          additionalProperties: false,
+        },
+      },
+    },
+    run(_, args, ctx): Promise<ToolResult> {
+      const { prompt, options, allowFreeText = true, missing } = args as AskArgs;
+      if (!allowFreeText && options === undefined)
+        throw new XinuError('invalid_argument', 'without options the owner needs allowFreeText to answer');
+      const cardId = ctx.cards.create('question', {
+        ...{ prompt, allowFreeText },
+        ...(options === undefined ? {} : { options }),
+        ...(missing === undefined ? {} : { missing: missing as unknown as Json }),
+      });
+      return Promise.resolve({
+        ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
+        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+      });
+    },
+    resume(_, __, ctx, { by }: WaitEnd): Promise<ToolResult> {
+      const card = o.store().tx((t) => {
+        const row = cardOf(t, ctx);
+        if (row === undefined) return null;
+        const open = row['state'] === 'open';
+        // Nobody waits for an answer any more, so the card takes none.
+        if (open) t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+        return {
+          ...{ id: String(row['id']), state: open ? 'open' : String(row['state']) },
+          body: JSON.parse(String(row['body'])) as QuestionCard,
+        };
+      });
+      const cardId = card?.id ?? null;
+      if (card?.state === 'resolved') {
+        const { answer = '', options = [] } = card.body;
+        const said = options.includes(answer) ? { option: answer } : { text: answer };
+        return Promise.resolve({ origin: 'owner', content: facts({ cardId, status: 'answered', ...said }) });
+      }
+      if (by === 'expired')
+        return Promise.resolve({ origin: 'system', content: facts({ cardId, status: 'expired' }) });
+      const note = by === 'owner_message' ? 'The owner wrote a message instead; it follows.' : undefined;
+      return Promise.resolve({
+        origin: 'system',
+        content: facts({ cardId, status: 'cancelled', ...(note === undefined ? {} : { note }) }),
+      });
+    },
+    facts: (_, args) => Promise.resolve(wordsOnly(args)),
+    summary: () => 'Asking you a question',
+  };
+}
+
+/** Closes the questions of runs that are over: nobody would read an answer. */
+export function closeQuestions(t: Tx): void {
+  const left = t
+    .prepare(
+      `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
+       WHERE c.kind = 'question' AND c.state = 'open' AND r.ended_at IS NOT NULL`,
+    )
+    .all();
+  for (const { id } of left) t.updateCard(String(id), { state: 'superseded' });
+}

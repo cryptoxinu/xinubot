@@ -7,10 +7,11 @@
  * the store's alone), so the table is made by a migration, not by the store at construction. Migration 0006 (L04)
  * already added the `profile` column this lane needs on `usage`/`credits`; this migration adds only what is missing.
  *
- * It now ships as `daemon/src/store/migrations/0009_model_choices.sql` (the next free number in a 0001–0008 tree, per
- * ruling 4); `MODEL_CHOICES_SQL` below is kept byte-for-byte with that file as the one source of the shape. The
- * orchestrator renumbers the file at the final merge should a sibling lane take 0009 first. `modelChoicesMigration`
- * stays for a hermetic test that wants the shape at an arbitrary version.
+ * It ships as `daemon/src/store/migrations/0010_model_choices.sql`, the next contiguous number after L11's
+ * `0009_home.sql` (the runner in `migrate.ts` requires `version === index + 1`, so no gap is allowed);
+ * `MODEL_CHOICES_SQL` below is kept byte-for-byte with that file as the one source of the shape. The orchestrator
+ * renumbers the file at a later merge should a sibling lane take 0010 first (the rename-on-collision convention of
+ * CHANGES-271). `modelChoicesMigration` stays for a hermetic test that wants the shape at an arbitrary version.
  */
 import type { Migration } from '../store/migrate.ts';
 
@@ -47,7 +48,7 @@ INSERT INTO model_choices_meta (id, revision, created_at) VALUES (${MODEL_CHOICE
 
 /**
  * This lane's migration as a bundled `Migration` at an arbitrary version, for a hermetic test that wants the shape
- * without the shipped file. The live store gets the same shape from `0009_model_choices.sql`.
+ * without the shipped file. The live store gets the same shape from `0010_model_choices.sql`.
  */
 export function modelChoicesMigration(version: number): Migration {
   return { version, name: `${String(version).padStart(4, '0')}_model_choices.sql`, sql: MODEL_CHOICES_SQL };

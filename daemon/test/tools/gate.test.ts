@@ -3,9 +3,10 @@ import { type TestContext, test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
 import type { RunContext } from '../../src/engine/types.ts';
-import type { ToolWait } from '../../src/tools/types.ts';
+import type { BotCards, ToolWait } from '../../src/tools/types.ts';
 import { atWork, rest, until } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
+import { DEVICE } from '../support/temp-store.ts';
 import { type ToolTest, fakeTool, textIn, toolStart, words } from '../support/tool-start.ts';
 
 const MAIL: Labels = { spaces: ['work'], private: true, untrusted: true, privateSources: ['acc_1'] };
@@ -167,6 +168,7 @@ test('executor.deadline: the proposal and the question to the owner count in the
   };
   const late = await x.call(slow, 'desk', { op: 'send' });
   assert.equal(late.code, 'timeout');
+  assert.match(textIn(late), /nothing was done/, 'the model may make the call again');
   assert.equal(desk.ran.length, 0, 'nothing starts after its time');
   await rest();
   assert.deepEqual(actions(x), ['superseded'], 'and nothing stays open that nobody has seen');
@@ -184,6 +186,7 @@ test('executor.deadline: the proposal and the question to the owner count in the
   await rest();
   assert.ok(ended, 'a question that cannot be asked does not hold the call');
   assert.equal((await stalled).code, 'timeout');
+  assert.match(textIn(await stalled), /nothing was done/);
   assert.deepEqual(actions(x), ['superseded', 'superseded']);
   await w.end();
 });
@@ -209,6 +212,31 @@ test('executor.deadline: waiting for other calls does not count', async (t) => {
     (await both).map((r) => r.code),
     [undefined, undefined],
   );
+  await w.end();
+});
+
+test('executor.gate: the answer to a question reaches a tool without a word of its own on it', async (t) => {
+  const desk = fakeTool('desk', {
+    ask: {
+      effect: 'internal_write',
+      does: (_: unknown, ctx: { cards: BotCards }) => {
+        ctx.cards.create('question', { prompt: 'Which day?', allowFreeText: true });
+        return words('', { wait: { needs: 'question', expiresAt: 9e12 } });
+      },
+    },
+  });
+  const x = await start(t, desk);
+  const w = await atWork(x);
+  await x.call(w.ctx, 'desk', { op: 'ask' });
+  // As the gateway keeps it: the plain words.
+  x.tx((tx) => {
+    const id = String(tx.prepare('SELECT id FROM cards').get([])?.['id']);
+    const body = { prompt: 'Which day?', allowFreeText: true, answer: 'On Friday' };
+    tx.updateCard(id, { body, state: 'resolved', resolvedBy: DEVICE });
+  });
+  const ref = x.steps(w.run.id)[0]?.id ?? '';
+  const [ended] = await x.executor.resume({ ...w.ctx, resumed: { ref, by: 'answer' } });
+  assert.match(textIn(ended?.result ?? words('')), /"answer":"On Friday"/);
   await w.end();
 });
 

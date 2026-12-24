@@ -51,10 +51,10 @@ Trial data only. No real account is connected.
 | L02 | Gateway and CLI | done | | | | | | | | |
 | L03 | Run engine | done | | | | | | | | |
 | L04 | Model layer | done | | | | | | | | |
-| L05 | Native agent loop | in_audit | | | | | | | | |
+| L05 | Native agent loop | done | | | | | | | | |
 | L06 | Policy engine | done | | | | | | | | |
 | L39 | Claude on the owner's subscription | changes_requested | | | | | Needs L03-L06; terms read 2026-12-23; CLI spike informs the design but proves no parity row (L39-A11); Part-2 rewrite wires the real loop/executor/budget/store/session, so rows 2-9 and L1-L2 now met at the adapter boundary (tested), rows 1/3-parity/10 stay end-to-end/owner-present | | | Attended owner turns only on the plan; unattended stays native-only as a Xinu rule; drives unmodified Claude Code via the Agent SDK behind AgentRuntime; round-A fixes landed, round-B trace + owner-present eval pending |
-| L07 | Core tools | in_audit | | | | | | | | |
+| L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | in_audit | | | | | | | | |
 | E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |
@@ -71,7 +71,7 @@ Trial data only. No real account is connected.
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
 | L35a | Mac app: the app | todo | | | | | | | | Needs a Mac with Touch ID for the live check |
-| L11 | Bots and spaces | todo | | | | | | | | |
+| L11 | Bots and spaces | done | | | | | | | | |
 | L40 | Model control | changes_requested | | | | | Needs L04, L05, L06, L11; terms read 2026-12-23; Part-2 wiring landed: module, resolver order, Models routes, `model_picker` card and the `model_choices` store (migration 0009); `resolve-models` honors a per-bot/everyone choice | | | Profiles per provider, one resolver, per-bot and change-for-everyone, Fixed/Balanced switching; a reached limit never switches within a vendor (R-148, `not_allowed`), choosing an account is a setting; round-A fixes landed, round-B trace pending |
 | L12 | Memory | todo | | | | | | | | |
 | L16 | Search and fetch | todo | | | | | | | | In Phase 2 since R-387 and R-458, before L19a: it needs only L07. Holds the reviewed file of fixed addresses (`CHANGES.md`, entry 318) |
