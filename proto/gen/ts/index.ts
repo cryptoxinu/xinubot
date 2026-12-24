@@ -624,6 +624,7 @@ export interface Column {
   decimals?: number;
   of?: string[];
   parts?: ScorePart[];
+  decides?: boolean;
 }
 
 /** One row: a value for the key of each column. */
@@ -729,6 +730,7 @@ export interface Token {
   emoji?: string;
   letters?: string;
   pick?: boolean;
+  cells?: JsonObject;
 }
 
 /** One lane. */
@@ -1043,7 +1045,7 @@ export interface Source {
 
 /** A sentence that code writes. A bot can ask for one and never remove one. */
 export interface FixedNote {
-  kind: "paper" | "not_checked" | "as_of" | "untrusted";
+  kind: "paper" | "not_checked" | "untrusted";
   text?: string;
 }
 
@@ -1054,6 +1056,7 @@ export interface View {
   rev: number;
   title: string;
   aside?: Value;
+  asOf?: Millis;
   lead?: BlockId;
   blocks: Block[];
   actions?: Action[];

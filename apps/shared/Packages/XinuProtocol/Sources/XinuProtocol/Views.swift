@@ -701,8 +701,9 @@ public struct Column: Codable, Sendable, Equatable {
   public var decimals: Int?
   public var of: [String]?
   public var parts: [ScorePart]?
+  public var decides: Bool?
 
-  public init(key: String, title: String, kind: Kind? = nil, unit: String? = nil, decimals: Int? = nil, of: [String]? = nil, parts: [ScorePart]? = nil) {
+  public init(key: String, title: String, kind: Kind? = nil, unit: String? = nil, decimals: Int? = nil, of: [String]? = nil, parts: [ScorePart]? = nil, decides: Bool? = nil) {
     self.key = key
     self.title = title
     self.kind = kind
@@ -710,6 +711,7 @@ public struct Column: Codable, Sendable, Equatable {
     self.decimals = decimals
     self.of = of
     self.parts = parts
+    self.decides = decides
   }
 
   public enum Kind: OpenEnum {
@@ -1050,13 +1052,15 @@ public struct Token: Codable, Sendable, Equatable {
   public var emoji: String?
   public var letters: String?
   public var pick: Bool?
+  public var cells: JSONObject?
 
-  public init(id: RowId? = nil, title: String, emoji: String? = nil, letters: String? = nil, pick: Bool? = nil) {
+  public init(id: RowId? = nil, title: String, emoji: String? = nil, letters: String? = nil, pick: Bool? = nil, cells: JSONObject? = nil) {
     self.id = id
     self.title = title
     self.emoji = emoji
     self.letters = letters
     self.pick = pick
+    self.cells = cells
   }
 }
 
@@ -2391,17 +2395,15 @@ public struct FixedNote: Codable, Sendable, Equatable {
   public enum Kind: OpenEnum {
     case paper
     case notChecked
-    case asOf
     case untrusted
     case unknown(String)
 
-    public static let known: [Self] = [.paper, .notChecked, .asOf, .untrusted]
+    public static let known: [Self] = [.paper, .notChecked, .untrusted]
 
     public init(rawValue: String) {
       switch rawValue {
       case "paper": self = .paper
       case "not_checked": self = .notChecked
-      case "as_of": self = .asOf
       case "untrusted": self = .untrusted
       default: self = .unknown(rawValue)
       }
@@ -2411,7 +2413,6 @@ public struct FixedNote: Codable, Sendable, Equatable {
       switch self {
       case .paper: "paper"
       case .notChecked: "not_checked"
-      case .asOf: "as_of"
       case .untrusted: "untrusted"
       case .unknown(let value): value
       }
@@ -2426,18 +2427,20 @@ public struct KitView: Codable, Sendable, Equatable {
   public var rev: Int
   public var title: String
   public var aside: Value?
+  public var asOf: Millis?
   public var lead: BlockId?
   public var blocks: [Block]
   public var actions: [Action]?
   public var sources: [Source]?
   public var fixed: [FixedNote]?
 
-  public init(id: ViewId, rev: Int, title: String, aside: Value? = nil, lead: BlockId? = nil, blocks: [Block], actions: [Action]? = nil, sources: [Source]? = nil, fixed: [FixedNote]? = nil) {
+  public init(id: ViewId, rev: Int, title: String, aside: Value? = nil, asOf: Millis? = nil, lead: BlockId? = nil, blocks: [Block], actions: [Action]? = nil, sources: [Source]? = nil, fixed: [FixedNote]? = nil) {
     self.v = 1
     self.id = id
     self.rev = rev
     self.title = title
     self.aside = aside
+    self.asOf = asOf
     self.lead = lead
     self.blocks = blocks
     self.actions = actions
@@ -2446,7 +2449,7 @@ public struct KitView: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, id, rev, title, aside, lead, blocks, actions, sources, fixed
+    case v, id, rev, title, aside, asOf, lead, blocks, actions, sources, fixed
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2457,6 +2460,7 @@ public struct KitView: Codable, Sendable, Equatable {
     self.rev = try values.decode(Int.self, forKey: .rev)
     self.title = try values.decode(String.self, forKey: .title)
     self.aside = try values.decodeIfPresent(Value.self, forKey: .aside)
+    self.asOf = try values.decodeIfPresent(Millis.self, forKey: .asOf)
     self.lead = try values.decodeIfPresent(BlockId.self, forKey: .lead)
     self.blocks = try values.decode([Block].self, forKey: .blocks)
     self.actions = try values.decodeIfPresent([Action].self, forKey: .actions)

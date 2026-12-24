@@ -321,6 +321,10 @@
           "type": "array",
           "items": { "$ref": "#/$defs/ScorePart" },
           "maxItems": 8
+        },
+        "decides": {
+          "description": "The value the choice stands on: never cut, in any place.",
+          "type": "boolean"
         }
       }
     },
@@ -497,7 +501,8 @@
         "title": { "type": "string", "maxLength": 80 },
         "emoji": { "type": "string", "maxLength": 16 },
         "letters": { "type": "string", "maxLength": 4 },
-        "pick": { "type": "boolean" }
+        "pick": { "type": "boolean" },
+        "cells": { "description": "More values by name, for rules.", "x-json": true, "type": "object" }
       }
     },
     "Lane": {
@@ -1017,7 +1022,7 @@
       "additionalProperties": false,
       "required": ["kind"],
       "properties": {
-        "kind": { "type": "string", "enum": ["paper", "not_checked", "as_of", "untrusted"] },
+        "kind": { "type": "string", "enum": ["paper", "not_checked", "untrusted"] },
         "text": { "type": "string", "maxLength": 600 }
       }
     },
@@ -1032,6 +1037,10 @@
         "rev": { "type": "integer", "minimum": 1 },
         "title": { "type": "string", "maxLength": 80 },
         "aside": { "$ref": "#/$defs/Value" },
+        "asOf": {
+          "description": "When its data was read, set by code. The app works out the age from it.",
+          "$ref": "common.json#/$defs/Millis"
+        },
         "lead": { "$ref": "#/$defs/BlockId" },
         "blocks": { "type": "array", "items": { "$ref": "#/$defs/Block" }, "maxItems": 40 },
         "actions": { "type": "array", "items": { "$ref": "#/$defs/Action" }, "maxItems": 24 },
