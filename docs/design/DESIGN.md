@@ -7,6 +7,8 @@ this file is right and the page has a fault.
 What a bot puts on a screen when words are not enough is section 15, **the kit**, drawn in
 `screens-made-by-bots.html`.
 
+The smart home is section 16, **the house**, drawn in `smart-home.html`.
+
 All sizes are points. "Ink" is the one text colour; "canvas" is the ground behind everything.
 
 ## 1. Six rules
@@ -696,3 +698,114 @@ the page cannot touch:
 - When it asks for an act, the sheet of section 11 rises over it; the page is dimmed and held still, and the sheet
   says "from its page". While the owner types into it, a bar above the keys says "Typing into a page made by <name>"
   with the bot's avatar at 22.
+
+## 16. The house
+
+The owner's devices at home. The screen is called **Rooms**. It is drawn by the app from one answer of the server,
+it is the same on iPhone and Mac, and a bot draws none of it. How it works is section 29 of the rulings (R-460 to
+R-489); the words for every fault are R-488.
+
+### Where it stands
+
+| Place | What it is |
+|---|---|
+| Home, iPhone | A strip between the pinned bots and the rows, as soon as one device exists: a card of radius 22 with "Rooms" semibold and one `small` line at the right ("5 on · door locked"), then four discs of 44 with their names in 11.5 medium and a fifth with `chevron.right` and "All rooms". The four are the things he switched most in 14 days. A tap on a disc switches; a tap on the card's head opens Rooms |
+| Rooms, iPhone | Its own screen. The header pill says "Rooms"; `plus` and `ellipsis` at the right. One sentence in `heading` that says what is so ("5 things are on. The front door is locked. 21.5° inside."), the three words Rooms, Routines and History as tabs, then each room: its name in 15 semibold, the count that is on at the right in `small` `text2`, and its tiles two across, 8 apart. At the end one `small` line: "13 things in 6 rooms". The composer says "Tell <name> what to do at home", where the name is the bot that keeps the house |
+| Rooms, Mac | A fourth mark at the foot of the sidebar, `square.split.2x2`, before Vault, on `fill` while open. The page has padding 40, the sentence in 24, and tiles four across, 10 apart. Rooms that fit share a line: a room takes as many columns as it has tiles |
+| In the talk | A card `house`: what was done in semibold, the tiles it touched on `fillSoft` with radius 18, one `text2` sentence for what was left out and why, and "Undo" with `arrow.uturn.backward` |
+
+### The tile
+
+At least 76 high, radius 22, on `raised` with the `card` shadow, padding 10 and 12. A disc of 40 with the icon of its
+kind at 21, then the name in 15 medium (14 on the Mac) and one line of state in 13 `text2`. The name stands on one
+line where it fits and on two where it does not; it is never cut. A tile has four looks and no others:
+
+| Look | Drawn as |
+|---|---|
+| On | The disc is `ink`, the icon `onInk`. The state says "On" and the level ("On · 62%") |
+| Off, closed, locked | The disc is `fillSoft`, the icon `ink`. The state is one word |
+| Waiting | The new value at once, with a ring of 1.5 in `faint`, 2.5 from the disc, until the device confirms. After 3 seconds without an answer the tile goes back and says "Did not answer"; a lock says "Did not confirm" |
+| Not answering | The whole tile at 55%, `wifi.slash` before the state, and since when: "No answer since 14:02". With the server away from home: "The server is not at home". The last value is not shown as if it were true |
+
+- A lamp that has a colour shows it as a dot of 8 with a hairline before its state. It is the only colour on the
+  page and it is never a ground, a ring or an icon.
+- A tap sets. A hold (a long click on the Mac) opens the thing. A lock, a garage door and an alarm never move on a
+  tap alone: the tap raises the signed sheet of section 11.
+- A thing he marked "leave alone" says so in its state ("On · leave alone") and is left out of "everything".
+- No switch, no slider and no percentage bar on a tile. No badge, no battery sign, no maker's name or mark.
+
+### A thing, held
+
+A sheet as high as its content (section 9). The name in `title`, the room under it in `text2`.
+
+- **Level:** one bar 128 wide and 264 high, radius 38, on `fill`; the part that is on in `ink` with the number in 22
+  semibold `onInk` at its foot. The finger moves it from anywhere on the bar. No knob and no track.
+- **Whites and colours:** one row of five whites and, for a lamp that has colours, one row of six, each a circle of
+  40. The picked one has a ring of 2 in `ink`, 3 away. Never a wheel.
+- **Temperature:** the number he sets in 64 semibold between `minus` and `plus` in circles of 52 on `fill`. What is
+  measured stands beside the room ("Bedroom · 21.5° now"). What bots may do is a sentence with two pills: "Bots may
+  set it between 16° and 25°".
+- **A lock:** a disc of 96 with the lock at 40, "Locked since 18:05, by hand at the door", the black pill "Unlock",
+  and under "Bots and routines may unlock it" the three-way choice Always, Ask me, Never. It starts at "Ask me".
+- Under every thing one `text2` line that says why it is as it is ("On since 18:42, by Evening") and the word
+  "History" with `chevron.right`. No list of options: the rest is said in the talk.
+- **Mac:** the same thing as a popover 232 wide, radius 24, `pop` shadow, under its tile; the bar 96 by 160.
+
+### Routines and History
+
+- **A new routine** is a card in the talk: "New routine: <name>" with "not on yet" at the right, the rule as one
+  sentence with pills (section 9) that code wrote from the rule itself, what it never touches in `small`, a
+  hairline, how often it would have run last week, with the times (with less than a week of log, the days it
+  looked at), the line "Runs on the Mac as code. No AI credits.", and "Change" beside the black pill "Turn it on".
+- **Routines:** a card of radius 22 for each: the name in 16 semibold with "On", "Off" or "Held" at the right, the
+  sentence in 15, and "Ran today at 18:42" or "Runs tonight at 23:00" in `small` with the time in `ink` medium. A
+  habit that code has counted is offered once, at the foot, on `fillSoft`: one sentence, "No" and the soft pill
+  "Make it".
+- **History:** groups by day. A row is the time in 15 `text2` with tabular figures, 42 wide, then what happened in
+  15 medium and who or what did it in 13 `text2` ("You, on the iPhone", "By hand, at the door", "Evening ran"). No
+  icons and no colour in a row. On the Mac, Routines and History stand side by side, 48 apart.
+
+### Adding
+
+- A device the server has not seen before is one card in the talk and never a notice: an icon tile of its kind, "A
+  new plug is here. Add it?", what the device calls itself as a quotation in `text2`, "Not mine" and the black pill
+  "Add".
+- **A code** is read by the camera on a screen of its own: a finder of radius 30, four corners, "Point at the code"
+  and the word "Type the eleven digits". On the Mac it is typed on a plain sheet. A code and a maker's key are
+  never typed into the composer; the field for them is 52 high, radius 16, on `fillSoft`, in the mono face.
+- **A bridge's button:** a sheet with "Press the button on the bridge", a ring of 132 with the seconds left in 34,
+  and "Not now".
+- **Added** is a sentence with two pills, the name and the room, and then its tile. No form.
+- **The first time:** the question "Is the server Mac at your home right now?" is a signed sheet (section 11) with
+  two facts and no name of any network. The list of what was found is rows with an icon tile, the kind, and the way
+  each is added, and one black pill "Add them".
+
+### Outside the app
+
+- **Widget:** small, four things; medium, eight: the disc at 44 and the name in 11.5 medium. Names and states, no
+  history. A tap on a lamp switches it; a tap on a lock opens the app at its sheet.
+- **Control Centre and the Lock Screen:** one control for a thing or a routine, with the system's shape. A lock says
+  "Face ID first".
+- A notice about the house follows section 9: generic unless previews are on for this device.
+
+### Icons by kind
+
+Drawn by us in the page, SF Symbols in the apps. No maker's mark and no picture of a product, anywhere.
+
+| Kind | Symbol | Kind | Symbol |
+|---|---|---|---|
+| Light | `lightbulb` | Lamp | `lamp.table` |
+| Light strip | `light.strip.2` | Plug | `powerplug` |
+| Lock | `lock`, `lock.open` | Heating | `thermometer.medium` |
+| Speaker | `hifispeaker` | Vacuum | `robotic.vacuum` |
+| Garage door | `door.garage.closed` | Blind | `blinds.horizontal.closed` |
+| Sensor | `sensor` | Bridge | `wifi.router` |
+| Sunset, sunrise | `sunset`, `sunrise` | Rooms | `square.split.2x2` |
+| Undo | `arrow.uturn.backward` | Less, more | `minus`, `plus` |
+
+### Largest text and access
+
+From the first accessibility size on, tiles are one across and the Home strip becomes two rows of two. A tile reads
+its name, its state and its room ("Big lamp. On, 62 percent. Living room.") and has the actions "Switch" and "Open";
+a level is an adjustable element in steps of 10. A colour is read by its name. "Not answering" is said in words and
+never by paleness alone.
