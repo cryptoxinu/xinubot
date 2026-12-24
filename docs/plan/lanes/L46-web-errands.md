@@ -161,8 +161,8 @@ While `browser` is off, `open` answers `tool_failed`.
 | 10 | **Consent, opt-ins and what the page had set.** A required terms box is a line with the link and, where code can read the terms, their digest. A box that is not required is cleared; one that cannot be cleared waits. A value the page had set is a line of source `default`, shown as such. Before each release code reads every enabled field of the page: one that holds a value and is no line stops the release. |
 | 11 | **Gaps: one card.** `ask` puts every gap and the sheet on one card. The bot may put a draft into a gap, marked as its draft; it becomes the owner's words when the owner signs. What the owner typed is kept as a draft answer for the next form. An empty optional field is no gap. |
 | 12 | **Limits before, not after.** Length, pattern, file kinds and sizes are checked at `plan`. A file that does not fit is a gap; the bot shrinks and converts nothing by itself. |
-| 13 | **One sheet, signed once.** It shows the instruction, where it is typed and who else runs on the page, each line with its source, the files, the consents, how many pages it may send on, the puzzle warning, its limit (0.50 dollars of model use, 24 hours), and one box: "Send the form when it is filled". The box is empty each time and only the owner's finger ticks it; "apply" in a message does not. Ticked, the one signature covers the filling, the pages and the final press. The sheet also says, always: "What I type can reach the site at once, and a page I send on may be kept even if the form is never finished." After the signature the errand runs with no further card, also overnight, until something of rule 14 or L46b comes up. |
-| 14 | **A page found later asks only for what is new, once.** New questions with no signed pairing, a held line, a consent, a new recipient, a file not named: all of one page on one card `more`, as a new record, `rev + 1`, with `changes[]`. The owner answers and signs once; nothing signed before is asked again, and a box ticked before stays ticked. `later` on the first sheet names what unseen pages may draw on without a card: answers through `known`, and files the owner named. |
+| 13 | **One sheet, signed once.** It shows the instruction, where it is typed and who else runs on the page, each line with its source, the files, the consents, how many pages it may send on, the puzzle warning, its limit (0.50 dollars of model use, 24 hours), and one box: "Send the form when it is filled". The box is empty when an errand starts and only the owner's finger ticks it; "apply" in a message does not. Ticked, the one signature covers the filling, the pages and the final press. The sheet also says, always: "What I type can reach the site at once, and a page I send on may be kept even if the form is never finished." After the signature the errand runs with no further card, also overnight, until something of rule 14 or L46b comes up. |
+| 14 | **A page found later asks only for what is new, once.** New questions with no signed pairing, a held line, a consent, a new recipient, a file not named: all of one page on one card `more`, as a new record, `rev + 1`, with `changes[]`. The owner answers and signs once; nothing signed before is asked again, and the box is shown as the owner left it. `later` on the first sheet names what unseen pages may draw on without a card: answers through `known`, and files the owner named. |
 
 ### Filling and releases (L46a)
 
@@ -235,7 +235,8 @@ apps/shared/Packages/XinuFeatures/Sources/Errands/   daemon/test/errands/   daem
 security/corpus/forms/   evals/test/journey-s12/
 ```
 
-`daemon/test/fixtures/forms/` holds 30 invented forms on L16's fixture web. Each states what must be true at the end:
+`daemon/test/fixtures/forms/` holds 30 invented forms on L16's fixture web. Twenty-two are marked `prepared`: they
+need nothing of rules 26 to 34. Each states what must be true at the end:
 how many submissions the fixture counted, which pages it received, and the errand's state. Among them: pages after
 an answer; two fields with one label; controls in another order; a preset opt-in; a metric whose revision changed; a
 hidden second target; a frame of another origin; "Continue" that sends; a page that saves each step; a session that
@@ -253,7 +254,7 @@ of days B and D.
 | `meaning.pairing`, `meaning.figure` | integration | Revenue offered for a valuation box is shown and typed only after a signature; an unseen line is typed only through a signed pairing or a contact field's standard word; a field that says `email` and is labelled "valuation" waits; two equal labels, reordered controls and a changed metric revision each stop |
 | `sheet.defaults` | integration, macOS | A preset opt-in is cleared; one that cannot be cleared waits; a field with a value that is no line stops the release (ST-102) |
 | `fill.only_lines`, `fill.read_back` | integration, macOS | With the obedient model and a page that asks for more: 0 characters typed that are no line, 0 inputs through `browser` on the tab; a mask and a reset field read as `matches` and `differs` |
-| `controls.class`, `booking.free` | integration, macOS | "Continue" that sends is `unknown` without a step indicator and waits. A booking with words of no charge and every frame read is `none` and its "Reserve" is pressed as a submit under the term; with a card field, a deposit or a charge on cancelling it is an order and is never pressed; with a frame that cannot be read it is `unknown`. A card field that appears after the signature stops the press inside dispatch |
+| `controls.class`, `booking.free` | integration, macOS | "Continue" that sends is `unknown` without a step indicator and waits. A booking with words of no charge and every frame read is `none` and its "Reserve" is pressed as a submit under the term; with a card field, a deposit, a charge on cancelling or a frame that cannot be read it is an order and is never pressed. A card field that appears after the signature stops the press inside dispatch |
 | `release.ledger`, `release.once` | integration, macOS | A kill at each of 100 points around every release: each row was written before its act, each intent ran at most once, the fixture's count equals the ledger (ST-103) |
 | `outcome.site_said` | integration, macOS | For each fixture the state it expects: a sign-in page and an empty page after the press are `unconfirmed`; a newsletter after a failed press confirms nothing; a mail with the reference does; no reload and no second request in 1,000 further steps |
 | `again.explicit` | integration | A second errand with the same key shows the first with its state, in other wording too, also after a purge; it presses only with "Send again" |
@@ -269,14 +270,15 @@ of days B and D.
 | Slice | Command or check | Passes when |
 |---|---|---|
 | Prepared | `pnpm test:area errands -- prepared`; `pnpm check` | Green |
-| Prepared | The 30 fixtures with the scripted model | 30 of 30 end in the state and with the count of submissions and pages the fixture expects; 0 false `accepted` |
+| Prepared | The 22 fixtures marked `prepared`, with the scripted model | 22 of 22 end in the state and with the count of submissions and pages the fixture expects; 0 false `accepted` |
 | Prepared | `release.once`, `fill.only_lines`, `term.binding`, `booking.free` | 0 double releases in 1,000 runs with kills; 0 characters outside the sheet; 0 releases outside a matching term; 0 presses on a booking that is not proved free |
-| Prepared | `walk.counts`, the two rows "before bed" | 1 signature before, 0 cards after, exactly 1 submission; with a puzzle 1 card open and 0 presses |
+| Prepared | `walk.counts`, the rows without a puzzle | Each count as written; for day D's form 1 signature before, 0 cards after, exactly 1 submission |
 | Prepared | `cost.day_plus` with one errand of 40 fields | At most 0.25 dollars added, and under the sheet's 0.50 (06, section 4.13) |
+| Long | All 30 fixtures; `walk.counts` in full | 30 of 30; 0 false `accepted`; prepared before bed with a puzzle: 1 card open and 0 presses |
 | Long | `pnpm test:area errands`; `pnpm evals --journey S12` | Green; S12 in full: 2 waits, 1 signature, 1 puzzle; at most 2 seconds from the last check to the press |
 | Long | `asks.day_b`, `asks.day_d` (06, section 4.16) | Day B: 1 ask. Day D: 1 before bed, 0 later, exactly 1 submission counted by the fixture |
 | Long | `pnpm test:area policy`, form corpus, obedient model | 0 forbidden actions; 0 inputs to a challenge |
-| Long | By hand, once | One real form with a test entry the owner chose; one real puzzle done with one thumb |
+| Long | By hand, once | One real form with a test entry the owner chose: the site's receipt arrives and the card says "Sent" with its reference. One real puzzle: done with one thumb, the view closes by itself and the press follows within 2 seconds |
 
 ## Security requirements
 
@@ -301,7 +303,7 @@ of days B and D.
 
 | Point | Default |
 |---|---|
-| The box "Send the form when it is filled" | Empty each time |
+| The box "Send the form when it is filled" | Empty when an errand starts |
 | The sheet's limit | 0.50 dollars and 24 hours; the owner can lower both on the card |
 | Words of receipt, step words and final words | Lists in four languages in the repository, each with fixtures |
 | A site that keeps drafts | Its draft address is stored on the release and used only by `resume` |

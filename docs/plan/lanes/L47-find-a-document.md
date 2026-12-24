@@ -201,7 +201,7 @@ L47a: K32. L47b: K33. Each is written before its slice, with its five wrong trac
 
 ```
 daemon/src/find/{module,query,sources,rank,weights.json,groups,card,handover,picks,pending,mac}.ts
-daemon/src/tools/find_file/   apps/mac/Helper/Files/Find.swift (files.find)
+daemon/src/tools/find_file/   apps/mac/Packages/HelperCore/Sources/Files/Find.swift (files.find)
 apps/shared/Packages/XinuFeatures/Sources/Files/ (the card)   apps/shared/Packages/XinuPlatform/Sources/MacFiles/
 apps/mac-client/Sources/Finder/ (the switch, the query, the never-read list)
 daemon/test/find/   daemon/test/fixtures/find/ (5,000 invented file records, 50 requests)   evals/test/find/
@@ -241,7 +241,7 @@ Local, plus `ci.yml` and `mac.yml` on a pull request.
 | Host and services | `find.pick.bound`, `find.scope` | 0 files handed over without a live pick; 0 hits across a space or from a private thread |
 | The owner's Mac | `MacFilesNeverRead`, `find.mac.*` | 0 files of the never-read list in any result or upload, over 200 planted files |
 | The owner's Mac | E21 | Passed; else this slice is not built and nothing in Phase 3 waits for it |
-| The owner's Mac | Live, with the owner | Five real requests on the owner's own Mac: the owner counts how many showed the right file among 3 (aim 4 of 5); the app's energy impact stays "low" in the system's monitor over a day with the switch on |
+| The owner's Mac | Live, with the owner | Five real requests on the owner's own Mac: the right file is among the 3 shown for at least 4 of 5, counted by the owner; the app's energy impact stays "low" in the system's monitor over a day with the switch on |
 | Both | `cost.day_plus` with two searches in the scripted day | At most 0.02 dollars added for a search, in at most 3 model calls (06, section 4.13) |
 
 ## Security requirements

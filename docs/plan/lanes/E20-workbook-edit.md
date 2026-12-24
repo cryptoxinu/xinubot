@@ -66,6 +66,7 @@ a bomb and an oversize file. The two edits: a number in a plain cell and a text 
 | `limits` | Peak memory under 512 MB and under 20 seconds on the 20 MB file, measured from outside |
 | `upkeep` | Every licence inside is permissive and written down; the version is pinned by digest; the result names what happens if the project stops |
 | `undo` | The version before, published again, has the digest of the first file |
+| `create` | A new workbook of 3 sheets with typed cells, formats and one named table from each library tried: Excel opens it with no repair prompt, Numbers imports it, and with the network off it asks for nothing outside |
 
 If only the literal patch passes, L45b uses it and leaves stored values of dependants empty. If neither passes, the
 result says so and L45b drops rules 15 to 22.

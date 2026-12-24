@@ -133,7 +133,7 @@ gives blobs, never paths.
 | # | Rule |
 |---|---|
 | 14 | **The model copy.** A model never gets an original, also under load. Code makes, once for a picture, a JPEG with the long side at most 1,568 pixels, upright, with no location, through `media.convert`. Before any allocation it checks: at most 50 megapixels, the first frame of a moving picture, 200 MB decoded for a message. A request carries at most the pictures the catalogue allows for that model, 5 where it says nothing. |
-| 15 | **One request gives the answer and the note.** When the bot's model has `images` and the space allows that provider for these labels, the turn's first request carries the model copy, and no other request does. The note is the text read on the host plus what that reply said about the picture; no second request is made. When the bot's model cannot see, code sends the copy once, with the owner's question, to the cheapest allowed model that can; its answer is the note, the bot's model gets it as text, and the reply says "read by {model}". |
+| 15 | **One request gives the answer and the note.** When the bot's model has `images` and the space allows that provider for these labels, the turn's first request carries the model copy, and no other request does. The note is the text read on the host plus what that reply said about the picture; no second request is made. A Send with more pictures than one request may carry goes in order, in requests of that size, each with the owner's question and each picture in exactly one of them; the last one answers, with the notes of the earlier ones as text. When the bot's model cannot see, code sends the copy once, with the owner's question, to the cheapest allowed model that can; its answer is the note, the bot's model gets it as text, and the reply says "read by {model}". |
 | 16 | **None allowed.** Every path obeys the space's provider rules, the description too: a space that is not public needs a provider with a signed no-training entry, and a space set to "this Mac only" sends no picture anywhere. Then the bot works from the text read on the host, or stops with `missing`: `refused`, `provider`, and says which rule stands in the way. |
 | 17 | **The note, made once.** One note for a picture, a page and a version of the copy. Two requests for the same one wait for one job. The text passes the same masking of codes and card numbers as mail before it is stored. A retry and a `look` are charged and shown as such. |
 | 18 | **Pixels go out once.** The history holds a picture as a text line from the start. The pixels ride only on the first model request after it arrived; from the next request of the same run on, and in every later turn and session, that place holds the note. So tool steps do not send it again, any model can go on, and a new session opens without it. |
@@ -170,7 +170,7 @@ L48b: K13, K34. Each is written before its slice, with its five wrong traces (L1
 apps/shared/Packages/XinuFeatures/Sources/Attachments/ (the row, sources, preparation, upload states)
 apps/shared/Packages/XinuFeatures/Sources/FileViewer/ (in chat, full screen, save, share)
 apps/shared/Packages/XinuPlatform/Sources/{Pickers,Camera,Pasteboard,BackgroundUpload}/ (the two platform sides)
-apps/mac/Helper/Media/   daemon/src/pictures/{module,copy,note,seeing,history,index}.ts   daemon/src/tools/look/
+apps/mac/Packages/HelperCore/Sources/Media/   daemon/src/pictures/{module,copy,note,seeing,history,index}.ts   daemon/src/tools/look/
 daemon/test/pictures/   daemon/test/fixtures/pictures/ (invented: a receipt, a whiteboard, a page, a HEIC, a live photo)
 ```
 
@@ -202,7 +202,7 @@ Local, plus `ci.yml` and `mac.yml` on a pull request, plus `live.yml` for one li
 |---|---|---|
 | In the apps | The UI tests above on both platforms; `pnpm check` | Green; the parity test passes for the new parts |
 | In the apps | `OutboxOwns`, `UploadResume` | 0 lost and 0 doubled attachments in 300 cuts; 0 messages without their file |
-| In the apps | Live, with the owner | Ten photos sent from the phone on mobile data while the app is left; a chart, a PDF and three pictures from a bot opened, saved and shared on both apps |
+| In the apps | Live, with the owner | Ten photos sent from the phone on mobile data while the app is left: one message with 10 pictures arrives and gets one answer. A chart, a PDF and three pictures from a bot: each opens, saves and shares on both apps |
 | Reading | `pnpm test:area pictures` | Green |
 | Reading | `pictures.policy`, `AttachPrepare`, `pictures.copy` | 0 bytes of a picture to a provider the space does not allow; 0 pictures with a location and 0 originals in any request |
 | Reading | `pictures.requests`; `cost.picture` on the scripted prices | Exactly 1 request with pixels for a picture; a picture adds at most 0.03 dollars to its turn, twelve in one message at most 0.10 |

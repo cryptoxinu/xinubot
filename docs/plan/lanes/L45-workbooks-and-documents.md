@@ -31,7 +31,7 @@ and proposed corrections as a copy, and no edit of an existing workbook.
 ## Read first
 
 - `08-rulings.md` R-022, R-025, R-042, R-101, R-170, R-171, R-173; for L45c the rules on own stores of the balance
-  design (lane L42, rule 6)
+  design (lane L42, rule 4)
 - `03-decisions.md` D50; `04-security.md` SEC-200, SEC-201, ST-100, ST-101
 - `07-contracts.md` sections 1, 6, 7, 9, 11 and 13; `06-verification.md` section 4.17 and journey S13
 - "Interfaces" of L07 (`PathGuard`, `Workspace`, `Folders`, the sandbox), L12 (`Retriever`, `Indexer`, `Purger`),
@@ -217,7 +217,7 @@ L45a: K02, K04, K14, K16, K18, K20. L45b: K15, K19. L45c: K17. Each is written b
 ```
 daemon/src/documents/{module,parser-process,limits,package,labels,index,verify,publish,journal}.ts
 daemon/src/documents/{xlsx,csv,docx,pptx,pdf,query,online}/   daemon/src/tools/{sheet,doc}/
-helper/Sources/Files/Swap.swift   daemon/test/documents/   daemon/test/fixtures/workbooks/   security/corpus/documents/
+apps/mac/Packages/HelperCore/Sources/Files/Swap.swift   daemon/test/documents/   daemon/test/fixtures/workbooks/   security/corpus/documents/
 evals/test/journey-s13/
 ```
 
@@ -249,7 +249,7 @@ The fixtures are those of E20, made by a script from invented data.
 | Read | `pnpm test:area documents -- read`; `pnpm check` | Green. 0 daemon exits and 0 budgets passed in `open.hostile`; 18 of 20 sheets in `tables.find`, each miss corrected by a range |
 | Read | `query.exact`, `query.status` | 0 wrong sums in 1,000 random tables; 0 cells left out without being listed; 0 exact results with an unresolved input |
 | Read | Rule 11, cold, with a second owner request running | 3 seconds, 2 seconds, health under 200 ms; peak memory of the parser under 512 MB |
-| Edit | E20 | Passed, with its report in `docs/build/` |
+| Edit | E20 | Passed, with its result in `docs/plan/spike-results/E20.md` |
 | Edit | `pnpm test:area documents -- edit` | Green. 0 bytes outside the manifest over E20's files; 4 of 4 crossed saves end with the other program's bytes at the path |
 | Edit | `pnpm evals --journey S13` | Passes in full |
 | Edit | By hand, once: the edited fixtures and one real workbook | Each opens in Excel with no repair prompt; the import into Numbers is recorded as a matrix, not as a pass |

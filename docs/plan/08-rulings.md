@@ -1697,10 +1697,11 @@ by itself, and no operation takes text to type.
 
 **R-175. One record, signed once.** The errand record holds the instruction, where it is typed and who else runs on
 the page, every line with its source, the files, the consents, how many pages it may send on, and one box, "Send the
-form when it is filled". The box is empty each time and only the owner ticks it; the word "apply" in a message does
-not. The signature is one term of the balance design that names the record by its digest, ends with it and allows at
+form when it is filled". The box is empty when an errand starts and only the owner ticks it; the word "apply" in a
+message does not. The signature is one term of the balance design that names the record by its digest, ends with it and allows at
 most one submit (R-154). Ticked, that one signature covers the filling, the pages and the final press, also
-overnight. A page found later asks only for what is new, all on one card, as a new record. Attaching a file, sending
+overnight. A page found later asks only for what is new, all on one card, as a new record that shows the owner's tick as they
+left it. Attaching a file, sending
 a page on and the final press are releases: each is written down before it happens and runs at most once. The final
 control is pressed once, after every field was read again against the record. "Sent" is said only when the site
 said so; a sign-in page, an empty page or a time-out is "not confirmed", and then nothing is pressed again without
