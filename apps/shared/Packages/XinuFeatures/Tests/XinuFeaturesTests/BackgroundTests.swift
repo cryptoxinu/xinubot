@@ -95,7 +95,9 @@ private struct Deaf: WakeWork {
     ])
     #expect(catalog.problems == [.twoWakes("quick")])
     #expect(Catalog.longestWake == .seconds(5))
-    let results = await catalog.wake(workspace, limit: .seconds(1))
+    var results: [String: WakeResult] = [:]
+    Task { results = await catalog.wake(workspace, limit: .seconds(1)) }
+    try await eventually("the wake is over") { !results.isEmpty }
     #expect(results["broken"] == .failed && results["deaf"] == .outOfTime)
     #expect(results["quick"] == .done)
     Deaf.kept.withLock {

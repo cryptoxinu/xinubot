@@ -24,6 +24,10 @@ final class PhoneNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate 
       let wait = max(date.timeIntervalSinceNow, 1)
       try await add(notice, UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
     case .region(let latitude, let longitude, let radius, let entering):
+      // Otherwise the system takes the notice and it never comes.
+      guard
+        [.authorizedWhenInUse, .authorizedAlways].contains(CLLocationManager().authorizationStatus)
+      else { throw NoticeError.placeNotAllowed }
       let region = CLCircularRegion(
         center: CLLocationCoordinate2D(latitude: latitude, longitude: longitude), radius: radius,
         identifier: notice.id)

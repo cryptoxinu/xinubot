@@ -38,10 +38,13 @@ public struct Notice: Sendable, Equatable {
   }
 }
 
+public enum NoticeError: Error { case placeNotAllowed }
+
 /// When a notice of this device comes.
 public enum NoticeTime: Sendable, Equatable {
   case at(Date)
-  /// In metres around a point. The system asks the owner for the place of the device before the first one.
+  /// In metres around a point. Refused with `placeNotAllowed` while the owner has not let the app know the place of the
+  /// device; who schedules the first one asks for that.
   case region(latitude: Double, longitude: Double, radius: Double, entering: Bool)
 }
 
