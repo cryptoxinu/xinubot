@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
+import type { WebSocket } from 'ws';
+import type { Device } from '../../src/gateway/devices.ts';
+import { PresenceBook } from '../../src/gateway/presence.ts';
+import { Streams } from '../../src/gateway/stream.ts';
 import { idMaker } from '../../src/ids.ts';
 import { MAX_ITEM_BYTES } from '../../src/store/index.ts';
 import { putCard, question } from '../support/cards.ts';
@@ -218,6 +223,67 @@ test('stream.states_in_a_gap: what comes live during the gap has its own limit, 
   while (phone.cursor < g.host.store.head().seq) await phone.sync();
   await phone.resume();
   assert.deepEqual(Object.keys(phone.state()).sort(), [...keys].sort());
+});
+
+/** A socket that says a frame is out only when the test takes it. */
+class HeldSocket extends EventEmitter {
+  readonly sent: { text: string; done: () => void }[] = [];
+  bufferedAmount = 0;
+  closed: number | null = null;
+
+  send(text: string, done: () => void): void {
+    this.bufferedAmount += Buffer.byteLength(text);
+    this.sent.push({ text, done });
+  }
+
+  /** Takes what was handed over until now, and nothing that follows from it. */
+  take(): void {
+    for (const { text, done } of this.sent.splice(0)) {
+      this.bufferedAmount -= Buffer.byteLength(text);
+      done();
+    }
+  }
+
+  close(code: number): void {
+    this.closed = code;
+  }
+}
+
+/** A stream over such a socket, at the start of a gap that is larger than the limit by itself. */
+async function held(t: TestContext) {
+  const { g, phone } = await paired(t);
+  for (let i = 0; i < 160; i++) event(g, 'y'.repeat(100_000));
+  const presence = new PresenceBook({ clock: () => g.clock, canApprove: () => false });
+  const streams = new Streams({ host: g.host, devices: undefined as never, presence });
+  t.after(() => streams.close());
+  const socket = new HeldSocket();
+  const device = { id: phone.id, kind: 'phone' } as Device;
+  streams.open(socket as unknown as WebSocket, device, { epoch: 1, after: 0 });
+  /** Three hundred kilobytes under a key of their own. */
+  const put = (): void => {
+    const value = { text: '€'.repeat(100_000), ranges: [], attachments: [] };
+    const key = `unsent:${g.thread()}`;
+    g.host.store.tx((tx) => void tx.putState({ key, value, deviceId: phone.id }));
+  };
+  return { socket, put };
+}
+
+test('stream.states_in_a_gap: a state counts until the socket has taken it, and no longer', async (t) => {
+  const { socket, put } = await held(t);
+  put();
+  socket.take();
+  assert.ok(socket.sent[0]?.text.includes('state.changed'), 'the first one is in the hands of the socket');
+  for (let i = 0; i < 12; i++) put();
+  assert.equal(socket.closed, null, 'thirteen are below the limit');
+  put();
+  assert.equal(socket.closed, 4408);
+
+  const other = await held(t);
+  for (let i = 0; i < 30; i++) {
+    other.put();
+    for (let j = 0; j < 2; j++) other.socket.take();
+  }
+  assert.equal(other.socket.closed, null, 'nine megabytes, never more than one of them waiting');
 });
 
 test('stream.shutdown: the sockets are closed with 1001', async (t) => {

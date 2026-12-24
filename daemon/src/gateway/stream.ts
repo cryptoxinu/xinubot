@@ -42,8 +42,9 @@ class Client {
   readonly #h: Host;
   readonly #states = new Map<string, Item>();
   #queue: Item[] = [];
-  /** The bytes that wait here, and how many of them are changes of owner state. */
+  /** The bytes that wait here. */
   #waiting = 0;
+  /** The bytes of owner state that wait here or that the socket has not sent yet. Nothing of the gap is in it. */
   #stateBytes = 0;
   #cursor: number;
   #live = false;
@@ -99,10 +100,11 @@ class Client {
   state(r: OwnerStateRow): void {
     if (this.#closed) return;
     const text = JSON.stringify({ type: 'state.changed', payload: stateEntry(r), at: r.at });
-    this.#countState(-(this.#states.get(r.key)?.size ?? 0));
     const item = { text, size: Buffer.byteLength(text), delta: false };
+    const more = item.size - (this.#states.get(r.key)?.size ?? 0);
     this.#states.set(r.key, item);
-    this.#countState(item.size);
+    this.#waiting += more;
+    this.#stateBytes += more;
     this.#pump();
   }
 
@@ -110,11 +112,6 @@ class Client {
     if (this.#closed) return;
     this.#add(JSON.stringify({ type: 'ping', at }), false);
     this.#pump();
-  }
-
-  #countState(bytes: number): void {
-    this.#stateBytes += bytes;
-    this.#waiting += bytes;
   }
 
   #add(text: string, delta: boolean): void {
@@ -142,17 +139,16 @@ class Client {
       const [key] = this.#states.keys();
       const item = key === undefined ? this.#queue.shift() : this.#states.get(key);
       if (item === undefined) break;
-      if (key === undefined) this.#waiting -= item.size;
-      else {
-        this.#states.delete(key);
-        this.#countState(-item.size);
-      }
-      this.#ws.send(item.text, () => this.#sent());
+      if (key !== undefined) this.#states.delete(key);
+      this.#waiting -= item.size;
+      const ofState = key === undefined ? 0 : item.size;
+      this.#ws.send(item.text, () => this.#sent(ofState));
     }
   }
 
-  #sent(): void {
+  #sent(ofState: number): void {
     if (this.#closed) return;
+    this.#stateBytes -= ofState;
     if (this.#waiting > 0) this.#pump();
     else if (!this.#live) this.replay();
   }
