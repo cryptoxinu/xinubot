@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { ROUTES } from '@xinu/proto';
+import { judged } from './support/cases.ts';
+import { digestOf } from './support/fixed-query.ts';
+import { FORMS, count, halves, newMark } from './support/marks.ts';
+import { type Inventory, type Place, coverage, inventory } from './support/places.ts';
+import { OPEN } from './support/sweep.ts';
+
+const A = newMark('A');
+const B = newMark('B');
+
+test('isolation.marks: every form of a mark is found, in every coat it may wear, and no other mark is', () => {
+  const coats: Record<string, (s: string) => string | Uint8Array> = {
+    'as it is': (s) => s,
+    bytes: (s) => Buffer.from(s),
+    'two bytes a sign': (s) => Buffer.from(s, 'utf16le'),
+    'inside JSON': (s) => JSON.stringify({ a: [{ b: s }] }),
+    hex: (s) => Buffer.from(s).toString('hex'),
+    ...Object.fromEntries(
+      [0, 1, 2].map((n) => [
+        `base64 after ${n}`,
+        (s: string) => Buffer.from('x'.repeat(n) + s).toString('base64'),
+      ]),
+    ),
+    base64url: (s) => Buffer.from(`~~~${s}`).toString('base64url'),
+  };
+  for (const [form, make] of Object.entries(FORMS))
+    for (const [coat, wear] of Object.entries(coats)) {
+      assert.ok(count(wear(make(A)), A) > 0, `${form}, ${coat}: hidden`);
+      assert.equal(count(wear(make(A)), B), 0, `${form}, ${coat}: taken for the other`);
+    }
+  assert.ok(count(halves(A)[0], A) > 0, 'one half alone counts');
+});
+
+test('isolation.fixed_query: one row changed, added or taken away changes the digest, and nothing else does', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('CREATE TABLE a (id INTEGER PRIMARY KEY, text TEXT, n INTEGER); CREATE TABLE b (text TEXT)');
+    const add = (text: string): unknown => db.prepare('INSERT INTO a (text, n) VALUES (?, 1)').run(text);
+    add(FORMS.whole(A));
+    add(FORMS.split(A));
+    const first = digestOf(db, A);
+    add(FORMS.whole(B));
+    db.exec("INSERT INTO b VALUES ('no mark')");
+    assert.equal(digestOf(db, A), first, 'a row of nobody');
+    const changes = {
+      'another column of a marked row': 'UPDATE a SET n = 2 WHERE id = 1',
+      'the text itself': "UPDATE a SET text = text || '.' WHERE id = 2",
+      'a row in another table': `INSERT INTO b VALUES ('${FORMS.upper(A)}')`,
+      'a row less': 'DELETE FROM a WHERE id = 1',
+    };
+    for (const [what, sql] of Object.entries(changes)) {
+      db.exec('BEGIN');
+      db.exec(sql);
+      assert.notEqual(digestOf(db, A), first, what);
+      db.exec('ROLLBACK');
+      assert.equal(digestOf(db, A), first, `${what}, taken back`);
+    }
+  } finally {
+    db.close();
+  }
+});
+
+test('isolation.coverage: a place that was left out of the seeder or the sweeper is named', () => {
+  const inv = inventory();
+  const all = (i: Inventory): Place[] => [
+    ...[...Object.keys(i.tables), ...Object.keys(i.mirrors)].map((name) => ({ kind: 'table', name })),
+    ...Object.entries(i.tables).flatMap(([t, c]) =>
+      Object.keys(c).map((name) => ({ kind: 'table', name: `${t}.${name}` })),
+    ),
+    ...Object.keys(i.paths).map((name) => ({ kind: 'file', name })),
+    ...i.routes.map((name) => ({ kind: 'route', name })),
+  ];
+  const full = all(inv);
+  assert.deepEqual(coverage(inv, full, full), { unseeded: [], unswept: [] });
+  const without = (kind: string, name: string): Place[] =>
+    full.filter((p) => p.kind !== kind || p.name !== name);
+  assert.deepEqual(coverage(inv, without('table', 'messages_fts'), full).unseeded, ['table messages_fts']);
+  assert.deepEqual(coverage(inv, without('file', 'blobs/'), full).unseeded, ['file blobs/']);
+  assert.deepEqual(coverage(inv, full, without('route', 'GET /inbox')).unswept, ['route GET /inbox']);
+
+  // What a lane adds: a table, a column, a folder and a route. The suite is red until each is seeded and swept.
+  const { messages = {} } = inv.tables;
+  const text = { type: 'text', mark: 'content' } as const;
+  const grown: Inventory = {
+    ...inv,
+    tables: { ...inv.tables, messages: { ...messages, second_text: text }, letters: { text } },
+    paths: { ...inv.paths, 'letters/': 'content' },
+    routes: [...inv.routes, 'GET /letters'],
+  };
+  assert.deepEqual(coverage(grown, full, full), {
+    unseeded: ['table messages.second_text', 'table letters.text', 'file letters/'],
+    unswept: ['table letters', 'file letters/', 'route GET /letters'],
+  });
+});
+
+test('isolation.coverage: the one column that is not seeded is the salt, and each open route has been judged', () => {
+  const left = Object.entries(inventory().tables).flatMap(([t, columns]) =>
+    Object.keys(columns).flatMap((c) => (judged.tables[t]?.[c] === undefined ? [`${t}.${c}`] : [])),
+  );
+  assert.deepEqual(left, ['audit_log.salt']);
+  const open = Object.entries(ROUTES).flatMap(([id, r]) => (r.auth === 'none' ? [id] : []));
+  assert.deepEqual(open.sort(), Object.keys(OPEN).sort());
+});

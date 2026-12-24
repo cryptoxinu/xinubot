@@ -51,7 +51,7 @@ its slices.
 | Label | Runs | For example |
 |---|---|---|
 | Local | On the build machine, before the push | The lane's own tests; a check on a real device or on the host with the owner's go-ahead |
-| Pull request | On hosted CI, on the lane's branch, without secrets | `ci.yml`, `mac.yml` |
+| Pull request | On hosted CI, on the lane's branch, without secrets | `lane.yml` while it is built, `ci.yml` and `mac.yml` on the pull request |
 | Protected branch | On hosted CI after the merge, or on a protected tag | `evals.yml`, `live.yml`, `testflight.yml`, `release-mac.yml` |
 
 A check that only a later lane makes possible is listed in that later lane's gate. It is not counted as passed here.
@@ -164,12 +164,13 @@ Package manager: pnpm workspaces. Xcode projects are generated from a checked-in
 |---|---|---|---|---|
 | `ci.yml` | hosted Linux | every pull request and every push to `main` | lint, typecheck, daemon unit and integration tests, protocol codegen is up to date, `proto/INVENTORY.md` matches the schema and the lists in `07-contracts.md`, licence check, secret scan, private-path leak check | L00; L01 adds the codegen and inventory checks |
 | `mac.yml` | hosted macOS | every pull request and every push to `main` that touches `apps/`, `proto/`, `daemon/`, `tools/`, `.github/` or the workspace files | build and test Xinu Host, the shared packages for iOS and macOS, the phone app in a simulator and the Mac app; the parity and seam checks; daemon tests that need macOS | L00, L08, L09a, L35a |
+| `lane.yml` | hosted Linux and macOS | every push to a branch `lane/**` | the lane joined with the branch it goes into: the static checks, the tests in four parts, and on a Mac only what the lane can break. It is no required check: a pull request still runs `ci.yml` and `mac.yml` whole | L00 |
 | `evals.yml` | hosted Linux | nightly on `main` | the hermetic eval suites; publishes the metrics table as an artefact | L10 |
 | `live.yml` | hosted Linux | manual only | real-provider evals on synthetic prompts only, with a spending cap; uses secrets | L10 |
 | `testflight.yml` | hosted macOS | manual only, on `main` | archive, sign, upload a beta build to TestFlight; uses secrets | L09b |
 | `release-mac.yml` | hosted macOS | started by hand on a protected tag | for Xinu Host and for the Mac chat app a build job without secrets (`host_app_build`, `mac_client_build`) and a signing job (`host_app`, `mac_client`) that signs, notarises and attaches the artefact with its digest | L08, L35a |
 
-Lane L00 creates all six; the last four start as stubs. L08 makes the first notarised Mac build and L09b the first phone
+Lane L00 creates the other six; the last four start as stubs. L08 makes the first notarised Mac build and L09b the first phone
 build. L33 hardens both release workflows and adds the in-app update check to both Mac programs.
 
 **Rules for workflows.** Workflows that use secrets run only behind a protected environment: `release` for the two Mac
