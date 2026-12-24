@@ -33,7 +33,11 @@
       "load": "always",
       "lane": "L07",
       "labels": ["per_result"],
-      "operations": { "read": { "effect": "read" }, "list": { "effect": "read" }, "search": { "effect": "read" } }
+      "operations": {
+        "read": { "effect": "read" },
+        "list": { "effect": "read" },
+        "search": { "effect": "read" }
+      }
     },
     "files_write": {
       "load": "always",
@@ -82,7 +86,9 @@
       "load": "always",
       "lane": "L17",
       "labels": [],
-      "operations": { "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" } }
+      "operations": {
+        "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" }
+      }
     },
     "memory": {
       "load": "always",
@@ -139,10 +145,10 @@
       }
     },
     "skill": {
-      "load": "always",
+      "load": "deferred",
       "lane": "L27",
       "labels": ["per_result"],
-      "operations": { "load": { "effect": "read" } }
+      "operations": { "load": { "effect": "read" }, "teach": { "effect": "internal_write" } }
     },
     "tool_search": {
       "load": "always",
@@ -280,7 +286,11 @@
       "load": "deferred",
       "lane": "L27",
       "labels": [],
-      "operations": { "list": { "effect": "read" }, "propose": { "effect": "internal_write" } }
+      "operations": {
+        "list": { "effect": "read" },
+        "show": { "effect": "read" },
+        "propose": { "effect": "internal_write" }
+      }
     },
     "computer": {
       "load": "deferred",

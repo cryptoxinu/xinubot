@@ -79,6 +79,8 @@ export interface ExecutorParts {
   whyOff: (module: string) => string | undefined;
   /** What the run was asked to do. */
   intent: (runId: string) => string;
+  /** Puts links in the place of the marks of sources that this run found. */
+  cite?: (runId: string, text: string) => string;
 }
 /** How one turn uses the executor. */
 export interface ExecutorView {
@@ -485,6 +487,7 @@ export class Executor implements ToolExecutor {
     const cards = botCards({
       ...{ runId: run.id, threadId: run.threadId, commit: (fn) => at.ctx.commit(fn) },
       labels: () => labels.read(run.threadId).labels,
+      cite: (text) => this.#p.cite?.(run.id, text) ?? text,
     });
     return {
       ...{ runId: run.id, stepId: at.stepId, threadId: run.threadId, bot: run.bot, space: run.space },

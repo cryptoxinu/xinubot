@@ -3,7 +3,7 @@ import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
-import { type Host, start } from '../../src/host.ts';
+import { type DaemonModule, type Host, start } from '../../src/host.ts';
 import { createLogger } from '../../src/log.ts';
 import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import { registerFacts } from '../../src/policy/registries.ts';
@@ -16,7 +16,9 @@ import type { Tool } from '../../src/tools/types.ts';
 import { signed } from './engine-start.ts';
 import { FakeHelper } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
+import type { FixtureWeb } from './fixture-web.ts';
 import { until } from './model-lab.ts';
+import { onEnd } from './on-end.ts';
 import { freePort } from './program.ts';
 import { quickStore } from './quick-store.ts';
 import { ScriptedClients, type ScriptedDevice } from './scripted-client.ts';
@@ -59,6 +61,8 @@ export const inTwoHalves = (first: string, second: string): Turn => {
 };
 
 export interface WholeDaemon {
+  /** The data folder. */
+  root: string;
   host: Host;
   store: OpenedStore;
   port: number;
@@ -88,7 +92,20 @@ export interface WholeDaemon {
 export async function wholeDaemon(
   t: TestContext,
   turns: Turn[],
-  o: { tools?: Tool[]; modelClock?: Clock; name?: (port: number) => Promise<string> } = {},
+  o: {
+    tools?: Tool[];
+    modelClock?: Clock;
+    name?: (port: number) => Promise<string>;
+    /** Puts another module in the place of one that ships. */
+    swap?: (m: DaemonModule) => DaemonModule;
+    /** The internet that the module `web` reaches, and the keys of the services on it. */
+    web?: Pick<FixtureWeb, 'net' | 'ca'>;
+    secrets?: Record<string, string>;
+    /** The module of this name throws when it starts to work. */
+    broken?: string;
+    /** The module of this name is not there. */
+    without?: string;
+  } = {},
 ): Promise<WholeDaemon> {
   const root = tempRoot(t);
   const dir = dataDir(root);
@@ -106,7 +123,7 @@ export async function wholeDaemon(
   });
   const mac = new FakeHelper({
     fixtures: {},
-    secrets: { [KEY]: 'a-key-of-the-test' },
+    secrets: { [KEY]: 'a-key-of-the-test', ...o.secrets },
   });
   let link!: HelperLink;
 
@@ -127,9 +144,17 @@ export async function wholeDaemon(
       });
     },
   });
+  const web = o.web === undefined ? undefined : { net: o.web.net, ca: o.web.ca };
+  const broken = (): Promise<void> => Promise.reject(new Error('broken by the test'));
   const running = await start({
     ...{ clock, log },
-    entries: [...shipped({ dir, redactor, address }, () => link), { module: extra }],
+    entries: [
+      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
+        .filter((e) => e.module.name !== o.without)
+        .map((e) => ({ ...e, module: o.swap?.(e.module) ?? e.module }))
+        .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
+      { module: extra },
+    ],
     steps: {
       guard: () => void openDataDir(dir.root),
       helper: async () => {
@@ -144,7 +169,7 @@ export async function wholeDaemon(
       serve: (h) => h.port('gateway').listen(),
     },
   });
-  t.after(() => running.stop());
+  onEnd(t, () => running.stop());
 
   store.tx((tx) => {
     const at = clock.now();
@@ -176,7 +201,7 @@ export async function wholeDaemon(
     .pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
   const x: WholeDaemon = {
-    ...{ host, store, port, script, server, lines, phone, rows },
+    ...{ root, host, store, port, script, server, lines, phone, rows },
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;
