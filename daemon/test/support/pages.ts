@@ -32,9 +32,9 @@ export async function open(
 }
 const SITES = ['example.com', 'example.org', 'example.net'];
 /** A run whose owner has named the sites of the examples, so that what it reads there does not bind it. */
-export const task = (x: Pick<WebLab, 'p'>, sites = SITES): Promise<AtWork> => {
+export const task = (x: Pick<WebLab, 'p'>, sites = SITES, more = ''): Promise<AtWork> => {
   const thread = x.p.thread();
-  x.p.say(thread, `Please look at ${sites.map((s) => `https://${s}/`).join(' and ')}`);
+  x.p.say(thread, `Please look at ${sites.map((s) => `https://${s}/`).join(' and ')}. ${more}`);
   return x.p.atWork({ thread });
 };
 /** The code and the words of an address that was not opened. */
