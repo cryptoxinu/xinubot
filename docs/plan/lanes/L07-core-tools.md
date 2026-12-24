@@ -143,7 +143,7 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 | # | Rule |
 |---|---|
 | 6 | A result from outside the workspace is `private`, with `privateSources` `folder:<folderId>`, or `host-files` for a path in no folder. It is also `untrusted`, unless its content hash is a blob of origin `owner` or `system`. |
-| 7 | A result from the workspace carries the labels in its `FileRecord`. `files_write` records the labels of the thread's context and origin `agent`. `place` records the labels and origin of the blob or download. A file whose hash is not in the record gets both flags and origin `untrusted`. |
+| 7 | A result from the workspace carries the labels in its `FileRecord`. `files_write` records the labels of the thread's context and origin `agent`. `place` records the labels and origin of the row that refers to the blob (never those on the blob's own row), or of the download. A file whose hash is not in the record gets both flags and origin `untrusted`. |
 | 8 | After a job, every file it created or changed gets the labels of the thread and of each mount, plus `untrusted`. Its origin is `agent`, or `untrusted` when the job could reach a file of origin `untrusted` or a mount. |
 | 9 | Shell output is always `untrusted`, and `private` when a folder was mounted. Output passes L01's redactor before it is stored, `outputPath` included. |
 
@@ -204,7 +204,7 @@ shell answers `sandbox_unavailable`. `stop` ends every job as rule 24 says.
 | 26 | `ask_owner` creates a `question` card and the run waits with `needs: question`. The answer is an input event, so it survives a restart. It is never an approval. With `missing` it is the bot's plain account of why it stopped: the card carries the list, and each app shows a line for each item with the action that gives it (R-178). |
 | 27 | `send_card` text is plain data with the limits above. The card has `createdBy: bot` and the labels of the thread. No field can name an engine kind, another thread or a creator. `file` copies the file to the blob store with its labels and is allowed only where `files.read` would be allowed without asking. |
 | 28 | A digest item's `source.ref` must be a reference that a tool result of this run returned; any other is `invalid_argument`. Code sets the item ids and fills `range.gaps` from `registerDigestGaps`, whatever the model wrote. A digest with a gap, or with `leftOut` above 0, says so on the card and never claims to be complete. |
-| 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of their blobs. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
+| 29 | Attachments in messages the run takes in are placed under `files/in/` by code, with the labels of an upload: the thread's space and `untrusted`. One that cannot be read here (audio, a PDF, an office file) is named to the model with its kind, its size and "not read", and with the tool that reads it once one is registered through `registerFilePreview` (`sheet` or `doc` of L45). |
 | 30 | The sweep is a system job (`registerSystemJob('workspace-sweep', ...)`) with the age and disk floor of contracts section 11. A queued, running or waiting run is never swept. Below the floor every write and job answers `disk_low`; a question of the owner is still answered (L03), without them. |
 
 ### From the security reviews

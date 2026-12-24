@@ -1,0 +1,47 @@
+import type { ErrorBody, ErrorCode } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+
+/** Any code that is not here is 409: the request was understood and the present state refuses it. */
+const STATUS: Partial<Record<ErrorCode, number>> = {
+  invalid_argument: 400,
+  unauthenticated: 401,
+  bad_signature: 401,
+  device_revoked: 403,
+  policy_blocked: 403,
+  needs_approval: 403,
+  approval_expired: 403,
+  approval_mismatch: 403,
+  not_found: 404,
+  provider_capacity: 429,
+  tool_failed: 502,
+  unsupported: 501,
+  timeout: 504,
+  disk_low: 507,
+};
+
+export interface HttpError {
+  status: number;
+  body: ErrorBody;
+}
+
+/** An error as a client sees it. One we did not write is 500 with a request id and nothing of its text. */
+export function httpError(e: unknown, requestId: string): HttpError {
+  if (!(e instanceof XinuError)) {
+    const body: ErrorBody = {
+      ...{ code: 'tool_failed', message: 'something went wrong', retryable: false },
+      details: { requestId },
+    };
+    return { status: 500, body };
+  }
+  const tooLarge = e.code === 'invalid_argument' && e.details?.['maxBytes'] !== undefined;
+  const tooMany = e.details?.['perSecond'] !== undefined;
+  const { code, message, retryable, details } = e;
+  return {
+    status: tooLarge ? 413 : tooMany ? 429 : (STATUS[code] ?? 409),
+    body: { code, message, retryable, ...(details === undefined ? {} : { details }) },
+  };
+}
+
+/** For the handler of a transient route: the code, and no word that could name a value (SEC-171). */
+export const bare = (e: unknown): XinuError =>
+  new XinuError(e instanceof XinuError ? e.code : 'tool_failed', 'the request failed');

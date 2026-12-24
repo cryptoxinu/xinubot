@@ -18,7 +18,7 @@ import { dropCounts } from './composed.ts';
 import { Decisions } from './decision.ts';
 import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
-import { acknowledged, cardAnswers } from './gateway-ports.ts';
+import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
 import { registerFacts } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';

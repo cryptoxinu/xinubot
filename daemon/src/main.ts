@@ -4,6 +4,8 @@ import { parseArgs } from 'node:util';
 import { BUILD_KIND, versionLine } from './build-info.ts';
 import { systemClock } from './clock.ts';
 import { XinuError, errorFields } from './errors.ts';
+import { development } from './dev/index.ts';
+import { type Address, EXIT_PORT_TAKEN, PORT, checkPort } from './gateway/loopback.ts';
 import { type Running, start } from './host.ts';
 import { createLogger } from './log.ts';
 import { modules } from './modules.ts';
@@ -23,7 +25,7 @@ function dataFolder(given: string | undefined): string {
   return given;
 }
 
-async function run(data: string | undefined, keys: string | undefined): Promise<void> {
+async function run(data: string | undefined, address: Address, keys: string | undefined): Promise<void> {
   const redactor = new PatternRedactor();
   const log = createLogger({ write: (line) => process.stderr.write(line), clock: systemClock, redactor });
   // Node would print the message, which can hold content.
@@ -46,34 +48,61 @@ async function run(data: string | undefined, keys: string | undefined): Promise<
   daemon = await start({
     clock: systemClock,
     log,
-    entries: modules({ dir, redactor, ...(keys === undefined ? {} : { keys }) }),
+    entries: modules({ dir, redactor, address, ...(keys === undefined ? {} : { keys }) }),
     steps: {
-      guard: () => void openDataDir(dir.root),
+      guard: async () => {
+        await checkPort(address.port);
+        openDataDir(dir.root);
+      },
       helper: () => undefined, // L08: the channel to Xinu Host
       restore: () => {
         const lock = takeWriterLock(dir); // L34 puts the files of a restore in place after it
         return () => lock.release();
       },
       store: () => openStore({ dir, clock: systemClock, redactor, log }),
-      serve: () => undefined, // L02: the gateway
+      serve: async (host) => {
+        const stopServing = await host.port('gateway').listen();
+        if (development === null) return stopServing;
+        const stopConsole = development.devConsole(host, process.stdin, (line) => console.log(line));
+        return () => {
+          stopConsole();
+          return stopServing();
+        };
+      },
     },
   });
-  // Until the gateway listens, nothing else keeps the process alive.
-  systemClock.setTimer(Number.MAX_SAFE_INTEGER, () => undefined);
+}
+
+/** Set by Xinu Host from its own settings: the port, and the name of this Mac on the private network. */
+function addressOf(o: { port?: string | undefined; name?: string | undefined }): Address {
+  const port = o.port === undefined ? PORT : Number(o.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535)
+    throw new XinuError('invalid_argument', '--port takes a number from 1 to 65535');
+  if (o.name === undefined) return { port };
+  if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(o.name))
+    throw new XinuError('invalid_argument', '--name takes the name of this Mac on the private network');
+  return { port, name: o.name };
 }
 
 const { values } = parseArgs({
-  // `keys`: a file with keys of providers, for a development build that runs without Xinu Host
-  options: { version: { type: 'boolean' }, data: { type: 'string' }, keys: { type: 'string' } },
+  options: {
+    version: { type: 'boolean' },
+    data: { type: 'string' },
+    port: { type: 'string' },
+    name: { type: 'string' },
+    // A file with keys of providers, for a development build that runs without Xinu Host.
+    keys: { type: 'string' },
+  },
 });
 if (values.version === true) {
   console.log(versionLine('xinud'));
 } else {
   try {
-    await run(values.data, values.keys);
+    await run(values.data, addressOf(values), values.keys);
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);
-    process.exitCode = 1;
+    const taken = e instanceof XinuError && e.details?.['reason'] === 'port_taken';
+    process.exitCode = taken ? EXIT_PORT_TAKEN : 1;
   }
 }

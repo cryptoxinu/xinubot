@@ -13,7 +13,7 @@ const events = (f: FakeStart): string[] =>
 test('module.reachable', async (t) => {
   const f = fakeStart(t);
   // The list that `main.ts` starts; `fakeStart` brings the store, which is its first line, by itself.
-  const [first, ...others] = modules({ dir: f.dir, redactor: new PatternRedactor() });
+  const [first, ...others] = modules({ dir: f.dir, redactor: new PatternRedactor(), address: { port: 0 } });
   assert.equal(first?.module.name, 'store');
   const daemon = await f.start(others);
   const { host, store } = f;

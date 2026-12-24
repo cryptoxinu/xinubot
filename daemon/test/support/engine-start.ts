@@ -312,6 +312,7 @@ function hostWith(h: Host, provide: Host['provide']): Host {
     extend: (k, fn) => h.extend(k, fn),
     settled: (m) => h.settled(m),
     need: (m) => h.need(m),
+    ready: (m) => h.ready(m),
     health: () => h.health(),
     moduleOf: (w, k) => h.moduleOf(w, k),
   };

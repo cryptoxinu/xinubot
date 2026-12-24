@@ -16,11 +16,11 @@ import type { StoredAuditLog } from '../audit/log.ts';
 import { type Reader, epochOf, findRun, readAction } from '../engine/rows.ts';
 import type { ActionStates, EngineSignals } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import { Visibility } from '../gateway/private.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
-import { mount } from '../routes.ts';
+import { type RouteInput, mount } from '../routes.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type PolicyChanges, policyVersion } from './changes.ts';
-import type { RouteInput } from './gateway-ports.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import type { Renewal } from './renewal.ts';
 import { hostMayApprove, isBroken, itemsInForce, limitKey } from './signed-items.ts';
@@ -125,18 +125,30 @@ export function mountPolicy(o: RouteParts): void {
     },
   });
 
+  mountAudit(o.auditLog);
+}
+
+/** The log as a device reads it, a page at a time and without the rows about a thread private to another, and its end. */
+export function mountAudit(log: StoredAuditLog): void {
   mount<RouteInput<unknown, { after?: unknown; q?: unknown }>, AuditPage>('GET /audit', {
-    handle(t, { query }) {
-      const after = Number(query.after ?? 0);
+    handle(t, { query }, c) {
+      let after = Number(query.after ?? 0);
       if (!Number.isSafeInteger(after) || after < 0)
         throw new XinuError('invalid_argument', 'a page starts after a row');
       const q = typeof query.q === 'string' && query.q !== '' ? query.q : null;
-      return ok(o.auditLog.page(t, { after, q, limit: AUDIT_PAGE }));
+      const seen = new Visibility(t, c.deviceId);
+      // A page that is hidden as a whole would leave the client without a number to go on from.
+      for (;;) {
+        const page = log.page(t, { after, q, limit: AUDIT_PAGE });
+        const entries = page.entries.filter((e) => seen.object(e.body));
+        if (entries.length > 0 || !page.more) return ok({ entries, more: page.more });
+        after = page.entries.at(-1)?.n ?? after;
+      }
     },
   });
 
   mount<RouteInput, AuditHead>('GET /audit/head', {
-    handle: (t) => ok(o.auditLog.headIn(t)),
+    handle: (t) => ok(log.headIn(t)),
   });
 }
 

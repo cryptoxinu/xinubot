@@ -191,7 +191,7 @@ test('ticket.settings: settings that never rest are passed over, and the next mo
 test('ticket.last_look: the transport asks once more in the very step in which the request leaves', async () => {
   const seen: string[] = [];
   const transport = new Transport({
-    ...{ clock: { now: () => 0, setTimer: () => ({ cancel: () => undefined }) } },
+    ...{ clock: { now: () => 0, elapsed: () => 0, setTimer: () => ({ cancel: () => undefined }) } },
     ...{ baseUrl: 'http://127.0.0.1:9', signal: new AbortController().signal },
     gate: () => Promise.resolve(void seen.push('gate')),
     leaving: () => {

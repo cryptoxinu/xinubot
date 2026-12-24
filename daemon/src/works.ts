@@ -91,6 +91,13 @@ export class Works {
     return this.#try(p);
   }
 
+  /** What `need` would say now, without a wait. */
+  ready(name: string): boolean {
+    const p = this.#part(name);
+    if (this.#closed || p.now !== null) return false;
+    return p.state === 'ready' || (p.state === 'starting' && this.#paused && p.module.core);
+  }
+
   async settled(names: readonly string[]): Promise<Record<string, 'ready' | 'off'>> {
     const parts = names.map((n) => this.#part(n));
     return Object.fromEntries(

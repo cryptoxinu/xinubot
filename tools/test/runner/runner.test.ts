@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
@@ -62,4 +62,35 @@ test('runner: a name picks tests, and one that no test has fails', (t) => {
   assert.equal(runTests(root, [file], { stdio: 'ignore' }), 1);
   assert.equal(runTests(root, [file], { stdio: 'ignore', name: 'a.good' }), 0);
   assert.equal(runTests(root, [file], { stdio: 'ignore', name: 'c' }), 1);
+});
+
+test('runner: the files with many sockets run after the others, one at a time, and count like them', (t) => {
+  const root = scratchDir(t);
+  const log = join(root, 'log.txt');
+  const area = 'proto/test/area';
+  mkdirSync(join(root, area), { recursive: true });
+  const names = ['a', 'flood', 'port', 'stream', 'z'];
+  const put = (name: string, end: string): void =>
+    writeFileSync(
+      join(root, area, `${name}.test.ts`),
+      `import { appendFileSync } from 'node:fs'; import { test } from 'node:test';
+       test('a', async () => {
+         const say = (x) => appendFileSync(${JSON.stringify(log)}, '${name} ' + x + '\\n');
+         say('begins'); await new Promise((r) => setTimeout(r, 300)); say('ends'); ${end}
+       });`,
+    );
+  for (const name of names) put(name, '');
+  const files = selectTests(root, { area: 'area', package: 'proto' });
+  assert.equal(runTests(root, files, { stdio: 'ignore' }), 0);
+  const lines = readFileSync(log, 'utf8').trim().split('\n');
+  const alone = ['flood', 'port', 'stream'];
+  assert.deepEqual(
+    lines.slice(4),
+    alone.flatMap((n) => [`${n} begins`, `${n} ends`]),
+  );
+  for (const bad of ['a', 'port']) {
+    put(bad, "throw new Error('on purpose');");
+    assert.equal(runTests(root, files, { stdio: 'ignore' }), 1, bad);
+    put(bad, '');
+  }
 });

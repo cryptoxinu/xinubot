@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, CardRecord, JsonObject } from '@xinu/proto';
 import { epochOf } from '../../src/engine/rows.ts';
 import { quoted } from '../../src/policy/card-words.ts';
-import { cardAnswers } from '../../src/policy/gateway-ports.ts';
+import { cardAnswers } from '../../src/gateway/ports.ts';
 import { oddCharacters } from '../../src/policy/odd-characters.ts';
 import { type Call, mail, mcp, post, reply, send, typeInto } from '../fakes/fixture-tools.ts';
 import { rest } from '../support/engine-start.ts';
