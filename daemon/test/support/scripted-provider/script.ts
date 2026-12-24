@@ -58,6 +58,8 @@ export interface Turn {
 export interface Script {
   models: ScriptModel[];
   turns: Turn[];
+  /** Answers by what is asked, for requests whose order a test does not fix. Without an answer the next of `turns` is played. */
+  answer?: (seen: Seen) => Turn | undefined;
 }
 
 /** One request, in whichever format it came. A body never holds the marks. */
@@ -110,7 +112,9 @@ export class ScriptedProvider {
   readonly used: Required<UsageNumbers>[] = [];
   readonly #clock: Clock;
   readonly #cache = new Map<string, { tokens: number; until: number }>();
+  /** Requests so far, and how many of `turns` were played. */
   #n = 0;
+  #played = 0;
 
   constructor(script: Script, clock: Clock) {
     this.script = script;
@@ -122,7 +126,7 @@ export class ScriptedProvider {
   }
 
   get left(): number {
-    return this.script.turns.length - this.#n;
+    return this.script.turns.length - this.#played;
   }
 
   /** Throws when a request did not fit its turn, or a turn was not played. */
@@ -144,7 +148,7 @@ export class ScriptedProvider {
   play(seen: Seen): Beat[] {
     this.seen.push(seen);
     const n = ++this.#n;
-    const turn = this.script.turns[n - 1];
+    const turn = this.script.answer?.(seen) ?? this.script.turns[this.#played++];
     if (turn === undefined) return this.#fault(`turn ${n}: the script has no such turn`);
     const model = this.modelOf(seen);
     if (model === undefined) return this.#fault(`turn ${n}: no model ${seen.model} at ${seen.provider}`);

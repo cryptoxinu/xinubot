@@ -249,7 +249,15 @@ function build(h: Host, o: MemoryOptions) {
     const ctx = h.port('spaceContext').of(String(run['id']));
     return store().readTx((r) => keptOf(r, retriever, ctx));
   };
-  promptPart('volatile', (i) => recall.give(i), ['recall', 'labels']);
+  promptPart(
+    'volatile',
+    (i) => {
+      // A start lets this module wait for its turn. Who says something now wants it read now.
+      void h.need('memory').catch(failed('start'));
+      return recall.give(i);
+    },
+    ['recall', 'labels'],
+  );
   promptPart('kept', (threadId) => Promise.try(() => kept(threadId)));
 
   const service = new Memory({ clock, store, ledger, capture, forgetter, home, kept, sinks });
@@ -347,8 +355,10 @@ function build(h: Host, o: MemoryOptions) {
   // -- What follows the end of a run
 
   const waiting = new Map<string, { cancel(): void }>();
+  let stopped = false;
   /** The second reading, a quarter of an hour after the last run of a thread, and never while the owner is at it. */
   function later(threadId: string): void {
+    if (stopped) return;
     waiting.get(threadId)?.cancel();
     const timer = clock.setTimer(IDLE_MS + 1_000, () => {
       waiting.delete(threadId);
@@ -437,6 +447,7 @@ function build(h: Host, o: MemoryOptions) {
         .catch(failed('redo'));
     },
     async stop(): Promise<void> {
+      stopped = true;
       unfollow?.();
       unfollow = null;
       for (const t of waiting.values()) t.cancel();

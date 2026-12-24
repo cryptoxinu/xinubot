@@ -67,6 +67,8 @@ export interface MemoryTest extends LoopTest {
   file(path: string): string;
   /** Hands a proposal in, as a tool or an import does. */
   propose(d: ProposalDraft): string;
+  /** Stops this part, as the end of the daemon does. */
+  stopMemory(): Promise<void>;
 }
 
 /** The loop, the policy, the bots and memory as the daemon runs them, with a scripted provider and a scripted writer. */
@@ -82,24 +84,20 @@ export async function memoryStart(
   const embedder = new FakeEmbedder();
   const lab: { x: MemoryTest | null } = { x: null };
   const passes: string[] = [];
+  const memory = memoryModule({
+    dir: folder,
+    embedder(told) {
+      x.woken = () => told.woken();
+      return embedder;
+    },
+  });
   const x = (await loopLab(t, [], {
     policy: (d) => {
       dir = d;
       return policyModule({ dir: d });
     },
     ...(o.tools === undefined ? {} : { tools: o.tools }),
-    modules: [
-      botsModule({ dir: folder }),
-      purgeModule({ dir: folder }),
-      memoryModule({
-        dir: folder,
-        embedder(told) {
-          x.woken = () => told.woken();
-          return embedder;
-        },
-      }),
-      ...(o.modules ?? []),
-    ],
+    modules: [botsModule({ dir: folder }), purgeModule({ dir: folder }), memory, ...(o.modules ?? [])],
     extend(h) {
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);
@@ -112,6 +110,7 @@ export async function memoryStart(
   lab.x = x;
   Object.assign(x, { embedder, passes, writer: () => [] });
   x.port = (k) => x.h.port(k);
+  x.stopMemory = async () => void (await memory.stop?.(x.clock.now()));
   const isReady = async (): Promise<void> => {
     for (const part of ['bots', 'memory'])
       if ((await x.h.need(part)) !== 'ready') throw new Error(x.f.lines.join('\n'));

@@ -17,7 +17,7 @@
 - { slug: birthday, synonyms: [born, date of birth, birth date] }
 - { slug: anniversary, synonyms: [wedding day, married since] }
 - { slug: lives_in, synonyms: [based in, moved to, residence], related: [city, hometown] }
-- { slug: place, synonyms: [address, where is], one: [home, office], related: [street], sensitive: address }
+- { slug: place, synonyms: [address], one: [home, office], related: [street], sensitive: address }
 - { slug: phone, synonyms: [phone number], one: [mobile, cell], sensitive: other_people }
 - { slug: email, synonyms: [mail address, e-mail] }
 - { slug: preferred_contact, synonyms: [get hold of], related: [reach, contact, channel] }

@@ -12,17 +12,24 @@ export interface DaemonProcess {
   helper: FakeHelper;
   /** Every line the daemon logged so far. */
   lines(): string[];
-  /** Resolves when a line with this event was logged. */
-  logged(event: string): Promise<Record<string, unknown>>;
+  /** Resolves when a line with this event, and with these fields, was logged. */
+  logged(event: string, fields?: Record<string, unknown>): Promise<Record<string, unknown>>;
   ended: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 }
 
 /** The real daemon as a process of its own, started as Xinu Host does it: one end of a socket pair is descriptor 3. */
 export async function startDaemon(
   t: TestContext,
-  o: { data: string; helper?: Omit<FakeHelperOptions, 'stream'>; main?: string; env?: NodeJS.ProcessEnv },
+  o: {
+    data: string;
+    helper?: Omit<FakeHelperOptions, 'stream'>;
+    main?: string;
+    env?: NodeJS.ProcessEnv;
+    /** Without it, a free one. */
+    port?: number;
+  },
 ): Promise<DaemonProcess> {
-  const port = String(await freePort());
+  const port = String(o.port ?? (await freePort()));
   const child = spawn(process.execPath, [o.main ?? MAIN, '--data', o.data, '--port', port], {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
@@ -41,13 +48,13 @@ export async function startDaemon(
   );
   return {
     ...{ child, helper, lines, ended },
-    logged(event) {
+    logged(event, fields = {}) {
       return new Promise((resolve, reject) => {
         const look = (): void => {
           const found = lines()
             .filter((l) => l.startsWith('{') && l.endsWith('}'))
             .map((l) => JSON.parse(l) as Record<string, unknown>)
-            .find((l) => l['event'] === event);
+            .find((l) => Object.entries({ event, ...fields }).every(([k, v]) => l[k] === v));
           if (found === undefined) return;
           waiting.delete(look);
           resolve(found);

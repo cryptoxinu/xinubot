@@ -1,3 +1,4 @@
+import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
@@ -10,9 +11,10 @@ import { registerFacts } from '../../src/policy/registries.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
-import type { OpenedStore } from '../../src/store/index.ts';
+import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import type { Tool } from '../../src/tools/types.ts';
+import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { signed } from './engine-start.ts';
 import { FakeHelper } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
@@ -20,12 +22,12 @@ import { until } from './model-lab.ts';
 import { freePort } from './program.ts';
 import { quickStore } from './quick-store.ts';
 import { ScriptedClients, type ScriptedDevice } from './scripted-client.ts';
-import { ScriptedProvider, type Turn } from './scripted-provider/script.ts';
+import { ScriptedProvider, type Seen, type Turn } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { shipped } from './shipped.ts';
 import { tempRoot } from './temp-store.ts';
 
-const ACCOUNT = 'acc_00000000000000000000000000';
+const accountOf = (n: number): string => `acc_${String(n).padStart(26, '0')}`;
 /** The short form of the name: Xinu Host does not take the one with an account yet (contracts, section 8). */
 const KEY = 'provider.fake';
 
@@ -59,6 +61,8 @@ export const inTwoHalves = (first: string, second: string): Turn => {
 };
 
 export interface WholeDaemon {
+  /** Its data folder, from which another one can start when this one has ended. */
+  root: string;
   host: Host;
   store: OpenedStore;
   port: number;
@@ -78,17 +82,37 @@ export interface WholeDaemon {
   ask(threadId: string, text: string): Promise<string>;
   /** The yes of the owner on the phone, for the one action that waits. Gives its run. */
   approve(): Promise<string>;
+  stop(): Promise<void>;
+  /**
+   * Ends what runs here, and starts the real program as a process of its own on the same folder, port and model, so that
+   * a test can kill it. The phone goes on with it, and so do `settled` and `ask`. `host` and `store` have ended, and the
+   * program keeps its database to itself, so `rows` reads only when it has ended too.
+   */
+  asProcess(): Promise<DaemonProcess>;
 }
+
+/** The model for the role `background`, when a test wants one. */
+export const BACKGROUND = 'background';
 
 /**
  * The daemon with the modules that ship, all of them real, on a port of its own, started by a Xinu Host that the test plays. The model is a server on loopback that
  * speaks a vendor's format and plays a script; `modelClock` is what its pauses wait for. `name`: where the pairing code
- * says the daemon is, when that is not its own port.
+ * says the daemon is, when that is not its own port. `turns` is a list that is played in order, or a function that answers
+ * each request by what it asks.
  */
 export async function wholeDaemon(
   t: TestContext,
-  turns: Turn[],
+  turns: Turn[] | ((seen: Seen) => Turn | undefined),
   o: {
+    /** The data folder that an earlier daemon has left. Its phones are not known here, so a new one is paired. */
+    root?: string;
+    /** The spaces that may use the model; `personal` alone without it. */
+    spaces?: string[];
+    /**
+     * Gives the role `background` a model of its own, and lets memory read what the owner said, behind each answer. Without it
+     * the script is asked by the chat alone.
+     */
+    background?: boolean;
     tools?: Tool[];
     modelClock?: Clock;
     name?: (port: number) => Promise<string>;
@@ -96,15 +120,22 @@ export async function wholeDaemon(
     swap?: (m: DaemonModule) => DaemonModule;
   } = {},
 ): Promise<WholeDaemon> {
-  const root = tempRoot(t);
+  const root = o.root ?? tempRoot(t);
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
   const clock = systemClock;
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
-  const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
+  const size = { contextTokens: 200_000, maxOutputTokens: 16_000 };
+  const roles = [
+    { model: 'main', role: 'primary' },
+    ...(o.background === true ? [{ model: BACKGROUND, role: 'background' }] : []),
+  ];
   const script = new ScriptedProvider(
-    { models: [{ provider: 'fake', ...main, capabilities: ['cache'] }], turns },
+    {
+      models: roles.map(({ model }) => ({ provider: 'fake', model, ...size, capabilities: ['cache'] })),
+      ...(typeof turns === 'function' ? { turns: [], answer: turns } : { turns }),
+    },
     clock,
   );
   const server = await wireServer(t, {
@@ -115,6 +146,35 @@ export async function wholeDaemon(
     secrets: { [KEY]: 'a-key-of-the-test' },
   });
   let link!: HelperLink;
+
+  const provider = {
+    ...{ slug: 'fake', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), keyName: KEY },
+    models: roles.map(({ model }) => ({ id: model, ...size, capabilities: ['cache'], efforts: [] })),
+  };
+  /** What the owner has set up: a key and a model for each space, and the limits. */
+  const setUp = (tx: Tx): void => {
+    const at = clock.now();
+    for (const [n, space] of (o.spaces ?? ['personal']).entries()) {
+      const account = accountOf(n);
+      tx.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, ?, 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
+      ).run([account, space, JSON.stringify({ provider })]);
+      const value = {
+        ...{ slug: 'fake', kind: 'model', dataClasses: ['public', space], trains: 'no' },
+        ...{ models: roles, profiles: { [account]: true } },
+      };
+      signed(tx, { kind: 'provider_entry', key: `${space}/fake`, value, at });
+    }
+    for (const key of ['day', 'month'])
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
+    for (const { model } of roles)
+      new PriceBook(() => store, clock).put(tx, {
+        ...NO_PRICE,
+        ...{ provider: 'fake', model, source: 'owner', validFrom: 0 },
+        ...{ input: 1_000_000, cached: 100_000, write: 1_000_000, output: 5_000_000 },
+      });
+  };
 
   let store!: OpenedStore;
   let host!: Host;
@@ -136,9 +196,11 @@ export async function wholeDaemon(
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address }, () => link).map((e) => ({
-        ...{ ...e, module: o.swap?.(e.module) ?? e.module },
-      })),
+      ...shipped({ dir, redactor, address }, () => link).map((e) => {
+        const module = { ...(o.swap?.(e.module) ?? e.module) };
+        if (module.name === 'memory' && o.background !== true) delete module.work;
+        return { ...e, module };
+      }),
       { module: extra },
     ],
     steps: {
@@ -151,51 +213,60 @@ export async function wholeDaemon(
         const lock = takeWriterLock(dir);
         return () => lock.release();
       },
-      store: () => (store = quickStore({ dir, clock, redactor, log })),
+      store: () => {
+        store = quickStore({ dir, clock, redactor, log });
+        // The model of this test is elsewhere than the one of the test before.
+        if (o.root !== undefined)
+          store.tx((tx) =>
+            tx
+              .prepare("UPDATE accounts SET config = ? WHERE kind = 'provider'")
+              .run([JSON.stringify({ provider })]),
+          );
+        return store;
+      },
       serve: (h) => h.port('gateway').listen(),
     },
   });
-  t.after(() => running.stop());
-
-  store.tx((tx) => {
-    const at = clock.now();
-    const model = { id: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
-    const provider = {
-      ...{ slug: 'fake', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), keyName: KEY },
-      models: [{ ...model, capabilities: ['cache'], efforts: [] }],
-    };
-    tx.prepare(
-      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-       VALUES (?, 'personal', 'provider', 'A key', 'ok', 0, 1, 1, 1, ?, 0)`,
-    ).run([ACCOUNT, JSON.stringify({ provider })]);
-    const value = {
-      ...{ slug: 'fake', kind: 'model', dataClasses: ['public', 'personal'], trains: 'no' },
-      ...{ models: [{ model: 'main', role: 'primary' }], profiles: { [ACCOUNT]: true } },
-    };
-    signed(tx, { kind: 'provider_entry', key: 'personal/fake', value, at });
-    for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
-    new PriceBook(() => store, clock).put(tx, {
-      ...NO_PRICE,
-      ...{ provider: 'fake', model: 'main', source: 'owner', validFrom: 0 },
-      ...{ input: 1_000_000, cached: 100_000, write: 1_000_000, output: 5_000_000 },
-    });
-  });
+  let ended = false;
+  let process: DaemonProcess | null = null;
+  const stop = async (): Promise<void> => {
+    if (!ended) await running.stop();
+    ended = true;
+  };
+  t.after(stop);
+  if (o.root === undefined) store.tx(setUp);
 
   const phone = await new ScriptedClients(t, { port, clock })
     .device('phone')
     .pair(host.port('pairing').begin().qr);
-  const rows: WholeDaemon['rows'] = (sql, ...params) => store.readTx((r) => r.prepare(sql).all(params));
+  const rows: WholeDaemon['rows'] = (sql, ...params) => {
+    if (!ended) return store.readTx((r) => r.prepare(sql).all(params));
+    const db = new DatabaseSync(dir.database, { readOnly: true, timeout: 5_000 });
+    try {
+      return db.prepare(sql).all(...params);
+    } finally {
+      db.close();
+    }
+  };
   const x: WholeDaemon = {
-    ...{ host, store, port, script, server, lines, phone, rows },
+    ...{ root, host, store, port, script, server, lines, phone, rows, stop },
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;
     },
     async settled(runId, but = 'queued') {
+      const moves = ['queued', 'running', but];
       const state = (): string => String(rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
-      await until('the run rests', () => !['queued', 'running', but].includes(state()));
-      return state();
+      /** As the phone hears of it. */
+      const heard = (): string => {
+        const told = phone.applied().flatMap((e) => (e.type === 'run.state' ? [e.payload] : []));
+        return told.findLast((p) => p.runId === runId)?.state ?? 'queued';
+      };
+      const look = process === null ? state : heard;
+      const end = clock.elapsed() + 30_000;
+      while (process !== null && moves.includes(heard()) && clock.elapsed() < end) await phone.sync();
+      await until('the run rests', () => !moves.includes(look()));
+      return look();
     },
     async ask(threadId, text) {
       return x.settled((await phone.send(threadId, text))['runId'] as string);
@@ -218,6 +289,15 @@ export async function wholeDaemon(
       const authority = { kind: 'approval', body, keyId, signature: phone.approve.sign(body) };
       await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
       return String(card['run_id']);
+    },
+    async asProcess() {
+      await stop();
+      const helper = { fixtures: {}, secrets: Object.fromEntries(mac.secrets) };
+      const child = await startDaemon(t, { data: root, port, helper });
+      await child.logged('start.step', { step: 'work' });
+      process = child;
+      void child.ended.then(() => (process = null));
+      return child;
     },
   };
   return x;

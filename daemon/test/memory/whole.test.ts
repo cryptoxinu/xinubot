@@ -330,3 +330,43 @@ test('restart.unread: the first question after a restart waits a moment for what
     assert.ok(x.clock.now() - from < 100);
   }
 });
+
+test('place.asked: "where is it" names a place, for the bot that was told and for the one that is asked', async (t) => {
+  const x = await memoryStart(t);
+  x.bot('ada');
+  x.writer = finds({
+    umbrella: { subject: 'the umbrella', predicate: 'place', value: 'behind the door' },
+    clinic: { subject: 'the clinic', predicate: 'place', value: '4 Elm Road' },
+  });
+  await x.tell(x.chat(), 'By the way, the umbrella is behind the door.');
+  await x.tell(x.chat(), 'The clinic is at 4 Elm Road.');
+  for (const [bot, asks, known] of [
+    ['primary', 'Where is the umbrella?', 'behind the door'],
+    ['ada', 'Where is the umbrella?', 'behind the door'],
+    ['primary', 'Where is the clinic?', '4 Elm Road'],
+    ['primary', 'Where’s the clinic again?', '4 Elm Road'],
+  ] as const) {
+    await x.tell(x.chat({ bot }), asks);
+    assert.ok(x.recalled().includes(known), `${bot}: ${asks}`);
+  }
+  // Each bot has only what it was asked for.
+  assert.deepEqual(
+    x.rows().map((r) => r.known),
+    [['primary', 'ada'], ['primary']],
+  );
+  await x.tell(x.chat({ bot: 'ada' }), 'Where shall we eat tonight?');
+  assert.equal(x.recalled(), '');
+});
+
+test('stop.reading: a reading that ends while the daemon stops leaves no timer behind', async (t) => {
+  const x = await memoryStart(t);
+  let answer = (): void => undefined;
+  x.writer = () => new Promise((resolve) => (answer = () => resolve([])));
+  await x.tell(x.chat(), 'My vet is Dr Moss.');
+  const before = x.clock.waiting;
+  const ends = x.stopMemory();
+  answer();
+  await ends;
+  await x.wait(0);
+  assert.equal(x.clock.waiting, before - 1, 'the limit of the reading is gone, and nothing took its place');
+});

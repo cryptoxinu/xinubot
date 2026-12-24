@@ -139,11 +139,13 @@ export class HybridRetriever implements Retriever {
       .all([space])
       .map((f) => String(f['predicate']));
     const own = [...new Set(sensitive.filter((p) => predicateOf(p) === undefined))];
-    const names = (predicates: readonly string[]): string[] =>
-      sensitive.filter((p) => predicates.includes(p) || predicates.includes(p.split('/')[0] ?? ''));
+    const named = (text: string): string[] => {
+      const predicates = [...this.stems.predicates(text, own), ...(WHERE.test(text) ? ['place'] : [])];
+      return sensitive.filter((p) => predicates.includes(p) || predicates.includes(p.split('/')[0] ?? ''));
+    };
     const reach: Reach = {
-      ...{ ctx: q.ctx, auto, named: names(this.stems.predicates(q.text, own)) },
-      need: auto && q.ownWords !== undefined ? names(this.stems.predicates(q.ownWords.text, own)) : [],
+      ...{ ctx: q.ctx, auto, named: named(q.text) },
+      need: auto && q.ownWords !== undefined ? named(q.ownWords.text) : [],
       ...(q.onBehalfOf === undefined ? {} : { onBehalfOf: q.onBehalfOf }),
       ...(q.kinds === undefined ? {} : { kinds: q.kinds }),
       ...(q.asOf === undefined ? {} : { asOf: q.asOf }),
@@ -376,6 +378,8 @@ const ASKS =
 /** "Book me a table", "I need a new one". */
 const WANTS =
   /(?<!\p{L})i (?:need|want|have to|must|should)(?!\p{L})|^\W*(?:please )?(?:order|book|buy|get|plan|write|draft|suggest|recommend|pick|choose|make|help|call|send|check|add)(?!\p{L})/iu;
+/** Too common a word for the index, and yet it asks for a place. */
+const WHERE = /(?<!\p{L})(?:where|d[oó]nde|où|wo|onde|dove|waar)(?!\p{L})/iu;
 export const asksOfOwner = (text: string): boolean => SELF.test(text) && ASKS.test(text);
 
 const better = (a: Candidate, b: Candidate): number =>
