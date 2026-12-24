@@ -4,7 +4,10 @@ import ImageIO
 
 /// Why a file gives nothing. The words go to the owner, and name no file.
 public struct MediaFault: Error, Equatable {
-  public enum Code: String, Sendable { case tooLarge = "too_large", invalidFile = "invalid_file" }
+  public enum Code: String, Sendable {
+    case tooLarge = "too_large"
+    case invalidFile = "invalid_file"
+  }
   public let code: Code
   public let message: String
   public init(_ code: Code, _ message: String) {

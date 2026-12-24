@@ -23,7 +23,8 @@ let package = Package(
     .executableTarget(name: "MediaTool", dependencies: ["MediaWork"], path: "MediaTool"),
     .target(name: "HelperTestSupport", dependencies: ["HelperCore"], path: "TestSupport"),
     .testTarget(
-      name: "HelperCoreTests", dependencies: ["HelperCore", "HelperTestSupport", "MediaWork", "MediaTool"],
+      name: "HelperCoreTests",
+      dependencies: ["HelperCore", "HelperTestSupport", "MediaWork", "MediaTool"],
       path: "Tests"),
   ]
 )

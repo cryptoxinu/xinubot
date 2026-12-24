@@ -98,7 +98,8 @@ public struct MediaDesk: NamespaceHandling {
     guard let output, let end = output.firstIndex(of: 10),
       let facts = try? JSONDecoder().decode(MediaFacts.self, from: output[..<end])
     else {
-      throw HelperFailure(.toolFailed, "the file broke the program that opened it, or took too long")
+      throw HelperFailure(
+        .toolFailed, "the file broke the program that opened it, or took too long")
     }
     if let code = facts.code {
       throw HelperFailure(
@@ -147,7 +148,9 @@ struct MediaTool: MediaSteps {
       isOutside ? "/usr/bin/sandbox-exec" : path,
       isOutside ? ["-p", Self.sandbox, "-D", "TOOL=\(path)", path] + arguments : arguments,
       grace: 0, input: input, largest: MediaDesk.largestOut, mergesErrors: false)
-    guard let ended = await command.result(patience: patience), ended.status == 0 else { return nil }
+    guard let ended = await command.result(patience: patience), ended.status == 0 else {
+      return nil
+    }
     return ended.output
   }
 

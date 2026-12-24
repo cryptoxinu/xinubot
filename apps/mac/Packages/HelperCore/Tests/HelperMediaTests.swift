@@ -188,7 +188,9 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     #expect(bottom.blue > 0.8 && bottom.red < 0.3, "upright: \(bottom)")
   }
 
-  @Test("a small picture is not enlarged, see-through parts are white, and of a moving one it is the first frame")
+  @Test(
+    "a small picture is not enlarged, see-through parts are white, and of a moving one it is the first frame"
+  )
   func others() async throws {
     let lab = try Lab()
     let clear = Fixture.bitmap(300, 200) {}
@@ -241,7 +243,8 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let lab = try Lab()
     let receipt = try lab.put(Fixture.encoded([Fixture.receipt()], as: "public.png"))
     let read = try await lab.text(receipt)
-    #expect(read.text.contains("CORNER BAKERY") && read.text.contains("TOTAL  10.70"), "\(read.text)")
+    #expect(
+      read.text.contains("CORNER BAKERY") && read.text.contains("TOTAL  10.70"), "\(read.text)")
     #expect(read.confidence >= 30 && read.coverage > 0 && read.pages == nil)
   }
 
@@ -297,7 +300,9 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     #expect(await lab.code { _ = try await lab.convert(gone) } == .notFound)
   }
 
-  @Test("whoever opens a file from outside reaches no file of the owner, no network and no other program")
+  @Test(
+    "whoever opens a file from outside reaches no file of the owner, no network and no other program"
+  )
   func sandbox() async throws {
     let lab = try Lab()
     let secret = lab.folder.appending(path: "secret")
@@ -313,7 +318,8 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     #expect(await !isLet("/bin/cat", secret.path(percentEncoded: false)))
     #expect(await !isLet("/usr/bin/nc", "-z", "-w", "2", "127.0.0.1", "22"))
     #expect(await !isLet("/usr/bin/env", "/usr/bin/true"))
-    #expect(await !isLet("/usr/bin/touch", lab.blobs.appending(path: "new").path(percentEncoded: false)))
+    #expect(
+      await !isLet("/usr/bin/touch", lab.blobs.appending(path: "new").path(percentEncoded: false)))
   }
 
   /// Notes what each step was given.

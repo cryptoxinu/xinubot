@@ -59,7 +59,7 @@ struct Assembly {
       "media": MediaDesk(
         data: data, tool: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-media"))),
       "vault": VaultSealer(
-        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
+        host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]
     let service = HelperService(
       .init(
