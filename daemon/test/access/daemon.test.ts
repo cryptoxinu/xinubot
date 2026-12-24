@@ -1,0 +1,135 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import type { ApprovalCard, JsonObject } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { DaemonModule } from '../../src/host.ts';
+import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import { ownerRoot } from '../support/folders.ts';
+import { oneDisk } from '../support/mac-disk.ts';
+import { until } from '../support/model-lab.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+
+const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
+  m.name === 'core-tools' ? coreToolsModule({ folder: root, volumes: oneDisk() }) : m;
+const files = (args: JsonObject): Turn => ({
+  events: [{ tool_call: { name: 'files_write', args } }, { stop: 'tool_calls' }],
+});
+const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const approvals = (d: WholeDaemon): number => d.rows("SELECT id FROM cards WHERE kind = 'approval'").length;
+
+/** Signs a body as the phone of the owner does and confirms it over HTTP. */
+async function sign(d: WholeDaemon, given: JsonObject): Promise<void> {
+  const key = d.phone.approve ?? assert.fail('this phone cannot approve');
+  const body = canonicalJson({
+    ...{ v: 1, ...given, expiresAt: d.host.clock.now() + 60_000 },
+    ...{ deviceId: d.phone.id, nonce: d.phone.nonce() },
+    epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
+  });
+  await d.phone.change('POST', '/policy/confirm', {
+    authority: { body, keyId: key.keyId, signature: key.sign(body) },
+  });
+}
+async function openFolder(d: WholeDaemon, path: string): Promise<void> {
+  const item = { kind: 'folder', path, access: 'write', space: 'personal', label: 'Papers' };
+  const said = await d.phone.change('POST', '/policy/pending', { items: [item] });
+  const [row] = d.rows(
+    "SELECT json_extract(source, '$.item.folderId') AS id FROM proposals WHERE id = ?",
+    said['pendingId'] as string,
+  );
+  await sign(d, { kind: 'folder', folderId: String(row?.['id']), path, access: 'write', space: 'personal' });
+}
+const choose = (d: WholeDaemon, value: JsonObject | string): Promise<JsonObject> =>
+  d.phone.change('POST', '/policy/pending', {
+    items: [{ kind: 'thing_setting', key: 'full_access', value }],
+  });
+/** The one signature: the sheet is shown, and what is signed is its digest. */
+async function turnOn(d: WholeDaemon): Promise<string> {
+  const { digest } = d.host.port('accessManifest').current();
+  const shown = await choose(d, { choice: 'on', manifest: digest });
+  const { pendingId, diffDigest, policyVersion } = shown as Record<string, string | number>;
+  assert.equal(sha256Hex(shown['diff'] as string), diffDigest);
+  await sign(d, { kind: 'policy', pendingId, diffDigest, policyVersion } as JsonObject);
+  return shown['diff'] as string;
+}
+function folder(t: TestContext): string {
+  const path = join(ownerRoot(t), 'papers');
+  mkdirSync(path);
+  return path;
+}
+const script = (path: string, n: number): JsonObject => ({ op: 'write', path, content: `echo ${n}\n` });
+
+test('access.daemon: one signature and the bot works without a question; one tap and it asks again', async (t) => {
+  const at = folder(t);
+  const path = (name: string): string => join(at, name);
+  const d = await wholeDaemon(
+    t,
+    [
+      files(script(path('one.sh'), 1)),
+      files(script(path('two.sh'), 2)),
+      files({ op: 'move', from: path('two.sh'), to: path('tidy.sh') }),
+      files({ op: 'write', path: path('notes.md'), content: 'All is tidy.\n' }),
+      says('It is done.'),
+      files(script(path('three.sh'), 3)),
+      says('The script is there.'),
+    ],
+    { swap: onOneDisk },
+  );
+  assert.equal(await d.host.need('core-tools'), 'ready');
+  await openFolder(d, at);
+  assert.equal(await d.ask(await d.thread(), 'Make me a script.'), 'needs_owner', 'before the choice');
+  assert.equal(approvals(d), 1);
+
+  const sheet = await turnOn(d);
+  assert.match(sheet, /^- Write, change, rename and move files in the folders you opened for writing$/m);
+  assert.match(sheet, /^- Spending real money$/m);
+  assert.equal(await d.ask(await d.thread(), 'Make me a script and tidy up.'), 'succeeded');
+  assert.equal(approvals(d), 1, 'three steps and no question');
+  assert.deepEqual(readdirSync(at).sort(), ['notes.md', 'tidy.sh']);
+
+  assert.equal((await choose(d, 'ask_first'))['inForce'], true, 'taken back with no signature');
+  assert.equal(await d.ask(await d.thread(), 'One more script.'), 'needs_owner');
+  assert.deepEqual([existsSync(path('three.sh')), approvals(d)], [false, 2]);
+  const [open] = d.rows(
+    "SELECT body FROM cards WHERE kind = 'approval' AND state = 'open' ORDER BY id DESC LIMIT 1",
+  );
+  await d.approve(JSON.parse(String(open?.['body'])) as ApprovalCard);
+  await until('the script is there', () => existsSync(path('three.sh')));
+});
+
+test('access.daemon_killed: the choice holds after a kill in the middle of what it let go, and nothing is done twice', async (t) => {
+  for (const point of ['file_after_temp', 'file_after_rename'])
+    await t.test(point, async (t) => {
+      const at = folder(t);
+      const path = join(at, 'one.sh');
+      const d = await wholeDaemon(
+        t,
+        [files(script(path, 1)), files(script(join(at, 'two.sh'), 2)), says('It is done.')],
+        { swap: onOneDisk },
+      );
+      assert.equal(await d.host.need('core-tools'), 'ready');
+      await openFolder(d, at);
+      await turnOn(d);
+      const thread = await d.thread();
+      d.phone.drop();
+      const first = await d.asProcess({ XINU_FAULT: `${point}:1` });
+      await d.phone.send(thread, 'Make me two scripts.').catch(() => undefined);
+      assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
+      if (existsSync(path)) assert.equal(readFileSync(path, 'utf8'), 'echo 1\n', 'a whole file or none');
+
+      d.phone.drop();
+      const second = await d.asProcess();
+      await until('the run went on, and unasked', () => existsSync(join(at, 'two.sh')));
+      await second.helper.call('daemon.shutdown', {});
+      await second.ended;
+      const [item] = d.rows("SELECT value, signature FROM policy_items WHERE key = 'full_access'");
+      assert.match(String(item?.['value']), /"choice":"on"/);
+      assert.equal(approvals(d), 0);
+      const sent = d.rows(
+        "SELECT digest FROM actions WHERE state IN ('dispatched', 'confirmed', 'unconfirmed')",
+      );
+      assert.equal(new Set(sent.map((r) => r['digest'])).size, sent.length, 'each effect once');
+    });
+});

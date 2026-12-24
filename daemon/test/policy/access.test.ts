@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Json, JsonObject } from '@xinu/proto';
+import { digestOf } from '../../src/access/manifest.ts';
+import { registerAudience } from '../../src/policy/index.ts';
+import type { Audience } from '../../src/policy/types.ts';
+import { type Call, mail, post, send } from '../fakes/fixture-tools.ts';
+import type { AtWork } from '../support/engine-start.ts';
+import {
+  FIXTURES,
+  audience,
+  manifestOf,
+  manifests,
+  onRow,
+  turnOn,
+  wireAccess,
+} from '../support/full-access.ts';
+import { changesStart, confirm, itemOf, setting, stage, waiting } from '../support/policy-changes.ts';
+import type { PolicyTest } from '../support/policy-start.ts';
+import { other } from '../support/policy-table.ts';
+import { reasonOf, settled } from '../support/race.ts';
+
+const ON = { choice: 'on', manifest: digestOf(FIXTURES) };
+const KNOWN = 'sam@known.example';
+const start = async (t: TestContext, m = manifests(FIXTURES)): Promise<PolicyTest> =>
+  (await changesStart(t, (h) => wireAccess(h, m))).p;
+const draft = (p: PolicyTest, text = 'See you at noon'): Call =>
+  send(mail(p.mail), text, { draftHolds: true });
+const answerOf = async (p: PolicyTest, w: AtWork): Promise<string> => (await p.judge(w.ctx, draft(p))).answer;
+
+test('access.setup: "Ask first" takes no signature, "Full access" and the kinds take one', async (t) => {
+  await t.test('ask first', async (t) => {
+    const p = await start(t);
+    const a = await stage(p, setting('ask_first', 'full_access'));
+    assert.equal(a.inForce, true);
+    assert.equal(itemOf(p, 'full_access'), '"ask_first"');
+    assert.equal(p.port('access').on('primary'), false);
+    const [row] = p.auditRows('access');
+    assert.deepEqual(row?.body['unsigned'], ['full_access']);
+  });
+  await t.test('full access, with the people the owner has written to at "send"', async (t) => {
+    const p = await start(t);
+    const w = await p.atWork();
+    const a = await stage(p, setting(ON, 'full_access'), setting('send', 'send.known'));
+    // The sheet says what it turns on, what stays off, and the accepted risks.
+    for (const words of [
+      'What this turns on:',
+      'What stays off, or still asks:',
+      'risk 23',
+      'risk 25',
+      'risk 26',
+    ])
+      assert.ok(a.diff.includes(words), words);
+    assert.match(a.diff, /People you have written to: send without showing you first/);
+    assert.equal(await answerOf(p, w), 'ask', 'nothing before the signature');
+    await confirm(p, a);
+    assert.equal(p.port('access').on('primary'), true);
+    assert.equal(p.port('access').choice('known'), 'send');
+    assert.equal(p.port('access').choice('new'), 'show');
+    assert.equal(await answerOf(p, w), 'allow');
+    assert.equal(p.auditRows('access').length, 1);
+  });
+});
+
+test('access.settings: only a signature turns it on, and each narrowing holds at once', async (t) => {
+  await t.test('a row that nobody signed gives nothing (ST-99)', async (t) => {
+    const p = await start(t);
+    const w = await p.atWork();
+    turnOn(p, ['known']);
+    assert.equal(await answerOf(p, w), 'allow');
+    for (const key of ['full_access', 'send.known']) {
+      turnOn(p, ['known']);
+      p.tx((t) => t.prepare('UPDATE policy_items SET signature = NULL WHERE key = ?').run([key]));
+      assert.equal(await answerOf(p, w), 'ask', key);
+    }
+    // Nor does another list under the signature of this one.
+    turnOn(p, ['known']);
+    const other = JSON.stringify({ choice: 'on', manifest: '0'.repeat(64) });
+    p.tx((t) => t.prepare("UPDATE policy_items SET value = ? WHERE key = 'full_access'").run([other]));
+    assert.equal(p.port('access').on('primary'), false);
+  });
+  await t.test('what is no choice is refused', async (t) => {
+    const p = await start(t);
+    const bad: [string, Json][] = [
+      ...(['on', true, { choice: 'on' }, { ...ON, more: 1 }] as Json[]).map((v): [string, Json] => [
+        'full_access',
+        v,
+      ]),
+      ['send.known', 'always'],
+    ];
+    for (const [key, value] of bad)
+      assert.equal(reasonOf(await settled(() => stage(p, setting(value, key)))), 'invalid_argument', key);
+    assert.equal(reasonOf(await settled(() => stage(p, setting('send', 'send.everybody')))), 'unsupported');
+    const old = { choice: 'on', manifest: '1'.repeat(64) };
+    assert.equal(reasonOf(await settled(() => stage(p, setting(old, 'full_access')))), 'conflict');
+  });
+  await t.test('one bot for itself, and back with one tap', async (t) => {
+    const p = await start(t);
+    turnOn(p, ['known']);
+    const a = await stage(p, setting('ask_first', 'primary.full_access'));
+    assert.equal(a.inForce, true);
+    const on = (bot: string): boolean => p.port('access').on(bot);
+    assert.deepEqual([on('primary'), on('writer')], [false, true]);
+    // Without a choice of its own it goes by that of all, which is wider, so it is signed.
+    const b = await stage(p, setting(null, 'primary.full_access'));
+    assert.equal(b.inForce, undefined);
+    assert.equal(on('primary'), false);
+    await confirm(p, b);
+    assert.equal(on('primary'), true);
+    // The one tap for every bot.
+    await stage(p, setting('ask_first', 'full_access'));
+    assert.deepEqual([on('primary'), on('writer')], [false, false]);
+  });
+  await t.test('one bot alone has it', async (t) => {
+    const p = await start(t);
+    turnOn(p, [], FIXTURES, 'writer.full_access');
+    assert.deepEqual(
+      ['primary', 'writer'].map((b) => p.port('access').on(b)),
+      [false, true],
+    );
+  });
+  await t.test('narrower holds also for what waits in its undo time', async (t) => {
+    for (const narrow of [
+      setting('ask_first', 'full_access'),
+      setting('show', 'send.known'),
+      setting('ask_first', 'primary.full_access'),
+    ]) {
+      const p = await start(t);
+      turnOn(p, ['known']);
+      const w = await p.atWork();
+      const { action } = await p.propose(w.ctx, draft(p));
+      assert.equal(action?.state, 'approved');
+      assert.equal((await stage(p, narrow)).inForce, true);
+      const sent = await settled(() => p.send(w.ctx, action.id));
+      assert.equal(reasonOf(sent), 'needs_approval');
+      assert.deepEqual([p.service.done, p.action(action.id).state], [[], 'superseded']);
+      assert.equal(p.cards('approval').length, 1);
+    }
+  });
+});
+
+test('access.never: what is never free stays so with everything on', async (t) => {
+  const p = await start(t);
+  turnOn(p, ['known', 'wrote_first', 'new', 'group', 'public', 'site']);
+  const w = await p.atWork();
+  const to = (o: Partial<Audience>, more: Partial<Call> = {}): Call =>
+    other({ target: { path: '/x', audience: audience(o) }, ...more });
+  const someone = { recipients: [{ account: p.mail, handle: KNOWN }] };
+  assert.equal((await p.judge(w.ctx, to(someone))).answer, 'allow');
+  const risks = ['install_extension', 'permanent_delete', 'credential_release', 'lint_failed_twice'] as const;
+  for (const risk of [...risks, 'something_new' as (typeof risks)[number]]) {
+    const d = await p.judge(w.ctx, to(someone, { risks: [risk] }));
+    assert.deepEqual([d.answer, d.floor], ['ask', true], risk);
+  }
+  assert.equal((await p.judge(w.ctx, to(someone, { risks: ['purchase'] }))).answer, 'block');
+  const spaces = { labels: { spaces: ['personal'], private: true, untrusted: false, privateSources: [] } };
+  assert.equal((await p.judge(w.ctx, to(someone), spaces)).answer, 'ask');
+});
+
+test('access.audience: it is taken again at dispatch, and another one is another question', async (t) => {
+  for (const by of ['policy', 'owner'] as const)
+    await t.test(by, async (t) => {
+      const now: { audience: Audience } = { audience: { recipients: [], group: false, public: false } };
+      const { p } = await changesStart(t, (h) => {
+        wireAccess(h);
+        registerAudience('fixture_card_send', 'send', () => now.audience);
+        registerAudience('fixture_send', 'send', () => now.audience);
+      });
+      now.audience.recipients = [{ account: p.slack, handle: 'U1' }];
+      p.known(p.slack, 'U1', 'C1', 'U2');
+      turnOn(p, by === 'policy' ? ['known'] : []);
+      const w = await p.atWork();
+      const { action } = await p.propose(w.ctx, send(post(p.slack), 'Hello', { draftHolds: true }));
+      assert.ok(action !== null);
+      if (by === 'owner') p.decide(action.id, 'once');
+      assert.deepEqual(p.action(action.id).facts.audience, now.audience);
+      assert.equal('audience' in p.action(action.id).decision, false, 'who gets it is content');
+      // Known as well, but not the one it was judged for.
+      now.audience.recipients = [...now.audience.recipients, { account: p.slack, handle: 'U2' }];
+      assert.equal(reasonOf(await settled(() => p.send(w.ctx, action.id))), 'needs_approval');
+      assert.deepEqual(p.service.done, []);
+      const [open] = p.cards('approval').filter((c) => c.state === 'open');
+      const next = p.action(open?.body['actionId'] as string);
+      assert.deepEqual(next.facts.audience, now.audience);
+      p.decide(next.id, 'once');
+      assert.equal((await p.send(w.ctx, next.id)).state, 'confirmed');
+    });
+});
+
+test('access.new_version: one card asks for what is new, once', async (t) => {
+  const newer = manifestOf(2, ...FIXTURES.on, onRow('fixture_open.open', 'others', 'web.search'));
+  const p = await start(t, manifests(FIXTURES, newer));
+  turnOn(p, ['known']);
+  const w = await p.atWork();
+  const offer = (): JsonObject[] =>
+    p
+      .cards('proposal')
+      .filter((c) => c.state === 'open')
+      .map((c) => c.body);
+  p.tx((t) => p.port('policyChanges').offerAgain(t));
+  p.tx((t) => p.port('policyChanges').offerAgain(t));
+  const [card, ...more] = offer();
+  assert.deepEqual([more.length, waiting(p).length], [0, 1]);
+  assert.match(card?.['oneLine'] as string, /can do more with full access/);
+  assert.match(card?.['diff'] as string, /with what is new in this version:\n- Search the web/);
+  assert.doesNotMatch(card?.['diff'] as string, /What stays off/);
+  assert.equal(await answerOf(p, w), 'allow', 'what was signed before goes on');
+
+  await t.test('"Not now" is kept', () => {
+    const id = card?.['proposalId'] as string;
+    p.tx((t) => p.port('policyChanges').decline(t, id, undefined, p.phone.deviceId));
+    p.tx((t) => p.port('policyChanges').offerAgain(t));
+    assert.deepEqual(offer(), []);
+  });
+});

@@ -2,7 +2,7 @@ import type { JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
-import { isFirstContact } from './contacts-sent.ts';
+import { isFirstContact } from './correspondents.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
@@ -19,6 +19,14 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   other_space: 'This looks into an account of another space.',
   unattended_cap: 'Nobody was there, so this asks.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  'full_access.show.kind.known': 'You want to see messages to people you have written to first.',
+  'full_access.show.kind.wrote_first': 'You want to see messages to people who wrote to you first.',
+  'full_access.show.kind.new': 'This goes to somebody new, and you want to see that first.',
+  'full_access.show.kind.group': 'This goes to a group, and you want to see that first.',
+  'full_access.show.kind.public': 'This is public, and you want to see that first.',
+  'full_access.show.kind.site': 'This goes to a site, and you want to see that first.',
+  'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
+  'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
   'tight.untrusted': 'This run has read something from outside that you did not write.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',

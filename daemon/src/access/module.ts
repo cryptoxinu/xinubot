@@ -1,5 +1,6 @@
 import type { DaemonModule } from '../host.ts';
-import { permissionsRow } from './setup.ts';
+import { setAccessManifest } from '../policy/registries.ts';
+import { accessRow, permissionsRow } from './setup.ts';
 import { Manifests } from './covers.ts';
 import { MANIFESTS, readManifests } from './manifest.ts';
 
@@ -14,7 +15,9 @@ export function accessModule(o: { folder?: string } = {}): DaemonModule {
     wire(h) {
       const manifests = new Manifests(readManifests(o.folder ?? MANIFESTS));
       h.provide('accessManifest', manifests);
+      setAccessManifest(manifests);
       h.extend('setupRows', (rows) => {
+        rows.fill('access', () => h.store.readTx(accessRow));
         rows.fill('permissions', () =>
           permissionsRow(manifests.current().manifest, h.optional('hostStatus')?.health() ?? null),
         );

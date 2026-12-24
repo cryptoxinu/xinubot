@@ -6,9 +6,12 @@ import { textAt } from '../../src/tools/files/parts.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 
-/** The operations of R-155 that go to a store, by tool. `update` is one that is not on the list. */
+/**
+ * The operations of R-155 that go to a store, by tool. `update` is one that is not on the list, and `trash` one that only
+ * full access does unasked.
+ */
 const TOOLS: Readonly<Record<string, readonly string[]>> = {
-  mail: ['label', 'archive'],
+  mail: ['label', 'archive', 'trash'],
   calendar: ['create', 'update'],
   reminders: ['create'],
   notes: ['create', 'append'],
@@ -19,6 +22,7 @@ const SCHEMA = {
     store: { type: 'string' },
     title: { type: 'string' },
     attendees: { type: 'array', items: { type: 'string' } },
+    items: { type: 'integer' },
   },
   additionalProperties: false,
 };
@@ -70,9 +74,10 @@ export class OwnStores {
           ]),
         ),
         {
-          facts: (_, args) =>
+          facts: (op, args) =>
             Promise.resolve(
               factsOf({
+                ...(op === 'trash' ? { trashes: Number((args as JsonObject)['items']) } : {}),
                 ...{ target: { ...(args as JsonObject), account: this.account() }, account: this.account() },
                 ...{ payload: new TextEncoder().encode(JSON.stringify(args)), reach: 'own' },
                 // Only the engine says who has access. This claim must count for nothing.

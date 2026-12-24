@@ -636,13 +636,18 @@
     "contacts_sent": {
       "columns": {
         "account_id": { "type": "text", "mark": "metadata" },
+        "binding": { "type": "integer", "mark": "metadata" },
         "handle": { "type": "text", "mark": "content" },
+        "sent_import_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "owner_send_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "owner_confirmed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "bot_send_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "first_confirmed_at": { "type": "integer", "mark": "metadata" },
         "last_confirmed_at": { "type": "integer", "mark": "metadata" },
         "count": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["account_id", "handle"]
+      "primaryKey": ["account_id", "binding", "handle"]
     },
     "facts": {
       "columns": {

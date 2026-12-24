@@ -1,4 +1,6 @@
 import type { GrantBody, Json, JsonObject, Subject } from '@xinu/proto';
+import { SEND_KEY, isAccessKey } from './access-items.ts';
+import { accessText, checkAccess } from './access.ts';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -113,6 +115,7 @@ function checkValue(kind: SettingItem['kind'], key: string, value: Json): void {
       if (value !== null && typeof value !== 'boolean') wrong('"This Mac only" is on or off');
       return;
     }
+    if (isAccessKey(key) || SEND_KEY.test(key)) return checkAccess(key, value);
     if (key === HOST_APPROVAL) {
       if (value !== null && value !== 'allow') wrong('this is allowed or not set');
       return;
@@ -206,6 +209,9 @@ export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] 
       : [
           itemLine(kind, key, countingValue(r, kind, key), value, loose.has(key)),
           ...(kind === 'thing_setting' && key === HOST_APPROVAL && value === 'allow' ? [HOST_RISK] : []),
+          ...(kind === 'thing_setting' && (isAccessKey(key) || SEND_KEY.test(key))
+            ? accessText(r, key, value)
+            : []),
         ],
   );
 }

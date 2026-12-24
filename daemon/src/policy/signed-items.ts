@@ -6,6 +6,7 @@ import {
   sha256Hex,
   verifySignature,
 } from '@xinu/proto/signing';
+import { countingAccess, isAccessKey, isWideAccess, SEND_KEY } from './access-items.ts';
 import { type Reader, epochOf, findRun, isActive } from '../engine/rows.ts';
 
 /** Accepted risk 20: the item by which a key of the Mac that runs Xinu Host counts (rule 28). */
@@ -229,6 +230,7 @@ function counting({
   if (trust === 'in_force') return value;
   if (kind === 'thing_setting') {
     if (key === 'undo_seconds') return Math.max(Number(value) || 0, DEFAULT_UNDO_SECONDS);
+    if (isAccessKey(key) || SEND_KEY.test(key)) return countingAccess(key, value, trust);
     // "This Mac only" switched off by nobody is still on.
     if (value === false) return true;
     return value === 'allow' ? undefined : value;
@@ -267,6 +269,7 @@ export function isBroken(r: Reader, { kind, key, value, trust }: ItemInForce): b
     case 'thing_setting':
       // A block or a question only takes away, and so does a longer time to undo.
       if (key === 'undo_seconds') return typeof value === 'number' && value < DEFAULT_UNDO_SECONDS;
+      if (isAccessKey(key) || SEND_KEY.test(key)) return isWideAccess(value);
       return value === 'allow' || value === false;
     case 'bot_permission':
       // So does a list of the first bot.

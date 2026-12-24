@@ -181,6 +181,30 @@ test('migrate.row_ids: a row that stays as it is cannot be moved by its hidden n
   });
 });
 
+test('migrate.written_to: an address that the owner had approved a send to stays known, at the account as it is', (t) => {
+  const all = shippedMigrations();
+  const at = all.findIndex((m) => m.name.endsWith('_written_to.sql'));
+  assert.ok(at > 0);
+  const s = tempStore(t, { migrations: all.slice(0, at) });
+  const account = `acc_${'A'.repeat(26)}`;
+  s.raw((db) => {
+    db.prepare(
+      `INSERT INTO accounts (id, space, kind, label, state, paused, identity_key, binding, generation, rev, config, created_at)
+       VALUES (?, 'work', 'mail', 'Mail', 'ok', 0, 'one', 3, 1, 1, '{}', 1)`,
+    ).run(account);
+    db.prepare(
+      `INSERT INTO contacts_sent (account_id, handle, first_confirmed_at, last_confirmed_at, count, created_at)
+       VALUES (?, 'sam@known.example', 5, 9, 2, 5)`,
+    ).run(account);
+  });
+  s.close();
+  tempStore(t, { dir: s.dir }).raw((db) => {
+    const { binding, owner_send_at, sent_import_at, bot_send_at, count } =
+      db.prepare('SELECT * FROM contacts_sent').get() ?? {};
+    assert.deepEqual([binding, owner_send_at, sent_import_at, bot_send_at, count], [3, 5, null, null, 2]);
+  });
+});
+
 test('migrate.tampered_or_newer: a changed migration or a newer database stops the start and changes nothing', (t) => {
   const s = tempStore(t);
   s.close();

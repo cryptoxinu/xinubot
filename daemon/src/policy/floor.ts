@@ -1,7 +1,9 @@
 import { reasonsIn } from './asks.ts';
+import { ownerZone, dayOf } from '../engine/zone.ts';
 import type { Case } from './case.ts';
-import { isFirstContact } from './contacts-sent.ts';
+import { isFirstContact } from './correspondents.ts';
 import { type Copy, earlierCopies, reachesTooMany } from './duplicates.ts';
+import type { AccessAnswer } from './kinds.ts';
 import { floorRules } from './registries.ts';
 import { mcpServer, settingOf } from './settings.ts';
 import type { Fired } from './steps.ts';
@@ -15,8 +17,24 @@ export interface Floor {
 /** A read sends nothing, and what it brings back carries its space in the labels. A server is told something by it. */
 const isMereRead = (c: Case): boolean => c.a.effect === 'read' && !c.external && mcpServer(c.a.tool) === null;
 
+/** What full access moves to the Trash in one move, and in the owner's day (contracts, section 11). */
+const TRASH_AT_ONCE = 20;
+const TRASH_A_DAY = 100;
+function trashesTooMany({ a, t, now }: Case, items: number): boolean {
+  if (items > TRASH_AT_ONCE) return true;
+  const { from, to } = dayOf(now, ownerZone(t));
+  const row = t
+    .prepare(
+      `SELECT coalesce(sum(json_extract(facts, '$.trashes')), 0) AS n FROM actions
+       WHERE state IN ('dispatched', 'confirmed', 'unconfirmed') AND authorised_by = 'policy'
+         AND dispatched_at >= ? AND dispatched_at < ? AND id <> ?`,
+    )
+    .get([from, to, a.actionId ?? '']);
+  return Number(row?.['n']) + items > TRASH_A_DAY;
+}
+
 /** Step 4 (R-021): what needs a signature on this exact action, whatever the mode and the grants. */
-export function floorOf(c: Case): Floor {
+export function floorOf(c: Case, access: AccessAnswer | null = null): Floor {
   const { a, t, run, now } = c;
   const reasons = new Set<string>();
   const add = (reason: string): void => void reasons.add(`floor.${reason}`);
@@ -27,6 +45,8 @@ export function floorOf(c: Case): Floor {
   for (const risk of a.risks) if (risk !== 'purchase' && risk !== 'unclassified_control') add(risk);
   if (c.external && a.labels.spaces.some((s) => s !== run.space)) add('crosses_spaces');
   if (c.account !== null && c.account.space !== run.space && !isMereRead(c)) add('crosses_spaces');
+  // One move of up to 20 goes unasked with full access, so a hundred small ones a day are the most (R-163).
+  if (access?.goes === 'own' && a.trashes !== undefined && trashesTooMany(c, a.trashes)) add('bulk_trash');
 
   let copies: Copy[] = [];
   if (c.sends && c.keys !== null) {

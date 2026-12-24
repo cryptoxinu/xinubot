@@ -13,7 +13,8 @@ import { Approvals } from './approvals.ts';
 import { Bots } from './bots.ts';
 import { CardAnswers } from './card-answers.ts';
 import { PolicyChanges } from './changes.ts';
-import { StoredContactsSent } from './contacts-sent.ts';
+import { StoredAccess } from './access.ts';
+import { StoredCorrespondents } from './correspondents.ts';
 import { dropCounts } from './composed.ts';
 import { Decisions } from './decision.ts';
 import { StoredPolicy } from './engine.ts';
@@ -118,7 +119,10 @@ function build(h: Host, dir: DataDir) {
   h.provide('ownerAuthority', authority);
   h.provide('grants', grants);
   h.provide('policyChanges', changes);
-  h.provide('contactsSent', new StoredContactsSent(store));
+  const correspondents = new StoredCorrespondents(store, clock);
+  h.provide('contactsSent', correspondents);
+  h.provide('correspondents', correspondents);
+  h.provide('access', new StoredAccess(store));
   h.provide('trust', trust);
 
   /** The keys of a Mac beside Xinu Host stop counting with the item, and then they go (rule 28). */

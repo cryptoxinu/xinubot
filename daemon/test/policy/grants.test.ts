@@ -240,6 +240,9 @@ test('grants.renewal', async (t) => {
     );
     await p.route('POST /policy/confirm', { body: { grants: [sign(p, g)] } });
     const w = await p.atWork();
+    // At a mailbox that was connected anew nobody is known by what the old one proved (R-163).
+    assert.equal((await p.judge(w.ctx, send(reply(p.mail), 'Yes'))).answer, 'ask');
+    p.known(p.mail, SAM);
     assert.equal((await p.judge(w.ctx, send(reply(p.mail), 'Yes'))).answer, 'allow');
   });
 });

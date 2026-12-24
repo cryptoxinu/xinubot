@@ -4,6 +4,7 @@ import { signedAheadCovers } from './floor.data.ts';
 import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
 import type { Outward } from './composed.ts';
+import { accessOf, isMet } from './kinds.ts';
 import { type Fired, blockOf, isFromCli, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
@@ -40,20 +41,25 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 
   // A program could have written its words, so nothing signed beforehand lets it reach outside (R-264).
   const fromCli = c.external && isFromCli(c.t, c.run);
-  const tight = tightenersOf(c);
+  // What the owner chose with full access. A word of a command line takes that away, too.
+  const access = fromCli ? null : accessOf(c);
+  const tight = tightenersOf(c, access);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
-  const floor = floorOf(c);
-  const start = startOf(c, fromCli);
+  const floor = floorOf(c, access);
+  const met = floor.rules.filter((r) => isMet(access, r.ruleId));
+  const asking = floor.rules.filter((r) => !met.includes(r));
+  const start = startOf(c, fromCli, access);
   const log: Judged['log'] = [
-    ...floor.rules.map((r) => ({ ...r, answer: 'ask' as const })),
+    ...met.map((r) => ({ ...r, answer: 'allow' as const })),
+    ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
   ];
 
-  const onFloor = floor.rules.some((r) => !signedAheadCovers(r.ruleId));
+  const onFloor = asking.some((r) => !signedAheadCovers(r.ruleId));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
   const told = tight.disclosure === 'ask' && !onFloor && !fromCli && coversDisclosureTo(c);
   const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
@@ -90,13 +96,14 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       ...{ answer: allowed ? 'allow' : 'ask', floor: onFloor },
       // Those that only note something would hide the one that asked.
       rules: log
-        .filter((l) => l.answer === 'ask' || l.step !== 7)
+        .filter((l) => l.answer === 'ask' || (l.step !== 7 && l.step !== 4))
         .map(({ step, ruleId }) => ({ step, ruleId })),
       covers: allowed || onFloor ? [] : covers,
       earlier: floor.copies.map((x) => x.id),
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
       choices: allowed ? [] : choicesOf(c, { onFloor, uncovered }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
+      ...(c.a.audience === undefined ? {} : { audience: c.a.audience }),
     },
     log,
     limited: match.limited,

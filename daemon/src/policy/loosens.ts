@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { FULL_ACCESS, SEND_KEY, botOfAccess, isAccessKey, isWideAccess } from './access-items.ts';
 import {
   MODES,
   isLocalOnlyKey,
@@ -33,7 +34,9 @@ export function loosenedBy(r: Reader, items: readonly Change[]): Set<string> {
   for (const i of items)
     if (
       !settings.includes(i) &&
-      (i.kind === 'bot_permission' ? isLooserBot(r, i) : isLooser(i, countingValue(r, i.kind, i.key)))
+      (i.kind === 'bot_permission'
+        ? isLooserBot(r, i)
+        : isLooser(i, countingValue(r, i.kind, i.key), () => countingValue(r, i.kind, FULL_ACCESS)))
     )
       loose.add(i.key);
   return loose;
@@ -78,8 +81,14 @@ function loosenedSettings(r: Reader, changes: readonly Change[]): string[] {
     .map(({ key }) => key);
 }
 
-function isLooser({ kind, key, value: after }: Change, before: unknown): boolean {
+function isLooser({ kind, key, value: after }: Change, before: unknown, ofAll: () => unknown): boolean {
   if (kind !== 'thing_setting') return true;
+  if (SEND_KEY.test(key)) return after === 'send' && before !== 'send';
+  if (isAccessKey(key)) {
+    if (isWideAccess(after)) return true;
+    // A bot without a choice of its own goes by that of every bot.
+    return after === null && botOfAccess(key) !== null && before === 'ask_first' && isWideAccess(ofAll());
+  }
   if (key === HOST_APPROVAL) return after !== null;
   if (key === 'undo_seconds')
     return Number(after ?? DEFAULT_UNDO_SECONDS) < Number(before ?? DEFAULT_UNDO_SECONDS);

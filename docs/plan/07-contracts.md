@@ -82,7 +82,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `approvals` | `id`, `action_id`, `decision` (once, task, always, never, deny), `device_id`, `body?` (the signed canonical JSON), `key_id?`, `signature?` (all three empty only for deny), `consumed_at?`, `expires_at` |
 | `grants` | `id`, `tool`, `operation`, `subject` (json), `bot`, `space`, `covers_tainted`, `covers_disclosure`, `scope` (standing, task), `run_id?`, `state` (in_force, suspended, revoked), `max_uses?`, `uses`, `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `binding`, `revoked_at?`, `state_reason?` |
 | `denials` | `id`, `tool`, `operation`, `subject` (json), `bot?`, `reason?` |
-| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?` (the signed body, its key and signature, and the diff whose digest was signed). An item that lets a bot do more than without it counts only while that signature is good (rule 35 of L06). Fixed keys that more than one lane reads: `mac_approval_on_host`, `host_admins` (the administrators of the host that the owner confirmed, SEC-016), `local_only.<space>` ("this Mac only": on without a signature, off again only with one, SEC-294), `undo_seconds`, `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting) and `text_grants` (text_rule). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
+| `policy_items` | `id`, `kind` (thing_setting, text_rule, limit, provider_entry, bot_permission), `key`, `value` (json), `state` (in_force, pending), `confirmed_by?`, `signature?` (the signed body, its key and signature, and the diff whose digest was signed). An item that lets a bot do more than without it counts only while that signature is good (rule 35 of L06). Fixed keys that more than one lane reads: `mac_approval_on_host`, `host_admins` (the administrators of the host that the owner confirmed, SEC-016), `local_only.<space>` ("this Mac only": on without a signature, off again only with one, SEC-294), `undo_seconds`, `full_access` and `<bot>.full_access` (`ask_first`, which needs no signature, or `{choice: 'on', manifest}`, signed; that of one bot wins over that of all), `send.<kind>` (`show`, which needs no signature, or `send`, signed), `cred.tier1`, `cred.tier2`, `connection.<account id>.paused`, `telegram.<account id>.setup`, `wiki.<space>` (the wiki of that space is on, and which kinds of source it reads, R-145), `skill:<name>` with its `localSummary` (thing_setting). The item `mcp:<server>:<tool>` holds the tool's digest, effect and `localSummary` (R-115) |
 | `policy_log` | `id`, `action_id?`, `run_id`, `step` (1 to 7), `rule_id`, `answer`, `at` |
 | `outward_text` | `id`, `root_id` (the run a task began with), `step_id`, `origin`, `how`, `characters`, `learned_from?`: what a task sent to one site, counted and never kept as text. `how` is `given` (written by the model itself to a site that a page gave), `named` (the same to a site that the owner named), `chosen` (sent through a page), or `learned` (an address taken unchanged from outside, counted as one, with its source in `learned_from`: the origin of the page, the id of the mail, message or file, `search`, `owner` or `unknown`). Gone when the task has ended |
 | `audit_log` | `n`, `prev_hash`, `hash`, `kind`, `body` (json), `salt`, `body_digest`, `at`. Append-only. `body_digest` is SHA-256 over `salt` and `body`; `hash` is SHA-256 over `prev_hash`, `n`, `kind`, `at` and `body_digest`. A purge replaces `body` and `salt` by a marker and the chain still checks (R-014). |
@@ -91,7 +91,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `prices` | `provider`, `model`, `version`, `source` (catalogue, owner), `input_micro_per_m?`, `cached_micro_per_m?`, `cache_write_micro_per_m?`, `output_micro_per_m?`, `unit_prices?` (json: micro-dollars for `search_call`, `x_post`, `image`, `second`), `tiers?` (json, for prices that change with context length), `valid_from`, `endpoint?` (the base address a catalogue price was stated for: it counts only while the slug has that address), `checked_at?` (when a catalogue price was last seen at its source, changed or not; the only column that is written again; one older than 180 days counts no more). The price version told with a cost is the owner's row and the catalogue's together, since a price can take its parts from both. A price of zero exists only with source `owner` (R-117) |
 | `credits` | `provider`, `profile?`, `loaded_micro`, `loaded_at`: what the owner says was paid in advance, for one profile or for the provider as a whole. The rest is that sum less the usage since the first row |
 | `entities` | `id`, `space`, `kind` (person, org, place, channel, other), `name`, `handles` (json), `audience?`, `audience_confirmed`, `voice_pin?`, `merged_into?`, `origin`, `labels` (json). An `audience` with `audience_confirmed` 0 is a suggestion |
-| `contacts_sent` | `account_id`, `handle`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `handle`). Counts actions in `confirmed`, or resolved by the owner as sent. For Slack the handle is the conversation id. No row means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
+| `contacts_sent` | `account_id`, `binding`, `handle`, `sent_import_at?`, `owner_send_at?`, `owner_confirmed_at?`, `bot_send_at?`, `first_confirmed_at`, `last_confirmed_at`, `count`; primary key (`account_id`, `binding`, `handle`). Whom the owner has written to, by proof: the owner's Sent folder, a send that the owner approved, or the owner's word. `bot_send_at` proves nothing, and no proof takes another away (R-163). For Slack the handle is the conversation id. No proof at the present binding means a first contact, unless the message replies in a thread where that address wrote to the owner (R-024) |
 | `facts` | `id`, `scope`, `space?` (empty only for scope `owner`), `subject`, `predicate`, `value`, `valid_from`, `valid_to?`, `superseded_by?`, `origin`, `labels` (json), `sensitivity` (normal, sensitive), `source_msg?`, `confidence`, `search_terms` (synonyms for the index). With L12's migration (R-291, R-295, R-304): `kind` (fact, decision, promise, preference), `known_to?` (json, bot slugs; null: every bot of the space; read only for a space scope), `known_by` (rule, owner, told_again, asked, removed), `reason?`, `due?`, `open`, `unsure`, `vault_ref?` (a reference to a vault item, never a value). One row in force for a scope, subject and predicate |
 | `chunks` | `id`, `scope`, `space?`, `path`, `heading`, `text`, `origin`, `labels` (json), `file_sha` |
 | `wiki_pages` | `id`, `space`, `kind` (person, company, project, trip), `anchor?` (an `entities` id, for a person), `title_key` (HMAC of the title in lower case under `meta.digest_key`), `title`, `aliases` (json; for a company its mail domains), `rev`, `state` (candidate, live, closed), `closed_by?` (tombstone id), `labels` (json: those of every source worked into it), `written_at?`; unique (`space`, `anchor`), and (`space`, `title_key`) among rows without an anchor. A page is rows, not a file (R-145) |
@@ -310,7 +310,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /limits/raise` **K** | A one-time raise of a spending limit for one run, or a change to a limit |
 | `GET /audit?after=<n>&q=`, `GET /audit/head` | Read or search the audit log; the latest entry number and hash, which the phone stores |
 | `GET /inbox` | Everything waiting on the owner |
-| `GET /setup` | The rows of the screen "Set up" in order (`host`, `pair`, `limits`, `model_key`, `ask`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118). `host` is done when the helper reports account, volume and posture as good, or the owner has read the fallback sentence (R-267); until then no pairing code is shown |
+| `GET /setup` | The rows of the screen "Set up" in order (`host`, `pair`, `limits`, `model_key`, `ask`, `access`, `permissions`, `backup`, `accounts`, `voices`), each `{state: done \| next \| later, reason?}`. Derived from the tables at each call; nothing is stored for it (R-118). `host` is done when the helper reports account, volume and posture as good, or the owner has read the fallback sentence (R-267); until then no pairing code is shown. `access` is done with either choice of `full_access`, and `permissions` when macOS has given what each namespace of the present manifest needs on the host |
 | `GET /tasks`, `POST /tasks/{id}/cancel` | The task board; cancel a task and the run that holds it. To change a task the owner tells the bot |
 | `GET /bots`, `GET /bots/{slug}`, `POST /bots/{slug}/files` | Read bots; edit a file in a bot folder (commits) |
 | `POST /bots/{slug}/archive`, `DELETE /bots/{slug}` | `{archived}`: out of the roster and the prefix, automations off, memory kept; no signature. Removing takes `{keepKnowledge}`: "Keep what it knew for the other bots of this space" (R-122) |
@@ -647,6 +647,8 @@ interface Tool {
   localSummary?: string;                                 // at most 100 characters, written here and shown to the owner;
                                                          // the only text of an outside tool in the prefix, R-115
   operations: Record<string, { schema: JSONSchema; effect: EffectOf; labels: DataFlags | 'per_result';
+    reach?: 'own' | 'others';                            // the widest a call of it reaches, for the manifest of full access;
+                                                         // none: `own` for a read or an internal write, else `others`
     flush?: true; timeoutMs?: number; engineOnly?: true;                     // engineOnly: refused to the model
     waits?: true;                                        // a read whose result may have `wait`: it runs alone, and the
                                                          // wait of any other read is dropped
@@ -690,6 +692,25 @@ function registerFloor(tool: string, operation: string, kind: AccountKind | null
 // whose tool registered none is refused by the registry test.
 interface StoreAccess { ref: string; access: 'only_owner' | 'shared' | 'unknown'; version: string }
 function registerStoreAccess(tool: string, fn: (target: JsonObject) => Promise<StoreAccess>): void;
+// Who gets an effect that reaches others, from what the connector knows of the target. Called when it is judged and again
+// at dispatch; any difference supersedes the action and one new card shows it (R-163). Without one, a message is judged by
+// the people in its target, and anything else goes by the mode. One that throws counts as a group.
+type RecipientKind = 'known' | 'wrote_first' | 'new' | 'group' | 'public' | 'site';
+interface Audience { recipients: { account: string; handle: string }[]; group: boolean; public: boolean; site?: string;
+  author?: { handle: string; verified: boolean } }                            // of the message answered, by its envelope
+function registerAudience(tool: string, operation: string, fn: (target: JsonObject) => Audience): void;
+// Ports `access` and `correspondents`. `importSent`: headers only, newest first, at connect and daily; `byBot` marks a
+// copy of what a bot sent unshown. Until the first import has ended (`joined`) nobody is known by it.
+interface Access { on(bot: string): boolean; choice(kind: RecipientKind): 'show' | 'send'; joined(account: string): boolean }
+interface Correspondents { known(account: string, binding: number, handle: string): boolean;
+  importSent(t: Tx, account: string, rows: { handle: string; at: number; byBot: boolean }[]): void;
+  confirm(t: Tx, account: string, handle: string): void }
+// Port `accessManifest` (R-196). `covers` is one more condition of full access and decides nothing by itself. The files are
+// `daemon/src/access/manifests/<digest>.json`: every one that a release shipped, unchanged, and the present one.
+interface AccessManifest { current(): { digest: string; manifest: Manifest }; byDigest(d: string): Manifest | undefined;
+  covers(signedDigest: string, tool: string, operation: string, reach: 'own' | 'others'): boolean;
+  wordsFor(row: OnRow): string; added(fromDigest: string): OnRow[];
+  sheet(rows?: readonly OnRow[]): { on: string[]; off: string[] } }
 // Which facts a call of this operation must state, for every operation, also one that needs none. A missing fact counts as
 // the strictest; an operation that nobody described is blocked. Each lane calls it for its own tools.
 function registerFacts(tool: string, operation: string, needs: readonly ('address' | 'typed' | 'sink')[]): void;
@@ -1114,10 +1135,7 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | L42a | notice codes | `files_changed`, `files_put_back` | One open notice for each conversation in which files of the owner were changed, with `undo` for the last run and `undo_all`; and how each Undo went, with the files that stayed as they are or wait, and why. `files_saved_beside`: a save of the owner got a name of its own |
 | L42a | table | `kept_files` | Section 2 |
 | L19a | count | free things | Free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
-| L42b | policy items | `full_access`, `send.<kind>` | `on`, signed, or `ask_first`, from the device; `show` or `send` for each of the six kinds. Settings of R-265. `text_grants` goes |
-| L42b | type | `RecipientKind` | `known`, `wrote_first`, `new`, `group`, `public`, `site` |
-| L42b | columns | `contacts_sent` | Its key gains the account's `binding`. `sent_import_at?`, `owner_send_at?`, `owner_confirmed_at?`, `bot_send_at?`: one proof never removes another |
-| L42b | route | `GET /setup` | The row `access`, after `ask`: done when `full_access` has either value |
+| L42b | | full access | Built: sections 2 (`policy_items`, `contacts_sent`), 4 (`GET /setup`) and 7. Facts of an action, set by code: `trashes` (how much it moves to the Trash), `draftHolds` (the check of the draft passed, SEC-177; missing, the message is shown), `audience` (set by the policy engine alone). Rule ids `full_access.own`, `full_access.send.<kind>`, `full_access.show.<kind.… \| draft \| text>`. Audit kind `access` |
 | L42c | table | `mandates` | `id` (prefix `mnd`), `version`, `revision`, `bot`, `space`, `everyday`, `purpose`, `purpose_by`, `source?`, `reach`, `balance`, `report`, `away_days`, `state` (in_force, stopped, ended, suspended), `issued_at`, `not_after`, `device_id`, `body`, `key_id`, `signature`, `stopped_at?`. `purpose`, `source`, `reach`, `balance` and `body` are `content` |
 | L42c | columns | `grants`, `runs`, `automations`, `usage` | `grants.mandate_id?`, `.covers`, `.per_day?`, `.same_text?`, `.errand?` (a digest; content); `runs.mandate?`; `automations.mandate_id?` and the hold cause `mandate`; `usage.mandate?`, `usage.attended` (`yes`, `no`, `unknown`) and the time and period of the request |
 | L42c | limits | `mandate_day:<id>`, `mandate_month:<id>` | `LimitName` gains `mandate_day` and `mandate_month`. The generic raise of a limit does not reach them |
@@ -1265,12 +1283,10 @@ lanes are codes that exist.
 
 ### 13.13 L53, everything on (R-196)
 
-| Slice | Kind | Name | Holds |
-|---|---|---|---|
-| L53 | files | `daemon/src/access/manifests/<digest>.json` | Every manifest a release shipped, unchanged |
-| L53 | policy item | `full_access.manifest` | The digest the owner saw; checked at every use |
-| L53 | route | `GET /setup` | The row `permissions`, after `access`: done when every row that a namespace in force needs is granted on the host |
-| L53 | notice | `access_new` | The rows a newer manifest adds, with "Turn on" |
+Built: the manifest and its port are in section 7, the row `permissions` of `GET /setup` in section 4. A manifest that is
+newer than the signed one is offered as a change of `/policy/pending` with one open `proposal` card, which holds only what
+is new. The sheet of the card is the signature, and declining it is "Not now" (CHANGES 542). The permissions of macOS are
+asked for by Xinu Host alone, from its own window; no operation of the helper channel does it.
 
 ### 13.14 L54, the view of a bot's computer (R-197 to R-199)
 

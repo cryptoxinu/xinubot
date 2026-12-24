@@ -4,6 +4,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { audienceNow } from './audience.ts';
 import { type Where, subjectRule } from './registries.ts';
 import type { AccountKind, ProposedAction } from './types.ts';
 
@@ -137,12 +138,15 @@ export function caseOf(t: Tx, p: ProposedAction, now: number, labels: Labels, ke
   const where = { tool: p.tool, operation: p.operation, kind: account?.kind ?? null };
   const subjects = subjectRule(where)?.(p.target, p.payload) ?? [];
   const first = subjects[0] ?? null;
+  const audience = audienceNow(where, p.target);
   if (subjectRule(where) !== undefined && !sameJson(p.subject, first))
     throw new XinuError('invalid_argument', 'the action names another subject than its target has');
   return {
     ...{ t, now, run, account, where, subjects, send, sends, recipients, keys },
     a: {
       ...{ ...p, subject: first, labels },
+      // As it is now, and not as it was when the action was stored.
+      ...(audience === undefined ? {} : { audience }),
       run: {
         ...{ bot: run.bot, space: run.space, source: run.source },
         ...{ attended: run.attended, mode: run.mode },

@@ -15,13 +15,16 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { sameJson } from './case.ts';
+import { noticeThread } from '../engine/health.ts';
 import { settleCards } from './proposal-cards.ts';
+import { ASK_FIRST, SEND_KEY, isAccessKey } from './access-items.ts';
+import { olderChoices } from './access.ts';
 import { type RulesFile, settleEntries } from './file-state.ts';
 import type { LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { checkSigned } from './keys.ts';
 import { checkMinted, putGrant } from './minting.ts';
-import { type ChangeRule, applierOf, changeRulesOf } from './registries.ts';
+import { type ChangeRule, accessManifest, applierOf, changeRulesOf } from './registries.ts';
 import { HOST_APPROVAL, type KeptSignature, endedRights, hostMayApprove } from './signed-items.ts';
 import {
   type SettingItem,
@@ -48,6 +51,9 @@ import {
   targetOf,
 } from './waiting.ts';
 
+/** The code of the contract for this card is `access_new`; "Turn on" is the signature, "Not now" the refusal. */
+const NEWER = 'This version can do more with full access. Turn it on, or leave it off.';
+const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 const KEEP_MS = 7 * 24 * 60 * 60_000;
 
 export interface ChangeParts {
@@ -122,7 +128,7 @@ export class PolicyChanges {
     return pendingId;
   }
 
-  /** A space that is kept on this Mac gives nobody more, so it holds at once (R-266). Off again is signed. */
+  /** What gives nobody more holds at once (R-163, R-266). Taking it back is signed. */
   #keepHere(
     t: Tx,
     waiting: Extract<Waiting, { of: 'items' }>,
@@ -136,7 +142,7 @@ export class PolicyChanges {
     this.#settle(t, pendingId, 'accepted', deviceId);
     this.#lapseShown(t);
     this.#o.audit.append(t, {
-      kind: 'policy',
+      kind: isOfAccess(items) ? 'access' : 'policy',
       body: { pendingId, diffDigest, policyVersion: version, deviceId, unsigned: items.map((i) => i.key) },
     });
     return { pendingId, diff, diffDigest, policyVersion: version, inForce: true };
@@ -157,9 +163,10 @@ export class PolicyChanges {
     const [epoch, version] = [epochOf(t), policyVersion(t)];
     const ended = endedRights(t);
     const items = ended.flatMap((i) => stillFit(t, i, ended));
+    this.#offerNewer(t, version);
     let isAsked = false;
     for (const { id, w } of this.#waitingRows(t)) {
-      if (w.of !== 'items' || w.again === undefined) continue;
+      if (w.of !== 'items' || w.again === undefined || w.again.manifest !== undefined) continue;
       const stands = w.policyVersion === version && w.again.epoch === epoch && sameJson(w.items, items);
       if (stands) isAsked = true;
       else this.#settle(t, id, 'lapsed', null);
@@ -167,6 +174,35 @@ export class PolicyChanges {
     if (isAsked || items.length === 0 || this.#wasDeclined(t, items, epoch)) return;
     const waiting = { of: 'items' as const, items, policyVersion: version, again: { epoch } };
     this.#keep(t, waiting, itemsText(t, waiting));
+  }
+  /**
+   * This version can do more than the owner signed for (R-196). One change with only what is new, and one card for it: until
+   * it is signed the new things ask as before. "Not now" is kept until there is a newer list.
+   */
+  #offerNewer(t: Tx, version: number): void {
+    const older = olderChoices(t);
+    const manifest = accessManifest()?.current().digest ?? '';
+    const items = older.map(({ key }): SettingItem => ({
+      kind: 'thing_setting',
+      key,
+      value: { choice: 'on', manifest },
+    }));
+    let isAsked = false;
+    for (const { id, w } of this.#waitingRows(t)) {
+      if (w.of !== 'items' || w.again?.manifest === undefined) continue;
+      if (w.policyVersion === version && sameJson(w.items, items)) isAsked = true;
+      else this.#settle(t, id, 'lapsed', null);
+    }
+    const epoch = epochOf(t);
+    if (isAsked || items.length === 0 || this.#wasDeclined(t, items, epoch)) return;
+    const waiting = { of: 'items' as const, items, policyVersion: version, again: { epoch, manifest } };
+    const { pendingId, diff } = this.#keep(t, waiting, itemsText(t, waiting));
+    const threadId = noticeThread(t);
+    if (threadId === null) return;
+    t.putCard({
+      ...{ kind: 'proposal', threadId, createdBy: 'engine', labels: NO_LABELS },
+      body: { proposalId: pendingId, diff, oneLine: NEWER },
+    });
   }
   #wasDeclined(t: Tx, items: readonly SettingItem[], epoch: number): boolean {
     const declined = t
@@ -275,7 +311,7 @@ export class PolicyChanges {
     this.#settle(t, body.pendingId, 'accepted', body.deviceId);
     this.#lapseShown(t);
     this.#o.audit.append(t, {
-      kind: 'policy',
+      kind: isOfAccess(items) ? 'access' : 'policy',
       body: {
         ...{ pendingId: body.pendingId, diffDigest: body.diffDigest, policyVersion: version + 1 },
         ...{ deviceId: body.deviceId, keyId: signed.keyId },
@@ -484,8 +520,16 @@ export class PolicyChanges {
   }
 }
 
+/** What only takes away from what bots may do holds from the device alone: "This Mac only", and "Ask first" (R-163). */
 const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
-  kind === 'thing_setting' && isLocalOnlyKey(key) && value === true;
+  kind === 'thing_setting' &&
+  ((isLocalOnlyKey(key) && value === true) ||
+    (isAccessKey(key) && value === ASK_FIRST) ||
+    (SEND_KEY.test(key) && value === 'show'));
+
+/** The choice of full access has a kind of its own in the log. */
+const isOfAccess = (items: readonly SettingItem[]): boolean =>
+  items.length > 0 && items.every((i) => isAccessKey(i.key) || SEND_KEY.test(i.key));
 
 function checkItems(t: Tx, items: readonly SettingItem[]): void {
   for (const i of items) for (const rule of changeRulesOf(i.kind, i.key)) rule.check?.(t, i, items);

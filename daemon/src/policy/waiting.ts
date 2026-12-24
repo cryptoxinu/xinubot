@@ -36,6 +36,8 @@ export interface FileChange {
 /** What bots had before their signatures ended, asked for as one change: at which epoch of the data it was. */
 export interface Again {
   epoch: number;
+  /** Not that, but what a newer version can do beyond what the owner signed for: the digest of its list. */
+  manifest?: string;
 }
 /** The run that asked in a talk with the owner. What it says of itself is only shown. */
 export interface Asked {
@@ -48,7 +50,10 @@ export interface Asked {
 const AGAIN =
   'These bots had this before. Its signatures have ended, so it does not count: sign once to give it back.';
 export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): string =>
-  textOf([...(w.again === undefined ? [] : [[AGAIN]]), ...itemTexts(r, w.items)]);
+  textOf([
+    ...(w.again === undefined || w.again.manifest !== undefined ? [] : [[AGAIN]]),
+    ...itemTexts(r, w.items),
+  ]);
 
 /** A change that waits, as its `proposals` row of kind `rule` keeps it in `source`. */
 export type Waiting =

@@ -64,6 +64,12 @@ export function folderSubjects(target: JsonObject): Subject[] {
     : [];
 }
 
+/** The files outside the workspace that a target names, each by its real path. A target is what the owner signs. */
+export function touchedBy(target: JsonObject): string[] {
+  const { path: one, from, to, paths } = target;
+  return [one, from, to, ...(Array.isArray(paths) ? paths : [])].filter((x) => typeof x === 'string');
+}
+
 /** Changes files in the workspace freely, and in a folder of the owner when it is allowed (rules 10 to 13). */
 export function filesWriteTool(p: FileParts): Tool {
   const effect = (args: unknown, ctx: ToolContext): Effect => {
@@ -78,16 +84,18 @@ export function filesWriteTool(p: FileParts): Tool {
 
   async function stated(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts> {
     const common = { risks: [], account: null, machine: 'host' };
+    // A folder that the owner opened is the owner's own, unless its reader finds that others have it.
+    const own = effect(args, ctx) === 'external_effect' ? { reach: 'own' as const } : {};
     if (op === 'move') {
       const m = await planMove(p, args as MoveArgs, ctx);
       const says = `Move ${m.from.real}\nto ${m.to.real}${m.files > 1 ? `\n(${m.files} files and folders)` : ''}`;
-      return { ...common, ...aimed(targetOfMove(m)), payload: bytes(says) };
+      return { ...common, ...own, ...aimed(targetOfMove(m)), payload: bytes(says) };
     }
     if (op === 'trash') {
       const t = await planTrash(p, args as TrashArgs, ctx);
       const isOutside = folderIdsOf(t.all).length > 0;
       return {
-        ...{ ...common, ...aimed(targetOfTrash(t)) },
+        ...{ ...common, ...own, ...aimed(targetOfTrash(t)), ...(isOutside ? { trashes: t.files } : {}) },
         ...(isOutside && t.files > BULK ? { risks: ['bulk_trash' as const] } : {}),
         payload: bytes(
           `Move to the Trash, ${t.files} files and folders in all:\n${t.all.map((r) => r.real).join('\n')}`,
@@ -96,8 +104,8 @@ export function filesWriteTool(p: FileParts): Tool {
     }
     const c = await planChange(p, args as WriteArgs | EditArgs, ctx);
     return {
-      ...{ ...common, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
-      ...(c.isKept ? { reach: 'own' as const, keepsEarlier: true } : {}),
+      ...{ ...common, ...own, ...aimed(targetOfChange(p, c, ctx.space)), payload: bytes(c.diff) },
+      ...(c.isKept ? { keepsEarlier: true } : {}),
     };
   }
 
