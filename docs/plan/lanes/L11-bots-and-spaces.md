@@ -81,7 +81,7 @@ they apply `Xinu-Run`, `Xinu-Proposal`, `Xinu-Reverts`. Author and committer are
 **`BOT.yaml`.** The fields of `07-contracts.md`, section 10. Unknown keys are an error.
 | Field | Type | Class | Default for a new bot |
 |---|---|---|---|
-| `name`; `look` | 1 to 40 characters; `{ colour: '#rrggbb', symbol }` | plain | required; from the slug |
+| `name`; `look` | 1 to 40 characters; `{ shape, colour, picture? }`, shape and colour each one of the names of `docs/design/DESIGN.md` section 7. A value that is no such name is replaced: a colour by the nearest of the twelve, a shape by the one the slug gives. A bot has no symbol | plain | required; from the slug |
 | `spaces[]` | space slugs, at least one | permission | required |
 | `primary` | boolean | permission | `false` |
 | `model.primary`, `.background`, `.writing`, `.fallback[]` | `<provider>/<model>` | plain | left out; the provider entry's role then decides (rule 34) |
