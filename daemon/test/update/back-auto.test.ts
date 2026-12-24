@@ -7,7 +7,7 @@ import { tempRoot } from '../support/temp-store.ts';
 
 const PAUSED = "SELECT value FROM meta WHERE key = 'paused'";
 
-test('update.back_auto: a build that does not start is left for the one before, with nobody at the Mac', async (t) => {
+test('update.back_auto, journey.OJ17: a build that does not start is left for the one before, with nobody at the Mac', async (t) => {
   const shelf = await Shelf.open(t);
   const mac = new UpdateMac(t, shelf);
   await mac.up();
@@ -28,7 +28,7 @@ test('update.back_auto: a build that does not start is left for the one before, 
   assert.deepEqual(mac.left(), []);
 });
 
-test('update.back_auto: a build that serves but has a part that is off is left too', async (t) => {
+test('update.back_auto, journey.OJ17: a build that serves but has a part that is off is left too', async (t) => {
   const shelf = await Shelf.open(t);
   const mac = new UpdateMac(t, shelf);
   await mac.up();

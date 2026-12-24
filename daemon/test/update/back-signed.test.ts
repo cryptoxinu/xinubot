@@ -4,7 +4,7 @@ import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
 const PAUSED = "SELECT value FROM meta WHERE key = 'paused'";
 
-test('update.back_signed: after a schema change nothing switches by itself, two routes answer, and the signed way back brings the data of before', async (t) => {
+test('update.back_signed, journey.OJ17: after a schema change nothing switches by itself, two routes answer, and the signed way back brings the data of before', async (t) => {
   const shelf = await Shelf.open(t);
   const mac = new UpdateMac(t, shelf);
   mac.builds.set('2.0.0', await newerSchema(t, '2.0.0', true));

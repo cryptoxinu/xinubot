@@ -102,8 +102,8 @@ public struct BuildFiles: Sendable {
       try await run("/usr/bin/ditto", path(from), to, or: .notPlaced)
       try await run(
         "/usr/sbin/chown", "-RhP", "\(owner):\(owner == 0 ? 0 : getgid())", to, or: .notPlaced)
-      try await run("/bin/chmod", "-RhN", to, or: .notPlaced)
-      try await run("/bin/chmod", "-RhP", "go-w", to, or: .notPlaced)
+      try await run("/bin/chmod", "-RPN", to, or: .notPlaced)
+      try await run("/bin/chmod", "-RP", "go-w", to, or: .notPlaced)
     } catch {
       await detach()
       throw error

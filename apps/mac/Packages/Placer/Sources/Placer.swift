@@ -77,8 +77,8 @@ public actor Placer: Placing {
           throw PlaceFault.diskLow
         }
         try files.remove(.staged)
-        try files.copyImage(image, release)
         defer { files.removeImage() }
+        try files.copyImage(image, release)
         try reached("copied")
         try await check.image(files.image)
         try await files.unpack()
