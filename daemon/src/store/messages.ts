@@ -1,4 +1,4 @@
-import type { Json, MessageBlock, MessageRecord, Origin, VaultChip } from '@xinu/proto';
+import type { Json, MessageBlock, MessageRecord, Origin, VaultChip, ViewActionBlock } from '@xinu/proto';
 import { validateMessageBlock } from '@xinu/proto/validators';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
@@ -28,6 +28,14 @@ export interface OwnerMessage {
   /** One for each item that a range of the blocks names. */
   chips?: VaultChip[];
 }
+export interface ViewTap {
+  deviceId: string;
+  clientOpId: string;
+  threadId: string;
+  block: ViewActionBlock;
+  /** The view was made from text of others, and so is what its taps say. */
+  untrusted: boolean;
+}
 
 function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void {
   if (blocks.length === 0) fail('invalid_argument', 'a message needs a block');
@@ -42,6 +50,8 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
           fail('invalid_argument', 'a range lies outside its text');
         }
       }
+    } else if (b.type === 'view_action') {
+      fail('invalid_argument', 'only a tap on a view makes such a block');
     } else if (fromOwner && (b.type !== 'attachment' || b.inputKind !== 'attached')) {
       fail('invalid_argument', 'inputKind is required');
     }
@@ -141,9 +151,7 @@ export function acceptOwnerMessage(
   o: Open,
   m: OwnerMessage,
 ): { messageId: string; runId: string; seq: number } {
-  const thread = o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([m.threadId]);
-  if (thread === undefined) return fail('not_found', 'no such thread');
-  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+  openThread(o, m.threadId);
   checkBlocks(m.blocks, true);
   const messageId = o.newId('msg');
   const seq = insert(o, {
@@ -163,10 +171,31 @@ export function acceptOwnerMessage(
   if (m.composerRev !== undefined && readState(o.db, composer)?.rev === m.composerRev) {
     putState(o, { key: composer, value: null, deviceId: m.deviceId });
   }
-  return { messageId, runId: m.stops ?? runFor(o, m.threadId), seq };
+  if (m.stops !== undefined) return { messageId, runId: m.stops, seq };
+  return { messageId, runId: runFor(o, m.threadId), seq };
 }
 
-/** The run that reads what the owner said last in this thread: the one that is there, or a new one. */
+/**
+ * Accepts a tap on a view. It waits for a run as a message of the owner does, for they have tapped; its words are those
+ * of a program, so its source and its origin say so, and nothing that looks for the owner's words finds it (R-414).
+ */
+export function acceptViewTap(o: Open, m: ViewTap): { messageId: string; runId: string; seq: number } {
+  openThread(o, m.threadId);
+  const messageId = o.newId('msg');
+  const seq = insert(o, {
+    ...{ id: messageId, threadId: m.threadId, blocks: [m.block], role: 'owner', source: 'system' },
+    ...{ origin: m.untrusted ? 'untrusted' : 'system', deviceId: m.deviceId, clientOpId: m.clientOpId },
+  });
+  return { messageId, runId: runFor(o, m.threadId), seq };
+}
+
+function openThread(o: Open, id: string): void {
+  const thread = o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([id]);
+  if (thread === undefined) return fail('not_found', 'no such thread');
+  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+}
+
+/** The run that will read what the owner has sent: the one that is there, else a new one. */
 export function runFor(o: Open, threadId: string): string {
   const thread = o.db.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]) ?? {};
   const there = o.db

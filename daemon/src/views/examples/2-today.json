@@ -1,0 +1,101 @@
+{
+  "wish": "Show me today with my calendar and reminders.",
+  "words": [
+    "day",
+    "agenda",
+    "schedule",
+    "meetings",
+    "tasks",
+    "todo",
+    "to-do",
+    "checklist",
+    "due",
+    "week",
+    "plan",
+    "morning"
+  ],
+  "view": {
+    "title": "Thursday 11 March",
+    "lead": "day",
+    "blocks": [
+      {
+        "type": "calendar",
+        "id": "day",
+        "kind": "day",
+        "day": "2027-03-11",
+        "events": [
+          { "id": "standup", "at": "2027-03-11T10:00", "until": "2027-03-11T10:30", "title": "Stand-up" },
+          {
+            "id": "lunch",
+            "at": "2027-03-11T13:00",
+            "until": "2027-03-11T14:00",
+            "title": "Lunch with Noor",
+            "detail": "Trattoria Example"
+          },
+          {
+            "id": "dentist",
+            "at": "2027-03-11T15:30",
+            "until": "2027-03-11T16:15",
+            "title": "Dentist",
+            "detail": "leave by 15:05",
+            "pick": true
+          }
+        ],
+        "means": "The one to leave the house for"
+      },
+      {
+        "type": "list",
+        "id": "tasks",
+        "title": "To do",
+        "aside": { "rule": "progress", "of": { "block": "tasks" }, "unit": "done" },
+        "lead": "tick",
+        "rows": [
+          {
+            "id": "call",
+            "title": "Call the landlord about the heating",
+            "detail": "Was due at 9:00",
+            "done": false,
+            "state": "problem",
+            "cells": { "due": true }
+          },
+          {
+            "id": "permit",
+            "title": "Renew the parking permit",
+            "detail": "Today",
+            "done": false,
+            "cells": { "due": true }
+          },
+          {
+            "id": "basil",
+            "title": "Water the basil",
+            "detail": "At 7:50",
+            "done": true,
+            "cells": { "due": false }
+          }
+        ]
+      },
+      { "type": "columns", "id": "sums", "blocks": ["booked", "free", "due"] },
+      {
+        "type": "stat",
+        "id": "booked",
+        "label": "Booked",
+        "value": { "rule": "booked", "of": { "block": "day" }, "unit": "min" }
+      },
+      {
+        "type": "stat",
+        "id": "free",
+        "label": "Free from",
+        "value": { "rule": "free_from", "of": { "block": "day" } }
+      },
+      {
+        "type": "stat",
+        "id": "due",
+        "label": "Due today",
+        "value": { "rule": "count", "of": { "block": "tasks" }, "where": { "field": "due", "is": true } }
+      }
+    ],
+    "actions": [
+      { "id": "open", "label": "The whole day", "role": "soft", "does": { "local": { "op": "open" } } }
+    ]
+  }
+}

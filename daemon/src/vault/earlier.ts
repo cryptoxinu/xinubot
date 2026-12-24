@@ -15,7 +15,7 @@ export type Earlier = Before & { title: string; item?: string };
 export function earlier(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): Earlier | undefined {
   const last = r
     .prepare(
-      `SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'owner' AND created_at > ?
+      `SELECT id, blocks FROM messages WHERE thread_id = ? AND source = 'owner' AND created_at > ?
        AND NOT EXISTS (SELECT 1 FROM vault_kept WHERE source = messages.id) ORDER BY id DESC LIMIT 1`,
     )
     .get([thread, now - TOGETHER_MS]);

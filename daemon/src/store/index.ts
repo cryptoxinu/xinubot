@@ -11,7 +11,14 @@ import { openDatabase } from './driver-node-sqlite.ts';
 import { type EventQuery, type NewEvent, append, readEvents } from './events.ts';
 import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 export { THREAD_OF_PROPOSAL } from './inbox.ts';
-import { type NewMessage, type OwnerMessage, acceptOwnerMessage, putMessage } from './messages.ts';
+import {
+  type NewMessage,
+  type OwnerMessage,
+  type ViewTap,
+  acceptOwnerMessage,
+  acceptViewTap,
+  putMessage,
+} from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
 import { readAgain, rewriteEvents, rewriteMessage } from './rewrite.ts';
@@ -38,7 +45,7 @@ export type { DataDir } from './datadir.ts';
 export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts';
 export type { NewEvent } from './events.ts';
 export type { InboxCounts } from './inbox.ts';
-export type { NewMessage, OwnerMessage } from './messages.ts';
+export type { NewMessage, OwnerMessage, ViewTap } from './messages.ts';
 export type { ClientOp, OpAnswer, TransientOp } from './ops.ts';
 export type { EventRow, OwnerStateRow } from './tx.ts';
 
@@ -49,6 +56,8 @@ export interface Tx {
   clean(text: string): string;
   append(e: NewEvent): EventRow;
   acceptOwnerMessage(m: OwnerMessage): { messageId: string; runId: string; seq: number };
+  /** A tap on a view that asks the bot: the word of a program, and a run that the owner has started. */
+  acceptViewTap(m: ViewTap): { messageId: string; runId: string; seq: number };
   putMessage(m: NewMessage): void;
   /** Changes what a stored message says, with an event for each block that is another one. */
   rewriteMessage(id: string, blocks: readonly MessageBlock[]): void;
@@ -203,6 +212,7 @@ function txOf(o: Open): Tx {
     clean: (words) => o.redactor.redact(words, 'store').text,
     append: live(append),
     acceptOwnerMessage: operation(acceptOwnerMessage),
+    acceptViewTap: operation(acceptViewTap),
     putMessage: operation(putMessage),
     rewriteMessage: operation(rewriteMessage),
     readAgain: operation(readAgain),
