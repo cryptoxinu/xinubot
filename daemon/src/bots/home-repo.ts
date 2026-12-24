@@ -6,6 +6,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
+import type { KeptSignature } from '../policy/signed-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { Repository } from './git/branch.ts';
 import { history, readCommit, writeCommit } from './git/commits.ts';
@@ -14,6 +15,7 @@ import { oidOf } from './git/objects.ts';
 import { blobAt, changedTree, filesUnder, treeDiff } from './git/trees.ts';
 import { showOnDisk } from './home-disk.ts';
 import {
+  commitsSince,
   type CommitInfo,
   type LoggedChange,
   type Verb,
@@ -64,6 +66,8 @@ export interface HomeChange {
   proposalId?: string;
   /** A change id. */
   reverts?: string;
+  /** The owner has signed the text of the proposal, and these files are what it showed. */
+  signed?: KeptSignature;
 }
 export type Checked = { ok: true } | { ok: false; reason: string };
 export type Check = (path: string, text: string) => Checked;
@@ -73,6 +77,8 @@ export interface HomeView {
   read(path: string): string | null;
   /** The files below a folder, in order. */
   list(folder: string): string[];
+  /** The same with the id of what each holds, so that a reader knows without reading what has changed. */
+  files(folder: string): ReadonlyMap<string, string>;
 }
 export interface Rewritten {
   map: { oldCommit: string; newCommit: string }[];
@@ -127,7 +133,8 @@ declare module '../host.ts' {
 }
 
 FAULT: defineFaultPoints('home', [
-  ...['home_objects', 'home_recorded', 'home_file', 'home_aside', 'home_files', 'home_branch'],
+  ...['home_objects', 'home_recorded', 'home_file', 'home_aside', 'home_files', 'home_locked'],
+  'home_branch',
   ...['rewrite_objects', 'rewrite_recorded', 'rewrite_committed', 'rewrite_files', 'rewrite_old_away'],
   ...['rewrite_new_in', 'rewrite_old_gone'],
 ]);
@@ -203,6 +210,7 @@ export class Home implements HomeRepo {
         return blob === null ? null : objects.body(blob, 'blob').toString('utf8');
       },
       list: (folder) => [...filesUnder(objects, tree, folder.replace(/\/$/, '')).keys()].sort(),
+      files: (folder) => filesUnder(objects, tree, folder.replace(/\/$/, '')),
     };
   }
   read(path: string): Promise<string | null> {
@@ -430,15 +438,23 @@ export class Home implements HomeRepo {
     }
     return { edits: found, unusable: [...unusable], branch: branch === head ? null : branch };
   }
+  /** Whether we have put this text into the file ourselves since: whoever amends a commit of ours takes it along. */
+  #wasOurs(base: string | null, path: string, blob: string | null): boolean {
+    const { objects } = this.#git;
+    return this.#o
+      .store()
+      .readTx((r) => commitsSince(r, path, base))
+      .some((commit) => blobAt(objects, readCommit(objects, commit).tree, path) === blob);
+  }
   /** What a commit made by hand asks for in one file: its text, with what came into the file since. */
   #wantedBy(
-    { changes }: MadeByHand,
+    { base, changes }: MadeByHand,
     path: string,
     files: ReadonlyMap<string, string>,
   ): { text: string | null } | 'settled' | 'unusable' {
     const { before = null, after = null } = changes.get(path) ?? {};
     const now = files.get(path) ?? null;
-    if (after === now) return 'settled';
+    if (after === now || this.#wasOurs(base, path, after)) return 'settled';
     if (!isInFolders(path)) return 'unusable';
     const { objects } = this.#git;
     const textOf = (oid: string | null): string | null =>
