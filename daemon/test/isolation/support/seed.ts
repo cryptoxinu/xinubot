@@ -28,9 +28,14 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
   model_changes: { state: 'undone' },
+  // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
+  house: { id: 1 },
+  house_names: { group_id: null },
+  house_links: { reach: 'away' },
+  house_devices: { reach: 'away' },
 };
-/** The one column that is marked as content and holds none: 16 random bytes that `audit_log` itself makes. */
-const RANDOM = ['audit_log.salt'];
+/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house. */
+const UNMARKED = ['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
 const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state'];
 
@@ -39,7 +44,7 @@ export const seedable = (i: Inventory): Inventory => ({
   tables: Object.fromEntries(
     Object.entries(i.tables).map(([t, columns]) => [
       t,
-      Object.fromEntries(Object.entries(columns).filter(([c]) => !RANDOM.includes(`${t}.${c}`))),
+      Object.fromEntries(Object.entries(columns).filter(([c]) => !UNMARKED.includes(`${t}.${c}`))),
     ]),
   ),
 });
@@ -88,6 +93,7 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
         if (set !== undefined || Object.hasOwn(more, name)) return [[name, set ?? null]];
         const ref = refs.find((r) => r.from === name);
         if (ref !== undefined) return [[name, pointedAt(ref)]];
+        if (UNMARKED.includes(`${table}.${name}`) && c.type === 'integer') return [[name, n++]];
         const text = formOf(mark, n++);
         if (c.type === 'blob') return [[name, Buffer.from(text)]];
         if (c.mark === 'content')

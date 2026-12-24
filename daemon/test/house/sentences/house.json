@@ -1,0 +1,29 @@
+{
+  "things": [
+    { "name": "Hall light", "kind": "light", "room": "Hall", "state": { "power": "on", "level": 80 } },
+    { "name": "Front door", "kind": "lock", "room": "Hall", "state": { "lock": "locked" } },
+    { "name": "Big lamp", "kind": "light", "room": "Living room", "state": { "power": "on", "level": 62, "colour": { "hue": 30, "saturation": 40 }, "white": 2700 } },
+    { "name": "Reading lamp", "kind": "light", "room": "Living room", "state": { "power": "off", "level": 0 } },
+    { "name": "Fish tank", "kind": "plug", "room": "Living room", "state": { "power": "on", "energy": { "watts": 12 } }, "leaveAlone": true },
+    { "name": "Blinds", "kind": "blind", "room": "Living room", "state": { "cover": { "position": 100, "moving": false } } },
+    { "name": "Radio", "kind": "speaker", "room": "Kitchen", "state": { "power": "on", "media": { "play": "playing", "volume": 20 } } },
+    { "name": "Ceiling", "kind": "light", "room": "Kitchen", "state": { "power": "on", "level": 100 } },
+    { "name": "Worktop", "kind": "light", "room": "Kitchen", "state": { "power": "on", "level": 100 } },
+    { "name": "Oven", "kind": "cooker", "room": "Kitchen", "state": { "power": "on" } },
+    { "name": "Desk lamp", "kind": "light", "room": "Study", "state": { "power": "on", "level": 40 } },
+    { "name": "Fan", "kind": "fan", "room": "Bedroom", "state": { "power": "off" } },
+    { "name": "Bedside", "kind": "light", "room": "Bedroom", "state": { "power": "off", "level": 0 } },
+    { "name": "Panel heater", "kind": "plug", "room": "Bedroom", "state": { "power": "off" }, "limits": { "heats": true } },
+    { "name": "Thermostat", "kind": "thermostat", "room": "Living room", "state": { "target": 210, "sensor": { "temperature": 214 } } },
+    { "name": "Garage door", "kind": "garage", "room": "Garage", "state": { "cover": { "position": 0, "moving": false } } },
+    { "name": "Vacuum", "kind": "vacuum", "state": { "vacuum": "docked" } },
+    { "name": "Alarm", "kind": "alarm", "room": "Hall", "state": { "mode": "armed" }, "limits": { "modes": ["armed", "off"] } },
+    { "name": "everything on", "kind": "light", "byDevice": true, "state": { "power": "off", "level": 0 } },
+    { "name": "Hall", "kind": "plug", "byDevice": true, "state": { "power": "off" } }
+  ],
+  "groups": [
+    { "name": "Downstairs", "kind": "group", "members": ["Hall light", "Big lamp", "Reading lamp", "Ceiling", "Worktop"] },
+    { "name": "Movie night", "kind": "scene", "members": ["Big lamp", "Reading lamp", "Blinds"] }
+  ],
+  "names": { "sofa light": "Reading lamp" }
+}

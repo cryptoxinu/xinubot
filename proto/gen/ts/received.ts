@@ -60,6 +60,14 @@ export type AccountId = string;
 
 export type FolderId = string;
 
+export type RoomId = string;
+
+export type HouseLinkId = string;
+
+export type PartId = string;
+
+export type HouseGroupId = string;
+
 /** A bot, space, voice, automation, skill or tracker. */
 export type Slug = string;
 
@@ -101,7 +109,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "unknown";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "unknown";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -385,6 +393,127 @@ export interface AutomationHold {
   since: Millis;
 }
 
+export type HouseAbility = "power" | "level" | "colour" | "white" | "target" | "mode" | "lock" | "cover" | "sensor" | "media" | "vacuum" | "energy" | "camera" | "unknown";
+
+export type HouseKind = "light" | "plug" | "switch" | "lock" | "garage" | "gate" | "thermostat" | "blind" | "speaker" | "fan" | "vacuum" | "sensor" | "camera" | "alarm" | "valve" | "cooker" | "heater" | "siren" | "other" | "unknown";
+
+export type HouseClass = "open" | "safer" | "guarded" | "unknown";
+
+export type HouseReach = "ok" | "no_answer" | "sleeping" | "away" | "unconfirmed" | "unknown";
+
+/** The form of value goes by the ability (contracts, section 7). */
+export interface HouseState {
+  ability: HouseAbility;
+  value: Json;
+  at: Millis;
+  source: "told" | "read" | "set" | "assumed" | "unknown";
+}
+
+/** min and max in tenths of a degree. */
+export interface HouseLimits {
+  min?: number;
+  max?: number;
+  heats?: boolean;
+  modes?: string[];
+}
+
+/** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. */
+export interface HousePart {
+  id: PartId;
+  device: DeviceId;
+  name: string;
+  nameBy: "device" | "owner" | "unknown";
+  kind: HouseKind;
+  icon: string;
+  abilities: HouseAbility[];
+  state: HouseState[];
+  reach: HouseReach;
+  since: Millis;
+  class: HouseClass;
+  choice: "always" | "ask" | "never" | "unknown";
+  limits: HouseLimits;
+  leaveAlone: boolean;
+  order: number;
+  room?: RoomId;
+  link?: HouseLinkId;
+  runs?: string;
+}
+
+export interface HouseRoom {
+  id: RoomId;
+  name: string;
+  order: number;
+}
+
+export interface HouseGroup {
+  id: HouseGroupId;
+  name: string;
+  kind: "group" | "scene" | "unknown";
+  members: HouseMember[];
+}
+
+/** set, of a scene only: what the part is put to. */
+export interface HouseMember {
+  part: PartId;
+  set?: HouseSetting[];
+}
+
+export interface HouseSetting {
+  ability: HouseAbility;
+  value: Json;
+}
+
+export interface HouseLink {
+  id: HouseLinkId;
+  driver: string;
+  kind: "bridge" | "hub" | "fabric" | "unknown";
+  name: string;
+  reach: HouseReach;
+  since: Millis;
+  devices: number;
+}
+
+/** shown is what it says of itself, as a quotation. says is ours: what it is and how it can be added. */
+export interface HouseCandidate {
+  key: string;
+  driver: string;
+  sign: string;
+  shown: string;
+  way: "code" | "nothing" | "none" | "unknown";
+  says: string;
+  isNew: boolean;
+  kind?: HouseKind;
+  maker?: string;
+}
+
+export interface HouseCounts {
+  on: number;
+  noAnswer: number;
+  candidates: number;
+  hubs: number;
+  speakers: number;
+}
+
+/** names: what the owner also calls a part or a group. */
+export interface HouseView {
+  asOf: Millis;
+  place: "here" | "away" | "unknown";
+  line: string;
+  rooms: HouseRoom[];
+  parts: HousePart[];
+  groups: HouseGroup[];
+  links: HouseLink[];
+  candidates: HouseCandidate[];
+  names: HouseName[];
+  counts: HouseCounts;
+}
+
+export interface HouseName {
+  alias: string;
+  part?: PartId;
+  group?: HouseGroupId;
+}
+
 export interface EventFields {
   seq: number;
   threadId?: ThreadId;
@@ -576,7 +705,16 @@ export interface PausedOrResumed {
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "unknown";
+/** Ids only, never a value. The client reads GET /house. */
+export interface HouseChanged {
+  parts?: PartId[];
+  rooms?: RoomId[];
+  groups?: HouseGroupId[];
+  links?: HouseLinkId[];
+  candidates?: string[];
+}
+
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "house" | "unknown";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost" | "unknown";
 
@@ -839,6 +977,44 @@ export interface ModelPickerCard {
   actions: ModelPickerAction[];
   wish?: ModelRef;
   change?: ModelPickerChange;
+}
+
+/** state is what the card did to it. */
+export interface HouseCardPart {
+  id: PartId;
+  name: string;
+  kind: HouseKind;
+  icon: string;
+  room?: string;
+  state?: HouseSetting;
+}
+
+export interface HouseUndo {
+  until: Millis;
+  before: HouseBefore[];
+}
+
+export interface HouseBefore {
+  part: PartId;
+  ability: HouseAbility;
+  value: Json;
+}
+
+/** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. */
+export interface HouseAsk {
+  kind: "which" | "do" | "unknown";
+  parts: PartId[];
+  set: HouseSetting[];
+  words?: string;
+}
+
+/** Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}. */
+export interface HouseCard {
+  line: string;
+  parts: HouseCardPart[];
+  more?: number;
+  undo?: HouseUndo;
+  ask?: HouseAsk;
 }
 
 /** A mutation that needs no more than its id. */
@@ -1753,6 +1929,94 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+/** tTap is the time of the tap by the clock of the phone. */
+export interface HouseActRequest {
+  clientOpId: ClientOpId;
+  ability: HouseAbility;
+  value: Json;
+  part?: PartId;
+  group?: HouseGroupId;
+  tTap?: Millis;
+}
+
+export interface HouseActOutcome {
+  part: PartId;
+  result: "confirmed" | "no_answer" | "refused" | "away" | "unknown";
+  at: Millis;
+  words?: string;
+}
+
+/** code when nothing of it was done. */
+export interface HouseActAnswer {
+  outcomes: HouseActOutcome[];
+  code?: ErrorCode;
+  words?: string;
+}
+
+export interface HouseReadRequest {
+  clientOpId: ClientOpId;
+  part: PartId;
+}
+
+export interface HouseReadAnswer {
+  part: HousePart;
+}
+
+export interface HouseFindAnswer {
+  until: Millis;
+}
+
+/** The code on the device, or the one another home app shows. Empty where none is needed. */
+export interface HouseProof {
+  code?: string;
+}
+
+/** Without a candidate the code says which device it is. */
+export interface HousePairRequest {
+  clientOpId: ClientOpId;
+  proof: HouseProof;
+  candidate?: string;
+}
+
+export interface HousePairAnswer {
+  state: "pairing" | "added" | "wrong_code" | "no_room" | "no_answer" | "failed" | "unknown";
+  words: string;
+}
+
+export interface HouseRemoveAnswer {
+  removed: DeviceId[];
+  answered: boolean;
+  words?: string;
+}
+
+export interface HousePartPatch {
+  clientOpId: ClientOpId;
+  name?: string;
+  room?: RoomId | null;
+  newRoom?: string;
+  runs?: string;
+  heats?: boolean;
+  leaveAlone?: boolean;
+  order?: number;
+}
+
+export interface HouseRoomPatch {
+  clientOpId: ClientOpId;
+  name?: string;
+  order?: number;
+}
+
+export interface HouseGroupPatch {
+  clientOpId: ClientOpId;
+  name?: string;
+  members?: HouseMember[];
+}
+
+export interface HouseCandidatePatch {
+  clientOpId: ClientOpId;
+  notMine: boolean;
+}
+
 export type Nothing = Record<string, never>;
 
 export interface Done {
@@ -2491,6 +2755,7 @@ export type EventFrame =
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "withheld"; payload: Withheld })
+  | (EventFields & { type: "house.changed"; payload: HouseChanged })
   | (EventFields & { type: 'unknown'; raw: JsonObject });
 
 export type LiveFrame =
@@ -2514,6 +2779,7 @@ export type CardRecord =
   | (CardFields & { kind: "grant_renewal"; body: GrantRenewalCard })
   | (CardFields & { kind: "notice"; body: NoticeCard })
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
+  | (CardFields & { kind: "house"; body: HouseCard })
   | (CardFields & { kind: 'unknown'; raw: JsonObject });
 
 export interface ReceivedTypes {
@@ -2542,6 +2808,10 @@ export interface ReceivedTypes {
   "GrantId": GrantId;
   "AccountId": AccountId;
   "FolderId": FolderId;
+  "RoomId": RoomId;
+  "HouseLinkId": HouseLinkId;
+  "PartId": PartId;
+  "HouseGroupId": HouseGroupId;
   "Slug": Slug;
   "Sha256": Sha256;
   "ClientOpId": ClientOpId;
@@ -2634,6 +2904,22 @@ export interface ReceivedTypes {
   "RosterSection": RosterSection;
   "Roster": Roster;
   "AutomationHold": AutomationHold;
+  "HouseAbility": HouseAbility;
+  "HouseKind": HouseKind;
+  "HouseClass": HouseClass;
+  "HouseReach": HouseReach;
+  "HouseState": HouseState;
+  "HouseLimits": HouseLimits;
+  "HousePart": HousePart;
+  "HouseRoom": HouseRoom;
+  "HouseGroup": HouseGroup;
+  "HouseMember": HouseMember;
+  "HouseSetting": HouseSetting;
+  "HouseLink": HouseLink;
+  "HouseCandidate": HouseCandidate;
+  "HouseCounts": HouseCounts;
+  "HouseView": HouseView;
+  "HouseName": HouseName;
   "EventFields": EventFields;
   "LiveFields": LiveFields;
   "ThreadChanged": ThreadChanged;
@@ -2666,6 +2952,7 @@ export interface ReceivedTypes {
   "RecordChanged": RecordChanged;
   "PausedOrResumed": PausedOrResumed;
   "Withheld": Withheld;
+  "HouseChanged": HouseChanged;
   "CardKind": CardKind;
   "CardState": CardState;
   "CardFields": CardFields;
@@ -2705,6 +2992,11 @@ export interface ReceivedTypes {
   "ModelPickerAction": ModelPickerAction;
   "ModelPickerChange": ModelPickerChange;
   "ModelPickerCard": ModelPickerCard;
+  "HouseCardPart": HouseCardPart;
+  "HouseUndo": HouseUndo;
+  "HouseBefore": HouseBefore;
+  "HouseAsk": HouseAsk;
+  "HouseCard": HouseCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
   "SignedPairing": SignedPairing;
@@ -2853,6 +3145,20 @@ export interface ReceivedTypes {
   "EnrolRequest": EnrolRequest;
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;
+  "HouseActRequest": HouseActRequest;
+  "HouseActOutcome": HouseActOutcome;
+  "HouseActAnswer": HouseActAnswer;
+  "HouseReadRequest": HouseReadRequest;
+  "HouseReadAnswer": HouseReadAnswer;
+  "HouseFindAnswer": HouseFindAnswer;
+  "HouseProof": HouseProof;
+  "HousePairRequest": HousePairRequest;
+  "HousePairAnswer": HousePairAnswer;
+  "HouseRemoveAnswer": HouseRemoveAnswer;
+  "HousePartPatch": HousePartPatch;
+  "HouseRoomPatch": HouseRoomPatch;
+  "HouseGroupPatch": HouseGroupPatch;
+  "HouseCandidatePatch": HouseCandidatePatch;
   "Nothing": Nothing;
   "Done": Done;
   "HelperNamespace": HelperNamespace;

@@ -61,10 +61,10 @@ export const inTwoHalves = (first: string, second: string): Turn => {
 };
 
 export interface WholeDaemon {
-  /** The data folder. */
-  root: string;
   host: Host;
   store: OpenedStore;
+  /** Its data folder. */
+  root: string;
   port: number;
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;

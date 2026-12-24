@@ -160,6 +160,7 @@ public final class Catalog {
     case .text, .question, .file, .progress, .table, .trip, .digest: [.bot]
     case .draft, .approval, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker:
       [.engine]
+    case .house: [.engine]
     case .unknown: []
     }
   }

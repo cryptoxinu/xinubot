@@ -315,6 +315,19 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "HouseChanged": {
+      "description": "Ids only, never a value. The client reads GET /house.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "rooms": { "type": "array", "items": { "$ref": "common.json#/$defs/RoomId" }, "maxItems": 200 },
+        "groups": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseGroupId" }, "maxItems": 500 },
+        "links": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseLinkId" }, "maxItems": 200 },
+        "candidates": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 500 }
+      }
     }
   },
   "events": {
@@ -353,6 +366,7 @@
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
-    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } }
+    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
+    "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } }
   }
 }

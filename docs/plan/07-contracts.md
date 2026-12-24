@@ -106,6 +106,17 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `commit_map` | `old_commit`, `new_commit`, `tombstone_id`; written when a purge rewrites the history of `home/` |
 | `home_changes` | `n` (primary key), `change_id`, `commit_id`, `verb`, `actor`, `origin`, `proposal_id?`, `run_id?`, `reverts?`: one row for each commit of `home/`, made in the transaction that moves `meta.home_commit` |
 | `home_paths` | `path`, `n`; primary key (`path`, `n`): the files each of them touched |
+| `house` | `id` (always 1), `name`, `place_label?`, `lat_tenths?`, `lon_tenths?`, `tz?`, `marks` (json: the confirmed marks of the home network, at most 2), `keeper?` (the bot of the composer), `first_added_at?` (an hour after it, what is heard for the first time is new). One house for an installation (R-469, L92) |
+| `house_rooms` | `id`, `name`, `ord` |
+| `house_links` | `id`, `driver`, `kind` (bridge, hub, fabric), `name`, `reach`, `reach_since`, `added_at`. No key stands here |
+| `house_devices` | `id`, `link_id?`, `account_id?` (from L92d), `driver`, `maker?`, `model?`, `room_id?`, `kind`, `reach` (ok, no_answer, sleeping, away, unconfirmed), `reach_since`, `added_at` |
+| `house_parts` | `id`, `device_id`, `name`, `name_by` (device, owner), `runs?` (what the owner says a plug runs), `kind`, `abilities` (json), `tells` (it reports its changes; one that does not is read, R-471), `class_floor?` (`guarded`: it heats), `choice` (always, ask, never), `choice_body?` (json), `limits` (json), `leave_alone`, `ord` |
+| `house_groups` | `id`, `name`, `kind` (group, scene), `members` (json: parts, with values for a scene) |
+| `house_names` | `alias` (primary key, as it is compared), `part_id?`, `group_id?`, `uses` |
+| `house_seen` | `key` (what a device announces of itself), `first_at`, `is_new`, `not_mine`. What was heard and is not added |
+| `house_state` | `part_id`, `ability`, `value` (json), `at`, `source` (told, read, set, assumed); primary key (`part_id`, `ability`) |
+| `house_log` | `id`, `at`, `part_id`, `ability`, `value_from?` (json), `value_to` (json), `cause` (`you:<device>`, `bot:<run>`, `rule:<occurrence>`, `switch`, `maker`), `t_tap?`, `t_in?`, `t_out?`, `t_ack?`, `result` (told, sent, confirmed, no_answer, refused). Kept 30 days |
+| `house_days` | `part_id`, `day`, `counts` (json), `meter_sum?`; primary key (`part_id`, `day`). Kept 13 months |
 | `memory_audit` | `id`, `op` (among them `capture`, `audience`), `target`, `before?`, `after?`, `origin`, `run_id?` |
 | `style_events` | `id`, `draft_id`, `run_id`, `bot`, `space`, `channel`, `kind` (accepted, edited, rewritten, discarded), `voice`, `voice_version`, `exemplar_ids` (json), `model`, `model_revision`, `draft_blob`, `final_blob?`, `diff?`, `changed_share?` (part of the characters the owner changed), `recipient_audience`, `lint` (json), `origin`, `labels` (json) |
 | `recall_log` | `id`, `run_id`, `query`, `gated`, `items` (json), `tokens`, `origin`, `labels` (json) |
@@ -208,6 +219,7 @@ revoked, since its signature no longer checks.
 | Wiki | `wiki_pages.title`, `.aliases`, `wiki_sources.ref`, `.title`, `.blob`, `.text`, `wiki_lines.text` |
 | Model choices | `model_changes.steps` |
 | Work | `tasks.title`, `.body`, `records.data`, `record_history.before`, `.after`, `.evidence` |
+| The house | `house.name`, `.place_label`, `.lat_tenths`, `.lon_tenths`, `.tz`, `house_rooms.name`, `house_links.name`, `house_devices.maker`, `.model`, `house_parts.name`, `.runs`, `.choice_body`, `house_groups.name`, `.members`, `house_names.alias`, `house_seen.key`, `house_state.value`, `house_log.value_from`, `.value_to`, `.cause`, `house_days.counts`, `.meter_sum` |
 
 ## 3. Events
 
@@ -243,6 +255,7 @@ and `state.changed` are the two exceptions: they are sent live without a `seq` a
 | `connection.changed` | `accountId`, `rev`: sent at every change of a connection's row, step or deadline; clients read `GET /accounts` (R-110) |
 | `automation.changed` | bot, slug, version, approved version, enabled, holds |
 | `record.changed` | space, collection, record id, `rev` (drives the `tracker` trigger and phone views) |
+| `house.changed` | `parts?`, `rooms?`, `groups?`, `links?`, `candidates?`: ids alone, never a value; clients read `GET /house` (R-471) |
 | `system.paused`, `system.resumed` | `by`; on `system.paused` also `nextExpectedAt?`, when the Mac is expected back after a planned stop (R-332). The event comes once more when that time comes or changes while the pause stands |
 | `withheld` | nothing: what a device gets, under the same `seq`, in place of any event of a thread that is private to another device (R-127) |
 
@@ -349,6 +362,14 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `GET /devices` | Paired and revoked devices with kind, state, `revokedAt?`, last contact, whether each can approve, `hostInstalled` and presence |
 | `POST /devices/enrol` **K** | A device that can approve adds another: `{owner: OwnerSigned, hostTag, proof}`, the body an `OwnerBody` of kind `device` built from the scanned `PairingOffer` of a phone or a Mac, signed by any enrolled approval key (R-333). The daemon checks the offer's `proof`, its times and that it was not spent (R-111), enrols the device and keeps `hostTag` for it. With `hostInstalled` true and no `mac_approval_on_host`, an `approvePub` is refused. The helper checks the signature itself (`system.device_enrol`) |
 | `POST /devices/{id}/revoke` | Revoke a device |
+| `GET /house` | The house as Rooms draws it: `asOf`, `place` (here, away, unknown), the sentence above the rooms, rooms, parts with their state, its age and their reach, groups, links, what was heard and is not added, and the counts. With the module `house` off `place` is `unknown` and the lists are empty (R-474) |
+| `POST /house/act` | One value for a part or a group: never "toggle". The answer comes when the device has confirmed or after 3 seconds. A `guarded` act answers `house_refused` (R-472, R-477) |
+| `POST /house/read` | Reads one part once ("Check again") |
+| `POST /house/find` | Opens a search for 30 seconds; what is heard comes with `house.changed` |
+| `POST /house/pair` **T** | Adds a device, by the code it bears or another home app shows, or with nothing. The code stands in no table and no log (R-466, SEC-434) |
+| `DELETE /house/devices/{id}` | Takes our controller off a device, or off a bridge by the id of its link, and forgets it |
+| `PATCH /house/parts/{id}`, `PATCH /house/rooms/{id}`, `PATCH /house/groups/{id}` | Name, room, what a plug runs, "leave alone", order; the members of a group |
+| `PATCH /house/candidates/{id}` | "Not mine": what was heard under this key is not shown again |
 | `POST /devices/{id}/drop-approval` | `{keyId, hostInstalled?}`. End an approval key for good and keep the device; a ledger line records it; any paired device may ask. The standing grants that key signed become `suspended`. A Mac app that finds Xinu Host beside it calls this for itself (SEC-159) |
 
 ### What a client may count as read
@@ -419,6 +440,7 @@ frame, without actions; that is never an error (entry 347).
 | `grant_renewal` | the new `GrantBody` of every helper-gated grant that nears its age limit (R-016) | engine | renew all (signed once), dismiss |
 | `notice` | code, text (budget, held automation, health, a date), `actions[]` from `ack`, `undo`, `keep`, `raise`, `open` | engine | those listed; `ack` always |
 | `model_picker` | `role` (talk, write_out, background, vision), `scope` (the place that is chosen for), `title`, `current` (which model answers now, and why), `options[]` (`{ref, label}`, only what the space may use), `actions[]` from `set` and `change_for_everyone`, `wish?` (the one of the options that the owner has named, marked), `change?` (a change for everyone that waits for a yes: `id`, `digest`, `lines[]`, one for each bot) | engine; for a bot through `send_card.model`, which gives only the wish and no text of the card | `{action: 'set', ref}`; `{action: 'change_for_everyone', ref}`, which shows the change on the same card; `{action: 'change_for_everyone'}` on a card with `change`, the yes. The owner can also say it in the talk (L40, R-148) |
+| `house` | `line` (also its text where nothing is drawn), `parts[]` (at most 6: id, name, room, kind, icon and what was set), `more?`, `undo?` (until when, and the values from before), `ask?` (`which` of the parts was meant, or `do` for an act on more than 8) | engine, and the tool `house` | `undo` for 10 minutes; `pick` with a part; `do`; `no` |
 
 **Draft flags.** `first_contact`, `tainted`, `unknown_audience`, `cross_space`, `other_language`, `same_person` (an
 unknown address bears a known person's name), `claim_open` (a figure does not match or a fact is missing),
@@ -463,6 +485,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
+| `house` | deferred | read: `find`, `read`, `explain`. external_effect, or internal_write by parts: `act` (internal_write where it means more than 8 parts and only puts the card "Do it" before the owner). external_effect: `scene`. Both on parts named by id, with their kinds and classes from the rows. internal_write: `name`, `room`, `group`, `rule` (answers `not_built` until L92b) | per_result: untrusted when it holds a name that a device gave itself | L92a |
 | `schedule` | deferred | read: `list`, `test_gate`. internal_write: `disable` (always allowed), `run_now` (the approved version). `test_gate` runs a script that is not yet approved without network, on recorded input, in every mode (R-120). external_effect, floor: `create`, `update`, `enable` | `test_gate`: untrusted; others none | L19 |
 | `mail` | deferred | read: `search`, `read`, `thread`. external_effect: `label`, `archive` | private, untrusted | L20 |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
@@ -869,7 +892,8 @@ components and states.
 `accounting_failed`, `price_unknown`, `provider_capacity`, `provider_not_allowed`, `provider_auth`, `provider_quota`,
 `context_too_long`, `provider_error`, `tool_failed`, `timeout`, `outcome_unknown`, `permission_missing`, `host_locked`, `node_offline`,
 `needs_sign_in`, `challenge`, `challenge_lost`, `lease_limit`, `stale_reference`, `voice_not_qualified`, `paused`,
-`disk_low`, `sandbox_unavailable`, `unsupported`, `client_too_old`, `daemon_too_old`. A `device_revoked` answer is signed by the daemon's identity key; a
+`disk_low`, `sandbox_unavailable`, `unsupported`, `client_too_old`, `daemon_too_old`,
+`house_away`, `house_no_answer`, `house_refused`, `house_not_home`. A `device_revoked` answer is signed by the daemon's identity key; a
 client wipes its data only on a signed one.
 
 `client_too_old` and `daemon_too_old` carry `details: { protocol, reach }`: the daemon's range, and the version that the
@@ -880,7 +904,9 @@ action replaced it; `price_unknown`, paid work with no known price; `duplicate_u
 send may have gone; `use_search`, that the model composed the address and must take one from a search result or ask the
 owner (R-121), or that it opened the most links of one source or of the run (R-261), as its text says. `voice_not_qualified` answers a `send_if_allowed` whose draft did not pass the lint the first time or
 whose voice has fewer accepted exemplars than section 11 asks: the card is still made and opens in the editor (R-051,
-R-119). `needs_owner` steps on a machine carry `details.reason`; `owner_clicks` says that code could not read the window
+R-119). Of the house (L92): `house_not_home`, no confirmed home network, or another one; `house_away`, the program that speaks
+to the devices does not run; `house_no_answer`, the device did not confirm; `house_refused`, the class of the act or the
+owner's choice forbids it. `needs_owner` steps on a machine carry `details.reason`; `owner_clicks` says that code could not read the window
 and the owner makes the click (R-105).
 
 ## 10. Files in `home/`
@@ -1079,6 +1105,7 @@ installation's account. A run's workspace is the only path in it that tools may 
 | `backup/`, `restore/` | Staging files of a running backup or restore, emptied after every run and at every start; the L34 brief lists them and the journal and report among them that are `metadata` | content | no |
 | `backup-index.json` | Names of the blobs already stored at the destination; outside `backup/`, so that emptying it loses nothing | metadata | no |
 | `desktop/act-journal.jsonl` | On each machine, in the helper's folder: action ids, digests and results of desktop acts | metadata | no |
+| `house/` | What `xinu-house` keeps between two starts: which device has which id, and what the devices said of themselves; no key, which the helper holds under `house.fabric` | content | no |
 | `logs/` | Egress log and readable automation run logs, kept 7 days (R-274) | content | no |
 | `tmp/` | The temporary path of content jobs, so that nothing private lands in a system temporary folder; emptied at every start | content | no |
 
@@ -1628,7 +1655,8 @@ what the owner judged; a builder does not.
 ### 13.22 L92, the house (R-460 to R-489)
 
 Names that wait for their lane, as the rest of this section. None of them stands in the tables of sections 2 to 8
-before its slice is merged.
+before its slice is merged. **The rows of L92a are in force**: they stand in sections 2 to 8, in `proto/schema/` and in
+`daemon/src/house/ports.ts`, which hold where a row here says it otherwise (CHANGES 435 to 439).
 
 | Slice | Kind | Name | Holds |
 |---|---|---|---|

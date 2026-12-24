@@ -1,0 +1,58 @@
+{
+  "language": "en",
+  "fillers": {
+    "start": ["please", "can you", "could you", "would you", "will you", "hey", "ok", "okay", "now", "just"],
+    "end": ["please", "now", "thanks", "thank you", "for me", "right now"]
+  },
+  "articles": ["the", "my", "our"],
+  "and": ["and", "plus", ","],
+  "but": ["but not", "except for", "apart from", "but", "except", "without"],
+  "in": ["in the", "in", "of the", "on the"],
+  "everything": ["everything", "all of it", "it all", "every thing"],
+  "every": ["all the", "all of the", "all my", "all", "every", "each", "both"],
+  "kinds": {
+    "light": { "one": ["light", "lamp", "bulb"], "many": ["lights", "lamps", "bulbs"] },
+    "plug": { "one": ["plug", "outlet"], "many": ["plugs", "outlets"] },
+    "switch": { "one": ["switch"], "many": ["switches"] },
+    "blind": { "one": ["blind", "shade", "curtain"], "many": ["blinds", "shades", "curtains"] },
+    "speaker": { "one": ["speaker"], "many": ["speakers"] },
+    "fan": { "one": ["fan"], "many": ["fans"] },
+    "vacuum": { "one": ["vacuum", "robot"], "many": ["vacuums", "robots"] },
+    "thermostat": { "one": ["thermostat", "heating"], "many": ["thermostats"] },
+    "lock": { "one": ["lock", "door"], "many": ["locks", "doors"] },
+    "garage": { "one": ["garage", "garage door"], "many": ["garages", "garage doors"] }
+  },
+  "colours": {
+    "red": { "hue": 0, "saturation": 100 },
+    "orange": { "hue": 30, "saturation": 100 },
+    "yellow": { "hue": 55, "saturation": 100 },
+    "green": { "hue": 120, "saturation": 100 },
+    "blue": { "hue": 230, "saturation": 100 },
+    "purple": { "hue": 280, "saturation": 90 },
+    "violet": { "hue": 280, "saturation": 90 },
+    "pink": { "hue": 330, "saturation": 60 }
+  },
+  "whites": { "warm white": 2700, "warm": 2700, "white": 4000, "cool white": 5000, "cool": 5000, "daylight": 6500 },
+  "levels": { "half": 50, "full": 100, "max": 100, "maximum": 100 },
+  "numbers": {
+    "ones": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"],
+    "tens": { "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90 },
+    "hundred": ["a hundred", "one hundred", "hundred"]
+  },
+  "percent": ["%", "percent", "per cent"],
+  "degrees": ["°", "degrees", "degree", "°c", "c", "degrees celsius"],
+  "forms": [
+    { "say": ["turn {what} on", "turn on {what}", "switch {what} on", "switch on {what}", "put {what} on", "{what} on"], "ability": "power", "value": "on" },
+    { "say": ["turn {what} off", "turn off {what}", "switch {what} off", "switch off {what}", "shut off {what}", "{what} off"], "ability": "power", "value": "off" },
+    { "say": ["dim {what} to {level}", "set {what} to {level}", "turn {what} to {level}", "turn {what} up to {level}", "turn {what} down to {level}", "put {what} at {level}", "{what} to {level}", "{what} at {level}"], "ability": "level" },
+    { "say": ["set {what} to {degrees}", "turn {what} to {degrees}", "turn {what} up to {degrees}", "turn {what} down to {degrees}", "put {what} at {degrees}", "{what} to {degrees}", "{what} at {degrees}"], "ability": "target" },
+    { "say": ["make {what} {colour}", "turn {what} {colour}", "set {what} to {colour}"], "ability": "colour" },
+    { "say": ["lock {what}"], "ability": "lock", "value": "locked" },
+    { "say": ["unlock {what}"], "ability": "lock", "value": "unlocked" },
+    { "say": ["open {what}"], "ability": "cover", "value": 100 },
+    { "say": ["close {what}", "shut {what}"], "ability": "cover", "value": 0 },
+    { "say": ["start {what}"], "ability": "vacuum", "value": "cleaning" },
+    { "say": ["dock {what}", "send {what} home"], "ability": "vacuum", "value": "docked" }
+  ],
+  "scenes": ["run {scene}", "start {scene}", "activate {scene}", "turn on {scene}", "set {scene}", "{scene}"]
+}

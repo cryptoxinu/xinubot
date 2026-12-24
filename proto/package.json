@@ -12,6 +12,7 @@
     "./signing": "./src/signing.ts",
     "./keys": "./src/keys.ts",
     "./wire": "./src/wire.ts",
+    "./house": "./house/channel.ts",
     "./decode": "./src/decode.ts",
     "./stop-words": "./src/stop-words.ts",
     "./store.json": "./schema/store.json"

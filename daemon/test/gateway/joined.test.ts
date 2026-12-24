@@ -29,6 +29,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'bots',
       'core-tools',
       'core-shell',
+      'house',
       'skills',
       'web',
       'policy',

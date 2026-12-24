@@ -1,0 +1,124 @@
+import { join } from 'node:path';
+import { registerSystemJob } from '../engine/registry.ts';
+import { XinuError } from '../errors.ts';
+import { onCardAnswer } from '../gateway/mount.ts';
+import type { DaemonModule, Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
+import { registerFacts } from '../policy/index.ts';
+import { registerTurnHandler } from '../runtime/module.ts';
+import type { DataDir } from '../store/datadir.ts';
+import type { Store, Tx } from '../store/index.ts';
+import { House } from './house.ts';
+import type { HostSide } from './ports.ts';
+import { mountHouse } from './routes.ts';
+import { readRooms } from './rows.ts';
+import { simulatedHost } from './simulated-host.ts';
+import { HouseTalk } from './talk.ts';
+import { houseTool } from './tool.ts';
+import { keepHouseSmall } from './upkeep.ts';
+
+declare module '../host.ts' {
+  interface PortMap {
+    house: House;
+  }
+}
+
+const ROOMS = 'house/rooms.json';
+
+export interface HouseModuleOptions {
+  dir: DataDir;
+  /** In a test. Else a development build has a simulated house, and a release has none until L92j. */
+  host?: HostSide;
+}
+/** What starts the house program, where nothing can: no network is known, so none is ever home. */
+const NO_HOST: HostSide = {
+  mark: () => Promise.resolve(null),
+  onMark: () => undefined,
+  start: () => Promise.reject(new XinuError('house_not_home', 'nothing here can start the house')),
+  stop: () => Promise.resolve(),
+};
+
+/** The things of the home: found, added, switched and shown (R-460 to R-476). */
+export function houseModule({ dir, host: given }: HouseModuleOptions): DaemonModule {
+  let house: House | null = null;
+  let close = (): void => undefined;
+  return {
+    name: 'house',
+    core: false,
+    requires: ['toolRegistry'],
+    wire(h) {
+      let host = given ?? NO_HOST;
+      let isSimulated = false;
+      SIMULATED: if (given === undefined) {
+        const made = simulatedHost({ dir: join(dir.root, 'house'), clock: h.clock, log: () => h.log });
+        [host, close, isSimulated] = [made, made.close, true];
+      }
+      house = build(h, isSimulated ? alwaysHome(host, h, () => house) : host);
+    },
+    work: async () => {
+      await house?.begin();
+    },
+    async stop() {
+      close();
+      await house?.end();
+    },
+  };
+}
+
+/** Nobody has to say of a simulated house that it is his. Of a real one only his signature says it (L92j). */
+function alwaysHome(host: HostSide, h: Host, house: () => House | null): HostSide {
+  const confirm = (mark: string): void => h.store.tx((t) => house()?.confirm(t, mark));
+  return {
+    ...host,
+    async mark() {
+      const m = await host.mark();
+      if (m !== null) confirm(m.mark);
+      return m;
+    },
+    onMark: (fn) =>
+      host.onMark((m) => {
+        if (m !== null) confirm(m.mark);
+        fn(m);
+      }),
+  };
+}
+
+function build(h: Host, host: HostSide): House {
+  const { clock } = h;
+  const store = (): Store => h.store;
+  const log = () => h.log;
+  const house = new House({ host, clock, log, store, newId: idMaker(clock), onRooms: (t) => rooms(h, t) });
+  const talk = new HouseTalk({ house, clock, log, store });
+
+  h.provide('house', house);
+  h.extend('toolRegistry', (r) => r.register(houseTool({ house, talk, store })));
+  registerFacts('house', '*', []);
+  registerTurnHandler('house', 20, async (m, ctx) => {
+    // After a start of the daemon its turn comes within a minute, and he does not wait for that.
+    await h.need('house');
+    return talk.handle(m, ctx);
+  });
+  onCardAnswer('house', (t, card, answer, c) => talk.answer(t, card, answer, c));
+  mountHouse({ house: () => house, store, clock, log });
+  registerSystemJob('house.upkeep', 'daily@04:40', () =>
+    Promise.try(() => store().tx((t) => keepHouseSmall(t, clock.now()))),
+  );
+  return house;
+}
+
+/** The names of the rooms and their order in `home/`, where he can read them and see what they were. */
+function rooms(h: Host, t: Tx): void {
+  const all = readRooms(t).map(({ name, order }) => ({ name, order }));
+  const text = all.length === 0 ? null : `${JSON.stringify({ rooms: all }, null, 2)}\n`;
+  try {
+    t.savepoint(() =>
+      h.optional('homeRepo')?.commitIn(t, {
+        ...{ verb: text === null ? 'remove' : 'edit', files: [{ path: ROOMS, text }], origin: 'system' },
+        actor: { kind: 'system', job: 'house' },
+      }),
+    );
+  } catch (e) {
+    // The rooms are in the database. With a full disk, say, their copy waits for the next change.
+    h.log.error('house.rooms', e);
+  }
+}

@@ -152,6 +152,30 @@
       "maxLength": 30,
       "examples": ["fld_01JZ0000000000000000000000"]
     },
+    "RoomId": {
+      "type": "string",
+      "pattern": "^rm_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["rm_01JZ0000000000000000000000"]
+    },
+    "HouseLinkId": {
+      "type": "string",
+      "pattern": "^hl_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 29,
+      "examples": ["hl_01JZ0000000000000000000000"]
+    },
+    "PartId": {
+      "type": "string",
+      "pattern": "^prt_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["prt_01JZ0000000000000000000000"]
+    },
+    "HouseGroupId": {
+      "type": "string",
+      "pattern": "^grp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["grp_01JZ0000000000000000000000"]
+    },
     "Slug": {
       "description": "A bot, space, voice, automation, skill or tracker.",
       "type": "string",
@@ -257,7 +281,11 @@
         "sandbox_unavailable",
         "unsupported",
         "client_too_old",
-        "daemon_too_old"
+        "daemon_too_old",
+        "house_away",
+        "house_no_answer",
+        "house_refused",
+        "house_not_home"
       ]
     },
     "ErrorBody": {

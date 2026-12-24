@@ -1,0 +1,144 @@
+import type {
+  DeviceId,
+  ErrorCode,
+  HouseAbility,
+  HouseKind,
+  HouseLimits,
+  HouseLinkId,
+  HouseReach,
+  HouseState,
+  Json,
+  JsonObject,
+  PartId,
+} from '../gen/ts/index.ts';
+
+// The channel between `xinud` and `xinu-house` (contracts, section 13.22): one JSON object a line, both ways, over a
+// socket pair that whoever starts the program leaves open. Every text in it that a device gave is outside text.
+
+/** A thing that announced itself. `key` is what it says of itself and never its address. */
+export interface Candidate {
+  key: string;
+  /** Where it was heard, by its name in `signs.json`. */
+  sign: string;
+  driver: string;
+  kind?: HouseKind;
+  /** Something is behind it that it does not name. */
+  isBridge?: true;
+  maker?: string;
+  /** Its own words, at most 64 characters. */
+  shown: string;
+  /** It is one of ours. */
+  known: boolean;
+  /** How it can be added: a code, a tap, or not at all. */
+  way: 'code' | 'nothing' | 'none';
+}
+/** What proves that the owner has the thing in his hands. A code stays in memory and stands in no answer. */
+export type PairProof = { code: string } | Record<string, never>;
+
+export interface PairedPart {
+  id: PartId;
+  name: string;
+  kind: HouseKind;
+  abilities: HouseAbility[];
+  /** It reports its changes, so nobody asks it. */
+  tells: boolean;
+  limits?: HouseLimits;
+}
+export interface PairedDevice {
+  id: DeviceId;
+  maker?: string;
+  model?: string;
+  /** The name of a room, where a bridge says one. */
+  room?: string;
+  kind: HouseKind;
+  parts: PairedPart[];
+}
+export interface Paired {
+  link: { id: HouseLinkId; driver: string; kind: 'bridge' | 'hub' | 'fabric'; name: string };
+  devices: PairedDevice[];
+  /** Only in the answer to an adding: nothing here says that its maker's certificate is a true one. */
+  unknownMaker?: true;
+}
+
+export type State = HouseState & { part: PartId };
+export interface Reach {
+  device: DeviceId;
+  state: HouseReach;
+  since: number;
+}
+/** What was heard and is only counted. */
+export interface Heard {
+  /** Hosts that pass Matter on to Thread and play music too: an Apple TV, a HomePod. */
+  hubs: number;
+  speakers: number;
+  borderRouters: number;
+}
+
+/** What each request takes and what its answer holds. */
+export interface Requests {
+  find: { params: { seconds: number }; result: { until: number } };
+  pair: { params: { candidate?: string; proof: PairProof }; result: Paired };
+  /** `ref`: a device, or a link with everything on it. */
+  unpair: { params: { ref: string }; result: { answered: boolean } };
+  act: {
+    params: { part: PartId; ability: HouseAbility; value: Json; deadlineMs: number };
+    result: { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
+  };
+  read: { params: { part: PartId }; result: { states: State[] } };
+  /** All that the program holds, for `xinud` to set its rows right after a start. */
+  describe: { params: Record<string, never>; result: Described };
+  stop: { params: Record<string, never>; result: Record<string, never> };
+}
+export interface Described {
+  paired: Paired[];
+  states: State[];
+  reach: Reach[];
+}
+export type HouseOp = keyof Requests;
+
+/** What the program tells without being asked. `by`: who made a change, where the device says it. */
+export type HouseEvent =
+  | { event: 'candidate'; candidate: Candidate; gone?: true }
+  | { event: 'heard'; heard: Heard }
+  | { event: 'state'; state: State; by?: 'switch' | 'maker' }
+  | { event: 'reach'; reach: Reach }
+  /** Something came or went behind a bridge that is ours already. */
+  | { event: 'paired'; paired: Paired };
+
+/** Why a pairing or an act did not happen. The words are chosen by `xinud`, so none of a device's gets into them. */
+export type HouseFault = {
+  code: ErrorCode;
+  why?: 'wrong_code' | 'no_room' | 'no_answer' | 'not_known' | 'not_allowed';
+};
+export type ToHouse = { [O in HouseOp]: { id: number; op: O } & Requests[O]['params'] }[HouseOp];
+export type FromHouse =
+  { id: number; ok: Json } | { id: number; fault: HouseFault } | HouseEvent | { event: 'ready' };
+
+/** The longest line. A house of 500 parts described in full stays under it. */
+export const MAX_LINE = 4 * 1024 * 1024;
+
+const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+const EVENTS: ReadonlySet<unknown> = new Set(['candidate', 'heard', 'state', 'reach', 'paired', 'ready']);
+const OPS: ReadonlySet<unknown> = new Set(['find', 'pair', 'unpair', 'act', 'read', 'describe', 'stop']);
+
+function parsed(line: string): JsonObject {
+  if (line.length > MAX_LINE) throw new TypeError('the line is too long');
+  const v: unknown = JSON.parse(line);
+  if (!isObject(v)) throw new TypeError('a line holds one object');
+  return v;
+}
+
+/** A line for `xinu-house`. Throws for one that is no request. */
+export function toHouse(line: string): ToHouse {
+  const v = parsed(line);
+  if (!Number.isSafeInteger(v['id']) || !OPS.has(v['op'])) throw new TypeError('this is no request');
+  return v as unknown as ToHouse;
+}
+
+/** A line of `xinu-house`. Throws for one that is neither an answer nor an event. */
+export function fromHouse(line: string): FromHouse {
+  const v = parsed(line);
+  const isAnswer = Number.isSafeInteger(v['id']) && ('ok' in v || isObject(v['fault']));
+  if (!isAnswer && !EVENTS.has(v['event'])) throw new TypeError('this is no answer and no event');
+  return v as unknown as FromHouse;
+}

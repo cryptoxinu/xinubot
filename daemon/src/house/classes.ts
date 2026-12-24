@@ -1,0 +1,62 @@
+import type { HouseClass } from '@xinu/proto';
+import { type Ability, type Kind, type Limits, TARGET_LIMITS, type Value } from './model.ts';
+
+export type Class = HouseClass;
+
+/** Lights, plugs, blinds, speakers, fans, a vacuum: whatever they are told, nobody is locked out and nothing burns. */
+const OPEN: ReadonlySet<Kind> = new Set<Kind>([
+  'light',
+  'plug',
+  'switch',
+  'blind',
+  'speaker',
+  'fan',
+  'vacuum',
+]);
+/** What closes a way or shuts a thing off, by its kind. */
+const CLOSES: Partial<Record<Kind, readonly (readonly [Ability, Value])[]>> = {
+  ...{ garage: [['cover', 0]], gate: [['cover', 0]] },
+  alarm: [
+    ['mode', 'armed'],
+    ['mode', 'armed home'],
+    ['mode', 'armed away'],
+    ['mode', 'armed night'],
+    ['power', 'on'],
+  ],
+  valve: [
+    ['power', 'off'],
+    ['cover', 0],
+  ],
+  cooker: [['power', 'off']],
+  heater: [
+    ['power', 'off'],
+    ['mode', 'off'],
+  ],
+  thermostat: [['mode', 'off']],
+};
+
+/**
+ * The table of R-476 and nothing else: what an act is comes from the kind of the thing and the value asked for, never
+ * from a name or from who asks. What the table does not name is `guarded`.
+ */
+export function classOf(kind: Kind, ability: Ability, value: Value, limits: Limits): Class {
+  if (kind === 'other' || kind === 'camera' || kind === 'siren' || ability === 'camera') return 'guarded';
+  if (kind === 'lock' || ability === 'lock')
+    return ability === 'lock' && value === 'locked' ? 'safer' : 'guarded';
+  if (CLOSES[kind]?.some(([a, v]) => a === ability && v === value) === true) return 'safer';
+  if (OPEN.has(kind)) {
+    if (limits.heats !== true) return 'open';
+    return ability === 'power' && value === 'off' ? 'safer' : 'guarded';
+  }
+  if (kind === 'thermostat' && ability === 'target') {
+    const { min = TARGET_LIMITS.min, max = TARGET_LIMITS.max } = limits;
+    return typeof value === 'number' && value >= min && value <= max ? 'open' : 'guarded';
+  }
+  return 'guarded';
+}
+
+/** What a tap on the tile may do: a part whose plain use needs a signature is `guarded` as a whole. */
+export function classOfPart(kind: Kind, limits: Limits): Class {
+  if (kind === 'sensor' || kind === 'thermostat') return 'open';
+  return OPEN.has(kind) && limits.heats !== true ? 'open' : 'guarded';
+}

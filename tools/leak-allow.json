@@ -208,5 +208,23 @@
     "commits": [
       "74add993de6777bf96a1322bebbf2996285c956e"
     ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/src/house/local/address.ts",
+    "reason": "An invented range in a comment, to show the notation, reworded since",
+    "commits": [
+      "e3ca332b54ecbd901bf5d664bbdf8f5b3ba2f10c"
+    ]
+  },
+  {
+    "rule": "private-ip",
+    "path": "daemon/test/house/dialer.test.ts",
+    "reason": "Invented addresses of a home network and of others, which the house must reach or refuse; nothing is sent to one"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/house/dialer.test.ts",
+    "reason": "An invented name of a lamp, which the house must refuse to look up"
   }
 ]

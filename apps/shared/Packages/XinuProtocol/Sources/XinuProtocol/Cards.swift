@@ -17,9 +17,10 @@ public enum CardKind: OpenEnum {
   case grantRenewal
   case notice
   case modelPicker
+  case house
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .house]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -38,6 +39,7 @@ public enum CardKind: OpenEnum {
     case "grant_renewal": self = .grantRenewal
     case "notice": self = .notice
     case "model_picker": self = .modelPicker
+    case "house": self = .house
     default: self = .unknown(rawValue)
     }
   }
@@ -59,6 +61,7 @@ public enum CardKind: OpenEnum {
     case .grantRenewal: "grant_renewal"
     case .notice: "notice"
     case .modelPicker: "model_picker"
+    case .house: "house"
     case .unknown(let value): value
     }
   }
@@ -1002,6 +1005,103 @@ public struct ModelPickerCard: Codable, Sendable, Equatable {
   }
 }
 
+/// state is what the card did to it.
+public struct HouseCardPart: Codable, Sendable, Equatable {
+  public var id: PartId
+  public var name: String
+  public var kind: HouseKind
+  public var icon: String
+  public var room: String?
+  public var state: HouseSetting?
+
+  public init(id: PartId, name: String, kind: HouseKind, icon: String, room: String? = nil, state: HouseSetting? = nil) {
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.icon = icon
+    self.room = room
+    self.state = state
+  }
+}
+
+public struct HouseUndo: Codable, Sendable, Equatable {
+  public var until: Millis
+  public var before: [HouseBefore]
+
+  public init(until: Millis, before: [HouseBefore]) {
+    self.until = until
+    self.before = before
+  }
+}
+
+public struct HouseBefore: Codable, Sendable, Equatable {
+  public var part: PartId
+  public var ability: HouseAbility
+  public var value: JSONValue
+
+  public init(part: PartId, ability: HouseAbility, value: JSONValue) {
+    self.part = part
+    self.ability = ability
+    self.value = value
+  }
+}
+
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes.
+public struct HouseAsk: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var parts: [PartId]
+  public var set: [HouseSetting]
+  public var words: String?
+
+  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil) {
+    self.kind = kind
+    self.parts = parts
+    self.set = set
+    self.words = words
+  }
+
+  public enum Kind: OpenEnum {
+    case which
+    case `do`
+    case unknown(String)
+
+    public static let known: [Self] = [.which, .`do`]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "which": self = .which
+      case "do": self = .`do`
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .which: "which"
+      case .`do`: "do"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.
+public struct HouseCard: Codable, Sendable, Equatable {
+  public var line: String
+  public var parts: [HouseCardPart]
+  public var more: Int?
+  public var undo: HouseUndo?
+  public var ask: HouseAsk?
+
+  public init(line: String, parts: [HouseCardPart], more: Int? = nil, undo: HouseUndo? = nil, ask: HouseAsk? = nil) {
+    self.line = line
+    self.parts = parts
+    self.more = more
+    self.undo = undo
+    self.ask = ask
+  }
+}
+
 public struct CardRecord: Codable, Sendable, Equatable {
   public var id: CardId
   public var threadId: ThreadId
@@ -1032,6 +1132,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case grantRenewal(GrantRenewalCard)
     case notice(NoticeCard)
     case modelPicker(ModelPickerCard)
+    case house(HouseCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1051,6 +1152,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .grantRenewal: "grant_renewal"
       case .notice: "notice"
       case .modelPicker: "model_picker"
+      case .house: "house"
       case .unknown(let tag, _): tag
       }
     }
@@ -1099,6 +1201,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "grant_renewal": self.body = .grantRenewal(try values.decode(GrantRenewalCard.self, forKey: .body))
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
     case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
+    case "house": self.body = .house(try values.decode(HouseCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -1130,6 +1233,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .grantRenewal(let value): try values.encode(value, forKey: .body)
     case .notice(let value): try values.encode(value, forKey: .body)
     case .modelPicker(let value): try values.encode(value, forKey: .body)
+    case .house(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }
