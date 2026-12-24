@@ -4,6 +4,7 @@ import { item } from '../support/capture-lab.ts';
 import { consult, delegationLab, slowly } from '../support/delegation-lab.ts';
 import { rest, soon } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
+import { putFact } from '../support/put-bot.ts';
 
 const tail = (x: { f: { lines: string[] } }): string => x.f.lines.slice(-10).join('');
 
@@ -50,24 +51,11 @@ test('consult.ask: a bot asks another one, and both threads show who asked whom 
 test('consult.scope: the other bot sees the question, what was shared with it, and nothing else of the caller', async (t) => {
   const x = await delegationLab(t, { bots: { research: ['work', 'personal'], third: ['work'] } });
   const now = x.clock.now();
-  const plant = (scope: string, space: string | null, value: string): void =>
-    void x.tx((tx) => {
-      tx.prepare(
-        `INSERT INTO facts (id, kind, scope, space, subject, predicate, value, origin, labels, sensitivity, valid_from,
-           known_by, unsure, confidence, search_terms, created_at)
-         VALUES (?, 'fact', ?, ?, 'launch', 'note', ?, 'owner', ?, 'normal', ?, 'rule', 0, 1, '', ?)`,
-      ).run([
-        x.e.newId('fct'),
-        ...[scope, space, value],
-        JSON.stringify({
-          spaces: space === null ? [] : [space],
-          private: true,
-          untrusted: false,
-          privateSources: [],
-        }),
-        ...[now, now],
-      ]);
+  const plant = (scope: string, space: string | null, value: string): void => {
+    x.tx((tx) => {
+      putFact(tx, { id: x.e.newId('fct'), scope, space, subject: 'launch', value, since: now });
     });
+  };
   const other = x.chat({ bot: 'primary' });
   plant('space:work', 'work', 'launch-canary-shared');
   plant('space:personal', 'personal', 'launch-canary-personal');

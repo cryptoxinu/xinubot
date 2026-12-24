@@ -163,9 +163,17 @@ export async function seedRoutes(i: Installation): Promise<void> {
   const unsent = { text: formOf(mark, 0), ranges: [], attachments: [] };
   await phone.putState(`unsent:${threadId}`, unsent);
   await phone.change('POST', '/secrets/provider.other', { value: `${mark.text}` });
-  i.ids = { threadId, sha: sha256 as string, runId: runId as string, cardId: '', deviceId: phone.id };
+  i.ids = {
+    threadId,
+    sha: sha256 as string,
+    runId: runId as string,
+    cardId: '',
+    deviceId: phone.id,
+    taskId: '',
+  };
   const [card] = i.rows("SELECT id FROM cards WHERE state = 'open' LIMIT 1");
   i.ids.cardId = String(card?.['id']);
+  i.ids.taskId = String(i.rows('SELECT id FROM tasks LIMIT 1')[0]?.['id']);
   i.seeded.push(...found(i, mark).values());
 }
 

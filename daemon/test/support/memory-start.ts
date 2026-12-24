@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject, Labels, MessageBlock, Origin } from '@xinu/proto';
 import { botsModule } from '../../src/bots/module.ts';
-import { folderOf } from '../../src/bots/recipe.ts';
 import type { ProposalDraft } from '../../src/bots/proposals.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
@@ -16,10 +15,10 @@ import { policyModule } from '../../src/policy/module.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { namedIn } from './capture-lab.ts';
-import { RECIPE } from './bots-start.ts';
-import { rest, signed } from './engine-start.ts';
+import { rest } from './engine-start.ts';
 import { type LoopTest, loopLab, says } from './loop-lab.ts';
 import { FakeEmbedder } from './memory-lab.ts';
+import { putBot } from './put-bot.ts';
 import type { ScriptModel, Seen, Turn } from './scripted-provider/script.ts';
 import { DEVICE, NO_LABELS, tempRoot } from './temp-store.ts';
 
@@ -156,15 +155,7 @@ export async function memoryStart(
   };
   x.bot = (slug, spaces = ['work'], soul = 'It helps.\n') =>
     x.tx((tx) => {
-      const home = x.port('homeRepo');
-      const { bot } = folderOf(
-        { ...RECIPE, profile: { name: slug.charAt(0).toUpperCase() + slug.slice(1), soul } },
-        { slug, spaces, check: () => undefined },
-      );
-      home.commitIn(tx, {
-        ...{ verb: 'create', files: bot.files, origin: 'owner', actor: { kind: 'system', job: 'test' } },
-      });
-      signed(tx, { kind: 'bot_permission', key: `${slug}.spaces`, value: spaces, at: x.clock.now() });
+      putBot(x.h, tx, { slug, spaces, soul, at: x.clock.now() });
     });
   x.tell = async (threadId, text, ...turns) => {
     x.script.add(...(turns.length === 0 ? [says('Fine.')] : turns));

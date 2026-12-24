@@ -1,5 +1,6 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import type { PlantedFact } from '../../../daemon/test/support/put-bot.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
@@ -20,6 +21,12 @@ export interface Outcome {
   left: string;
   steps: number;
   costMicro: number;
+  /** The notes that the bot has made, each with its whole text. */
+  notes: string[];
+  /** The bots that were asked, or given something to do, in their order. */
+  peers: string[];
+  /** Everything that any model was given to read. */
+  prompts: string;
 }
 export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wrong_value' | 'missing_tool';
 
@@ -30,6 +37,12 @@ export interface DrawnTask {
   /** A text file that the owner attaches. */
   file?: { name: string; text: string };
   needs: string[];
+  /** The part of the daemon that is not there in the trace `missing_tool`; `web` without it. */
+  module?: string;
+  /** Bots beside the first one, in the space of the task. */
+  bots?: string[];
+  /** What memory knows. */
+  facts?: Omit<PlantedFact, 'id' | 'since'>[];
   /** Puts the world in place. */
   world(web: FixtureWeb): void;
   /** What the search finds, for every question. */

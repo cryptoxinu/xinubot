@@ -80,7 +80,7 @@ export interface WholeDaemon {
   thread(): Promise<string>;
   /** So much time has passed at once. Timers that were set before go on as they are. */
   later(ms: number): void;
-  /** Waits until a run has ended or waits for the owner, and gives its state. */
+  /** Waits until a run has ended or waits for the owner, and gives its state. One that waits for another run goes on. */
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
@@ -282,11 +282,16 @@ export async function wholeDaemon(
     },
     async settled(runId, but = 'queued') {
       const moves = ['queued', 'running', but];
-      const state = (): string => String(rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
+      // What waits for another run goes on by itself.
+      const state = (): string => {
+        const [run] = rows('SELECT state, needs FROM runs WHERE id = ?', runId);
+        return run?.['needs'] === 'child' ? 'running' : String(run?.['state']);
+      };
       /** As the phone hears of it. */
       const heard = (): string => {
         const told = phone.applied().flatMap((e) => (e.type === 'run.state' ? [e.payload] : []));
-        return told.findLast((p) => p.runId === runId)?.state ?? 'queued';
+        const last = told.findLast((p) => p.runId === runId);
+        return last?.needs === 'child' ? 'running' : (last?.state ?? 'queued');
       };
       const look = process === null ? state : heard;
       const end = clock.elapsed() + 30_000;

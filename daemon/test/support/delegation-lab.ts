@@ -18,7 +18,7 @@ import { type MemoryTest, memoryStart } from './memory-start.ts';
 import type { ScriptModel, Seen, Turn } from './scripted-provider/script.ts';
 import { enrol, newNonce, newSigner } from './signer.ts';
 import { DEVICE } from './temp-store.ts';
-import { type FakeTool, factsOf, fakeTool, words } from './tool-start.ts';
+import { type FakeTool, asSend, factsOf, fakeTool, words } from './tool-start.ts';
 
 /** Who asks a model: `<bot>` in a talk of its own, or `<bot>/consult`, `/child` or `/task` in a run that another one began. */
 export type Who = string;
@@ -28,6 +28,8 @@ export interface DelegationTest extends MemoryTest {
   /** What this one says next. `when`: only to a request that holds these words. */
   plays(who: Who, ...turns: Play[]): void;
   playsWhen(who: Who, when: string, ...turns: Play[]): void;
+  /** What this one says whenever nothing else is written for it, by what it reads: for a run that is begun anew. */
+  always(who: Who, play: (text: string) => Turn): void;
   /** Every request with whose it was, in their order. */
   seen: { who: Who; seen: Seen; text: string }[];
   /** The texts of the requests of one of them. */
@@ -138,11 +140,16 @@ export async function delegationLab(
 ): Promise<DelegationTest> {
   const plays: { who: Who; when: string; turn: Play }[] = [];
   const seen: DelegationTest['seen'] = [];
+  const always = new Map<Who, (text: string) => Turn>();
   const answer = (s: Seen): Turn => {
     const [who, text] = [whoIs(s), textOf(s)];
     seen.push({ who, seen: s, text });
     const i = plays.findIndex((p) => p.who === who && text.includes(p.when));
     const [play] = i < 0 ? [] : plays.splice(i, 1);
+    if (play === undefined) {
+      const usual = always.get(who);
+      if (usual !== undefined) return usual(text);
+    }
     if (play === undefined) return says(`Nobody has written what ${who} says here.`);
     return typeof play.turn === 'function' ? play.turn(s) : play.turn;
   };
@@ -203,6 +210,7 @@ export async function delegationLab(
   };
   const isReady = async (): Promise<void> => {
     if ((await x.h.need('delegation')) !== 'ready') throw new Error(x.f.lines.join('\n'));
+    asSend('chatter', 'send');
   };
   await isReady();
   const crash = x.crash.bind(x);
@@ -211,6 +219,7 @@ export async function delegationLab(
     await isReady();
   };
   x.forget = () => void plays.splice(0);
+  x.always = (who, play) => void always.set(who, play);
   x.seen = seen;
   x.playsWhen = (who, when, ...turns) => void plays.push(...turns.map((turn) => ({ who, when, turn })));
   x.plays = (who, ...turns) => {
