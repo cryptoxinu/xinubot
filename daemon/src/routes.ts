@@ -20,9 +20,9 @@ export interface RouteHandler<Q, R> {
   undo?(prepared: unknown, c: CallContext): Promise<void> | void;
   /**
    * Prepares once more after a transaction that this error ended, for a handler that knows what to do better. Null: the
-   * error stands.
+   * error stands. `prepared`: what the try that failed was made with.
    */
-  again?(e: unknown, q: Q, c: CallContext): Promise<unknown> | null;
+  again?(e: unknown, q: Q, c: CallContext, prepared: unknown): Promise<unknown> | null;
   /** What the client gets for a stored response, at the first answer and at each repeat. It only reads. */
   present?(t: Tx, r: R, c: CallContext): Json;
   /** After the commit. The answer waits for it, a repeated one too, so it does nothing when its work is done. */
@@ -91,7 +91,7 @@ export class Mutations {
       } catch (e) {
         if (before !== null) throw e;
         await h.undo?.(prepared, c);
-        const next = tries < TRIES ? (h.again?.(e, q, c) ?? null) : null;
+        const next = tries < TRIES ? (h.again?.(e, q, c, prepared) ?? null) : null;
         if (next === null) throw e;
         prepared = await next;
       }

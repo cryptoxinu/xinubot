@@ -2,7 +2,7 @@ import type { VaultChip, VaultEnvelope, VaultSettleItem, VaultWrap } from '@xinu
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
-import { inForce, keptTexts, rename } from './items.ts';
+import { type Rename, inForce, keptWords, rename } from './items.ts';
 
 export interface VaultPort {
   /**
@@ -11,7 +11,7 @@ export interface VaultPort {
    */
   settle(): Promise<void>;
   /** The one change a model may make, from the owner's own words (rule 16). */
-  rename(t: Tx, o: { item: string; messageId: string; title?: string; person?: string }): VaultChip;
+  rename(t: Tx, o: Rename): VaultChip;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -100,12 +100,15 @@ export function vaultModule(): DaemonModule {
     requires: ['redactor'],
     wire(h) {
       host = h;
-      h.provide('vault', { settle, rename: (t, o) => rename(t, { ...o, clock: h.clock }) });
+      h.provide('vault', {
+        settle,
+        rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
+      });
     },
     /** What the owner has said is no secret stays none (rule 14). */
     reconcile(h) {
       const redactor = h.port('redactor');
-      for (const text of h.store.readTx(keptTexts)) redactor.keep(text);
+      for (const words of h.store.readTx(keptWords)) redactor.keep(words);
       return Promise.resolve();
     },
     async work(h) {

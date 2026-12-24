@@ -1195,6 +1195,7 @@
           "mark": "metadata"
         },
         "title": { "type": "text", "mark": "content" },
+        "title_by": { "type": "text", "values": ["code", "model", "owner"], "mark": "metadata" },
         "person": { "type": "text", "optional": true, "mark": "content" },
         "places": { "type": "json", "mark": "content" },
         "bots": { "type": "json", "mark": "metadata" },

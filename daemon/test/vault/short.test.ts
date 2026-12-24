@@ -7,8 +7,8 @@ import { until } from '../support/scripted-client.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 
 const none = (): boolean => false;
-const title = (words: string): string => titleInShort(words, none, 200);
-const file = (name: string): string => fileNameInShort(name, none, 255);
+const title = (words: string): string => titleInShort(words, 200);
+const file = (name: string): string => fileNameInShort(name, 255);
 const unsent = (text: string, ...names: string[]): JsonObject => ({
   ...{ text, ranges: [] },
   attachments: names.map((name) => ({
@@ -29,11 +29,7 @@ test('short: a value in a title is named and not kept', () => {
   }
   for (const words of ['', 'Trip to Rome in May 2027', 'New password for the bank?', 'Gate 44 opens at 9'])
     assert.equal(title(words), words);
-  assert.equal(titleInShort('the pin is 4471 '.padEnd(200, 'x'), none, 200).length, 200);
-  assert.equal(
-    titleInShort('the gate code is 4471', (w) => w === '4471', 200),
-    'the gate code is 4471',
-  );
+  assert.equal(titleInShort('the pin is 4471 '.padEnd(200, 'x'), 200).length, 200);
 });
 
 test('short: a value in the name of a file is found between its signs, and the ending stays', () => {

@@ -12,6 +12,7 @@ import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
+import { type KeptWords, sentenceOf } from '../redact/kept.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
@@ -36,6 +37,8 @@ export interface Outline {
   kind: Kind;
   title: string;
   site?: string;
+  /** The site stands in the message itself, and is not only the last one of the thread. */
+  isSiteSaid?: boolean;
   hint: VaultHint;
   plain: Record<string, string>;
 }
@@ -99,20 +102,25 @@ function candidates(r: Reader, space: string, kinds: readonly Kind[]): Candidate
 const stamp = (list: readonly Candidate[]): string =>
   list.map((c) => `${c.id}:${c.version}:${c.newest}:${c.isOpen}`).join(' ');
 
-/** The one item that this value belongs to by what its words say, whatever the value is (rules 6 and 7). */
+/**
+ * The one item that this value belongs to by what its words say, whatever the value is (rules 6 and 7). Only a site, a
+ * user or a network that stands in the message says so. A title is a guess, and two items for one login are a smaller
+ * harm than one item for two.
+ */
 function meant(o: Outline, there: readonly Candidate[]): Candidate | undefined {
   const { kind, hint, plain } = o;
   const title = o.title === '' ? undefined : o.title;
   const own = there.filter((c) => c.kind === kind);
   if (kind === 'login') {
-    const place = own.filter((c) => same(c.title, title) || same(c.site, o.site));
+    const place = o.isSiteSaid === true ? own.filter((c) => same(c.site, o.site)) : [];
     if (plain['user'] === undefined) return place.length === 1 ? place[0] : undefined;
-    return place.find((c) => same(c.plain['user'], plain['user']));
+    const its = own.filter((c) => same(c.plain['user'], plain['user']));
+    return (
+      its.find((c) => place.includes(c)) ?? its.find((c) => same(c.title, title) && !differ(c.site, o.site))
+    );
   }
   if (kind === 'wifi') {
-    if (plain['network'] !== undefined) return own.find((c) => same(c.plain['network'], plain['network']));
-    const place = own.filter((c) => same(c.title, title));
-    return place.length === 1 ? place[0] : undefined;
+    return own.find((c) => same(c.plain['network'], plain['network']));
   }
   return hint.ending === undefined
     ? undefined
@@ -169,7 +177,7 @@ export function knownFor(
 /** The item changed between the seal and the commit, so what was sealed belongs to no version any more. */
 export const MOVED = 'vault_moved';
 const moved = (): never => {
-  throw new XinuError('conflict', 'the vault changed meanwhile', { reason: MOVED });
+  throw new XinuError('conflict', 'The vault changed at the same moment. Try again.', { reason: MOVED });
 };
 export const isMoved = (e: unknown): boolean =>
   e instanceof XinuError && e.code === 'conflict' && e.details?.['reason'] === MOVED;
@@ -265,11 +273,13 @@ export function inForce(t: Tx, item: string, version: number): void {
   ).run([item, version]);
 }
 
-/** Ten are kept, and the one in force whatever its age. */
+/** Ten are kept, whatever their age the one in force, and each that a message or a card still names. */
 function prune(t: Tx, item: string): void {
   t.prepare(
     `DELETE FROM vault_versions WHERE item_id = ?1 AND version <> (SELECT version FROM vault_items WHERE id = ?1)
-       AND version NOT IN (SELECT version FROM vault_versions WHERE item_id = ?1 ORDER BY version DESC LIMIT ?2)`,
+       AND version NOT IN (SELECT version FROM vault_versions WHERE item_id = ?1 ORDER BY version DESC LIMIT ?2)
+       AND version NOT IN (SELECT t.version FROM vault_takes t WHERE t.item_id = ?1
+         AND (EXISTS (SELECT 1 FROM messages WHERE id = t.source) OR EXISTS (SELECT 1 FROM cards WHERE id = t.source)))`,
   ).run([item, KEPT_VERSIONS]);
 }
 
@@ -293,6 +303,15 @@ export function noteTakes(
   }
 }
 
+const nothingThere = (): XinuError =>
+  new XinuError('not_found', 'There is nothing left to undo here. It was undone or removed before.');
+/** Until L81 lets a device open an item, the words can only be typed again. */
+export const tooLate = (): XinuError =>
+  new XinuError(
+    'needs_device',
+    'The 10 minutes to undo this are over, and it stays in the vault. Send the words again and undo that.',
+  );
+
 /** What the helper needs to put a take back. */
 export interface Take {
   item: string;
@@ -307,9 +326,8 @@ export function readTake(r: Reader, item: string, source: Source, now: number): 
        WHERE t.source = ? AND t.item_id = ?`,
     )
     .get([sourceId(source), item]);
-  if (take === undefined) throw new XinuError('not_found', 'nothing of this stood there');
-  if (Number(take['created_at']) + PUT_BACK_MS <= now)
-    throw new XinuError('needs_device', 'after 10 minutes the device opens the item');
+  if (take === undefined) throw nothingThere();
+  if (Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate();
   return {
     ...{ item, version: Number(take['version']), said: String(take['said']) },
     envelope: parsed<VaultEnvelope>(take['envelope']),
@@ -325,8 +343,7 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
   const take = t
     .prepare('SELECT version, how FROM vault_takes WHERE source = ? AND item_id = ?')
     .get([sourceId(source), item]);
-  if (its === undefined || take === undefined)
-    throw new XinuError('not_found', 'nothing of this stood there');
+  if (its === undefined || take === undefined) throw nothingThere();
   const version = Number(take['version']);
   t.prepare('DELETE FROM vault_takes WHERE source = ? AND item_id = ?').run([sourceId(source), item]);
   if (take['how'] !== 'same') {
@@ -365,6 +382,8 @@ function drop(t: Tx, item: string): void {
   ).run([item]);
 }
 
+const noItem = (): XinuError => new XinuError('not_found', 'This is no longer in the vault.');
+
 /** Whether this device may know of the item: one that was given only in a thread that it does not see is not there. */
 export function mustShow(r: Reader, item: string, shows: (threadId: string) => boolean): void {
   const threads = r
@@ -374,8 +393,7 @@ export function mustShow(r: Reader, item: string, shows: (threadId: string) => b
     )
     .all([item])
     .map((x) => String(x['thread']));
-  if (row(r, item) === undefined || (threads.length > 0 && !threads.some(shows)))
-    throw new XinuError('not_found', 'no such item');
+  if (row(r, item) === undefined || (threads.length > 0 && !threads.some(shows))) throw noItem();
 }
 
 /**
@@ -392,7 +410,7 @@ export function forget(
   },
 ): string {
   const its = row(t, item);
-  if (its === undefined) throw new XinuError('not_found', 'no such item');
+  if (its === undefined) throw noItem();
   const at = o.clock.now();
   const tombstoneId = idMaker(o.clock)('tmb');
   t.prepare(
@@ -415,22 +433,39 @@ export function forget(
   return tombstoneId;
 }
 
+export interface Rename {
+  item: string;
+  /** The thread that the model works in. */
+  threadId: string;
+  messageId: string;
+  title?: string;
+  person?: string;
+}
+/** Whether the item was given in this thread. */
+const stoodIn = (r: Reader, item: string, threadId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM vault_takes t LEFT JOIN messages m ON m.id = t.source LEFT JOIN cards c ON c.id = t.source
+       WHERE t.item_id = ? AND ifnull(m.thread_id, c.thread_id) = ? LIMIT 1`,
+    )
+    .get([item, threadId]) !== undefined;
+
 /**
  * A better name for an item, as the owner said it in a message: "that's my wife's card" (rule 16). Every word of it
- * stands in that message, which is the owner's own. Nothing else of an item is a model's to change.
+ * stands in that message, which is the owner's own. Nothing else of an item is a model's to change, no item of another
+ * thread, and no name that the owner gave it.
  */
-export function rename(
-  t: Tx,
-  o: { item: string; messageId: string; title?: string; person?: string; clock: Clock },
-): VaultChip {
+export function rename(t: Tx, o: Rename & { clock: Clock; audit: AuditSink }): VaultChip {
   const its = row(t, o.item);
   const said = t
     .prepare(
       `SELECT m.blocks FROM messages m JOIN threads th ON th.id = m.thread_id
-       WHERE m.id = ? AND m.role = 'owner' AND m.origin = 'owner' AND th.space = ?`,
+       WHERE m.id = ? AND m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND th.space = ?`,
     )
-    .get([o.messageId, String(its?.['space'])]);
-  if (its === undefined || said === undefined) throw new XinuError('not_found', 'no such item or message');
+    .get([o.messageId, o.threadId, String(its?.['space'])]);
+  if (its === undefined || said === undefined || !stoodIn(t, o.item, o.threadId))
+    throw new XinuError('not_found', 'no such item or message in this thread');
+  if (its['title_by'] === 'owner') throw new XinuError('policy_blocked', 'the owner has named this item');
   const words = ownWords(parsed<MessageBlock[]>(said['blocks']));
   for (const name of [o.title, o.person])
     for (const word of (name ?? '').toLowerCase().match(/[\p{L}\d]+/gu) ?? [])
@@ -439,8 +474,17 @@ export function rename(
   if (title === '') throw new XinuError('invalid_argument', 'an item has a name');
   const person = o.person === undefined ? null : t.clean(atMost(o.person.trim(), 200));
   t.prepare(
-    'UPDATE vault_items SET title = ifnull(?, title), person = ifnull(?, person), updated_at = ? WHERE id = ?',
+    `UPDATE vault_items SET title_by = iif(?1 IS NULL, title_by, 'model'), title = ifnull(?1, title),
+       person = ifnull(?2, person), updated_at = ?3 WHERE id = ?4`,
   ).run([title, person, o.clock.now(), o.item]);
+  const body = {
+    item: o.item,
+    kind: String(its['kind']),
+    by: 'model',
+    what: 'renamed',
+    message: o.messageId,
+  };
+  o.audit.append(t, { kind: 'vault', body });
   const shown = chip(t, o.item) ?? moved();
   t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(its['version']) } });
   return shown;
@@ -485,24 +529,26 @@ export function noteKept(t: Tx, source: Source, clock: Clock): void {
     clock.now(),
   ]);
 }
-/** Every text that the owner put back, for the redactor of a new start. */
-export function keptTexts(r: Reader): string[] {
-  const rows = r
+/** The words of a text that the owner put back, each in its sentence. */
+export const keptIn = (thread: string, text: string, ranges: readonly TextRange[] = []): KeptWords[] =>
+  ranges.filter((x) => x.kind === 'kept_plain').map((x) => sentenceOf(thread, text, x));
+export const keptInBlocks = (thread: string, blocks: readonly MessageBlock[]): KeptWords[] =>
+  blocks.flatMap((b) => (b.type === 'text' ? keptIn(thread, b.text, b.ranges) : []));
+
+/** Everything that the owner put back, for the redactor of a new start. */
+export function keptWords(r: Reader): KeptWords[] {
+  return r
     .prepare(
-      `SELECT m.blocks, c.body FROM vault_kept k LEFT JOIN messages m ON m.id = k.source
-       LEFT JOIN cards c ON c.id = k.source`,
+      `SELECT ifnull(m.thread_id, c.thread_id) AS thread, m.blocks, c.body FROM vault_kept k
+       LEFT JOIN messages m ON m.id = k.source LEFT JOIN cards c ON c.id = k.source`,
     )
-    .all();
-  const kept = (text: string, ranges: readonly TextRange[] = []): string[] =>
-    ranges.filter((x) => x.kind === 'kept_plain').map((x) => text.slice(x.start, x.end));
-  return rows.flatMap((x) => {
-    if (x['body'] !== null) {
-      const { answer = '', answerRanges } = parsed<QuestionCard>(x['body']);
-      return kept(answer, answerRanges);
-    }
-    if (x['blocks'] === null) return [];
-    return parsed<MessageBlock[]>(x['blocks']).flatMap((b) =>
-      b.type === 'text' ? kept(b.text, b.ranges) : [],
-    );
-  });
+    .all()
+    .flatMap((x) => {
+      const thread = String(x['thread']);
+      if (x['body'] !== null) {
+        const { answer = '', answerRanges } = parsed<QuestionCard>(x['body']);
+        return keptIn(thread, answer, answerRanges);
+      }
+      return x['blocks'] === null ? [] : keptInBlocks(thread, parsed<MessageBlock[]>(x['blocks']));
+    });
 }

@@ -3,6 +3,7 @@ import type {
   VaultField,
   VaultHint,
   VaultKnown,
+  VaultPutBackResult,
   VaultSealItem,
   VaultSealed,
 } from '@xinu/proto';
@@ -17,7 +18,7 @@ import { placeholder } from '../redact/patterns.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { type TextRange, put, standIn } from './chip.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
-import { type Outline, type SealedItem, type Take, knownFor, shownAs } from './items.ts';
+import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
 import { KINDS } from './kinds.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
 import { fileNameInShort } from './short.ts';
@@ -36,6 +37,8 @@ export interface Taken {
   codes: number;
   /** The name of a file held a value: it stands under its short form, and nothing of it is kept. */
   renamed: boolean;
+  /** The net was asked as well. */
+  net: boolean;
   /** What the vault held of these kinds when the values were sealed. */
   stamp: string;
 }
@@ -88,31 +91,38 @@ export class Intake {
    */
   async take(input: TakeInput, how: { whole?: boolean; net?: boolean } = {}): Promise<Taken> {
     const { redactor } = this.#o;
-    const blocks = input.blocks.map((b) => plain(b, (words) => redactor().isKept(words)));
+    const net = how.net === true;
+    const blocks = input.blocks.map(plain);
     const renamed = blocks.some((b, i) => isRenamed(b, input.blocks[i]));
     const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
     const codes = texts.map(signInCodes);
     const found = texts.map((text, i) => {
       const finds = (this.#o.recognise ?? recognise)(text);
-      const own = finds.filter((f) => !redactor().isKept(text.slice(f.start, f.end)));
-      return how.net === true ? this.#withNet(text, own, codes[i] ?? []) : own;
+      const own = finds.filter((f) => !redactor().isKept(text, f, input.thread));
+      return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });
-    if (how.net === true) this.#count.missed += 1;
+    if (net) this.#count.missed += 1;
     let groups = gather(texts, found);
     if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
     this.#count.codes += gone.length;
-    if (groups.length === 0 && gone.length === 0) return { blocks, items: [], codes: 0, renamed, stamp: '' };
+    if (groups.length === 0 && gone.length === 0)
+      return { blocks, items: [], codes: 0, renamed, net, stamp: '' };
     const { sealed, stamp } = await this.#seal(input, blocks, texts, groups);
     const written = this.#rewrite(blocks, texts, groups, sealed, gone);
-    return { ...written, codes: gone.length, renamed, stamp };
+    return { ...written, codes: gone.length, renamed, net, stamp };
   }
 
-  #withNet(text: string, own: readonly Found[], codes: readonly { start: number; end: number }[]): Found[] {
+  #withNet(
+    thread: string,
+    text: string,
+    own: readonly Found[],
+    codes: readonly { start: number; end: number }[],
+  ): Found[] {
     const out = [...own];
     const left = (): Found[] =>
-      leftIn(text, [...out, ...codes]).filter((f) => !this.#o.redactor().isKept(text.slice(f.start, f.end)));
+      leftIn(text, [...out, ...codes]).filter((f) => !this.#o.redactor().isKept(text, f, thread));
     for (let more = left(); more.length > 0; more = left())
       out.push(...more.map((f): Found => ({ ...f, kind: 'note', field: 'text' })));
     return out;
@@ -238,12 +248,18 @@ export class Intake {
   /** The owner's own words, once more, for the message they came from. */
   async putBack(op: string, take: Take): Promise<string[]> {
     const helper = this.#o.helper();
-    if (helper === null) throw unavailable();
     const { envelope, said } = take;
-    const answer = await helper.call('vault.put_back', { op, envelope, said }).catch((e: unknown) => {
-      if (e instanceof XinuError && e.code === 'needs_device') throw e;
+    const ask = async (): Promise<VaultPutBackResult> => {
+      if (helper === null) throw unavailable();
+      return helper.call('vault.put_back', { op, envelope, said });
+    };
+    const answer = await ask().catch((e: unknown) => {
+      if (e instanceof XinuError && e.code === 'needs_device') throw tooLate();
       this.#o.log().error('vault.put_back_failed', e);
-      throw unavailable();
+      throw new XinuError(
+        'vault_unavailable',
+        'The vault on your Mac does not answer. Check that the Mac is on, then tap again.',
+      );
     });
     this.#count.putBack += 1;
     return answer.said;
@@ -266,7 +282,7 @@ export class Intake {
 const unavailable = (): XinuError =>
   new XinuError(
     'vault_unavailable',
-    'the vault on the Mac does not answer. The message was not stored; send it again',
+    'The vault on your Mac does not answer, so this waits on your device. Check that the Mac is on.',
   );
 
 const overlaps = (a: Place, b: Place): boolean => a.block === b.block && a.start < b.end && b.start < a.end;
@@ -276,12 +292,17 @@ const LONGEST_NAME = 255;
 const isRenamed = (now: MessageBlock, before: MessageBlock | undefined): boolean =>
   now.type === 'attachment' && before?.type === 'attachment' && now.name !== before.name;
 
+/** What reads like a stand-in, in words that somebody wrote: `[vault: Netflix]`. */
+const LIKE_STAND_IN = /\[(\s*vault\s*:[^\][]*)\]/giu;
 /** Only the daemon says where the vault stands in a text, and no file is named by a value. */
-function plain(b: MessageBlock, isKept: (words: string) => boolean): MessageBlock {
-  if (b.type === 'attachment') return { ...b, name: fileNameInShort(b.name, isKept, LONGEST_NAME) };
-  if (b.type !== 'text' || b.ranges === undefined) return b;
+function plain(b: MessageBlock): MessageBlock {
+  if (b.type === 'attachment') return { ...b, name: fileNameInShort(b.name, LONGEST_NAME) };
+  if (b.type !== 'text') return b;
+  // Other brackets, as long as before: what points into the text stays right, and the words inside are read.
+  const text = b.text.replace(LIKE_STAND_IN, '($1)');
+  if (b.ranges === undefined) return { ...b, text };
   const ranges = b.ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
-  return { ...b, ranges: ranges.map(({ start, end, kind }) => ({ start, end, kind })) };
+  return { ...b, text, ranges: ranges.map(({ start, end, kind }) => ({ start, end, kind })) };
 }
 
 /** "Save this" of a message in which nothing was found: all of its words are one note. */
@@ -315,9 +336,13 @@ function valuesOf(g: Gathered, texts: readonly string[]): VaultField[] {
       .map((p) => valueOf(g.kind, name, texts[p.block]?.slice(p.start, p.end) ?? ''))
       .join('\n');
     if (Buffer.byteLength(value) > MAX_FIELD_BYTES)
-      throw new XinuError('invalid_argument', 'one thing for the vault has at most 64 KB', {
-        maxBytes: MAX_FIELD_BYTES,
-      });
+      throw new XinuError(
+        'invalid_argument',
+        'One thing in the vault can have at most 64 KB. Send it in smaller parts.',
+        {
+          maxBytes: MAX_FIELD_BYTES,
+        },
+      );
     // A name that is made like a password may be one, so it is shown to nobody.
     const isSecret = secret.includes(name) || (name === 'user' && isStrong(value) && !isAddress(value));
     return { name, secret: isSecret, value, ...(name === ending ? { ending: true } : {}) };
@@ -350,7 +375,7 @@ function outlineOf(
   return {
     ...{ kind: g.kind, hint, plain: plainFields },
     title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),
-    ...(site === undefined ? {} : { site }),
+    ...(site === undefined ? {} : { site, isSiteSaid: sites.here.includes(site) }),
   };
 }
 
@@ -385,7 +410,7 @@ const isSameName = (title: string, host: string): boolean =>
 function sealItem(g: Gathered, texts: readonly string[], item: string, known: VaultKnown[]): VaultSealItem {
   const said = g.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '');
   if (said.length > MOST_PLACES)
-    throw new XinuError('invalid_argument', 'the same value stands there too often');
+    throw new XinuError('invalid_argument', 'The same value stands here too often to save. Send it once.');
   return { item, kind: g.kind, fields: valuesOf(g, texts), said, known };
 }
 

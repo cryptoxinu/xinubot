@@ -43,8 +43,7 @@ export function mountTalk(p: Parts): void {
       const id = idMaker(clock)('thr');
       const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
       const { title = '' } = body;
-      const redactor = h().port('redactor');
-      const short = titleInShort(title, (words) => redactor.isKept(words), LONGEST_TITLE);
+      const short = titleInShort(title, LONGEST_TITLE);
       t.prepare(
         `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
          VALUES (?, ?, ?, ?, 1, ?, '[]', ?)`,
@@ -67,8 +66,8 @@ export function mountTalk(p: Parts): void {
   mount<RouteInput<MessageRequest>, Accepted>('POST /threads/{id}/messages', {
     prepare: (q, c) => said(q, c),
     undo: (prepared) => words.undo(prepared as Taken | undefined),
-    again(e, q, c) {
-      const how = words.retry(e);
+    again(e, q, c, prepared) {
+      const how = words.retry(e, prepared as Taken | undefined);
       return how === null ? null : said(q, c, how);
     },
     handle(t, { params, body }, c, prepared) {
@@ -102,8 +101,8 @@ export function mountTalk(p: Parts): void {
   mount<RouteInput<SteerRequest>, Accepted>('POST /runs/{id}/steer', {
     prepare: (q, c) => steers(q, c),
     undo: (prepared) => words.undo(prepared as Taken | undefined),
-    again(e, q, c) {
-      const how = words.retry(e);
+    again(e, q, c, prepared) {
+      const how = words.retry(e, prepared as Taken | undefined);
       return how === null ? null : steers(q, c, how);
     },
     handle(t, { params, body }, c, prepared) {

@@ -46,9 +46,10 @@ export class OwnerWords {
   }
 
   /** What to do better in the next try: with what the redactor named, or with the vault as it is now. */
-  retry(e: unknown): How | null {
+  retry(e: unknown, last: Taken | undefined): How | null {
     if (e instanceof XinuError && e.code === 'intake_missed') return { net: true };
-    return isMoved(e) ? {} : null;
+    // What the net found once it finds in every later try.
+    return isMoved(e) ? { net: last?.net ?? false } : null;
   }
 
   /** Checks what the message names, then stores it with its items (rule 33 of the gateway, rule 2 of the vault). */

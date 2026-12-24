@@ -128,15 +128,17 @@ test('intake.everyday: the codes are named after their lock', () => {
   assert.deepEqual(titles('The gate code changed from 4471 to 5582'), ['Gate code', 'Gate code']);
 });
 
-test('a code of a sign-in is one only by the words of signing in, and never beside a lock', () => {
+test('a code of a sign-in is one only by the words of a code that is good once, and never beside a lock', () => {
   const codes = (text: string): string[] => signInCodes(text).map((c) => text.slice(c.start, c.end));
   assert.deepEqual(codes('482913 is your Example verification code'), ['482913']);
-  assert.deepEqual(codes('the login code is 482913'), ['482913']);
-  assert.deepEqual(recognise('the login code is 482913'), []);
+  assert.deepEqual(codes('the one-time login code is 482913'), ['482913']);
+  assert.deepEqual(recognise('the one-time login code is 482913'), []);
   for (const kept of [
     'the door code is 4471',
     'my backup code for the login is 55192043',
     'access code 9921',
+    'the login code is 482913',
+    'the landlord texted me that the gate code is 4471',
   ])
     assert.deepEqual([codes(kept), recognise(kept).length], [[], 1], kept);
 });

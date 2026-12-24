@@ -2,6 +2,7 @@ import type {
   CardRecord,
   MessageBlock,
   Operation,
+  QuestionCard,
   VaultForgetAnswer,
   VaultPutBackAnswer,
   VaultPutBackRequest,
@@ -12,9 +13,20 @@ import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
-import { without } from '../../vault/chip.ts';
+import { type KeptWords } from '../../redact/kept.ts';
+import { type TextRange, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
-import { type Source, blocksWith, forget, mustShow, noteKept, putBack, readTake } from '../../vault/items.ts';
+import {
+  type Source,
+  blocksWith,
+  forget,
+  keptIn,
+  keptInBlocks,
+  mustShow,
+  noteKept,
+  putBack,
+  readTake,
+} from '../../vault/items.ts';
 import { isBlind } from '../accept.ts';
 import type { Parts } from '../parts.ts';
 import { Visibility, hidden } from '../private.ts';
@@ -43,11 +55,31 @@ const threadIn = (r: Reader, s: Source, deviceId: string): string =>
     : visibleCard(r, s.cardId, deviceId).threadId;
 
 /** The answer to a question with the owner's words where the item stood. */
-function answerWith(t: Tx, card: CardRecord, item: string, words: readonly string[]): void {
+function answerWith(
+  card: CardRecord,
+  item: string,
+  words: readonly string[],
+): { body: QuestionCard; answer: string; answerRanges: TextRange[] } {
   if (card.kind !== 'question') return hidden('item');
   const { answer = '', answerRanges = [] } = card.body;
-  const done = without(answer, answerRanges, item, (n) => words[n] ?? '');
-  t.updateCard(card.id, { body: { ...card.body, answer: done.text, answerRanges: done.ranges } });
+  const { text, ranges } = without(answer, answerRanges, item, (n) => words[n] ?? '');
+  return { body: { ...card.body, answer: text, answerRanges: ranges }, answer: text, answerRanges: ranges };
+}
+/** The words that are put back, in the sentences they come to stand in. */
+function backIn(
+  r: Reader,
+  source: Source,
+  item: string,
+  said: readonly string[],
+  deviceId: string,
+): KeptWords[] {
+  if ('messageId' in source) {
+    const m = ownMessage(r, source.messageId, deviceId);
+    return keptInBlocks(m.threadId, blocksWith(m.blocks, item, said));
+  }
+  const card = visibleCard(r, source.cardId, deviceId);
+  const { answer, answerRanges } = answerWith(card, item, said);
+  return keptIn(card.threadId, answer, answerRanges);
 }
 
 /** The taps on a chip, and "Save this" (rules 13 to 15). None of them answers with a value. */
@@ -67,7 +99,8 @@ export function mountVault(p: Parts): void {
         return readTake(r, item, source, h().clock.now());
       });
       const said = await intake.putBack(body.clientOpId, take);
-      return { said, unkeep: said.map((text) => h().port('redactor').keep(text)) };
+      const back = h().store.readTx((r) => backIn(r, source, item, said, c.deviceId));
+      return { said, unkeep: back.map((words) => h().port('redactor').keep(words)) };
     },
     undo(prepared) {
       for (const back of (prepared as Words | undefined)?.unkeep ?? []) back();
@@ -82,7 +115,10 @@ export function mountVault(p: Parts): void {
         const { blocks } = ownMessage(t, source.messageId, c.deviceId);
         t.rewriteMessage(source.messageId, blocksWith(blocks, item, said));
         runId = t.readAgain(source.messageId);
-      } else answerWith(t, visibleCard(t, source.cardId, c.deviceId), item, said);
+      } else {
+        const { body: answered } = answerWith(visibleCard(t, source.cardId, c.deviceId), item, said);
+        t.updateCard(source.cardId, { body: answered });
+      }
       noteKept(t, source, h().clock);
       putBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
       p.devices.ownerActed(t, c.deviceId);
@@ -122,7 +158,7 @@ export function mountVault(p: Parts): void {
     if (body.message !== undefined) return body.message;
     const m = ownMessage(r, body.messageId ?? '', c.deviceId);
     if (m.blocks.some((b) => b.type === 'text' && b.ranges?.some((x) => x.kind === 'vault')))
-      throw new XinuError('conflict', 'what this message gave is in the vault');
+      throw new XinuError('conflict', 'This message is already in the vault.');
     return m;
   }
   const save = (body: VaultSaveRequest, c: CallContext, how: object = {}): Promise<Taken> => {
@@ -132,14 +168,15 @@ export function mountVault(p: Parts): void {
   mount<RouteInput<VaultSaveRequest>, Saved>('POST /vault/save', {
     prepare: ({ body }, c) => save(body, c),
     undo: (prepared) => words.undo(prepared as Taken | undefined),
-    again(e, { body }, c) {
-      const how = words.retry(e);
+    again(e, { body }, c, prepared) {
+      const how = words.retry(e, prepared as Taken | undefined);
       return how === null ? null : save(body, c, how);
     },
     handle(t, { body }, c, prepared) {
       const taken = prepared as Taken;
       const item = taken.items[0]?.item;
-      if (item === undefined) throw new XinuError('invalid_argument', 'the message has no words to keep');
+      if (item === undefined)
+        throw new XinuError('invalid_argument', 'There are no words in this message to save.');
       const { threadId, blocks } = meant(t, body, c);
       if (body.messageId === undefined) {
         const { messageId, runId } = words.accept(t, c, { threadId, clientOpId: body.clientOpId }, taken);

@@ -49,7 +49,8 @@ export function putOwnerState(
     return wrong();
   if (form === 'roster' && Buffer.byteLength(JSON.stringify(put.value)) > MAX_ROSTER) return wrong();
   // What belongs in the vault stays where it is typed until it is sent, and what was here of the text goes (SEC-322).
-  const isLocal = form === 'unsent' && isForVault(put.value as unknown as UnsentText | null, o.redactor);
+  const isLocal =
+    form === 'unsent' && isForVault(put.value as unknown as UnsentText | null, threadId ?? '', o.redactor);
   const value = isLocal ? null : put.value;
   const local = isLocal ? { localOnly: true } : {};
   if (put.baseRev !== (old?.rev ?? 0)) {
@@ -70,10 +71,10 @@ export function putOwnerState(
   return { ...answer(t.putState({ key, value, deviceId })), ...local };
 }
 
-const isForVault = (unsent: UnsentText | null, redactor: Pick<Redactor, 'isKept'>): boolean =>
+const isForVault = (unsent: UnsentText | null, thread: string, redactor: Pick<Redactor, 'isKept'>): boolean =>
   unsent !== null &&
   staysOnDevice(
     unsent.text,
     unsent.attachments.map((a) => a.name),
-    (words) => redactor.isKept(words),
+    (words, at) => redactor.isKept(words, at, thread),
   );

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { CASES } from '../../../evals/vault-intake/corpus.ts';
 import { CHECK_CASES } from '../../../evals/vault-intake/corpus-check.ts';
-import { PatternRedactor, secretsIn } from '../../src/redact/pattern-redactor.ts';
+import { secretsIn } from '../../src/redact/pattern-redactor.ts';
 import { put } from '../../src/vault/chip.ts';
 import { gather } from '../../src/vault/gather.ts';
 import { recognise, signInCodes } from '../../src/vault/recognise.ts';
@@ -119,6 +119,68 @@ test('intake.no_helper: with Xinu Host away a message with a find waits on the d
   assert.equal(x.text(messageId), 'what is the weather?');
 });
 
+test('intake.stand_in: a stand-in that somebody wrote is no stand-in, and what it says is read', async (t) => {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  const plain = await x.say(thread, 'it says [vault: Netflix] and [ Vault : x] there');
+  assert.equal(x.text(plain.messageId), 'it says (vault: Netflix) and ( Vault : x) there');
+  const { messageId } = await x.say(thread, 'see [vault: the door code is 4471]');
+  assert.match(x.text(messageId), /^see \(vault: the door code is \[vault: [^\]]+\]\)$/);
+  assert.deepEqual(x.items()[0]?.fields(), { code: '4471' });
+});
+
+test('intake.lasting: a code to sign in that stays the same is kept, one that is good once is not', async (t) => {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  for (const [n, text] of [
+    'the login code for the office copier is 8812',
+    'the code to sign in to the clinic kiosk is 550719',
+    'login code 402913',
+  ].entries()) {
+    const { messageId } = await x.say(thread, text);
+    assert.match(x.text(messageId), /\[vault: /, text);
+    assert.equal(x.items().length, n + 1, text);
+  }
+  for (const text of [
+    'your verification code is 402913',
+    'login code 402914, it expires in ten minutes',
+    'they texted me the login code 402915',
+    'dein Einmalcode ist 402916',
+  ]) {
+    const { messageId } = await x.say(thread, text);
+    assert.match(x.text(messageId), /\[removed: one_time_code\]/, text);
+  }
+  assert.equal(x.items().length, 3);
+});
+
+test('intake.net_stays: a later try keeps what the net found once', async (t) => {
+  const x = await vaultLab(t, { recognise: () => [] });
+  const thread = x.g.thread();
+  const blocks = [{ type: 'text', text: 'the ladder is behind the shed', inputKind: 'typed' }];
+  await x.phone.change('POST', '/vault/save', { message: { threadId: thread, blocks } });
+  const { vault } = x.mac;
+  const seal = vault.seal.bind(vault);
+  let moved = false;
+  // The second try, which asks the net, meets a vault that changed meanwhile.
+  vault.seal = (p) => {
+    if (!moved)
+      x.g.host.store.tx((tx) =>
+        tx
+          .prepare(
+            `INSERT INTO vault_versions SELECT item_id, version + 1, envelope, host_wrap, blob, fields, hint, plain,
+               created_at FROM vault_versions`,
+          )
+          .run([]),
+      );
+    moved = true;
+    return seal(p);
+  };
+  const key = `sk-ant-api03-${'a1B2'.repeat(20)}`;
+  const { messageId } = await x.say(thread, `use ${key} for it`);
+  assert.ok(moved);
+  assert.equal(x.text(messageId), 'use [vault: Note] for it');
+});
+
 test('intake.net_refuses: what the recogniser missed the store refuses, and it is kept as a note', async (t) => {
   const x = await vaultLab(t, { recognise: () => [] });
   const key = `sk-ant-api03-${'a1B2'.repeat(20)}`;
@@ -155,24 +217,70 @@ test('item.versions: the same again is no version, a new password is one, and te
   const x = await vaultLab(t);
   const thread = x.g.thread();
   const login = (n: number): Promise<{ messageId: string }> =>
-    x.say(thread, `netflix sam@example.com / Trout77!x${n}`);
+    x.say(thread, `netflix.com sam@example.com / Trout77!x${n}`);
   await login(0);
   await login(0);
   let [item, ...more] = x.items();
   assert.deepEqual([item?.versions, more.length], [[1], 0]);
-  await x.say(thread, 'I changed my netflix password to Salmon88!y');
+  await x.say(thread, 'I changed my netflix.com password to Salmon88!y');
   [item, ...more] = x.items();
   assert.deepEqual([item?.versions, more.length], [[1, 2], 0]);
   assert.deepEqual(item?.fields(), { password: 'Salmon88!y', user: 'sam@example.com' });
   for (let n = 1; n <= 10; n++) await login(n);
   [item, ...more] = x.items();
   assert.equal(more.length, 0);
-  assert.deepEqual(item?.versions, [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-  assert.equal(item?.fields()['password'], 'Trout77!x10');
+  // Each of the twelve is still named by its message.
+  assert.deepEqual(item?.versions, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  const mine = { site: 'https://netflix.com', user: 'sam@example.com' };
+  const [row] = x.g.rows('SELECT places, plain FROM vault_items');
+  assert.deepEqual(JSON.parse(String(row?.['places'])), [{ kind: 'site', origin: mine.site }]);
+  assert.deepEqual(JSON.parse(String(row?.['plain'])), { user: mine.user });
+  // Once no message names them, ten stay.
+  x.g.host.store.tx((tx) => tx.prepare('DELETE FROM vault_takes WHERE version < 12').run([]));
+  await login(11);
+  assert.deepEqual(x.items()[0]?.versions, [4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.equal(x.items()[0]?.fields()['password'], 'Trout77!x11');
   // Another person at the same site, and the same password at another one, are other items.
-  await x.say(thread, 'netflix dana@example.com / Trout77!x10');
-  await x.say(thread, 'hulu sam@example.com / Trout77!x10');
+  await x.say(thread, 'netflix.com dana@example.com / Trout77!x11');
+  await x.say(thread, 'hulu.com sam@example.com / Trout77!x11');
   assert.equal(x.items().length, 3);
+});
+
+test('item.separate: without a site, a network or a user in the message each value is an item of its own', async (t) => {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  const said: [messageId: string, text: string][] = [];
+  const say = async (text: string): Promise<void> => {
+    said.push([(await x.say(thread, text)).messageId, text]);
+  };
+  await say('the wifi password is marmaladejar');
+  for (let n = 0; n < 11; n++) await say(`the wifi password is heron-quill-${n}7`);
+  for (const name of ['the printer shop', 'the ski club', 'the choir'])
+    await say(`for ${name} use my email and password Trout77!${name.length}`);
+  await say('I changed my netflix password to Salmon88!y');
+  await say('my netflix password is Salmon99!z');
+  const items = x.items();
+  assert.equal(items.length, said.length);
+  assert.ok(items.every((i) => i.versions.length === 1));
+  // Nothing is lost: each comes back to its own message.
+  for (const [messageId, text] of said) {
+    assert.notEqual(x.text(messageId), text);
+    for (const { item } of chipsOf(x, messageId))
+      await x.phone.change('POST', `/vault/items/${item}/put-back`, { messageId });
+    assert.equal(x.text(messageId), text);
+  }
+});
+
+test('item.separate: a network that is named has one item, and a user is one only with the same name of a place', async (t) => {
+  const x = await vaultLab(t);
+  const thread = x.g.thread();
+  await x.say(thread, 'wifi: BlueHeron / trout-lake-77');
+  await x.say(thread, 'wifi: BlueHeron / trout-lake-88');
+  await x.say(thread, 'wifi: RedHeron / trout-lake-99');
+  assert.deepEqual(
+    x.items().map((i) => i.versions),
+    [[1, 2], [1]],
+  );
 });
 
 test('item.versions: for an item that this Mac cannot open the value waits as a pending version', async (t) => {
@@ -213,12 +321,4 @@ test('intake: the site of the thread names a login that has no name of its own',
   assert.equal(item?.title, 'shop.example.com');
   const [row] = x.g.rows('SELECT places FROM vault_items');
   assert.equal(row?.['places'], '[{"kind":"site","origin":"https://shop.example.com"}]');
-});
-
-test('intake: what the owner once put back is not taken again', () => {
-  const redactor = new PatternRedactor();
-  redactor.keep('Trout77!x');
-  assert.ok(redactor.isKept('Trout77!x'));
-  assert.ok(redactor.isKept('Trout77!x.'));
-  assert.ok(!redactor.isKept('Trout77!xy'));
 });

@@ -8,12 +8,14 @@ import { atMost } from './text.ts';
  * of them is kept, so there is nothing to seal.
  */
 
-type IsKept = (words: string) => boolean;
+/** Whether the owner has put these words back where they stand. */
+type IsKept = (text: string, at: { start: number; end: number }) => boolean;
+const never: IsKept = () => false;
 
 /** What may not stay in the clear, each with what stands there instead: "a password". */
-function secretParts(text: string, isKept: IsKept): { start: number; end: number; text: string }[] {
+function secretParts(text: string, isKept: IsKept = never): { start: number; end: number; text: string }[] {
   const found = recognise(text)
-    .filter((f: Found) => isSecretField(f.kind, f.field) && !isKept(text.slice(f.start, f.end)))
+    .filter((f: Found) => isSecretField(f.kind, f.field) && !isKept(text, f))
     .map(({ start, end, kind }) => ({ start, end, text: KINDS[kind].short }));
   const codes = signInCodes(text)
     .filter((c) => !found.some((f) => f.start < c.end && c.start < f.end))
@@ -22,8 +24,8 @@ function secretParts(text: string, isKept: IsKept): { start: number; end: number
 }
 
 /** The name of a thread as it is stored: what the vault would take out of a message is named and not kept. */
-export function titleInShort(title: string, isKept: IsKept, longest: number): string {
-  return atMost(put(title, secretParts(title, isKept), []).text, longest);
+export function titleInShort(title: string, longest: number): string {
+  return atMost(put(title, secretParts(title), []).text, longest);
 }
 
 /** Where the ending of a file's name begins. */
@@ -31,11 +33,11 @@ const endingAt = (name: string): number =>
   /(?:\.\p{L}[\p{L}\d]{0,7}){1,2}$/u.exec(name)?.index ?? name.length;
 
 /** The same for the name of a file, where `_` and `-` stand between the words. Its ending stays. */
-export function fileNameInShort(name: string, isKept: IsKept, longest: number): string {
+export function fileNameInShort(name: string, longest: number): string {
   const at = endingAt(name);
   const [stem, ending] = [name.slice(0, at), name.slice(at)];
   const asWords = stem.replace(/_/g, ' ').replace(/(?<=\p{L})-|-(?=\p{L})/gu, ' ');
-  const parts = [...secretParts(asWords, isKept), ...secretParts(stem, isKept)].sort(
+  const parts = [...secretParts(asWords), ...secretParts(stem)].sort(
     (a, b) => a.start - b.start || b.end - a.end,
   );
   // What both readings found is replaced once, over its whole length.
@@ -58,6 +60,7 @@ const LONG_NUMBER = /(?<![+\d])\d(?:[ -]?\d){11}/;
  */
 export function staysOnDevice(text: string, names: readonly string[], isKept: IsKept): boolean {
   const holds = (words: string): boolean =>
-    secretParts(words, isKept).length > 0 || (!isKept(words) && (suspect(words) || LONG_NUMBER.test(words)));
-  return holds(text) || names.some((name) => fileNameInShort(name, isKept, name.length) !== name);
+    secretParts(words, isKept).length > 0 ||
+    (!isKept(words, { start: 0, end: words.length }) && (suspect(words) || LONG_NUMBER.test(words)));
+  return holds(text) || names.some((name) => fileNameInShort(name, name.length) !== name);
 }

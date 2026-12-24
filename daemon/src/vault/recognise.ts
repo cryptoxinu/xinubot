@@ -60,9 +60,12 @@ function merge(found: readonly Found[]): Found[] {
   return out;
 }
 
-/** The words of signing in that make a code one that is good for a minute and for nothing after it. */
+/**
+ * The words of a code that is good for a minute and for nothing after it. "Login" and "sign in" alone are no such words:
+ * the code of a copier or a kiosk is there to stay, and what is dropped cannot be brought back.
+ */
 const SIGN_IN =
-  /(?<!\p{L})(?:verification|authenticat\w{0,5}|log-?in|sign-?in|one[- ]time|otps?|2fa|mfa|sms|two[- ](?:factor|step)|best(?:ä|ae)tigungs\w{0,6}|verifizierungs\w{0,6}|anmelde\w{0,5}|einmal\w{0,6}|verificatie\w{0,5}|inlog\w{0,5}|verificaci[óo]n|v[ée]rification|verifica[çc][ãa]o|verifica)(?!\p{L})|(?<!\p{L})(?:to|for) (?:sign|log)(?:ging|ing)?[- ]in|(?:verify|confirm) your/iu;
+  /(?<!\p{L})(?:verification|authentication|one[- ]time|otps?|2fa|mfa|sms|two[- ](?:factor|step)|expires?|expiring|best(?:ä|ae)tigungs\w{0,6}|verifizierungs\w{0,6}|einmal\w{0,6}|l(?:ä|ae)uft ab|verificatie\w{0,5}|caduca|expira|expire|scade|verloopt|verificaci[óo]n|v[ée]rification|verifica[çc][ãa]o|verifica)(?!\p{L})|(?:just |they |it )?(?:texted|sent|emailed) me|(?:verify|confirm) your/iu;
 /** The words of a code that is there to stay. In doubt it is kept (R-311, point 4). */
 const LASTING =
   /(?<!\p{L})(?:doors?|alarm|gate|garage|locks?|lock ?box|locker|mailbox|safe|entry|building|keypad|combo|combination|backup|recovery|licen[cs]e|activation|membership|company|discount|voicemail|pins?|pincode|access|bike|shed|pass(?:word|wort)|kennwort)(?!\p{L})/iu;

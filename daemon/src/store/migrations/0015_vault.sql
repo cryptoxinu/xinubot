@@ -7,6 +7,8 @@ CREATE TABLE vault_items (
   kind TEXT NOT NULL CHECK (kind IN ('login', 'card', 'identity', 'bank', 'wifi', 'code', 'licence', 'key', 'recovery',
     'note', 'address', 'membership')),
   title TEXT NOT NULL,
+  -- A name that the owner gave is no model's to change.
+  title_by TEXT NOT NULL DEFAULT 'code' CHECK (title_by IN ('code', 'model', 'owner')),
   person TEXT,
   places TEXT NOT NULL CHECK (json_valid(places)),
   bots TEXT NOT NULL CHECK (json_valid(bots)),

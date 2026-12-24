@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { RedactEdit, RedactHit, RedactKind, Redactor } from '../ports.ts';
+import { KeptList, type KeptWords, type Span } from './kept.ts';
 import { PATTERNS, PLACEHOLDERS, SECRET_NAMES, STAND_IN, placeholder } from './patterns.ts';
 
 export interface Found {
@@ -81,36 +82,14 @@ function borders(text: string): [start: number, end: number][] {
 
 /** Finds secrets by their form. The same input always gives the same output, and its output holds nothing to find. */
 export class PatternRedactor implements Redactor {
-  readonly #kept = new Map<string, number>();
+  readonly #kept = new KeptList();
 
-  /** The owner has said that this text is no secret. What it gives back takes the word back (L80, rule 14). */
-  keep(text: string): () => void {
-    this.#kept.set(text, (this.#kept.get(text) ?? 0) + 1);
-    let there = true;
-    return () => {
-      if (!there) return;
-      there = false;
-      const left = (this.#kept.get(text) ?? 1) - 1;
-      if (left > 0) this.#kept.set(text, left);
-      else this.#kept.delete(text);
-    };
+  /** The owner has said that these words are no secret. What it gives back takes the word back (L80, rule 14). */
+  keep(words: KeptWords): () => void {
+    return this.#kept.add(words);
   }
-
-  /** Whether this is, or is a whole part of, a text that the owner has said is no secret. */
-  isKept(secret: string): boolean {
-    // A pattern can take the full stop of the sentence with the value.
-    const bare = secret.replace(/[.,;:!?)"'”]+$/, '');
-    return this.#holds(secret) || (bare !== secret && bare !== '' && this.#holds(bare));
-  }
-
-  #holds(secret: string): boolean {
-    for (const text of this.#kept.keys()) {
-      for (let at = text.indexOf(secret); at >= 0; at = text.indexOf(secret, at + 1)) {
-        const around = [text[at - 1], text[at + secret.length]];
-        if (!around.some((c) => c !== undefined && /[\p{L}\d]/u.test(c))) return true;
-      }
-    }
-    return false;
+  isKept(text: string, at: Span, thread?: string): boolean {
+    return this.#kept.has(text, at, thread);
   }
 
   redact(text: string): { text: string; hits: RedactHit[]; edits: RedactEdit[] } {
@@ -119,7 +98,7 @@ export class PatternRedactor implements Redactor {
     let out = '';
     let at = 0;
     for (const { start, end, kind } of secretsIn(text)) {
-      if (this.#kept.size > 0 && this.isKept(text.slice(start, end))) continue;
+      if (this.isKept(text, { start, end })) continue;
       const put = placeholder(kind);
       out += text.slice(at, start) + put;
       at = end;
@@ -156,7 +135,9 @@ export class PatternRedactor implements Redactor {
           // A value is judged by what is left of it, so that it gets the same verdict once it is clean.
           const isSecret = (v: string): boolean => {
             const left = v.replace(PLACEHOLDERS, ' ').replace(/\[vault: [^\][\n]{0,400}\]/g, ' ');
-            return left.trim() !== '' && accept?.(left) !== false && !this.isKept(v);
+            return (
+              left.trim() !== '' && accept?.(left) !== false && !this.isKept(v, { start: 0, end: v.length })
+            );
           };
           const hide = (v: Json): Json => {
             if (Array.isArray(v)) return v.map(hide);

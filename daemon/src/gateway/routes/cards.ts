@@ -155,8 +155,8 @@ export function mountCards(p: Parts): void {
   mount<RouteInput<CardAnswerRequest>, Answered>('POST /cards/{id}/answer', {
     prepare: (q, c) => answers(q, c),
     undo: (prepared) => words.undo(prepared as Taken | undefined),
-    again(e, q, c) {
-      const how = words.retry(e);
+    again(e, q, c, prepared) {
+      const how = words.retry(e, prepared as Taken | undefined);
       return how === null ? null : answers(q, c, how);
     },
     handle(t, { params, body }, c, prepared) {
