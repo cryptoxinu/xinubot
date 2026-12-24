@@ -107,8 +107,18 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     goes: `SELECT id AS ref FROM cards WHERE action_id IN ${REFS}
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
-             OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})`,
+             OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
+               WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
+  },
+  // What stood in a file of the owner before a bot changed it. Its notice names the files, so they go together.
+  {
+    ...{ name: 'kept_files.path kept_files.temporary kept_files.old_blob', table: 'kept_files' },
+    ...{ kind: 'file', ids: 'kpt:', key: 'x.id', at: 'x.created_at', blobs: ['old_blob'] },
+    goes: `SELECT 'kpt:' || id AS ref FROM kept_files WHERE card_id IN ${REFS} OR back_card IN ${REFS}
+             OR run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+    remove: 'DELETE FROM kept_files WHERE id = :key',
   },
   // The screens that bots compose: a view goes with its card and with the revision that it shows.
   {

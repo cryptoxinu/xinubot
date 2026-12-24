@@ -96,6 +96,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       earlier: floor.copies.map((x) => x.id),
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
       choices: allowed ? [] : choicesOf(c, { onFloor, uncovered }),
+      ...(c.a.store === undefined ? {} : { store: c.a.store }),
     },
     log,
     limited: match.limited,

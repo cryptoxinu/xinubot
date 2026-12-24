@@ -41,6 +41,18 @@ const FINDS: Record<string, JsonObject> = {
     ...{ predicate: 'debt/nora', value: '', stance: 'done', span: 'Nora and I are even' },
     ...{ sensitive: true, updates: row('250 euros') },
   }),
+  ...Object.fromEntries(
+    ['ramipril', 'metformin', 'lisinopril'].flatMap((name) => {
+      const dose = (value: string, more: JsonObject = {}): JsonObject =>
+        item({ predicate: `medication/${name}`, value, sensitive: true, ...more });
+      const now = dose('10 mg', { updates: row(`5 mg ${name}`) });
+      return [
+        [`I take 5 mg ${name}`, dose(`5 mg ${name}`)],
+        [`changed my ${name} to 10 mg`, now],
+        [`It is 10 mg ${name}`, now],
+      ];
+    }),
+  ),
   'maybe Porto': item({ predicate: 'trip', value: 'Porto', stance: 'guessed' }),
   'Lisbon in May': item({ predicate: 'trip', value: 'Lisbon in May', updates: row('Porto') }),
 };
@@ -138,6 +150,81 @@ test('daemon.over: a debt that was paid back and a plan that was only considered
   assert.match(String(told?.['body']), /Nora's 250 euros: settled/);
   await d.phone.answer(String(told?.['id']), { action: 'undo' });
   assert.match(await say(d, owed), /250 euros/);
+});
+
+test('daemon.unsettled: a dose that the owner was asked about is told with both its days until they have answered', async (t) => {
+  const d = await withReader(t);
+  const DAYS = 86_400_000;
+  const question = (state = 'open'): { id: string; options: string[] } => {
+    const all = d.rows(
+      "SELECT id, body FROM cards WHERE kind = 'question' AND state = ? ORDER BY rowid",
+      state,
+    );
+    const { options } = JSON.parse(String(all.at(-1)?.['body'])) as { options: string[] };
+    return { id: String(all.at(-1)?.['id']), options };
+  };
+  const tap = async (n: number): Promise<void> => {
+    const { id, options } = question();
+    await d.phone.answer(id, { option: options.at(n) ?? '' });
+    await until(
+      'the answer',
+      () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'answered' AND target = ?", id).length === 1,
+    );
+  };
+  const both = (name: string): RegExp =>
+    new RegExp(`not settled: "10 mg" since (\\S+) or "5 mg ${name}" since (\\S+)\\. Tell each`);
+  /** What a new talk is given of a dose: the lines that name it, and whether each says that it is not settled. */
+  const dose = async (name: string): Promise<{ lines: string[]; open: boolean[] }> => {
+    const lines = (await say(d, `What is my ${name} dose?`)).split('\n').filter((l) => l.includes(name));
+    for (const l of lines.filter((x) => x.includes('not settled'))) {
+      const [, now = '', then = ''] = both(name).exec(l) ?? assert.fail(l);
+      assert.ok(now > then, 'the newer first, each with its day');
+    }
+    return { lines, open: lines.map((l) => l.includes('not settled')) };
+  };
+  const change = async (name: string): Promise<void> => {
+    await say(d, `I take 5 mg ${name} every day.`);
+    d.later(25 * DAYS);
+    await say(d, `The doctor changed my ${name} to 10 mg.`);
+  };
+
+  await change('ramipril');
+  const before = await dose('ramipril');
+  assert.deepEqual(before.open, [true, true]);
+  assert.match(before.lines.join(), /The owner is asked on a card/);
+  // Another bot is told of it when the owner asks that very bot (rule 34), and in the other space nobody is.
+  assert.match(await say(d, 'What is my ramipril dose?', 'ada'), both('ramipril'));
+  assert.equal(await say(d, 'What is my ramipril dose?', 'primary', 'work'), '');
+  await tap(0);
+  const after = await dose('ramipril');
+  assert.deepEqual([after.open, after.lines.join().includes('5 mg')], [[false], false]);
+
+  await change('metformin');
+  await tap(-1);
+  assert.deepEqual((await dose('metformin')).open, [false, false], 'the owner takes both');
+
+  await change('lisinopril');
+  const { id } = question();
+  d.store.tx((tx) => tx.updateCard(id, { state: 'expired' }));
+  const [once, twice] = [await dose('lisinopril'), await dose('lisinopril')];
+  assert.deepEqual(
+    [once.open, twice.open],
+    [
+      [true, true],
+      [true, true],
+    ],
+    'nobody has answered',
+  );
+  assert.match(once.lines.join(), /has not answered: ask once more, here/);
+  assert.doesNotMatch(twice.lines.join(), /ask once more/);
+
+  // The owner says it in the talk: the question stands there again, for one tap.
+  await say(d, 'It is 10 mg lisinopril.');
+  assert.notEqual(question().id, id);
+  assert.deepEqual((await dose('lisinopril')).open, [true, true]);
+  await tap(0);
+  const settled = await dose('lisinopril');
+  assert.deepEqual([settled.open, settled.lines.join().includes('5 mg')], [[false], false]);
 });
 
 test('daemon.routes: the memory sheet over the real gateway, from the first look to the purge', async (t) => {

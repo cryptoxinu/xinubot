@@ -23,6 +23,7 @@ import {
 } from './apply.ts';
 import { type AskParts, readTurn } from './ask.ts';
 import { type Decision, type Turn, byCode, decide } from './decide.ts';
+import { UNANSWERED } from '../retrieve/unsettled.ts';
 import { isOtherThing } from './matter.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
@@ -455,10 +456,7 @@ export class Capture {
         .prepare("SELECT body, thread_id, resolved_by FROM cards WHERE id = ? AND state = 'resolved'")
         .get([cardId]);
       const asked = t
-        .prepare(
-          `SELECT after FROM memory_audit a WHERE op = 'asked' AND target = ? AND NOT EXISTS (
-             SELECT 1 FROM memory_audit b WHERE b.op = 'answered' AND b.target = a.target)`,
-        )
+        .prepare(`SELECT after FROM memory_audit a WHERE ${UNANSWERED} AND target = ?`)
         .get([cardId]);
       if (card === undefined || asked === undefined) return [];
       threadId = String(card['thread_id']);
@@ -530,8 +528,7 @@ export class Capture {
       r
         .prepare(
           `SELECT a.target AS id FROM memory_audit a JOIN cards c ON c.id = a.target AND c.state = 'resolved'
-           WHERE a.op = 'asked' AND NOT EXISTS (
-             SELECT 1 FROM memory_audit b WHERE b.op = 'answered' AND b.target = a.target)`,
+           WHERE ${UNANSWERED}`,
         )
         .all(),
     );
