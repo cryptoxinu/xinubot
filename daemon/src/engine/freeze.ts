@@ -54,9 +54,14 @@ export async function freeze(e: Engine, given: NewAction): Promise<Frozen> {
   };
 }
 
-/** Stores a frozen action as `proposed`. Authority that is newer than what was read is never joined to it (R-128). */
+/**
+ * Stores a frozen action as `proposed`. Authority that is newer than what was read is never joined to it (R-128). What the
+ * judgement read of the place it writes to goes into the facts, beside the digest and not in it.
+ */
 export function insert(e: Engine, t: Tx, f: Frozen): Action {
   const a = f.action;
+  const { store, ...decision } = a.decision;
+  const facts = store === undefined ? a.facts : { ...a.facts, store };
   const run = readRun(t, a.runId);
   const account = accountOf(a.target);
   const binding =
@@ -87,8 +92,8 @@ export function insert(e: Engine, t: Tx, f: Frozen): Action {
   ).run([
     ...[id, a.runId, a.stepId, a.intentId ?? null, run.bot, run.space, a.tool, a.operation, account ?? null],
     ...[a.binding, JSON.stringify(a.target), f.targetKey ?? null, a.machine, sha256, f.textDigest ?? null],
-    ...[f.digest, JSON.stringify(a.labels), JSON.stringify(a.facts), Number(meta(t, 'policy_version') ?? 0)],
-    ...[JSON.stringify(a.decision), a.epoch, Math.min(a.expiresAt, now + LONGEST_MS), now],
+    ...[f.digest, JSON.stringify(a.labels), JSON.stringify(facts), Number(meta(t, 'policy_version') ?? 0)],
+    ...[JSON.stringify(decision), a.epoch, Math.min(a.expiresAt, now + LONGEST_MS), now],
   ]);
   const action = readAction(t, id);
   e.states.proposed(t, action);

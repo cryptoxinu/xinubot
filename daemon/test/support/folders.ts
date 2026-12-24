@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { onPolicyConfirm } from '../../src/policy/index.ts';
 import { StoredFolders } from '../../src/tools/paths/folders.ts';
 import { FileGuard } from '../../src/tools/paths/guard.ts';
@@ -23,17 +24,20 @@ export const folderAdder =
   async (
     path: string,
     access: 'read' | 'write' = 'read',
-    o: { space?: string; label?: string; by?: Signer } = {},
+    o: { space?: string; label?: string; by?: Signer; signs?: JsonObject } = {},
   ): Promise<string> => {
     const { space = 'work', label = 'Papers', by = p.phone } = o;
     const { pendingId } = await stage(p, { kind: 'folder', path, access, space, label });
     const row = p.read((r) =>
-      r
-        .prepare("SELECT json_extract(source, '$.item.folderId') AS id FROM proposals WHERE id = ?")
-        .get([pendingId]),
+      r.prepare("SELECT json_extract(source, '$.item') AS item FROM proposals WHERE id = ?").get([pendingId]),
     );
-    const folderId = String(row?.['id']);
-    await p.signedRoute('POST /policy/confirm', { kind: 'folder', folderId, path, access, space }, { by });
+    const { folderId, copiedBy } = JSON.parse(String(row?.['item'])) as {
+      folderId: string;
+      copiedBy?: string;
+    };
+    const found = copiedBy === undefined ? {} : { copiedBy };
+    const body = { kind: 'folder', folderId, path, access, space, ...found, ...o.signs };
+    await p.signedRoute('POST /policy/confirm', body, { by });
     return folderId;
   };
 
