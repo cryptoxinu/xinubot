@@ -8,7 +8,8 @@ import type { ResumedBy, Run } from './types.ts';
 export interface Wait {
   needs: Needs;
   ref: string;
-  until: number;
+  /** Null: no time ends it. */
+  until: number | null;
 }
 
 /**
@@ -16,18 +17,29 @@ export interface Wait {
  * daemon was down or while no place was free. Null: it goes on.
  */
 export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): ResumedBy | null {
+  // While the owner has the computer nothing else counts: not a message, not a card, not a time.
+  if (w.needs === 'owner_takeover')
+    return storedInputs(t, run.id).some((i) => i.kind === 'handed_back') ? 'answer' : null;
   const unread = t
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
     .get([run.threadId]);
   if (unread !== undefined) return 'owner_message';
-  return answered(e, t, run, w) ?? (w.until <= e.clock.now() ? 'expired' : null);
+  return (
+    answered(e, t, run, w.needs, w.ref) ?? (w.until !== null && w.until <= e.clock.now() ? 'expired' : null)
+  );
 }
 
-function answered(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): ResumedBy | null {
+function answered(
+  e: Engine,
+  t: Pick<Tx, 'prepare'>,
+  run: Run,
+  needs: Exclude<Needs, 'owner_takeover'>,
+  ref: string,
+): ResumedBy | null {
   const inputs = storedInputs(t, run.id);
-  switch (w.needs) {
+  switch (needs) {
     case 'approval':
-      return decisionOn(t, run, w.ref);
+      return decisionOn(t, run, ref);
     case 'child': {
       if (inputs.some((i) => i.kind === 'child')) return 'child';
       const working = t
@@ -38,7 +50,7 @@ function answered(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): Resumed
       return working === undefined ? 'child' : null;
     }
     case 'draft_review':
-      return draftEnd(t, run, w.ref);
+      return draftEnd(t, run, ref);
     case 'limit': {
       const refused = inputs.findLast((i) => i.kind === 'limit');
       return refused === undefined || e.budget.hasRoom(t, run.id, refused.amountMicro) ? 'limit' : null;
@@ -46,9 +58,8 @@ function answered(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): Resumed
     case 'question':
     case 'challenge':
     case 'sign_in':
-      return cardAnswer(t, run, [w.needs]);
+      return cardAnswer(t, run, [needs]);
     case 'unlock':
-    case 'owner_takeover':
       return cardAnswer(t, run, ['notice']);
   }
 }

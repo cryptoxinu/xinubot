@@ -88,7 +88,15 @@ test('action.transition_table', async (t) => {
     }
   await w.end();
 
-  assert.deepEqual(filesWith(/UPDATE actions SET (?!target)/), ['engine/action-states.ts']);
+  // A write of `state`, or one whose columns a search cannot see. Other columns have writers elsewhere.
+  const writesState = /UPDATE actions\s+SET\s(?:(?!\bWHERE\b)[^`"])*?(?:\bstate\s*=|\$\{)/;
+  assert.deepEqual(filesWith(writesState), ['engine/action-states.ts']);
+  for (const [sql, found] of [
+    ["`UPDATE actions SET receipt = ?, state = 'failed' WHERE id = ?`", true],
+    ["`UPDATE actions\n SET state_reason = ? WHERE state = 'approved'`", false],
+    ["'UPDATE actions SET facts = ? WHERE id = ?'", false],
+  ] as const)
+    assert.equal(writesState.test(sql), found, sql);
   assert.deepEqual(filesWith(/INSERT INTO actions/), ['engine/freeze.ts']);
   assert.deepEqual(filesWith(/states\.(dispatch|dispatchWith|confirm|fail)\(/), ['engine/effects.ts']);
 });

@@ -210,6 +210,11 @@ export interface EngineSignals {
   bindingChanged(t: Tx, account: string): void;
   /** After the commit of a changed limit. */
   limitChanged(): void;
+  /**
+   * In the transaction in which the owner gives a computer back. Nothing else ends the wait `owner_takeover` of that run,
+   * except a cancel or a stop. It may come before the run waits.
+   */
+  handedBack(t: Tx, runId: string): void;
 }
 
 export interface RunPlan {
@@ -232,7 +237,8 @@ export type InputEvent =
 export type RunOutcome =
   | { state: 'succeeded' | 'nothing_to_do' }
   | { state: 'failed'; reason: string }
-  | { state: 'needs_owner'; needs: Needs; ref: string; until: number }
+  /** `until: null`: no time ends the wait. That is always so for `owner_takeover`. */
+  | { state: 'needs_owner'; needs: Needs; ref: string; until: number | null }
   | { state: 'out_of_budget'; limit: LimitName };
 
 export type ResumedBy =

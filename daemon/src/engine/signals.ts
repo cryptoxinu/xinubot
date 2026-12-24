@@ -1,6 +1,6 @@
-import type { Tx } from '../store/index.ts';
+import { type Tx, openOf } from '../store/index.ts';
 import type { Engine } from './engine.ts';
-import { actionsWhere, runsWhere } from './rows.ts';
+import { actionsWhere, findRun, runsWhere } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { EngineSignals, ReviewEnd } from './types.ts';
 import { sendNow } from './undo.ts';
@@ -42,5 +42,10 @@ export class Signals implements EngineSignals {
 
   limitChanged(): void {
     this.#e.queue.pulse();
+  }
+
+  handedBack(t: Tx, runId: string): void {
+    pushInput(t, findRun(t, runId), { kind: 'handed_back' });
+    openOf(t).afterCommit.push(() => this.#e.queue.pulse());
   }
 }

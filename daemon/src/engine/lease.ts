@@ -8,7 +8,7 @@ import { automationGate } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
-import { type StoredInput, moveRun, storedInputs, writeInputs } from './run-states.ts';
+import { forWorker, moveRun, storedInputs, writeInputs } from './run-states.ts';
 import {
   type Action,
   type InputEvent,
@@ -137,7 +137,7 @@ export class Workers {
       const wait = {
         needs: waiting.needs ?? 'question',
         ref: waiting.waitRef ?? '',
-        until: waiting.waitUntil ?? 0,
+        until: waiting.waitUntil ?? null,
       };
       const by = waitEnd(e, t, waiting, wait);
       if (by === null) return null;
@@ -288,7 +288,7 @@ export class Workers {
     // An attended run never ends for a limit before the owner had the time to raise it (rule 22).
     const wait =
       outcome.state === 'needs_owner'
-        ? outcome
+        ? { ...outcome, until: outcome.needs === 'owner_takeover' ? null : outcome.until }
         : { needs: 'limit' as const, ref: '', until: e.clock.now() + LIMIT_WAIT_MS };
     const ended = waitEnd(e, t, run, wait);
     if (ended !== null) {
@@ -448,8 +448,6 @@ const headOf = (t: Pick<Tx, 'prepare'>): number =>
   Number(t.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n']);
 const nextStep = (t: Pick<Tx, 'prepare'>, runId: string): number =>
   Number(t.prepare('SELECT ifnull(max(n), 0) + 1 AS n FROM steps WHERE run_id = ?').get([runId])?.['n']);
-
-const forWorker = (i: StoredInput): i is Exclude<StoredInput, { kind: 'limit' }> => i.kind !== 'limit';
 
 /** What the run has not read yet, oldest first, and marks it read. */
 function takeInputs(t: Tx, runId: string): InputEvent[] {

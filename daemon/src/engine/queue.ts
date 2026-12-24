@@ -93,8 +93,8 @@ export class Queue {
     let next: number | null = null;
     for (const run of waiting) {
       if (this.#free && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
-      const until = run.waitUntil ?? 0;
-      if (until > e.clock.now()) next = Math.min(next ?? Infinity, until);
+      const until = run.waitUntil;
+      if (until !== undefined && until > e.clock.now()) next = Math.min(next ?? Infinity, until);
     }
     e.wakes.set('waits', next, () => this.pulse());
   }
