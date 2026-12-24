@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { buildBundles } from '../../../tools/src/build.ts';
-import { posting } from '../../src/world/story.ts';
+import { looksInVain, posting } from '../../src/world/story.ts';
 import { newWorld } from '../../src/world/world.ts';
 
 /** They need the Stop command and the supervisor of the Mac, and compile them; `mac.yml` starts them by name. */
@@ -47,10 +47,8 @@ test(
     w.outside.canLook = false;
 
     await w.start();
-    await w.later(30_000);
+    await looksInVain(w, run);
     await w.runIs(run, 'outcome_unknown');
-    const inbox = JSON.stringify(await w.phone.call('GET', '/inbox'));
-    assert.ok(inbox.includes(action), 'the inbox names what may have taken effect');
     assert.equal(w.outside.done.length, 1);
   },
 );

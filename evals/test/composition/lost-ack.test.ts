@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { posting } from '../../src/world/story.ts';
+import { looksInVain, posting } from '../../src/world/story.ts';
 import { type World, newWorld } from '../../src/world/world.ts';
 
 /** The effect has happened, and the daemon dies before it hears so. */
@@ -32,10 +32,7 @@ test('composition.lost_ack_unknown: nobody can say, so the owner is told and it 
   const { w, run, action } = await dead(t);
   w.outside.canLook = false;
   await w.start();
-  for (const [n, after] of [0, 5000, 25_000].entries()) {
-    await w.later(after);
-    await w.sees(`look-up ${n + 1}`, () => w.outside.looks > n);
-  }
+  await looksInVain(w, run);
   await w.runIs(run, 'outcome_unknown');
   assert.equal((await w.action(action))['state'], 'unconfirmed');
   const notices = await w.rows("SELECT body FROM cards WHERE kind = 'notice'");
