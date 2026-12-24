@@ -8,6 +8,7 @@ import {
   UNIT,
   cueOf,
 } from './cues.ts';
+import { isSign } from './figures.ts';
 import type { Found } from './kinds.ts';
 import {
   type Token,
@@ -195,6 +196,11 @@ export function before(text: string, list: readonly Token[]): Found[] {
     // "XJ4K88PL is the code for the locker"
     if (long >= 2 && /^[A-Z\d]{5,12}$/.test(trim(t.text)) && !isNumber(t.text) && opensOrIs(list, i))
       found.push({ start: trimmed(t).start, end: trimmed(t).end, kind: 'code', field: 'code', by: 'word' });
+    if (isWayInWithSigns(list, i)) {
+      const { start, end } = trimmed(t);
+      found.push({ start, end, kind: 'code', field: 'code', by: 'word' });
+      continue;
+    }
     if (!isNumber(t.text) || long > MOST_DIGITS || isMeasure(list, i, i) || isNumberOfAnother(list, i))
       continue;
     if (isTyped(list, i) || opensOrIs(list, i) || isForLock(list, i)) {
@@ -267,6 +273,25 @@ function isWayIn(list: readonly Token[], i: number, lead: readonly string[]): bo
   if (next !== '' && !FOLLOWS.has(next)) return false;
   return /^(?:entr|accè|acced)/.test(verb) || /^(?:in|inside)$/.test(lead.at(-2) ?? '');
 }
+/** "To get in press star 4471 pound": a way in, a key that is pressed and a sign of a keypad beside the number. */
+function isWayInWithSigns(list: readonly Token[], i: number): boolean {
+  if (!/^\d{3,8}[.,;!?]*$/.test(list[i]!.text)) return false;
+  const after = list.slice(i + 1, i + 3);
+  const isKeyed = isSign(list[i - 1]) || (!endsMark(list[i]!) && after.some(isSign));
+  if (!isKeyed) return false;
+  let from = i;
+  while (from > 0 && i - from < 12 && !endsClause(list[from - 1]!)) from--;
+  const lead = list.slice(from, i).map((t) => bare(t.text));
+  if (!lead.some((w) => PRESS.test(w) || /^(?:pressing|typing|punching|dialling|dialing|entering)$/.test(w)))
+    return false;
+  const said = lead.join(' ');
+  return WAY_IN.test(said) && !NO_DOOR.test(said);
+}
+const WAY_IN =
+  /(?<!\p{L})(?:(?:get|gets|go|come|comes|let) (?:yourself |himself |herself |them |people )?in(?:side)?|to enter|rein\p{L}*|herein\p{L}*|hinein\p{L}*|(?:para|pour|per|om) (?:entrar|entrer|entrare|binnen))(?!\p{L})/u;
+/** "To get in touch", "to get in the meeting": a telephone is dialled there. */
+const NO_DOOR =
+  /(?<!\p{L})(?:touch|line|queue|meeting|call|conference|webinar|contact|besprechung|kontakt|reunión|llamada|réunion|appel|riunione)(?!\p{L})/u;
 const COMES_IN =
   /^(?:gets?|lets?|comes?|kommt|kommst|kommen|komt|komen|geht|gehen|entra|entran|entras|entre|entrent|entrano|entram|accede|acceden|accède|accedono)$/;
 const FOLLOWS = wordSet(

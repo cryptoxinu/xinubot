@@ -164,7 +164,24 @@ export const SAID_OF_IT = wordSet(
   'très trop nouveau expiré faux le les dans sur incorrect même ici perdu oublié changé toujours faible bon pas',
   'molto troppo scaduta sbagliata nuova corta lunga il nella sul stessa qui ancora cambiata debole sicura',
   'verlopen te kort fout nieuw het een op niet muito expirada errada nova fraca o não',
+  // What somebody thinks of it, and what a rule says of it.
+  'important essential dangerous risky boring annoying tedious pointless useless overrated common everywhere against about',
+  'forbidden prohibited allowed illegal compulsory necessary enough private confidential visible public secret',
+  'wichtig pflicht verboten erlaubt erforderlich nötig gefährlich nervig langweilig geheim',
+  'importante obligatorio obligatoria prohibido prohibida peligroso necesaria necesario secreta aburrido permitido',
+  'important obligatoire interdit interdite dangereux dangereuse nécessaire secret ennuyeux autorisé contre',
+  'obbligatorio obbligatoria vietato vietata pericoloso necessaria necessario segreta noioso permesso',
+  'obrigatório obrigatória proibido proibida perigoso necessária belangrijk verplicht verboden gevaarlijk nodig',
 );
+/** "Password hygiene is boring": a word right after it that makes it a subject people talk about, and no password. */
+const TOPIC = wordSet(
+  'management rotation complexity security safety hygiene fatigue reuse sharing theft leak leaks breach breaches entropy',
+  'expiration expiry creation recovery storage verification confirmation validation authentication encryption awareness',
+  'guessing cracking spraying habit habits tip tips advice resets changes thing things stuff',
+  'sicherheit änderung wechsel länge stärke verwaltung wiederherstellung weitergabe seguridad gestión delen beheer',
+);
+/** Whether the word after the name of a password makes it a subject. It has to go on after that word. */
+export const isTopic = (next: string, then: string): boolean => then !== '' && TOPIC.has(next);
 /** What makes the number a size, a sum or a time. */
 export const UNIT =
   /^(?:mm|cm|m|km|kg|g|grams?|dollars?|euros?|eur|usd|gbp|percent|%|minutes?|mins?|hours?|days?|weeks?|people|items?|units?|pieces?|pcs|piezas|pièces|pezzi|stuks|copies|by|x|am|pm|o'clock|years?|months?|seconds?|secs?|lines?|zeilen|líneas|lignes|righe|words?|pages?|bars?|decibels?|db|mb|gb|mbps|kbps|gbps|mah|kwh|kcal|calor(?:ies|ías)|kalorien|mg|ml|l|yen|chf|pesos|watts?|volts?|meters?|metres?|feet|foot|ft|inch|inches|miles|pounds?|litres?|liters?|kilos?|models?|modell|modelo|vintage|grit|uhr|jahre?|minuten|stunden|tage|stück|años?|horas?|minutos|ans|heures?|mètres?|metros?|metri|anni|ore|hoch|breit|lang)$/;

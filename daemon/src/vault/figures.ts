@@ -57,7 +57,7 @@ function dials(list: readonly Token[]): Found[] {
 
 const SIGN =
   /^(?:[#*]+|star|pound|hash|asterisk|stern|sternchen|raute|asterisco|almohadilla|numeral|étoile|dièse|cancelletto|ster|hekje|hashtag)$/;
-const isSign = (t: Token | undefined): boolean =>
+export const isSign = (t: Token | undefined): boolean =>
   t !== undefined &&
   (SIGN.test(t.text.toLowerCase().replace(/[.,;!?]+$/, '')) || /^[#*]\d{1,3}$/.test(t.text));
 /** "star 4471 pound", "*77 4471", "# 5582 *": the signs beside a code are typed with it. */
@@ -180,17 +180,27 @@ function namedNumbers(list: readonly Token[]): Found[] {
   return out;
 }
 
+const MEMBER =
+  /^(?:soci[oa]|sóci[oa]|afiliad[oa]|abonad[oa]|miembro|client[e]?|adhérente?|abonnée?|membre|iscritto|abbonato|membro|tessera|fidélité|fedeltà|fidelidad)$/u;
 const IS_NUMBER = /(?:^number|^no|nummer|^nr|^número|^numéro|^numero)$/;
 function programmes(list: readonly Token[]): Found[] {
   const out: Found[] = [];
   for (let i = 0; i < list.length; i++) {
     const w = at(list, i);
     const words = `${w} ${at(list, i + 1)} ${at(list, i + 2)}`;
-    const isMember = MEMBER_NUMBER.test(w);
+    // "Número de socio", "numéro d'adhérent", "numero cliente": here the number is named before the member.
+    const who = w.replace(/^[dl]['’]/, '');
+    const isCounted =
+      MEMBER.test(who) &&
+      (/^(?:número|numero|numéro)$/.test(at(list, i - 1)) ||
+        (/^(?:número|numero|numéro)$/.test(at(list, i - 2)) &&
+          /^(?:de|di|du|del|da)$/.test(at(list, i - 1))));
+    const isMember = isCounted || MEMBER_NUMBER.test(w);
     if (!PROGRAMMES.has(w) && !PROGRAMME.test(words) && !isMember) continue;
     for (let k = i + 1; k < list.length && k - i <= 10; k++) {
       // The word for a number says enough: the shorter ones count as well.
-      const fewest = isMember && list.slice(i, k).some((t) => IS_NUMBER.test(bare(t.text))) ? 4 : 6;
+      const fewest =
+        isMember && (isCounted || list.slice(i, k).some((t) => IS_NUMBER.test(bare(t.text)))) ? 4 : 6;
       const isStart = hasDigit(list[k]!.text) || /^[A-Z]{2,3}$/.test(list[k]!.text);
       const last = isStart ? idRun(list, k, fewest) : undefined;
       if (last !== undefined && !COUNTED.test(at(list, last + 1)) && !UNIT.test(at(list, last + 1))) {

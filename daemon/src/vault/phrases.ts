@@ -1,5 +1,5 @@
 import { ABOUT_A_VALUE } from '../redact/patterns.ts';
-import { LINK, OTHER_AFTER, SAID_OF_IT, UNIT, cueOf, isPasswordWord } from './cues.ts';
+import { LINK, OTHER_AFTER, SAID_OF_IT, UNIT, cueOf, isPasswordWord, isTopic } from './cues.ts';
 import { clauseRun } from './runs.ts';
 import { isMeasure } from './locks.ts';
 import type { Found, Kind } from './kinds.ts';
@@ -167,7 +167,16 @@ function changedTo(list: readonly Token[], i: number): Found[] {
   let from = i;
   while (from > 0 && i - from < 14 && !endsClause(list[from - 1]!)) from--;
   const before = list.slice(from, i).map((t) => bare(t.text));
-  if (!before.some((w) => CHANGED.test(w)) || !before.some(isPasswordWord)) return [];
+  // "Password reset emails land in spam": right after the password, and with a word of its own behind it, it is a noun.
+  const isNoun = (k: number): boolean =>
+    /^(?:reset|change|update|set)$/.test(before[k]!) &&
+    isPasswordWord(before[k - 1] ?? '') &&
+    k < before.length - 1 &&
+    !WHEN.test(before[k + 1]!);
+  const verb = before.findIndex((w, k) => CHANGED.test(w) && !isNoun(k));
+  if (verb < 0 || !before.some(isPasswordWord)) return [];
+  // "I changed the password in settings": only Italian and German say "in" before the new one.
+  if (at(list, i) === 'in' && !/^(?:cambiat[oa]|messo|haben|habe)$/.test(before[verb]!)) return [];
   const kind = before.some((w) => WIFI.test(w)) ? 'wifi' : 'login';
   return phraseAt(list, i + 1, kind, 'password').map((f) => {
     // The verb of a German sentence stands behind the value.
@@ -178,6 +187,8 @@ function changedTo(list: readonly Token[], i: number): Found[] {
     return isVerb && last - 1 > i ? { ...f, end: span(list, i + 1, last - 1).end } : f;
   });
 }
+
+const WHEN = /^(?:today|yesterday|now|again|just|back|tonight|this|last|for)$/;
 
 /** "Use clementine as the password for the wifi". */
 function usedAs(list: readonly Token[], i: number): Found[] {
@@ -200,7 +211,12 @@ function besideName(list: readonly Token[], i: number): Found[] {
   if (!isPasswordWord(at(list, i))) return [];
   const first = at(list, i + 1);
   const isNone =
-    LINK.test(first) || CHAT.has(first) || STATE.has(first) || OTHER_AFTER.has(first) || TROUBLE.test(first);
+    LINK.test(first) ||
+    CHAT.has(first) ||
+    STATE.has(first) ||
+    OTHER_AFTER.has(first) ||
+    TROUBLE.test(first) ||
+    isTopic(first, at(list, i + 2));
   if (isNone || first === '') return [];
   // "The printer wants the password toner low": one word more would be a remark.
   if (GIVES_IT.test(at(list, i - 2)) && !isAddress(list[i - 1]?.text ?? '')) {

@@ -276,6 +276,75 @@ test('intake.way_in: who gets in with a number uses a code, though no lock is na
     assert.equal(secretsOf(text), '', text);
 });
 
+test('intake.topics: what people say about passwords holds none, and a name in the same place still leads to one', () => {
+  for (const text of [
+    'password management is tedious',
+    'password leaks are everywhere',
+    'password reset emails keep landing in spam',
+    'I changed the password in settings',
+    'the password is important',
+    'Passwort Änderung ist Pflicht',
+    'la contraseña es importante',
+    'compartir la contraseña está prohibido',
+    'partager son mot de passe est dangereux',
+    'condividere la password è vietato',
+    'partilhar a senha é proibido',
+    'wachtwoord delen is verboden',
+  ])
+    assert.equal(secretsOf(text), '', text);
+  for (const [text, value] of [
+    ['password netflix is juniper', 'juniper'],
+    ['password university is juniper', 'juniper'],
+    ['the password reset to juniper', 'juniper'],
+    ['password changed to juniper yesterday', 'juniper'],
+    ['password management is Quokka99!', 'Quokka99!'],
+    ['ho cambiato la password in ginepro', 'ginepro'],
+  ] as const)
+    assert.equal(secretsOf(text), value, text);
+});
+
+test('intake.members: the number of a member is found where the word for a number comes first', () => {
+  for (const [text, value] of [
+    ['mi número de socio del club es 48213', '48213'],
+    ["numéro d'adhérent 482135", '482135'],
+    ['numéro de client: 482135', '482135'],
+    ['il mio numero cliente è 482135', '482135'],
+    ['o meu número de sócio é 48213', '48213'],
+  ] as const) {
+    const found = recognise(text);
+    assert.deepEqual(
+      found.map((f) => [f.kind, text.slice(f.start, f.end)]),
+      [['membership', value]],
+      text,
+    );
+  }
+  for (const text of [
+    'el cliente pidió 482135 unidades',
+    'el número de socios subió a 48213',
+    'le client a payé 482135',
+  ])
+    assert.deepEqual(recognise(text), [], text);
+});
+
+test('intake.keypad: signs pressed around a number are a way in, and no menu of a telephone', () => {
+  for (const [text, value] of [
+    ['to get in press star 4471 pound', 'star 4471 pound'],
+    ['you come in by pressing star 4471 hash', 'star 4471 hash'],
+    ['um reinzukommen drück Stern 4471 Raute', 'Stern 4471 Raute'],
+    ['para entrar marca asterisco 4471 almohadilla', 'asterisco 4471 almohadilla'],
+    ['pour entrer tape étoile 4471 dièse', 'étoile 4471 dièse'],
+  ] as const)
+    assert.equal(secretsOf(text), value, text);
+  for (const text of [
+    'press 1 for sales',
+    'dial star 67 before the number',
+    'press star 6 to unmute',
+    'to get in touch dial 4471 then pound',
+    'to get into the meeting dial 48213 pound',
+  ])
+    assert.equal(secretsOf(text), '', text);
+});
+
 test('intake.speed: a million characters of the worst kind are read and put together in under a second', () => {
   const strong = j('Plum', 'Tree!42 ');
   // One spare run takes the first look at the code out of the figure.

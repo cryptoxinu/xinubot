@@ -10,6 +10,7 @@ import {
   STILL,
   cueOf,
   isPasswordWord,
+  isTopic,
 } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
 import {
@@ -483,6 +484,14 @@ export function words(text: string, list: readonly Token[]): Found[] {
       value !== undefined &&
       cue.field === 'text' &&
       /(?<!\p{L})was \p{Ll}+$/u.test(text.slice(list[i]!.start, value.end))
+    )
+      continue;
+    if (
+      value !== undefined &&
+      isPasswordWord(bare(list[i]!.text)) &&
+      !endsMark(list[i]!) &&
+      isTopic(bare(list[i + 1]?.text ?? ''), bare(list[i + 2]?.text ?? '')) &&
+      !isStrong(text.slice(value.start, value.end))
     )
       continue;
     if (value !== undefined && isLaw(list, i, text.slice(value.start, value.end))) continue;
