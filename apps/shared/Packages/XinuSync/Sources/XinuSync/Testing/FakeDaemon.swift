@@ -105,6 +105,13 @@
     private var isKnownAsImpostor = false
 
     private var devices: [String: String] = [:]
+    /// What a device will know it by after a restore.
+    public private(set) var secrets: [DeviceId: String] = [:]
+    /// The devices that a restore cut off, until they pair again.
+    private var former: [DeviceId: (signPub: String, secret: String?)] = [:]
+    /// The proof is asked for and answered with other bytes.
+    public var forgesProofs = false
+    public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
     private var prepared: [ActionId: FakePolicy.Offer] = [:]
     private var claim: (key: String, approval: String?, id: DeviceId, said: Bool)?
@@ -161,8 +168,11 @@
     public func turn(_ change: @Sendable (isolated FakeDaemon) -> Void) { change(self) }
 
     /// A device that is paired already.
-    public func enrol(_ id: DeviceId, signPub: String, approvePub: String? = nil) {
+    public func enrol(
+      _ id: DeviceId, signPub: String, approvePub: String? = nil, secret: String? = nil
+    ) {
       devices[id] = signPub
+      if let secret { secrets[id] = secret }
       if let approvePub { policy.take(key: approvePub, of: id) }
     }
 
@@ -178,6 +188,30 @@
 
     /// What a restore left for the owner. No device that pairs later is told in any other way that all is paused.
     public func cameBack(_ view: RestoreView) { restored = view }
+
+    /// What a backup holds.
+    public struct Backup: Sendable {
+      fileprivate let devices: [String: String]
+      fileprivate let secrets: [DeviceId: String]
+      fileprivate let epoch: Int
+      fileprivate let bots: [BotRecord]
+      fileprivate let threads: [ThreadRecord]
+      fileprivate let messages: [MessageRecord]
+    }
+    public var backup: Backup {
+      Backup(
+        devices: devices, secrets: secrets, epoch: epoch, bots: bots, threads: threads,
+        messages: messages)
+    }
+
+    /// This one comes from the backup of another, with its own key and the next epoch.
+    public func restore(from backup: Backup) {
+      epoch = backup.epoch + 1
+      bots = backup.bots
+      for (id, pub) in backup.devices { former[id] = (pub, backup.secrets[id]) }
+      for thread in backup.threads { add(thread: thread) }
+      for message in backup.messages { add(message: message) }
+    }
 
     public func revoke(signed: Bool = true) {
       let body = ErrorBody(code: .deviceRevoked, message: "revoked", retryable: false)
@@ -342,6 +376,18 @@
       }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
       let device = request.headers["X-Xinu-Device"] ?? ""
+      if path == "/pair/successor" {
+        seen.append(
+          Seen(
+            method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
+            device: device))
+        let isGenuine = !impostor
+        do {
+          return try signed(200, prove(request.body.whole()), nonce, isGenuine)
+        } catch let error as Refusal {
+          return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
+        }
+      }
       seen.append(
         Seen(
           method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
@@ -365,6 +411,17 @@
       } catch let error as Refusal {
         return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
+    }
+
+    private func prove(_ body: Data) throws -> Data {
+      if let refused = refusals["/pair/successor"] { throw Refusal(body: refused) }
+      let question = try read(SuccessorRequest.self, body)
+      let nonce = forgesProofs ? Wire.nonce() : question.nonce
+      return try json(
+        SuccessorAnswer(
+          proofs: former.values.compactMap(\.secret).compactMap(bytes(ofBase64url:)).compactMap {
+            try? successorProof($0, nonce: nonce, daemonKeyHash: Wire.keyHash(publicKey) ?? "")
+          }))
     }
 
     private func hello(_ request: WireRequest) throws -> WireAnswer {
@@ -643,6 +700,10 @@
           signed.actionId == words[1]
         else { throw refusal(.approvalMismatch) }
       case ("devices", "revoke"): try drop(words[1])
+      case ("devices", "continuity"):
+        let secret = try read(ContinuityRequest.self, body).secret
+        guard secrets[device] ?? secret == secret else { throw refusal(.conflict) }
+        secrets[device] = secret
       case ("drafts", "prepare"): return try prepare(words[1], read(PrepareRequest.self, body))
       default: break
       }
@@ -909,6 +970,12 @@
           verifySignature(signed.body, signed.signature, pairing.signPub)
         else { throw refusal(.notFound) }
         guard !devices.values.contains(pairing.signPub) else { throw refusal(.conflict) }
+        if let again = pairing.rePair {
+          guard again.epoch < epoch, former[again.deviceId]?.signPub == pairing.signPub else {
+            throw refusal(.conflict)
+          }
+          rePairs.append(again)
+        }
         let device = id("dev")
         claim = (pairing.signPub, pairing.approvePub, device, false)
         return try json(
@@ -933,6 +1000,7 @@
         throw refusal(.notFound)
       }
       enrol(claim.id, signPub: claim.key, approvePub: claim.approval)
+      former = former.filter { $0.value.signPub != claim.key }
       if epoch > 1 { needsLedger.insert(claim.id) }
       return try json(PairStatus(deviceId: claim.id, epoch: epoch, daemonPub: publicKey))
     }

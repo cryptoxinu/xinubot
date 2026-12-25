@@ -1,0 +1,190 @@
+import Foundation
+import Synchronization
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuStore
+import XinuVerify
+
+@testable import XinuSync
+
+/// One phone whose disk outlives the app.
+@MainActor
+struct Phone {
+  let vault: SoftwareVault
+  let identities: MemoryIdentityStore
+  let mirror: BreakingVault
+  let hosts: Hosts
+  /// Ends the app before one of its next writes.
+  let end = End()
+  let notifier = TestNotifier()
+  let session = TestSession()
+  let client: Client
+
+  init(_ macs: [FakeDaemon], folder: URL) {
+    self.init(
+      SoftwareVault(), MemoryIdentityStore(), BreakingVault(folder: folder),
+      .init(Dictionary(uniqueKeysWithValues: macs.map { ($0.host, $0) })))
+  }
+
+  private init(
+    _ vault: SoftwareVault, _ identities: MemoryIdentityStore, _ mirror: BreakingVault,
+    _ hosts: Hosts
+  ) {
+    (self.vault, self.identities, self.mirror, self.hosts) = (vault, identities, mirror, hosts)
+    client = Client(
+      platform: Platform(
+        keys: EndingKeys(inner: vault, end: end), mirror: EndingMirror(inner: mirror, end: end),
+        notifier: notifier, links: TestLinks(), session: session),
+      identities: EndingIdentities(inner: identities, end: end),
+      transport: { place, _ in
+        guard case .name(let host) = place else { return nil }
+        return hosts.withLock { $0[host]?.transport }
+      },
+      clock: QuickClock())
+  }
+
+  /// The app was ended and starts again.
+  func relaunched() -> Phone { Phone(vault, identities, mirror, hosts) }
+
+  var identity: Identity? { try? identities.identity() }
+
+  func pair(_ reason: PairingReason, _ mac: FakeDaemon) async throws -> Workspace {
+    client.beginPairing(reason)
+    let pairing = try #require(client.pairing)
+    await pairing.scanned(mac.qr, deviceName: "Test phone")
+    await pairing.answer(match: true)
+    try #require(pairing.step == .done)
+    guard case .open(let workspace) = client.phase else { throw CancellationError() }
+    try await eventually("live") { workspace.link.isLive }
+    return workspace
+  }
+}
+
+/// Which Mac answers under which name.
+final class Hosts: Sendable {
+  private let macs: Mutex<[String: FakeDaemon]>
+  init(_ macs: [String: FakeDaemon]) { self.macs = Mutex(macs) }
+  func withLock<T: Sendable>(_ work: (inout [String: FakeDaemon]) -> T) -> T {
+    macs.withLock { work(&$0) }
+  }
+}
+
+/// A folder that cannot always be removed.
+final class BreakingVault: MirrorVault {
+  let breaks = Mutex(false)
+  private let inner: FolderVault
+  init(folder: URL) { inner = FolderVault(folder: folder) }
+  var persistent: Bool { true }
+  func open(_ pairing: PairingId) -> StoreLocation { inner.open(pairing) }
+  func move(_ pairing: PairingId, to other: PairingId) throws {
+    try inner.move(pairing, to: other)
+  }
+  func lock() {}
+  func destroy() throws {
+    if breaks.withLock({ $0 }) { throw CocoaError(.fileWriteNoPermission) }
+    try inner.destroy()
+  }
+}
+
+/// After so many writes the process is gone, and nothing it still tries reaches the disk.
+final class End: Sendable {
+  private struct Gone: Error {}
+  private let left = Mutex<Int?>(nil)
+  private let names = Mutex<[String]>([])
+  /// The writes in their order.
+  var log: [String] { names.withLock { $0 } }
+  func forget() { names.withLock { $0 = [] } }
+  func after(_ steps: Int) { left.withLock { $0 = steps } }
+  var came: Bool { left.withLock { $0.map { $0 < 0 } ?? false } }
+  func step(_ name: String) throws {
+    names.withLock { $0.append(name) }
+    try left.withLock {
+      guard let steps = $0 else { return }
+      $0 = steps - 1
+      if steps <= 0 { throw Gone() }
+    }
+  }
+}
+
+struct EndingKeys: KeyVault {
+  let inner: SoftwareVault
+  let end: End
+  var biometry: Biometry { inner.biometry }
+  var approvalKeyKind: String { inner.approvalKeyKind }
+  func makeDeviceKey(_ ref: KeyRef) throws -> any DeviceSigner {
+    try end.step("device key")
+    return inner.makeDeviceKey(ref)
+  }
+  func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner {
+    try end.step("approval key")
+    return try inner.makeApprovalKey(ref)
+  }
+  func makeLinkKey(_ ref: KeyRef) throws -> String {
+    try end.step("link key")
+    return try inner.makeLinkKey(ref)
+  }
+  func linkSecret(_ ref: KeyRef) -> Data? { inner.linkSecret(ref) }
+  func continuitySecret(_ ref: KeyRef) -> Data { inner.continuitySecret(ref) }
+  func carry(from: KeyRef, to: KeyRef) throws {
+    try end.step("device key stays")
+    try inner.carry(from: from, to: to)
+  }
+  func signers(_ ref: KeyRef) throws -> (
+    device: any DeviceSigner, approval: (any ApprovalSigner)?
+  ) { try inner.signers(ref) }
+  func destroy(_ ref: KeyRef) throws {
+    try end.step("these keys go")
+    inner.destroy(ref)
+  }
+  func destroy(allBut ref: KeyRef?) throws {
+    try end.step("other keys go")
+    inner.destroy(allBut: ref)
+  }
+}
+
+struct EndingIdentities: IdentityStore {
+  let inner: MemoryIdentityStore
+  let end: End
+  func load() -> PairingRecord? { inner.load() }
+  func save(_ record: PairingRecord) throws {
+    try end.step(record.step)
+    inner.save(record)
+  }
+  func clear() throws {
+    try end.step("nothing")
+    inner.clear()
+  }
+}
+
+struct EndingMirror: MirrorVault {
+  let inner: BreakingVault
+  let end: End
+  var persistent: Bool { true }
+  func open(_ pairing: PairingId) throws -> StoreLocation {
+    try end.step("store")
+    return inner.open(pairing)
+  }
+  func move(_ pairing: PairingId, to other: PairingId) throws {
+    try end.step("store moves")
+    try inner.move(pairing, to: other)
+  }
+  func lock() {}
+  func destroy() throws {
+    try end.step("stores go")
+    try inner.destroy()
+  }
+}
+
+extension PairingRecord {
+  var step: String {
+    switch self {
+    case .unpaired: "unpaired"
+    case .paired: "paired"
+    case .refreshing: "refreshing"
+    case .moving: "moving"
+    case .wiping: "wiping"
+    }
+  }
+}

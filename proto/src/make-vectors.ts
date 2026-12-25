@@ -2,7 +2,7 @@ import { type KeyObject, generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Json, JsonObject, PairingOffer } from '../gen/ts/index.ts';
-import { canonicalJson, hostTag, offerProofText, sha256Hex } from './signing.ts';
+import { canonicalJson, hostTag, offerProofText, sha256Hex, successorProof } from './signing.ts';
 
 /** One case of `proto/vectors/signing-v1.json`. */
 export interface Vector {
@@ -14,7 +14,7 @@ export interface Vector {
   canonical: string;
   sha256: string;
   publicKey?: string;
-  /** For a `HostTag`, the tag. */
+  /** For a `HostTag`, the tag. For a `SuccessorProof`, the proof. */
   signature?: string;
   valid: boolean;
   why?: string;
@@ -418,6 +418,30 @@ for (const [name, offerId, why] of [
     canonical,
     sha256: sha256Hex(canonical),
     signature: tag,
+    valid: why === undefined,
+    ...(why === undefined ? {} : { why }),
+  });
+}
+
+const asked = { daemonKeyHash: '0a'.repeat(32), nonce: 'BgYGBgYGBgYGBgYGBgYGBg' };
+const proven = successorProof(secret, asked);
+for (const [name, input, why] of [
+  ['successor proof', asked],
+  [
+    'successor proof, another question',
+    { ...asked, nonce: 'BwcHBwcHBwcHBwcHBwcHBw' },
+    'made for another nonce',
+  ],
+  ['successor proof, another daemon', { ...asked, daemonKeyHash: '0b'.repeat(32) }, 'made by another daemon'],
+] as const) {
+  const canonical = canonicalJson(input);
+  cases.push({
+    name,
+    type: 'SuccessorProof',
+    input: { ...input, secret: secret.toString('base64url') },
+    canonical,
+    sha256: sha256Hex(canonical),
+    signature: proven,
     valid: why === undefined,
     ...(why === undefined ? {} : { why }),
   });

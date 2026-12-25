@@ -125,8 +125,16 @@ public func offerProofText(_ offer: PairingOffer) throws -> String {
 
 /// HMAC-SHA256 as base64url.
 public func hostTag(_ secret: Data, _ daemonKeyHash: String, _ offerId: String) throws -> String {
-  let text = try canonicalJson(
-    .object(["daemonKeyHash": .string(daemonKeyHash), "offerId": .string(offerId)]))
+  try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "offerId": .string(offerId)])
+}
+
+/// What a daemon that came back from a backup answers for a device whose secret it holds.
+public func successorProof(_ secret: Data, nonce: String, daemonKeyHash: String) throws -> String {
+  try tag(secret, over: ["daemonKeyHash": .string(daemonKeyHash), "nonce": .string(nonce)])
+}
+
+private func tag(_ secret: Data, over fields: JSONObject) throws -> String {
+  let text = try canonicalJson(.object(fields))
   let code = HMAC<SHA256>.authenticationCode(
     for: Data(text.utf8), using: SymmetricKey(data: secret))
   return base64url(Data(code))

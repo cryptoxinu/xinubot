@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { RestoreAnswer, RestoreView } from '@xinu/proto';
+import { mayCall } from '../../src/gateway/permissions.ts';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { setsIn } from '../support/backup-lab.ts';
 import { type NewMac, newMac } from '../support/new-mac.ts';
@@ -89,6 +90,10 @@ test('restore.unread: until the owner has read what a restore changed, no way to
   // Saying so for another restore is none.
   await assert.rejects(phone.change('POST', '/restore/seen', { restore: view.id - 1 }), { code: 'conflict' });
   await nothingGoesOn(d, phone);
+  // A command line can neither say so nor go on.
+  for (const route of ['POST /restore/seen', 'POST /resume'] as const) assert.ok(!mayCall('cli', route));
+  // A pause that names when the Mac is back ends at no time by itself.
+  await d.host.port('engine').pause('host', d.host.clock.now() + 1);
   await rested(Object.assign(d, { phone }));
   await d.stop();
 
