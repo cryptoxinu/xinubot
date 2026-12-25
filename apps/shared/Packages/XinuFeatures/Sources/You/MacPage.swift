@@ -67,28 +67,35 @@ struct DevicePage: View {
   }
 }
 
-/// A page with its name in the header, a head, and buttons at the foot.
-struct SidePage<Content: View, Buttons: View>: View {
+/// A page with its name in the header, a head or a list, and buttons at the foot or in the header.
+struct SidePage<Content: View, Buttons: View, Tools: View>: View {
   private let title: LocalizedStringKey
   private let id: String
+  private let isList: Bool
   private let content: Content
   private let buttons: Buttons
+  private let tools: Tools
   @Environment(\.dismiss) private var dismiss
   @Environment(\.dynamicTypeSize) private var textSize
 
   init(
-    _ title: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content,
-    @ViewBuilder buttons: () -> Buttons
+    _ title: LocalizedStringKey, id: String, isList: Bool = false,
+    @ViewBuilder content: () -> Content,
+    @ViewBuilder buttons: () -> Buttons = { EmptyView() },
+    @ViewBuilder tools: () -> Tools = { EmptyView() }
   ) {
     self.title = title
     self.id = id
+    self.isList = isList
     self.content = content()
     self.buttons = buttons()
+    self.tools = tools()
   }
 
   var body: some View {
     ScrollView {
-      content.padding(.top, Compat.isPhone ? 0 : Space.xxl).padding(.bottom, Space.xl)
+      content.padding(.top, Compat.isPhone || isList ? 0 : Space.xxl).padding(.bottom, Space.xl)
+        .pageWidth()
       if textSize.isAccessibilitySize { StepButtons { buttons }.padding(.bottom, Space.xl) }
     }
     .safeAreaBar(edge: .top, spacing: 0) {
@@ -97,6 +104,8 @@ struct SidePage<Content: View, Buttons: View>: View {
           RoundButton("Back", "chevron.left", id: "header.back") { dismiss() }
         }
         TitlePill(title)
+      } trailing: {
+        tools
       }
       .padding(.bottom, Space.tight)
     }

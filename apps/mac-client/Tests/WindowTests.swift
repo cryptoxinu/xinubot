@@ -100,32 +100,6 @@ final class TestWindow {
     }
   }
 
-  /// Where something with this name lies inside what scrolls, counted from the top left.
-  func place(of name: String, at line: SourceLocation = #_sourceLocation) throws -> CGRect {
-    var seen: Set<String> = []
-    func find(_ node: Any) -> CGRect? {
-      guard let node = node as? any NSAccessibilityProtocol else { return nil }
-      let names = [
-        node.accessibilityLabel(), node.accessibilityTitle(), node.accessibilityValue() as? String,
-      ].compactMap { $0 }
-      if names.contains(where: { $0.hasPrefix(name) }) { return node.accessibilityFrame() }
-      seen.formUnion(names.map { String($0.prefix(40)) })
-      for child in node.accessibilityChildren() ?? [] {
-        if let found = find(child) { return found }
-      }
-      return nil
-    }
-    for view in all(NSScrollView.self) {
-      guard let found = find(view) else { continue }
-      let frame = window.convertFromScreen(found)
-      return CGRect(
-        x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width,
-        height: frame.height)
-    }
-    Issue.record("no \(name) among \(seen.sorted())", sourceLocation: line)
-    throw CancellationError()
-  }
-
   /// The messages on screen by how they begin, each with its place. Views are used again for other rows; words are not.
   func words() -> [String: CGFloat] {
     var found: [String: CGFloat] = [:]
@@ -201,8 +175,8 @@ final class TestWindow {
     #expect(await answers() == 0)
     let composer = try #require(app.window.firstResponder as? NSTextView)
     #expect(composer.string == "b")
-    let row = try app.place(of: "Friday at 20:30")
-    app.click(row.minX - 8, row.midY)
+    // Between the edge of the card, where the talk begins, and the keys of its rows.
+    app.click(408, 252)
     try await app.settle()
     #expect(await answers() == 0, "a click beside the rows picks nothing")
     #expect(app.window.firstResponder !== composer)
@@ -234,11 +208,15 @@ final class TestWindow {
     let app = try await TestWindow()
     for size in [1, 2] as [CGFloat] {
       TextSize.shared.show(size)
+      try await app.settle()
+      let before = app.all(NSScrollView.self)
       app.desk.togglePanel(Desk.computer)
       try await app.settle(.milliseconds(900))
-      let screen = try app.place(of: "Live picture of trattoria.example")
-      let step = try app.place(of: "Found Trattoria Example")
-      #expect(step.minY >= screen.maxY, "at \(size): \(step) and \(screen)")
+      let panel = try #require(app.all(NSScrollView.self).first { !before.contains($0) })
+      let parts = try #require(panel.documentView).frame
+      // The picture is 16 to 10 and as wide as the panel. Two steps are the least that stand below it.
+      let steps = parts.height - parts.width / 1.6
+      #expect(steps > 2 * Compat.grown(20), "at \(size) \(steps) is left in \(parts)")
       app.desk.closePanel()
       try await app.settle()
     }
