@@ -10,6 +10,7 @@ import type {
 } from '@cantoo/pdf-lib';
 import { short } from '../answer.ts';
 import { format } from '../decimal.ts';
+import { currencyOf } from '../formats.ts';
 import { DocFault, needsApp, wrong } from '../limits.ts';
 import { fontFile, signsFile } from '../make/fonts.ts';
 import { hasFromRight } from '../make/letters.ts';
@@ -162,8 +163,8 @@ export async function fillPdf(
   const hold = async (name: string, value: string, shown: string): Promise<string> => {
     const field = form.getTextField(name);
     const { font, lacks } = await fontFor(shown);
-    // A currency without a letter here is left out, and the signs of the number stay as the form has them.
-    const seen = lacks.length === 0 ? shown : shown.replaceAll(/\p{L}+\.?|[^\d.,'()%-]/gu, '');
+    const seen = lacks.length === 0 ? shown : withoutSign(shown);
+    if (lacks.length > 0 && !/\p{L}/u.test(seen)) notes.push(lacksUnit(name, lacks));
     field.acroField.setValue(l.PDFHexString.fromText(seen));
     if (!fits(l, form, name, seen, font)) notes.push(tooLong(name));
     if (!isKept) keep(name, 'DA');
@@ -293,6 +294,17 @@ const readsAsOne = (name: string): string =>
   `the text for "${short(name, 80)}" reads as a signature, which only the owner fills in. Fill in the others without it`;
 const isStuck = (name: string): string =>
   `the signature in "${short(name, 80)}" is held in a way that cannot be taken out here, so a change would stand above it. Tell the owner so in one sentence and ask for a blank form`;
+const lacksUnit = (name: string, lacks: readonly string[]): string =>
+  `"${short(name, 80)}" shows its number without what it counts, as there is no letter here for ${[...new Set(lacks)].slice(0, 10).join(' ')}. Tell the owner, who can add it.`;
+/**
+ * A number whose sign for the currency no font here has: with the three letters of the currency, as `TRY 120`, since a sum
+ * without its currency is another one. The signs of the number stay as the form has them.
+ */
+function withoutSign(shown: string): string {
+  const number = shown.replaceAll(/\p{L}+\.?|[^\d.,'()%-]/gu, '');
+  const code = currencyOf(shown.replaceAll(/[\d.,'()%\s-]/g, ''));
+  return code === null || !/^[A-Z]{3}$/.test(code) ? number : `${code} ${number}`;
+}
 const tooLong = (name: string): string =>
   `The text for "${short(name, 80)}" is longer than its field shows. The whole of it is in the field, and on paper its end is missing.`;
 

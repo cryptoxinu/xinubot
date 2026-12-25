@@ -26,12 +26,14 @@ export const LOCAL_UNIT = 'local currency';
 const CURRENCIES: Record<string, string> = {
   ...{ '€': 'EUR', '£': 'GBP', US$: 'USD', CA$: 'CAD', C$: 'CAD', A$: 'AUD', zł: 'PLN', Kč: 'CZK' },
   ...{ 'Fr.': 'CHF', SFr: 'CHF', 'SFr.': 'CHF', '₹': 'INR', '₽': 'RUB', '₺': 'TRY', '₴': 'UAH', '₩': 'KRW' },
+  ...{ '₪': 'ILS', '₫': 'VND', '₦': 'NGN', '₱': 'PHP', '฿': 'THB', '₸': 'KZT', '₾': 'GEL', '₼': 'AZN' },
+  ...{ '₲': 'PYG', '₡': 'CRC', '₵': 'GHS', '₮': 'MNT', '֏': 'AMD', '₭': 'LAK', '৳': 'BDT' },
 };
 const SIGNS = '$¥';
 const CODES = new Set(
   (
-    'AED ARS AUD BGN BRL CAD CHF CLP CNY COP CZK DKK EGP EUR GBP HKD HUF IDR ILS INR ISK JPY KRW MXN MYR NGN NOK ' +
-    'NZD PHP PKR PLN QAR RON RSD RUB SAR SEK SGD THB TRY TWD UAH USD VND ZAR'
+    'AED AMD ARS AUD AZN BDT BGN BRL CAD CHF CLP CNY COP CRC CZK DKK EGP EUR GBP GEL GHS HKD HUF IDR ILS INR ISK ' +
+    'JPY KRW KZT LAK MNT MXN MYR NGN NOK NZD PHP PKR PLN PYG QAR RON RSD RUB SAR SEK SGD THB TRY TWD UAH USD VND ZAR'
   ).split(' '),
 );
 const DOLLARS: Record<string, string> = { '1009': 'CAD', c0c: 'CAD', c09: 'AUD', '1409': 'NZD' };

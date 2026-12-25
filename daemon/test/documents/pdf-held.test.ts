@@ -404,6 +404,13 @@ test('pdf.parents: what stands over a field says how it is shown and worked out,
   const worked = await madeForm(under({ C: calculation('SUM', ['a']) }, 'sum'));
   assert.equal((await valuesIn((await filled(worked, { a: '7' })).next)).get('over.sum'), '7');
 });
+/** Signs that the fonts of the checkout lack. Some are in a font that every Mac has. */
+const LETTERS: Record<string, { name: string; isOnMac: boolean } | undefined> = {
+  ...{ '\u20ba': { name: 'TRY', isOnMac: true }, '\u20bd': { name: 'RUB', isOnMac: true } },
+  ...{ '\u20b9': { name: 'INR', isOnMac: true }, '\u20aa': { name: 'ILS', isOnMac: true } },
+  ...{ '\u0e3f': { name: 'THB', isOnMac: false }, '\u20b8': { name: 'KZT', isOnMac: false } },
+  ...{ '\u20be': { name: 'GEL', isOnMac: false }, '\u20bc': { name: 'AZN', isOnMac: false } },
+};
 test('pdf.currencies: forms in every currency can be filled, and show their sign', async () => {
   const signs = [
     ' z\u0142',
@@ -416,6 +423,10 @@ test('pdf.currencies: forms in every currency can be filled, and show their sign
     ' Ft',
     ' \u00a3',
     ' \u20ac',
+    ' \u0e3f',
+    ' \u20b8',
+    ' \u20be',
+    ' \u20bc',
   ];
   const all: Record<string, Made> = {};
   for (const [i, sign] of signs.entries()) {
@@ -430,9 +441,10 @@ test('pdf.currencies: forms in every currency can be filled, and show their sign
   );
   for (const [i, sign] of signs.entries())
     for (const name of [`a${i}`, `s${i}`]) {
-      // The signs that Arial lacks are in a font that every Mac has, and another machine shows the number without them.
-      const isKnown = !/[\u20ba\u20bd\u20b9\u20aa]/.test(sign) || signsFile() !== null;
-      const shows = `1.500,50${isKnown ? sign : ''}`;
+      // Where no font here has the sign, its three letters stand before the number: no sum is without its currency.
+      const code = LETTERS[sign.trim()];
+      const isDrawn = code === undefined || (code.isOnMac && signsFile() !== null);
+      const shows = isDrawn ? `1.500,50${sign}` : `${code.name} 1.500,50`;
       assert.equal(after.get(name)?.trim(), shows);
       assert.equal(pictures.get(name)?.join('').trim(), shows);
     }
