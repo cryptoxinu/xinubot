@@ -290,6 +290,8 @@ export async function policyStart(
       f.abandon();
       running = null;
       await rest();
+      // Nor does it wake again. Else each kill leaves one more that tries its closed database for ever.
+      clock.forget();
       await files();
       await start();
     },
