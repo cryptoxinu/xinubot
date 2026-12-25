@@ -746,7 +746,6 @@ export class BackupRunner {
     const whole = left.filter((name) => index.sets.has(name));
     const over = whole.filter((n) => n !== best).slice(0, Math.max(0, whole.length - UNFINISHED_MAX + 1));
     const stays = new Set(left);
-    let refusal: unknown = null;
     for (const name of [...left.filter((n) => !index.sets.has(n)), ...over]) {
       goOn(r.signal);
       try {
@@ -756,14 +755,13 @@ export class BackupRunner {
         stays.delete(name);
       } catch (e) {
         if (reasonOf(e) !== 'destination_unreadable') throw e;
-        refusal = e;
       }
     }
     index.save();
     store().tx((t) => noteUnfinished(t, [...stays], clock.now()));
     const removed = over.filter((name) => !stays.has(name));
     if (removed.length > 0) this.#audit({ did: 'prune', sets: removed });
-    if (stays.size >= UNFINISHED_MAX) throw refusal ?? trouble('destination_unreadable');
+    if (stays.size >= UNFINISHED_MAX) throw trouble('destination_unreadable');
   }
 
   async #publishTwice(r: Run, reason: Reason, index: BackupIndex): Promise<Published> {
@@ -1100,6 +1098,11 @@ export class BackupRunner {
       files.has('manifest.age') && !gone.includes(name) ? [name] : [],
     );
     const needed = gone.length === 0 && isTidy ? null : await this.#neededBy(r, index, stays);
+    // Forgotten before any set goes: when this is cut, the next clearing meets files that it does not know, and goes on.
+    if (needed !== null) {
+      for (const [plain, b] of index.blobs) if (!needed.has(blobName(b.stored))) index.blobs.delete(plain);
+      index.save();
+    }
     for (const set of gone) {
       await removeSet(to, set);
       index.sets.delete(set);
@@ -1111,7 +1114,6 @@ export class BackupRunner {
     if (needed === null) return half.length > 0;
     const unnamed = there.filter((f) => !needed.has(f.name));
     for (const { name } of unnamed) await r.place.to.remove(requireStoredName(name));
-    for (const [plain, b] of index.blobs) if (!needed.has(blobName(b.stored))) index.blobs.delete(plain);
     for (const names of [index.bad, index.gone])
       for (const stored of names.keys()) if (!needed.has(blobName(stored))) names.delete(stored);
     index.save();
