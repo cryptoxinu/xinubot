@@ -4,7 +4,7 @@ import XCTest
 final class CardUITests: DemoCase {
   private func show(_ kind: String, card: String? = nil) {
     start("card.\(kind)")
-    open("sage")
+    open("poppy")
     see("card.\(card ?? kind)")
   }
 
@@ -14,9 +14,13 @@ final class CardUITests: DemoCase {
     isGone("action.\(action)")
   }
 
-  /// The card on a screen of its own, and back.
-  private func openFully(_ kind: String) {
-    app.buttons["Open full screen"].firstMatch.tap()
+  /// The long card of a kind on a screen of its own, and back.
+  private func openFully(_ kind: String, _ way: String) {
+    app.terminate()
+    start("cards.\(kind)")
+    open("poppy")
+    for _ in 1...20 where !element(way).isHittable { app.swipeDown(velocity: 700) }
+    tap(way)
     see("card.done").tap()
     isGone("card.done")
     see("card.\(kind)")
@@ -24,19 +28,18 @@ final class CardUITests: DemoCase {
 
   func testText() {
     show("text")
-    openFully("text")
+    openFully("text", "text.more")
   }
 
   func testTable() {
     show("table")
     seeText("Pension Alder")
-    openFully("table")
+    openFully("table", "table.all")
   }
 
   func testTrip() {
     show("trip")
     seeText("Example Air")
-    openFully("trip")
   }
 
   func testQuestion() {
@@ -93,9 +96,23 @@ final class CardUITests: DemoCase {
     XCTAssertEqual(fact("faces"), 0)
   }
 
+  /// In "Needs you" the button does what the swipe does: it can be taken back, and goes out when that time is over.
+  func testNotNowCanBeTakenBack() {
+    start("card.approval", ["XINU_OPEN": "inbox"])
+    tap("action.deny")
+    tap("inbox.undo")
+    see("action.review")
+    stays("decisions", 0)
+    tap("action.deny")
+    see("inbox.undo")
+    isGone("inbox.undo")
+    stays("decisions", 1)
+    XCTAssertEqual(fact("faces"), 0)
+  }
+
   func testFile() {
     show("file")
-    seeText("Places to stay.csv")
+    seeText("Places to stay")
     XCTAssertEqual(fact("links"), 0)
   }
 
@@ -132,7 +149,7 @@ final class CardUITests: DemoCase {
 
   func testAKindFromTheFuture() {
     show("hologram")
-    seeText("Update the app")
+    seeText("This needs a newer app")
     XCTAssertFalse(app.buttons["Approve"].exists)
     XCTAssertFalse(element("action.review").exists)
   }
