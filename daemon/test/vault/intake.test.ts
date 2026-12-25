@@ -169,7 +169,7 @@ test('intake.net_stays: a later try keeps what the net found once', async (t) =>
         tx
           .prepare(
             `INSERT INTO vault_versions SELECT item_id, version + 1, envelope, host_wrap, blob, fields, hint, plain,
-               created_at FROM vault_versions`,
+               created_at, offered FROM vault_versions`,
           )
           .run([]),
       );

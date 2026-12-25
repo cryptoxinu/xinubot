@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { HomeView } from '../../src/bots/home-repo.ts';
+import { changeOf } from '../../src/tasks/teach/change.ts';
+import { learntLine } from '../../src/tasks/teach/receipt.ts';
+import { confirmed, voiced } from '../../src/tasks/teach/voice.ts';
+import type { TaskJson } from '../../src/tasks/schema/types.ts';
+import { filesOf } from '../../src/tasks/teach/files.ts';
+import { lossOf } from '../../src/tasks/teach/loss.ts';
+import { NO_PLACES, TRAVEL, TRAVEL_WRITTEN, made, typed } from './words.ts';
+
+test('receipt-by-code: the receipt of the drawn example is made from the task', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const coded = { ...task, sources: task.sources.map((s, i) => (i < 2 ? s : { ...s, items: ['vlt_1'] })) };
+  assert.equal(
+    learntLine(coded),
+    'Learnt as **Trip search**: award seats at Larkwing, fares on Farefinch, cars at Rondo, Kestrel and Wayline with your codes, then one pick. Give me a place and dates.',
+  );
+});
+
+test('a task that looks nowhere says its first step', () => {
+  const said = [
+    typed('When I say "morning round", open my calendar, read the unread mails and tell me what matters.'),
+  ];
+  assert.equal(
+    learntLine(made(said).task),
+    'Learnt as **Morning round**: open your calendar and 2 more steps.',
+  );
+});
+
+test('a change is confirmed in the voice of the bot', () => {
+  for (const [said, line] of [
+    ['Always skip basic economy.', 'No basic economy from now on.'],
+    ['not Hertz any more', 'No Hertz from now on.'],
+    ['Also check Google Flights.', 'Google Flights too from now on.'],
+    ['no more red-eye flights please', 'No red-eye flights from now on.'],
+    ['always show my total price', 'From now on: always show your total price.'],
+  ] as const)
+    assert.equal(confirmed(said), line);
+});
+
+test('only the person changes, and never a word inside an address', () => {
+  assert.equal(voiced('Whenever I ask you to log into point.me'), 'Whenever you ask me to log into point.me');
+  assert.equal(voiced('use my card at we.example/me'), 'use your card at we.example/me');
+});
+
+const after = (task: TaskJson, words: string): ReturnType<typeof changeOf> =>
+  changeOf(task, [typed(words, 'msg_2')], { messageId: 'msg_2', start: 0, end: words.length }, NO_PLACES);
+/** How much of what the owner had said goes with a change, as the one check of it counts. */
+const lost = (was: TaskJson, is: TaskJson | undefined): string[] => {
+  const files = new Map(filesOf('primary', was, 'personal').map((f) => [f.path, f.text]));
+  const view = { read: (path: string) => files.get(path) ?? null } as unknown as HomeView;
+  return lossOf(view, is === undefined ? [] : filesOf('primary', is, 'personal')).words;
+};
+const labels = (t: TaskJson | undefined): string[] => (t?.sources ?? []).map((s) => s.label);
+
+test('a place goes, comes and takes the place of another by being said', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const without = after(task, 'Not Rondo any more.');
+  assert.deepEqual(labels(without?.task), [
+    'award seats at Larkwing',
+    'fares on Farefinch',
+    'Kestrel',
+    'Wayline',
+  ]);
+  assert.equal(lost(task, without?.task).length, 1);
+  assert.ok(labels(after(task, 'Also check Google Flights.')?.task).includes('Google Flights'));
+  const other = labels(after(task, 'Take Skylark instead of Wayline.')?.task);
+  assert.ok(other.includes('Skylark') && !other.includes('Wayline'));
+});
+
+test('a rule is added once, the same limit said anew takes the place of the old one, and more room is a loosening', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const first = after(task, 'Never above 900 euros.');
+  assert.equal(first?.task.rules.length, 2);
+  const less = after(first?.task ?? task, 'Never above 700 euros.');
+  assert.deepEqual([less?.task.rules.length, lost(first?.task ?? task, less?.task)], [2, []]);
+  const more = after(first?.task ?? task, 'Never above 1.200 euros.');
+  assert.deepEqual([more?.task.rules.length, lost(first?.task ?? task, more?.task).length], [2, 1]);
+  assert.deepEqual(more?.task.rules[1]?.check, {
+    kind: 'limit',
+    field: 'price',
+    op: 'max',
+    value: '1200 EUR',
+  });
+});
+
+test('a rule goes by being said, and code asks when it is not clear which', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const gone = after(task, 'Forget the rule about booking.');
+  assert.deepEqual([gone?.task.rules.length, lost(task, gone?.task).length], [0, 1]);
+  assert.equal(after(task, 'Drop the rule about luggage.'), null);
+});

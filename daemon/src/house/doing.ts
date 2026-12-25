@@ -4,7 +4,7 @@ import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Cause, Started, Target } from './acts.ts';
-import { type CardParts, UNDO_MS, houseCard, outcomeLine } from './cards.ts';
+import { type CardParts, type Says, UNDO_MS, houseCard, outcomeLine } from './cards.ts';
 import { classOf } from './classes.ts';
 import type { House } from './house.ts';
 import { LIGHT, asActs, stateOf } from './model.ts';
@@ -15,7 +15,7 @@ import { cutOff, isOffNow, together } from './words.ts';
 /** Things that are done by one wish. `says`: of a scene, or of what is set back, which is no one value for all. */
 export interface Group {
   targets: readonly Target[];
-  says?: { sent: string; done: string };
+  says?: Says;
   /** They seem to be so already. The card speaks of them only when they do not do it. */
   isBeside?: true;
 }

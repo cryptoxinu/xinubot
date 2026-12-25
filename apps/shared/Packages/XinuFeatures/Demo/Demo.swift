@@ -17,6 +17,10 @@
       case talks
       case empty
       case unpaired
+      /// Atlas was taught a trip search, and has picked up one thing by itself.
+      case tasks
+      /// Under an answer: a newer password, one in other people's words, and a rule that one bot has of its own.
+      case receipts
       /// A screen of the design with its own talk.
       case scene(String)
       /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
@@ -29,6 +33,8 @@
         case "talks": self = .talks
         case "empty": self = .empty
         case "unpaired": self = .unpaired
+        case "tasks": self = .tasks
+        case "receipts": self = .receipts
         case _ where name.hasPrefix("scene."): self = .scene(String(name.dropFirst(6)))
         case _ where name.hasPrefix("card."):
           self = .card(CardKind(rawValue: String(name.dropFirst(5))))
@@ -123,6 +129,8 @@
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
+      case .tasks: await DemoTalks(daemon).teach()
+      case .receipts: await DemoTalks(daemon).receipts()
       case .scene(let name): await DemoScenes(daemon).fill(name)
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)

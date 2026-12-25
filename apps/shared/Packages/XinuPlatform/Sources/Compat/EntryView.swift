@@ -19,17 +19,20 @@ public struct EntryView {
   @Binding var text: String
   let label: String
   let maxLines: Int
+  /// How often the app has asked the owner to write here. Each new time the field takes the keyboard.
+  let calls: Int
   let onChange: (TextChange) -> Void
   /// Return on a hardware keyboard. Shift and Return make a new line.
   let onSubmit: () -> Void
 
   public init(
-    text: Binding<String>, label: String, maxLines: Int = 8,
+    text: Binding<String>, label: String, maxLines: Int = 8, calls: Int = 0,
     onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void
   ) {
     _text = text
     self.label = label
     self.maxLines = maxLines
+    self.calls = calls
     self.onChange = onChange
     self.onSubmit = onSubmit
   }
@@ -42,6 +45,12 @@ extension EntryView.Coordinator {
     isTelling = true
     defer { isTelling = false }
     parent.text = text
+  }
+
+  /// Whether the app asks for words that it had not asked for before.
+  fileprivate func isCalled(_ calls: Int) -> Bool {
+    defer { answered = calls }
+    return calls > answered
   }
 }
 
@@ -70,6 +79,7 @@ extension EntryView.Coordinator {
 
     public func updateUIView(_ view: EntryTextView, context: Context) {
       context.coordinator.parent = self
+      if context.coordinator.isCalled(calls) { Task { _ = view.becomeFirstResponder() } }
       guard !context.coordinator.isTelling else { return }
       if view.text != text, view.markedTextRange == nil { view.text = text }
     }
@@ -92,6 +102,7 @@ extension EntryView.Coordinator {
     public final class Coordinator: NSObject, UITextViewDelegate, UITextPasteDelegate {
       var parent: EntryView
       fileprivate var isTelling = false
+      fileprivate var answered = 0
       private var pasting = false
 
       init(_ parent: EntryView) { self.parent = parent }
@@ -176,6 +187,7 @@ extension EntryView.Coordinator {
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
+      if context.coordinator.isCalled(calls) { Task { view.window?.makeFirstResponder(view) } }
       guard !context.coordinator.isTelling else { return }
       if view.string != text, !view.hasMarkedText() { view.string = text }
     }
@@ -198,6 +210,7 @@ extension EntryView.Coordinator {
     public final class Coordinator: NSObject, NSTextViewDelegate {
       var parent: EntryView
       fileprivate var isTelling = false
+      fileprivate var answered = 0
 
       init(_ parent: EntryView) { self.parent = parent }
 

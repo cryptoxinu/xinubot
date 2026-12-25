@@ -328,10 +328,16 @@ struct ActionBar: View {
           Text(exactly: action.title)
         }
       } else {
-        WordButton(action.style == .destructive ? .danger : .quiet, id: id) {
+        let isQuiet = action.symbol == nil
+        WordButton(action.style == .destructive ? .danger : isQuiet ? .quiet : .ink, id: id) {
           tap(action)
         } words: {
-          Text(exactly: action.title)
+          HStack(spacing: Space.xs) {
+            if let symbol = action.symbol {
+              Image(systemName: symbol).font(Letters.wordSymbol).accessibilityHidden(true)
+            }
+            Text(exactly: action.title)
+          }
         }
       }
     }

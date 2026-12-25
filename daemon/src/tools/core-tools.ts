@@ -107,7 +107,7 @@ export function coreToolsModule(o: {
       h.extend('devices', (d) => d.onDisowned((t, { devices }) => folders.close(t, devices)));
 
       const tools = [
-        askOwnerTool({ store: () => h.store }),
+        askOwnerTool({ store: () => h.store, tasks: () => h.optional('tasks') }),
         askSecretTool({ store: () => h.store, labels: parts.labels }),
         ...[filesTool(parts), filesWriteTool(parts)],
       ];

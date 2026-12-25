@@ -16,9 +16,7 @@ import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { sealFor } from '../support/vault-keys.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 
-/** When a device was last there is noted once a minute at most, whatever it asks for. */
-const withoutContact = (row: object): object => ({ ...row, last_seen_at: null });
-/** All that a request can change, but the stored answers. */
+/** All that a request can change, but the stored answers, and when a device was last seen: once a minute that is any contact. */
 const effects = (g: FakeGateway): unknown => [
   ...[
     'events',
@@ -34,7 +32,7 @@ const effects = (g: FakeGateway): unknown => [
     'vault_versions',
     'vault_takes',
     'vault_keys',
-  ].map((table) => g.rows(`SELECT * FROM ${table}`).map(withoutContact)),
+  ].map((table) => g.rows(`SELECT * FROM ${table}`).map((row) => ({ ...row, last_seen_at: null }))),
   // The engine may be told twice, since only a change in the database makes it do anything.
   [...new Set(g.engine.told)],
   [...g.mac.calls],
@@ -112,6 +110,11 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
     'POST /vault/items/{id}/put-back': async () => {
       const { messageId } = await x.say(g.thread(), 'the door code is 4471');
       return [`/vault/items/${x.items().find((i) => i.kind === 'code')?.id}/put-back`, { messageId }];
+    },
+    'POST /vault/items/{id}/use': async () => {
+      await x.say(g.thread(), 'my password for https://point.me is marmaladejar7');
+      const { messageId } = await x.say(g.thread(), '> my password for https://point.me is kettledrum55');
+      return [`/vault/items/${x.items().find((i) => i.kind === 'login')?.id}/use`, { messageId }];
     },
     'POST /vault/items/{id}/forget': async () => {
       await x.say(g.thread(), 'the alarm code is 9082');
