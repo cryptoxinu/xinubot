@@ -17,8 +17,7 @@ public struct ThreadScreen: View {
   private let openThread: (ThreadId) -> Void
   private let openBot: () -> Void
   @State private var isAtEnd = true
-  /// The end stays in view while the thread grows. Only the owner's own finger stops that.
-  @State private var follows = true
+  @State private var end = KeptEnd()
   @State private var scroll = ScrollPhase.idle
   @State private var place = KeptPlace()
   @State private var kept: CGFloat = 0
@@ -116,7 +115,7 @@ public struct ThreadScreen: View {
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
     .onScrollPhaseChange { _, phase, context in
       scroll = phase
-      if phase == .idle { follows = isAtEnd }
+      if phase == .idle, end.rests(isAtEnd: isAtEnd) { toEnd() }
       loadOlder(near: context.geometry.contentOffset.y)
     }
     .scrollDismissesKeyboard(.interactively)
@@ -130,9 +129,10 @@ public struct ThreadScreen: View {
       keepPlace(old, edges)
       isAtEnd = edges.isAtEnd
       if isMoved {
-        follows = edges.isAtEnd
+        end.moved(isAtEnd: edges.isAtEnd)
       } else if follows, old.room != edges.room {
         // The keyboard comes, and the talk goes up together with it.
+        end.go()
         withAnimation(Motion.keyboard) { position.scrollTo(edge: .bottom) }
       } else if follows, old.length != edges.length {
         position.scrollTo(edge: .bottom)
@@ -168,6 +168,7 @@ public struct ThreadScreen: View {
     withTransaction(transaction) { position.scrollTo(y: next + edges.top) }
   }
 
+  private var follows: Bool { end.follows }
   /// The owner moves the talk, or it still runs on from that.
   private var isMoved: Bool { isHeld || scroll == .decelerating }
   /// A finger that is down holds the rows it touches, so nothing comes in above them until it lifts.
@@ -179,7 +180,7 @@ public struct ThreadScreen: View {
   }
 
   private func toEnd() {
-    follows = true
+    end.go()
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) { position.scrollTo(edge: .bottom) }
   }
 
