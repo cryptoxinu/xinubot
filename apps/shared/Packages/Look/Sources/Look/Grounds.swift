@@ -121,6 +121,11 @@ extension View {
       .ground(.field)
   }
 
+  /// The system draws the button that pastes, and lets only these three be chosen.
+  public func pasteLook() -> some View {
+    buttonBorderShape(.capsule).tint(Tint.ink).controlSize(.large)
+  }
+
   /// Every sheet of the app: its grabber, its corners and its ground.
   public func sheetLook() -> some View {
     presentationDragIndicator(.visible).presentationCornerRadius(Corner.sheet)
