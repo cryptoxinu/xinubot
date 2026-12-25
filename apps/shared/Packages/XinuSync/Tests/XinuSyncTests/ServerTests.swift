@@ -53,8 +53,11 @@
       let first = try await App(Cuts(), mirror: FolderVault(folder: folder))
         .pair(.first, try await server.code())
       let talk = try await first.newThread(bot: "primary", space: "work").id
-      let data = Data("some notes".utf8)
-      let file = try await first.attach(data, name: "notes.txt", mediaType: "text/plain")
+      let data = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
+      let source = folder.appending(path: "film.mov")
+      try data.write(to: source)
+      let file = try await first.attach(
+        contentsOf: source, name: "film.mov", mediaType: "video/quicktime")
       try await first.send([.attachment(file)], in: talk)
       await first.ownerState.type(unsent("half a thought"), in: talk)
       let second = try await App(Cuts()).pair(.first, try await server.code())
@@ -361,7 +364,9 @@
           keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(),
           session: TestSession()),
         identities: identities,
-        transport: { host in URLSessionTransport(host: host).map { Cutting(inner: $0, cuts: cuts) }
+        transport: { place, _ in
+          guard case .name(let host) = place else { return nil }
+          return URLSessionTransport(host: host).map { Cutting(inner: $0, cuts: cuts) }
         })
     }
 
@@ -466,7 +471,7 @@
     func send(_ request: WireRequest) async throws -> WireAnswer {
       var request = request
       if request.path.hasSuffix("/hello"), let range = cuts.range {
-        let hello = try JSONDecoder().decode(HelloRequest.self, from: request.body)
+        let hello = try JSONDecoder().decode(HelloRequest.self, from: request.body.whole())
         request = WireRequest(
           method: request.method, path: request.path, headers: request.headers,
           body: try JSONEncoder().encode(HelloRequest(nonce: hello.nonce, protocol: range)))
@@ -491,6 +496,10 @@
       await inner.endUpload(name)
       cuts.note()
     }
+    func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+      try await inner.fetch(request, to: file)
+    }
+
     func open(_ request: WireRequest) async throws -> any Socket {
       let socket = try await inner.open(request)
       cuts.add(socket)

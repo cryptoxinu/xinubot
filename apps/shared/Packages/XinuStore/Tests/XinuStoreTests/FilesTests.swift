@@ -28,6 +28,13 @@ import XinuProtocol
     return event(seq, .messageCreated(MessageCreated(message: message)), in: id)
   }
 
+  /// A file that was fetched, whose bytes are its name.
+  private func seen(_ sha: String, in store: Store, since purges: Int) throws {
+    let file = try store.newFile()
+    try Data(sha.utf8).write(to: file)
+    try store.keepSeenFile(movedFrom: file, as: sha, since: purges)
+  }
+
   /// The daemon names a file in a word of its own, which says nothing to this device. The message says it.
   @Test func aPurgeTakesThePicturesOfWhatItTakes() async throws {
     defer { clean() }
@@ -41,7 +48,7 @@ import XinuProtocol
       said(2, shared, in: otherThread),
     ])
     for name in [gone, shared, left] {
-      try store.keepSeenFile(Data(name.utf8), as: name, since: store.purges)
+      try seen(name, in: store, since: store.purges)
     }
     let open = try store.viewerCopy(Data("x".utf8), named: "gone.jpg")
     let before = store.purges
@@ -59,7 +66,7 @@ import XinuProtocol
     #expect(store.file(left) == nil)
     #expect(!FileManager.default.fileExists(atPath: open.path))
     // A fetch that began before the purge brings nothing back.
-    try store.keepSeenFile(Data(gone.utf8), as: gone, since: before)
+    try seen(gone, in: store, since: before)
     #expect(!names().contains(gone))
     try store.close()
   }

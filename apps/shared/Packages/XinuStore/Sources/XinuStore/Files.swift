@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GRDB
 import Synchronization
@@ -13,6 +14,8 @@ final class Files: Sendable {
   private let seen: URL?
   /// Copies for the viewer of the system, which opens files only. They end with the viewer, or else with the store.
   private let viewer: URL
+  /// Files that are not whole yet. None outlives the store.
+  private let coming: URL
   private struct State {
     /// The own files of a store without a disk.
     var memory: [String: Data] = [:]
@@ -30,8 +33,11 @@ final class Files: Sendable {
     seen = folder?.appending(path: "seen", directoryHint: .isDirectory)
     viewer = (folder ?? FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
       .appending(path: "viewer", directoryHint: .isDirectory)
-    // The app may have ended while the viewer was open.
+    coming = viewer.deletingLastPathComponent().appending(
+      path: "coming", directoryHint: .isDirectory)
+    // The app may have ended while the viewer was open, or while a file was on its way.
     closeViewer()
+    try? FileManager.default.removeItem(at: coming)
     for place in [own, seen].compactMap(\.self) {
       try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
     }
@@ -39,8 +45,29 @@ final class Files: Sendable {
 
   func read(_ sha: String) -> Data? {
     if let data = state.withLock({ $0.memory[sha] }) { return data }
-    return [own, seen].compactMap { url(sha, in: $0) }.lazy.compactMap { try? Data(contentsOf: $0) }
-      .first
+    // Not read in before somebody looks at it, however large it is.
+    return [own, seen].compactMap { url(sha, in: $0) }.lazy.compactMap {
+      try? Data(contentsOf: $0, options: .mappedIfSafe)
+    }.first
+  }
+
+  /// A place for a file that is on its way.
+  func new() throws -> URL {
+    try FileManager.default.createDirectory(at: coming, withIntermediateDirectories: true)
+    return coming.appending(path: UUID().uuidString)
+  }
+
+  func keepSeen(movedFrom source: URL, as sha: String) throws {
+    guard let url = url(sha, in: seen) else { return }
+    try move(source, to: url)
+    boundSeen(to: Self.mostSeen)
+  }
+
+  /// In one step, also over one that is there already.
+  private func move(_ source: URL, to url: URL) throws {
+    guard rename(source.path(percentEncoded: false), url.path(percentEncoded: false)) == 0 else {
+      throw CocoaError(.fileWriteUnknown)
+    }
   }
 
   /// Where an own file lies, or nil without a disk.
@@ -59,12 +86,6 @@ final class Files: Sendable {
       try data.write(to: url, options: .atomic)
     }
     state.withLock { _ = $0.fresh.insert(sha) }
-  }
-
-  func keepSeen(_ data: Data, as sha: String) throws {
-    guard let url = url(sha, in: seen) else { return }
-    try data.write(to: url, options: .atomic)
-    boundSeen(to: Self.mostSeen)
   }
 
   /// The message that took it is with the daemon. It stays to be shown, so that it is never fetched again.
@@ -145,6 +166,7 @@ final class Files: Sendable {
   }
 
   func closeViewer() {
+    // A store without a disk has a folder of its own for this.
     let isAlone = own == nil
     try? FileManager.default.removeItem(at: isAlone ? viewer.deletingLastPathComponent() : viewer)
   }
@@ -152,7 +174,9 @@ final class Files: Sendable {
   func dropAll() {
     closeViewer()
     state.withLock { $0 = State() }
-    for place in [own, seen].compactMap(\.self) { try? FileManager.default.removeItem(at: place) }
+    for place in [own, seen, coming].compactMap(\.self) {
+      try? FileManager.default.removeItem(at: place)
+    }
   }
 
   func ownNames() -> [String] {
@@ -180,9 +204,12 @@ extension Store {
   /// How often something was purged. What was fetched meanwhile may be what went.
   public var purges: Int { files.purges }
 
+  /// A place for a file that is on its way. Whoever asked removes what is left there.
+  public func newFile() throws -> URL { try files.new() }
+
   /// Keeps what was fetched, so that it need not be fetched again. Not when a purge came since `purges` was read.
-  public func keepSeenFile(_ data: Data, as sha: Sha256, since purges: Int) throws {
-    if files.purges == purges { try files.keepSeen(data, as: sha) }
+  public func keepSeenFile(movedFrom url: URL, as sha: Sha256, since purges: Int) throws {
+    if files.purges == purges { try files.keepSeen(movedFrom: url, as: sha) }
   }
 
   public func viewerCopy(_ data: Data, named name: String) throws -> URL {

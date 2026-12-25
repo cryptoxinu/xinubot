@@ -127,6 +127,7 @@ public final class Workspace {
     await engine.stop()
     await uploads.stop()
     talks = [:]
+    await engine.daemon.transport.close()
     try? store.close()
   }
 
@@ -259,7 +260,8 @@ public final class Workspace {
     return try await engine.older(thread, before: seq)
   }
 
-  /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused.
+  /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused. They lie on the
+  /// disk, and the system reads in what is looked at.
   @concurrent nonisolated public func blob(_ sha: Sha256) async throws -> Data {
     try await blob(sha, isUnasked: false)
   }
@@ -272,9 +274,13 @@ public final class Workspace {
   private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
     if let data = store.file(sha) { return data }
     let purges = store.purges
-    let data = try await engine.read("/blobs/\(sha)", isUnasked: isUnasked)
-    guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
-    try? store.keepSeenFile(data, as: sha, since: purges)
+    let file = try BodyFile(store.newFile())
+    defer { try? FileManager.default.removeItem(at: file.url) }
+    guard try await engine.fetch("/blobs/\(sha)", to: file, isUnasked: isUnasked) == sha else {
+      throw WorkspaceError.wrongBytes
+    }
+    let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
+    try? store.keepSeenFile(movedFrom: file.url, as: sha, since: purges)
     return data
   }
 

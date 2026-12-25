@@ -166,7 +166,7 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
   // MARK: Copies
 
   /// Mapped, so that the parts of many files do not fill the memory.
-  private static func bytes(_ url: URL, _ range: Range<Int>) throws -> Data {
+  static func bytes(_ url: URL, _ range: Range<Int>) throws -> Data {
     let all = try Data(contentsOf: url, options: .alwaysMapped)
     guard range.upperBound <= all.count else { throw CocoaError(.fileReadCorruptFile) }
     return all[range]

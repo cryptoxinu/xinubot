@@ -28,6 +28,7 @@
         .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
           box.take(count(layouts.map(\.layout)))
         }
+        .background(Tint.canvas)
       // Nothing was looked at when there is no picture, and the test says so.
       return ImageRenderer(content: drawn).whole == nil ? Found() : box.found
     }

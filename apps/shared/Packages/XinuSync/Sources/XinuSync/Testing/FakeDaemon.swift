@@ -146,7 +146,7 @@
     /// What the QR code of the Mac holds.
     public nonisolated var qr: String {
       let code = PairingCode(
-        host: host, daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
+        .name(host), daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
       return (try? canonicalJson(code)) ?? ""
     }
 
@@ -294,6 +294,8 @@
     public func lose(_ sha: Sha256) { blobs[sha] = nil }
 
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
+    /// Other bytes than their name says.
+    public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
 
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
       guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
@@ -358,11 +360,12 @@
       let device = request.headers["X-Xinu-Device"] ?? ""
       seen.append(
         Seen(
-          method: request.method, path: path, nonce: nonce, body: request.body, device: device))
+          method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
+          device: device))
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
-        let body = try await answer(request.method, path, request.body, device)
+        let body = try await answer(request.method, path, request.body.whole(), device)
         if loseAnswers > 0 {
           loseAnswers -= 1
           throw TransportError.hostSilent
@@ -378,7 +381,7 @@
     }
 
     private func hello(_ request: WireRequest) throws -> WireAnswer {
-      let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body)
+      let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body.whole())
       ranges.hello = greeting.protocol
       let nonce = greeting.nonce
       let pair = impostor ? P256.Signing.PrivateKey() : pair
@@ -394,6 +397,13 @@
         refused: refused,
         signature: try sign(text, pair))
       return WireAnswer(status: 200, headers: [:], body: try JSONEncoder().encode(answer))
+    }
+
+    /// Its word that a device was revoked, for whoever calls over the link with the key of that device.
+    public func goneWord(_ device: DeviceId) -> String? {
+      let entry = ClientEntry(
+        kind: .device, id: device, refs: [], proof: Proof(keyId: "", sig: ""))
+      return try? sign(proofText(entry), pair)
     }
 
     private func sign(_ text: String, _ pair: P256.Signing.PrivateKey) throws -> String {
@@ -421,7 +431,7 @@
       }
       let pub = devices[device] ?? (claim?.key).flatMap { Wire.keyId($0) == device ? $0 : nil }
       let text = Wire.request(
-        method: request.method, path: request.path, bodyDigest: sha256Hex(request.body),
+        method: request.method, path: request.path, bodyDigest: sha256Hex(try request.body.whole()),
         time: time, nonce: nonce, deviceId: device,
         epoch: request.headers["X-Xinu-Epoch"].flatMap(Int.init))
       let isClaim = path == "/pair/complete"
@@ -977,7 +987,8 @@
     }
   }
 
-  public final class FakeWay: Sendable {
+  public final class FakeWay: NetworkReport {
+    public init() {}
     private let state = Mutex(
       (path: PathState.open, isCostly: false, watchers: [AsyncStream<PathState>.Continuation]()))
     /// As over mobile data.
@@ -985,8 +996,8 @@
       get { state.withLock { $0.isCostly } }
       set { state.withLock { $0.isCostly = newValue } }
     }
-    var path: PathState { state.withLock { $0.path } }
-    var changes: AsyncStream<PathState> {
+    public var path: PathState { state.withLock { $0.path } }
+    public var changes: AsyncStream<PathState> {
       let (stream, continuation) = AsyncStream.makeStream(of: PathState.self)
       state.withLock { $0.watchers.append(continuation) }
       return stream
@@ -1030,12 +1041,9 @@
       _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
       share: @escaping @Sendable (Double) -> Void
     ) async throws -> (answer: WireAnswer, nonce: String) {
-      var request = request
-      switch file {
-      case .disk(let url): request.body = try Data(contentsOf: url)
-      case .slice(let url, let range): request.body = try Data(Data(contentsOf: url)[range])
-      case .memory(let data): request.body = data
-      }
+      let request = WireRequest(
+        method: request.method, path: request.path, headers: request.headers,
+        body: try WireBody(file))
       try await daemon.carry(share)
       do {
         let answer = try await daemon.take(request)

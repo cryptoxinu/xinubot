@@ -51,7 +51,7 @@ import { Nonces, isNonce } from './nonces.ts';
 import { Silent } from './pairing.ts';
 import { type Serving, asJson } from './parts.ts';
 import { LASTING, mayCall } from './permissions.ts';
-import { type Listener, transients } from './ports.ts';
+import { type Door, type Listener, transients } from './ports.ts';
 import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
 import { type Match, findRoute } from './router.ts';
@@ -69,6 +69,9 @@ const HELLOS_PER_SECOND = 20;
 const READS = { most: 4, each: 2 };
 /** Who has not taken such an answer by then loses the connection, and others have their turn. */
 const TAKE_MS = 120_000;
+
+/** All that a connection reaches which came with the key of a pairing code. */
+const PAIRING: ReadonlySet<string> = new Set(['POST /hello', 'POST /pair/complete', 'GET /pair/status']);
 
 /** A request whose signature was checked. */
 export interface Caller {
@@ -95,6 +98,8 @@ export class GatewayServer {
   readonly #reads = new Turns(READS);
   /** The connections whose greeting named a range that shares no version with ours. */
   readonly #tooOld = new WeakMap<Duplex, XinuError>();
+  /** The connections that came through another door than the listener's own. */
+  readonly #doors = new WeakMap<Duplex, Door>();
   #hellos: number[] = [];
   #stopping = false;
 
@@ -130,7 +135,10 @@ export class GatewayServer {
 
   async listen(): Promise<void> {
     await this.#listener.open(
-      (connection) => this.#server.emit('connection', connection),
+      (connection, from) => {
+        if (from !== undefined) this.#doors.set(connection, from);
+        this.#server.emit('connection', connection);
+      },
       (e) => this.#h.log.error('gateway.server', e),
     );
     this.#hosts = new Set(this.#listener.names.map((name) => name.toLowerCase()));
@@ -164,12 +172,17 @@ export class GatewayServer {
 
   /** Host, origin and route: what a request must have before anybody asks who sent it. */
   #head(req: IncomingMessage, method: string): Match {
-    if (!this.#hosts.has((req.headers.host ?? '').toLowerCase())) {
+    const door = this.#doors.get(req.socket);
+    const name = (req.headers.host ?? '').toLowerCase();
+    if (!(door === undefined ? this.#hosts.has(name) : door.names.includes(name))) {
       throw new XinuError('unauthenticated', 'not an address of this daemon');
     }
     if (req.headers.origin !== undefined) throw new XinuError('unauthenticated', 'no web page may call here');
     const match = findRoute(method, (req.url ?? '').split('?')[0] ?? '');
     if (match === null) throw new XinuError('not_found', 'no such route');
+    // A code opens the way to pairing, and to no other route, also for a device that is paired (R-352).
+    if (door?.pairingOnly === true && !PAIRING.has(match.id))
+      throw new XinuError('unauthenticated', 'this way leads to pairing alone');
     return match;
   }
 

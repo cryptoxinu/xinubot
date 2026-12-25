@@ -20,6 +20,8 @@ targets:
       - package: XinuSecurity
         product: XinuSecurity
       - package: XinuSync
+      - package: XinuLink
+        product: XinuLink
       - package: Look
       - package: XinuCards
         product: XinuCards
@@ -40,6 +42,7 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: The camera reads the code that pairs this phone with your Mac, and takes the photos and scans that you send to your bots.
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach your Mac directly when you are at home. Without this it works through a relay.
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
   XinuPhoneTests:
     type: bundle.unit-test
@@ -69,6 +72,8 @@ packages:
     path: ../shared/Packages/XinuSecurity
   XinuSync:
     path: ../shared/Packages/XinuSync
+  XinuLink:
+    path: ../shared/Packages/XinuLink
   Look:
     path: ../shared/Packages/Look
   XinuCards:

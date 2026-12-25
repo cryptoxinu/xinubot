@@ -1,5 +1,6 @@
 import SwiftUI
 import XinuFeatures
+import XinuLink
 import XinuPlatform
 import XinuSecurity
 import XinuSync
@@ -13,9 +14,12 @@ struct XinuPhoneApp: App {
   /// The files of a message go on while the app is away, under this name in the system.
   static let uploads = "xinu-bot.uploads"
 
-  @State private var client = Client(
-    platform: .phone, identities: Self.identities,
-    carrier: UploadCarrier(background: (uploads, PhoneVault.waiting)))
+  @State private var client: Client = {
+    let carrier = UploadCarrier(background: (uploads, PhoneVault.waiting))
+    return Client(
+      platform: .phone, identities: identities, carrier: carrier,
+      transport: AppWays.standard(carrier))
+  }()
 
   var body: some Scene {
     WindowGroup {

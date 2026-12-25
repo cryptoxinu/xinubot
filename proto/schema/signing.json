@@ -487,6 +487,7 @@
         "deviceKind": { "type": "string", "enum": ["mac", "phone"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
+        "linkPub": { "type": "string", "maxLength": 64 },
         "hostInstalled": { "type": "boolean" }
       }
     },
@@ -527,6 +528,7 @@
         "kind": { "type": "string", "enum": ["phone", "mac"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
+        "linkPub": { "type": "string", "maxLength": 64 },
         "hostInstalled": { "type": "boolean" },
         "issuedAt": { "type": "integer", "minimum": 0 },
         "expiresAt": { "type": "integer", "minimum": 0 },
@@ -557,6 +559,7 @@
         "deviceKind": { "type": "string", "enum": ["phone", "mac", "cli", "node"] },
         "signPub": { "type": "string", "maxLength": 128 },
         "approvePub": { "type": "string", "maxLength": 128 },
+        "linkPub": { "type": "string", "maxLength": 64 },
         "approveKeyKind": { "type": "string", "enum": ["enclave", "software"] },
         "rePair": { "$ref": "#/$defs/RePair" }
       }

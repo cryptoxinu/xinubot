@@ -34,7 +34,7 @@ public final class Client {
 
   @ObservationIgnored public let platform: Platform
   @ObservationIgnored private let identities: any IdentityStore
-  @ObservationIgnored private let transport: @Sendable (String) -> (any Transport)?
+  @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
@@ -46,17 +46,17 @@ public final class Client {
   @ObservationIgnored private var leaving: Task<Void, Never>?
   @ObservationIgnored private let carrier: UploadCarrier
 
+  /// `carrier` is the one that `transport` gives to its ways, so that nothing is left in it when the pairing ends.
   public init(
     platform: Platform, identities: any IdentityStore,
-    carrier: UploadCarrier = UploadCarrier(),
-    transport: (@Sendable (String) -> (any Transport)?)? = nil,
+    carrier: UploadCarrier = UploadCarrier(), transport: @escaping Ways,
     clock: any Clock<Duration> = ContinuousClock(),
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
     self.platform = platform
     self.identities = identities
     self.carrier = carrier
-    self.transport = transport ?? { URLSessionTransport(host: $0, carrier: carrier) }
+    self.transport = transport
     self.clock = clock
     self.now = now
   }
@@ -96,9 +96,12 @@ public final class Client {
   }
 
   private func openWorkspace(former: DeviceId? = nil) async throws {
-    guard let identity = try identities.identity(), identity.isBound,
-      let transport = transport(identity.host)
-    else { throw KeyVaultError.noKeys }
+    guard let identity = try identities.identity(), identity.isBound else {
+      throw KeyVaultError.noKeys
+    }
+    // Without a way what is here can still be read, and the owner is asked to pair again.
+    let secret = try? platform.keys.linkSecret(identity.keys)
+    let transport = transport(identity.place, secret) ?? NoWay()
     let store = try Store(platform.mirror.open(identity.pairing), of: identity.pairing)
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
     let workspace = try Workspace(
@@ -181,6 +184,7 @@ public final class Client {
     await leaving?.value
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
+    pairing?.woke()
     switch phase {
     case .open(let workspace):
       await workspace.resumeSync()

@@ -220,10 +220,10 @@ extension Daemon {
     share: @escaping @Sendable (Double) -> Void
   ) async throws {
     let (request, nonce) = try signed(
-      "POST", route, digest: sha, type: "application/octet-stream", mutation: false)
+      "POST", route, .data(Data()), digest: sha, type: "application/octet-stream", mutation: false)
     let (answer, carried) = try await transport.upload(
       request, file, name: name, nonce: nonce, share: share)
-    do { _ = try checked(answer, nonce: carried) } catch {
+    do { try check(answer, digest: sha256Hex(answer.body), carried) } catch {
       // An answer that does not count may not be found again.
       await transport.endUpload(name)
       throw error
