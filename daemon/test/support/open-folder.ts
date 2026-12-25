@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import type { JsonObject } from '@xinu/proto';
+import { canonicalJson } from '@xinu/proto/signing';
+import type { DaemonModule } from '../../src/host.ts';
+import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import { oneDisk } from './mac-disk.ts';
+import type { WholeDaemon } from './whole-daemon.ts';
+
+/** What the owner does in the app: names a folder and signs that bots may write in it. */
+export async function openFolder(d: WholeDaemon, path: string, signs: JsonObject = {}): Promise<void> {
+  const item = { kind: 'folder', path, access: 'write', space: 'personal', label: 'Papers' };
+  const said = await d.phone.change('POST', '/policy/pending', { items: [item] });
+  const [row] = d.rows(
+    "SELECT json_extract(source, '$.item.folderId') AS id FROM proposals WHERE id = ?",
+    said['pendingId'] as string,
+  );
+  const key = d.phone.approve ?? assert.fail('this phone cannot approve');
+  const body = canonicalJson({
+    ...{ v: 1, kind: 'folder', folderId: String(row?.['id']), path, access: 'write', space: 'personal' },
+    ...{ expiresAt: d.host.clock.now() + 60_000, deviceId: d.phone.id, nonce: d.phone.nonce() },
+    epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
+    ...signs,
+  });
+  await d.phone.change('POST', '/policy/confirm', {
+    authority: { body, keyId: key.keyId, signature: key.sign(body) },
+  });
+}
+
+/** Every other part is the one that ships; only the list of disks is that of a Mac. */
+export const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
+  m.name === 'core-tools' ? coreToolsModule({ folder: root, volumes: oneDisk() }) : m;

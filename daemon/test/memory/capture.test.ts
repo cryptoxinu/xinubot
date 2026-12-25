@@ -189,17 +189,19 @@ test('capture.never_lost: a timeout, no provider, a broken answer and a stop lea
     assert.equal(s.requests.length, 0);
     assert.match(s.why[0] ?? '', /^No model may see/);
   });
-  await t.test('a stop before, and a start after', async (t2) => {
-    const s = captureLab(t2);
-    s.writer = finds(item({ predicate: 'dentist', value: 'Dr Pell' }));
-    const { runId } = s.sent(s.chat(), text);
-    s.capture.stop();
-    await assert.rejects(s.capture.run(runId));
-    s.capture = s.again();
-    await s.capture.redo();
-    await s.capture.redo();
-    assert.deepEqual([kept(s), s.requests.length], [['Dr Pell'], 1]);
-  });
+  for (const days of [0, 8, 400])
+    await t.test(`a stop before, and a start ${days} days after`, async (t2) => {
+      const s = captureLab(t2);
+      s.writer = finds(item({ predicate: 'dentist', value: 'Dr Pell' }));
+      const { runId } = s.sent(s.chat(), text);
+      s.capture.stop();
+      await assert.rejects(s.capture.run(runId));
+      s.capture = s.again();
+      s.clock.set(days * 86_400_000);
+      await s.capture.redo();
+      await s.capture.redo();
+      assert.deepEqual([kept(s), s.requests.length], [['Dr Pell'], 1]);
+    });
   await t.test('two at once', async (t2) => {
     const s = captureLab(t2);
     s.writer = finds(item({ predicate: 'dentist', value: 'Dr Pell' }));

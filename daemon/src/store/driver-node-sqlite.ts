@@ -14,7 +14,8 @@ function translated(e: unknown): unknown {
   if (code === FULL) return new XinuError('disk_low', 'the disk is full');
   if (code === IO_FAILED) return new XinuError('tool_failed', 'the disk could not be read or written');
   if (code === BUSY) return new XinuError('conflict', 'another process holds the database');
-  if (DAMAGED.includes(code)) return new XinuError('tool_failed', 'the database is damaged');
+  if (DAMAGED.includes(code))
+    return new XinuError('tool_failed', 'the database is damaged', { reason: 'database_damaged' });
   return e;
 }
 
@@ -142,9 +143,12 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
         throw translated(e);
       }
     },
-    copyTo: async (path, pages) => {
+    copyTo: async (path, pages, goOn = () => true) => {
+      const progress = (): void => {
+        if (!goOn()) throw new XinuError('timeout', 'the copy was given up');
+      };
       try {
-        await backup(db, path, { rate: pages });
+        await backup(db, path, { rate: pages, progress });
       } catch (e) {
         throw translated(e);
       }

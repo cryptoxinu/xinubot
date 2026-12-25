@@ -41,6 +41,7 @@ export interface ViewTap {
 function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void {
   if (blocks.length === 0) fail('invalid_argument', 'a message needs a block');
   for (const b of blocks) {
+    if (b.type === 'attachment' && b.lost !== undefined) fail('invalid_argument', 'only code says so');
     if (b.type === 'text') {
       if (b.text.length > MAX_TEXT) fail('invalid_argument', 'the text is too long');
       if (fromOwner && !SPOKEN_KINDS.includes(b.inputKind ?? ''))

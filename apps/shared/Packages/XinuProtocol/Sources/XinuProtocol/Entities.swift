@@ -195,18 +195,20 @@ public struct AttachmentBlock: Codable, Sendable, Equatable {
   public var mediaType: String
   public var size: Int
   public var inputKind: String?
+  public var lost: Bool?
 
-  public init(blob: Sha256, name: String, mediaType: String, size: Int, inputKind: String? = nil) {
+  public init(blob: Sha256, name: String, mediaType: String, size: Int, inputKind: String? = nil, lost: Bool? = nil) {
     self.type = "attachment"
     self.blob = blob
     self.name = name
     self.mediaType = mediaType
     self.size = size
     self.inputKind = inputKind
+    self.lost = lost
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, blob, name, mediaType, size, inputKind
+    case type, blob, name, mediaType, size, inputKind, lost
   }
 
   public init(from decoder: any Decoder) throws {
@@ -219,6 +221,7 @@ public struct AttachmentBlock: Codable, Sendable, Equatable {
     self.size = try values.decode(Int.self, forKey: .size)
     self.inputKind = try values.decodeIfPresent(String.self, forKey: .inputKind)
     try decoder.require(self.inputKind == nil || (self.inputKind! == "attached"), "inputKind")
+    self.lost = try values.decodeIfPresent(Bool.self, forKey: .lost)
   }
 }
 
