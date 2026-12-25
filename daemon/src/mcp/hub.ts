@@ -410,9 +410,10 @@ export class McpHub implements DeferredSource, HubPart {
       for (const tool of others) this.#isOther(t, keyOf(server, tool));
       const s = findServer(t, server);
       if (s === null) continue;
-      const i = signedServer(t, server);
-      this.#audit(t, server, i?.enabled === false ? 'off' : 'signed', { tools: tools.length, deviceId });
-      if (i?.enabled === false) {
+      // Not there: what was signed of it was never the owner's word, and was taken back (R-541).
+      const isOff = signedServer(t, server)?.enabled !== true;
+      this.#audit(t, server, isOff ? 'off' : 'signed', { tools: tools.length, deviceId });
+      if (isOff) {
         openOf(t).afterCommit.push(() => this.#begin(() => this.stop(server, 'off')));
         continue;
       }

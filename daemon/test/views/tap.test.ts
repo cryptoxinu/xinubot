@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject, MessageBlock } from '@xinu/proto';
 import { ownMessage } from '../../src/runtime/input.ts';
+import { askOwnerTool } from '../../src/tools/cards/ask-owner.ts';
+import type { Store } from '../../src/store/index.ts';
 import { calls, says, textOf } from '../support/loop-lab.ts';
 import { codeIs, fake } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
@@ -207,6 +209,49 @@ test('view.tap: the words of a view are never the words of the owner', async (t)
   );
   assert.deepEqual(lab.rows("SELECT id FROM cards WHERE kind <> 'view'"), []);
   assert.deepEqual(x.cards('approval'), []);
+});
+
+test('view.tap: a tap answers no question that waits, and the bot is not told that the owner wrote', async (t) => {
+  const at: { store?: Store } = {};
+  const store = (): Store => at.store ?? assert.fail('not started');
+  const lab = await viewLab(
+    t,
+    [sends('view', { view: VIEW }), says('Here it is.')],
+    [askOwnerTool({ store })],
+  );
+  const { x, thread } = lab;
+  at.store = x.store;
+  x.policy.allow('ask_owner.ask');
+  await x.ask(thread, 'Split the bill');
+  x.script.add(
+    calls({ name: 'ask_owner', args: { op: 'ask', prompt: 'Shall I pay it?' } }),
+    says('Not paid.'),
+  );
+  await x.ask(thread, 'And then?');
+  assert.equal(x.cards('question')[0]?.state, 'open');
+
+  const answer = await lab.tap(only(lab).id, { rev: 1, action: 'send' });
+  await x.settled(textAt(answer, 'runId'));
+  const [card] = x.cards('question');
+  assert.equal(card?.state, 'superseded');
+  const told = textOf(x.script.seen.at(-1));
+  assert.match(told, /It got no answer/);
+  assert.match(told, /the owner tapped a button/);
+  assert.doesNotMatch(told, /wrote a message/);
+});
+
+test('view.tap: the next session begins with what was tapped, and not as words of the owner', async (t) => {
+  const lab = await shownView(t);
+  const { x, thread } = lab;
+  x.script.add(says('Noor pays 44.'));
+  const answer = await lab.tap(lab.id, { rev: 1, action: 'send' });
+  await x.settled(textAt(answer, 'runId'));
+  await x.clock.advance(31 * 60_000);
+  x.script.add(says('Yes.'));
+  await x.ask(thread, 'Is that with the tip?');
+  const told = textOf(x.script.seen.at(-1));
+  assert.match(told, /the owner tapped a button[^\n]*Write it out for them/);
+  assert.match(told, /Noor pays 44\./);
 });
 
 test('view.tap: a view made after outside text marks every run that its taps start', async (t) => {

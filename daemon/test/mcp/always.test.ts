@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import { signedTool } from '../../src/mcp/rows.ts';
+import { signedServer, signedTool } from '../../src/mcp/rows.ts';
+import { takeBackRules } from '../../src/policy/disowned.ts';
 import { fakeServer } from '../fakes/mcp-server.ts';
 import type { JsonObject } from '@xinu/proto';
 import { confirm, stage } from '../support/policy-changes.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
 import { TAINTED } from '../support/policy-start.ts';
+import { enrol, newSigner } from '../support/signer.ts';
 
 /** R-539: what "Always" and "for this task" mean for the tools of a server, and what goes back to where it came from. */
 
@@ -173,4 +175,45 @@ test('card.names: a question names the service by the word of the owner, its hos
     [acts['label'], acts['host'], acts['signedInAs']],
     ['Studio wiki', 'a.example.com', 'sam@known.example'],
   );
+});
+
+test('always.not_me: what a stranger signed of a server goes, and an "Always" of the owner stays while the tool is the same', async (t) => {
+  const { x, s, chat } = await lab(t);
+  const w = await chat();
+  assert.equal((await x.answer(w, await x.call(w, make, { q: 'a' }), 'always')).isError, false);
+  await w.end();
+  const grants = () => x.read((r) => r.prepare('SELECT state FROM grants').all()).map((g) => g['state']);
+  assert.deepEqual(grants(), ['in_force']);
+  const notMe = (...devices: string[]) =>
+    x.tx((tx) =>
+      takeBackRules(
+        tx,
+        { audit: x.port('audit'), grants: x.port('grants'), changes: x.port('policyChanges') },
+        { ...{ devices, runs: [], deeds: [] }, by: 'dev_00000000000000000000000009' },
+      ),
+    );
+
+  const stranger = newSigner('dev_00000000000000000000000008');
+  x.tx((tx) => enrol(tx, stranger, { at: 0 }));
+  const signed = x.read((r) => signedTool(r, 'tasks', 'make_task')) ?? assert.fail('it is not signed');
+  const value = { ...signed, setting: 'allow', effect: 'read' };
+  await confirm(x, await stage(x, { kind: 'thing_setting', key: make, value }), {}, stranger);
+  notMe(stranger.deviceId);
+  await x.rest();
+  assert.notEqual(x.read((r) => signedTool(r, 'tasks', 'make_task'))?.setting, 'allow');
+  assert.deepEqual(grants(), ['in_force']);
+
+  // Had the phone been one as well, nothing would be left of the server.
+  notMe(x.phone.deviceId);
+  await x.rest();
+  assert.equal(
+    x.read((r) => signedServer(r, 'tasks')),
+    null,
+  );
+  assert.deepEqual(grants(), ['revoked']);
+  const of = x.auditRows('extension').filter((a) => a.body['server'] === 'tasks');
+  assert.equal(of.at(-1)?.body['what'], 'off');
+  const later = await chat();
+  assert.equal((await x.call(later, find, { q: 'b' })).isError, true);
+  assert.equal(s.calls.length, 1);
 });

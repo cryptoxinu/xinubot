@@ -125,14 +125,15 @@ function signerOf(
 ): Signer | null {
   const row = r
     .prepare(
-      `SELECT k.pub, k.state, d.id, d.state AS device, d.host_installed FROM approval_keys k
+      `SELECT k.pub, k.state, d.id, d.state AS device, d.host_installed, d.is_owners FROM approval_keys k
        JOIN devices d ON d.id = k.device_id WHERE k.key_id = ?`,
     )
     .get([kept.keyId]);
   if (row === undefined || !verifySignature(kept.body, kept.signature, String(row['pub']))) return null;
   // A key of that Mac counts by this item alone, so it can never vouch for the item.
   const hostCounts = row['host_installed'] !== 1 || (key !== HOST_APPROVAL && hostMayApprove(r));
-  const counts = row['state'] === 'active' && row['device'] === 'enrolled' && hostCounts;
+  const isTheirs = row['device'] === 'enrolled' && row['is_owners'] === 1;
+  const counts = row['state'] === 'active' && isTheirs && hostCounts;
   return { counts, deviceId: String(row['id']) };
 }
 
@@ -301,6 +302,11 @@ export function ceilingOf(r: Reader, key: string): number | null {
   const item = findItem(r, 'limit', key);
   if (item === null || (isWidening(key) && item.trust !== 'in_force')) return null;
   return statedCeiling(item.value);
+}
+/** Whether more may be spent under this ceiling than under what counts now. */
+export function raises(r: Reader, key: string, ceilingMicro: number): boolean {
+  const now = ceilingOf(r, key);
+  return now === null ? isWidening(key) : ceilingMicro > now;
 }
 function statedCeiling(value: unknown): number {
   const { ceilingMicro } = (value ?? {}) as { ceilingMicro?: unknown };

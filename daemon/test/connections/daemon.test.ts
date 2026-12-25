@@ -16,6 +16,7 @@ import { startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
+import { SAY_FIRST, itIsMine, letIn } from '../support/strangers.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -258,6 +259,43 @@ test('daemon.connections_forgotten: after a removal the owner has everything for
     'messages_fts',
   ])
     assert.doesNotMatch(JSON.stringify(d.rows(`SELECT * FROM ${table}`)), /Pelican|Dinner on/, table);
+});
+
+test('daemon.connections_stranger: a device that the owner is still asked about enters nothing into a connection, and nothing of it comes in later', async (t) => {
+  const { d, keys } = await journey(t);
+  const a = app(d.phone);
+  await d.thread();
+  const { id } = await a.add('lists', 'personal');
+  const mac = await letIn(d, d.phone);
+  const theirs = app(mac);
+  const there = (): string => JSON.stringify([...d.mac.secrets]);
+
+  await assert.rejects(theirs.enter(id, 'key', 'a-key-of-a-stranger'), SAY_FIRST);
+  await assert.rejects(theirs.check(id), SAY_FIRST);
+  assert.equal(d.mac.secrets.get(`connector.${id}`), undefined);
+  // Xinu Host would let it in by itself, past the one that writes a connection.
+  assert.equal(d.mac.memory.aside.size, 0);
+  keys.keys.set('a-pasted-key', sam);
+  await a.enter(id, 'key', 'a-pasted-key');
+  assert.equal((await a.check(id))['status'], 'connected');
+  const owners = d.mac.secrets.get(`connector.${id}`);
+  await assert.rejects(theirs.enter(id, 'key', 'a-key-of-a-stranger'), SAY_FIRST);
+
+  await itIsMine(d, mac);
+  await until('Xinu Host has heard it', () => !d.mac.memory.isAsked(mac.id));
+  assert.equal(d.mac.secrets.get(`connector.${id}`), owners);
+  assert.doesNotMatch(there() + written(d), /a-key-of-a-stranger/);
+
+  // From now on it is a device like the others, and stands in the log with what it entered.
+  keys.keys.set('another-key', sam);
+  await theirs.enter(id, 'key', 'another-key');
+  assert.match(there(), /another-key/);
+  assert.equal((await theirs.check(id))['status'], 'connected');
+  const by = d
+    .rows("SELECT body FROM audit_log WHERE kind = 'secret' ORDER BY n")
+    .map((r) => (JSON.parse(String(r['body'])) as { deviceId: string }).deviceId);
+  assert.deepEqual(by, [d.phone.id, mac.id]);
+  assert.doesNotMatch(written(d), /a-pasted-key|another-key/);
 });
 
 test('daemon.connections_killed: a daemon that dies in a sign-in or a removal goes on when it starts', async (t) => {

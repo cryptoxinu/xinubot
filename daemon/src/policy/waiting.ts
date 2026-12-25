@@ -47,8 +47,14 @@ export interface Asked {
 }
 const AGAIN =
   'These bots had this before. Its signatures have ended, so it does not count: sign once to give it back.';
+const TAKEN_BACK =
+  'A device that was not yours had changed this. It is shut until you sign what was there before, or set it anew.';
 export const itemsText = (r: Reader, w: Extract<Waiting, { of: 'items' }>): string =>
-  textOf([...(w.again === undefined ? [] : [[AGAIN]]), ...itemTexts(r, w.items)]);
+  textOf([
+    ...(w.again === undefined ? [] : [[AGAIN]]),
+    ...(w.takenBack === true ? [[TAKEN_BACK]] : []),
+    ...itemTexts(r, w.items),
+  ]);
 
 /** A change that waits, as its `proposals` row of kind `rule` keeps it in `source`. */
 export type Waiting =
@@ -57,14 +63,20 @@ export type Waiting =
       items: SettingItem[];
       policyVersion: number;
       again?: Again;
+      takenBack?: true;
       /** A part of Xinu Bot asks for it by itself, for this thing of its own (`PolicyChanges.offer`). */
       about?: string;
       /** The account whose words are among the items, so that they go when it is forgotten. */
       account?: string;
-    } & Partial<Asked>)
-  | { of: 'folder'; item: FolderItem }
-  | ({ of: 'grant' } & NewGrant)
+    } & Partial<Asked> &
+      FromDevice)
+  | ({ of: 'folder'; item: FolderItem } & FromDevice)
+  | ({ of: 'grant' } & NewGrant & FromDevice)
   | FileChange;
+interface FromDevice {
+  /** The device on which it was begun. */
+  device?: string;
+}
 
 /** By which a signed folder or grant finds its change. */
 export function targetOf(w: Waiting): string {

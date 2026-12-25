@@ -7,6 +7,7 @@ import { CANARY, columnsWith, plantFrom, tablesOfAccounts, traces } from '../sup
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 const ACCOUNT = `acc_${'0'.repeat(25)}1`;
 const OTHER = `acc_${'0'.repeat(25)}2`;
@@ -119,6 +120,26 @@ test('purge.account: what was read there, and everything made with it, is gone f
   assert.doesNotMatch(request, /quokkatown/);
 });
 
+test('purge.account: an open question about a device stays, also when its card names the account', async (t) => {
+  const { x, thread } = await begun(t);
+  const labels = { spaces: [], private: true, untrusted: true, privateSources: [`${ACCOUNT}/t7`] };
+  const card = x.tx((tx) =>
+    tx.putCard({
+      ...{ kind: 'notice', threadId: thread, createdBy: 'engine', labels },
+      body: {
+        code: 'device_enrolled',
+        text: 'A Mac can now use Xinu Bot.',
+        actions: ['ack', 'not_me'],
+        device: { id: DEVICE, shownTo: [] },
+      },
+    }),
+  );
+  await forgetAll(x);
+  assert.equal(x.count("SELECT count(*) FROM cards WHERE id = ? AND state = 'open'", card), 1);
+  assert.equal(x.count("SELECT count(*) FROM events WHERE payload ->> '$.card.id' = ?", card), 1);
+  assert.deepEqual(columnsWith(x), []);
+});
+
 test('purge.account: neither a recall nor a search of old talks finds it, and nothing is left to count', async (t) => {
   const { x } = await begun(t);
   plantFrom(x, ACCOUNT);
@@ -136,7 +157,7 @@ test('purge.account: neither a recall nor a search of old talks finds it, and no
   assert.match(await found(), /quokkatown/);
   await forgetAll(x);
   assert.doesNotMatch(await found(), /quokkatown/);
-  const { items } = await x.port('purger').card([FROM]);
+  const { items } = await x.port('purger').card([FROM], DEVICE);
   assert.deepEqual(
     items.map((i) => i.ref),
     [FROM],
@@ -183,6 +204,6 @@ test('purge.account: a run that still works with it is stopped, and another acco
   await stopped;
   assert.deepEqual(columnsWith(x), []);
   assert.equal(x.count("SELECT count(*) FROM messages WHERE instr(blocks, 'The pottery opens.') > 0"), 1);
-  const { items } = await x.port('purger').card([`from:${OTHER}`]);
+  const { items } = await x.port('purger').card([`from:${OTHER}`], DEVICE);
   assert.ok(items.some((i) => i.preview === 'The pottery opens.'));
 });

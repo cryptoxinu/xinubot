@@ -114,6 +114,11 @@ export function noteUpload(t: Tx, u: { deviceId: string; sha256: string } & Uplo
   writeMeta(t, uploadKey(u.deviceId, u.sha256), { mediaType: u.mediaType, at: u.at }, u.at);
 }
 
+/** Of a device that was never the owner's: nothing that it sent up can be named any more. */
+export function forgetUploadsOf(t: Tx, deviceId: string): void {
+  t.prepare('DELETE FROM meta WHERE key GLOB ?').run([uploadKey(deviceId, '*')]);
+}
+
 export function forgetUploads(t: Tx, now: number): void {
   t.prepare("DELETE FROM meta WHERE key GLOB 'blob_upload:*' AND json_extract(value, '$.at') <= ?").run([
     now - SWEEP_AGE_MS,

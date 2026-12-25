@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
-import { checkAll, checkWorkflow } from '../../src/workflows.ts';
+import { checkAll, checkWorkflow, parsed } from '../../src/workflows.ts';
 import { cleanEnv, runAsync, runTool, scratchDir } from '../helpers.ts';
 
 const SHA = 'a'.repeat(40);
@@ -100,6 +101,9 @@ const bad: [string, string, Parts, string][] = [
   ],
   ['pull_request_target', 'ci.yml', { on: '[pull_request_target]' }, 'forbidden-trigger'],
   ['workflow_run', 'ci.yml', { on: '\n  workflow_run:\n    workflows: [ci]' }, 'forbidden-trigger'],
+  // Anybody can comment, and the run would have the cache of main.
+  ['a comment', 'other.yml', { on: '\n  issue_comment:' }, 'forbidden-trigger'],
+  ['an issue', 'other.yml', { on: '[push, issues]' }, 'forbidden-trigger'],
   ['a self-hosted label', 'ci.yml', { runsOn: 'self-hosted' }, 'runner-not-hosted'],
   ['a self-hosted label in a list', 'ci.yml', { runsOn: '[self-hosted, ubuntu-24.04]' }, 'runner-not-hosted'],
   ['a runner group', 'ci.yml', { runsOn: '{ group: mine }' }, 'runner-not-hosted'],
@@ -141,7 +145,7 @@ const bad: [string, string, Parts, string][] = [
   ],
   [
     'a secret outside a job',
-    'ci.yml',
+    'other.yml',
     { top: 'permissions: { contents: read }\nenv: { K: "${{ secrets.K }}" }' },
     'secret-not-allowed',
   ],
@@ -327,12 +331,76 @@ test('workflows.table: the jobs that read the history stay whole', () => {
     ['      - run: pnpm check:leaks', '      - run: pnpm check:leaks || true'],
     ['      - run: pnpm check:secrets', '      - run: pnpm check:secrets\n        continue-on-error: true'],
     ['      - run: pnpm check:secrets', '      - run: pnpm check:secrets\n        if: false'],
+    ['      - run: pnpm check:secrets', "      - run: pnpm check:secrets\n        shell: 'true {0}'"],
+    ['      - run: pnpm check:secrets', '      - run: pnpm check:secrets\n        working-directory: docs'],
+    ['      - run: pnpm check:secrets', '      - run: rm -rf docs\n      - run: pnpm check:secrets'],
+    ['  history:', '  history:\n    needs: work'],
+    ['  history:', '  history:\n    env: { PATH: docs }'],
+    ['  history:', '  history:\n    strategy: { matrix: { a: [1], exclude: [{ a: 1 }] } }'],
+    ['fetch-depth: 0', 'fetch-depth: 0\n          ref: main'],
+    ['jobs:', "defaults: { run: { shell: 'true {0}' } }\njobs:"],
+    ['jobs:', 'env: { PATH: docs }\njobs:'],
   ];
   for (const [from, to] of changes) {
     assert.ok(flow().includes(from));
     assert.deepEqual(rulesOf('ci.yml', flow().replace(from, to)), ['history-job-changed'], to);
   }
   assert.deepEqual(rulesOf('pushed.yml', flow()), ['history-job-changed']);
+  const leaks = '      - run: pnpm check:leaks';
+  const beside = flow().replace(leaks, `${leaks}\n      - run: pnpm evals:log-check`);
+  assert.deepEqual(rulesOf('ci.yml', beside), []);
+  const instead = flow().replace(leaks, '      - run: pnpm evals:log-check');
+  assert.deepEqual(rulesOf('ci.yml', instead), ['history-job-changed']);
+});
+
+test('workflows.table: a workflow says what starts it', () => {
+  for (const on of ['On: push', 'true: push'])
+    assert.deepEqual(rulesOf('other.yml', flow().replace(/on: \n {2}push:\n {2}pull_request:/, on)), [
+      'forbidden-trigger',
+    ]);
+});
+
+const MAC = readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8');
+
+test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for one', () => {
+  assert.deepEqual(rulesOf('mac.yml', MAC), []);
+  const condition = ' && github.event.pull_request.draft != true';
+  assert.equal(MAC.split(condition).length, 5, 'host, phone, shared and daemon');
+  const changes: [string, string][] = [
+    [condition, ''],
+    [condition, `${condition} || true`],
+    [condition, ' && github.event.pull_request.draft'],
+    [`needs.changes.outputs.changed == 'true'${condition}`, `always()${condition}`],
+    [', ready_for_review', ''],
+    ['synchronize, ', ''],
+    ['    if: always()\n', ''],
+    ['phone, shared, ', 'phone, '],
+    ['          DRAFT: ${{ github.event.pull_request.draft == true }}\n', ''],
+  ];
+  for (const [from, to] of changes) {
+    assert.ok(MAC.includes(from), from);
+    assert.deepEqual(rulesOf('mac.yml', MAC.replace(from, to)), ['mac-for-a-draft'], `${from} -> ${to}`);
+  }
+  for (const label of ['xcode-27', 'macos-26', '[macos-26]', '{ labels: xcode-27 }'])
+    assert.ok(rulesOf('other.yml', flow({ runsOn: label })).includes('mac-for-a-draft'), label);
+  assert.deepEqual(rulesOf('lane.yml', flow({ on: '\n  push:', runsOn: 'xcode-27' })), []);
+});
+
+test('workflows.draft: the job that tells for all is green only for what was tried, or needs no trial', () => {
+  const mac = parsed(MAC) as { jobs: { mac: { steps: { run: string }[] } } };
+  const run = mac.jobs.mac.steps[0]?.run ?? '';
+  const green = (CHANGED: string, DRAFT: string, RESULTS: string): boolean =>
+    spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env: cleanEnv({ CHANGED, DRAFT, RESULTS }) })
+      .status === 0;
+  const all = (end: string): string => `success ${Array(5).fill(end).join(' ')}`;
+  assert.equal(green('true', 'false', all('success')), true, 'tried');
+  assert.equal(green('false', 'false', all('skipped')), true, 'nothing that a Mac could tell');
+  assert.equal(green('false', 'true', all('skipped')), true, 'the same in a draft');
+  assert.equal(green('true', 'true', all('skipped')), false, 'a draft that was not tried');
+  assert.equal(green('true', 'true', all('success')), false, 'a draft is never the proof');
+  assert.equal(green('', 'true', 'failure skipped'), false, 'nobody knows what changed');
+  for (const end of ['skipped', 'failure', 'cancelled'])
+    assert.equal(green('true', 'false', all('success').replace(/success$/, end)), false, end);
 });
 
 test('workflows.table: the real workflows pass', () => {
