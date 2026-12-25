@@ -7,6 +7,7 @@
   import XinuProtocol
   import XinuSecurity
   import XinuSigning
+  import XinuStore
   import XinuSync
 
   /// The app on a daemon in its own process, with invented bots and talks. For the simulator, the UI tests and the
@@ -72,6 +73,8 @@
       public static let slowList = Trouble(rawValue: 1024)
       /// Another device is let in while the app is open.
       public static let newDevice = Trouble(rawValue: 2048)
+      /// The phone belongs to a Mac before this one, with words that were not sent, and this one cannot prove anything.
+      public static let anotherMac = Trouble(rawValue: 4096)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -79,6 +82,7 @@
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
         "slow-list": .slowList, "new-device": .newDevice,
+        "another-mac": .anotherMac,
       ]
 
       public init(_ text: String) {
@@ -108,16 +112,23 @@
       let daemon = FakeDaemon()
       self.daemon = daemon
       vault = SoftwareVault(biometry: biometry)
+      let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
+      var mirror = mirror
       if ![.unpaired, .new].contains(scenario) {
-        let keys = KeyRef(with: daemon.publicKey)
+        let keys = KeyRef(with: pinned)
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(Self.device, signPub: signer.publicKey, approvePub: approval.publicKey)
         identities.save(
           .paired(
             Identity(
-              host: "mac.example.net", daemonPub: daemon.publicKey, deviceId: Self.device, epoch: 1,
+              host: "mac.example.net", daemonPub: pinned, deviceId: Self.device, epoch: 1,
               keys: keys)))
+        if trouble.contains(.anotherMac) {
+          mirror = FolderVault(
+            folder: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+          try await Self.write(to: mirror.open(keys.pairing), of: keys.pairing)
+        }
       }
       client = Client(
         platform: Platform(
@@ -177,6 +188,25 @@
   }
 
   extension Demo {
+    /// Words that did not go out before the Mac was another.
+    private static func write(to place: StoreLocation, of pairing: PairingId) async throws {
+      let store = try Store(place, of: pairing)
+      for text in [
+        "Please move the dentist to Friday, any time after 14:00.",
+        "And remind me to bring the old pictures.",
+      ] {
+        let block: JSONValue = .object([
+          "type": .string("text"), "text": .string(text), "inputKind": .string("typed"),
+        ])
+        try await store.enqueue(
+          Mutation(
+            kind: .message, route: "POST /threads/thr_before/messages",
+            body: ["blocks": .array([block])], threadId: "thr_before"),
+          id: UUID(), at: Date().millis)
+      }
+      try store.close()
+    }
+
     /// A Mac in the middle of an ordinary month.
     nonisolated private static var settings: FakeSettings {
       var all = FakeSettings()
@@ -185,7 +215,7 @@
         .init(id: "prp_1", diff: Samples.ruleDiff, words: Samples.ruleWords)
       ]
       all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
-      all.askedMost = (6, "creating an event in your calendar")
+      all.askedMost = (6, "create events in your calendar")
       all.dates = [
         DateRow(
           kind: "build", name: "The app on your phone", at: (Date() + 41 * day).millis,

@@ -24,7 +24,7 @@ struct MacPage: View {
         PageCards {
           PageCard(
             "checklist", "Set up",
-            line: roster.setUp.next.map { SetUpWords($0.name).title } ?? "Done", id: "mac.setup"
+            line: roster.setUp.next.map { SetUpWords($0).title } ?? "Done", id: "mac.setup"
           ) { go(.setUp) }
           PageCard("checkmark.shield", "Rules", line: waiting, id: "mac.waiting") { go(.waiting) }
         }
@@ -71,6 +71,10 @@ struct MacPage: View {
         line: Text("Your bots do nothing until you let them work again.")
       )
       .accessibilityElement(children: .combine).accessibilityIdentifier("mac.paused")
+    } else if health.value == nil {
+      Hero(
+        face, state: .waiting, title: Text(health.problem == nil ? "One moment" : "No answer"),
+        line: Text(verbatim: health.problem ?? "Your Mac says how it is."))
     } else if faults.isEmpty {
       Hero(
         face, state: .done, title: Text("Everything works"),

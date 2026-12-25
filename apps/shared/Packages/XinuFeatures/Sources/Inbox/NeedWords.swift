@@ -29,10 +29,13 @@ enum NeedWords {
     case .question(let question): return first(question.prompt) ?? "A question for you"
     case .draft(let draft): return "A draft to \(recipient(draft) ?? "look at")"
     case .challenge(let challenge): return "A check on \(challenge.site)"
-    case .signIn(let account): return "Sign in to \(account.accountId)?"
+    case .signIn: return "Sign in again?"
     case .grantRenewal(let renewal):
       return renewal.grants.count == 1
         ? "Renew a permission?" : "Renew \(renewal.grants.count) permissions?"
+    case .modelPicker(let picker): return picker.title
+    case .house(let house): return house.line
+    case .file(let file): return file.name
     case .notice(let notice): return notice.text
     case .proposal(let proposal): return proposal.oneLine ?? "Is this change right?"
     case .digest(let digest):
@@ -44,12 +47,17 @@ enum NeedWords {
   static func line(_ card: CardRecord) -> String? {
     switch card.body {
     case .approval:
-      return approval(card).map(\.content.target).flatMap {
-        ActionWords.place($0)?.words ?? ActionWords.brief($0)
-      }
-    case .draft(let draft): return first(draft.text)
+      return approval(card).flatMap { ActionWords.about($0.content, payload: $0.payloadText) }
+    case .draft(let draft):
+      return [subject(draft), first(draft.text, isLetter: true)].compactMap(\.self)
+        .joined(separator: ": ")
     case .challenge(let challenge): return challenge.reason
-    case .signIn: return "Its bot cannot go on without it"
+    case .signIn(let account): return first(account.reason) ?? "Your bot cannot go on without it"
+    case .grantRenewal(let renewal):
+      return renewal.grants.map {
+        "\(GrantWords.what($0.body)) \(GrantWords.subject($0.body.subject))"
+      }
+      .joined(separator: "\n")
     case .proposal(let proposal): return proposal.contradicts.map { "Now believed: \($0)" }
     case .digest(let digest): return digest.items.first(where: \.asksOwner)?.summary
     default: return nil
@@ -60,7 +68,14 @@ enum NeedWords {
     draft.recipients.first.map { $0.name ?? $0.handle }
   }
 
-  private static func first(_ markdown: String) -> String? {
-    Markdown.blocks(markdown).lazy.compactMap(BotRow.plain).first { !$0.isEmpty }
+  private static func subject(_ draft: DraftCard) -> String? {
+    guard case .mail(let mail) = draft.target, !mail.subject.isEmpty else { return nil }
+    return mail.subject
+  }
+
+  /// `isLetter`: it begins with "Hi Mara," which says nothing here, as her name stands above it.
+  private static func first(_ markdown: String, isLetter: Bool = false) -> String? {
+    Markdown.blocks(markdown).lazy.compactMap(BotRow.plain)
+      .first { !$0.isEmpty && !(isLetter && ActionWords.isGreeting($0)) }
   }
 }

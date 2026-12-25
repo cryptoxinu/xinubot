@@ -69,6 +69,7 @@ public struct PairingScreen: View {
         Hero(.app, state: .working, title: Text("Checking that this is your Mac"))
       } buttons: {
       }
+    case .unproven: unproven
     case .match(let digits): match(digits)
     case .waiting:
       Steps {
@@ -152,6 +153,21 @@ public struct PairingScreen: View {
   }
 
   // MARK: When it does not work
+
+  /// The code was right, but the Mac behind it does not know this device.
+  private var unproven: some View {
+    Steps {
+      Hero(.app, state: .waiting, title: Text("This Mac does not know this \(Compat.deviceWord)"))
+      Text(
+        "It was told nothing. Maybe you paired after the backup was made, or this is another Mac. You can pair as a new device. What you have not sent stays here for you to copy."
+      )
+      .foregroundStyle(Tint.text2).accessibilityIdentifier("pairing.unproven")
+    } buttons: {
+      Pill("Pair as a new device", size: .large, id: "pairing.as_new") {
+        Task { await pairing.goOnAsNewDevice() }
+      }
+    }
+  }
 
   private func failed(_ failure: PairingFailure) -> some View {
     Steps {

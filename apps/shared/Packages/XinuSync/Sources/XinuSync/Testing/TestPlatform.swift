@@ -9,6 +9,8 @@
   public final class TestNotifier: Notifier {
     public struct State: Sendable {
       public var shown: [String] = []
+      /// The same with their words.
+      public var notes: [Notice] = []
       public var withdrawn: [String] = []
       public var badge = 0
       public var scheduled: [(notice: Notice, time: NoticeTime)] = []
@@ -40,6 +42,7 @@
       state.withLock {
         $0.forget([notice.id])
         $0.shown.append(notice.id)
+        $0.notes.append(notice)
       }
     }
     public func schedule(_ notice: Notice, _ time: NoticeTime) {
@@ -67,6 +70,7 @@
     /// One id is one notice, whether it was shown or waits for its time.
     fileprivate mutating func forget(_ ids: [String]) {
       shown.removeAll(where: ids.contains)
+      notes.removeAll { ids.contains($0.id) }
       scheduled.removeAll { ids.contains($0.notice.id) }
     }
   }

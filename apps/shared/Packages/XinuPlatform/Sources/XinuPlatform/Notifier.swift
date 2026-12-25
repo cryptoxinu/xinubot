@@ -87,6 +87,8 @@ public struct NoticeCategory: Sendable, Equatable {
 public struct NoticeReply: Sendable, Equatable {
   /// The tap on the notice itself.
   public static let open = "open"
+  /// What the notice says while the answer has not left this device. It names nothing, as it can stand on a locked one.
+  public static let waits = "Your answer has not reached your Mac. Open the app to send it."
 
   public let notice: String
   public let category: String

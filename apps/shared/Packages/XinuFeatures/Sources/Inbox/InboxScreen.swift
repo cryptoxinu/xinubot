@@ -27,9 +27,13 @@ struct InboxScreen: View {
           if model.workspace.link == .paused { paused }
           ForEach(newDevices, id: \.id) { device in
             newDevice(device)
-            if device.id != newDevices.last?.id || !cards.isEmpty {
+            if device.id != newDevices.last?.id || !kept.isEmpty || !cards.isEmpty {
               Hairline().padding(.horizontal, Space.page)
             }
+          }
+          if !kept.isEmpty {
+            neverSent
+            if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
           }
           if isQuiet, textSize.isAccessibilitySize {
             nothing.padding(.top, Space.l)
@@ -84,7 +88,8 @@ struct InboxScreen: View {
 
   private var cards: [CardRecord] { model.needs }
   private var newDevices: [DeviceRecord] { model.workspace.newDevices }
-  private var isQuiet: Bool { cards.isEmpty && newDevices.isEmpty }
+  private var kept: [OutboxItem] { model.workspace.kept }
+  private var isQuiet: Bool { cards.isEmpty && newDevices.isEmpty && kept.isEmpty }
 
   /// The page says "Paused" when the Mac says so, and not before. Without a connection there is no button: a tap that
   /// waits would be a promise.
@@ -144,6 +149,22 @@ struct InboxScreen: View {
     }
     .buttonStyle(RowStyle())
     .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.newdevice")
+  }
+
+  private var neverSent: some View {
+    Button {
+      go(.kept)
+    } label: {
+      ListRow(
+        Text(kept.count == 1 ? "1 message was not sent" : "\(kept.count) messages were not sent"),
+        line: Text("You wrote it for the Mac before this one.")
+      ) {
+        Tile("tray")
+      } end: {
+      }
+    }
+    .buttonStyle(RowStyle())
+    .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.kept")
   }
 
   @ViewBuilder private func block(_ card: CardRecord) -> some View {

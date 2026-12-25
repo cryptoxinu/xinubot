@@ -32,6 +32,15 @@ import XinuVerify
     #expect(UInt64(digits) == number)
   }
 
+  /// The same numbers stand in `daemon/test/restore/phone-proof.test.ts`.
+  @Test func theProofOfARestoredMacIsTheOneOfTheDaemon() throws {
+    let secret = base64url(Data(repeating: 7, count: 32))
+    #expect(
+      try successorProof(secret: secret, nonce: "bm9uY2U", daemonKeyHash: "ab12")
+        == "rgdlNDAjzXQpEpQQtJVd6begug9dYdfQHxAGMDnxhTI")
+    #expect(try successorProof(secret: "short", nonce: "bm9uY2U", daemonKeyHash: "ab12") == nil)
+  }
+
   @Test func requestTextIsStable() {
     let text = Wire.request(
       method: "GET", path: "/v1/sync?after=1", bodyDigest: "d", time: 5, nonce: "n",

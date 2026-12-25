@@ -204,7 +204,7 @@
         "9:24", samples,
         .notice(
           NoticeCard(
-            code: "vault_moved", text: "I moved 2 things from SOUL.md to the vault.",
+            code: "vault_moved", text: "I moved 2 things from Poppy’s notes to the vault.",
             actions: [.ack], chips: [wifi, gym])))
     }
 

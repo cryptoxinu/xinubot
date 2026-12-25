@@ -18,6 +18,15 @@ enum SpendingWords {
     "\(Money.words(max(0, limit.leftMicro))) left of \(Money.words(limit.ceilingMicro))"
   }
 
+  /// What stands below an amount that was not signed.
+  static func notYet(_ now: Int?) -> String {
+    now.map { "Now it is \(Money.words($0)). Waits for your OK." }
+      ?? "Only a suggestion. Waits for your OK."
+  }
+
+  /// "once", "6 times".
+  static func times(_ count: Int) -> String { count == 1 ? "once" : "\(count) times" }
+
   /// The most that the requests which are out right now can still cost on top.
   static func overrun(_ micro: Int) -> String? {
     micro > 0 ? "What runs right now can add up to \(Money.words(micro))." : nil
@@ -49,7 +58,7 @@ enum SpendingWords {
       let of = credit.of.map { " of \(Money.words($0))" } ?? ""
       parts.append("\(Money.words(credit.left))\(of) of your credit left.")
     }
-    if parts.isEmpty { parts.append("Nobody says how much is left.") }
+    if parts.isEmpty { parts.append("\(provider(signIn.provider)) doesn’t say how much is left.") }
     if signIn.today.requests > 0 {
       let count = signIn.today.requests
       parts.append(count == 1 ? "1 request today." : "\(count.formatted()) requests today.")

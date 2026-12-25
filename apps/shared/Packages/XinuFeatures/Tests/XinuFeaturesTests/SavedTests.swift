@@ -143,7 +143,7 @@ import XinuSync
     let card = samples.card(
       .notice(
         NoticeCard(
-          code: "vault_moved", text: "I moved 2 things from SOUL.md to the vault.",
+          code: "vault_moved", text: "I moved 2 things from Poppy’s notes to the vault.",
           actions: [.ack], chips: [chip, other])), id: "crd_v")
     await demo.daemon.add(card: card)
     for (item, left) in [(chip.item, 1), (other.item, 0)] {

@@ -5,7 +5,7 @@ import XinuCompat
 import XinuProtocol
 import XinuSync
 
-/// How much may be spent. Each amount is a card of its own, and what was changed is signed one after the other.
+/// How much may be spent. Each amount is a card of its own, and all that were changed are signed together.
 struct LimitsPage: View {
   let workspace: Workspace
   let roster: RosterModel
@@ -27,7 +27,7 @@ struct LimitsPage: View {
             ForEach(limits) { limit in
               LimitCard(
                 title: limit.title(name), line: limit.line, amount: amount(limit),
-                isNew: change(limit) != nil, id: limit.key
+                note: note(limit), id: limit.key
               ) { wanted[limit.key] = $0 }
             }
           } else if let problem = usage.problem {
@@ -40,11 +40,11 @@ struct LimitsPage: View {
       }
       .padding(.top, Space.l)
     } buttons: {
-      if let next {
+      if !changes.isEmpty {
         Pill(size: .large, id: "limits.sign") {
-          sign(next.limit, next.amount)
+          sign(changes)
         } words: {
-          Text(verbatim: next.limit.allow(next.amount))
+          Text(verbatim: changes.count == 1 ? changes[0].allow : "Allow these amounts")
         }
       } else if usage.value != nil {
         Pill("Done", size: .large, id: "limits.done") { dismiss() }
@@ -76,15 +76,26 @@ struct LimitsPage: View {
     return usage.value?.limit(limit)?.ceilingMicro == amount ? nil : amount
   }
 
-  private var next: (limit: SpendingLimit, amount: Int)? {
-    guard usage.value != nil else { return nil }
-    return limits.lazy.compactMap { limit in change(limit).map { (limit, $0) } }.first
+  private struct Change {
+    let limit: SpendingLimit
+    let amount: Int
+    var allow: String { limit.allow(amount) }
   }
 
-  private func sign(_ limit: SpendingLimit, _ amount: Int) {
-    Task {
-      await stage.perform(.sign(.owner(OwnerAsk.limit(limit.key, amount))), card: nil)
-    }
+  private var changes: [Change] {
+    guard usage.value != nil else { return [] }
+    return limits.compactMap { limit in change(limit).map { Change(limit: limit, amount: $0) } }
+  }
+
+  /// An amount that was only offered, or moved on this page, looks like one that counts. So it says what counts now.
+  private func note(_ limit: SpendingLimit) -> String? {
+    guard change(limit) != nil else { return nil }
+    return SpendingWords.notYet(usage.value?.limit(limit)?.ceilingMicro)
+  }
+
+  private func sign(_ changes: [Change]) {
+    let ask = OwnerAsk.limits(changes.map { ($0.limit.key, $0.amount) })
+    Task { await stage.perform(.sign(ask), card: nil) }
   }
 }
 
@@ -93,7 +104,7 @@ private struct LimitCard: View {
   let title: String
   let line: String
   let amount: Int
-  let isNew: Bool
+  let note: String?
   let id: String
   let set: (Int) -> Void
 
@@ -108,11 +119,16 @@ private struct LimitCard: View {
         step("Less", "minus", up: false)
         step("More", "plus", up: true)
       }
+      if let note {
+        Text(verbatim: note).font(Letters.small.medium).foregroundStyle(Tint.ink)
+      }
     }
     .padding(Space.l).ground(.card)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text(verbatim: "\(title). \(line)"))
-    .accessibilityValue(Text(verbatim: Money.words(amount)))
+    .accessibilityValue(
+      Text(verbatim: [Money.words(amount), note].compactMap(\.self).joined(separator: ". "))
+    )
     .accessibilityAdjustableAction { direction in
       if let next = SpendingLimit.next(amount, up: direction == .increment) { set(next) }
     }

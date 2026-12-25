@@ -25,16 +25,17 @@ final class SetUpModel {
   }
 }
 
-/// What each row is called.
+/// What each row is called: what is to be done, or that it is.
 struct SetUpWords {
   let title: String
   let symbol: String
 
-  init(_ name: SetupRow.Name) {
+  init(_ row: SetupRow) {
+    let isDone = row.state == .done
     (title, symbol) =
-      switch name {
-      case .host: ("Your Mac is ready", "display")
-      case .pair: ("This device is paired", "iphone")
+      switch row.name {
+      case .host: (isDone ? "Your Mac is ready" : "Get your Mac ready", "display")
+      case .pair: (isDone ? "This device is paired" : "Pair this device", "iphone")
       case .limits: ("What it may cost", "dollarsign.circle")
       case .modelKey: ("Who thinks for your bots", "brain")
       case .ask: ("Your first question", "bubble.left")

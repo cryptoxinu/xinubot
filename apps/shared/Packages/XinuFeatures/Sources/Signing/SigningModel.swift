@@ -14,6 +14,8 @@ final class SigningModel {
     case loading
     case decision(VerifiedApproval, differences: [DraftDifference])
     case renewal([GrantRenewal])
+    /// Amounts of money that are signed together.
+    case limits([OwnerLimit])
     /// `words` says in sentences what the exact text of the change says. Only that text is signed.
     case owner(OwnerBody, change: String?, words: [String])
     /// Nothing can be signed. The sheet says why.
@@ -98,6 +100,7 @@ final class SigningModel {
         if !approval.choices.contains(choice) { choice = .once }
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
+    case .limits(let limits): show(.limits(limits))
     case .owner(let body): show(.owner(body, change: change(of: body), words: []))
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
@@ -128,6 +131,7 @@ final class SigningModel {
       show(.decision(approval, differences: []))
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
+    case .limits(let limits): show(.limits(limits))
     case .owner(.policy(let policy)): await showRules(policy)
     case .owner(let body): show(.owner(body, change: change(of: body), words: []))
     case .draft(let draft, let rev, let target, let text):
@@ -215,6 +219,7 @@ final class SigningModel {
       return approval.payloadText != nil && approval.choices.contains(choice)
         && approval.expiresAt > workspace.now()
     case .renewal(let grants): return !grants.isEmpty
+    case .limits(let limits): return !limits.isEmpty
     case .owner(let body, let change, _):
       // A change whose text is not the one that gets signed cannot be shown, so it cannot be signed.
       switch body {
@@ -253,6 +258,9 @@ final class SigningModel {
         guard let card else { return }
         try await workspace.renew(
           card, reason: "Renew these permissions", ifStill: self.isStillAsked)
+      case .limits(let limits):
+        try await workspace.submit(
+          limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
       case .owner(let body, _, _):
         try await workspace.submit(
           body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)

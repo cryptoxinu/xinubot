@@ -120,7 +120,7 @@ public enum ProposalModule: CardModule {
                 diffDigest: sha256Hex(model.diff), confirmReplace: model.contradicts != nil)))
           : nil)
     }
-    let drop = CardAction(id: "drop", title: "Drop", effect: decide("reject"))
+    let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
       return [CardAction(id: "keep", title: "Keep", style: .main, effect: decide("accept")), drop]
     }

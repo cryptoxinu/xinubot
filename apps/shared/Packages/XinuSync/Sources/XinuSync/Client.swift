@@ -40,6 +40,10 @@ public final class Client {
   @ObservationIgnored private let now: @Sendable () -> Date
   @ObservationIgnored private var leftAt: Date?
   @ObservationIgnored private var asking = false
+  /// Behind another app, or the screen is dark: the connection is closed, and what is sent opens it for a moment.
+  @ObservationIgnored private var isAway = false
+  /// So many answers of notices are on their way over it.
+  @ObservationIgnored private var carrying = 0
   /// Closing the Face ID prompt makes the app active again. That must not bring the next prompt.
   @ObservationIgnored private var hasAsked = false
   @ObservationIgnored private var watching: Task<Void, Never>?
@@ -128,7 +132,8 @@ public final class Client {
       try platform.mirror.rename(former, to: identity.pairing)
     }
     return try Store(
-      platform.mirror.open(identity.pairing), of: identity.pairing, after: identity.formerPairing)
+      platform.mirror.open(identity.pairing), of: identity.pairing, after: identity.formerPairing,
+      isAnotherMac: identity.isAnotherMac == true)
   }
 
   /// One after the other: two that open the store at the same moment would each see half of what the other does.
@@ -151,25 +156,37 @@ public final class Client {
   /// Puts into the outbox what the owner answered on a notice. A locked or closed app does it too: it opens the store
   /// for a moment, sends what is there and closes it again. It shows nothing and asks for no face, so nothing that has
   /// to be signed can go this way.
-  public func carry(_ mutation: Mutation) async throws {
+  ///
+  /// Returns false when it could not reach the Mac in this time. Then it waits here and goes when the app is opened.
+  public func carry(_ mutation: Mutation) async throws -> Bool {
     guard mutation.kind != .decision else { throw WorkspaceError.cannotApprove }
-    if case .open(let workspace) = phase {
-      try await workspace.outbox.enqueue(mutation)
-      return
-    }
-    var wasRevoked = false
+    if case .open(let workspace) = phase { return try await carry(mutation, over: workspace) }
+    var (wasRevoked, isSent) = (false, false)
     try await alone {
       if case .open(let workspace) = self.phase {
-        try await workspace.outbox.enqueue(mutation)
-        return
+        isSent = try await self.carry(mutation, over: workspace)
+      } else {
+        (wasRevoked, isSent) = try await self.carryQuietly(mutation)
       }
-      wasRevoked = try await self.carryQuietly(mutation)
     }
     if wasRevoked { await wipe(revoked: true) }
+    return isSent
   }
 
-  /// Returns whether the daemon ended this pairing meanwhile.
-  private func carryQuietly(_ mutation: Mutation) async throws -> Bool {
+  private func carry(_ mutation: Mutation, over workspace: Workspace) async throws -> Bool {
+    let id = try await workspace.outbox.enqueue(mutation)
+    // In front of the owner the app itself shows what waits.
+    guard isAway else { return true }
+    carrying += 1
+    await workspace.resumeForAMoment()
+    let isSent = await workspace.sent(id, within: Self.sendLimit)
+    carrying -= 1
+    if isAway, carrying == 0 { await workspace.pauseSync() }
+    return isSent
+  }
+
+  /// Also returns whether the daemon ended this pairing meanwhile.
+  private func carryQuietly(_ mutation: Mutation) async throws -> (wasRevoked: Bool, isSent: Bool) {
     guard let record = try identities.load(), let identity = record.identity, identity.isBound,
       let transport = transport(identity.host)
     else { throw KeyVaultError.noKeys }
@@ -181,17 +198,18 @@ public final class Client {
       transport: transport, clock: clock, now: now,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { revoked.withLock { $0 = true } })
+    var isSent = false
     do {
       let id = try await workspace.outbox.enqueue(mutation)
       await workspace.open(isInFront: false)
-      await workspace.sent(id, within: Self.sendLimit)
+      isSent = await workspace.sent(id, within: Self.sendLimit)
     } catch {
       await workspace.close()
       throw error
     }
     await workspace.close()
     platform.mirror.lock()
-    return revoked.withLock { $0 }
+    return (revoked.withLock { $0 }, isSent)
   }
 
   /// A push that shows nothing: it takes notices away that were answered on another device.
@@ -220,10 +238,12 @@ public final class Client {
       if case .open(let workspace) = phase { await workspace.touched() }
     case .sleep:
       isCovered = true
+      isAway = true
       leftAt = leftAt ?? now()
       hasAsked = false
-      if case .open(let workspace) = phase { await workspace.pauseSync() }
+      if case .open(let workspace) = phase, carrying == 0 { await workspace.pauseSync() }
     case .active, .wake:
+      isAway = false
       await comeBack()
       isCovered = false
     case .locked: await closeWorkspace()
@@ -317,7 +337,7 @@ public final class Client {
     guard self.pairing === pairing, follows(identity, present, pairing.reason) else {
       throw PairingFailure.declined
     }
-    // A restore ended the old device id by itself.
+    // A restore ended the old device id by itself, and another Mac never had it.
     let former = pairing.reason == .afterRestore ? nil : present?.identity?.deviceId
     try identities.save(.paired(identity))
     wasRevoked = false

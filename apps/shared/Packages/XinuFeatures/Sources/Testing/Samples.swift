@@ -167,6 +167,13 @@
         nonce: String(repeating: "A", count: 22))
     }
 
+    private static func evening(_ time: String) -> JSONValue {
+      .object([
+        "kind": .string("timed"), "local": .string("2027-05-14T\(time)"),
+        "timeZone": .string("Europe/Oslo"),
+      ])
+    }
+
     /// An action that may be allowed for longer.
     public func approval(
       _ id: ActionId = "act_01JZ0000000000000000000001", covers: [GrantSwitch] = [.tainted],
@@ -175,7 +182,11 @@
       let payload = "Dinner with Mara\nFriday, 14 May, 19:30 to 21:30\nPension Alder, garden room"
       let content = action(
         tool: "calendar", operation: "create",
-        target: ["account": .string("me@example.com"), "calendar": .string("Home")],
+        target: [
+          "account": .string("me@example.com"), "calendar": .string("Home"),
+          "title": .string("Dinner with Mara"), "start": Self.evening("19:30"),
+          "end": Self.evening("21:30"),
+        ],
         payload: payload)
       return approval(
         id, content, payload: payload, rule: "Ask before the calendar changes", floor: false,
@@ -230,7 +241,9 @@
         expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
         diffDigest: sha256Hex(ruleDiff), policyVersion: 3))
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
-    public static let ruleWords = ["Poppy in personal, calendar, create: allowed"]
+    public static let ruleWords = [
+      "Poppy may create events in your personal calendar without asking"
+    ]
 
     public static let diff = """
       - Prefers a window seat

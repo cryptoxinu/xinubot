@@ -102,6 +102,9 @@
     private var claim: (key: String, approval: String?, id: DeviceId, said: Bool)?
     private var needsLedger: Set<String> = []
     public private(set) var ledgers: [[ClientEntry]] = []
+    /// The secret that each device gave, and those that came along in the backup from which this one was restored.
+    public private(set) var continuity: [DeviceId: String] = [:]
+    public var restoredSecrets: [String] = []
     /// What the last pairing said about the time before a restore.
     public private(set) var rePair: RePair?
     private var nonces: Set<String> = []
@@ -333,6 +336,7 @@
         if holds == path { await withCheckedContinuation { held.append($0) } }
         return try hello(request)
       }
+      if path == "/pair/successor" { return try successor(request) }
       let nonce = request.headers["X-Xinu-Nonce"] ?? ""
       let device = request.headers["X-Xinu-Device"] ?? ""
       seen.append(
@@ -354,6 +358,21 @@
       } catch let error as Refusal {
         return try signed(409, JSONEncoder().encode(error.body), nonce)
       }
+    }
+
+    /// Whoever asks does not say who they are.
+    private func successor(_ request: WireRequest) throws -> WireAnswer {
+      seen.append(
+        Seen(
+          method: request.method, path: "/pair/successor", nonce: "", body: request.body,
+          device: request.headers["X-Xinu-Device"] ?? ""))
+      let nonce = try JSONDecoder().decode(SuccessorRequest.self, from: request.body).nonce
+      let proofs = try restoredSecrets.compactMap {
+        try successorProof(
+          secret: $0, nonce: nonce, daemonKeyHash: Wire.keyHash(publicKey) ?? "")
+      }
+      return WireAnswer(
+        status: 200, headers: [:], body: try JSONEncoder().encode(SuccessorAnswer(proofs: proofs)))
     }
 
     private func hello(_ request: WireRequest) throws -> WireAnswer {
@@ -500,6 +519,11 @@
       _ words: [String], _ fields: JSONObject, _ body: Data, _ device: String, _ op: String
     ) throws -> Data {
       switch (words[0], words.last ?? "") {
+      case ("devices", "continuity"):
+        let secret = try read(ContinuityRequest.self, body).secret
+        guard continuity[device] ?? secret == secret else { throw refusal(.conflict) }
+        continuity[device] = secret
+        return try json(JSONObject())
       case ("threads", "threads"):
         let request = try read(ThreadRequest.self, body)
         let thread = ThreadRecord(

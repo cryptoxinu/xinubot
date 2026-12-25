@@ -1,12 +1,19 @@
+import XinuCards
 import XinuProtocol
 import XinuSync
 
 /// What the owner asks for and signs. Who signs, when and in which epoch is filled in at the signature.
 enum OwnerAsk {
-  static func limit(_ key: String, _ micro: Int) -> OwnerBody {
-    .limit(
-      OwnerLimit(
-        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: key, ceilingMicro: micro))
+  static func limit(_ key: String, _ micro: Int) -> OwnerBody { .limit(amount(key, micro)) }
+
+  /// One amount speaks for itself, and several stand on one sheet.
+  static func limits(_ all: [(key: String, micro: Int)]) -> SigningRequest {
+    let amounts = all.map { amount($0.key, $0.micro) }
+    return amounts.count == 1 ? .owner(.limit(amounts[0])) : .limits(amounts)
+  }
+
+  private static func amount(_ key: String, _ micro: Int) -> OwnerLimit {
+    OwnerLimit(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", limit: key, ceilingMicro: micro)
   }
 
   static let resume = OwnerBody.resume(

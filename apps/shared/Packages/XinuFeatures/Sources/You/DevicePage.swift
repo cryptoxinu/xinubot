@@ -86,6 +86,14 @@ struct SidePage<Content: View, Buttons: View>: View {
       if !all.isEmpty {
         StepButtons { all }
           .padding(.top, Space.ten).frame(maxWidth: .infinity).background(Tint.canvas)
+          // A line that is half behind the edge fades, so that it reads as more to come and not as cut.
+          .overlay(alignment: .top) {
+            LinearGradient(
+              colors: [Tint.canvas.opacity(0), Tint.canvas], startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: Space.xxl).offset(y: -Space.xxl)
+            .allowsHitTesting(false).accessibilityHidden(true)
+          }
       }
     }
   }

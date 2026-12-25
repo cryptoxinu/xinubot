@@ -26,6 +26,10 @@ struct SetUpPage: View {
         }
         .padding(.horizontal, Space.l)
         .accessibilityElement(children: .contain)
+        // It asks nothing of who is setting up, and goes away with either answer.
+        if Compat.isPhone, workspace.noticePermission == .notAsked {
+          NoticesCard(workspace: workspace, stage: stage)
+        }
         if let link = LinkWords(workspace.link) {
           Text(link.title).font(Letters.second).foregroundStyle(Tint.text2)
         }
@@ -60,7 +64,7 @@ struct SetUpPage: View {
 
   /// Done, or not possible yet. Only its name and a mark.
   private func other(_ row: SetupRow) -> some View {
-    let words = SetUpWords(row.name)
+    let words = SetUpWords(row)
     let note = row.state == .done ? nil : row.reason ?? "Comes later"
     return StepRow(
       Text(verbatim: words.title), row.state == .done ? .done : .toCome,
@@ -90,10 +94,8 @@ struct SetUpPage: View {
 
   private func ask() {
     guard let entry = (roster.pinned + roster.others).first else { return go(.inbox) }
-    if let thread = entry.toOpen { return go(.thread(thread.id)) }
-    guard let space = entry.bot.spaces.first else { return }
     Task {
-      do { go(.thread(try await roster.newThread(with: entry.bot, in: space))) } catch {
+      do { if let thread = try await roster.talk(with: entry) { go(.thread(thread)) } } catch {
         stage.problem = Words.problem(error)
       }
     }
@@ -105,7 +107,7 @@ private struct NextStep: View {
   let row: SetupRow
 
   var body: some View {
-    let words = SetUpWords(row.name)
+    let words = SetUpWords(row)
     TileRow(
       words.symbol, title: Text(verbatim: words.title), line: row.reason.map { Text(verbatim: $0) }
     )

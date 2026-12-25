@@ -26,6 +26,11 @@ public struct Identity: Codable, Sendable, Equatable {
   public var arrivals: [DeviceId: Millis]?
   /// The pairing before a restore of the Mac, until its store goes on under this one.
   public var formerPairing: PairingId?
+  /// The Mac that this device went to after that one could not prove that it is the same. Nothing of the former pairing
+  /// is for it.
+  public var isAnotherMac: Bool?
+  /// What a restored Mac is known by later.
+  public var continuity: Continuity?
 
   public init(host: String, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
     self.host = host
@@ -39,6 +44,18 @@ public struct Identity: Codable, Sendable, Equatable {
 
   /// Whether keys and data were made for the daemon that is pinned here.
   public var isBound: Bool { pairing.hasPrefix(KeyRef.mark(daemonPub)) }
+}
+
+/// A secret that this device gives its daemon once, after the pairing. A daemon that comes back from a backup has it in
+/// its data, and proves so before this device says who it is.
+public struct Continuity: Codable, Sendable, Equatable {
+  public let secret: String
+  /// The daemon has it.
+  public var isGiven = false
+
+  public init() {
+    secret = base64url(Data((0..<32).map { _ in UInt8.random(in: .min ... .max) }))
+  }
 }
 
 public enum AuditNote: Codable, Sendable, Equatable {

@@ -14,7 +14,7 @@ struct HealthLine: Identifiable, Equatable {
     id = part.component
     isFine = ["ok", "ready", "not_needed"].contains(part.state)
     needsMac = !isFine && ["host", "helper", "permission", "posture"].contains(group)
-    title = part.title ?? Self.names[part.component] ?? Self.title(group, name)
+    title = part.title ?? Self.names[part.component] ?? Self.title(group, name, isFine)
     line = isFine ? nil : Self.sentence(part, group)
   }
 
@@ -35,10 +35,10 @@ struct HealthLine: Identifiable, Equatable {
     "disk": "Room on your Mac", "pairing": "Adding a device",
   ]
 
-  private static func title(_ group: String, _ name: String) -> String {
+  private static func title(_ group: String, _ name: String, _ isFine: Bool) -> String {
     let words = name.replacing("_", with: " ").replacing("-", with: " ").firstUpper
     switch group {
-    case "permission": return "May use \(words)"
+    case "permission": return "\(isFine ? "May use" : "May not use") \(words)"
     case "posture": return words
     case "dates": return "Dates of \(words)"
     case "models": return SpendingWords.provider(name)

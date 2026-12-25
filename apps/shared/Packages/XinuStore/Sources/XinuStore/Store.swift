@@ -18,10 +18,12 @@ public final class Store: Sendable {
   let db: DatabaseQueue
   let files: Files
 
-  /// `former` is the pairing before a restore of the Mac. Its store goes on under the new one without the mirror.
-  public init(_ location: StoreLocation, of pairing: PairingId, after former: PairingId? = nil)
-    throws
-  {
+  /// `former` is the pairing before a restore of the Mac. Its store goes on under the new one without the mirror. When
+  /// the Mac could not prove that it is the same, only the owner's own unsent words stay, to be read and copied here.
+  public init(
+    _ location: StoreLocation, of pairing: PairingId, after former: PairingId? = nil,
+    isAnotherMac: Bool = false
+  ) throws {
     guard location.key == nil else { throw StoreError.sealingUnavailable }
     var configuration = Configuration()
     configuration.prepareDatabase { db in
@@ -43,6 +45,7 @@ public final class Store: Sendable {
         sql: "UPDATE link SET pairing = ? WHERE pairing IS NULL", arguments: [pairing])
       if let former, try String.fetchOne(db, sql: "SELECT pairing FROM link") == former {
         try dropMirror(db)
+        if isAnotherMac { try keepOnlyWords(db) }
         // The restore ended the old device id by itself, so there is none to revoke.
         try db.execute(
           sql: "UPDATE link SET pairing = ?, device = NULL, needs_snapshot = 1",

@@ -54,9 +54,11 @@ private struct ChangeCard: View {
       TileRow(
         change.folder == nil ? "checkmark.shield" : "folder",
         title: Text(MarkedText.attributed(OwnerWords.lines(change).joined(separator: "\n"))),
-        line: Text(change.fromDisk ? "Changed in a file on your Mac." : "It does not hold yet."))
+        line: Text(
+          change.fromDisk
+            ? "Changed in a file on your Mac. Waits for your OK." : "Waits for your OK."))
       Acts {
-        WordButton("Drop", .quiet, id: "change.drop") {
+        WordButton("Decline", .quiet, id: "change.drop") {
           Task {
             do {
               try await workspace.decline(change: change.pendingId)

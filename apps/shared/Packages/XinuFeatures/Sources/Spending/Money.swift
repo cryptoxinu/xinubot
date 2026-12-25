@@ -16,9 +16,12 @@ enum Money {
       .currency(code: "USD").presentation(.narrow).precision(.fractionLength(digits)))
   }
 
-  /// What somebody typed, with either sign between dollars and cents. Nil when it is no amount.
+  /// What somebody typed, with either sign between dollars and cents. Nil when it is no amount, and for "1,000", which
+  /// is a thousand to one person and one dollar to another.
   static func micro(_ typed: String) -> Int? {
-    let text = typed.trimmingCharacters(in: .whitespaces).replacing(",", with: ".")
+    let typed = typed.trimmingCharacters(in: .whitespaces)
+    guard typed.wholeMatch(of: /\d+,\d{3}/) == nil else { return nil }
+    let text = typed.replacing(",", with: ".")
     guard text.wholeMatch(of: /\d{1,6}(\.\d{1,6})?/) != nil, let dollars = Decimal(string: text)
     else { return nil }
     return NSDecimalNumber(decimal: dollars * Decimal(dollar)).intValue

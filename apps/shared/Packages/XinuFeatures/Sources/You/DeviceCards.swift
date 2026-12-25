@@ -9,15 +9,28 @@ import XinuSync
 struct NoticesCard: View {
   let workspace: Workspace
   let stage: Stage
+  @State private var health = Reading<HealthAnswer>()
+
+  /// Why no notice can come, as the Mac says it. What this phone allows makes no difference then.
+  static func trouble(_ health: HealthAnswer?) -> String? {
+    health?.components.first { $0.component == "push.key" && !HealthLine($0).isFine }
+      .map { "Your Mac cannot send notices yet: \($0.detail ?? "its push key is missing")." }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
+      if let trouble = Self.trouble(health.value), workspace.noticePermission != .refused {
+        NoteLine(
+          symbol: "exclamationmark.triangle", text: Text(verbatim: trouble), tint: Tint.danger
+        )
+        .accessibilityIdentifier("notices.trouble")
+      }
       switch workspace.noticePermission {
       case .notAsked:
         CardHead(
-          Text("Shall this phone tell you?"),
+          Text("Get notifications on this phone?"),
           line: Text("When a bot needs you or is done. Only then."))
-        Pill("Tell me here", id: "notices.allow") { Task { await workspace.allowNotices() } }
+        Pill("Turn them on", id: "notices.allow") { Task { await workspace.allowNotices() } }
       case .refused:
         CardHead(
           Text("This phone does not tell you anything"),
@@ -39,6 +52,9 @@ struct NoticesCard: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.l).ground(.card).padding(.horizontal, Space.l)
     .accessibilityElement(children: .contain).accessibilityIdentifier("notices")
+    .rereads(workspace, stage, on: workspace.news.health) {
+      await health.read("/health", of: workspace)
+    }
   }
 
   private func show(_ previews: Bool) {
@@ -98,6 +114,8 @@ struct AlarmBanner: View {
       banner("The log of what was done was changed", "exclamationmark.shield", "audit", .mac)
     } else if !workspace.newDevices.isEmpty {
       banner("A new device was added", "iphone.badge.exclamationmark", "newdevice", .device)
+    } else if !workspace.kept.isEmpty {
+      banner("What you wrote before was not sent", "tray", "kept", .kept)
     }
   }
 

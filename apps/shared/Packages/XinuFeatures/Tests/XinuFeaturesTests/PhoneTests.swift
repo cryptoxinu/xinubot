@@ -66,6 +66,63 @@ import XinuVerify
     #expect(ContinuousClock.now - back < .seconds(2))
   }
 
+  // MARK: What waits, in words
+
+  /// Who, what, when and where to, without opening anything.
+  @Test func eachThingThatWaitsSaysWhatItIsAbout() throws {
+    let samples = Samples()
+    let line = { (body: CardRecord.Body) in NeedWords.line(samples.card(body)) }
+    let event = try #require(line(samples.approval()))
+    let when = LocalTime.range(.string("2027-05-14T19:30"), .string("2027-05-14T21:30"))
+    #expect(event == "Dinner with Mara, \(when), Home")
+    // "Hi Mara," says nothing below "A draft to Mara".
+    #expect(line(Samples.draft())?.hasPrefix("Room for the 14th: thank you for the offer.") == true)
+    let mail = try #require(line(samples.floorApproval()))
+    #expect(mail == "mara@pension-alder.example, Room for the 14th")
+    let command = samples.approval(
+      "act_1",
+      samples.action(tool: "shell", operation: "run", target: ["command": .string("make all")]),
+      payload: "make all", rule: "Ask", floor: true, choices: [.once, .deny], expiresIn: 5)
+    #expect(line(command) == "make all")
+    for greeting in ["Hi Mara,", "Dear Dr Holt:", "Hello!"] {
+      #expect(ActionWords.isGreeting(greeting), "\(greeting)")
+    }
+    #expect(!ActionWords.isGreeting("Friday works for us."))
+  }
+
+  /// A time that is signed stands there whole, with its year and its zone.
+  @Test func aTimeOnTheSheetIsAWholeOne() throws {
+    let target: JSONObject = [
+      "start": .object([
+        "kind": .string("timed"), "local": .string("2027-01-06T14:00"),
+        "timeZone": .string("Europe/Oslo"),
+      ]),
+      "end": .object(["kind": .string("all_day"), "date": .string("2027-01-07"), "x": .bool(true)]),
+    ]
+    let fields = ActionWords.fields(target)
+    let start = try #require(fields.first { $0.id == "start" }?.value)
+    #expect(start.contains("2027") && start.hasSuffix("(Europe/Oslo)"))
+    // Something that this version does not know is not left out.
+    #expect(fields.first { $0.id == "end" }?.value.contains("x: Yes") == true)
+  }
+
+  @Test func aPhoneSaysWhyNoNoticeCanCome() {
+    let health = { (parts: [HealthComponent]) in HealthAnswer(components: parts, dates: []) }
+    let key = HealthComponent(
+      component: "push.key", state: "degraded", detail: "the push key is missing")
+    #expect(NoticesCard.trouble(nil) == nil)
+    #expect(NoticesCard.trouble(health([HealthComponent(component: "push", state: "ok")])) == nil)
+    #expect(
+      NoticesCard.trouble(health([key]))
+        == "Your Mac cannot send notices yet: the push key is missing.")
+  }
+
+  @Test func aMissingPermissionIsNotCalledOne() {
+    let part = { HealthLine(HealthComponent(component: "permission.calendar", state: $0)).title }
+    #expect(part("missing") == "May not use Calendar")
+    #expect(part("ok") == "May use Calendar")
+  }
+
   // MARK: UsageAndLimits
 
   @Test func whatWasSpentAndWhatIsLeft() async throws {
@@ -76,10 +133,10 @@ import XinuVerify
     #expect(SpendingWords.pace(month)?.hasPrefix("At this week’s pace it is reached on ") == true)
     #expect(usage.limit(.away)?.ceilingMicro == 2_000_000)
     let signIns: SignIns = try await workspace.load("/models/usage")
-    // Nobody says how much is left, and that is not a zero.
+    // What the company does not say is no zero.
     #expect(signIns.profiles.first?.left == nil)
     let left = SpendingWords.left(of: try #require(signIns.profiles.first), now: Date())
-    #expect(left.hasPrefix("Nobody says how much is left."))
+    #expect(left.hasPrefix("Anthropic doesn’t say how much is left."))
   }
 
   @Test func aLimitHoldsOnlyWhenItIsSigned() async throws {
@@ -92,11 +149,62 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts } == ["Allow $100 a month"])
   }
 
+  /// Three amounts are three requests, and one look at the face for all of them.
+  @Test func allAmountsAreSignedTogether() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    let amounts = SpendingLimit.usual.map { ($0.key, $0.suggested) }
+    guard case .limits(let limits) = OwnerAsk.limits(amounts) else {
+      Issue.record("one after the other")
+      return
+    }
+    let model = SigningModel(
+      SigningItem(request: .limits(limits), card: nil), workspace: workspace
+    ) {}
+    await model.load()
+    #expect(!model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil)
+    #expect(
+      await demo.daemon.settings.limits.mapValues(\.ceiling)
+        == ["month": 100_000_000, "day": 10_000_000, "unattended_day": 2_000_000])
+    #expect(demo.vault.state.withLock { $0.prompts } == ["Allow these amounts"])
+    // One alone says itself what it allows.
+    guard case .owner(.limit(let one)) = OwnerAsk.limits([("day", 1)]) else {
+      Issue.record("no request of its own")
+      return
+    }
+    #expect(one.limit == "day")
+    #expect(SpendingWords.notYet(nil) == "Only a suggestion. Waits for your OK.")
+    #expect(SpendingWords.notYet(5_000_000) == "Now it is $5. Waits for your OK.")
+  }
+
+  /// The rule that asks too often can be changed also with a bot that never talked yet.
+  @Test func aRuleThatAsksTooOftenIsTakenUpWithItsBot() async throws {
+    let (_, workspace) = try await open(.fresh)
+    let (roster, end) = follow(workspace)
+    defer { end() }
+    try await eventually("a bot") { !(roster.pinned + roster.others).isEmpty }
+    let entry = try #require((roster.pinned + roster.others).first)
+    #expect(entry.toOpen == nil)
+    let asked = try JSONDecoder().decode(
+      Usage.Asked.self,
+      from: Data(
+        #"{"ruleId":"r","count":1,"bot":"\#(entry.bot.slug)","words":"run commands"}"#.utf8))
+    let thread = try #require(try await roster.offer(toChange: asked))
+    try await eventually("offered") {
+      try await workspace.store.composer(thread).text.text.hasPrefix(
+        "You asked me once this week because of the rule “run commands”.")
+    }
+  }
+
   @Test func amountsAreReadAsTheyAreTyped() {
     #expect(Money.micro("12") == 12_000_000)
     #expect(Money.micro(" 0,25 ") == 250_000)
     #expect(Money.micro("1.234567") == 1_234_567)
-    for wrong in ["", "-1", "1e3", "1.2.3", "$5", "9999999", "one"] {
+    // A thousand to one person, and one dollar to another.
+    #expect(Money.micro("1,0") == 1_000_000)
+    for wrong in ["", "-1", "1e3", "1.2.3", "$5", "9999999", "one", "1,000", "12,500"] {
       #expect(Money.micro(wrong) == nil, "\(wrong)")
     }
     #expect(Money.words(0) == "$0")
@@ -191,12 +299,91 @@ import XinuVerify
     let model = KeyModel(workspace: workspace)
     model.key = "half-a-key"
     await model.add()
-    #expect(model.problem?.hasPrefix("They did not take this key.") == true)
+    #expect(model.problem?.hasPrefix("Anthropic did not take this key.") == true)
+    #expect(model.step == .key)
+    // The same key again would bring the same answer, so it takes another one.
     #expect(model.key.isEmpty)
-    guard case .key = model.step else {
-      Issue.record("it went on")
+    #expect(!model.canAdd)
+  }
+
+  /// A company shows its key only once, so the owner is never asked to paste it again for something that went wrong here.
+  @Test func aKeyThatTheMacHasIsNotAskedForAgain() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    await demo.daemon.set { $0.silentVendor = true }
+    let model = KeyModel(workspace: workspace)
+    model.key = "shown-once"
+    await model.add()
+    #expect(model.problem?.hasPrefix("Your Mac has the key, but Anthropic did not answer.") == true)
+    #expect(model.key.isEmpty)
+    #expect(model.isKept)
+    #expect(model.canAdd)
+    await demo.daemon.set { $0.silentVendor = false }
+    await model.add()
+    #expect(model.problem == nil)
+    #expect(model.step == .models)
+
+    // Whoever leaves the page here finds it as it was.
+    let again = KeyModel(workspace: workspace)
+    await again.goOn()
+    #expect(again.step == .models)
+    #expect(again.picked == model.picked)
+    again.useAnother()
+    #expect(again.step == .key)
+    #expect(!again.canAdd)
+    // One that was never handed over is not looked for in vain.
+    await demo.daemon.set { $0.secrets = [:] }
+    let first = KeyModel(workspace: workspace)
+    await first.goOn()
+    #expect(first.step == .key)
+    #expect(first.problem == nil)
+  }
+
+  /// The good one stays when a new one could not be tried, and the new one stays in the field.
+  @Test func aKeyThatCouldNotBeTriedStaysInTheField() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    await demo.daemon.set {
+      $0.secrets["provider.anthropic"] = "a-good-key"
+      $0.silentVendor = true
+    }
+    let model = KeyModel(workspace: workspace)
+    model.key = "a-new-key"
+    await model.add()
+    #expect(model.key == "a-new-key")
+    #expect(model.problem?.hasPrefix("Anthropic did not answer, so this key was not tried") == true)
+    #expect(await demo.daemon.settings.secrets == ["provider.anthropic": "a-good-key"])
+  }
+
+  /// Another rule was signed after the first look, or the owner chose another model.
+  @Test func aChangeThatWentStaleIsPutDownAnew() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    let model = KeyModel(workspace: workspace)
+    model.key = "not-a-real-key"
+    model.doesNotTrain = true
+    await model.add()
+    let first = try #require(await model.use())
+    await demo.daemon.set { $0.policyVersion += 1 }
+    let stale = await signed(first, workspace)
+    await stale.sign()
+    #expect(await demo.daemon.settings.answers.isEmpty)
+
+    model.pick(model.models[2], for: "primary")
+    let second = try #require(await model.use())
+    #expect(await demo.daemon.settings.waiting.count == 1)
+    let sheet = await signed(second, workspace)
+    guard case .owner(_, let change?, _) = sheet.content else {
+      Issue.record("not shown")
       return
     }
+    #expect(change.contains("\"model\":\"\(model.models[2])\",\"role\":\"primary\""))
+    await sheet.sign()
+    #expect(await demo.daemon.settings.answers == ["personal", "work"])
+  }
+
+  @Test func aModelIsCalledByItsName() {
+    #expect(ModelName.words("claude-opus-5-6") == "Claude Opus 5.6")
+    #expect(ModelName.words("claude-haiku-5-5-20261001") == "Claude Haiku 5.5 20261001")
+    #expect(ModelName.words("gpt-6.3-astra") == "GPT 6.3 Astra")
+    #expect(ModelName.words("models/gemini-4-pro") == "Gemini 4 Pro")
   }
 
   @Test func aKeyIsForgottenByItself() async throws {
@@ -238,10 +425,14 @@ import XinuVerify
     #expect(setUp.rows.map(\.name).prefix(5) == [.host, .pair, .limits, .modelKey, .ask])
     #expect(setUp.next?.name == .host)
     #expect(setUp.isBlocked)
+    // What is still to be done is not called done.
+    let host = try #require(setUp.next)
+    #expect(SetUpWords(host).title == "Get your Mac ready")
 
     await demo.daemon.set { $0.hostIsReady = true }
     await setUp.read(from: workspace)
     #expect(!setUp.isBlocked)
+    #expect(SetUpWords(try #require(setUp.rows.first)).title == "Your Mac is ready")
     #expect(setUp.next?.name == .limits)
     #expect(setUp.isUnfinished)
     // The amounts, a model and the first question.
@@ -390,6 +581,61 @@ import XinuVerify
     #expect(sent.count == 1)
     #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
     if case .open = demo.client.phase { Issue.record("the app opened itself") }
+  }
+
+  /// The app was used a moment ago and is behind another one now. Its connection is closed, and the "no" goes all the
+  /// same.
+  @Test func denyWorksWhileTheAppIsBehindAnother() async throws {
+    let (demo, session, deny) = try await askedBehindAnother()
+    demo.notifier.answers.add(deny)
+    try await eventually("denied") {
+      await demo.daemon.cards.first { $0.id == "crd_1" }?.state == .resolved
+    }
+    #expect(await demo.daemon.seen.count { $0.path.hasSuffix("/decision") } == 1)
+    try await eventually("the connection is closed again") { await !demo.daemon.isWatched }
+    #expect(demo.notifier.state.withLock { $0.notes.isEmpty })
+    session.send(.active)
+    try await eventually("open again") { await demo.daemon.isWatched }
+  }
+
+  /// Without a way to the Mac the notice says that the answer waits, and it goes when the app is opened.
+  @Test func aDenyThatCannotGoSaysSo() async throws {
+    let (demo, session, deny) = try await askedBehindAnother(clock: ShortClock())
+    await demo.daemon.turn { $0.unreachable = .hostSilent }
+    demo.notifier.answers.add(deny)
+    try await eventually("told") { demo.notifier.state.withLock { !$0.notes.isEmpty } }
+    let note = try #require(demo.notifier.state.withLock { $0.notes.first })
+    #expect(note.id == "crd_1")
+    #expect(note.body == "Your answer has not reached your Mac. Open the app to send it.")
+    #expect(await demo.daemon.cards.first { $0.id == "crd_1" }?.state == .open)
+    await demo.daemon.turn { $0.unreachable = nil }
+    session.send(.active)
+    try await eventually("sent when it is opened") {
+      await demo.daemon.cards.first { $0.id == "crd_1" }?.state == .resolved
+    }
+  }
+
+  private func askedBehindAnother(clock: any Clock<Duration> = ContinuousClock()) async throws -> (
+    Demo, TestSession, NoticeReply
+  ) {
+    let session = TestSession()
+    let demo = try await Demo(.empty, session: session, pace: .milliseconds(1), clock: clock)
+    let samples = Samples()
+    let card = samples.card(samples.approval(), id: "crd_1")
+    guard case .approval(let body) = card.body else { throw CancellationError() }
+    await demo.daemon.add(card: card)
+    await demo.daemon.run(Samples.run, .needsOwner, needs: .approval, in: card.threadId)
+    await demo.client.start()
+    try await eventually("open") { await demo.daemon.isWatched }
+    session.send(.inactive)
+    session.send(.sleep)
+    try await eventually("behind another app") { await !demo.daemon.isWatched }
+    return (
+      demo, session,
+      NoticeReply(
+        notice: "crd_1", category: CardKind.approval.rawValue, action: "deny",
+        actionId: body.actionId)
+    )
   }
 }
 

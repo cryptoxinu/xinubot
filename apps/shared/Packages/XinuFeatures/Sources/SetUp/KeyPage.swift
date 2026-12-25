@@ -27,7 +27,7 @@ struct KeyPage: View {
       VStack(alignment: .leading, spacing: Space.xl) {
         switch model.step {
         case .key: key
-        case .models, .staged: jobs
+        case .models: jobs
         }
         if let problem = model.problem {
           Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
@@ -43,10 +43,10 @@ struct KeyPage: View {
           isTyping = false
           Task { await model.add() }
         } words: {
-          Text(model.isBusy ? "Asking \(model.vendor.name)" : "Hand it to my Mac")
+          Text(add)
         }
         .disabled(!model.canAdd)
-      case .models, .staged:
+      case .models:
         Pill(model.isBusy ? "One moment" : "Let them answer", size: .large, id: "key.use") {
           Task { await sign() }
         }
@@ -57,13 +57,21 @@ struct KeyPage: View {
     .onDisappear { model.drop() }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)
-      if case .staged = model.step, roster.setUp.isDone(.modelKey) { dismiss() }
+      if !roster.setUp.isDone(.modelKey) {
+        await model.goOn()
+      } else if model.staged != nil {
+        dismiss()
+      }
     }
   }
 
+  private var add: LocalizedStringKey {
+    if model.isBusy { return "Asking \(model.vendor.name)" }
+    return model.isKept ? "Try again" : "Hand it to my Mac"
+  }
+
   private func sign() async {
-    let ask = if let staged = model.ask { staged } else { await model.use() }
-    if let ask { await stage.perform(.sign(.owner(ask)), card: nil) }
+    if let ask = await model.use() { await stage.perform(.sign(.owner(ask)), card: nil) }
   }
 
   // MARK: The key
@@ -96,13 +104,6 @@ struct KeyPage: View {
       )
       .font(Letters.small).foregroundStyle(Tint.text2)
     }
-    AnswerRow(
-      Text("They do not train on what I send"),
-      line: Text(
-        "Most paid keys say so in their terms. Without this nothing private goes there, and your bots cannot answer you."
-      ),
-      isPicked: model.doesNotTrain, id: "key.trains"
-    ) { model.doesNotTrain.toggle() }
   }
 
   private static func words(_ space: Slug?) -> String {
@@ -123,19 +124,24 @@ struct KeyPage: View {
           if let model = model.picked[job.role] { card(job, model) }
         }
       }
+      AnswerRow(
+        Text("\(model.vendor.name) does not train on what I send"),
+        line: Text(
+          "Most paid keys say so in their terms. Without this nothing private goes there, and your bots cannot answer you."
+        ),
+        isPicked: model.doesNotTrain, id: "key.trains"
+      ) { model.doesNotTrain.toggle() }
+      QuietAction(to: Text("Use another key"), id: "key.another") { model.useAnother() }
+        .frame(maxWidth: .infinity, minHeight: Size.touch)
     }
   }
 
   private func card(_ job: KeyModel.Job, _ picked: String) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
       Text(verbatim: job.title).font(Letters.second).foregroundStyle(Tint.text2)
-      if case .staged = model.step {
-        Text(verbatim: picked).font(Letters.lead).foregroundStyle(Tint.ink)
-      } else {
-        InlinePill(picked, id: "key.job.\(job.role)") {
-          ForEach(model.models, id: \.self) { name in
-            Button(name) { model.pick(name, for: job.role) }
-          }
+      InlinePill(ModelName.words(picked), id: "key.job.\(job.role)") {
+        ForEach(model.models, id: \.self) { name in
+          Button(ModelName.words(name)) { model.pick(name, for: job.role) }
         }
       }
     }

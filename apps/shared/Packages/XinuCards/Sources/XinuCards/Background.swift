@@ -92,8 +92,11 @@ public final class NoticeDesk {
     listening = Task {
       await notifier.set(categories: catalog.categories)
       for await reply in notifier.replies() {
-        await Self.take(reply, client, catalog)
-        notifier.finished(reply)
+        // One that finds no way to the Mac holds up no other.
+        Task {
+          await Self.take(reply, client, catalog)
+          notifier.finished(reply)
+        }
       }
     }
   }
@@ -106,11 +109,17 @@ public final class NoticeDesk {
       return
     }
     guard let mutation = catalog.mutation(for: reply) else { return }
-    do { try await client.carry(mutation) } catch {
+    do {
+      if try await client.carry(mutation) { return }
+      await say(NoticeReply.waits, about: reply, client)
+    } catch {
       // The answer is not kept anywhere, so the notice comes back, and the thing still waits in the app.
-      await client.platform.notifier.show(
-        Notice(
-          id: reply.notice, title: Notice.plainTitle, body: Notice.plainBody, url: reply.url))
+      await say(Notice.plainBody, about: reply, client)
     }
+  }
+
+  private static func say(_ words: String, about reply: NoticeReply, _ client: Client) async {
+    await client.platform.notifier.show(
+      Notice(id: reply.notice, title: Notice.plainTitle, body: words, url: reply.url))
   }
 }

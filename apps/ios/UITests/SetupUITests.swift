@@ -37,21 +37,24 @@ final class SetupUITests: DemoCase {
     touch("setup.next")
     see("limits.sign")
     picture("limits")
-    for _ in 0..<3 {
-      touch("limits.sign")
-      sign()
-    }
+    touch("limits.sign")
+    see("signing.sheet")
+    picture("limits-signing")
+    sign()
     touch("limits.done")
 
     see("setup.model_key")
     touch("setup.next")
     touch("key.field")
     element("key.field").typeText("not-a-real-key")
-    if app.keyboards.buttons["Return"].exists { app.keyboards.buttons["Return"].tap() }
-    touch("key.trains")
+    if app.keyboards.buttons["Return"].exists {
+      app.keyboards.buttons["Return"].tap()
+      taps += 1
+    }
     picture("key")
     touch("key.add")
     see("key.use")
+    touch("key.trains")
     picture("key-who-does-what")
     touch("key.use")
     see("signing.sheet")
@@ -68,8 +71,8 @@ final class SetupUITests: DemoCase {
     see("message.bot")
     wait(for: "missing", 0)
     XCTAssertLessThanOrEqual(taps, 20)
-    // Three amounts and one key.
-    XCTAssertEqual(fact("faces"), 4)
+    // All amounts together, and the key.
+    XCTAssertEqual(fact("faces"), 2)
   }
 
   func testAChangeOfTheRulesIsDropped() {
@@ -79,7 +82,7 @@ final class SetupUITests: DemoCase {
     see("mac.parts")
     picture("mac")
     touch("mac.waiting")
-    seeText("Poppy in personal")
+    seeText("Poppy may create events")
     picture("waiting")
     touch("change.drop")
     isGone("change.drop")

@@ -122,6 +122,7 @@ public final class Workspace {
     news.onArrival = { [weak self] in self?.note($0, cameAt: $1) }
     if isInFront {
       await engine.whenLive { [weak self] in await self?.registerForPush() }
+      await engine.whenLive { [weak self] in await self?.giveContinuity() }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
       news.onDevices = { [weak self] in Task { await self?.checkDevices() } }
@@ -144,6 +145,12 @@ public final class Workspace {
             isSetFor: isSetFor)
         }
       },
+      Task { [weak self] in
+        for await items in store.observeOutbox() {
+          let words = items.filter { $0.state == .kept }
+          if let self, kept != words { kept = words }
+        }
+      },
       Task { [engine] in
         for await _ in await engine.daemon.transport.pathChanges { await engine.pathChanged() }
       },
@@ -157,21 +164,22 @@ public final class Workspace {
     if isInFront { await touched() }
   }
 
-  /// Returns when the item is on the Mac or was refused there, or at the limit.
-  func sent(_ id: UUID, within limit: Duration) async {
+  /// Whether the item was on the Mac, or refused there, before the limit.
+  func sent(_ id: UUID, within limit: Duration) async -> Bool {
     let id = id.uuidString.lowercased()
     let waiting = Task { [store] in
       for await items in store.observeOutbox() {
         let item = items.first { $0.id == id }
-        if item == nil || ![.queued, .sending].contains(item?.state) { return }
+        if item == nil || ![.queued, .sending].contains(item?.state) { return true }
       }
+      return false
     }
     let watch = Task { [clock] in
       try? await clock.sleep(for: limit)
       waiting.cancel()
     }
-    await waiting.value
-    watch.cancel()
+    defer { watch.cancel() }
+    return await waiting.value
   }
 
   func close() async {
@@ -182,6 +190,11 @@ public final class Workspace {
   }
 
   func pauseSync() async { await engine.stop() }
+  /// To send what the owner answered on a notice. Nobody is in front of the app.
+  func resumeForAMoment() async {
+    await engine.set(presence: .idle)
+    await engine.start()
+  }
   func resumeSync() async {
     canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
@@ -209,6 +222,31 @@ public final class Workspace {
   public func retry() async { await engine.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
 
+  // MARK: After a restore
+
+  /// The daemon gets the secret by which this device will know it when it comes back from a backup, once for each
+  /// pairing. It is written down before it goes out, so that a lost answer is followed by the same again.
+  func giveContinuity() async {
+    guard let identity = try? identities.identity(), identity.continuity?.isGiven != true else {
+      return
+    }
+    do {
+      try change { $0.continuity = $0.continuity ?? Continuity() }
+      guard let secret = try identities.identity()?.continuity?.secret else { return }
+      try await now(
+        Mutation(
+          kind: .other, route: "POST /devices/continuity", body: ["secret": .string(secret)]))
+    } catch DaemonError.refused(let body) where body.code == .conflict {
+      // It has another one of this device, and takes no second. After a restore this device then begins anew.
+    } catch { return }
+    try? change { $0.continuity?.isGiven = true }
+  }
+
+  /// The words that the owner wrote for a Mac before this one.
+  public private(set) var kept: [OutboxItem] = []
+
+  public func discardKept() async throws { try await store.discardKept() }
+
   // MARK: Notices
 
   /// The daemon learns where the push service finds this device, once for each opening and again when it changed. The
@@ -230,7 +268,7 @@ public final class Workspace {
     }
   }
 
-  /// The tap on "Tell me here". The system asks once; after a no only its own settings help.
+  /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
   public func allowNotices() async {
     noticePermission = await notices.askPermission() ? .allowed : .refused
     if noticePermission == .allowed { await registerForPush() }
@@ -540,15 +578,24 @@ public final class Workspace {
   public func submit(
     _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked = { true }
   ) async throws {
+    try await submit([body], reason: reason, ifStill: isAsked)
+  }
+
+  /// Several requests under one look at the face. They go one after the other, and the first that is refused ends it.
+  public func submit(
+    _ bodies: [OwnerBody], reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws {
     let epoch = try await store.link().epoch
-    let filled = try fill(body, epoch: epoch)
-    let route = try Self.route(of: filled)
+    let filled = try bodies.map { try fill($0, epoch: epoch) }
+    let routes = try filled.map(Self.route)
     let signed = try await signing(ifStill: isAsked) {
       try await $0.sign(filled, reason: reason)
     }
-    var fields = route.body
-    fields["authority"] = try json(signed)
-    try await now(Mutation(kind: .other, route: route.path, body: fields))
+    for (route, authority) in zip(routes, signed) {
+      var fields = route.body
+      fields["authority"] = try json(authority)
+      try await now(Mutation(kind: .other, route: route.path, body: fields))
+    }
   }
 
   /// Who signs, when and in which epoch is set at the moment of signing.

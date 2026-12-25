@@ -33,10 +33,7 @@ final class KeyModel {
     let role, title: String
     var id: String { role }
   }
-  enum Step {
-    case key, models
-    case staged(PolicyPendingAnswer)
-  }
+  enum Step { case key, models }
 
   var vendor = Vendor.anthropic
   /// Nil means both.
@@ -46,6 +43,10 @@ final class KeyModel {
   var key = "" { didSet { if key != oldValue { keyChanged() } } }
 
   private(set) var step = Step.key
+  /// The change that was put down for a signature. Another press of the button takes its place.
+  private(set) var staged: PolicyPendingAnswer?
+  /// Whose key the Mac holds already, so that the list of models can be asked for again without it.
+  private(set) var kept: Vendor?
   private(set) var isBusy = false
   private(set) var problem: String?
   /// What the key opens, and which of it does what.
@@ -64,7 +65,9 @@ final class KeyModel {
 
   static let spaces: [Slug] = ["personal", "work"]
   private var chosen: [Slug] { space.map { [$0] } ?? Self.spaces }
-  var canAdd: Bool { !key.isEmpty && !isBusy && workspace.link.isLive }
+  /// The Mac has the key, and only the list of its models is missing.
+  var isKept: Bool { key.isEmpty && kept == vendor }
+  var canAdd: Bool { (!key.isEmpty || isKept) && !isBusy && workspace.link.isLive }
 
   private func keyChanged() {
     problem = nil
@@ -83,48 +86,89 @@ final class KeyModel {
     guard canAdd else { return }
     let secret = key.trimmingCharacters(in: .whitespacesAndNewlines)
     await work {
-      try await workspace.keep(secret: secret, as: .provider(vendor.rawValue))
-      key = ""
-      let offer: ModelOffer = try await workspace.load(
-        "/models?provider=\(vendor.rawValue)&spaces=\(chosen.joined(separator: ","))")
-      entries = offer.suggested
-      models = offer.models.map(\.model)
-      picked = Self.roles(offer.suggested.first?.entry)
-      step = .models
+      if !secret.isEmpty {
+        kept = nil
+        try await workspace.keep(secret: secret, as: .provider(vendor.rawValue))
+        kept = vendor
+        key = ""
+      }
+      try await ask(vendor)
     }
+  }
+
+  /// A key that was handed over earlier and never put to use needs no second pasting. It says nothing when there is none.
+  func goOn() async {
+    guard case .key = step, kept == nil, key.isEmpty, !isBusy, workspace.link.isLive else { return }
+    for vendor in Vendor.allCases {
+      do { try await ask(vendor, unless: { !self.key.isEmpty || self.isBusy }) } catch { continue }
+      return
+    }
+  }
+
+  /// Back to the field, for another key.
+  func useAnother() {
+    kept = nil
+    problem = nil
+    step = .key
+  }
+
+  private func ask(_ vendor: Vendor, unless isLate: () -> Bool = { false }) async throws {
+    let offer: ModelOffer = try await workspace.load(
+      "/models?provider=\(vendor.rawValue)&spaces=\(chosen.joined(separator: ","))")
+    // The owner has begun to type a key meanwhile.
+    guard !isLate() else { return }
+    self.vendor = vendor
+    kept = vendor
+    entries = offer.suggested
+    models = offer.models.map(\.model)
+    picked = Self.roles(offer.suggested.first?.entry)
+    step = .models
   }
 
   func pick(_ model: String, for role: String) { picked[role] = model }
 
-  /// Puts one change down for all chosen spaces, for one signature.
+  /// Puts one change down for all chosen spaces, for one signature. It is a new one each time: the rules, or the choice
+  /// on this page, may be others than at the last look.
   func use() async -> OwnerBody? {
+    let before = staged
+    staged = nil
     await work {
-      let staged = try await workspace.stage(entries.map(item))
-      step = .staged(staged)
+      let new = try await workspace.stage(entries.map(item))
+      staged = new
+      // Whether the one before still waited makes no difference.
+      if let before { try? await workspace.decline(change: before.pendingId) }
     }
-    return ask
-  }
-
-  var ask: OwnerBody? {
-    if case .staged(let staged) = step { OwnerAsk.policy(staged) } else { nil }
+    return staged.map { OwnerAsk.policy($0) }
   }
 
   private func work(_ steps: () async throws -> Void) async {
     isBusy = true
     problem = nil
-    do { try await steps() } catch { problem = Self.words(error) }
+    do { try await steps() } catch {
+      if Self.isRefused(error) {
+        kept = nil
+        key = ""
+      }
+      problem = words(error)
+    }
     isBusy = false
   }
 
-  private static func words(_ error: any Error) -> String {
-    if case DaemonError.refused(let body) = error {
-      switch body.code {
-      case .providerError, .unauthenticated:
-        return
-          "They did not take this key. Look whether all of it was copied, and that it is still valid."
-      case .notFound: return "Your Mac kept the key, but cannot use it yet. Try again in a moment."
-      default: break
-      }
+  private static func isRefused(_ error: any Error) -> Bool {
+    if case DaemonError.refused(let body) = error { body.code == .providerAuth } else { false }
+  }
+
+  private func words(_ error: any Error) -> String {
+    if Self.isRefused(error) {
+      return
+        "\(vendor.name) did not take this key. Look whether all of it was copied, and that it is still valid."
+    }
+    if step == .key, kept == vendor {
+      return "Your Mac has the key, but \(vendor.name) did not answer. Try again in a moment."
+    }
+    if case DaemonError.refused(let body) = error, body.code == .providerError {
+      return
+        "\(vendor.name) did not answer, so this key was not tried and the one before stays. Try again in a moment."
     }
     return Words.problem(error)
   }

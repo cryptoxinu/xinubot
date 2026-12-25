@@ -231,4 +231,20 @@ public final class RosterModel {
   func newThread(with bot: BotRecord, in space: Slug) async throws -> ThreadId {
     try await workspace.newThread(bot: bot.slug, space: space).id
   }
+
+  /// The talk with a bot that opens for a tap: the one that is there, or a new one. Nil for a bot that is in no space.
+  func talk(with entry: Entry) async throws -> ThreadId? {
+    if let thread = entry.toOpen { return thread.id }
+    guard let space = entry.bot.spaces.first else { return nil }
+    return try await newThread(with: entry.bot, in: space)
+  }
+
+  /// Puts the words about a rule that asks too often into the field of its bot. The owner sends them.
+  func offer(toChange asked: Usage.Asked) async throws -> ThreadId? {
+    guard let entry = entry(asked.bot), let thread = try await talk(with: entry) else { return nil }
+    await workspace.offer(
+      "You asked me \(SpendingWords.times(asked.count)) this week because of the rule “\(asked.words)”. I want to change it: ",
+      in: thread)
+    return thread
+  }
 }

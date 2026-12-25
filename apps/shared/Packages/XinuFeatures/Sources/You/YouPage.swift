@@ -22,7 +22,7 @@ struct YouPage: View {
           }
           if let next = roster.setUp.next, roster.setUp.isUnfinished {
             PageCard(
-              "checklist", "Set up", line: SetUpWords(next.name).title, id: "you.setup"
+              "checklist", "Set up", line: SetUpWords(next).title, id: "you.setup"
             ) { go(.setUp) }
           }
           PageCard("dollarsign.circle", "Models", line: "What they cost", id: "you.models") {

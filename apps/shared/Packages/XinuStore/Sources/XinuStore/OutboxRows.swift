@@ -6,6 +6,8 @@ public enum OutboxState: String, Codable, Sendable {
   case queued, sending, accepted, refused, expired
   /// Made before this device was paired again. It goes only when the owner taps it.
   case held
+  /// Written for another Mac. It is here to be read and copied, and goes nowhere.
+  case kept
 }
 
 /// Something the owner did that the daemon has not taken yet.
@@ -230,7 +232,7 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE outbox SET state = 'queued', created_at = ?, epoch = (SELECT epoch FROM link), last_error = NULL
-          WHERE client_op_id = ? AND kind != 'decision'
+          WHERE client_op_id = ? AND kind != 'decision' AND state != 'kept'
           """, arguments: [now, id])
     }
   }
@@ -257,6 +259,41 @@ extension Store {
       try put(
         Mutation(kind: .other, route: "POST /devices/\(before)/revoke"), id: UUID(), at: now, db)
     }
+  }
+
+  /// The owner has what they need of the words for the Mac before.
+  public func discardKept() async throws {
+    try await db.write { try removeWaiting(where: "state = 'kept'", [], $0) }
+  }
+
+  /// Leaves of the pairing before only what the owner wrote and did not send, without a place where it could go. What
+  /// was half written comes along.
+  func keepOnlyWords(_ db: Database) throws {
+    files.dropSeen()
+    let drafts = try Row.fetchAll(db, sql: "SELECT json FROM composer").map {
+      try decoded(UnsentText.self, $0["json"])
+    }
+    for draft in drafts where !draft.isEmpty {
+      let blocks =
+        (draft.text.isEmpty
+          ? [] : [MessageBlock.text(TextBlock(text: draft.text, inputKind: .typed))])
+        + draft.attachments.map(MessageBlock.attachment)
+      let body: JSONObject = ["blocks": try decoded(JSONValue.self, encoded(blocks))]
+      try db.execute(
+        sql: """
+          INSERT INTO outbox (client_op_id, epoch, kind, route, body, state, created_at)
+          VALUES (?, 0, 'message', '', ?, 'queued', 0)
+          """, arguments: [UUID().uuidString.lowercased(), encoded(body)])
+    }
+    try db.execute(
+      sql: """
+        DELETE FROM outbox WHERE kind != 'message' OR state = 'accepted';
+        UPDATE outbox SET state = 'kept', route = '', thread_id = NULL, card_id = NULL, last_error = NULL;
+        DELETE FROM composer;
+        DELETE FROM ledger;
+        UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
+          last_contact = NULL, paused = 0, needs_ledger = 0, inbox = NULL;
+        """)
   }
 
   public func discard(_ id: String) async throws {

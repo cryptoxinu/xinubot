@@ -42,6 +42,8 @@
     public var secrets: [String: String] = [:]
     /// A key that its company does not take.
     public var refusedKey: String?
+    /// The vendor does not answer, so no key can be tried.
+    public var silentVendor = false
     public var unpriced: [String] = []
     public var prices: [JSONObject] = []
     /// Parts that do not work, beside the ones that do.
@@ -173,6 +175,11 @@
         }
       case ("secrets", let name):
         guard case .string(let value)? = fields["value"] else { throw refusal(.invalidArgument) }
+        // As in the daemon: a good key gives way only to one that works.
+        if settings.secrets[name] != nil {
+          guard value != settings.refusedKey else { throw refusal(.providerAuth) }
+          guard !settings.silentVendor else { throw refusal(.providerError) }
+        }
         settings.secrets[name] = value
       case ("prices", _):
         guard case .object(let entry)? = fields["entry"] else { throw refusal(.invalidArgument) }
@@ -192,6 +199,7 @@
         guard let change = settings.waiting.first(where: { $0.id == body.pendingId }),
           sha256Hex(change.diff) == body.diffDigest
         else { throw refusal(.approvalMismatch) }
+        guard body.policyVersion == settings.policyVersion else { throw refusal(.conflict) }
         set {
           $0.waiting.removeAll { $0.id == change.id }
           $0.answers.formUnion(change.spaces)
@@ -253,7 +261,8 @@
 
     private func offer(_ provider: String, _ spaces: String) throws -> Data {
       guard let key = settings.secrets["provider.\(provider)"] else { throw refusal(.notFound) }
-      guard key != settings.refusedKey else { throw refusal(.providerError) }
+      guard key != settings.refusedKey else { throw refusal(.providerAuth) }
+      guard !settings.silentVendor else { throw refusal(.providerError) }
       let models = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
       let roles = [("primary", 0), ("writing", 0), ("background", 2)].map {
         ["role": $0.0, "model": models[$0.1]]

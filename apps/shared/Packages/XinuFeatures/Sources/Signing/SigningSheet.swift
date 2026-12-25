@@ -91,6 +91,7 @@ struct SigningPage: View {
           now: workspace.now)
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
+    case .limits(let limits): LimitsToSign(limits: limits)
     case .owner(let body, let change, let words):
       OwnerPage(request: body, change: change, words: words)
     }
@@ -287,10 +288,29 @@ private struct RenewalPage: View {
   }
 }
 
+/// Several amounts at once. Each is a request of its own, and one Face ID signs all of them.
+private struct LimitsToSign: View {
+  let limits: [OwnerLimit]
+
+  var body: some View {
+    SheetQuestion(question: "Allow these amounts?")
+    Text("Your bots stop when one of them is reached.")
+      .font(Letters.second).foregroundStyle(Tint.text2).padding(.top, Space.xs)
+    Facts {
+      ForEach(limits, id: \.limit) { limit in
+        SignedFact(
+          SpendingLimit(key: limit.limit).title(Words.space), Money.words(limit.ceilingMicro))
+      }
+    }
+    .padding(.top, Space.l)
+  }
+}
+
 private struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
   let words: [String]
+  @State private var showsText = false
 
   var body: some View {
     SheetQuestion(question: OwnerWords.title(request) + "?")
@@ -304,10 +324,16 @@ private struct OwnerPage: View {
         }
       }
       .padding(.top, Space.s)
-      Text("Exactly this is written down").font(Letters.second).foregroundStyle(Tint.text2)
-        .padding(.top, Space.l)
+      if change != nil {
+        QuietAction(
+          to: Text(showsText ? "Hide what is written" : "Show exactly what is written"),
+          id: "signing.exact"
+        ) { showsText.toggle() }
+        .frame(minHeight: Size.touch).padding(.top, Space.s)
+      }
     }
-    if let change { DiffView(diff: change).padding(.top, Space.s) }
+    // Without words of ours the text itself is all there is to read.
+    if let change, showsText || words.isEmpty { DiffView(diff: change).padding(.top, Space.s) }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
     }
@@ -402,7 +428,7 @@ struct SigningFoot: View {
       pair {
         SheetWord("Not now", id: "signing.not_now") { model.dismiss() }
         if model.change != nil {
-          SheetWord("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
+          SheetWord("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
         }
       }
     }
@@ -425,6 +451,7 @@ struct SigningFoot: View {
         approval.earlier.isEmpty ? ActionWords.act(approval.content) : "Send anyway"
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
+    case .limits: return "Allow these amounts"
     case .owner(let body, _, _): return OwnerWords.act(body)
     case .loading, .refused: return "One moment"
     }

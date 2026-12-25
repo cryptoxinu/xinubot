@@ -153,8 +153,8 @@ struct ModelsPage: View {
     if let asked = usage.askedMost {
       VStack(alignment: .leading, spacing: Space.m) {
         CardHead(
-          Text("This rule asked you \(asked.count) times this week"),
-          line: Text(MarkedText.attributed(asked.words)))
+          Text("This rule asked you \(SpendingWords.times(asked.count)) this week"),
+          line: Text(MarkedText.attributed(asked.words.firstUpper)))
         Pill("Change this rule", .pale, id: "models.rule") { change(asked) }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -164,12 +164,10 @@ struct ModelsPage: View {
 
   /// A rule is changed by saying so. The words stand ready in the talk with its bot, and the owner sends them.
   private func change(_ asked: Usage.Asked) {
-    guard let thread = roster.entry(asked.bot)?.toOpen else { return }
     Task {
-      await workspace.offer(
-        "You asked me \(asked.count) times this week because of the rule “\(asked.words)”. I want to change it: ",
-        in: thread.id)
-      go(.thread(thread.id))
+      do { if let thread = try await roster.offer(toChange: asked) { go(.thread(thread)) } } catch {
+        stage.problem = Words.problem(error)
+      }
     }
   }
 
@@ -235,7 +233,7 @@ private struct PriceCard: View {
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       CardHead(
-        Text("What does \(model.model) cost?"),
+        Text("What does \(ModelName.words(model.model)) cost?"),
         line: Text(
           "\(SpendingWords.provider(model.provider)) does not say, so your bots cannot use it. The price list there has two numbers for a million tokens."
         ))

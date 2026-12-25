@@ -101,6 +101,29 @@ final class PairingUITests: DemoCase {
     XCTAssertFalse(element("bot.poppy").exists)
   }
 
+  /// R-544. A restored Mac that has no proof gets a new device and nothing else. What was not sent can be copied.
+  func testAMacWithoutTheProofIsToldNothing() {
+    start("talks", trouble: "another-mac")
+    tap("link.banner")
+    tap("link.pair_again")
+    reads("demo.code")
+    see("pairing.unproven")
+    picture("another-mac")
+    XCTAssertEqual(fact("messages"), 0)
+    tap("pairing.as_new")
+    tap("pairing.match")
+    see("bot.poppy")
+    tap("alarm.kept")
+    seeText("move the dentist to Friday")
+    picture("not-sent")
+    tap("kept.copy")
+    XCTAssertEqual(fact("messages"), 0)
+    tap("kept.delete")
+    app.buttons["Delete"].firstMatch.tap()
+    isGone("kept")
+    isGone("alarm.kept")
+  }
+
   func testDataThatStaysBlocksPairing() {
     start("unpaired", trouble: "stuck-data")
     see("rest.remove")
