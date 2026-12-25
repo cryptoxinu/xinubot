@@ -12,9 +12,8 @@ struct HttpStream: Sendable {
   private static let longestBody = 64 * 1024 * 1024
 
   let stream: any ByteStream
-  /// How long nothing may happen before the way counts as dead. Nil where somebody else judges that.
-  let patience: Duration?
-  let clock: any Clock<Duration>
+  /// Everything of this stream that moved. One time for both directions: a long upload hears nothing until its end.
+  let pulse: Pulse
 
   struct Head: Equatable {
     var status: Int
@@ -23,17 +22,33 @@ struct HttpStream: Sendable {
   }
 
   func read() async throws -> Data {
-    let stream = stream
-    guard let patience else { return try await stream.read() }
-    return try await limited(patience, clock) { try await stream.read() }
+    let piece = try await stream.read()
+    pulse.beat()
+    return piece
   }
   func write(_ data: Data) async throws {
-    let stream = stream
-    guard let patience else { return try await stream.write(data) }
-    try await limited(patience, clock) { try await stream.write(data) }
+    try await stream.write(data)
+    pulse.beat()
   }
 
-  func exchange(_ request: WireRequest) async throws -> WireAnswer {
+  /// Does the work for as long as anything of it moves. After so long without that the stream ends with `noAnswer`.
+  func watched<T: Sendable>(
+    _ patience: Duration, _ clock: any Clock<Duration>, _ work: () async throws -> T
+  ) async throws -> T {
+    let isDead = Once<Bool>()
+    let watch = Task { [pulse, stream] in
+      await pulse.still(for: patience, looks: 10, clock)
+      guard !Task.isCancelled, isDead.set(true) else { return }
+      stream.abort(.cut)
+    }
+    defer { watch.cancel() }
+    do { return try await work() } catch {
+      throw isDead.value == true ? LinkError.noAnswer : error
+    }
+  }
+
+  /// The body of a good answer goes to the file, where there is one.
+  func exchange(_ request: WireRequest, to file: BodyFile? = nil) async throws -> WireAnswer {
     var headers = request.headers
     headers["Connection"] = "close"
     if !request.body.isEmpty || request.method != "GET" {
@@ -43,18 +58,18 @@ struct HttpStream: Sendable {
     // The daemon may refuse a large body before all of it is there.
     let sending = Task {
       try await write(head)
-      var rest = request.body[...]
-      while !rest.isEmpty {
-        try await write(Data(rest.prefix(LinkLimits.piece)))
-        rest = rest.dropFirst(LinkLimits.piece)
-      }
+      try await request.body.pieces(of: LinkLimits.piece) { try await write($0) }
     }
     defer { sending.cancel() }
     var input = Input(self)
     while true {
       let head = try await input.head()
       if (100..<200).contains(head.status) { continue }
-      let body = try await input.body(head, of: request.method, atMost: Self.longestBody)
+      var body = Data()
+      let kept = (200..<300).contains(head.status) ? file : nil
+      try await input.body(head, of: request.method, atMost: Self.longestBody) { piece in
+        if let kept { try kept.write(piece) } else { body += piece }
+      }
       return WireAnswer(status: head.status, headers: head.headers, body: body)
     }
   }
@@ -119,40 +134,39 @@ struct HttpStream: Sendable {
     }
 
     mutating func body(
-      _ head: Head, of method: String, atMost limit: Int
-    ) async throws -> Data {
-      if method == "HEAD" || head.status == 204 || head.status == 304 { return Data() }
-      var body = Data()
+      _ head: Head, of method: String, atMost limit: Int, _ take: (Data) throws -> Void
+    ) async throws {
+      if method == "HEAD" || head.status == 204 || head.status == 304 { return }
       if head.headers["transfer-encoding"]?.lowercased() == "chunked" {
+        var room = limit
         while true {
           let size = try await line("\r\n", atMost: 1024).prefix { $0 != ";" }
-          guard let count = Int(size, radix: 16), count >= 0, body.count + count <= limit else {
+          guard let count = Int(size, radix: 16), (0...room).contains(count) else {
             throw LinkError.cut
           }
           if count == 0 {
             while try await !line("\r\n", atMost: 1024).isEmpty {}
-            return body
+            return
           }
-          try await append(count, to: &body)
-          guard try await take(2) == Data("\r\n".utf8) else { throw LinkError.cut }
+          room -= count
+          try await pass(count, take)
+          guard try await self.take(2) == Data("\r\n".utf8) else { throw LinkError.cut }
         }
       }
       // An answer without its length could not be told from one that was cut off.
       guard let length = head.headers["content-length"].flatMap(Int.init),
         (0...limit).contains(length)
       else { throw LinkError.cut }
-      body.reserveCapacity(length)
-      try await append(length, to: &body)
-      return body
+      try await pass(length, take)
     }
 
-    /// Without holding the piece twice.
-    private mutating func append(_ count: Int, to body: inout Data) async throws {
+    /// As it comes, one piece at a time.
+    private mutating func pass(_ count: Int, _ take: (Data) throws -> Void) async throws {
       var left = count
       while left > 0 {
         if rest.isEmpty { try await more() }
-        let piece = rest.prefix(left)
-        body += piece
+        let piece = Data(rest.prefix(left))
+        try take(piece)
         left -= piece.count
         rest = Data(rest.dropFirst(piece.count))
       }
@@ -208,13 +222,13 @@ final class LinkSocket: Socket {
     _ http: HttpStream, _ head: HttpStream.Head, _ input: HttpStream.Input,
     reason: @escaping @Sendable (any Error) async -> any Error
   ) {
-    // Silence on an open stream is the engine's to judge. It knows how often the daemon speaks.
-    self.http = HttpStream(stream: http.stream, patience: nil, clock: http.clock)
+    self.http = http
     self.head = head
     self.reason = reason
     self.input = Reading(input)
   }
 
+  /// Silence on the open stream is the engine's to judge. It knows how often the daemon speaks.
   static func open(
     _ http: HttpStream, _ request: WireRequest,
     reason: @escaping @Sendable (any Error) async -> any Error

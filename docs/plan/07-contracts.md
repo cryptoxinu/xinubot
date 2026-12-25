@@ -1540,7 +1540,7 @@ Defaults that come with them:
 | L02 | column | `devices.link_pub?` | That key, `metadata`; it joins section 2 with L02's migration. Empty for a device paired without the link |
 | L02 | interface | `Listener`: a Unix socket `run/gateway.sock`, or `127.0.0.1` in a development build | The gateway does not know which. While a code is open, `run/pairing.sock` beside it takes the connections of the code's key and serves the pairing routes only |
 | L02, L88a | interface | `LinkAdmission { keys(): string[]; changed(cb); }` | The link keys of enrolled devices, and the code's own key while a code is open. A revocation calls `changed` in its transaction's end |
-| L88a | program | `xinu-link` | Reads lines from a pipe: first `start` (its secret, the two sockets), then `allow` (the whole list, as in `system.link_admit`), `relays`, `probe`, `choose`. Writes lines: `ready { id }`, `state { own, free, open }`, counts, `probed`, `chosen`. No address and no key in any line that is logged. `--check` answers 0, or 69 in a build without the carrier; 64 for an order it cannot read (478) |
+| L88a | program | `xinu-link` | Reads lines from a pipe: first `start` (its secret, the two sockets), then `allow` (the whole list, as in `system.link_admit`), `relays`, `probe`, `choose`, which may be asked again. Writes lines: `ready { id }`, `state { own, free, open }`, counts, `probed`, `chosen`, and `alive` every ten seconds. No address and no key in any line that is logged. `--check` answers 0, or 69 in a build without the carrier; 64 for an order it cannot read (478) |
 | L88a | package | `XinuLink`: `LinkTransport: Transport`, `LinkState` | `state`: `direct`, `own`, `free`, `none`; `offline`, `signInPage` |
 | L88b | routes | `GET /link`; `PUT /link/choice` `{ choice, rev }`; `PUT /link/relay` **K** `{ url \| null, rev }` | `choice`: `auto`, `own`, `free`. Accepted only over the new way, after the daemon saw a signed `/hello` on it (R-354) |
 | L88b | event | `link.changed` `{ choice, relays, rev }` | Also in the signed greeting, so a device that was away learns the free relay's present address |
@@ -1555,6 +1555,8 @@ Defaults that come with them:
 | Back to our relay | at opening, and every 5 minutes |
 | The key list to the relay | at each change, when the relay is back, every minute |
 | Handshakes with strangers at `xinu-link` | 200 a second, 64 at once |
+| `xinu-link` counts as hanging after | 30 s without a line |
+| A request that is given up | after 20 s in which nothing of it moved, in either direction |
 
 ### 13.19 L89, L27 and the changes of R-370 to R-389: tasks the owner teaches
 

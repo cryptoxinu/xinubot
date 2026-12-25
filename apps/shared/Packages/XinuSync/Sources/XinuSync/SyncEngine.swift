@@ -621,8 +621,11 @@ public actor SyncEngine {
   /// Without the bytes here the daemon has them already: the text came from another device.
   func upload(_ blobs: [Sha256]) async throws {
     for blob in blobs {
-      guard let data = store.file(blob) else { continue }
-      _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
+      if let file = store.place(of: blob) {
+        try await daemon.upload(file.url, size: file.size, digest: blob)
+      } else if let data = store.file(blob) {
+        _ = try await daemon.send("POST", "/blobs", data, type: "application/octet-stream")
+      }
     }
   }
 
@@ -630,6 +633,12 @@ public actor SyncEngine {
   func read(_ path: String) async throws -> Data {
     guard isLive else { throw TransportError.hostSilent }
     return try await daemon.send("GET", path)
+  }
+
+  /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
+  func fetch(_ path: String, to file: BodyFile) async throws -> Sha256 {
+    guard isLive else { throw TransportError.hostSilent }
+    return try await daemon.fetch(path, to: file)
   }
 
   static func split(_ route: String) -> (method: String, path: String) {

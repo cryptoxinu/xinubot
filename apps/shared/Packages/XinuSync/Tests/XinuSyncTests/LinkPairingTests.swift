@@ -27,11 +27,11 @@ import XinuVerify
     return (try canonicalJson(code), try #require(LinkKeys.publicKey(of: secret)))
   }
 
-  private func client() -> Client {
+  private func client(_ mirror: any MirrorVault = MemoryVault()) -> Client {
     let (daemon, door, place, line) = (daemon, door, place, line)
     return Client(
       platform: Platform(
-        keys: vault, mirror: MemoryVault(), notifier: TestNotifier(), links: TestLinks(),
+        keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(),
         session: TestSession()),
       identities: identities,
       transport: { asked, secret in
@@ -90,6 +90,60 @@ import XinuVerify
     try await eventually("live again") { second.link.isLive }
     #expect(door.callers == [own])
     await second.close()
+  }
+
+  @Test("what is here can be read without the key of the link, and pairing again brings it back")
+  func withoutTheKey() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let mirror = FolderVault(folder: folder)
+    let code = try await code()
+    door.list([code.key])
+    let first = client(mirror)
+    await daemon.add(thread: plainThread())
+    try await pair(first, .first, code.text)
+    guard case .open(let workspace) = first.phase else {
+      Issue.record("not open")
+      return
+    }
+    try await eventually("the talk is here") {
+      try await workspace.store.thread(thread, limit: 1).thread != nil
+    }
+    await workspace.close()
+    vault.state.withLock { $0.link = [:] }
+    let again = client(mirror)
+    await again.start()
+    guard case .open(let second) = again.phase else {
+      Issue.record("it does not open: \(again.phase)")
+      return
+    }
+    try await eventually("it asks for a new pairing") { second.link == .notListed }
+    #expect(try await second.store.thread(thread, limit: 1).thread?.title == "Plans")
+    door.list([code.key])
+    await daemon.showCode()
+    try await pair(again, .newKeys, code.text)
+    guard case .open(let third) = again.phase else {
+      Issue.record("not open after the pairing")
+      return
+    }
+    try await eventually("live") { third.link.isLive }
+    #expect(try await third.store.thread(thread, limit: 1).thread?.title == "Plans")
+    await third.close()
+  }
+
+  /// The Mac says yes as soon as it is asked, and lets in the key that the phone named.
+  private func pair(_ client: Client, _ reason: PairingReason, _ code: String) async throws {
+    await daemon.turn { $0.macSaysYes = nil }
+    await client.start()
+    client.beginPairing(reason)
+    let pairing = try #require(client.pairing)
+    await pairing.scanned(code, deviceName: "Test phone")
+    let answer = Task { await pairing.answer(match: true) }
+    let own = try #require(door.told)
+    door.add(own)
+    await daemon.turn { $0.macSaysYes = true }
+    await answer.value
+    try #require(pairing.step == .done)
   }
 
   @Test("a no of the Mac takes both keys off the list, and the phone keeps none")
@@ -164,6 +218,7 @@ private final class Door: Sendable {
   /// The link key that the phone named when it paired.
   var told: String? { state.withLock { $0.told } }
   func list(_ keys: Set<String>) { state.withLock { $0.list = keys } }
+  func add(_ key: String) { state.withLock { _ = $0.list.insert(key) } }
   func forget() { state.withLock { $0.callers = [] } }
 
   func enter(_ key: String, _ request: WireRequest) throws {
@@ -171,7 +226,7 @@ private final class Door: Sendable {
       guard state.list.contains(key) else { throw TransportError.notListed(word: nil) }
       state.callers.insert(key)
       if request.path.hasSuffix("/pair/complete"),
-        let signed = try? JSONDecoder().decode(SignedPairing.self, from: request.body),
+        let signed = try? JSONDecoder().decode(SignedPairing.self, from: request.body.whole()),
         let body = try? JSONDecoder().decode(PairingBody.self, from: Data(signed.body.utf8))
       {
         state.told = body.linkPub

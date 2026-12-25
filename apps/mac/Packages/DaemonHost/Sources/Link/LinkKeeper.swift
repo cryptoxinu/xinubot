@@ -9,13 +9,17 @@ import XinuSigning
 /// Keeps `xinu-link` running beside the daemon (R-351). Its end costs the link and never the daemon, and it is started
 /// again for as long as Xinu Bot runs, since the owner may have no other way to this Mac.
 public actor LinkKeeper {
-  /// So many starts within the window. After that the next one waits until the first of them is as old as the window.
+  /// So many starts within the window. After that there is one each minute, since the owner may have no other way here.
   static let mostStarts = 5
+  static let rest: Double = 60
   static let window: Double = 10 * 60
   /// Before the second start, the third and so on.
   static let pauses: [Double] = [0, 1, 2, 4]
   /// How long it has to end by itself, and then after each signal.
   static let orderly: Double = 2
+  /// It writes at least every ten seconds. So many looks of ten seconds without a line, and it hangs. A Mac that slept
+  /// has at most one look behind it when it wakes.
+  static let looks = 3
 
   public struct Parts: Sendable {
     /// The program in the app.
@@ -54,8 +58,14 @@ public actor LinkKeeper {
     var pairing: String { run.folder.appending(path: "pairing.sock").path(percentEncoded: false) }
   }
 
+  private enum Build {
+    case unknown, with, without
+    /// The program gave no answer yet, or a file of the app was changed. It is asked again.
+    case silent
+  }
+
   private struct Seen {
-    var isBuilt = false
+    var build = Build.unknown
     var health = LinkHealth.waiting
     var id: LinkKey?
   }
@@ -69,6 +79,11 @@ public actor LinkKeeper {
   private var process: (any RunningDaemon)?
   private var loop: Task<Void, Never>?
   private var starts: [Date] = []
+  /// Looks without a line of the program that runs.
+  private var quiet = 0
+  /// Asks again later: for the library, or for a relay that could be written down.
+  private var later: [Later: Task<Void, Never>] = [:]
+  private enum Later { case look, choice }
   /// The end that is under way, and of which process.
   private var ending: (pid: Int32, task: Task<Void, Never>)?
 
@@ -87,21 +102,58 @@ public actor LinkKeeper {
     if parts.state.now.isolated == true { seen.withLock { $0.health = .isolated } }
   }
 
-  /// Whether this build has the library. Until it does, the daemon is reached as before the link.
-  public nonisolated var isBuilt: Bool { seen.withLock { $0.isBuilt } }
+  /// Whether this build has the library. Until it does, the daemon is reached as before the link. A program that gives
+  /// no answer counts as one that has it, so that a busy Mac opens no other way in.
+  public nonisolated var isBuilt: Bool {
+    seen.withLock { $0.build == .with || $0.build == .silent }
+  }
   /// Nil in a build without the library.
-  public nonisolated var health: LinkHealth? { seen.withLock { $0.isBuilt ? $0.health : nil } }
+  public nonisolated var health: LinkHealth? {
+    seen.withLock { seen in
+      switch seen.build {
+      case .with: seen.health
+      case .silent: seen.health == .isolated ? .isolated : .blocked
+      case .unknown, .without: nil
+      }
+    }
+  }
 
-  /// Asks the program once, before the daemon starts for the first time.
+  /// Asks the program, before the daemon starts for the first time. Without an answer it is asked again, here twice and
+  /// then every minute.
   public func look() async {
+    for pause in [0.0, 1, 2] {
+      if pause > 0 { try? await parts.clock.sleep(seconds: pause) }
+      if await asked() { return }
+    }
+    seen.withLock { $0.build = .silent }
+    guard later[.look] == nil else { return }
+    later[.look] = Task {
+      while (try? await parts.clock.sleep(seconds: Self.rest)) != nil {
+        guard await self.asked() else { continue }
+        self.later[.look] = nil
+        return self.start()
+      }
+    }
+  }
+
+  /// False when there was no answer. Only one exit code says that the library is missing.
+  private func asked() async -> Bool {
+    guard parts.isOurs() else { return false }
     let answer = await parts.commands.run(parts.program, [LinkExit.check])
-    seen.withLock { $0.isBuilt = answer?.status == LinkExit.done }
+    let build: Build? =
+      switch answer?.status {
+      case LinkExit.done: .with
+      case LinkExit.notBuilt: .without
+      default: nil
+      }
+    if let build { seen.withLock { $0.build = build } }
+    return build != nil
   }
 
   /// What the code for a new phone says of the way to this Mac. Nil in a build without the library.
   public nonisolated func place() throws -> LinkPlace? {
-    let (isBuilt, health, id) = seen.withLock { ($0.isBuilt, $0.health, $0.id) }
-    guard isBuilt else { return nil }
+    guard let health else { return nil }
+    let id = seen.withLock { $0.id }
     guard health == .on, let id, let relay = parts.state.now.freeRelay else {
       // On, and yet without its key or its relay: that lasts for a moment.
       throw HelperFailure(.conflict, (health == .on ? .starting : health).sentence)
@@ -131,6 +183,12 @@ public actor LinkKeeper {
     start()
   }
 
+  private var isDown: Bool { starts.count >= Self.mostStarts }
+  private func forgetOldStarts() {
+    let now = parts.clock.now()
+    starts.removeAll { now.timeIntervalSince($0) >= Self.window }
+  }
+
   /// With the daemon, before Xinu Host ends or everything is stopped.
   public func stop() async {
     list = nil
@@ -139,7 +197,8 @@ public actor LinkKeeper {
   }
 
   private var isWanted: Bool {
-    list != nil && isBuilt && seen.withLock { $0.health != .isolated } && !parts.run.isStopped
+    list != nil && seen.withLock { $0.build == .with && $0.health != .isolated }
+      && !parts.run.isStopped
   }
 
   private func start() {
@@ -160,30 +219,31 @@ public actor LinkKeeper {
   }
 
   private func keep() async {
+    // Starts that came to nothing, one after the other: they are no fault of the program.
+    var blocked = 0
     while isWanted && !Task.isCancelled {
-      let now = parts.clock.now()
-      starts.removeAll { now.timeIntervalSince($0) >= Self.window }
-      if starts.count >= Self.mostStarts {
-        show(.down)
-        let rest = Self.window - now.timeIntervalSince(starts[0])
-        guard (try? await parts.clock.sleep(seconds: rest)) != nil else { return }
-        continue
-      }
-      starts.append(now)
-      show(.starting)
-      await runOnce()
+      let didRun = await runOnce()
       guard isWanted && !Task.isCancelled else { return }
-      show(.starting)
-      let pause = Self.pauses[min(starts.count, Self.pauses.count) - 1]
+      forgetOldStarts()
+      blocked = didRun ? 0 : blocked + 1
+      show(!didRun ? .blocked : isDown ? .down : .starting)
+      let pause =
+        didRun
+        ? isDown ? Self.rest : Self.pauses[min(max(starts.count, 1), Self.pauses.count) - 1]
+        : blocked < Self.pauses.count ? Self.pauses[blocked] : Self.rest
       if pause > 0 { guard (try? await parts.clock.sleep(seconds: pause)) != nil else { return } }
     }
   }
 
-  private func runOnce() async {
-    guard parts.isOurs(), let key = try? parts.secrets.linkKey(),
-      let process = try? launcher.launch()
-    else { return }
+  /// Until the program has ended. False when there was none: the Keychain is locked, or a file of the app was changed.
+  private func runOnce() async -> Bool {
+    guard parts.isOurs(), let key = try? parts.secrets.linkKey() else { return false }
+    forgetOldStarts()
+    if !isDown { show(.starting) }
+    guard let process = try? launcher.launch() else { return false }
+    starts.append(parts.clock.now())
     self.process = process
+    quiet = 0
     var record: ProcessRecord?
     if case .there(let facts) = parts.table.look(process.pid) {
       let new = ProcessRecord(
@@ -198,22 +258,47 @@ public actor LinkKeeper {
         start: .init(key: base64url(key), gateway: parts.gateway, pairing: parts.pairing),
         allow: list, relays: relay.map { [LinkRelay(kind: .free, url: $0)] },
         choose: relay == nil ? true : nil))
+    let watch = Task { await self.watch(process) }
     for await line in process.channel.lines {
       // A line that is no report says nothing.
       if let report = try? JSONDecoder().decode(LinkReport.self, from: line) { take(report) }
     }
+    watch.cancel()
     await quit(process)
     self.process = nil
     if let record { parts.run.settle(record, parts.table) }
+    return true
+  }
+
+  /// One that hangs still has its process and its channel, and nobody gets through. Its end brings the next start.
+  private func watch(_ process: any RunningDaemon) async {
+    while quiet < Self.looks {
+      guard (try? await parts.clock.sleep(seconds: LinkReport.pace)) != nil else { return }
+      quiet += 1
+    }
+    await quit(process)
   }
 
   private func take(_ report: LinkReport) {
+    quiet = 0
     if let ready = report.ready { seen.withLock { $0.id = ready.id } }
     if let state = report.state { show(state.free == true || state.own == true ? .on : .noRelay) }
     if let chosen = report.chosen, chosen.kind == .free {
       // Not kept, it would be another one at the next start, and no phone would find this Mac there.
-      guard (try? parts.state.change { $0.freeRelay = chosen.url }) != nil else { return }
+      guard (try? parts.state.change { $0.freeRelay = chosen.url }) != nil else {
+        return chooseLater()
+      }
       send(LinkOrder(relays: [chosen]))
+    }
+  }
+
+  private func chooseLater() {
+    later[.choice]?.cancel()
+    later[.choice] = Task {
+      guard (try? await parts.clock.sleep(seconds: Self.rest)) != nil,
+        self.parts.state.now.freeRelay == nil
+      else { return }
+      self.send(LinkOrder(choose: true))
     }
   }
 

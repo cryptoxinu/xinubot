@@ -253,6 +253,8 @@
 
     /// A file that a card or a message names.
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
+    /// Other bytes than their name says.
+    public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
 
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
       guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
@@ -317,11 +319,12 @@
       let device = request.headers["X-Xinu-Device"] ?? ""
       seen.append(
         Seen(
-          method: request.method, path: path, nonce: nonce, body: request.body, device: device))
+          method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
+          device: device))
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
-        let body = try await answer(request.method, path, request.body, device)
+        let body = try await answer(request.method, path, request.body.whole(), device)
         if loseAnswers > 0 {
           loseAnswers -= 1
           throw TransportError.hostSilent
@@ -337,7 +340,7 @@
     }
 
     private func hello(_ request: WireRequest) throws -> WireAnswer {
-      let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body)
+      let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body.whole())
       ranges.hello = greeting.protocol
       let nonce = greeting.nonce
       let pair = impostor ? P256.Signing.PrivateKey() : pair
@@ -387,7 +390,7 @@
       }
       let pub = devices[device] ?? (claim?.key).flatMap { Wire.keyId($0) == device ? $0 : nil }
       let text = Wire.request(
-        method: request.method, path: request.path, bodyDigest: sha256Hex(request.body),
+        method: request.method, path: request.path, bodyDigest: sha256Hex(try request.body.whole()),
         time: time, nonce: nonce, deviceId: device,
         epoch: request.headers["X-Xinu-Epoch"].flatMap(Int.init))
       let isClaim = path == "/pair/complete"

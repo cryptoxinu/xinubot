@@ -50,6 +50,11 @@
     /// Connections that have not ended.
     public var open: Int { state.withLock { $0.connections.count { !$0.isOver } } / 2 }
 
+    /// Nothing arrives any more over what is open now, and nobody says so. A new connection works.
+    public func deaden() {
+      for one in state.withLock({ $0.connections }) { one.line.isDead.withLock { $0 = true } }
+    }
+
     /// Every connection ends at once, as when a relay hangs up.
     public func cut() {
       let all = state.withLock { state in
@@ -91,10 +96,17 @@
       }
     }
     /// For ever, when nothing arrives.
-    fileprivate func travel() async throws {
-      while faults.stalls { try await Task.sleep(for: .milliseconds(20)) }
+    fileprivate func travel(_ line: MemoryLine) async throws {
+      while faults.stalls || line.isDead.withLock({ $0 }) {
+        try await Task.sleep(for: .milliseconds(20))
+      }
       if faults.delay > .zero { try await Task.sleep(for: faults.delay) }
     }
+  }
+
+  /// What the two ends of a connection share.
+  final class MemoryLine: Sendable {
+    let isDead = Mutex(false)
   }
 
   final class MemoryEndpoint: LinkEndpoint {
@@ -179,6 +191,7 @@
   final class MemoryConnection: LinkConnection {
     let peer: LinkKey
     let way: Told<Bool>
+    let line: MemoryLine
     private let net: MemoryNet
     private let over = Once<LinkClose>()
     private let streams: AsyncStream<MemoryStream>
@@ -190,6 +203,7 @@
       self.net = net
       self.peer = peer
       self.other = other
+      line = other?.line ?? MemoryLine()
       way = Told(net.faults.isDirect)
       (streams, ring) = AsyncStream.makeStream()
       back = Mutex(nil)
@@ -214,7 +228,7 @@
 
     func open() async throws -> any ByteStream {
       guard !isOver, let others else { throw LinkError.cut }
-      let (here, there) = MemoryStream.pair(net)
+      let (here, there) = MemoryStream.pair(net, line)
       own.withLock { $0.append(here) }
       others.own.withLock { $0.append(there) }
       others.ring.yield(there)
@@ -253,8 +267,8 @@
       self.going = going
     }
 
-    static func pair(_ net: MemoryNet) -> (MemoryStream, MemoryStream) {
-      let (a, b) = (Pipe(net), Pipe(net))
+    static func pair(_ net: MemoryNet, _ line: MemoryLine) -> (MemoryStream, MemoryStream) {
+      let (a, b) = (Pipe(net, line), Pipe(net, line))
       return (MemoryStream(coming: a, going: b), MemoryStream(coming: b, going: a))
     }
 
@@ -281,8 +295,12 @@
       }
       private let state = Mutex(State())
       private let net: MemoryNet
+      private let line: MemoryLine
 
-      init(_ net: MemoryNet) { self.net = net }
+      init(_ net: MemoryNet, _ line: MemoryLine) {
+        self.net = net
+        self.line = line
+      }
 
       private enum Step {
         case done(Data)
@@ -313,7 +331,7 @@
       }
 
       func write(_ piece: Data) async throws {
-        try await net.travel()
+        try await net.travel(line)
         while true {
           let step: Step = state.withLock { state in
             if let end = state.end { return .failed(end == .noDaemon ? .noDaemon : .cut) }

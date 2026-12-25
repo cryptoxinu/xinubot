@@ -97,16 +97,21 @@ public struct LinkReport: Codable, Sendable, Equatable {
   public var probed: Probed?
   /// The answer to `choose`. It is one of the addresses that everybody knows, and not one of the owner's.
   public var chosen: LinkRelay?
+  /// Written every `pace` seconds, so that Xinu Host can tell a program that hangs from one that has nothing to say.
+  public var alive: Bool?
+
+  public static let pace: Double = 10
 
   public init(
     ready: Ready? = nil, state: State? = nil, counts: Counts? = nil, probed: Probed? = nil,
-    chosen: LinkRelay? = nil
+    chosen: LinkRelay? = nil, alive: Bool? = nil
   ) {
     self.ready = ready
     self.state = state
     self.counts = counts
     self.probed = probed
     self.chosen = chosen
+    self.alive = alive
   }
 }
 

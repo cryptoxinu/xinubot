@@ -3,6 +3,7 @@ import Testing
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
+import XinuSigning
 import XinuStore
 
 @testable import XinuSync
@@ -83,15 +84,75 @@ import XinuStore
     if case .open(let later) = again.client.phase { await later.close() }
   }
 
+  /// How many files of any kind lie in the folder of that name.
+  private func count(in name: String) -> Int {
+    let all = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+    return (all?.allObjects as? [URL] ?? []).count { $0.path.contains("/\(name)/") }
+  }
+
+  /// The way of a large file, which at no point lies in memory as a whole.
+  @Test func aFileGoesFromTheDiskToTheDisk() async throws {
+    defer { clean() }
+    await daemon.add(thread: plainThread())
+    let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+    let workspace = try await device.open()
+    let source = folder.appending(path: "film.mov")
+    let bytes = Data((0..<5_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
+    try bytes.write(to: source)
+    let block = try await workspace.attach(
+      contentsOf: source, name: "film.mov", mediaType: "video/quicktime")
+    #expect(block.blob == sha256Hex(bytes) && block.size == bytes.count)
+    #expect(kept() == [block.blob] && count(in: "coming") == 0)
+    try FileManager.default.removeItem(at: source)
+    try await workspace.send([.attachment(block)], in: thread)
+    try await eventually("it arrives") { await daemon.blob(block.blob) == bytes }
+    try await eventually("the copy goes with it") { kept().isEmpty }
+    #expect(try await workspace.blob(block.blob) == bytes)
+    #expect(count(in: "coming") == 0 && count(in: "seen") == 1)
+    // From here on it is on this device.
+    await daemon.turn { $0.unreachable = .noInternet }
+    #expect(try await workspace.blob(block.blob) == bytes)
+    await workspace.close()
+  }
+
+  @Test func whatIsRefusedLeavesNothingBehind() async throws {
+    defer { clean() }
+    let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+    let workspace = try await device.open()
+    let source = folder.appending(path: "large")
+    try Data().write(to: source)
+    let file = try FileHandle(forWritingTo: source)
+    try file.truncate(atOffset: UInt64(Workspace.largestFile + 1))
+    try file.close()
+    await #expect(throws: WorkspaceError.tooLarge) {
+      _ = try await workspace.attach(contentsOf: source, name: "a", mediaType: "text/plain")
+    }
+    // It grew after it was looked at.
+    #expect(try workspace.store.keepOwnFile(contentsOf: source, atMost: 1000) == nil)
+    let sha = sha256Hex(Data("what was asked for".utf8))
+    await daemon.keep(Data("something else".utf8), as: sha)
+    await #expect(throws: WorkspaceError.wrongBytes) { try await workspace.blob(sha) }
+    await #expect(throws: (any Error).self) { try await workspace.blob(sha256Hex(Data())) }
+    #expect(kept().isEmpty && count(in: "coming") == 0 && count(in: "seen") == 0)
+    await workspace.close()
+  }
+
   /// A store in memory sends its files as well.
   @Test func aFileGoesWithoutADisk() async throws {
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
     let block = try await workspace.attach(Data("one".utf8), name: "a", mediaType: "text/plain")
-    try await workspace.send([.attachment(block)], in: thread)
+    let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: source) }
+    try Data("two".utf8).write(to: source)
+    let other = try await workspace.attach(contentsOf: source, name: "b", mediaType: "text/plain")
+    try await workspace.send([.attachment(block), .attachment(other)], in: thread)
     try await eventually("it arrives") { await daemon.messages.count == 1 }
     #expect(await daemon.blob(block.blob) == Data("one".utf8))
+    #expect(await daemon.blob(other.blob) == Data("two".utf8))
+    #expect(try await workspace.blob(other.blob) == Data("two".utf8))
+    await workspace.close()
   }
 
   /// Sending and emptying the field are one step, so an end of the app between them loses no word.

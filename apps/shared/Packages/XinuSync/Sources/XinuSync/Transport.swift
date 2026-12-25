@@ -8,13 +8,17 @@ public struct WireRequest: Sendable {
   /// With query, without host.
   public let path: String
   public var headers: [String: String]
-  public let body: Data
+  public let body: WireBody
 
-  public init(method: String, path: String, headers: [String: String], body: Data) {
+  public init(method: String, path: String, headers: [String: String], body: WireBody) {
     self.method = method
     self.path = path
     self.headers = headers
     self.body = body
+  }
+
+  public init(method: String, path: String, headers: [String: String], body: Data) {
+    self.init(method: method, path: path, headers: headers, body: .data(body))
   }
 }
 
@@ -29,6 +33,8 @@ public struct WireAnswer: Sendable {
     self.headers = headers
     self.body = body
   }
+
+  public var isGood: Bool { (200..<300).contains(status) }
 }
 
 public enum TransportError: Error, Equatable {
@@ -81,6 +87,8 @@ public protocol Transport: Sendable {
   /// A value each time the way becomes another one, as from Wi-Fi to cellular, also when its state stays the same.
   var pathChanges: AsyncStream<PathState> { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
+  /// As `send`, but the body of a good answer goes to the file piece by piece, and the answer comes without it.
+  func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer
   func open(_ request: WireRequest) async throws -> any Socket
   /// The app is in front again. What was open before may be dead without a word.
   func woke()
@@ -91,6 +99,26 @@ public protocol Transport: Sendable {
 extension Transport {
   public func woke() {}
   public func close() {}
+  /// For a way that has the answer in memory anyhow.
+  public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+    let answer = try await send(request)
+    guard answer.isGood else { return answer }
+    try file.write(answer.body)
+    return WireAnswer(status: answer.status, headers: answer.headers, body: Data())
+  }
+}
+
+/// For a pairing that this app has no way for, or whose link key cannot be read. What is here can be read, and only
+/// pairing again leads to the host.
+struct NoWay: Transport {
+  let path = PathState.open
+  var pathChanges: AsyncStream<PathState> { AsyncStream { $0.finish() } }
+  func send(_ request: WireRequest) async throws -> WireAnswer {
+    throw TransportError.notListed(word: nil)
+  }
+  func open(_ request: WireRequest) async throws -> any Socket {
+    throw TransportError.notListed(word: nil)
+  }
 }
 
 /// Plain HTTPS to the address in the code.
@@ -131,24 +159,53 @@ public struct URLSessionTransport: Transport {
     return url
   }
 
-  public func send(_ request: WireRequest) async throws -> WireAnswer {
+  private func outgoing(_ request: WireRequest) throws -> URLRequest {
     var outgoing = URLRequest(url: try url(request))
     outgoing.httpMethod = request.method
     outgoing.allHTTPHeaderFields = request.headers
-    if !request.body.isEmpty { outgoing.httpBody = request.body }
+    return outgoing
+  }
+
+  public func send(_ request: WireRequest) async throws -> WireAnswer {
+    var outgoing = try outgoing(request)
     do {
-      let (body, response) = try await session.data(for: outgoing)
-      guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
-      var headers: [String: String] = [:]
-      for (name, value) in response.allHeaderFields {
-        if let name = name as? String, let value = value as? String {
-          headers[name.lowercased()] = value
-        }
+      let (body, response): (Data, URLResponse)
+      switch request.body {
+      case .file(let url, _):
+        (body, response) = try await session.upload(for: outgoing, fromFile: url)
+      case .data(let data):
+        if !data.isEmpty { outgoing.httpBody = data }
+        (body, response) = try await session.data(for: outgoing)
       }
-      return WireAnswer(status: response.statusCode, headers: headers, body: body)
+      return try Self.answer(response, body)
     } catch let error as URLError {
       throw Self.reason(error)
     }
+  }
+
+  public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+    do {
+      let (place, response) = try await session.download(for: outgoing(request))
+      defer { try? FileManager.default.removeItem(at: place) }
+      let answer = try Self.answer(response, Data())
+      guard answer.isGood else { return try Self.answer(response, Data(contentsOf: place)) }
+      let size = try place.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+      try await WireBody.file(place, size: size).pieces(of: 64 * 1024) { try file.write($0) }
+      return answer
+    } catch let error as URLError {
+      throw Self.reason(error)
+    }
+  }
+
+  private static func answer(_ response: URLResponse, _ body: Data) throws -> WireAnswer {
+    guard let response = response as? HTTPURLResponse else { throw TransportError.hostSilent }
+    var headers: [String: String] = [:]
+    for (name, value) in response.allHeaderFields {
+      if let name = name as? String, let value = value as? String {
+        headers[name.lowercased()] = value
+      }
+    }
+    return WireAnswer(status: response.statusCode, headers: headers, body: body)
   }
 
   public func open(_ request: WireRequest) async throws -> any Socket {

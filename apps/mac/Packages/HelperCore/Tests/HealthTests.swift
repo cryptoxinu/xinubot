@@ -449,7 +449,8 @@ private func findings(
     inputs.address.route = .notPublished
     let states: [(LinkHealth, String, HealthRow.Weight)] = [
       (.waiting, "waiting", .notice), (.starting, "starting", .notice), (.on, "ok", .fine),
-      (.noRelay, "no_relay", .fault), (.down, "down", .fault), (.isolated, "isolated", .notice),
+      (.noRelay, "no_relay", .fault), (.down, "down", .fault), (.blocked, "blocked", .fault),
+      (.isolated, "isolated", .notice),
     ]
     for (link, state, weight) in states {
       inputs.link = link

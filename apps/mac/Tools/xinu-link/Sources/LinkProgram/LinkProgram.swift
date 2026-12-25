@@ -28,6 +28,7 @@ public actor LinkProgram {
   private var forwarder: Forwarder?
   private var places: [Place] = []
   private var choice: Task<Void, Never>?
+  private var pulse: Task<Void, Never>?
   private var hasList = false
   private var isReady = false
   private var last = LinkReport()
@@ -65,6 +66,12 @@ public actor LinkProgram {
         gateway: { try SocketStream.connect(unix: gateway) },
         pairing: { try SocketStream.connect(unix: pairing) }, clock: clock,
         changed: { [weak self] in Task { await self?.tell() } })
+      pulse = Task { [clock, weak self] in
+        while (try? await clock.sleep(for: .seconds(LinkReport.pace))) != nil {
+          guard let self else { return }
+          await self.beat()
+        }
+      }
     }
     guard let secret, let forwarder else { return false }
     if let list = order.allow {
@@ -81,7 +88,14 @@ public actor LinkProgram {
     return true
   }
 
+  /// From here and past the lock of the forwarder, so that it stops when either of them hangs.
+  private func beat() {
+    guard let forwarder, forwarder.counts.open >= 0 else { return }
+    report(LinkReport(alive: true))
+  }
+
   public func end() {
+    pulse?.cancel()
     choice?.cancel()
     for place in places { place.task.cancel() }
     places = []
@@ -145,7 +159,7 @@ public actor LinkProgram {
 
   /// The first free relay on which a place can be had. The key is made for this alone, so none of them learns the host's.
   private func choose() {
-    choice = Task { [carrier, clock, freeRelays, report] in
+    choice = Task { [carrier, clock, freeRelays, weak self] in
       while !Task.isCancelled {
         let first = Once<LinkRelay>()
         await withTaskGroup(of: Void.self) { group in
@@ -157,10 +171,16 @@ public actor LinkProgram {
           }
           for await _ in group where first.value != nil { group.cancelAll() }
         }
-        if let relay = first.value { return report(LinkReport(chosen: relay)) }
+        if let relay = first.value { return await self?.chose(relay) ?? () }
         try? await clock.sleep(for: Self.pauseOfChoice)
       }
     }
+  }
+
+  /// Xinu Host may ask once more, when it could not write the answer down.
+  private func chose(_ relay: LinkRelay) {
+    choice = nil
+    report(LinkReport(chosen: relay))
   }
 
   private static func answers(

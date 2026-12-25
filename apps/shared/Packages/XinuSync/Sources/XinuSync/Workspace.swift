@@ -196,7 +196,11 @@ public final class Workspace {
     defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
     let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
     guard size ?? 0 <= Self.largestFile else { throw WorkspaceError.tooLarge }
-    return try await attach(Data(contentsOf: url), name: name, mediaType: mediaType)
+    // It may have grown since. What counts is what was copied.
+    let kept = try store.keepOwnFile(contentsOf: url, atMost: Self.largestFile)
+    guard let kept else { throw WorkspaceError.tooLarge }
+    return AttachmentBlock(
+      blob: kept.sha, name: name, mediaType: mediaType, size: kept.size, inputKind: "attached")
   }
 
   public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
@@ -227,12 +231,17 @@ public final class Workspace {
     return try await engine.older(thread, before: seq)
   }
 
-  /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused.
+  /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused. They lie on the
+  /// disk, and the system reads in what is looked at.
   @concurrent nonisolated public func blob(_ sha: Sha256) async throws -> Data {
     if let data = store.file(sha) { return data }
-    let data = try await engine.read("/blobs/\(sha)")
-    guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
-    try? store.keepSeenFile(data, as: sha)
+    let file = try BodyFile(store.newFile())
+    defer { try? FileManager.default.removeItem(at: file.url) }
+    guard try await engine.fetch("/blobs/\(sha)", to: file) == sha else {
+      throw WorkspaceError.wrongBytes
+    }
+    let data = try Data(contentsOf: file.url, options: .mappedIfSafe)
+    try? store.keepSeenFile(movedFrom: file.url, as: sha)
     return data
   }
 

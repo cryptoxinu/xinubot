@@ -7,8 +7,10 @@ public enum LinkHealth: Sendable, Equatable {
   case on
   /// It runs, and no relay answers.
   case noRelay
-  /// It fell too often and waits before the next start.
+  /// It fell too often and is started once a minute.
   case down
+  /// It cannot be started: the Keychain is locked, or a file of the app is not as it was signed.
+  case blocked
   /// The owner cut this Mac off here.
   case isolated
 
@@ -22,8 +24,11 @@ public enum LinkHealth: Sendable, Equatable {
       "Your devices cannot reach this Mac now, because it does not get through to the internet. "
         + "It keeps trying."
     case .down:
-      "The program that connects your devices ended several times. It starts again within ten "
-        + "minutes. Xinu Bot goes on meanwhile."
+      "The program that connects your devices ended several times. It is started again every "
+        + "minute. Xinu Bot goes on meanwhile."
+    case .blocked:
+      "The program that connects your devices cannot be started. It is tried again every minute. "
+        + "If this stays after you unlocked the Mac, install Xinu Bot again."
     case .isolated:
       "This Mac is isolated. No device reaches it, until you choose Connect Again in the menu of Xinu Host."
     }
@@ -36,6 +41,7 @@ public enum LinkHealth: Sendable, Equatable {
     case .on: .init("address", "ok", sentence, .fine)
     case .noRelay: .init("address", "no_relay", sentence, .fault)
     case .down: .init("address", "down", sentence, .fault)
+    case .blocked: .init("address", "blocked", sentence, .fault)
     case .isolated: .init("address", "isolated", sentence, .notice)
     }
   }

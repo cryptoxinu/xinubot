@@ -221,6 +221,7 @@ proved it with a carrier in memory and one on a port of the same Mac. From 2026-
 | **`claimed` before the handshake:** a direct caller names no key, so a listed phone could wait behind silent strangers (64 at once, 5 s each) | the real handshake |
 | **`isOnRelay` and `places()`** after sleep, a change of network, and a relay that is silent without hanging up | this Mac and the host |
 | **How long a dead connection stays on the host:** after 16 of one key the next is refused | the host |
+| **A second endpoint with the same key on the same relay:** a doubted connection stays until the new one answers, and the relay may push the older one out. What is under way on it is then lost sooner | the real relay |
 | **Closing an endpoint during a dial**, 200 times: threads, sockets and memory | this Mac |
 | **The sandbox** with real names, routes, certificates and a change of network, and `::ffff:0.0.0.0` again | this Mac |
 

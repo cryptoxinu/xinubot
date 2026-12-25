@@ -22,16 +22,65 @@ struct TransportTests {
 
   @Test("link.files: whole each way over a socket of this Mac", arguments: [25, 50])
   func files(megabytes: Int) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
     let relay = LinkRelay(kind: .free, url: "loopback:\(freePort())")
     let host = try await Host(on: LoopbackCarrier(), relay: relay)
     defer { host.end() }
     host.forwarder.allow(AllowList(devices: [key(phone)]))
     let way = host.phone(phone)
     let file = Server.bytes(megabytes * 1024 * 1024)
-    let sum = try await way.send(request("POST", "/sum", file))
-    #expect(String(decoding: sum.body, as: UTF8.self) == sha256Hex(file))
-    let back = try await way.send(request("GET", "/bytes/\(file.count)"))
-    #expect(back.body == file)
+    let digest = sha256Hex(file)
+    // From the disk to the disk, as the app does it.
+    let source = folder.appending(path: "source")
+    try file.write(to: source)
+    let sum = try await way.send(
+      WireRequest(
+        method: "POST", path: "/sum", headers: [:], body: .file(source, size: file.count)))
+    #expect(String(decoding: sum.body, as: UTF8.self) == digest)
+    let copy = try BodyFile(folder.appending(path: "copy"))
+    let back = try await way.fetch(request("GET", "/bytes/\(file.count)"), to: copy)
+    #expect(back.status == 200 && back.body.isEmpty)
+    #expect(try copy.finish() == digest)
+    #expect(try Data(contentsOf: copy.url) == file)
+    // The words of a refusal are not taken for the file.
+    let none = try BodyFile(folder.appending(path: "none"))
+    let refused = try await way.fetch(request("GET", "/refuse"), to: none)
+    #expect(refused.status == 413 && refused.body == Data("no".utf8))
+    #expect(try Data(contentsOf: none.url).isEmpty)
+  }
+
+  @Test("a file that became shorter on the way is no file")
+  func shortFile() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let source = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: source) }
+    try Data(count: 1000).write(to: source)
+    let way = host.phone(phone, clock: FastClock())
+    await #expect(throws: TransportError.hostSilent) {
+      try await way.send(
+        WireRequest(method: "POST", path: "/sum", headers: [:], body: .file(source, size: 2000)))
+    }
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+  }
+
+  @Test("link.files: a slow line that moves is not given up, in either direction")
+  func slow() async throws {
+    let host = try await host()
+    defer { host.end() }
+    // Each direction takes longer than the patience, which is two seconds of this clock.
+    net.change { $0.delay = .milliseconds(45) }
+    let way = host.phone(phone, clock: FastClock(factor: 10))
+    let file = Server.bytes(64 * LinkLimits.piece)
+    async let up = way.send(request("POST", "/sum", file))
+    // The host reads its socket in smaller pieces, so the way back needs fewer bytes for the same time.
+    let small = file.count / 8
+    async let down = way.send(request("GET", "/bytes/\(small)"))
+    #expect(try await String(decoding: up.body, as: UTF8.self) == sha256Hex(file))
+    #expect(try await down.body == file.prefix(small))
+    #expect(net.dials.count == 1)
   }
 
   @Test("over a socket of this Mac no first request is cut by the end of the handshake")
@@ -166,20 +215,52 @@ struct TransportTests {
     #expect(host.gateway.seen.requests.contains("GET /v1/hello"))
 
     // The system ended it while the app slept, and no word of that arrives.
-    net.change { $0.stalls = true }
-    way.woke()
+    net.deaden()
     let start = ContinuousClock.now
+    way.woke()
     let answer = Task { try await way.send(request("GET", "/bytes/1")) }
     try await Task.sleep(for: .milliseconds(300))
     #expect(net.dials.count == 1, "it has a second")
-    try await eventually("dialled afresh") {
-      if net.dials.count > 1 { net.change { $0.stalls = false } }
-      return net.dials.count > 1
-    }
+    #expect(try await answer.value.status == 200)
+    #expect(net.dials.count == 2)
     #expect(start.duration(to: .now) >= .milliseconds(990))
-    // What was dialled into silence fails, and the next try is the engine's.
-    _ = try? await answer.value
+    try await eventually("the dead one is let go") { net.open == 1 }
+  }
+
+  @Test("link.opening: a line that only answers late is left without a loss of what is under way")
+  func late() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone, clock: FastClock(factor: 10))
+    _ = try await way.send(request("GET", "/bytes/1"))
+    // There and back takes more than the second that it has, and less than three.
+    net.change { $0.delay = .milliseconds(70) }
+    let file = Server.bytes(24 * LinkLimits.piece)
+    let upload = Task { try await way.send(request("POST", "/sum", file)) }
+    try await eventually("it is under way") {
+      host.gateway.seen.requests.contains("POST /sum")
+    }
+    way.woke()
     #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(net.dials.count == 2)
+    #expect(try await String(decoding: upload.value.body, as: UTF8.self) == sha256Hex(file))
+    try await eventually("then the old one ends") { net.open == 1 }
+    #expect(way.state == .free)
+  }
+
+  @Test("where nobody else answers, the old connection is kept for as long as it is there")
+  func onlyOne() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = host.phone(phone, clock: FastClock())
+    _ = try await way.send(request("GET", "/bytes/1"))
+    net.change { $0.stalls = true }
+    way.woke()
+    await #expect(throws: (any Error).self) { try await way.send(request("GET", "/bytes/1")) }
+    #expect(net.open == 1 && way.state == .free)
+    net.change { $0.stalls = false }
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(net.open == 1)
   }
 
   @Test("link.opening: another network makes the old connection show that it lives")
@@ -225,7 +306,7 @@ struct TransportTests {
     }
   }
 
-  @Test("a request that hears nothing for its time drops the connection")
+  @Test("a request that hears nothing for its time ends alone, and a dead connection with it")
   func silence() async throws {
     let host = try await host()
     defer { host.end() }
@@ -233,7 +314,12 @@ struct TransportTests {
     await #expect(throws: TransportError.hostSilent) {
       try await way.send(request("GET", "/never"))
     }
-    #expect(way.state == .none(.unreachable))
+    #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
+    #expect(net.dials.count == 1 && way.state == .free, "it answers others")
+    net.deaden()
+    await #expect(throws: TransportError.hostSilent) {
+      try await way.send(request("POST", "/sum", Server.bytes(1_000_000)))
+    }
     #expect(try await way.send(request("GET", "/bytes/1")).status == 200)
     #expect(net.dials.count == 2)
   }

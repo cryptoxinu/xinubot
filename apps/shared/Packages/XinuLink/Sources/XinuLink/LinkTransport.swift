@@ -17,10 +17,8 @@ public enum LinkState: Sendable, Equatable {
 /// The way to one host over the link: it dials the key of the QR code and no other. An HTTP request and a WebSocket are
 /// one stream each, and nothing of them is changed on the way.
 public final class LinkTransport: Transport {
-  /// How long a request may hear nothing before its connection counts as dead.
+  /// How long nothing of a request may move, in either direction, before it is given up.
   static let patience: Duration = .seconds(20)
-  /// How long the old connection has to show that it lives, when the app comes back or the network is another one.
-  static let question: Duration = .seconds(1)
 
   private let line: LinkLine
   private let network: any NetworkReport
@@ -47,8 +45,8 @@ public final class LinkTransport: Transport {
       of: PathState.self, bufferingPolicy: .bufferingNewest(1))
     let task = Task {
       for await path in changes {
-        // Known here before anybody asks for the next request.
-        line.doubt()
+        // Known here before anybody asks for the next request. Without a network there is nobody to ask.
+        if Self.reason(path) == nil { line.doubt() }
         one.yield(path)
       }
       one.finish()
@@ -89,8 +87,20 @@ public final class LinkTransport: Transport {
   public func close() { line.close() }
 
   public func send(_ request: WireRequest) async throws -> WireAnswer {
+    try await exchange(request, to: nil)
+  }
+
+  public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+    try await exchange(request, to: file)
+  }
+
+  private func exchange(_ request: WireRequest, to file: BodyFile?) async throws -> WireAnswer {
     do {
-      return try await withStream { try await $0.http.exchange(request) }
+      return try await withStream { opened in
+        try await opened.http.watched(Self.patience, clock) {
+          try await opened.http.exchange(request, to: file)
+        }
+      }
     } catch LinkError.noDaemon {
       // As a server would say it whose program does not answer.
       return WireAnswer(status: 503, headers: [:], body: Data())
@@ -101,7 +111,9 @@ public final class LinkTransport: Transport {
     do {
       return try await withStream(keeping: true) { opened in
         // The socket holds this transport, whose connection it needs.
-        try await LinkSocket.open(opened.http, request) { await self.reason($0, opened.way) }
+        try await opened.http.watched(Self.patience, clock) {
+          try await LinkSocket.open(opened.http, request) { await self.reason($0, opened.way) }
+        }
       }
     } catch LinkError.noDaemon {
       throw TransportError.hostSilent
@@ -114,6 +126,7 @@ public final class LinkTransport: Transport {
   ) async throws -> T {
     if let error = Self.reason(network.path) { throw error }
     let opened = try await stream()
+    defer { opened.way.requests.leave() }
     do {
       let result = try await withTaskCancellationHandler {
         try await work(opened)
@@ -125,8 +138,8 @@ public final class LinkTransport: Transport {
     } catch {
       opened.http.stream.abort(.cut)
       if Task.isCancelled { throw CancellationError() }
-      // Silence for so long: whatever else goes over it would hear nothing either.
-      if error as? LinkError == .noAnswer { line.drop(opened.way) }
+      // Silence for so long: of this one request, or of all that goes over it.
+      if error as? LinkError == .noAnswer { line.doubt(opened.way) }
       throw await reason(error, opened.way)
     }
   }
@@ -137,13 +150,14 @@ public final class LinkTransport: Transport {
     for _ in 0..<2 {
       let way: LinkLine.Way
       do { way = try await line.way() } catch { throw await reason(error, nil) }
+      way.requests.enter()
       do {
         let connection = way.connection
         let stream = try await limited(
           LinkLimits.dial, clock, late: { $0.abort(.cut) }, { try await connection.open() })
-        return Opened(
-          http: HttpStream(stream: stream, patience: Self.patience, clock: clock), way: way)
+        return Opened(http: HttpStream(stream: stream, pulse: Pulse(in: way.pulse)), way: way)
       } catch {
+        way.requests.leave()
         if error is CancellationError { throw error }
         last = await reason(error, way)
         line.drop(way)
@@ -186,12 +200,20 @@ public final class LinkTransport: Transport {
 
 /// Holds one connection to the host and makes a new one when that is needed.
 final class LinkLine: Sendable {
+  /// How long the present connection has to show that it lives before another one is dialled beside it.
+  static let question: Duration = .seconds(1)
+  /// How long it has to be silent before it is left (R-355, point 2).
+  static let silence: Duration = .seconds(3)
+
   /// A dialled way. It is never dialled a second time: after a loss the library waits up to 16 seconds between its own
   /// attempts, and a fresh endpoint does not (R-355, point 5).
   final class Way: Sendable {
     let endpoint: any LinkEndpoint
     let connection: any LinkConnection
     let relay: LinkRelay
+    /// Everything that moves over it.
+    let pulse = Pulse()
+    let requests = Present()
 
     init(_ endpoint: any LinkEndpoint, _ connection: any LinkConnection, _ relay: LinkRelay) {
       self.endpoint = endpoint
@@ -214,6 +236,8 @@ final class LinkLine: Sendable {
     var way: Way?
     var isDoubted = false
     var dialling: Dial?
+    /// Another one has taken their place, and requests on them have not ended yet.
+    var leaving: [Way] = []
     var isClosed = false
   }
 
@@ -233,17 +257,25 @@ final class LinkLine: Sendable {
   }
 
   func close() {
-    let way = now.withLock { now in
+    let ways = now.withLock { now in
       now.isClosed = true
-      defer { now.way = nil }
-      return now.way
+      defer { (now.way, now.leaving) = (nil, []) }
+      return now.leaving + [now.way].compactMap(\.self)
     }
-    way?.close()
+    for way in ways { way.close() }
     state.end()
   }
 
-  /// What is open now has to show that it lives before anything else goes over it.
-  func doubt() { now.withLock { $0.isDoubted = $0.way != nil } }
+  /// What is open now has to show that it lives before anything else goes over it. It is asked at once, since whoever
+  /// waits for an answer on a dead one asks for nothing more. `way` is the one that is meant, or the present one.
+  func doubt(_ way: Way? = nil) {
+    let asks = now.withLock { now in
+      guard let present = now.way, way == nil || way === present else { return false }
+      now.isDoubted = true
+      return now.dialling == nil
+    }
+    if asks { Task { _ = try? await self.way() } }
+  }
 
   func drop(_ way: Way) {
     let wasUsed = now.withLock { now in
@@ -282,33 +314,78 @@ final class LinkLine: Sendable {
 
   private func next() async throws -> Way {
     let old = now.withLock { $0.way }
+    let way: Way
     if let old {
-      if await lives(old) {
+      way = try await judge(old)
+      if way === old {
         now.withLock { $0.isDoubted = false }
         return old
       }
-      drop(old)
+    } else {
+      way = try await dial()
     }
-    let way = try await dial()
-    let isClosed = now.withLock { now in
-      if !now.isClosed { (now.way, now.isDoubted) = (way, false) }
-      return now.isClosed
+    let (isClosed, former) = now.withLock { now -> (Bool, Way?) in
+      guard !now.isClosed else { return (true, nil) }
+      let former = now.way
+      if let former { now.leaving.append(former) }
+      (now.way, now.isDoubted) = (way, false)
+      return (false, former)
     }
     if isClosed {
       way.close()
       throw LinkError.cut
     }
     follow(way)
+    if let former { leave(former) }
     return way
+  }
+
+  /// The old connection, or a new one that answered while the old one said nothing. The new one is dialled beside it,
+  /// so that a slow line which lives loses nothing by the question.
+  private func judge(_ old: Way) async throws -> Way {
+    let first = Once<Result<Way, any Error>>()
+    let mayDial = Once<Bool>()
+    let asking = Task {
+      if await self.lives(old) { first.set(.success(old)) }
+      // It has answered, or it has ended, or its time is over.
+      mayDial.set(true)
+    }
+    let timer = Task {
+      if (try? await self.clock.sleep(for: Self.question)) != nil { mayDial.set(true) }
+    }
+    Task {
+      _ = await mayDial.wait()
+      timer.cancel()
+      guard first.value == nil else { return }
+      do {
+        let new = try await self.dial()
+        if !first.set(.success(new)) { new.close() }
+      } catch {
+        // Nobody else answers either. Then the old one is not left, unless it ends by itself.
+        await asking.value
+        first.set(.failure(error))
+      }
+    }
+    guard let result = await first.wait() else { throw CancellationError() }
+    return try result.get()
+  }
+
+  /// Another one has taken its place. What is under way on it may finish, for as long as it moves.
+  private func leave(_ way: Way) {
+    Task {
+      await way.pulse.still(for: Self.silence, looks: 6, clock) { way.requests.count > 0 }
+      now.withLock { $0.leaving.removeAll { $0 === way } }
+      way.close()
+    }
   }
 
   /// Any answer of the daemon will do, a refusal included, and so does the word that no daemon is there.
   private func lives(_ way: Way) async -> Bool {
     let (connection, clock) = (way.connection, clock)
-    let answer = try? await limited(LinkTransport.question, clock) {
+    let answer = try? await limited(Self.silence, clock) {
       let stream = try await connection.open()
       defer { stream.abort(.done) }
-      let http = HttpStream(stream: stream, patience: nil, clock: clock)
+      let http = HttpStream(stream: stream, pulse: Pulse())
       do {
         _ = try await http.exchange(
           WireRequest(method: "GET", path: "/v1/hello", headers: [:], body: Data()))

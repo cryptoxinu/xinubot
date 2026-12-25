@@ -11,8 +11,11 @@ import XinuSigning
 
 private final class Memory: SecretVault, StateStorage, CommandRunner {
   let items = Mutex<[String: Data]>([:])
-  /// The program was built with the library.
-  let isBuilt = Mutex(true)
+  /// What the program answers when it is asked for the library. Nil when it gives no answer in time.
+  let check = Mutex<Int32?>(LinkExit.done)
+  let checks = Mutex(0)
+  /// The program in the app is as it was signed.
+  let isOurs = Mutex(true)
   let breaks = Mutex(false)
   func read(_ name: String) throws -> Data? { items.withLock { $0[name] } }
   func write(_ name: String, _ value: Data) throws { items.withLock { $0[name] = value } }
@@ -24,7 +27,8 @@ private final class Memory: SecretVault, StateStorage, CommandRunner {
     try write("state", data)
   }
   func run(_ path: String, _ arguments: [String]) async -> CommandResult? {
-    CommandResult(status: isBuilt.withLock { $0 } ? LinkExit.done : LinkExit.notBuilt, output: "")
+    checks.withLock { $0 += 1 }
+    return check.withLock { $0 }.map { CommandResult(status: $0, output: "") }
   }
 }
 
@@ -38,18 +42,24 @@ private struct Bench {
   let keeper: LinkKeeper
   let list = LinkAdmitParams(devices: [LinkKeys.publicKey(of: LinkKeys.newSecret())!])
 
-  init(_ memory: Memory = Memory()) async throws {
+  init(_ memory: Memory = Memory(), looks: Bool = true) async throws {
     self.memory = memory
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     state = try StateBox(storage: memory)
     var parts = LinkKeeper.Parts(
-      program: "/bin/x", data: scratch.url, isOurs: { true }, state: state,
+      program: "/bin/x", data: scratch.url, isOurs: { memory.isOurs.withLock { $0 } },
+      state: state,
       secrets: Secrets(vault: memory), commands: memory, run: run, table: launcher.table,
       clock: clock)
     parts.launcher = launcher
     keeper = LinkKeeper(parts)
-    await keeper.look()
+    if looks { await keeper.look() }
+  }
+
+  func pass(_ seconds: Double) async {
+    await until { [clock] in clock.waits(seconds) }
+    clock.advance(seconds)
   }
 
   /// The orders that the program got, one by one.
@@ -112,7 +122,7 @@ private struct Bench {
     await b.stopped()
   }
 
-  @Test("link.killed: started again at once, but five times in ten minutes at most")
+  @Test("link.killed: started again at once, and after five times in ten minutes once a minute")
   func restarts() async throws {
     let b = try await Bench()
     await b.keeper.admit(b.list)
@@ -125,13 +135,111 @@ private struct Bench {
     }
     await until { b.launcher.count == 5 }
     b.launcher.last.end(DaemonExit(code: 1))
-    await until { b.clock.waits(4) }
-    b.clock.advance(4)
     await until { b.keeper.health == .down }
-    #expect(b.launcher.count == 5)
-    await until { b.clock.sleepers == 1 }
+    for count in 6...7 {
+      await until { b.clock.waits(LinkKeeper.rest) }
+      #expect(b.launcher.count == count - 1)
+      b.clock.advance(LinkKeeper.rest)
+      await until { b.launcher.count == count }
+      #expect(b.keeper.health == .down, "until it says that it got through")
+      b.launcher.last.end(DaemonExit(code: 1))
+    }
+    // The first ones are long ago.
+    await until { b.clock.waits(LinkKeeper.rest) }
     b.clock.advance(LinkKeeper.window)
-    await until { b.launcher.count == 6 }
+    await until { b.launcher.count == 8 }
+    #expect(b.keeper.health == .starting)
+    await b.stopped()
+  }
+
+  @Test("link.silent: one that hangs is ended and started again")
+  func hangs() async throws {
+    let b = try await Bench()
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 1 }
+    for _ in 1..<LinkKeeper.looks { await b.pass(LinkReport.pace) }
+    await until { b.clock.waits(LinkReport.pace) }
+    // Any line will do.
+    try b.say(LinkReport(state: .init(free: true), alive: true))
+    await until { b.keeper.health == .on }
+    for _ in 1..<LinkKeeper.looks { await b.pass(LinkReport.pace) }
+    await until { b.clock.waits(LinkReport.pace) }
+    #expect(b.launcher.count == 1 && b.launcher.last.signals.isEmpty)
+    let first = b.launcher.last
+    b.clock.advance(LinkReport.pace)
+    await b.pass(LinkKeeper.orderly)
+    await until { b.launcher.count == 2 }
+    #expect(first.signals == [SIGTERM])
+    await b.stopped()
+  }
+
+  @Test("a program that cannot be started is tried again, and that is not counted as a fall")
+  func blocked() async throws {
+    let b = try await Bench()
+    b.memory.isOurs.withLock { $0 = false }
+    await b.keeper.admit(b.list)
+    for pause in [1, 2, 4, LinkKeeper.rest, LinkKeeper.rest, LinkKeeper.rest] {
+      await until { b.clock.waits(pause) }
+      #expect(b.keeper.health == .blocked && b.launcher.count == 0)
+      b.clock.advance(pause)
+    }
+    await until { b.clock.waits(LinkKeeper.rest) }
+    b.memory.isOurs.withLock { $0 = true }
+    b.clock.advance(LinkKeeper.rest)
+    await until { b.launcher.count == 1 }
+    #expect(b.keeper.health == .starting)
+    // It may still fall as often as any other.
+    b.launcher.last.end(DaemonExit(code: 1))
+    await until { b.launcher.count == 2 }
+    await b.stopped()
+  }
+
+  @Test("a program that gives no answer is asked again, and no other way in is opened meanwhile")
+  func noAnswer() async throws {
+    let b = try await Bench(looks: false)
+    b.memory.check.withLock { $0 = nil }
+    let looking = Task { await b.keeper.look() }
+    for pause in [1.0, 2] { await b.pass(pause) }
+    await looking.value
+    #expect(b.memory.checks.withLock { $0 } == 3)
+    #expect(b.keeper.isBuilt && b.keeper.health == .blocked)
+    #expect(throws: HelperFailure.self) { try b.keeper.place() }
+    await b.keeper.admit(b.list)
+    // Any other end of it says nothing of the library.
+    b.memory.check.withLock { $0 = 1 }
+    await b.pass(LinkKeeper.rest)
+    await until { b.clock.waits(LinkKeeper.rest) }
+    #expect(b.launcher.count == 0 && b.keeper.isBuilt)
+    b.memory.check.withLock { $0 = LinkExit.done }
+    b.clock.advance(LinkKeeper.rest)
+    await until { b.launcher.count == 1 }
+    await b.stopped()
+  }
+
+  @Test func aProgramThatIsNotOursIsNotEvenAsked() async throws {
+    let b = try await Bench(looks: false)
+    b.memory.isOurs.withLock { $0 = false }
+    let looking = Task { await b.keeper.look() }
+    for pause in [1.0, 2] { await b.pass(pause) }
+    await looking.value
+    #expect(b.memory.checks.withLock { $0 } == 0 && b.keeper.health == .blocked)
+  }
+
+  @Test("a free relay that could not be written down is not used, and is chosen again")
+  func choiceIsKept() async throws {
+    let b = try await Bench()
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 1 }
+    b.memory.breaks.withLock { $0 = true }
+    let relay = LinkRelay(kind: .free, url: "https://relay.example")
+    try b.say(LinkReport(chosen: relay))
+    await until { b.clock.waits(LinkKeeper.rest) }
+    #expect(b.state.now.freeRelay == nil)
+    b.memory.breaks.withLock { $0 = false }
+    b.clock.advance(LinkKeeper.rest)
+    #expect(try await b.orders(2).last == LinkOrder(choose: true))
+    try b.say(LinkReport(chosen: relay))
+    await until { b.state.now.freeRelay == relay.url }
     await b.stopped()
   }
 
@@ -184,7 +292,7 @@ private struct Bench {
 
   @Test func aBuildWithoutTheLibraryStartsNothingAndNamesNoPlace() async throws {
     let memory = Memory()
-    memory.isBuilt.withLock { $0 = false }
+    memory.check.withLock { $0 = LinkExit.notBuilt }
     let b = try await Bench(memory)
     await b.keeper.admit(b.list)
     #expect(b.launcher.count == 0 && b.keeper.health == nil)

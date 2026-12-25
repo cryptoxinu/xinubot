@@ -13,6 +13,15 @@ private final class Reports: Sendable {
   var now: [LinkReport] { all.withLock { $0 } }
 }
 
+/// Ten seconds pass in a tenth of one.
+private struct HundredTimes: Clock {
+  var now: ContinuousClock.Instant { .now }
+  var minimumResolution: Duration { .nanoseconds(1) }
+  func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
+    try await Task.sleep(for: ContinuousClock.now.duration(to: deadline) / 100)
+  }
+}
+
 /// The program without its process.
 private struct Bench {
   let net = MemoryNet()
@@ -21,8 +30,10 @@ private struct Bench {
   let program: LinkProgram
   let relay = LinkRelay(kind: .free, url: "one")
 
-  init(freeRelays: [String] = []) {
-    program = LinkProgram(carrier: net, freeRelays: freeRelays) { [reports] in reports.add($0) }
+  init(freeRelays: [String] = [], clock: any Clock<Duration> = ContinuousClock()) {
+    program = LinkProgram(carrier: net, freeRelays: freeRelays, clock: clock) { [reports] in
+      reports.add($0)
+    }
   }
   var id: LinkKey { LinkKeys.publicKey(of: secret)! }
   var start: LinkOrder.Start {
@@ -79,7 +90,23 @@ private struct Bench {
     try await eventually("one was chosen") { b.reports.now.contains { $0.chosen != nil } }
     #expect(
       b.reports.now.compactMap(\.chosen) == [LinkRelay(kind: .free, url: "alive")])
+    // Xinu Host could not write it down.
+    #expect(try await b.give(LinkOrder(choose: true)))
+    try await eventually("asked again") { b.reports.now.compactMap(\.chosen).count == 2 }
     await b.program.end()
+  }
+
+  @Test("link.silent: it says every ten seconds that it lives, and nothing else")
+  func alive() async throws {
+    let b = Bench(clock: HundredTimes())
+    #expect(try await b.give(LinkOrder(start: b.start)))
+    try await eventually("three times") {
+      b.reports.now.filter { $0 == LinkReport(alive: true) }.count >= 3
+    }
+    await b.program.end()
+    let count = b.reports.now.count
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(b.reports.now.count <= count + 1)
   }
 
   @Test func aProbeSaysWhetherTheRelayLeadsHere() async throws {

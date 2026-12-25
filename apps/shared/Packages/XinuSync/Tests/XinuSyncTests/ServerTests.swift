@@ -51,8 +51,11 @@
       let first = try await App(Cuts(), mirror: FolderVault(folder: folder))
         .pair(.first, try await server.code())
       let talk = try await first.newThread(bot: "primary", space: "work").id
-      let data = Data("some notes".utf8)
-      let file = try await first.attach(data, name: "notes.txt", mediaType: "text/plain")
+      let data = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
+      let source = folder.appending(path: "film.mov")
+      try data.write(to: source)
+      let file = try await first.attach(
+        contentsOf: source, name: "film.mov", mediaType: "video/quicktime")
       try await first.send([.attachment(file)], in: talk)
       await first.ownerState.type(unsent("half a thought"), in: talk)
       let second = try await App(Cuts()).pair(.first, try await server.code())
@@ -336,7 +339,7 @@
     func send(_ request: WireRequest) async throws -> WireAnswer {
       var request = request
       if request.path.hasSuffix("/hello"), let range = cuts.range {
-        let hello = try JSONDecoder().decode(HelloRequest.self, from: request.body)
+        let hello = try JSONDecoder().decode(HelloRequest.self, from: request.body.whole())
         request = WireRequest(
           method: request.method, path: request.path, headers: request.headers,
           body: try JSONEncoder().encode(HelloRequest(nonce: hello.nonce, protocol: range)))
@@ -346,6 +349,10 @@
         throw TransportError.hostSilent
       }
       return answer
+    }
+
+    func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+      try await inner.fetch(request, to: file)
     }
 
     func open(_ request: WireRequest) async throws -> any Socket {

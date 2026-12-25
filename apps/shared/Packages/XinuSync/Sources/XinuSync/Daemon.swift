@@ -101,12 +101,36 @@ struct Daemon: Sendable {
   ) async throws -> Data {
     let (request, nonce) = try signed(method, path, body, type: type, mutation: mutation)
     let answer = try await transport.send(request)
+    try check(answer, digest: sha256Hex(answer.body), nonce)
+    return answer.body
+  }
+
+  /// A file from the disk, named by the digest of its bytes.
+  func upload(_ file: URL, size: Int, digest: Sha256) async throws {
+    let (request, nonce) = try signed(
+      "POST", "/blobs", .file(file, size: size), digest: digest, type: "application/octet-stream",
+      mutation: false)
+    let answer = try await transport.send(request)
+    try check(answer, digest: sha256Hex(answer.body), nonce)
+  }
+
+  /// The bytes go to the file as they come. They count only when this returns, which gives their digest.
+  func fetch(_ path: String, to file: BodyFile) async throws -> Sha256 {
+    let (request, nonce) = try signed("GET", path, Data(), mutation: false)
+    let answer = try await transport.fetch(request, to: file)
+    let digest = answer.isGood ? try file.finish() : sha256Hex(answer.body)
+    try check(answer, digest: digest, nonce)
+    return digest
+  }
+
+  /// Throws unless it is a good answer that the pinned key signed.
+  private func check(_ answer: WireAnswer, digest: String, _ nonce: String) throws {
     let genuine = verifySignature(
-      Wire.answer(nonce: nonce, status: answer.status, bodyDigest: sha256Hex(answer.body)),
+      Wire.answer(nonce: nonce, status: answer.status, bodyDigest: digest),
       answer.headers["x-xinu-daemon-sig"] ?? "", daemonPub)
-    if (200..<300).contains(answer.status) {
+    if answer.isGood {
       guard genuine else { throw DaemonError.notVerified }
-      return answer.body
+      return
     }
     guard let error = try? JSONDecoder().decode(ErrorBody.self, from: answer.body) else {
       throw (502...504).contains(answer.status) ? DaemonError.down : DaemonError.notVerified
@@ -124,9 +148,16 @@ struct Daemon: Sendable {
     _ method: String, _ path: String, _ body: Data, type: String = "application/json",
     mutation: Bool
   ) throws -> (WireRequest, nonce: String) {
+    try signed(
+      method, path, .data(body), digest: sha256Hex(body), type: type, mutation: mutation)
+  }
+
+  private func signed(
+    _ method: String, _ path: String, _ body: WireBody, digest: String, type: String,
+    mutation: Bool
+  ) throws -> (WireRequest, nonce: String) {
     let nonce = Wire.nonce()
     let time = now().millis
-    let digest = sha256Hex(body)
     let path = Self.prefix + path
     let text = Wire.request(
       method: method, path: path, bodyDigest: digest, time: time, nonce: nonce,
