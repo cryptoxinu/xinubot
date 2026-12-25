@@ -14,9 +14,8 @@ import { isHeld, requireTheirs, sayFirst } from '../held.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import { linkKeyIn } from '../pairing.ts';
 import type { Parts } from '../parts.ts';
-import { ASIDE } from '../under-question.ts';
+import { ASIDE, connectionOf } from '../under-question.ts';
 
-const OF_ACCOUNT = /^connector\.(acc_[0-9A-HJKMNP-TV-Z]{26})$/;
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
 export function mountDevices(p: Parts): void {
   const h = p.host;
@@ -134,15 +133,15 @@ export function mountDevices(p: Parts): void {
     async prepare({ params, body }, c) {
       const { entry, value } = body;
       const name = params['name'] ?? '';
-      const account = OF_ACCOUNT.exec(name)?.[1];
-      const connections = account === undefined ? null : await p.owners.port('connections');
+      const account = connectionOf(name);
+      const connections = account === null ? null : await p.owners.port('connections');
       const carrier = await p.owners.port('secretCarrier');
       if (connections === null && carrier === null)
         throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
       // Before the value goes: whoever put it in stands in the log also when nobody hears what became of it (SEC-005).
       const waits = h().store.tx((t) => {
         // Xinu Host lets in by itself what waited aside. A connection has one writer, so nothing of one waits there.
-        if (account !== undefined) requireTheirs(t, { id: c.deviceId, kind: c.kind });
+        if (account !== null) requireTheirs(t, { id: c.deviceId, kind: c.kind });
         const waits = isHeld(t, c.deviceId);
         const body = { name, deviceId: c.deviceId, ...(waits ? { waits } : {}) };
         h().port('audit').append(t, { kind: 'secret', body });
@@ -151,7 +150,7 @@ export function mountDevices(p: Parts): void {
       });
       try {
         // The values of a connection are entered by the part that also changes them, so that none is lost between two writers.
-        if (account !== undefined && connections !== null) {
+        if (account !== null && connections !== null) {
           await connections.enter(account, entry, value);
           return waits;
         }
