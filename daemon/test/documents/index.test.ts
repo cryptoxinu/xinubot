@@ -197,6 +197,26 @@ test('index.scope: a file is found where its reference may be read: in its threa
   assert.ok(!rows().some((r) => String(r['place']).includes(yes)));
 });
 
+test('index.scope: a file goes with the last message that has it, where that message was said and nowhere else', async (t) => {
+  const { x, index, place, sends, rows } = await lab(t);
+  const [open, second, alone, home] = [x.p.thread(), x.p.thread(), x.p.thread(), x.p.thread('home')];
+  x.p.tx((tx) => tx.prepare("UPDATE threads SET private_to = 'ent_ben' WHERE id = ?").run([alone]));
+  for (const thread of [open, second, alone, home]) await sends(thread, GUESTS, 'guests.xlsx');
+  // One of the space, one of the conversation with Ben, and one of the other space.
+  await until('the references', () => index.whole.size === 3);
+  const idOf = (space: string, thread: string | null) =>
+    rows().find((r) => r['space'] === space && r['thread_id'] === thread)?.['id'];
+  const said = (thread: string): string =>
+    String(x.p.read((r) => r.prepare('SELECT id FROM messages WHERE thread_id = ?').get([thread]))?.['id']);
+  const goes = async (...refs: string[]) => ((await place.derived?.(refs))?.items ?? []).map((i) => i.ref);
+
+  assert.deepEqual(await goes(said(open)), [], 'the second message still has it');
+  assert.deepEqual(await goes(said(open), said(second)), [idOf(SPACE, null)]);
+  assert.deepEqual(await goes(open, second), [idOf(SPACE, null)], 'whole conversations');
+  assert.deepEqual(await goes(said(alone)), [idOf(SPACE, alone)]);
+  assert.deepEqual(await goes(said(home)), [idOf('home', null)]);
+});
+
 test('index.scope: a purge while a file is read or its entries are given leaves nothing', async (t) => {
   const { x, index, place, describes, rows } = await lab(t);
   /** In a conversation of its own, as the same call again and again ends a run. */

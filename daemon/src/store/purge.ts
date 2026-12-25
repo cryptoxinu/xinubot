@@ -7,6 +7,9 @@ import { openOf } from './index.ts';
 import { json } from './tx.ts';
 
 export const REMOVED = '[removed]';
+const LEFT: MessageBlock[] = [{ type: 'text', text: REMOVED }];
+/** The blocks of a message whose content was purged. */
+export const NOTHING_LEFT = JSON.stringify(LEFT);
 /** What stands in a column whose content was purged. */
 export const marker = (tombstoneId: string): string => JSON.stringify({ purged: tombstoneId });
 /** Unsent text, and what else the owner's devices share. */
@@ -36,9 +39,8 @@ const OWN = {
     if (row === undefined) return;
     for (const b of json(row, 'blocks') as unknown as MessageBlock[])
       if (b.type === 'attachment') letGo(db, b.blob);
-    const blocks: MessageBlock[] = [{ type: 'text', text: REMOVED }];
-    db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([JSON.stringify(blocks), message]);
-    mirrorMessage(db, message, blocks);
+    db.prepare('UPDATE messages SET blocks = ? WHERE id = ?').run([NOTHING_LEFT, message]);
+    mirrorMessage(db, message, LEFT);
   },
   cards(db: SqlDriver, card: string, id: string) {
     const row = db

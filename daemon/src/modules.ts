@@ -56,10 +56,7 @@ export const modules = (o: {
   { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
   {
-    module: documentsModule({
-      folder: o.dir.root,
-      places: (h, place) => h.extend('purger', (p) => p.place(place)),
-    }),
+    module: documentsModule({ folder: o.dir.root }),
   },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.

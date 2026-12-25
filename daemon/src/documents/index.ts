@@ -5,6 +5,7 @@ import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Reference } from './files.ts';
 import type { Entries } from './parse.ts';
+import { FILES_THAT_GO } from './purge.ts';
 
 /** What this module needs of the search of the memory (L12). An id without a file behind it is never given to it. */
 export interface EntryIndex {
@@ -221,15 +222,11 @@ export class DocFiles {
         );
         return Promise.resolve();
       },
-      // The files that came with these messages.
       derived: (refs) =>
         Promise.resolve({
-          items: rows(
-            `SELECT d.* FROM doc_files d WHERE d.thread_id IN (SELECT value FROM json_each(?1)) OR d.place IN (
-               SELECT 'blob:' || (b.value ->> 'blob') FROM messages m, json_each(m.blocks) b
-               WHERE m.id IN (SELECT value FROM json_each(?1)) AND b.value ->> 'type' = 'attachment')`,
-            JSON.stringify(refs),
-          ).map(itemOf),
+          items: rows(`SELECT * FROM doc_files WHERE id IN (${FILES_THAT_GO})`, JSON.stringify(refs)).map(
+            itemOf,
+          ),
           digests: [],
         }),
     };
