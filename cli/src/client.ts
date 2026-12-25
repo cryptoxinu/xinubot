@@ -19,6 +19,8 @@ import type { Pairing } from './keys.ts';
 
 const ANSWER_MS = 30_000;
 const AGAIN_MS = [500, 1000, 2000];
+/** The system takes no longer name for a socket, in bytes, on a Mac. */
+const MAX_SOCKET_PATH = 103;
 const LOOPBACK = /^(127\.0\.0\.1|localhost)(:\d+)?$/;
 
 export interface Answer {
@@ -72,6 +74,11 @@ export class Connection {
   }
 
   async hello(): Promise<void> {
+    if (this.socketPath !== null && Buffer.byteLength(this.socketPath) > MAX_SOCKET_PATH)
+      throw new Failure(
+        EXIT.unreachable,
+        'the path of the folder with the data of Xinu Bot is too long, so this command cannot reach it',
+      );
     const nonce = newNonce();
     const body = JSON.stringify({ nonce, protocol: PROTOCOL });
     let socket: Socket | null = null;
