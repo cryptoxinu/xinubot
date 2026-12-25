@@ -25,6 +25,32 @@ test('told.outright: what only sounds like it asks the owner nothing', () => {
   );
 });
 
+const measured = (file: string): { found: number; asked: number; wrong: number; near: number } => {
+  const said = JSON.parse(readFileSync(join(import.meta.dirname, `../../../evals/told/${file}`), 'utf8')) as {
+    asked: { said: string }[];
+    near: { said: string }[];
+  };
+  const isFound = ({ said: text }: { said: string }): boolean => asksWhoWrites(text) !== null;
+  return {
+    found: said.asked.filter(isFound).length,
+    asked: said.asked.length,
+    wrong: said.near.filter(isFound).length,
+    near: said.near.length,
+  };
+};
+
+test('told.outright: of 45 sentences written after its words were fixed at least 40 are found, and 3 of 32 at most are wrong', () => {
+  const { found, asked: of, wrong, near: others } = measured('outright-unseen.json');
+  assert.deepEqual([of, others], [45, 32]);
+  assert.ok(found >= 40, `${String(found)} of 45`);
+  assert.ok(wrong <= 3, `${String(wrong)} of 32`);
+});
+
+test('told.outright: of those its words were made with next to none is lost again', () => {
+  const { found, asked: of, wrong } = measured('outright-tuned.json');
+  assert.ok(found >= of - 2 && wrong === 0, `${String(found)} of ${String(of)}, ${String(wrong)} wrong`);
+});
+
 test('told.outright: it is found however a chat writes it', () => {
   for (const said of [
     'are you a bot',
