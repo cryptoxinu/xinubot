@@ -1,16 +1,21 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { type Visitor, inContent, isObject } from './content.ts';
 import { put } from './edits.ts';
-import { type Place, finderOf, isMarked } from './spellings.ts';
+import { type Place, finderOf, isMarked, isUnique } from './spellings.ts';
 
-export { isMarked };
+export { isMarked, isUnique };
 
 /** Words that go, and what stands there from now on: the stand-in of the item in the vault that has them. */
 export interface Swap {
   words: string;
   standIn: string;
   item: string;
+  /** Only where this says so, as elsewhere the words can be ordinary ones. */
+  where?: (text: string, at: Place) => boolean;
 }
+export type { Place };
+/** No ordinary word is taken for it: the words are none, or the place where they stand says what they are. */
+const isSure = (s: Swap): boolean => s.where !== undefined || isMarked(s.words);
 /** Values that were found after a run had read them. */
 export interface Held {
   /** The conversation, and those of its helpers. Nowhere else is a word taken for the value. */
@@ -45,7 +50,7 @@ export function findsOf(swaps: readonly Swap[]): Finds {
     const out: Put[] = [];
     for (const s of all)
       for (const p of s.find(text))
-        if (!out.some((x) => x.start < p.end && p.start < x.end))
+        if (!out.some((x) => x.start < p.end && p.start < x.end) && s.where?.(text, p) !== false)
           out.push({ ...p, text: s.standIn, item: s.item });
     return out.sort((a, b) => a.start - b.start);
   };
@@ -95,7 +100,7 @@ const isOwners = (v: JsonObject, name: string): boolean =>
 export function swapped<T>(value: T, swaps: readonly Swap[], o: Ways = {}): T {
   const all = findsOf(swaps);
   const { owner = all } = o;
-  const marked = findsOf(swaps.filter((s) => isMarked(s.words)));
+  const marked = findsOf(swaps.filter(isSure));
   const key = (name: string): string => put(name, marked(name), []).text;
   const visitor = (finds: Finds, isTheirs: boolean): Visitor => {
     const own: Visitor = {
@@ -146,8 +151,7 @@ function ranged(
  * an ordinary word only in the text in which it was given.
  */
 export function inTheirs(swaps: readonly Swap[], was: readonly string[]): Finds {
-  const [isIt, isNot] = [(s: Swap): boolean => isMarked(s.words), (s: Swap): boolean => !isMarked(s.words)];
-  const [ofMarked, ofPlain] = [findsOf(swaps.filter(isIt)), findsOf(swaps.filter(isNot))];
+  const [ofMarked, ofPlain] = [findsOf(swaps.filter(isSure)), findsOf(swaps.filter((s) => !isSure(s)))];
   return (text) => {
     const places = was.flatMap((w) => linesOf(text, w.trim()));
     const isGiven = (p: Place): boolean => places.some((w) => w.start <= p.start && p.end <= w.end);
@@ -187,7 +191,7 @@ export class WithheldList {
     const { thread } = whose;
     return [...this.#all].flatMap((h) => {
       if (thread !== undefined) return h.threads.includes(thread) ? [h] : [];
-      const swaps = h.swaps.filter((s) => isMarked(s.words));
+      const swaps = h.swaps.filter(isSure);
       return swaps.length === 0 ? [] : [{ ...h, swaps }];
     });
   }

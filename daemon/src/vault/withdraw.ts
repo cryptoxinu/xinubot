@@ -1,35 +1,39 @@
-import type { Json, JsonObject, Labels, MessageBlock, Origin, QuestionCard } from '@xinu/proto';
+import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
 import type { ActionPurge } from '../engine/types.ts';
 import { idMaker } from '../ids.ts';
+import type { DataPurger, Gathered } from '../memory/purge/purger.ts';
 import { exactTarget } from '../policy/steps.ts';
-import { type Swap, findsOf, inTheirs, isMarked, isSaid, swapped } from '../redact/withheld.ts';
+import { type Finds, type Swap, findsOf, inTheirs, isSaid, swapped } from '../redact/withheld.ts';
 import type { Clock, Redactor } from '../ports.ts';
-import { threadUpdated } from '../runtime/session.ts';
-import type { BlobStore, CardContent, EventRow, Row, SqlDriver, Store, Tx } from '../store/index.ts';
+import type { BlobStore, EventRow, Row, SqlDriver, Store, Tx } from '../store/index.ts';
 import { heldBy, readBlob } from '../tools/stored.ts';
 import { type Source, sourceId } from './items.ts';
+import { Reach } from './reach.ts';
+import { type Stands, leftIn, textOf, whereItStands } from './space-scan.ts';
+import { Rows, inThreads, isObject, isSame, parsed } from './withdraw-rows.ts';
 
 /*
- * A value that stood in plain words for a while goes out of everything that was made of them (R-312, step 5; SEC-101):
- * where it stood, the stand-in of its item stands. It is no purge of whole rows, as the rest of the conversation stays
- * and the bot goes on with it.
+ * A value that stood in plain words for a while goes out of everything that was made of them (R-312, step 5; SEC-101;
+ * R-545): where it stood, the stand-in of its item stands. It is no purge of whole rows, as the rest of the conversation
+ * stays and the bot goes on with it. Only what memory made of it goes as a whole, by the purger.
  *
- * How far it goes is decided by the value alone (`isMarked`). A marked one stands nowhere by chance, so it goes out of
- * the whole conversation. A plain one can be an ordinary word: it goes out of what was made after it was said, and never
- * out of other words of the owner, nor out of an approval that waits for something else.
+ * How far it goes is decided by the value alone (`Reach`). A marked one stands nowhere by chance, so it goes out of the
+ * whole space. A plain one can be an ordinary word: it goes out of what was made after it was said, and elsewhere only
+ * where it stands as this secret. It never goes out of other words of the owner, nor out of an approval that waits for
+ * something else.
  */
 
 type Reader = Pick<SqlDriver, 'prepare'>;
-const isObject = (v: Json | undefined): v is JsonObject =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** What is to go, and where the owner said it. */
 export interface Words {
   threadId: string;
-  source: Source;
-  /** When it was said. */
+  space: string;
+  /** Null: the message is not stored yet, and it never will be with these words. */
+  source: Source | null;
+  /** From when on somebody may have repeated the words of the source. `Infinity`: nobody has seen them there. */
   since: number;
   swaps: readonly Swap[];
   /** The texts as they were. */
@@ -44,6 +48,9 @@ interface Blob {
   sha256: string;
   /** What stands in it was known then: an answer of a model when it began, a result when it was written. */
   at: number;
+  threadId: string;
+  /** When its file was written. */
+  written: number;
   /** Of a tool: when it was called. A call that waits for the owner is older than what they said meanwhile. */
   called?: number;
 }
@@ -56,10 +63,10 @@ interface NewBlob extends Blob {
 /** What was read and worked out before the transaction, as files are read apart from it. */
 interface Withdrawal {
   threads: string[];
-  /** The first time that a marked value stands in the conversation; else when the words were said. */
+  /** The first time that the words stand somewhere; else when they were said. */
   from: number;
-  /** What was looked at. When the transaction finds another, all of it is done again. */
-  seen: string;
+  /** What was looked at: each step with its file, and each action with its state. */
+  seen: Map<string, string>;
   blobs: NewBlob[];
   actions: { id: string; waited: boolean }[];
   /** An approval waits for the owner's word on something else, so it stays as they saw it, with the steps that made it. */
@@ -78,46 +85,67 @@ export interface WithdrawParts {
   actions: () => ActionPurge;
   redactor: () => Redactor;
   clock: () => Clock;
+  purger: () => Pick<DataPurger, 'gather' | 'begin' | 'resume'>;
+}
+/** What was done in the transaction. */
+export interface Withdrawn {
+  /** The events that say something else now. */
+  seqs: number[];
+  threads: readonly string[];
+  /** The first time that the words may have been read. */
+  from: number;
+  tombstone: string;
+  /** Places where a word stands that can be an ordinary one, and that nothing says to be the secret. */
+  left: number;
+}
+/** A withdrawal that is worked out, for one transaction. */
+export interface Plan {
+  /** After the owner's words were written as they are from here on. Null: the value stood nowhere. */
+  apply(t: Tx): Withdrawn | null;
+  /** After the commit. Until the runs that are at work have ended, the redactor keeps the words out of what they give. */
+  done(): void;
+  /** Nothing was committed. */
+  release(): void;
+}
+/** Where the words stand, which is looked up before they are sealed. */
+export interface Looked {
+  /** Since when nothing new holds them. */
+  at: number;
+  stands: Stands;
+  memory: Gathered | null;
+  release: () => void;
+}
+/** What is kept of the words while they are taken out. */
+interface Held extends Looked {
+  reach: Reach;
+  tombstone: string;
+  threads: readonly string[];
 }
 type First<T> = (t: Tx) => T | null;
-/** `from`: the first time that the words may have been read. */
-type Last<T> = (
-  t: Tx,
-  value: T,
-  o: { seqs: number[]; threads: readonly string[]; from: number; tombstone: string },
-) => void;
+/** `o`: null when the value stood nowhere. */
+type Last<T> = (t: Tx, value: T, o: Withdrawn | null) => void;
+const isNowhere = (o: Words, { stands }: Held): boolean =>
+  o.since === Infinity &&
+  stands.threads.size === 0 &&
+  stands.memory.length === 0 &&
+  stands.searches.length === 0;
 
 const TRIES = 5;
-/** On the card of an approval that is no more. */
-const WHY = 'Not done: a part of it went into your vault. Ask again if you still want it.';
 const encode = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
-const wordOf = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
-const parsed = (v: unknown): Json => JSON.parse(String(v)) as Json;
-const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
-const inThreads = 'IN (SELECT value FROM json_each(?1))';
 const again = (): XinuError =>
   new XinuError('conflict', 'The conversation went on at the same moment. Try again.', {
     reason: 'withdraw',
   });
 
-/** Which of the swaps are for what was written at a time. */
-interface Reach {
-  at(time: number): readonly Swap[];
-  marked: readonly Swap[];
-  all: readonly Swap[];
-}
-function reachOf({ swaps, since }: Words): Reach {
-  const all = swaps.filter((s) => s.words !== '');
-  const marked = all.filter((s) => isMarked(s.words));
-  return { all, marked, at: (time) => (time >= since ? all : marked) };
-}
+/** The conversation went on while the withdrawal was worked out, so it is to be worked out anew. */
+export const isLate = (e: unknown): boolean => e instanceof XinuError && e.details?.['reason'] === 'withdraw';
 
 /** The blobs of a conversation since a time: its steps, and what its session began with. */
 function blobsIn(r: Reader, threads: readonly string[], since: number): Blob[] {
   const list = JSON.stringify(threads);
   const steps = r
     .prepare(
-      `SELECT s.id, s.result_blob AS blob, iif(s.kind = 'model', s.started_at, b.created_at) AS at,
+      `SELECT s.id, r.thread_id AS thread, b.created_at AS written, s.result_blob AS blob, iif(s.kind = 'model', s.started_at, b.created_at) AS at,
          iif(s.kind = 'model', NULL, s.started_at) AS called
        FROM steps s JOIN runs r ON r.id = s.run_id JOIN blobs b ON b.sha256 = s.result_blob
        WHERE r.thread_id ${inThreads} AND iif(s.kind = 'model', s.started_at, b.created_at) >= ?2 ORDER BY s.id`,
@@ -125,14 +153,16 @@ function blobsIn(r: Reader, threads: readonly string[], since: number): Blob[] {
     .all([list, since]);
   const sessions = r
     .prepare(
-      `SELECT id, observation_blob AS blob, created_at AS at FROM sessions
-       WHERE thread_id ${inThreads} AND created_at >= ?2 AND observation_blob IS NOT NULL ORDER BY id`,
+      `SELECT x.id, x.thread_id AS thread, b.created_at AS written, x.observation_blob AS blob, x.created_at AS at
+       FROM sessions x JOIN blobs b ON b.sha256 = x.observation_blob
+       WHERE x.thread_id ${inThreads} AND x.created_at >= ?2 ORDER BY x.id`,
     )
     .all([list, since]);
   const of =
     (table: Blob['table'], column: Blob['column']) =>
     (x: Row): Blob => ({
       ...{ table, column, id: String(x['id']), sha256: String(x['blob']) },
+      ...{ threadId: String(x['thread']), written: Number(x['written']) },
       ...{ at: Number(x['at']), ...(typeof x['called'] === 'number' ? { called: x['called'] } : {}) },
     });
   return [...steps.map(of('steps', 'result_blob')), ...sessions.map(of('sessions', 'observation_blob'))];
@@ -160,24 +190,34 @@ const familyOf = (r: Reader, threadId: string): string[] => [
 const actionsIn = (r: Reader, threads: readonly string[], since: number): Row[] =>
   r
     .prepare(
-      `SELECT a.id, a.run_id, a.step_id, a.state, a.target, a.facts, a.receipt, a.payload_blob, a.created_at
+      `SELECT a.id, a.run_id, a.step_id, a.state, a.target, a.facts, a.receipt, a.payload_blob, a.created_at,
+         r.thread_id
        FROM actions a JOIN runs r ON r.id = a.run_id
        WHERE r.thread_id ${inThreads} AND a.created_at >= ?2 AND json_extract(a.target, '$.purged') IS NULL
        ORDER BY a.id`,
     )
     .all([JSON.stringify(threads), since]);
-const seenOf = (blobs: readonly Blob[], actions: readonly Row[]): string =>
-  JSON.stringify([blobs, actions.map((a) => [a['id'], a['state']])]);
-
-/** The first time that one of these stands in the conversation. */
-function firstOf(r: Reader, threads: readonly string[], swaps: readonly Swap[], since: number): number {
-  if (swaps.length === 0) return since;
-  const finds = findsOf(swaps);
-  for (const e of r
-    .prepare(`SELECT payload, at FROM events WHERE thread_id ${inThreads} AND at < ?2 ORDER BY seq`)
-    .all([JSON.stringify(threads), since]))
-    if (isSaid(String(e['payload']), finds)) return Number(e['at']);
-  return since;
+const threadsOf = (r: Reader, space: string): string[] =>
+  r
+    .prepare('SELECT id FROM threads WHERE space = ?')
+    .all([space])
+    .map((x) => String(x['id']));
+const keyOf = (b: Blob): string => `${b.table}:${b.id}`;
+const seenOf = (blobs: readonly Blob[], actions: readonly Row[]): Map<string, string> =>
+  new Map([
+    ...blobs.map((b) => [keyOf(b), b.sha256] as const),
+    ...actions.map((a) => [String(a['id']), String(a['state'])] as const),
+  ]);
+/** Whether what was worked out still holds. What is new since the words are held back has them nowhere. */
+function isAsSeen(w: Withdrawal, blobs: readonly Blob[], actions: readonly Row[], heldAt: number): boolean {
+  const now = seenOf(blobs, actions);
+  const isSettled = (key: string, at: number): boolean => w.seen.get(key) === now.get(key) || at > heldAt;
+  return (
+    w.blobs.every((b) => now.get(keyOf(b)) === b.sha256) &&
+    [...w.actions.map((a) => a.id), ...w.waits.actions].every((id) => now.get(id) === w.seen.get(id)) &&
+    blobs.every((b) => isSettled(keyOf(b), b.written)) &&
+    actions.every((a) => isSettled(String(a['id']), Number(a['created_at'])))
+  );
 }
 /** The run that was given these words. */
 function runOf(r: Reader, s: Source): string | null {
@@ -208,25 +248,92 @@ export class Withdrawals {
 
   /**
    * `first` runs in the same transaction, before anything is taken out, and writes what the owner said as it is from here
-   * on; null from it: nothing is to be done. `last` gets the numbers of the events that say something else now. From here
-   * on until the runs that are at work have ended, the redactor keeps the words out of all that is stored or sent, as a
-   * run may have them in its memory.
+   * on; null from it: nothing is to be done. From here on until the runs that are at work have ended, the redactor keeps
+   * the words out of all that is stored or sent, as a run may have them in its memory.
    */
   async run<T>(o: Words, first: First<T>, last: Last<T>): Promise<T | null> {
-    const family = this.#p.store().readTx((r) => familyOf(r, o.threadId));
-    const release = this.#p.redactor().withhold({ threads: family, swaps: o.swaps, was: o.was });
+    const held = await this.#hold(o);
     try {
-      const done = await this.#run(o, first, last);
-      if (done === null) release();
-      else {
-        this.#held.push({ threads: done.threads, release });
-        this.#letGo();
+      for (let n = 1; ; n++) {
+        const w = await this.#prepare(o, held);
+        try {
+          const done = this.#p.store().tx((t) => {
+            const value = first(t);
+            if (value !== null) last(t, value, isNowhere(o, held) ? null : this.#apply(t, w, o, held));
+            return value;
+          });
+          if (done === null) held.release();
+          else this.#done(held, w.threads);
+          return done;
+        } catch (e) {
+          if (!isLate(e) || n === TRIES) throw e;
+        }
       }
-      return done?.value ?? null;
+    } catch (e) {
+      held.release();
+      throw e;
+    }
+  }
+  /**
+   * Looks where the words stand, for a plan that is made once they are sealed. It can take a while, and between the seal
+   * and the transaction the vault must stay as it is.
+   */
+  look(
+    o: Omit<Words, 'swaps' | 'others'>,
+    values: readonly { words: string; title: string }[],
+  ): Promise<Looked> {
+    const swaps = values.map(({ words, title }) => ({ words, item: '', standIn: `[vault: ${title}]` }));
+    return this.#hold({ ...o, swaps, others: [] });
+  }
+  /** The same for a transaction of somebody else. An error of `apply` that `isLate` tells of asks for another plan. */
+  async plan(o: Words, looked: Looked): Promise<Plan> {
+    const held = await this.#hold(o, looked);
+    try {
+      const w = isNowhere(o, held) ? null : await this.#prepare(o, held);
+      if (w === null) held.release();
+      return {
+        apply: (t) => (w === null ? null : this.#apply(t, w, o, held)),
+        done: () => {
+          if (w !== null) this.#done(held, w.threads);
+        },
+        release: held.release,
+      };
+    } catch (e) {
+      held.release();
+      throw e;
+    }
+  }
+
+  /** From here on nothing new holds the words. Looks where they stand. */
+  async #hold(o: Words, looked?: Looked): Promise<Held> {
+    const { store, blobs, redactor, clock, purger } = this.#p;
+    const [family, space] = store().readTx((r) => [familyOf(r, o.threadId), threadsOf(r, o.space)] as const);
+    const reach = new Reach(o, family);
+    const others = space.filter((id) => !reach.isHere(id));
+    const ends = [
+      redactor().withhold({ threads: family, swaps: reach.at(o.threadId, clock().now()), was: o.was }),
+      redactor().withhold({ threads: others, swaps: reach.least(null) }),
+    ];
+    const release = (): void => ends.forEach((end) => end());
+    const about = { reach, threads: [...family, ...others], release, tombstone: idMaker(clock())('tmb') };
+    if (looked !== undefined) {
+      looked.release();
+      return { ...looked, ...about };
+    }
+    try {
+      const at = clock().now();
+      const stands = await whereItStands({ store: store(), blobs: blobs() }, o.space, reach);
+      const memory = stands.memory.length === 0 ? null : await purger().gather(stands.memory);
+      return { at, stands, memory, ...about };
     } catch (e) {
       release();
       throw e;
     }
+  }
+  #done({ threads, release, memory }: Held, touched: readonly string[]): void {
+    this.#held.push({ threads: [...new Set([...threads, ...touched])], release });
+    this.#letGo();
+    if (memory !== null) void this.#p.purger().resume();
   }
   /** Called with what was committed. */
   saw(events: readonly EventRow[]): void {
@@ -249,33 +356,14 @@ export class Withdrawals {
     });
   }
 
-  async #run<T>(o: Words, first: First<T>, last: Last<T>): Promise<{ value: T; threads: string[] } | null> {
-    const reach = reachOf(o);
-    const tombstone = idMaker(this.#p.clock())('tmb');
-    for (let n = 1; ; n++) {
-      const w = await this.#prepare(o, reach);
-      try {
-        return this.#p.store().tx((t) => {
-          const value = first(t);
-          if (value === null) return null;
-          const seqs = this.#apply(t, w, o, reach, tombstone);
-          last(t, value, { seqs, threads: w.threads, from: w.from, tombstone });
-          return { value, threads: w.threads };
-        });
-      } catch (e) {
-        const isLate = e instanceof XinuError && e.details?.['reason'] === 'withdraw';
-        if (!isLate || n === TRIES) throw e;
-      }
-    }
-  }
-
-  async #prepare(o: Words, reach: Reach): Promise<Withdrawal> {
+  async #prepare(o: Words, { reach, stands }: Held): Promise<Withdrawal> {
     const { store, blobs } = this.#p;
-    const [threads, from, own, acts, left, run] = store().readTx((r) => {
-      const threads = familyOf(r, o.threadId);
-      const from = firstOf(r, threads, reach.marked, o.since);
+    const from = Math.min(o.since, ...stands.threads.values());
+    const [threads, own, acts, left, run] = store().readTx((r) => {
+      const family = o.since === Infinity ? [] : familyOf(r, o.threadId);
+      const threads = [...new Set([...family, ...stands.threads.keys()])];
       const rows = [blobsIn(r, threads, from), actionsIn(r, threads, from), leftSince(r, from)] as const;
-      return [threads, from, ...rows, runOf(r, o.source)] as const;
+      return [threads, ...rows, o.source === null ? null : runOf(r, o.source)] as const;
     });
     const w: Withdrawal = {
       ...{ threads, from, seen: seenOf(own, acts), blobs: [], actions: [], left: [] },
@@ -289,10 +377,10 @@ export class Withdrawals {
         const finds = findsOf(swaps);
         return [...columns, payload].some((text) => isSaid(text, finds));
       };
-      const id = String(a['id']);
-      if (!holds(reach.at(Number(a['created_at'])))) continue;
+      const [id, threadId] = [String(a['id']), String(a['thread_id'])];
+      if (!holds(reach.at(threadId, Number(a['created_at'])))) continue;
       const waited = a['state'] === 'proposed' || a['state'] === 'approved';
-      if (!waited || a['run_id'] === run || holds(reach.marked)) w.actions.push({ id, waited });
+      if (!waited || a['run_id'] === run || holds(reach.least(threadId))) w.actions.push({ id, waited });
       else {
         actions.add(id);
         for (const step of store().readTx((r) => stepsOf(r, a))) steps.add(step);
@@ -300,26 +388,23 @@ export class Withdrawals {
     }
     w.waits = { actions, steps };
     for (const b of own) {
+      const least = reach.least(b.threadId);
       const isWaiting = steps.has(b.id);
-      const change = await this.#changed(b, isWaiting ? reach.marked : reach.at(b.at), {
+      const change = await this.#changed(b, isWaiting ? least : reach.at(b.threadId, b.at), {
         was: o.was,
-        call: isWaiting || (b.called ?? b.at) < o.since ? reach.marked : reach.all,
+        call: isWaiting ? least : reach.at(b.threadId, b.called ?? b.at),
       });
       if (change !== null) w.blobs.push(change);
     }
-    const finds = findsOf(reach.all);
+    const finds = findsOf(o.since === Infinity ? reach.least(null) : reach.all);
     for (const sha256 of left) if (await this.#holds(sha256, finds)) w.left.push(sha256);
     return w;
   }
 
   /** Whether a file that nothing names has one of the words. */
-  async #holds(sha256: string, finds: ReturnType<typeof findsOf>): Promise<boolean> {
-    try {
-      return isSaid(new TextDecoder().decode(await readBlob(this.#p.blobs(), sha256)), finds);
-    } catch (e) {
-      if (e instanceof XinuError && e.code === 'not_found') return false;
-      throw e;
-    }
+  async #holds(sha256: string, finds: Finds): Promise<boolean> {
+    const text = await textOf(this.#p.blobs(), sha256);
+    return text !== null && isSaid(text, finds);
   }
 
   async #changed(
@@ -337,14 +422,9 @@ export class Withdrawals {
       const labels = parsed(row['labels']) as unknown as Labels;
       return { mediaType: String(row['media_type']), origin: row['origin'] as Origin, labels };
     };
-    let bytes: Uint8Array;
-    try {
-      bytes = await readBlob(blobs(), b.sha256);
-    } catch (e) {
-      if (e instanceof XinuError && e.code === 'not_found') return null;
-      throw e;
-    }
-    const value = parsed(new TextDecoder().decode(bytes));
+    const text = await textOf(blobs(), b.sha256);
+    if (text === null) return null;
+    const value = parsed(text);
     let next = swapped(value, swaps, { owner: inTheirs(swaps, was) });
     if (isObject(next) && isObject(value) && isObject(value['call']))
       next = { ...next, call: swapped(value['call'], call) };
@@ -365,10 +445,9 @@ export class Withdrawals {
     return { ...b, data: encode(withoutThoughts(next)), about: aboutOf(b.sha256), wholes };
   }
 
-  /** Gives the numbers of the events that say something else now. */
-  #apply(t: Tx, w: Withdrawal, o: Words, reach: Reach, tombstone: string): number[] {
-    const { blobs, actions } = this.#p;
-    if (seenOf(blobsIn(t, w.threads, w.from), actionsIn(t, w.threads, w.from)) !== w.seen) throw again();
+  #apply(t: Tx, w: Withdrawal, o: Words, { at, reach, stands, memory, tombstone }: Held): Withdrawn {
+    const { blobs, actions, purger } = this.#p;
+    if (!isAsSeen(w, blobsIn(t, w.threads, w.from), actionsIn(t, w.threads, w.from), at)) throw again();
     for (const b of w.blobs) {
       for (const x of b.wholes) {
         blobs().putIn(t, x.data, x.about);
@@ -397,7 +476,13 @@ export class Withdrawals {
       actions().blank(t, id, tombstone, { digest: true });
       blobs().dropNow(t, payload);
     }
-    return new Rows(t, w, o, reach).change();
+    const said = [...(o.source === null ? [] : [o.source]), ...o.others];
+    const seqs = new Rows(t, w, { said, since: o.since }, reach).change();
+    t.prepare(
+      "UPDATE recall_log SET query = '', items = '[]' WHERE id IN (SELECT value FROM json_each(?))",
+    ).run([JSON.stringify(stands.searches)]);
+    if (memory !== null && memory.named.length > 0) purger().begin(t, memory, false);
+    return { seqs, threads: w.threads, from: w.from, tombstone, left: leftIn(t, o.space, reach) };
   }
 }
 
@@ -414,169 +499,6 @@ function rewordNever(t: Tx, action: string, swaps: readonly Swap[]): void {
   if (!isSame(next, parsed(row['subject'])))
     t.prepare('UPDATE denials SET subject = ? WHERE id = ?').run([JSON.stringify(next), action]);
 }
-
-/** The rows of the conversation, after `first` has written what the owner said. */
-class Rows {
-  readonly #t: Tx;
-  readonly #w: Withdrawal;
-  readonly #o: Words;
-  readonly #reach: Reach;
-  readonly #list: string;
-  /** What the owner said, as it stands now: messages by their blocks, cards by their answer. */
-  readonly #said = new Map<string, Json>();
-  readonly #owners: ReadonlySet<string>;
-  readonly #blank: ReadonlyMap<string, boolean>;
-
-  constructor(t: Tx, w: Withdrawal, o: Words, reach: Reach) {
-    [this.#t, this.#w, this.#o, this.#reach] = [t, w, o, reach];
-    this.#list = JSON.stringify(w.threads);
-    this.#owners = new Set(
-      this.#rows(
-        `SELECT id FROM messages WHERE thread_id ${inThreads} AND role = 'owner' AND source = 'owner'`,
-      ).map((m) => String(m['id'])),
-    );
-    this.#blank = new Map(w.actions.map((a) => [a.id, a.waited]));
-    for (const s of [o.source, ...o.others]) {
-      const [table, column] = 'messageId' in s ? ['messages', 'blocks'] : ['cards', 'body'];
-      const row = t.prepare(`SELECT ${column} AS said FROM ${table} WHERE id = ?`).get([sourceId(s)]);
-      if (row !== undefined) this.#said.set(sourceId(s), parsed(row['said']));
-    }
-  }
-
-  change(): number[] {
-    const seqs = this.#t.rewriteEvents(null, (p, e) => this.#event(p, e), this.#w.threads);
-    this.#messages();
-    this.#cards();
-    this.#titles();
-    this.#t.rewriteUnsent(this.#w.threads, (v) => swapped(v, this.#reach.marked));
-    this.#views();
-    return seqs;
-  }
-
-  #rows(sql: string): Row[] {
-    return this.#t.prepare(sql).all([this.#list]);
-  }
-
-  #event(payload: Json, { type, at }: Pick<EventRow, 'type' | 'at'>): Json {
-    if (!isObject(payload)) return payload;
-    const { message, messageId, blockIndex, card, actionId } = payload;
-    const all = this.#reach.at(at);
-    if (isObject(message) && this.#owners.has(wordOf(message['id']))) {
-      const blocks = this.#said.get(wordOf(message['id']));
-      return blocks === undefined ? payload : { ...payload, message: { ...message, blocks } };
-    }
-    if (type === 'message.block' && this.#owners.has(wordOf(messageId))) {
-      const block = (this.#said.get(wordOf(messageId)) as Json[] | undefined)?.[Number(blockIndex)];
-      return block === undefined ? payload : { ...payload, block };
-    }
-    if (isObject(card)) {
-      const body = isObject(card['body']) ? card['body'] : {};
-      const next = this.#card(wordOf(card['id']), body, all);
-      return { ...payload, card: { ...swapped(card, all, OWN_STAY), body: next } };
-    }
-    const waits = typeof actionId === 'string' && this.#w.waits.actions.has(actionId);
-    return swapped(payload, waits ? this.#reach.marked : all, OWN_STAY);
-  }
-
-  /** The body of a card. The answer on it is the owner's. */
-  #card(id: string, body: JsonObject, all: readonly Swap[]): JsonObject {
-    const action = wordOf(body['actionId']);
-    const next = swapped(body, this.#w.waits.actions.has(action) ? this.#reach.marked : all, OWN_STAY);
-    // It names the digest of what was to be sent.
-    if (this.#blank.has(action)) return { ...next, digestInput: '' };
-    const said = this.#said.get(id);
-    if (!isObject(said) || typeof body['answer'] !== 'string') return next;
-    const { answer, answerRanges } = said as unknown as QuestionCard;
-    delete next['answerRanges'];
-    return {
-      ...next,
-      answer: answer ?? '',
-      ...(answerRanges === undefined ? {} : { answerRanges: answerRanges as unknown as Json }),
-    };
-  }
-
-  #messages(): void {
-    for (const m of this.#rows(
-      `SELECT id, blocks, created_at FROM messages
-       WHERE thread_id ${inThreads} AND NOT (role = 'owner' AND source = 'owner')`,
-    )) {
-      const blocks = parsed(m['blocks']);
-      const next = swapped(blocks, this.#reach.at(Number(m['created_at'])), { chips: true });
-      if (!isSame(next, blocks)) this.#t.rewriteMessage(String(m['id']), next as unknown as MessageBlock[]);
-    }
-  }
-
-  #cards(): void {
-    const changed = this.#t.prepare(
-      `SELECT max(at) AS at FROM events WHERE type = 'card.updated' AND thread_id = ?
-         AND json_extract(payload, '$.card.id') = ?`,
-    );
-    for (const c of this.#rows(
-      `SELECT id, thread_id, kind, body, fallback, created_at FROM cards WHERE thread_id ${inThreads}`,
-    )) {
-      const id = String(c['id']);
-      let at = Number(c['created_at']);
-      // A question and an approval are written once. Another card can say something new later.
-      if (at < this.#o.since && c['kind'] !== 'question' && c['kind'] !== 'approval')
-        at = Math.max(at, Number(changed.get([String(c['thread_id']), id])?.['at'] ?? 0));
-      const [body, all] = [parsed(c['body']) as JsonObject, this.#reach.at(at)];
-      let next = this.#card(id, body, all);
-      if (this.#blank.get(wordOf(body['actionId'])) === true && c['kind'] === 'approval')
-        next = { ...next, summary: `${wordOf(next['summary'])}\n${WHY}` };
-      const words = typeof c['fallback'] === 'string' ? c['fallback'] : undefined;
-      const fallback = words === undefined ? undefined : swapped(words, all);
-      if (isSame(next, body) && fallback === words) continue;
-      this.#t.updateCard(id, {
-        body: next as unknown as CardContent['body'],
-        ...(fallback === undefined ? {} : { fallback }),
-      });
-    }
-  }
-
-  #titles(): void {
-    const first = this.#t.prepare(
-      `SELECT min(at) AS at FROM events WHERE thread_id = ? AND json_extract(payload, '$.thread.title') = ?`,
-    );
-    for (const x of this.#rows(`SELECT id, title FROM threads WHERE id ${inThreads}`)) {
-      const [id, title] = [String(x['id']), String(x['title'])];
-      if (swapped(title, this.#reach.all) === title) continue;
-      const { at } = first.get([id, title]) ?? {};
-      const next = swapped(title, typeof at === 'number' ? this.#reach.at(at) : this.#reach.all);
-      if (next === title) continue;
-      this.#t.prepare('UPDATE threads SET title = ? WHERE id = ?').run([next, id]);
-      threadUpdated(this.#t, id);
-    }
-  }
-
-  #views(): void {
-    for (const [table, column, isJson, time, where] of VIEW_TEXTS)
-      for (const v of this.#rows(
-        `SELECT rowid AS n, ${column} AS text, ${time} AS at FROM ${table} WHERE ${where} AND ${column} IS NOT NULL`,
-      )) {
-        const text = String(v['text']);
-        const swaps = this.#reach.at(Number(v['at']));
-        const next = isJson
-          ? JSON.stringify(swapped(parsed(text), swaps, column === 'state' ? { whole: 'all' } : {}))
-          : swapped(text, swaps);
-        if (next !== text && (!isJson || !isSame(parsed(text), parsed(next))))
-          this.#t.prepare(`UPDATE ${table} SET ${column} = ? WHERE rowid = ?`).run([next, Number(v['n'])]);
-      }
-  }
-}
-/** The owner's words in a copy stay: what changes in them, `first` has written. */
-const OWN_STAY = { chips: true, owner: null } as const;
-
-/** The screens that a bot composed in the conversation, each with the time of its newest words. */
-const OF_VIEW = `view_id IN (SELECT id FROM views WHERE thread_id ${inThreads})`;
-const NEWEST = '(SELECT max(r.created_at) FROM view_revs r WHERE r.view_id = views.id)';
-const VIEW_TEXTS = [
-  ['views', 'title', false, NEWEST, `thread_id ${inThreads}`],
-  ['views', 'name', false, NEWEST, `thread_id ${inThreads}`],
-  ['views', 'body', true, NEWEST, `thread_id ${inThreads}`],
-  ['view_revs', 'body', true, 'created_at', OF_VIEW],
-  ['view_revs', 'change', false, 'created_at', OF_VIEW],
-  ['view_state', 'state', true, 'created_at', OF_VIEW],
-] as const;
 
 /** A step without the parts that only its provider can read. */
 function withoutThoughts(v: Json): Json {

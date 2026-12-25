@@ -3,9 +3,12 @@ import type { MessageBlock } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
+import type { Swap } from '../redact/withheld.ts';
 import type { EventRow, SqlDriver, Tx } from '../store/index.ts';
+import type { Other } from '../vault/elsewhere.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
 import {
+  type SealedItem,
   type Source,
   allHeld,
   askedSince,
@@ -19,14 +22,23 @@ import {
 } from '../vault/items.ts';
 import type { Pending, Settled } from '../vault/late.ts';
 import { readSaid, textsOf, writeSaid } from '../vault/source.ts';
-import { Withdrawals } from '../vault/withdraw.ts';
+import { type Looked, type Plan, Withdrawals, type Withdrawn, type Words } from '../vault/withdraw.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
 export interface Caught {
   /** The names that stand in the message now. */
   standIns: string[];
+  /** So often the words stand elsewhere in the space, where they can be ordinary ones and were left. */
+  left: number;
 }
+/** Whose words they are, where they stand, and who may have read them there. */
+export type Whose = Omit<Words, 'swaps' | 'others'>;
+/** How a value was found, for the log of the audit. */
+type By = 'reader' | 'model' | 'intake' | 'owner';
+const REASONS: Readonly<Record<By, string>> = {
+  ...{ model: 'caught', reader: 'reader', intake: 'taken', owner: 'saved' },
+};
 export interface CatchInput {
   threadId: string;
   /** Without it, the newest message of the owner that says the words. */
@@ -68,6 +80,7 @@ export class LateWords {
       actions: () => o.host().port('actionPurge'),
       redactor: () => o.host().port('redactor'),
       clock: () => o.host().clock,
+      purger: () => o.host().port('purger'),
     });
   }
 
@@ -76,6 +89,25 @@ export class LateWords {
   }
   saw(events: readonly EventRow[]): void {
     this.#withdrawals.saw(events);
+  }
+
+  /**
+   * For a message that is on its way into the store, or that the owner saves: what goes out of everything else that this
+   * daemon keeps of the space (R-545). `look` is called before the values are sealed, and `plan` before the transaction.
+   */
+  look(o: Whose, values: Parameters<Withdrawals['look']>[1]): Promise<Looked> {
+    return this.#withdrawals.look(o, values);
+  }
+  plan(o: Whose, looked: Looked, taken: Taken): Promise<Plan> {
+    const others = taken.others.map((x) => x.source);
+    return this.#withdrawals.plan({ ...o, swaps: taken.values, others }, looked);
+  }
+  /** In the transaction that stores what was taken, after it is stored. */
+  carryOut(t: Tx, plan: Plan, source: Source, taken: Taken, by: By): void {
+    this.#write(t, taken.others);
+    const done = plan.apply(t);
+    if (done !== null) this.#tell(t, done, { ...{ source, by }, values: taken.values, sealed: taken.items });
+    plan.done();
   }
 
   /** In the transaction that stores what was taken: waits for the reader and puts right what it says. */
@@ -104,7 +136,7 @@ export class LateWords {
       if (done === null) return;
       try {
         // The owner has put something back meanwhile, or a purge was here: then it is worked out again on what stands there.
-        if (await this.#put(done, 'reader')) return;
+        if ((await this.#put(done, 'reader')) !== null) return;
         if (n >= TRIES) throw changed();
       } catch (e) {
         if (!isMoved(e) || n >= TRIES) throw e;
@@ -130,19 +162,20 @@ export class LateWords {
       const done = said === null ? null : await this.#intake.late.caught(op, said, quote);
       if (done === null) throw notThere();
       try {
-        if (!(await this.#put(done, 'model'))) throw changed();
-        return { standIns: [...new Set(done.open.map((o) => o.standIn))] };
+        const put = await this.#put(done, 'model');
+        if (put === null) throw changed();
+        return { standIns: [...new Set(done.values.map((o) => o.standIn))], left: put.left };
       } catch (e) {
         if (!isMoved(e) || n === TRIES) throw e;
       }
     }
   }
 
-  /** False: what was said is another text by now, and nothing was done. */
-  async #put(s: Settled, by: 'reader' | 'model'): Promise<boolean> {
+  /** Null: what was said is another text by now, and nothing was done. */
+  async #put(s: Settled, by: 'reader' | 'model'): Promise<{ left: number } | null> {
     const { store, clock } = this.#h();
     const audit = this.#h().port('audit');
-    const { source } = s;
+    const { source, values } = s;
     const said = store.readTx((r) => readSaid(r, source));
     if (said === null) return this.#dropped(s);
     const { threadId, space, at } = said;
@@ -151,43 +184,26 @@ export class LateWords {
       if (!s.isStill(t)) moved();
       writeItems(t, { space, items: s.items, stamp: s.stamp, clock, audit });
       for (const item of s.gone) putBack(t, item, source, { audit, clock, by: 'reader' });
-      for (const { source, blocks, items } of [s, ...s.others]) {
-        writeSaid(t, source, blocks);
-        noteTakes(t, { source, threadId, items, clock });
-        if (s.open.length > 0) t.forgetBody(sourceId(source));
-      }
+      writeSaid(t, source, s.blocks);
+      noteTakes(t, { source, threadId, items: s.items, clock });
+      if (s.isOpen) t.forgetBody(sourceId(source));
+      this.#write(t, s.others);
       return { runId: s.isMore && 'messageId' in source ? this.#again(t, source.messageId, at) : null };
     };
-    const last: Parameters<Withdrawals['run']>[2] = (t, _, { seqs, threads, from, tombstone }): void => {
-      const items = [...new Set(s.open.map((x) => x.item))];
-      noteSeen(
-        t,
-        s.items.filter((x) => items.includes(x.item)),
-        askedSince(t, threads, from),
-      );
-      t.prepare(
-        `INSERT INTO tombstones (id, kind, match, reason, mode, created_at)
-         VALUES (?, 'vault_value', ?, ?, 'purge', ?)`,
-      ).run([
-        ...[tombstone, JSON.stringify({ source: sourceId(source), items })],
-        ...[by === 'model' ? 'caught' : 'reader', clock.now()],
-      ]);
-      // It names no id: an app drops the whole of what a purge names, and here a few words of it went.
-      const line = this.#h().optional('ledgerPort')?.purged(t, tombstone, []) ?? { n: 0 };
-      t.append({ type: 'purge.applied', payload: { ...line, tombstoneId: tombstone, refs: [], seqs } });
-      audit.append(t, {
-        kind: 'purge',
-        body: { source: sourceId(source), items, tombstoneId: tombstone, by },
-      });
+    let left = 0;
+    const last = (t: Tx, _: unknown, w: Withdrawn | null): void => {
+      if (w === null) return;
+      left = w.left;
+      this.#tell(t, w, { source, by, values, sealed: s.items });
       FAULT: fault('catch.before_commit');
     };
     let done: { runId: string | null } | null;
     try {
-      const words = { threadId, source, since: at, swaps: s.open, was: s.was };
-      done =
-        s.open.length === 0
-          ? store.tx(first)
-          : await this.#withdrawals.run({ ...words, others: s.others.map((o) => o.source) }, first, last);
+      const words: Words = {
+        ...{ threadId, space, source, since: s.isOpen ? at : Infinity },
+        ...{ swaps: values, was: s.isOpen ? s.was : [], others: s.others.map((o) => o.source) },
+      };
+      done = values.length === 0 ? store.tx(first) : await this.#withdrawals.run(words, first, last);
     } catch (e) {
       await this.#intake.late.undo(s);
       throw e;
@@ -196,7 +212,45 @@ export class LateWords {
     if (done === null) return this.#dropped(s);
     await this.#intake.late.forget(s.gone);
     if (done.runId !== null) this.#h().port('engine').notify(threadId);
-    return true;
+    return { left };
+  }
+  /** The other messages and answers of the owner, as they are from here on. */
+  #write(t: Tx, others: readonly Other[]): void {
+    const { clock } = this.#h();
+    for (const { source, threadId, blocks, items } of others) {
+      writeSaid(t, source, blocks);
+      noteTakes(t, { source, threadId, items, clock });
+      t.forgetBody(sourceId(source));
+    }
+  }
+  /** Writes down that a value went out of what is kept, for the apps, the ledger and the audit. */
+  #tell(
+    t: Tx,
+    { seqs, threads, from, tombstone, left }: Withdrawn,
+    s: { source: Source; by: By; values: readonly Swap[]; sealed: readonly SealedItem[] },
+  ): void {
+    const { clock } = this.#h();
+    const items = [...new Set(s.values.map((x) => x.item))];
+    noteSeen(
+      t,
+      s.sealed.filter((x) => items.includes(x.item)),
+      askedSince(t, threads, from),
+    );
+    t.prepare(
+      `INSERT INTO tombstones (id, kind, match, reason, mode, created_at)
+       VALUES (?, 'vault_value', ?, ?, 'purge', ?)`,
+    ).run([
+      ...[tombstone, JSON.stringify({ source: sourceId(s.source), items }), REASONS[s.by], clock.now()],
+    ]);
+    // It names no id: an app drops the whole of what a purge names, and here a few words of it went.
+    const line = this.#h().optional('ledgerPort')?.purged(t, tombstone, []) ?? { n: 0 };
+    t.append({ type: 'purge.applied', payload: { ...line, tombstoneId: tombstone, refs: [], seqs } });
+    this.#h()
+      .port('audit')
+      .append(t, {
+        kind: 'purge',
+        body: { source: sourceId(s.source), items, tombstoneId: tombstone, by: s.by, left },
+      });
   }
 
   /** The words that came back into a message are read by a run, unless that would begin what the owner ended or forgot. */
@@ -208,9 +262,9 @@ export class LateWords {
     return t.readAgain(messageId, { starts: run?.['state'] !== 'cancelled' });
   }
 
-  async #dropped(s: Settled): Promise<false> {
+  async #dropped(s: Settled): Promise<null> {
     await this.#intake.late.undo(s);
-    return false;
+    return null;
   }
 }
 

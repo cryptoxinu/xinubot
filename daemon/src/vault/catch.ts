@@ -72,11 +72,11 @@ export function catchTool(o: CatchParts): Tool {
       const { quote, message } = args as { quote: string; message?: string };
       const refusal = refusalOf(quote, { isUntrusted: o.isUntrusted(ctx.threadId), before: o.before(ctx) });
       if (refusal !== null) throw refusal;
-      const { standIns } = await o.late().catch({
+      const { standIns, left } = await o.late().catch({
         ...{ threadId: ctx.threadId, quote, op: ctx.stepId },
         ...(message === undefined ? {} : { messageId: message }),
       });
-      const text = `It is in the vault now and stands as ${standIns.join(', ')} in the chat. Do not repeat it. Tell the owner in one or two short sentences that it is kept there, and that the company whose model you are has read it before, so they may want to change it.`;
+      const text = `It is in the vault now and stands as ${standIns.join(', ')} in the chat. Do not repeat it. Tell the owner in one or two short sentences that it is kept there, and that the company whose model you are has read it before, so they may want to change it.${left === 0 ? '' : ` The same words stand ${left} more ${left === 1 ? 'time' : 'times'} in this space, where nothing says that they are the secret, so they were left there. Tell the owner that too.`}`;
       return { content: [{ type: 'text', text }], origin: 'system' };
     },
     summary: () => 'Putting something into the vault',

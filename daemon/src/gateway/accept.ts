@@ -4,7 +4,8 @@ import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
-import { type Source, isMoved, noteTakes, writeItems } from '../vault/items.ts';
+import { type Source, isMoved, moved, noteTakes, writeItems } from '../vault/items.ts';
+import { type Looked, type Plan, isLate } from '../vault/withdraw.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
 import type { LateWords } from './late-words.ts';
@@ -12,6 +13,16 @@ import { Visibility, hidden } from './private.ts';
 
 type How = NonNullable<Parameters<Intake['take']>[1]>;
 type Accepted = ReturnType<Tx['acceptOwnerMessage']>;
+
+interface OwnMessage {
+  threadId: string;
+  op: string;
+  blocks: readonly MessageBlock[];
+  /** The question on a card that they answer. */
+  asked?: string;
+  /** They are stored already, and the owner saves them: when they were said, and how they stand there. */
+  stored?: { source: Source; at: number; was: string[] };
+}
 
 /** The space of a thread that this device sees. */
 export function spaceOf(r: Pick<SqlDriver, 'prepare'>, threadId: string, deviceId: string): string {
@@ -29,6 +40,8 @@ export class OwnerWords {
   /** For each thread, when the last message that is on its way into the store is there. */
   readonly #line = new Map<string, Promise<void>>();
   readonly #done = new WeakMap<Taken, () => void>();
+  /** For each one with a value, what goes out of everything else that is kept of its space. */
+  readonly #plans = new WeakMap<Taken, Plan>();
 
   constructor(o: { host: () => Host; intake: Intake; devices: Devices; late: LateWords }) {
     this.#h = o.host;
@@ -38,21 +51,37 @@ export class OwnerWords {
   }
 
   /** Before the transaction: takes the values out and has them sealed. */
-  async take(
-    c: CallContext,
-    m: { threadId: string; op: string; blocks: readonly MessageBlock[]; asked?: string },
-    how: How = {},
-  ): Promise<Taken> {
-    const space = this.#h().store.readTx((r) => spaceOf(r, m.threadId, c.deviceId));
-    const { threadId: thread, ...given } = m;
-    return this.#intake.take({ ...given, space, thread }, how);
+  async take(c: CallContext, m: OwnMessage, how: How = {}): Promise<Taken> {
+    const { threadId, stored, ...given } = m;
+    const space = this.#h().store.readTx((r) => spaceOf(r, threadId, c.deviceId));
+    const { source = null, at = Infinity, was = [] } = stored ?? {};
+    const whose = { threadId, space, source, since: at, was };
+    let looked: Looked | undefined;
+    let taken: Taken | undefined;
+    try {
+      taken = await this.#intake.take(
+        {
+          ...{ ...given, space, thread: threadId, ...(source === null ? {} : { source }) },
+          found: async (values) => {
+            looked = await this.#late.look(whose, values);
+          },
+        },
+        how,
+      );
+      if (looked !== undefined) this.#plans.set(taken, await this.#late.plan(whose, looked, taken));
+      return taken;
+    } catch (e) {
+      looked?.release();
+      await this.#intake.undo(taken);
+      throw e;
+    }
   }
 
   /**
    * The same for a message, so that those of one thread are stored in the order in which they came, whichever device
    * they are from: one may wait two seconds for the reader and the next one not at all. Both are read at the same time.
    */
-  async takeInOrder(c: CallContext, m: Parameters<OwnerWords['take']>[1]): Promise<Taken> {
+  async takeInOrder(c: CallContext, m: OwnMessage): Promise<Taken> {
     const before = this.#line.get(m.threadId);
     const { promise: stored, resolve } = Promise.withResolvers<void>();
     this.#line.set(m.threadId, stored);
@@ -72,7 +101,10 @@ export class OwnerWords {
 
   /** Each message that was taken ends here or in `accept`. */
   undo(taken: Taken | undefined): Promise<void> {
-    if (taken !== undefined) this.#done.get(taken)?.();
+    if (taken !== undefined) {
+      this.#done.get(taken)?.();
+      this.#plans.get(taken)?.release();
+    }
     return this.#intake.undo(taken);
   }
 
@@ -82,7 +114,7 @@ export class OwnerWords {
     const look = last?.look === undefined ? {} : { look: last.look };
     if (e instanceof XinuError && e.code === 'intake_missed') return { net: true, ...look };
     // What the net found once it finds in every later try.
-    return isMoved(e) ? { net: last?.net ?? false, ...look } : null;
+    return isMoved(e) || isLate(e) ? { net: last?.net ?? false, ...look } : null;
   }
 
   /** Checks what the message names, then stores it with its items (rule 33 of the gateway, rule 2 of the vault). */
@@ -114,13 +146,17 @@ export class OwnerWords {
     if (row !== undefined) this.#h().optional('roster')?.require(t, String(row['bot']), String(row['space']));
   }
 
-  write(t: Tx, space: string, { items, stamp }: Taken): ReturnType<typeof writeItems> {
+  write(t: Tx, space: string, { items, stamp, isStill }: Taken): ReturnType<typeof writeItems> {
     const { clock } = this.#h();
+    // The owner has said a value somewhere else meanwhile, so that is to be sealed as well.
+    if (!isStill(t)) moved();
     return writeItems(t, { space, items, stamp, clock, audit: this.#h().port('audit') });
   }
   /** With what was taken, after it is stored. A reader that is not done is waited for from here on. */
-  note(t: Tx, source: Source, threadId: string, taken: Taken): void {
+  note(t: Tx, source: Source, threadId: string, taken: Taken, by: 'intake' | 'owner' = 'intake'): void {
     noteTakes(t, { source, threadId, items: taken.items, clock: this.#h().clock });
+    const plan = this.#plans.get(taken);
+    if (plan !== undefined) this.#late.carryOut(t, plan, source, taken, by);
     this.#late.follow(source, taken);
   }
 }

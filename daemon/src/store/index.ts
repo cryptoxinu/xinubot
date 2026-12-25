@@ -72,11 +72,11 @@ export interface Tx {
   /** Takes content out of the stored events that hold this text, or of all, and gives their numbers. `threads`: of these alone. */
   rewriteEvents(
     holding: string | null,
-    change: (payload: Json, event: Pick<EventRow, 'type' | 'at'>) => Json,
+    change: (payload: Json, event: Pick<EventRow, 'type' | 'at' | 'threadId'>) => Json,
     threads?: readonly string[],
   ): number[];
   /** Changes what the owner has typed and not sent in these threads. */
-  rewriteUnsent(threads: readonly string[], change: (value: Json) => Json): void;
+  rewriteUnsent(threads: readonly string[], change: (value: Json, threadId: string) => Json): void;
   /** Keeps no digest of the request that brought this message or this answer on a card: a value was found in it after all. */
   forgetBody(id: string): void;
   putCard(c: NewCard): string;

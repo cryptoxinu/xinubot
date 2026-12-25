@@ -42,16 +42,18 @@ export function readSaid(r: Reader, source: Source): Said | null {
   return { ...about, blocks: [answerOf(card)], asked: card.prompt };
 }
 
-/** Everything that the owner said in a thread in their own words, the newest first. */
-export function saidIn(r: Reader, threadId: string): Source[] {
+/** Everything that the owner said in a space in their own words, a thread of it first, and the newest first. */
+export function saidIn(r: Reader, space: string, threadId: string): Source[] {
   return r
     .prepare(
-      `SELECT id, 0 AS card, created_at FROM messages WHERE thread_id = ?1 AND role = 'owner' AND source = 'owner'
-       UNION ALL SELECT id, 1, created_at FROM cards
-         WHERE thread_id = ?1 AND kind = 'question' AND json_extract(body, '$.answer') IS NOT NULL
-       ORDER BY created_at DESC, id DESC`,
+      `SELECT x.id, x.card FROM (
+         SELECT id, 0 AS card, thread_id, created_at FROM messages WHERE role = 'owner' AND source = 'owner'
+         UNION ALL SELECT id, 1, thread_id, created_at FROM cards
+           WHERE kind = 'question' AND json_extract(body, '$.answer') IS NOT NULL) x
+       JOIN threads th ON th.id = x.thread_id WHERE th.space = ?1
+       ORDER BY x.thread_id = ?2 DESC, x.created_at DESC, x.id DESC`,
     )
-    .all([threadId])
+    .all([space, threadId])
     .map((x) => (x['card'] === 1 ? { cardId: String(x['id']) } : { messageId: String(x['id']) }));
 }
 

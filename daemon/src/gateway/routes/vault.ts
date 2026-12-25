@@ -28,6 +28,7 @@ import {
   readTake,
   sourceId,
 } from '../../vault/items.ts';
+import { textsOf } from '../../vault/source.ts';
 import {
   inFile,
   keptInFile,
@@ -48,14 +49,17 @@ interface OwnMessage {
   id: string;
   threadId: string;
   blocks: MessageBlock[];
+  at: number;
 }
 /** A message of the owner that this device sees. */
 function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
-  const row = r.prepare("SELECT thread_id, blocks FROM messages WHERE id = ? AND role = 'owner'").get([id]);
+  const row = r
+    .prepare("SELECT thread_id, blocks, created_at FROM messages WHERE id = ? AND role = 'owner'")
+    .get([id]);
   if (row === undefined || !new Visibility(r, deviceId).thread(String(row['thread_id'])))
     return hidden('message');
   return {
-    ...{ id, threadId: String(row['thread_id']) },
+    ...{ id, threadId: String(row['thread_id']), at: Number(row['created_at']) },
     blocks: JSON.parse(String(row['blocks'])) as MessageBlock[],
   };
 }
@@ -199,7 +203,7 @@ export function mountVault(p: Parts): void {
     r: Reader,
     body: VaultSaveRequest,
     c: CallContext,
-  ): { threadId: string; blocks: MessageBlock[] } {
+  ): { threadId: string; blocks: MessageBlock[]; at?: number } {
     if (body.message !== undefined) return body.message;
     const m = ownMessage(r, body.messageId ?? '', c.deviceId);
     if (m.blocks.some((b) => b.type === 'text' && b.ranges?.some((x) => x.kind === 'vault')))
@@ -207,8 +211,13 @@ export function mountVault(p: Parts): void {
     return m;
   }
   const save = (body: VaultSaveRequest, c: CallContext, how: object = {}): Promise<Taken> => {
-    const { threadId, blocks } = h().store.readTx((r) => meant(r, body, c));
-    return words.take(c, { threadId, blocks, op: body.clientOpId }, { ...how, whole: true });
+    const { threadId, blocks, at } = h().store.readTx((r) => meant(r, body, c));
+    const { messageId } = body;
+    const stored =
+      messageId === undefined || at === undefined
+        ? {}
+        : { stored: { source: { messageId }, at, was: textsOf(blocks).filter((text) => text !== '') } };
+    return words.take(c, { threadId, blocks, op: body.clientOpId, ...stored }, { ...how, whole: true });
   };
   mount<RouteInput<VaultSaveRequest>, Saved>('POST /vault/save', {
     prepare: ({ body }, c) => save(body, c),
@@ -233,7 +242,7 @@ export function mountVault(p: Parts): void {
       words.write(t, spaceIn(t, threadId), taken);
       eraseWords(t, messageId, taken.blocks);
       t.rewriteMessage(messageId, taken.blocks);
-      words.note(t, { messageId }, threadId, taken);
+      words.note(t, { messageId }, threadId, taken, 'owner');
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { messageId, item, threadId }, blind: true };
     },

@@ -3,13 +3,24 @@ import type { Helper } from '../helper/client.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { PLACEHOLDERS } from '../redact/patterns.ts';
-import type { Store } from '../store/index.ts';
+import type { Swap } from '../redact/withheld.ts';
+import type { SqlDriver, Store } from '../store/index.ts';
 import { type Earlier, earlier, saidBefore } from './earlier.ts';
 import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { endOfWords } from './doubt.ts';
+import {
+  type Elsewhere,
+  type Other,
+  elsewhere,
+  keysOf,
+  openIn,
+  rewritten,
+  swapsOf,
+  wordsOf,
+} from './elsewhere.ts';
 import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
-import type { SealedItem, Take } from './items.ts';
+import { type SealedItem, type Source, type Take, sourceId } from './items.ts';
 import { Late, type Pending } from './late.ts';
 import { isAnotherAnswer } from './question.ts';
 import type { Turn } from './reader/ask.ts';
@@ -34,6 +45,12 @@ export interface Taken {
   renamed: boolean;
   /** The net was asked as well. */
   net: boolean;
+  /** Each value that was taken, by the item that has it. */
+  values: Swap[];
+  /** Other words of the owner in the space in which one of them stands, as they are from here on (R-545). */
+  others: Other[];
+  /** Whether those are all of them, asked in the transaction that writes them. */
+  isStill: (r: Pick<SqlDriver, 'prepare'>) => boolean;
   /** What the vault held of these kinds when the values were sealed. Null: it was not asked. */
   stamp: string | null;
   /** What the reader said, for another try with the same words. */
@@ -41,6 +58,11 @@ export interface Taken {
   /** The reader is not done. Until it is, a held item stands where a value may be, and `Late` puts right what it says. */
   late?: Pending;
 }
+/** Nothing was taken, so nothing stands elsewhere. */
+const NOWHERE: Pick<Taken, 'values' | 'others' | 'isStill'> = {
+  ...{ values: [], others: [] },
+  isStill: () => true,
+};
 /** A file under `home/`: its path stands where a message has its thread. */
 export interface FileHow {
   path: string;
@@ -62,6 +84,10 @@ export interface TakeInput {
   op: string;
   /** These words answer a question on a card, which the run goes on with at once. */
   asked?: string;
+  /** They stand here already, and the owner saves them. */
+  source?: Source;
+  /** Called with the values that are found, before they are sealed. */
+  found?(values: { words: string; title: string }[]): Promise<void>;
 }
 export interface IntakeOptions {
   helper: () => Helper | null;
@@ -212,12 +238,32 @@ export class Intake {
     this.#count.codes += gone.length;
     const again = look === null ? {} : { look };
     if (groups.length === 0 && gone.length === 0 && look?.how !== 'late')
-      return { blocks, items: [], codes: 0, renamed, net, stamp: '', ...again };
+      return { blocks, items: [], codes: 0, renamed, net, stamp: '', ...NOWHERE, ...again };
+    // What stands in a file is nowhere compared with what the owner has said.
+    const open = file === undefined ? openIn(groups, texts) : [];
+    const find = (r: Pick<SqlDriver, 'prepare'>): Elsewhere[] =>
+      elsewhere(
+        r,
+        { threadId: input.thread, space: input.space, source: input.source ?? null },
+        { open, groups },
+        (text, at, thread) => redactor().isKept(text, at, thread),
+      );
+    if (open.length > 0)
+      await input.found?.(open.map((v) => ({ words: v.words, title: groups[v.group]?.title ?? '' })));
+    const others = this.#o.store().readTx(find);
     const { sealed, stamp } = await this.#sealing.seal(input, blocks, texts, groups, {
-      isFile: file !== undefined,
+      ...{ isFile: file !== undefined, elsewhere: wordsOf(others, groups) },
+      apart: [...(input.source === undefined ? [] : [input.source]), ...others.map((o) => o.source)].map(
+        sourceId,
+      ),
     });
     const written = this.#sealing.rewrite(blocks, texts, groups, sealed, gone, file?.stands);
-    const taken = { ...written, codes: gone.length, renamed, net, stamp, ...again };
+    const taken = {
+      ...{ ...written, codes: gone.length, renamed, net, stamp, ...again },
+      values: swapsOf(open, sealed, written),
+      others: rewritten(this.#sealing, others, groups, sealed),
+      isStill: (r: Pick<SqlDriver, 'prepare'>) => keysOf(find(r)) === keysOf(others),
+    };
     if (look?.how !== 'late') return taken;
     const m = { blocks, texts, byCode, groups: groups.filter((g) => g !== back), sealed, gone };
     return { ...taken, late: { answer: look.answer, of: (read) => this.#lateOf(m, read) } };

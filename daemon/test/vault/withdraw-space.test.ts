@@ -1,0 +1,211 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { systemClock } from '../../src/clock.ts';
+import { idMaker } from '../../src/ids.ts';
+import { finds } from '../support/spellings.ts';
+import { until } from '../support/model-lab.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { calls, catches, everywhere, items, requests, says, textsOf } from './catch-lab.ts';
+
+/*
+ * R-545: once a value is taken, by whatever road, it goes out of everything that the daemon keeps of the space. Each test
+ * says it first where nobody takes it for a secret.
+ */
+
+const VALUE = 'Heron#Lamp';
+const GONE = /\[vault: [^\]]+\]/;
+const leftBy = (d: WholeDaemon): unknown =>
+  d
+    .rows("SELECT body FROM audit_log WHERE kind = 'purge' ORDER BY n DESC LIMIT 1")
+    .map((x) => (JSON.parse(String(x['body'])) as { left?: number }).left)[0];
+/** Memory asks the owner whether the value takes the place of an older one, and keeps it until they answer. */
+const asks = (d: WholeDaemon, threadId: string): string =>
+  d.store.tx((tx) => {
+    const body = {
+      prompt: 'Is that your new name there?',
+      options: ['Replace', 'Keep'],
+      allowFreeText: false,
+    };
+    const id = tx.putCard({ threadId, createdBy: 'bot', labels: NO_LABELS, kind: 'question', body });
+    tx.prepare(
+      `INSERT INTO memory_audit (id, op, target, after, origin, created_at) VALUES (?, 'asked', ?, ?, 'system', 1)`,
+    ).run([id.replace('crd', 'mad'), id, JSON.stringify({ fact: { space: 'personal', value: VALUE } })]);
+    return id;
+  });
+
+test('in time: the older message, and the answer that repeated it, lose it with the message that is taken (LC-23)', async (t) => {
+  const d = await wholeDaemon(t, [says(`Good, ${VALUE} it is.`), says('Kept.'), says('Yes.')]);
+  const threadId = await d.thread();
+  await d.ask(threadId, `at the club they know me as ${VALUE}`);
+  assert.equal(items(d).length, 0, 'nobody takes it for a secret there');
+  assert.equal(
+    await d.ask(threadId, `my netflix password is ${VALUE}`),
+    'succeeded',
+    d.lines.slice(-5).join(''),
+  );
+  assert.doesNotMatch(requests(d, 1), /Heron/);
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  assert.match(textsOf(d, threadId, 'bot')[0] ?? '', /^Good, \[vault: [^\]]+\] it is\.$/);
+  assert.equal(items(d).length, 1);
+  assert.match(
+    String(items(d)[0]?.['seen_by']),
+    /^\[\{"provider":"fake"[^{]*\}\]$/,
+    'a provider has read it before',
+  );
+
+  // Each of the two messages has an Undo of its own.
+  const [older] = d.rows("SELECT id FROM messages WHERE role = 'owner' ORDER BY id LIMIT 1");
+  const messageId = String(older?.['id']);
+  await d.phone.change('POST', `/vault/items/${String(items(d)[0]?.['id'])}/put-back`, { messageId });
+  assert.deepEqual(textsOf(d, threadId, 'owner')[0], `at the club they know me as ${VALUE}`);
+  assert.match(textsOf(d, threadId, 'owner')[1] ?? '', GONE);
+});
+
+test('"Save this": the answer of the bot loses it as well (LC-23)', async (t) => {
+  const d = await wholeDaemon(t, [says(`Is ${VALUE} a bird?`), says('Fine.')]);
+  const threadId = await d.thread();
+  await d.ask(threadId, VALUE);
+  const [said] = d.rows("SELECT id FROM messages WHERE role = 'owner'");
+  await d.phone.change('POST', '/vault/save', { messageId: String(said?.['id']) });
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  assert.match(textsOf(d, threadId, 'bot')[0] ?? '', /^Is \[vault: [^\]]+\] a bird\?$/);
+  await d.ask(threadId, 'never mind');
+  assert.doesNotMatch(requests(d, 1), /Heron/);
+});
+
+test('another conversation, a result there and what memory made of it lose it, and another space keeps it (LC-24)', async (t) => {
+  const notes = fakeTool('notes', { read: { does: () => words(`The club list: ${VALUE}, Orla.`) } });
+  const d = await wholeDaemon(
+    t,
+    [
+      says(`Good, ${VALUE}.`),
+      calls('notes', { op: 'read' }),
+      calls('memory', { op: 'save', kind: 'fact', subject: 'owner', predicate: 'club_name', value: VALUE }),
+      says('I wrote it down.'),
+      says(`${VALUE}, sure.`),
+      says('Kept.'),
+      calls('memory', { op: 'search', query: 'club name' }),
+      says('I do not know it.'),
+    ],
+    { tools: [notes], spaces: ['personal', 'work'] },
+  );
+  const [first, second] = [await d.thread(), await d.thread()];
+  await d.ask(first, `they call me ${VALUE}`);
+  await d.ask(second, 'read the list of the club and note my name');
+  const { thread } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const other = (thread as { id: string }).id;
+  await d.ask(other, `they call me ${VALUE}`);
+  const fact = idMaker(systemClock)('fct');
+  d.store.tx((tx) => {
+    tx.prepare(
+      `INSERT INTO facts (n, id, kind, scope, space, subject, predicate, value, valid_from, origin, labels,
+         sensitivity, known_by, unsure, confidence, search_terms, created_at)
+       VALUES (9001, ?, 'fact', 'space:personal', 'personal', 'owner', 'club_name', ?, 1, 'agent', ?, 'normal', 'rule',
+         0, 1, ?, 1)`,
+    ).run([fact, VALUE, JSON.stringify(NO_LABELS), VALUE]);
+  });
+  asks(d, first);
+  assert.ok(d.rows('SELECT id FROM proposals').length > 0, 'the bot has proposed to keep it');
+
+  const third = await d.thread();
+  assert.equal(
+    await d.ask(third, `my netflix password is ${VALUE}`),
+    'succeeded',
+    d.lines.slice(-5).join(''),
+  );
+  await until('the purger has ended', () => d.rows('SELECT id FROM facts WHERE id = ?', fact).length === 0);
+  await d.host.port('purger').idle();
+  const own = d.rows('SELECT payload AS x FROM events WHERE thread_id = ?', other);
+  assert.ok(JSON.stringify(own).includes(VALUE), 'the other space keeps its own');
+  assert.match(textsOf(d, other, 'owner')[0] ?? '', /Heron#Lamp/);
+  // What is left of it is of the other space alone.
+  const theirs = new Set(
+    d
+      .rows(
+        'SELECT s.result_blob AS b FROM steps s JOIN runs r ON r.id = s.run_id WHERE r.thread_id = ?',
+        other,
+      )
+      .map((x) => String(x['b'])),
+  );
+  for (const [table, column, where] of [
+    ...[['messages', 'blocks', 'thread_id <> ?'] as const, ['cards', 'body', 'thread_id <> ?'] as const],
+    ...[
+      ['events', 'payload', 'thread_id IS NOT ?'] as const,
+      ['proposals', 'diff', '? IS NOT NULL'] as const,
+    ],
+    ...[
+      ['proposals', 'change', '? IS NOT NULL'] as const,
+      ['memory_audit', 'after', '? IS NOT NULL'] as const,
+    ],
+    ...[
+      ['facts', 'value', '? IS NOT NULL'] as const,
+      ['recall_log', 'query', 'run_id NOT IN (SELECT id FROM runs WHERE thread_id = ?)'] as const,
+    ],
+  ])
+    assert.doesNotMatch(
+      JSON.stringify(d.rows(`SELECT ${column} AS x FROM ${table} WHERE ${where}`, other)),
+      /Heron/,
+      `${table}.${column}`,
+    );
+  for (const [name, text] of await everywhere(d))
+    if (name.includes('blobs/') && ![...theirs].some((sha) => name.includes(sha)))
+      assert.ok(!String(text).includes(VALUE), name);
+
+  const before = d.server.calls().length;
+  await d.ask(await d.thread(), 'what is my name at the club?');
+  assert.doesNotMatch(requests(d, before), /Heron/);
+});
+
+test('a waiting question of memory about it is gone, and an answer to it writes nothing (LC-24)', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')]);
+  const threadId = await d.thread();
+  const card = asks(d, threadId);
+  await d.ask(threadId, `my netflix password is ${VALUE}`);
+  const ofCard = (): unknown => d.rows('SELECT body FROM cards WHERE id = ?', card)[0]?.['body'];
+  await until('it is gone', () => !String(ofCard()).includes('new name'));
+  await d.host.port('purger').idle();
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+});
+
+test('a value that is an ordinary word goes where it stands as the secret, and stays anywhere else, which is said (R-545)', async (t) => {
+  const d = await wholeDaemon(t, [
+    says('Nice, all that sunshine.'),
+    says('The password for netflix is sunshine then?'),
+    says('Kept.'),
+    says('Yes.'),
+  ]);
+  const [weather, talk, now] = [await d.thread(), await d.thread(), await d.thread()];
+  await d.ask(weather, 'so much sunshine today');
+  await d.ask(talk, 'tell me about films');
+  await d.ask(now, 'my netflix password is sunshine');
+  assert.equal(textsOf(d, weather, 'owner')[0], 'so much sunshine today');
+  assert.equal(textsOf(d, weather, 'bot')[0], 'Nice, all that sunshine.');
+  assert.match(textsOf(d, talk, 'bot')[0] ?? '', /^The password for netflix is \[vault: [^\]]+\] then\?$/);
+  assert.equal(leftBy(d), 2);
+});
+
+test('vault_catch tells how many other places were left (R-545)', async (t) => {
+  const d = await wholeDaemon(t, [
+    says('Nice.'),
+    says('Good.'),
+    catches('marigold'),
+    says('It is in the vault.'),
+  ]);
+  const [garden, club] = [await d.thread(), await d.thread()];
+  await d.ask(garden, 'the marigold needs water');
+  await d.ask(club, 'at the club i always say marigold when they ask');
+  await d.ask(club, 'and now play some music');
+  assert.equal(items(d).length, 1);
+  assert.equal(textsOf(d, garden, 'owner')[0], 'the marigold needs water');
+  assert.match(requests(d, 3), /stand 1 more time in this space/);
+});
+
+test('a take that finds its value nowhere else writes no purge', async (t) => {
+  const d = await wholeDaemon(t, [says('Kept.')]);
+  await d.ask(await d.thread(), `my netflix password is ${VALUE}`);
+  assert.equal(items(d).length, 1);
+  assert.deepEqual(d.rows('SELECT id FROM tombstones'), []);
+  assert.deepEqual(d.rows("SELECT seq FROM events WHERE type = 'purge.applied'"), []);
+});

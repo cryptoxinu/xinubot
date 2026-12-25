@@ -87,6 +87,14 @@ export function isMarked(value: string): boolean {
   );
 }
 
+const FIGURES_ALONE = 6;
+/**
+ * A marked value that also stands nowhere by chance in the other conversations of a space. `4471` there is a price, a
+ * year or the number of an order, and only a word beside it says that it is the code.
+ */
+export const isUnique = (value: string): boolean =>
+  isMarked(value) && !new RegExp(`^\\d{0,${FIGURES_ALONE - 1}}$`).test(keyOf(value));
+
 const escaped = (s: string): string => s.replace(/[$()*+.?[\\\]^{|}]/g, '\\$&');
 const isInWord = (a: string | undefined, b: string | undefined): boolean =>
   /[\p{L}\d]/u.test(a ?? '') && /[\p{L}\d]/u.test(b ?? '');

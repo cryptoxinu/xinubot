@@ -52,7 +52,7 @@ export function readAgain(
 export function rewriteEvents(
   o: Open,
   holding: string | null,
-  change: (payload: Json, event: Pick<EventRow, 'type' | 'at'>) => Json,
+  change: (payload: Json, event: Pick<EventRow, 'type' | 'at' | 'threadId'>) => Json,
   threads?: readonly string[],
 ): number[] {
   if (holding === '') fail('invalid_argument', 'name what the events hold');
@@ -91,11 +91,15 @@ export function forgetBody(o: Open, id: string): void {
 }
 
 /** Changes what the owner has typed and not sent in these threads. */
-export function rewriteUnsent(o: Open, threads: readonly string[], change: (value: Json) => Json): void {
+export function rewriteUnsent(
+  o: Open,
+  threads: readonly string[],
+  change: (value: Json, threadId: string) => Json,
+): void {
   for (const threadId of threads) {
     const state = readState(o.db, `unsent:${threadId}`);
     if (state === undefined || state.value === null) continue;
-    const value = change(state.value);
+    const value = change(state.value, threadId);
     if (JSON.stringify(value) === JSON.stringify(state.value)) continue;
     putState(o, { key: state.key, value, deviceId: state.deviceId });
   }

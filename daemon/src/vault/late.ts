@@ -1,15 +1,16 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { Clock, Redactor } from '../ports.ts';
 import { put } from '../redact/edits.ts';
-import { type Swap, findsOf, isMarked } from '../redact/withheld.ts';
+import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { saidBefore } from './earlier.ts';
 import { type Gathered, type Place, gather, heldBack } from './gather.ts';
+import { type Other, elsewhere, keysOf, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
 import { type SealedItem, type Source, heldIn, readTake, sourceId } from './items.ts';
 import { type LookInput, type Read, type SecondLook, holdUnread } from './reader/look.ts';
 import { quoted } from './reader/marks.ts';
-import type { Sealed, Sealing } from './sealing.ts';
-import { type Said, readSaid, saidIn, standsIn, textsOf } from './source.ts';
+import type { Sealing } from './sealing.ts';
+import { type Said, readSaid, standsIn, textsOf } from './source.ts';
 
 /*
  * What is found once a message is stored: by a reader that was slow, or by the model that answers (R-312, steps 4 and 5).
@@ -28,14 +29,6 @@ export interface Pending {
    */
   of(read: Read | null): { texts: string[]; none: string[]; read: Read | null };
 }
-/** Other words of the owner in which the same value stands. */
-interface Other {
-  source: Source;
-  /** What this was worked out on. */
-  stored: string;
-  blocks: MessageBlock[];
-  items: SealedItem[];
-}
 /** What becomes of a message, for one transaction. */
 export interface Settled {
   source: Source;
@@ -51,20 +44,13 @@ export interface Settled {
   gone: string[];
   /** Words that a model has not seen stand in it again. */
   isMore: boolean;
-  /** What went on in plain words until now, and the item that has it from here on. */
-  open: Swap[];
+  /** Each value, and the item that has it from here on. */
+  values: Swap[];
+  /** One of them went on in plain words until now. The others were held back. */
+  isOpen: boolean;
   /** The texts in which they stood. */
   was: string[];
 }
-/** One value of a message that somebody may have read by now. */
-interface Open {
-  group: number;
-  words: string;
-}
-
-/** So many other messages one value is taken out of. */
-const MOST_OTHERS = 200;
-
 interface LateOptions {
   store: () => Store;
   redactor: () => Redactor;
@@ -174,95 +160,27 @@ export class Late {
     const { store, sealing } = this.#o;
     const { source, threadId: thread, space } = said;
     const texts = textsOf(m.blocks);
-    const open = m.groups.flatMap((g, group): Open[] =>
-      g.fields
-        .filter((f) => f.secret && m.isOpen(f))
-        .map((f) => ({ group, words: texts[f.block]?.slice(f.start, f.end) ?? '' })),
-    );
-    const others = store().readTx((r) => this.#elsewhere(r, said, open));
+    const open = openIn(m.groups, texts);
+    const find = (r: Reader): ReturnType<typeof elsewhere> =>
+      elsewhere(r, said, { open, groups: m.groups }, (text, at, threadId) =>
+        this.#o.redactor().isKept(text, at, threadId),
+      );
+    const others = store().readTx(find);
     const { sealed, stamp } = await sealing.seal({ op, space, thread }, m.blocks, texts, m.groups, {
-      elsewhere: m.groups.map((_, group) =>
-        others.flatMap((o) => {
-          const words = wordsAt(o, group);
-          return words.length === 0 ? [] : [words];
-        }),
-      ),
+      elsewhere: wordsOf(others, m.groups),
       apart: [source, ...others.map((o) => o.source)].map(sourceId),
     });
     const written = sealing.rewrite(m.blocks, texts, m.groups, sealed);
-    const names = new Map(written.items.map((s) => [s.item, nameIn(written.blocks, s)]));
     return {
       ...{ source, stored: JSON.stringify(said.blocks), ...written, stamp, gone: [], isMore: false },
-      others: this.#ofOthers(others, m.groups, sealed),
-      isStill: (r) => keysOf(this.#elsewhere(r, said, open)) === keysOf(others),
-      open: open.map(({ group, words }) => {
-        const item = sealed[group]?.item ?? '';
-        return { words, item, standIn: names.get(item) ?? '[vault: removed]' };
-      }),
+      others: rewritten(sealing, others, m.groups, sealed),
+      isStill: (r) => keysOf(find(r)) === keysOf(others),
+      values: swapsOf(open, sealed, written),
+      isOpen: openIn(m.groups, texts, m.isOpen).length > 0,
       was: textsOf(said.blocks).filter((text) => text !== ''),
     };
   }
-
-  /** Other words of the owner in this thread that hold one of the values. An ordinary word there is only a word. */
-  #elsewhere(r: Reader, said: Said, open: readonly Open[]): Elsewhere[] {
-    const swaps = open
-      .filter((o) => isMarked(o.words))
-      .map((o): Swap => ({ words: o.words, standIn: '', item: String(o.group) }));
-    if (swaps.length === 0) return [];
-    const finds = findsOf(swaps);
-    const out: Elsewhere[] = [];
-    for (const source of saidIn(r, said.threadId)) {
-      if (out.length >= MOST_OTHERS) break;
-      if (sourceId(source) === sourceId(said.source)) continue;
-      const other = readSaid(r, source);
-      if (other === null) continue;
-      const places = other.blocks.flatMap((b, block) => {
-        const text = b.type === 'text' ? b.text : '';
-        const closed = standsIn(b);
-        return finds(text)
-          .filter((p) => !closed.some((c) => c.start < p.end && p.start < c.end))
-          .filter((p) => !this.#isKept(text, p, other))
-          .map(({ start, end, item }) => ({ block, start, end, group: Number(item) }));
-      });
-      if (places.length > 0) out.push({ ...other, places });
-    }
-    return out;
-  }
-
-  #ofOthers(others: readonly Elsewhere[], groups: readonly Gathered[], sealed: readonly Sealed[]): Other[] {
-    const next = groups.map(() => 0);
-    return others.map((o) => {
-      const own = groups.flatMap((g, group) => {
-        const places = o.places.filter((p) => p.group === group);
-        const s = sealed[group];
-        if (places.length === 0 || s === undefined) return [];
-        const said = s.elsewhere?.[next[group] ?? 0];
-        next[group] = (next[group] ?? 0) + 1;
-        if (said === undefined) throw new TypeError('the words of a message came back from no seal');
-        return [{ g: { ...g, places }, s, said }];
-      });
-      const { blocks, items } = this.#o.sealing.rewrite(
-        ...([o.blocks, textsOf(o.blocks), own.map((x) => x.g), own.map((x) => x.s)] as const),
-      );
-      return {
-        ...{ source: o.source, stored: JSON.stringify(o.blocks), blocks },
-        items: items.map((s, i): SealedItem => ({ ...s, how: 'same', said: own[i]?.said ?? '' })),
-      };
-    });
-  }
 }
-
-type Elsewhere = Said & { places: (Place & { group: number })[] };
-const wordsAt = ({ blocks, places }: Elsewhere, group: number): string[] => {
-  const texts = textsOf(blocks);
-  return places.filter((p) => p.group === group).map((p) => texts[p.block]?.slice(p.start, p.end) ?? '');
-};
-const keysOf = (list: readonly Elsewhere[]): string =>
-  JSON.stringify(list.map((o) => [sourceId(o.source), o.blocks]));
-const nameIn = (blocks: readonly MessageBlock[], { at }: SealedItem): string => {
-  const b = blocks[at.blockIndex];
-  return b?.type === 'text' ? b.text.slice(at.range.start, at.range.end) : '';
-};
 
 /** A message with the owner's words where the stand-ins of these items are, and where they stand. */
 function withWords(

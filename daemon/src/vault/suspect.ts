@@ -47,14 +47,12 @@ export const isInWords = (t: Token | undefined): boolean =>
 export const isValueLike = (list: readonly Token[], i: number): boolean =>
   isOdd(list[i]!.text) || isNumber(list[i]!.text) || (isInWords(list[i]) && isInWords(list[i + 1]));
 
+/** Words for a secret itself: "password", "code", "PIN". */
+export const namesSecret = (text: string): boolean =>
+  FORMS.test(text) || MORE.test(text) || tokens(text).some((t) => cueOf(bare(t.text)) !== undefined);
 /** Words that name a secret, or what one opens. */
 export const isNamed = (text: string): boolean =>
-  FORMS.test(text) ||
-  MORE.test(text) ||
-  NAMES_A_SERVICE.test(text) ||
-  TO_SAY.test(text) ||
-  GETS_IN.test(text) ||
-  tokens(text).some((t) => cueOf(bare(t.text)) !== undefined);
+  namesSecret(text) || NAMES_A_SERVICE.test(text) || TO_SAY.test(text) || GETS_IN.test(text);
 
 /** So long is an answer to the message before it. */
 export const MOST_AFTER = 14;
