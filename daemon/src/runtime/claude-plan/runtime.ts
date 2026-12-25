@@ -681,11 +681,24 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // yet — the one a previous run persisted, so a swap between runs lapses too, not only one within a single run.
     const account = result.account;
     const prior = this.#account ?? this.#deps.lastAccount?.(plan.profile) ?? null;
-    if (account !== null && prior !== null && accountDiffers(prior, account))
-      this.#lapseBilling(plan.profile, 'the signed-in account changed');
+    const swapped = account !== null && prior !== null && accountDiffers(prior, account);
+    // Remember the new identity even on a swap, so a later swap back is seen as a change too.
     if (account !== null) {
       this.#account = account;
       this.#deps.rememberAccount?.(plan.profile, account);
+    }
+    if (swapped) {
+      // A different login answered than the one the owner signed as plan-only. Lapse the billing, close the child
+      // (nothing is pushed to the unexpected login), and END this turn as a held plan so the worker hands it to the
+      // owner's next model — rather than failing the turn, which left the owner's message answered by nobody until the
+      // message after it (LN-4). The owner message is not consumed, so the next model picks it up here.
+      this.#lapseBilling(plan.profile, 'the signed-in account changed');
+      await this.#closeSession();
+      throw new XinuError(
+        'provider_quota',
+        'the signed-in account changed, so the plan is held; your next model will answer',
+        { ownText: true },
+      );
     }
   }
 

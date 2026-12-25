@@ -557,6 +557,30 @@ test('LN-4: a login swap between turns lapses the plan billing', async () => {
   );
 });
 
+// LN-4 (rest): a changed login must not fail the turn — it hands on to the owner's next model like a limit, and the
+// owner's message is left for that model to answer, not lost until the message after it.
+test('LN-4: a changed account hands the turn to the next model, not a hard failure', async () => {
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    accounts: [
+      { email: 'owner@example.test', organization: 'Acme' },
+      { email: 'intruder@example.test', organization: 'Acme' },
+    ],
+  });
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  const { events, taken } = await turn(m, {
+    chain: [{ provider: 'anthropic', model: 'claude-opus-5-6' }],
+  });
+  const d = done(events);
+  assert.equal(
+    d.error?.code,
+    'provider_quota',
+    'a changed account hands on like a limit, not a hard failure',
+  );
+  assert.equal(d.error?.details?.['ownText'], true, 'the plan-specific sentence is shown');
+  assert.ok(!taken, 'the owner message is left for the next model to pick up');
+});
+
 test('LN-4: the same login across turns does not lapse billing', async () => {
   const lapses: { provider: string; profile: string }[] = [];
   const m = makeRuntime({
