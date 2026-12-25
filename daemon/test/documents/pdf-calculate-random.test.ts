@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { valuesIn } from '../../src/documents/pdf/read.ts';
 import { type Made, calculation, filled, notesOf, withFields } from './support/calculated.ts';
 import { madeForm } from './support/made.ts';
+import { typedInViewer } from './support/viewer.ts';
 
 /** Others by hand: `XINU_FORMS=41-300`. */
 const [FIRST = 1, LAST = 40] = (process.env['XINU_FORMS'] ?? '1-40').split('-').map(Number);
@@ -45,28 +46,37 @@ function written(v: bigint, places: number, look: Look, o: { groups: boolean; br
 }
 
 test('pdf.random: in forms of all kinds no total is wrong without being named', async () => {
-  let [worked, named, wrong] = [0, 0, 0];
+  let [worked, named, wrong, viewed] = [0, 0, 0, 0];
   const says: string[] = [];
   const one = async (seed: number): Promise<void> => {
     const roll = dice(seed);
     const look = LOOKS[roll(3)] ?? LOOKS[0];
+    /** The form was filled and saved in a viewer, which keeps bare numbers. Else somebody's program has set texts. */
+    const isKept = roll(2) === 0;
     const fields: Record<string, Made> = {};
     const shapes: Record<string, { places: number; brackets: boolean; isSeen: boolean }> = {};
     const add = (name: string, value: bigint, c?: string): void => {
-      const [places, brackets, isSeen] = [roll(4), roll(2) === 0, roll(6) > 0];
+      const [places, brackets, isSeen] = [roll(4), roll(2) === 0, roll(6) > 0 || isKept];
       shapes[name] = { places, brackets, isSeen };
       const f = `AFNumber_Format(${places}, ${look.style}, ${brackets ? 2 : 0}, 0, "", true);`;
-      const text = c === undefined ? typed(name, value) : held(value);
-      fields[name] = { value: text, ...(isSeen ? { f } : {}), ...(c === undefined ? {} : { c }) };
+      const text = c === undefined && !isKept ? typed(name, value) : held(value);
+      const shown = isSeen ? written(value, places, look, { groups: true, brackets }) : text;
+      const isBare = c !== undefined || isKept;
+      fields[name] = {
+        ...{ value: text, ...(isBare ? { shown } : {}) },
+        ...{ ...(isSeen ? { f } : {}), ...(c === undefined ? {} : { c }) },
+      };
     };
     /** As somebody types it, with as many places as it has. */
     const typed = (name: string, value: bigint): string => {
       let places = 3;
       while (places > 0 && value % 10n ** BigInt(7 - places) === 0n) places -= 1;
-      return written(value, places, look, {
-        groups: roll(2) === 0,
-        brackets: shapes[name]?.brackets === true,
-      });
+      const brackets = shapes[name]?.brackets === true;
+      const text = written(value, places, look, { groups: roll(2) === 0, brackets });
+      // Bare digits that can be read both ways are refused, which has a test of its own.
+      return look.mark === ',' && /^-?\d{1,3}\.\d{3}$/.test(text)
+        ? written(value, places, look, { groups: false, brackets })
+        : text;
     };
     // Hours in tenths by a price in hundredths have three places, which a German look may take for thousands.
     const amount = (): bigint =>
@@ -127,7 +137,12 @@ test('pdf.random: in forms of all kinds no total is wrong without being named', 
     for (const [name, value] of values) add(name, value);
     for (const [name, way, from] of calls) add(name, before.get(name) ?? 0n, calculation(way, from));
     // A share is held as a part of one, and shown in hundredths.
-    fields['rate'] = { value: held(values.get('rate') ?? 0n), f: `AFPercent_Format(1, ${look.style});` };
+    const rate = values.get('rate') ?? 0n;
+    const shares = `${written(rate * 100n, 1, look, { groups: true, brackets: false })}%`;
+    fields['rate'] = {
+      ...{ value: held(rate), ...(isKept ? { shown: shares } : {}) },
+      f: `AFPercent_Format(1, ${look.style});`,
+    };
 
     const given: Record<string, string> = {};
     const broken = new Set<string>();
@@ -140,13 +155,15 @@ test('pdf.random: in forms of all kinds no total is wrong without being named', 
     const trouble = roll(12);
     const line = lines[roll(lines.length)] ?? 0;
     if (trouble === 0) {
-      (fields[`p${line}`] as Made).value = 'n/a';
+      fields[`p${line}`] = { ...fields[`p${line}`], value: 'n/a', shown: 'n/a' };
       if (given[`p${line}`] === undefined) broken.add(`p${line}`);
     } else if (trouble === 1) {
       fields['tax'] = { ...fields['tax'], c: 'event.value = this.getField("net").value * 0.19;' };
       broken.add('tax');
     } else if (trouble === 2) order = order.sort(() => roll(3) - 1);
     else if (trouble === 3) {
+      // Without a look it keeps the text, and with it the currency.
+      fields['off'] = { value: typed('off', values.get('off') ?? 0n) };
       given['off'] = `${typed('off', 5n * ONE)} $`;
       fields['total'] = { ...fields['total'], f: `AFNumber_Format(2, ${look.style}, 0, 0, "EUR ", true);` };
       broken.add('total');
@@ -200,8 +217,22 @@ test('pdf.random: in forms of all kinds no total is wrong without being named', 
         );
       }
     }
+    // Then the owner goes on in a viewer, and it comes to the truth from what stands in the file now.
+    if (!isKept || trouble < 4) return;
+    values.set('off', 25n * (ONE / 10n));
+    const seen = await typedInViewer(next, { off: '2.5' });
+    for (const [name, value] of truth(new Set())) {
+      if (!calls.some(([c]) => c === name) || value === null) continue;
+      const theirs = Number(seen.get(name)?.held);
+      if (Math.abs(theirs - Number(held(value))) > 2e-6 * Math.max(1, Math.abs(theirs))) {
+        wrong += 1;
+        says.push(`form ${seed}, ${name}: the viewer comes to ${theirs}, right is ${held(value)}`);
+      }
+    }
+    viewed += 1;
   };
   for (let seed = FIRST; seed <= LAST; seed++) await one(seed);
   assert.deepEqual([wrong, says.slice(0, 10)], [0, []]);
+  assert.ok(viewed * 5 > LAST - FIRST, `${viewed} forms went on in a viewer`);
   assert.ok(worked > named * 2, `${worked} worked out and ${named} named`);
 });

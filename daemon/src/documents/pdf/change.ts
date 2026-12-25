@@ -9,16 +9,18 @@ import type {
   PDFWidgetAnnotation,
 } from '@cantoo/pdf-lib';
 import { short } from '../answer.ts';
+import { format } from '../decimal.ts';
 import { DocFault, needsApp, wrong } from '../limits.ts';
 import { fontFile } from '../make/fonts.ts';
 import { hasFromRight } from '../make/letters.ts';
 import { readsFonts } from '../make/pdf.ts';
 import type { StatedSpan } from '../verify.ts';
-import { type Calculated, workOut } from './calculate.ts';
+import { type Calculated, type Pictures, workOut } from './calculate.ts';
+import { givenTo, seenFor, shownAs } from './held.ts';
 import { leaveOut } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
-import { type OwnersPart, isInvitation } from './owners-fields.ts';
-import { calculatesInXfa } from './scripts.ts';
+import { type OwnersPart, isInvitation, isSignedAs } from './owners-fields.ts';
+import { lookOf, scriptOf, setsInXfa, textIn } from './scripts.ts';
 import { type Signatures, holds, isSigned, signaturesIn } from './signatures.ts';
 
 const SIGNED =
@@ -41,6 +43,8 @@ export interface ChangedPdf {
   notes: string[];
   /** Fields of a form that hang on the change and were not worked out. */
   named?: string[];
+  /** Fields that programs for PDF count as another number than it was done here. */
+  apart?: string[];
 }
 
 const MOST_NAMES = 40;
@@ -63,11 +67,13 @@ function requireOpen({ others, certified }: Signatures): void {
 /**
  * Fills fields of a form. All is added behind the last byte, or written as a file of its own where the form comes with a
  * signature of its publisher or with its older description (XFA). `owners`: fields that take nothing from a bot.
+ * `pictures`: what each field shows on its page.
  */
 export async function fillPdf(
   bytes: Buffer,
   values: FieldValues,
   owners: ReadonlyMap<string, OwnersPart> = new Map(),
+  pictures: Pictures = new Map(),
 ): Promise<ChangedPdf> {
   const l = await library();
   let pdf = await loaded(l, bytes, true);
@@ -80,7 +86,7 @@ export async function fillPdf(
     );
   const isAdded = staysWhole(l, pdf, bytes, signatures);
   if (!isAdded && signatures.certified?.isSeen === true) throw needsApp(SIGNED);
-  const hasOlder = !isAdded && calculatesInXfa(l, pdf);
+  const hasOlder = !isAdded && setsInXfa(l, pdf);
   if (!isAdded) {
     pdf = await loaded(l, bytes, false);
     if (pdf.getForm().getFields().length === 0)
@@ -92,10 +98,10 @@ export async function fillPdf(
   }
   const form = pdf.getForm();
   const known = form.getFields().map((f) => f.getName());
-  for (const [name, part] of owners) {
-    const field = part === 'signature' && known.includes(name) ? form.getField(name) : null;
-    const typed = field instanceof l.PDFTextField ? (field.getText() ?? '').trim() : '';
-    if (typed !== '' && !isInvitation(typed)) throw needsApp(isTyped(name));
+  for (const field of form.getFields()) {
+    const typed = field instanceof l.PDFTextField ? (textIn(l, field) ?? '').trim() : '';
+    const isOwners = owners.has(field.getName()) && !isInvitation(typed);
+    if (typed !== '' && (isOwners || isSignedAs(typed))) throw needsApp(isTyped(field.getName()));
   }
   const unknown = Object.keys(values).filter((name) => !known.includes(name));
   if (unknown.length > 0)
@@ -123,12 +129,28 @@ export async function fillPdf(
   };
   // Another size of the letters is a change that no signature of a publisher allows.
   const isKept = isAdded && signatures.certified !== null;
+  /** Drawn as the form shows it, and held as the bare number that a program for forms calculates with. */
+  const hold = (name: string, value: string, shown: string): string => {
+    const field = form.getTextField(name);
+    // A currency without a letter here is left out, and the signs of the number stay as the form has them.
+    const seen = canWrite(latin, shown) ? shown : shown.replaceAll(/\p{L}+\.?|[^\d.,'()%-]/gu, '');
+    field.acroField.setValue(l.PDFHexString.fromText(seen));
+    if (!fits(l, form, name, seen, latin)) notes.push(tooLong(name));
+    if (!isKept) keep(name, 'DA');
+    field.updateAppearances(latin);
+    field.acroField.setValue(l.PDFHexString.fromText(value));
+    return seen;
+  };
   for (const [name, value] of Object.entries(values)) {
     const part = owners.get(name);
     if (part !== undefined) throw needsApp(isOwners(name, part));
     keep(name, 'DA');
     keep(name, 'Ff');
-    const filled = set(l, form, name, value);
+    const { held, ...filled } = set(l, form, name, value);
+    if (held !== undefined) {
+      fields.push({ ...filled, after: hold(name, held, filled.after) });
+      continue;
+    }
     fields.push(filled);
     if (filled.after === '' || typeof value === 'boolean') continue;
     if (hasFromRight(filled.after))
@@ -158,22 +180,14 @@ export async function fillPdf(
     if (field instanceof l.PDFTextField || field instanceof l.PDFDropdown || field instanceof l.PDFOptionList)
       field.updateAppearances(wide);
   }
-  const calculated = workOut(l, pdf, values);
+  const calculated = workOut(l, pdf, values, pictures);
   for (const { name, value, shown, before } of calculated.worked) {
     keep(name, 'DA');
     keep(name, 'Ff');
-    const field = form.getTextField(name);
-    // Drawn as the form shows it, and held as the bare number that a viewer calculates with.
-    // A currency without a letter here is left out, and the signs of the number stay as the form has them.
-    const seen = canWrite(latin, shown) ? shown : shown.replaceAll(/\p{L}+\.?|[^\d.,'()%-]/gu, '');
-    field.setText(seen);
-    if (!fits(l, form, name, seen, latin)) notes.push(tooLong(name));
-    if (!isKept) keep(name, 'DA');
-    field.updateAppearances(latin);
-    field.acroField.setValue(l.PDFHexString.fromText(value));
-    fields.push({ name, before, after: seen });
+    fields.push({ name, before, after: hold(name, value, shown) });
   }
   notes.push(...saysOf(calculated, hasOlder));
+  const told = { fields, notes, named: [...calculated.not.keys()], apart: calculated.apart };
   for (const { name } of fields) {
     const field = form.getField(name);
     if (field.needsAppearancesUpdate()) field.defaultUpdateAppearances(latin);
@@ -186,7 +200,7 @@ export async function fillPdf(
   await pdf.flush();
   if (!isAdded) {
     const made = Buffer.from(await pdf.save({ updateFieldAppearances: false }));
-    return { bytes: made, ...{ manifest: [], fields, notes, named: [...calculated.not.keys()] } };
+    return { bytes: made, manifest: [], ...told };
   }
   const after = objectsOf(l, pdf);
   for (const [ref, text] of before) if (after.get(ref) !== text) snapshot.markRefForSave(ref);
@@ -197,7 +211,7 @@ export async function fillPdf(
     manifest: [
       { part: '', was: [bytes.length, bytes.length], now: [bytes.length, next.length], kind: 'added' },
     ],
-    ...{ fields, notes, named: [...calculated.not.keys()] },
+    ...told,
   };
 }
 const HOW = { SUM: 'the sum', PRD: 'the product', AVG: 'the average', MIN: 'the least', MAX: 'the greatest' };
@@ -207,7 +221,7 @@ const named = (names: readonly string[]): string =>
     .map((n) => `"${short(n, 80)}"`)
     .join(', ')}${names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : ''}`;
 /** What became of the fields that the form works out itself. */
-function saysOf({ worked, not, set: given, mayReach }: Calculated, hasOlder: boolean): string[] {
+function saysOf({ worked, not, set: given, apart, mayReach }: Calculated, hasOlder: boolean): string[] {
   const reasons = new Map<string, string[]>();
   for (const [name, why] of not) reasons.set(why, [...(reasons.get(why) ?? []), name]);
   return [
@@ -221,12 +235,17 @@ function saysOf({ worked, not, set: given, mayReach }: Calculated, hasOlder: boo
     ...(given.length === 0
       ? []
       : [`The form works out ${named(given)} itself, so a program for PDF may put its own value there.`]),
+    ...(apart.length === 0
+      ? []
+      : [
+          `A program for PDF counts what stands in ${named(apart)} as another number, so it may put other totals there when somebody types into the form.`,
+        ]),
     ...(mayReach
       ? ['The form has scripts that may set other fields. None was run, so look at its totals.']
       : []),
     ...(hasOlder
       ? [
-          'The form had scripts that work out fields in Adobe\u2019s programs. They are not in the copy, so look at its totals.',
+          'The form had scripts that set or check fields in Adobe\u2019s programs. They are not in the copy, so look at its totals.',
         ]
       : []),
   ];
@@ -234,7 +253,7 @@ function saysOf({ worked, not, set: given, mayReach }: Calculated, hasOlder: boo
 const isOwners = (name: string, part: OwnersPart): string =>
   `"${short(name, 80)}" is for ${part === 'date' ? 'the day of the signature' : 'a signature'}, which only the owner fills in. Fill in the others without it`;
 const isTyped = (name: string): string =>
-  `a name is typed into "${short(name, 80)}" already, so whatever is changed now would stand above a signature whose writer never saw it. Ask for the blank form, or let the owner change it`;
+  `"${short(name, 80)}" is filled in already, and it is for a signature or its day, so whatever is changed now would stand above a signature whose writer never saw it. Ask for the blank form, or let the owner change it`;
 const tooLong = (name: string): string =>
   `The text for "${short(name, 80)}" is longer than its field shows. The whole of it is in the field, and on paper its end is missing.`;
 
@@ -298,7 +317,13 @@ function canWrite(font: PDFFont, text: string): boolean {
   }
 }
 
-function set(l: Library, form: PDFForm, name: string, value: string | boolean): FilledField {
+/** `held`: the bare number, where the field has the look of one. `after` is then what it shows. */
+function set(
+  l: Library,
+  form: PDFForm,
+  name: string,
+  value: string | boolean,
+): FilledField & { held?: string } {
   const field = form.getField(name);
   const at = `"${short(name, 80)}"`;
   if (field.isReadOnly()) throw needsApp(`${at} is closed by whoever made the form`);
@@ -323,9 +348,19 @@ function set(l: Library, form: PDFForm, name: string, value: string | boolean): 
     if (most !== undefined && value.length > most) throw wrong(`${at} takes at most ${most} signs`);
     if (value.includes('\n') && !field.isMultiline()) throw wrong(`${at} takes one line`);
     if (field.isRichFormatted()) throw needsApp(`${at} holds a text with looks of its own`);
-    const before = field.getText() ?? '';
-    field.setText(value);
-    return { name, before, after: value };
+    const look = lookOf(scriptOf(l, field, 'F'));
+    const stood = textIn(l, field) ?? '';
+    const before = seenFor(stood, look) ?? stood;
+    const number = look == null ? null : givenTo(value, look);
+    if (look == null || number === null) {
+      field.setText(value);
+      return { name, before, after: value };
+    }
+    if ('why' in number) throw wrong(`${at} ${number.why}`);
+    const [held, after] = [format(number.value), shownAs(number.value, look)];
+    if (most !== undefined && Math.max(held.length, field.isCombed() ? after.length : 0) > most)
+      throw wrong(`${at} takes at most ${most} signs, and would hold ${held} and show ${after}`);
+    return { name, before, after, held };
   }
   if (field instanceof l.PDFCheckBox) {
     if (typeof value !== 'boolean') throw wrong(`${at} is a box to tick: give true or false`);

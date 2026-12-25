@@ -1,4 +1,4 @@
-import { seenFor } from './calculate.ts';
+import { seenBy } from './held.ts';
 
 /** What is written over a page: a field of a form, or a text that somebody typed onto it. */
 export interface Annotation {
@@ -18,6 +18,8 @@ export interface Annotation {
   hidden?: boolean;
   noView?: boolean;
   contentsObj?: { str: string };
+  /** The lines of its picture. */
+  textContent?: string[];
   readOnly?: boolean;
   /** Scripts by occasion. They are read and never run. */
   actions?: ReadonlyMap<string, readonly string[]> | null;
@@ -50,8 +52,8 @@ export function valueOf(a: Annotation): string | null | undefined {
       if (typeof value !== 'string') return value == null ? null : undefined;
       const text = value.trim();
       if (text === '') return null;
-      // A total is held as bare digits with a point, also where the form shows it with a comma.
-      const seen = a.actions?.has('Calculate') === true ? seenFor(text, a.actions.get('Format')?.[0]) : null;
+      // A number is held as bare digits with a point, also where the form shows it with a comma.
+      const seen = seenBy(text, a.actions?.get('Format')?.[0]);
       return `[filled in: ${text.replaceAll(/\s*[\r\n]+\s*/g, ' / ')}${seen === null ? '' : `, shown as ${seen}`}]`;
     }
     case 'Ch': {

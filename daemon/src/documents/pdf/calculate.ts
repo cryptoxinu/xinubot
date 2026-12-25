@@ -1,23 +1,21 @@
 import type { PDFDocument, PDFField } from '@cantoo/pdf-lib';
 import { short } from '../answer.ts';
-import {
-  type Decimal,
-  ZERO,
-  add,
-  average,
-  compare,
-  format,
-  magnitude,
-  multiply,
-  parse,
-  scaled,
-  toPlaces,
-} from '../decimal.ts';
+import { type Decimal, ZERO, add, average, compare, format, multiply, toPlaces } from '../decimal.ts';
 import { currencyOf } from '../formats.ts';
 import { numberText } from '../numbers.ts';
 import type { FieldValues } from './change.ts';
 import type { Library } from './library.ts';
-import { type Look, type Way, lookOf, mayReach, readsOf, scriptOf, simple } from './scripts.ts';
+import { countedAs, heldIn, isDoubtful, showsOther, shownAs, typedIn } from './held.ts';
+import {
+  type Look,
+  type Way,
+  lookOf,
+  mayReach,
+  readsOf,
+  scriptOf,
+  simple,
+  textIn as textOf,
+} from './scripts.ts';
 
 /** A field that a form works out from others, with the value that it has now. */
 export interface WorkedOut {
@@ -36,52 +34,13 @@ export interface Calculated {
   not: Map<string, string>;
   /** Fields that the form works out and that were given a value all the same. */
   set: string[];
+  /** Fields from which something was worked out, and which programs for PDF count as another number. */
+  apart: string[];
   /** The form has scripts that may give a value to any other field. */
   mayReach: boolean;
 }
-
-function shownAs(value: Decimal, look: Look | undefined): string {
-  if (look === undefined) return format(value);
-  const { places, signs, isPercent, brackets, before, after } = look;
-  const rounded = toPlaces(isPercent ? scaled(value, -2) : value, places);
-  const [whole = '', part = ''] = format(magnitude(rounded)).split('.');
-  const digits = `${whole.replaceAll(/\B(?=(?:\d{3})+$)/g, signs[0])}${places === 0 ? '' : `${signs[1]}${part.padEnd(places, '0')}`}`;
-  const text = `${before}${digits}${after}${isPercent ? '%' : ''}`;
-  if (compare(rounded, ZERO) >= 0) return text;
-  return brackets ? `(${text})` : `-${text}`;
-}
-
-/** `5.-` is five francs and `1e3` may be a mark, so nobody can say for sure what they count. */
-const UNSURE = /[.,]\s*[-\u2212\u2013]\)?$|\d[eE][+-]?\d/;
-/** What a text that somebody has typed counts as: nothing in it is none. Null: nobody can say it. */
-function numberIn(text: string, look: Look | null | undefined): Decimal | null {
-  if (text.trim() === '') return ZERO;
-  const n = UNSURE.test(text.trim()) ? null : numberText(text);
-  if (n === null || n.percent === true) return null;
-  const [point, comma] = [n.point, n.comma];
-  const digits =
-    point === null || comma === null || point === comma
-      ? (point ?? comma)
-      : look == null
-        ? null
-        : look.signs[1] === '.'
-          ? point
-          : comma;
-  const value = digits === null ? null : parse(digits);
-  // 19 in a field for a share is 1900 % to a program for forms, and 19 % to whoever has typed it.
-  const isShare = look?.isPercent === true;
-  return value !== null && isShare && compare(magnitude(value), { c: 1n, e: 0 }) > 0 ? null : value;
-}
-/** What a program for forms leaves in a field that it has worked out, whatever the look of the field is. */
-const HELD = /^-?\d+(?:\.\d+)?$/;
-
-/** What a field shows for the bare number that its form has worked out, where that is another text. */
-export function seenFor(held: string, format: string | undefined): string | null {
-  const look = lookOf(format);
-  const value = HELD.test(held) ? parse(held) : null;
-  const seen = look == null || value === null ? held : shownAs(value, look);
-  return seen === held ? null : seen;
-}
+/** What the pictures of a field show, by its name. */
+export type Pictures = ReadonlyMap<string, readonly string[]>;
 
 const WAYS: Record<Way, (all: readonly Decimal[]) => Decimal> = {
   SUM: (all) => all.reduce(add, ZERO),
@@ -101,8 +60,13 @@ const LOOK = 'A script of the form says how it is shown, and none is run here.';
 const ROOM = 'The new value has no room in it.';
 const KIND = 'It is no field for a plain text.';
 
-/** What the form works out from the fields that are filled now, in the order that it states. */
-export function workOut(l: Library, pdf: PDFDocument, given: FieldValues): Calculated {
+/** What the form works out from the fields that are filled now, in the order that it states. `pictures`: before that. */
+export function workOut(
+  l: Library,
+  pdf: PDFDocument,
+  given: FieldValues,
+  pictures: Pictures = new Map(),
+): Calculated {
   const form = pdf.getForm();
   const fields = new Map(form.getFields().map((f) => [f.getName(), f]));
   const refs = form.acroForm.dict.lookup(l.PDFName.of('CO'));
@@ -140,23 +104,36 @@ export function workOut(l: Library, pdf: PDFDocument, given: FieldValues): Calcu
   const now = new Map<string, Decimal>();
   const changed = new Set(Object.keys(given));
   const worked: WorkedOut[] = [];
+  const apart = new Set<string>();
   const lookAt = (f: PDFField): Look | null | undefined => lookOf(scriptOf(l, f, 'F'));
   const textIn = (name: string): string | null => {
     const f = fields.get(name);
-    const value = isGiven(name) ? given[name] : f instanceof l.PDFTextField ? (f.getText() ?? '') : null;
+    const value = isGiven(name) ? given[name] : f instanceof l.PDFTextField ? textOf(l, f) : null;
     return typeof value === 'string' && f instanceof l.PDFTextField ? value : null;
   };
-  const valueIn = (name: string): Decimal | null => {
-    const done = now.get(name);
+  /** What a field holds, whatever it shows. */
+  const heldBy = (name: string): Decimal | null => {
     const text = textIn(name);
-    if (done !== undefined || text === null) return done ?? null;
-    const typed = numberIn(text, lookAt(fields.get(name) as PDFField));
-    if (!own.has(name) || !HELD.test(text.trim())) return typed;
-    const held = parse(text.trim());
-    if (!isGiven(name)) return held;
-    // Given in place of the form's own value, it is typed now and held from then on. Both have to mean the same.
-    return held !== null && typed !== null && compare(held, typed) === 0 ? held : null;
+    if (text === null) return null;
+    const look = lookAt(fields.get(name) as PDFField);
+    // Given just now it is typed, and what can mean two numbers was refused.
+    return isGiven(name) || (look == null && !own.has(name))
+      ? typedIn(text, look)
+      : (heldIn(text) ?? typedIn(text, look));
   };
+  /** Written by this edit as a program for forms would do it. */
+  const isBare = (name: string): boolean =>
+    now.has(name) || (isGiven(name) && lookAt(fields.get(name) as PDFField) != null);
+  const isOther = (name: string): boolean => {
+    const seen = isGiven(name) ? [] : (pictures.get(name) ?? []);
+    const [value, look] = [heldBy(name), lookAt(fields.get(name) as PDFField)];
+    return (
+      value !== null &&
+      (showsOther(seen, value, look) || (isDoubtful(value, look) && !seen.some((p) => p.includes('%'))))
+    );
+  };
+  const valueIn = (name: string): Decimal | null =>
+    now.get(name) ?? (fields.has(name) && !isOther(name) ? heldBy(name) : null);
   /** The currencies that stand in a field, in its look and in all that it is worked out from. */
   const moneyIn = (name: string, seen = new Set<string>()): Set<string> => {
     const f = fields.get(name);
@@ -198,7 +175,12 @@ export function workOut(l: Library, pdf: PDFDocument, given: FieldValues): Calcu
     const numbers = from.map(valueIn);
     const unread = from[numbers.indexOf(null)];
     if (unread !== undefined) {
-      not.set(name, `What stands in ${quoted(unread)} cannot be read as one number for sure.`);
+      not.set(
+        name,
+        heldBy(unread) === null
+          ? `What stands in ${quoted(unread)} cannot be read as one number for sure.`
+          : `${quoted(unread)} shows another number than the one that it holds, or none that is sure.`,
+      );
       continue;
     }
     const money = [...moneyIn(name)];
@@ -223,20 +205,27 @@ export function workOut(l: Library, pdf: PDFDocument, given: FieldValues): Calcu
       continue;
     }
     const stood = textIn(name) ?? '';
-    const was = stood === '' ? null : valueIn(name);
+    const [was, isDrawnOtherwise] = [stood === '' ? null : heldBy(name), isOther(name)];
     now.set(name, value);
-    if (was !== null && compare(was, value) === 0) continue;
+    for (const [i, n] of from.entries())
+      if (!isBare(n) && countedAs(textIn(n) ?? '') !== Number(format(numbers[i] ?? ZERO))) apart.add(n);
+    if (was !== null && compare(was, value) === 0 && !isDrawnOtherwise) continue;
     changed.add(name);
-    const before = was === null ? stood : shownAs(was, look ?? undefined);
+    const drawn = pictures.get(name)?.join(' ').trim();
+    const before = isDrawnOtherwise
+      ? (drawn ?? stood)
+      : was === null
+        ? stood
+        : shownAs(was, look ?? undefined);
     worked.push({ name, value: text, shown, before, how: way, count: from.length });
   }
   const runs = inOrder.some((name) => {
     const script = scriptOf(l, own.get(name) as PDFField, 'C');
     return script == null || (simple(script) === null && readsOf(script) === null);
   });
-  const moved = [...changed].flatMap((name) => fields.get(name) ?? []);
+  const reached = [...touched].flatMap((name) => fields.get(name) ?? []);
   return {
-    ...{ worked, not, set: [...own.keys()].filter(isGiven) },
-    mayReach: runs || mayReach(l, pdf, moved),
+    ...{ worked, not, set: [...own.keys()].filter(isGiven), apart: [...apart] },
+    mayReach: runs || mayReach(l, pdf, reached),
   };
 }

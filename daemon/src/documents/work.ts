@@ -43,6 +43,8 @@ export interface Stated {
   derived?: { sheet: string; ref: string }[];
   /** Fields of a form of which the answer says that they were not worked out. */
   named?: string[];
+  /** Fields of which it says that programs for PDF count them as another number. */
+  apart?: string[];
 }
 export interface Done {
   kind: string;
@@ -107,8 +109,9 @@ async function write(change: Change, read: Read): Promise<Done> {
     }
     case 'fill': {
       of(['pdf'], 'Only a PDF has fields to fill');
-      const { owners, isToSign, beside } = await ownersPart(old.bytes);
-      const { bytes, manifest, fields, notes, named = [] } = await fillPdf(old.bytes, change.fields, owners);
+      const { owners, isToSign, beside, pictures } = await ownersPart(old.bytes);
+      const made = await fillPdf(old.bytes, change.fields, owners, pictures);
+      const { bytes, manifest, fields, notes, named = [], apart = [] } = made;
       if (isToSign) notes.push(TO_SIGN);
       const said = fields.map((f) => ({
         ...f,
@@ -116,7 +119,7 @@ async function write(change: Change, read: Read): Promise<Done> {
       }));
       const counts = { fields: fields.length };
       const answer = json({ fields: said, counts, notes });
-      return { kind, answer, made: bytes, stated: { manifest, named } };
+      return { kind, answer, made: bytes, stated: { manifest, named, apart } };
     }
     case 'pages': {
       of(['pdf'], 'Pages are taken from a PDF alone');
@@ -182,7 +185,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       await checkFields(
         old.bytes,
         next.bytes,
-        await checkFilled(old.bytes, next.bytes, change.fields, stated.named),
+        await checkFilled(old.bytes, next.bytes, change.fields, stated),
       );
       return { kind, answer: {} };
     case 'pages':

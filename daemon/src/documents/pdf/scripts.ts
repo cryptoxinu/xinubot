@@ -1,4 +1,4 @@
-import type { PDFDict, PDFDocument, PDFField, PDFObject } from '@cantoo/pdf-lib';
+import type { PDFDict, PDFDocument, PDFField, PDFObject, PDFTextField } from '@cantoo/pdf-lib';
 import type { Library } from './library.ts';
 
 /** What the scripts of a form say (rule 26). They are read here, and never run. */
@@ -48,10 +48,22 @@ function textOf(l: Library, action: PDFObject | undefined): string | null {
   if (js instanceof l.PDFRawStream) return Buffer.from(l.decodePDFRawStream(js).decode()).toString('latin1');
   return null;
 }
-const partsOf = (field: PDFField): PDFDict[] => [
-  field.acroField.dict,
-  ...field.acroField.getWidgets().map((w) => w.dict),
-];
+/** The field, its places on the pages, and what it stands under, from which programs take scripts as well. */
+const partsOf = (field: PDFField): PDFDict[] => {
+  const over: PDFDict[] = [];
+  for (let up = field.acroField.getParent(); up !== undefined && over.length < DEEPEST; up = up.getParent())
+    over.push(up.dict);
+  return [field.acroField.dict, ...field.acroField.getWidgets().map((w) => w.dict), ...over];
+};
+const DEEPEST = 32;
+/** What stands in a text field. Null: something that is no text, or that it takes from a field over it. */
+export function textIn(l: Library, field: PDFTextField): string | null {
+  const V = l.PDFName.of('V');
+  const own = field.acroField.dict.lookup(V);
+  if (own instanceof l.PDFString || own instanceof l.PDFHexString) return own.decodeText();
+  if (own !== undefined && own !== l.PDFNull) return null;
+  return partsOf(field).some((d) => (d.lookup(V) ?? l.PDFNull) !== l.PDFNull) ? null : '';
+}
 const inside = (l: Library, d: PDFDict, key: string): PDFDict | undefined => {
   const found = d.lookup(l.PDFName.of(key));
   return found instanceof l.PDFDict ? found : undefined;
@@ -71,6 +83,8 @@ export interface Look {
   signs: readonly [string, '.' | ','];
   isPercent: boolean;
   brackets: boolean;
+  /** Less than nothing may be shown in red alone, without any sign. */
+  isRed: boolean;
   before: string;
   after: string;
 }
@@ -94,12 +108,13 @@ export function lookOf(script: string | null | undefined): Look | null | undefin
     signs: SIGNS[Number(m[2])] ?? SIGNS[1],
     isPercent: number === null,
     brackets: number !== null && Number(number[3]) >= 2,
+    isRed: number?.[3] === '1',
     ...{ before: isBefore ? currency : '', after: isBefore ? '' : currency },
   };
 }
 
 const TOKEN = new RegExp(
-  String.raw`(\s+|//[^\r\n]*|/\*[\s\S]*?\*/)|(${TEXT})|([\p{L}_$][\p{L}\p{N}_$]*)|\d[\d.]*|===|!==|[-+*/=!<>]=|&&|\|\||\+\+|--|[-+*/%=!<>?:;,.(){}]`,
+  String.raw`(\s+|//[^\r\n]*|/\*[\s\S]*?\*/)|(${TEXT})|([\p{L}_$][\p{L}\p{N}_$]*)|\d[\d.]*|>>>=|<<=|>>=|===|!==|[-+*/=!<>]=|&&|\|\||\+\+|--|[-+*/%=!<>?:;,.(){}]`,
   'uy',
 );
 const DECLARES = new Set(['var', 'let', 'const']);
@@ -109,12 +124,15 @@ const PLAIN = new Set(
   ),
 );
 const PARTS = new Set('value valueAsString toFixed abs ceil floor round max min length'.split(' '));
-const SETS = new Set(['=', '+=', '-=', '*=', '/=', '++', '--']);
+const SETS = new Set(['=', '+=', '-=', '*=', '/=', '<<=', '>>=', '>>>=', '++', '--']);
+/** Other ends of a line than those that are seen here, and the end of a remark in a page of the web. */
+const HIDES = /[\u2028\u2029]|-->/;
 /**
  * The fields that a script of another kind reads, where that can be told for sure: it knows no other words than those
  * above and its own, names each field by its whole name, and gives a value to nothing but its own field. Else null.
  */
 export function readsOf(script: string): string[] | null {
+  if (HIDES.test(script)) return null;
   const tokens: string[] = [];
   TOKEN.lastIndex = 0;
   while (TOKEN.lastIndex < script.length) {
@@ -131,9 +149,12 @@ export function readsOf(script: string): string[] | null {
       const isOwnField = before === 'value' && tokens[i - 2] === '.' && tokens[i - 3] === 'event';
       const isOwnWord = own.has(before) && tokens[i - 2] !== '.';
       if (!isOwnField && !isOwnWord) return null;
+      // On a line of its own it belongs to what follows.
+      if ((t === '++' || t === '--') && (isWord(next) || next === '(')) return null;
     }
-    // A pattern may hold signs that begin a text.
-    if (t === '/' && !/^[\p{L}\p{N}_$)]/u.test(before)) return null;
+    // A pattern may hold signs that begin a text. Behind a number or a name of its own it can only divide.
+    if (t === '/' && !/^\d/.test(before) && !own.has(before) && !(PARTS.has(before) && tokens[i - 2] === '.'))
+      return null;
     if (!isWord(t)) continue;
     if (t === 'getField') {
       const [, open, name = '', close] = tokens.slice(i);
@@ -143,16 +164,23 @@ export function readsOf(script: string): string[] | null {
       if (next !== '.' || tokens[i + 2] !== 'getField') return null;
     } else if (before === '.') {
       if (!PARTS.has(t)) return null;
-    } else if (DECLARES.has(before)) own.add(t);
-    else if (!DECLARES.has(t) && !PLAIN.has(t) && !own.has(t)) return null;
+    } else if (DECLARES.has(before)) {
+      if (PLAIN.has(t) || PARTS.has(t)) return null;
+      own.add(t);
+    } else if (!DECLARES.has(t) && !PLAIN.has(t) && !own.has(t)) return null;
   }
   return names;
 }
 
 /** Scripts that Adobe's designer adds to a form. They speak of the older form alone. */
 const OF_ADOBE = '!ADBE::';
-/** Whether the document, or one of these fields when it is changed, runs a script that may give a value to another one. */
-export function mayReach(l: Library, pdf: PDFDocument, changed: readonly PDFField[]): boolean {
+/** What a script needs to give a value to a field. The name alone says nothing, as anybody can write it. */
+const MAY_SET = /\bvalue\b|getField|resetForm|\beval\b|\bFunction\b|\[\s*["'`]|\\[ux]/;
+/**
+ * Whether the document, or one of these fields, runs a script that may give a value to another one. `touched`: those that
+ * are changed, and those that a program would work out again after it, which runs their scripts also where the value stays.
+ */
+export function mayReach(l: Library, pdf: PDFDocument, touched: readonly PDFField[]): boolean {
   const N = (name: string) => l.PDFName.of(name);
   const isScript = (action: PDFObject | undefined): boolean =>
     action instanceof l.PDFDict && (action.has(N('Next')) || action.has(N('JS')));
@@ -170,7 +198,9 @@ export function mayReach(l: Library, pdf: PDFDocument, changed: readonly PDFFiel
       for (let i = 0; i < all.size(); i += 2) {
         const name = all.lookup(i);
         const isText = name instanceof l.PDFString || name instanceof l.PDFHexString;
-        if (!isText || !name.decodeText().startsWith(OF_ADOBE)) return true;
+        const isAdobes = isText && name.decodeText().startsWith(OF_ADOBE);
+        const script = isAdobes ? textOf(l, all.lookup(i + 1)) : null;
+        if (script === null || MAY_SET.test(script)) return true;
       }
     if (kids instanceof l.PDFArray)
       for (let i = 0; i < kids.size(); i++) {
@@ -178,7 +208,7 @@ export function mayReach(l: Library, pdf: PDFDocument, changed: readonly PDFFiel
         if (kid instanceof l.PDFDict) open.push(kid);
       }
   }
-  return changed.some((field) =>
+  return touched.some((field) =>
     partsOf(field).some((d) => {
       const all = inside(l, d, 'AA');
       const others = all?.keys().filter((k) => String(k) !== '/C') ?? [];
@@ -190,15 +220,28 @@ export function mayReach(l: Library, pdf: PDFDocument, changed: readonly PDFFiel
   );
 }
 
-/** Whether the older description of the form (XFA) works out fields that this one says nothing of. */
-export function calculatesInXfa(l: Library, pdf: PDFDocument): boolean {
+/** Occasions on which the older description runs a script after a value was given. What runs on opening is in most forms. */
+const OCCASIONS =
+  /<(?:[\w.-]+:)?event\b[^>]*\bactivity\s*=\s*["'](?:calculate|exit|change|validate)["'][^>]*>/g;
+const CHECKS = /<(?:[\w.-]+:)?validate\b[^>]*>/g;
+/** A script with something in it. */
+const SCRIPT = /<(?:[\w.-]+:)?script\b(?:[^>]*[^>/])?>\s*(?!\s|<\/)/;
+/** Whether the older description of the form (XFA) sets fields by scripts, of which this one says nothing. */
+export function setsInXfa(l: Library, pdf: PDFDocument): boolean {
   const xfa = pdf.catalog.getAcroForm()?.dict.lookup(l.PDFName.of('XFA'));
   const parts = xfa instanceof l.PDFArray ? xfa.asArray().map((_, i) => xfa.lookup(i)) : [xfa];
-  return parts.some(
-    (x) =>
-      x instanceof l.PDFRawStream &&
-      /<calculate[\s>]|activity\s*=\s*["']calculate["']/.test(
-        Buffer.from(l.decodePDFRawStream(x).decode()).toString('latin1'),
-      ),
-  );
+  const text = parts
+    .map((x) =>
+      x instanceof l.PDFRawStream ? Buffer.from(l.decodePDFRawStream(x).decode()).toString('latin1') : '',
+    )
+    .join('')
+    // In two bytes for each letter it is the same text.
+    .replaceAll('\0', '');
+  if (/<(?:[\w.-]+:)?calculate[\s>]/.test(text)) return true;
+  return [...text.matchAll(OCCASIONS), ...text.matchAll(CHECKS)].some((m) => {
+    if (m[0].endsWith('/>')) return false;
+    const within = text.slice(m.index + m[0].length);
+    const end = within.search(/<\/(?:[\w.-]+:)?(?:event|validate)\s*>/);
+    return SCRIPT.test(end < 0 ? within : within.slice(0, end));
+  });
 }

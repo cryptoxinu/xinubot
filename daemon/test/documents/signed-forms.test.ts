@@ -4,7 +4,7 @@ import { PDFDict, PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import type { JsonObject } from '@xinu/proto';
 import type { FieldValues } from '../../src/documents/pdf/change.ts';
 import { checkFilled } from '../../src/documents/pdf/compare.ts';
-import { valuesIn } from '../../src/documents/pdf/read.ts';
+import { ownersPart, valuesIn } from '../../src/documents/pdf/read.ts';
 import { type Change, carryOut } from '../../src/documents/work.ts';
 import { readFile, refuses, tagOf } from './support/books.ts';
 import { keepToLookAt, madeForm } from './support/made.ts';
@@ -258,10 +258,39 @@ describe('pdf.owners', () => {
         'Sign\u00e9 par',
         'Initiales',
       ],
+      ...[
+        'Name and signature',
+        'Name, Unterschrift',
+        'Signature / printed name',
+        'Signature and title',
+        'Title and signature',
+        'Initial',
+        'Employee initial',
+        'Signed for and on behalf of the Seller',
+        'Signed, employee',
+        'Authorised signatory',
+        'Authorized Signatory:',
+        'Sign in this box',
+        'Firma y sello',
+        'Nombre y firma del solicitante',
+        'Unterschreiben',
+        'Stempel und Unterschrift',
+        'Datum, Unterschrift',
+        'Signature, date',
+        'Date and signature',
+        'Nom et signature',
+      ],
     ];
-    const old = await asks(theirs);
-    for (const i of theirs.keys())
-      await refuses(fill(old, { [`q${i}`]: 'Ana Moreau' }), /only the owner fills in/, 'needs_app');
+    const old = await asks(theirs.slice(0, 3));
+    for (let from = 0; from < theirs.length; from += 24) {
+      const some = theirs.slice(from, from + 24);
+      const { owners } = await ownersPart(await asks(some));
+      assert.deepEqual(
+        some.filter((_, i) => !owners.has(`q${i}`)),
+        [],
+      );
+    }
+    await refuses(fill(old, { q0: 'Ana Moreau' }), /only the owner fills in/, 'needs_app');
     const open = [
       ...[
         'First name and middle initial',
@@ -278,10 +307,30 @@ describe('pdf.owners', () => {
         'Unterzeichner (Name)',
         'Significant other',
         'Parapharmacy',
+        'Name of signatory',
+        'E-mail of the signatory',
+        'Initial payment',
+        'Initial deposit and date',
+        'Sign-in name',
+        'Your first name and initial',
       ],
     ];
-    const answers = Object.fromEntries(open.map((_, i) => [`q${i}`, 'x']));
-    await fill(await asks(open), answers);
+    // Many forms say it in the name of the field alone.
+    const names = ['EmpInitial', 'SigEmployee', 'MiddleInitial', 'SignalStrength', 'InitialDeposit'];
+    const named = await madeForm((pdf) => {
+      for (const [i, name] of names.entries())
+        pdf
+          .getForm()
+          .createTextField(name)
+          .addToPage(pdf.getPage(0), { x: 50, y: 60 + i * 60, width: 90, height: 14 });
+    });
+    assert.deepEqual([...(await ownersPart(named)).owners.keys()], ['EmpInitial', 'SigEmployee']);
+    const { owners } = await ownersPart(await asks(open));
+    assert.deepEqual(
+      [...owners.keys()].map((n) => open[Number(n.slice(1))]),
+      [],
+    );
+    await fill(await asks(open), Object.fromEntries(open.map((_, i) => [`q${i}`, 'x'])));
     // `Firma` is a company in German and a signature in Spanish.
     await refuses(
       fill(await asks(['Fecha', 'Firma']), { q1: 'Ana' }),
@@ -291,11 +340,68 @@ describe('pdf.owners', () => {
   });
   it('above a name that is typed in as a signature nothing is changed any more', async () => {
     const words = ['Amount', 'Signature'];
-    const old = await asks(words, { q0: '100', q1: 'Robin Example' });
-    const says = /a name is typed into "q1" already, .+ signature whose writer never saw it/;
-    await refuses(fill(old, { q0: '100000' }), says, 'needs_app');
-    for (const placeholder of ['Sign here', '______', ''])
+    const says = /"q1" is filled in already, .+ signature whose writer never saw it/;
+    for (const typed of [
+      ...['Robin Example', 'gez. Anna Muster', 'gezeichnet Anna Muster', 'Signed by Anna Muster'],
+      ...['Digitally signed by Anna Muster', 'Electronic signature: Anna Muster', '/s/ Anna Muster'],
+      ...['Anna Muster (signature)', '\u2713', 'x'],
+    ]) {
+      const old = await asks(words, { q0: '100', q1: typed });
+      await refuses(fill(old, { q0: '9999' }), says, 'needs_app');
+    }
+    for (const placeholder of [
+      ...['Sign here', '______', '', 'Signature of applicant', 'Please sign here', 'X ______'],
+      ...['Hier unterschreiben', 'Unterschrift Arbeitnehmer', 'Firme aqu\u00ed', 'Signez ici'],
+    ])
       await fill(await asks(words, { q0: '100', q1: placeholder }), { q0: '200' });
+  });
+  it('a day of the signature that is filled in counts as one, alone or with the name', async () => {
+    for (const [caption, typed] of [
+      ['Datum, Unterschrift', '1.12.2026 Anna Muster'],
+      ['Date and signature', 'Anna Muster, 1 Dec 2026'],
+      ['Date of signature', '2026-12-01'],
+    ] as const) {
+      const old = await asks(['Amount', caption], { q0: '100', q1: typed });
+      await refuses(fill(old, { q0: '9999' }), /"q1" is filled in already/, 'needs_app');
+    }
+    for (const typed of ['TT.MM.JJJJ', 'dd/mm/yyyy', ''])
+      await fill(await asks(['Amount', 'Date of signature'], { q0: '100', q1: typed }), { q0: '200' });
+    // The words say it, wherever they stand.
+    const old = await asks(['Amount', 'Remarks'], { q0: '100', q1: 'Digitally signed by Anna Muster' });
+    await refuses(fill(old, { q0: '9999' }), /"q1" is filled in already/, 'needs_app');
+    const other = await asks(['Amount', 'Remarks'], { q0: '100', q1: 'The lease was signed by both.' });
+    await fill(other, { q0: '9999' });
+  });
+  it('the block at the end of a contract is for the owner, and the lines beside it are not', async () => {
+    const old = await madeForm((pdf) => {
+      const [page, form] = [pdf.getPage(0), pdf.getForm()];
+      const text = (words: string, x: number, y: number): void => page.drawText(words, { x, y, size: 8 });
+      const add = (name: string, y: number): void =>
+        form.createTextField(name).addToPage(page, { x: 200, y, width: 150, height: 14 });
+      text('By:', 184, 404);
+      add('a', 400);
+      text('Per', 184, 374);
+      add('b', 370);
+      text('Signature', 220, 361);
+      text('Name:', 170, 324);
+      add('c', 320);
+      text('Signature ______________', 220, 309);
+      text(
+        'I declare that all of this is true and complete and that nothing was left out. Signature',
+        60,
+        284,
+      );
+      add('d', 280);
+      // Each caption stands over its field, and the one of the next is no part of this one.
+      text('Total', 200, 256);
+      add('e', 240);
+      text('Signature', 200, 216);
+      add('f', 200);
+      form.updateFieldAppearances();
+    });
+    for (const name of ['a', 'b', 'd', 'f'])
+      await refuses(fill(old, { [name]: 'Ana' }), /only the owner fills in/, 'needs_app');
+    await fill(old, { c: 'Ana Moreau', e: '100' });
   });
 });
 

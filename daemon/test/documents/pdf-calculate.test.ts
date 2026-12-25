@@ -94,11 +94,6 @@ test('pdf.calculate: a text, a mark that can mean two numbers and a share stay u
     const { answer } = await filled(old, { a: '2' });
     assert.match(notesOf(answer), isRead ? /^Worked out again/ : /^Not worked out again: "sum"/, b);
   }
-  const comma = 'AFNumber_Format(2, 2, 0, 0, " \u20ac", false);';
-  const old = await madeForm(
-    withFields({ a: { value: '1' }, b: { value: '1.234', f: comma }, sum: { value: '8', c: sum, f: comma } }),
-  );
-  assert.equal((await valuesIn((await filled(old, { a: '2' })).next)).get('sum'), '1236');
 });
 
 test('pdf.calculate: a script that the form never calls, and a total that somebody gives', async () => {
@@ -114,7 +109,7 @@ test('pdf.calculate: a total that the writer forgot, or made up, is caught by th
   const old = await madeForm(withFields(ORDER));
   const asked = { count: '3' };
   const { next } = await filled(old, asked);
-  const all = await checkFilled(old, next, asked, []);
+  const all = await checkFilled(old, next, asked);
   assert.deepEqual(all, { count: '3', line: '31.5', total: '32.5' });
   const { next: other } = await filled(old, { count: '3', apart: '8' });
   await refuses(checkFilled(old, other, asked), /something else has changed/, 'tool_failed');
@@ -144,7 +139,7 @@ test('pdf.calculate: a subtotal of 15,375 in a German form is fifteen and not fi
   assert.deepEqual(
     (answer['fields'] as { before: string; after: string }[]).map((x) => [x.before, x.after]),
     [
-      ['1', '12,5'],
+      ['1,00', '12,50'],
       ['1,23', '15,38'],
       ['11,23', '25,38'],
     ],
@@ -155,9 +150,8 @@ test('pdf.calculate: a subtotal of 15,375 in a German form is fifteen and not fi
   // The same subtotal stands in the file already, as a program for forms has left it.
   const later = await filled(next, { extra: '20' });
   assert.equal((await valuesIn(later.next)).get('total'), '35.375');
-  // Whoever gives it a value in place of the form can mean both, so nothing is built on it.
-  const given = await filled(next, { line: '15.375' });
-  assert.match(notesOf(given.answer), /Not worked out again: "total"\. What stands in "line" cannot be read/);
+  // Whoever gives it a value in place of the form can mean both, so it is asked for again.
+  await refuses(filled(next, { line: '15.375' }), /can be 15375 or 15,375\. Give it as one of these/);
 });
 
 test('pdf.calculate: the check reads the number that is shown, and does not take the word of who wrote it', async () => {
@@ -176,7 +170,7 @@ test('pdf.calculate: the check reads the number that is shown, and does not take
   };
   const l = await library();
   const [was, asked] = [await loaded(l, old, false), { a: '15,375' }];
-  assert.deepEqual(totalsIn(l, was, await loaded(l, next, false), asked, []), { sum: '15.375' });
+  assert.deepEqual(totalsIn(l, was, await loaded(l, next, false), asked, {}), { sum: '15.375' });
   for (const [held, shown, says] of [
     ...[['15.375', '15.375,00', /shows "15\.375,00" for 15\.375/] as const],
     ...[['15375', '15.375,00', /is not what the form works out/] as const],
@@ -184,7 +178,7 @@ test('pdf.calculate: the check reads the number that is shown, and does not take
   ]) {
     const made = await wrong(held, shown);
     const pdf = await loaded(l, made, false);
-    assert.throws(() => totalsIn(l, was, pdf, asked, []), says);
+    assert.throws(() => totalsIn(l, was, pdf, asked, {}), says);
   }
 });
 
@@ -292,15 +286,18 @@ test('pdf.calculate: a look that nobody here can read, and a field without room,
       ...{ a: { value: '1' }, shown: { value: '1', c, f: 'event.value = "about " + event.value;' } },
       ...{
         small: { value: '1', c, f: GERMAN(), most: 6 },
-        pct: { value: '1', f: 'AFPercent_Format(0, 2);' },
+        pct: { value: '19', f: 'AFPercent_Format(0, 2);' },
       },
       part: { value: '1', c: calculation('PRD', ['a', 'pct']) },
     }),
   );
-  const { next, answer } = await filled(old, { a: '1234', pct: '19' });
+  const { next, answer } = await filled(old, { a: '1234' });
   assert.match(notesOf(answer), /Not worked out again: "shown"\. A script of the form says how it is shown/);
   assert.match(notesOf(answer), /Not worked out again: "small"\. The new value has no room in it/);
-  assert.match(notesOf(answer), /Not worked out again: "part"\. What stands in "pct" cannot be read/);
+  assert.match(
+    notesOf(answer),
+    /Not worked out again: "part"\. "pct" shows another number than the one that it holds/,
+  );
   const now = await valuesIn(next);
   assert.deepEqual(
     ['shown', 'small', 'part'].map((n) => now.get(n)),

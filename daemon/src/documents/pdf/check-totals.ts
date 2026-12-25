@@ -1,12 +1,13 @@
-import type { PDFDict, PDFDocument, PDFField, PDFObject } from '@cantoo/pdf-lib';
+import type { PDFAcroField, PDFDict, PDFDocument, PDFField, PDFObject } from '@cantoo/pdf-lib';
 import { type Decimal, ZERO, add, compare, format, magnitude, multiply, negate, parse } from '../decimal.ts';
 import { failed } from '../limits.ts';
 import type { FieldValues } from './change.ts';
 import type { Library } from './library.ts';
 
 /**
- * The totals of a filled form, looked at again (rule 18). Nothing here is shared with the code that wrote them but the
- * exact numbers: the scripts, the texts in the fields and the texts in their pictures are read in ways of its own.
+ * The numbers of a filled form, looked at again (rule 18). Nothing here is shared with the code that wrote them but the
+ * exact numbers: the scripts, the texts in the fields and the texts in their pictures are read in ways of its own. As two
+ * readers of ours can share an error, each number is held against a third reading too, that of the programs for forms.
  */
 type Argument = string | number | boolean | string[];
 interface Call {
@@ -64,13 +65,15 @@ interface Seen {
   places: number;
   money: string;
   percent: boolean;
+  /** Less than nothing is shown in red, and may have no sign. */
+  red: boolean;
 }
 function seenAs(call: Call | null): Seen | null {
-  const [places, style, , , money] = call?.args ?? [];
+  const [places, style, less, , money] = call?.args ?? [];
   const percent = call?.name === 'AFPercent_Format';
   if (typeof places !== 'number' || (!percent && call?.name !== 'AFNumber_Format')) return null;
   return {
-    ...{ places, percent, mark: style === 2 || style === 3 ? ',' : '.' },
+    ...{ places, percent, mark: style === 2 || style === 3 ? ',' : '.', red: !percent && less === 1 },
     money: !percent && typeof money === 'string' ? money : '',
   };
 }
@@ -90,8 +93,8 @@ function figure(text: string, mark: '.' | ','): Decimal | null {
 }
 
 /** The text that the pictures of a field show, each one. The writer draws totals with a font of one byte a letter. */
-function drawnIn(l: Library, pdf: PDFDocument, field: PDFField): string[] {
-  return field.acroField.getWidgets().map((w) => {
+function drawnIn(l: Library, pdf: PDFDocument, field: PDFField | undefined): string[] {
+  return (field?.acroField.getWidgets() ?? []).map((w) => {
     const all = pdf.context.lookup(w.dict.get(l.PDFName.of('AP')));
     const picture = all instanceof l.PDFDict ? all.lookup(l.PDFName.of('N')) : undefined;
     const content =
@@ -124,17 +127,82 @@ function isRight(way: Argument | undefined, all: readonly Decimal[], held: Decim
   return way === 'AVG' && isNear(multiply(held, { c: count, e: 0 }), sum, PLACES, count);
 }
 
+/** What a field holds, or the one over it. Null: it is no text. */
+function saidIn(l: Library, field: PDFField | undefined): string | null {
+  if (!(field instanceof l.PDFTextField)) return null;
+  for (let at: PDFAcroField | undefined = field.acroField; at !== undefined; at = at.getParent()) {
+    const v = at.dict.lookup(l.PDFName.of('V'));
+    if (v instanceof l.PDFString || v instanceof l.PDFHexString) return v.decodeText();
+    if (v !== undefined && v !== l.PDFNull) return null;
+  }
+  return '';
+}
+const BARE = /^-?\d+(\.\d+)?$/;
+/** The reading of `AFMakeNumber`, which the scripts of all programs for forms count with. */
+const third = (text: string): number => Number.parseFloat(text.trim().replace(',', '.')) || 0;
+
+/** What a text shows in this look, as a number. */
+function shownIn(text: string, look: Seen): Decimal | null {
+  const plain = text.replace(look.money.trim(), '').replace('%', '');
+  const value = figure(plain, look.mark) ?? figure(plain, look.mark === '.' ? ',' : '.');
+  return value !== null && text.includes('%') ? { c: value.c, e: value.e + 2 } : value;
+}
+/** Whether a text shows this number in its look, but for what its last place leaves open. */
+function isShown(text: string, held: Decimal, look: Seen, slack = 1n): boolean {
+  const seen = shownIn(text, look);
+  if (seen === null) return false;
+  const [a, b] = look.red ? [magnitude(seen), magnitude(held)] : [seen, held];
+  return isNear(a, b, look.places + (look.percent ? 2 : 0), slack);
+}
+
+/**
+ * The fields with the look of a number that were given one: each holds it as bare digits, which are the number that was
+ * asked for, and shows it. Gives what they hold.
+ */
+export function numbersIn(l: Library, next: PDFDocument, given: FieldValues): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, asked] of Object.entries(given)) {
+    const field = next.getForm().getField(name);
+    const look = seenAs(callIn(scriptIn(l, field, 'F') ?? ''));
+    if (look === null || typeof asked !== 'string') continue;
+    const held = saidIn(l, field) ?? '';
+    const plain = asked.replace(look.money.trim(), '').trim();
+    const isNumber = /^[-(\u2212]?\s*\d[\d.,'\u2019\s]*\)?\s*%?$/.test(plain) && !/[.,]$/.test(plain);
+    if (!BARE.test(held)) {
+      if (held !== asked || (isNumber && figure(plain.replace('%', ''), look.mark) !== null))
+        throw failed(`"${name}" does not hold its number as programs for forms do`);
+      continue;
+    }
+    const wanted = figure(plain.replace('%', ''), look.mark) ?? figure(plain, look.mark === '.' ? ',' : '.');
+    const number = plain.endsWith('%') && wanted !== null ? { c: wanted.c, e: wanted.e + 2 } : wanted;
+    const value = parse(held);
+    if (value === null || number === null || compare(value, number) !== 0 || third(held) !== Number(held))
+      throw failed(`"${name}" holds ${held}, and that is not what was asked for`);
+    if (!drawnIn(l, next, field).every((drawn) => isShown(drawn, value, look)))
+      throw failed(`"${name}" does not show ${held}`);
+    out[name] = held;
+  }
+  return out;
+}
+
+/** What the answer says of the fields: those that were not worked out, and those that programs count otherwise. */
+export interface Told {
+  named?: readonly string[];
+  apart?: readonly string[];
+}
 /**
  * The fields whose value has changed as the form works them out, with that value. Each one is proved from what the other
  * fields of the new file hold, and its picture shows that number in the look of the field. One that hangs on a change and
- * is neither right nor among `named`, of which the answer says that they were not worked out, ends the edit.
+ * is neither right nor among `named`, of which the answer says that they were not worked out, ends the edit. `pictures`: what
+ * the fields of the old file show, as a reader of pages sees it.
  */
 export function totalsIn(
   l: Library,
   old: PDFDocument,
   next: PDFDocument,
   given: FieldValues,
-  named: readonly string[],
+  { named = [], apart = [] }: Told,
+  pictures: ReadonlyMap<string, readonly string[]> = new Map(),
 ): Record<string, string> {
   const [was, now] = [old, next].map(
     (pdf) =>
@@ -145,19 +213,20 @@ export function totalsIn(
           .map((f) => [f.getName(), f]),
       ),
   ) as [Map<string, PDFField>, Map<string, PDFField>];
-  const textOf = (f: PDFField | undefined): string =>
-    f instanceof l.PDFTextField ? (f.getText() ?? '') : '';
+  const textOf = (f: PDFField | undefined): string => saidIn(l, f) ?? '';
   const isMoved = (name: string): boolean =>
     Object.hasOwn(given, name) || textOf(was.get(name)) !== textOf(now.get(name));
   const lookOf = (f: PDFField): Seen | null => seenAs(callIn(scriptIn(l, f, 'F') ?? ''));
   const valueOf = (name: string): Decimal | null => {
     const f = now.get(name);
-    if (!(f instanceof l.PDFTextField)) return null;
-    const text = textOf(f).trim();
-    if (text === '') return ZERO;
-    if (scriptIn(l, f, 'C') !== null && /^-?\d+(\.\d+)?$/.test(text)) return parse(text);
-    const [point, comma] = [figure(text, '.'), figure(text, ',')];
+    const said = saidIn(l, f)?.trim();
+    if (f === undefined || said === undefined) return null;
+    if (said === '') return ZERO;
     const look = lookOf(f);
+    if ((look !== null || scriptIn(l, f, 'C') !== null) && BARE.test(said)) return parse(said);
+    if (look?.percent === true && said.endsWith('%')) return shownIn(said, look);
+    const text = said.replace(look?.money.trim() ?? '', '');
+    const [point, comma] = [figure(text, '.'), figure(text, ',')];
     if (look !== null && point !== null && comma !== null) return look.mark === '.' ? point : comma;
     return point === null || comma === null ? (point ?? comma) : compare(point, comma) === 0 ? point : null;
   };
@@ -179,17 +248,26 @@ export function totalsIn(
       throw failed(`"${name}" hangs on what is old, and nothing says so`);
     if (!from.some(isMoved)) continue;
     const numbers = from.map(valueOf);
+    for (const [i, n] of from.entries()) {
+      const [value, f] = [numbers[i], now.get(n)];
+      const look = f === undefined ? null : lookOf(f);
+      if (value == null || f === undefined) continue;
+      if (third(textOf(f)) !== Number(format(value)) && !apart.includes(n))
+        throw failed(`programs for forms count "${n}" as another number, and nothing says so`);
+      const isOld = !isMoved(n) && look !== null;
+      const drawn = isOld ? (pictures.get(n) ?? []).filter((x) => /\d/.test(x)) : [];
+      if (look !== null && !drawn.every((x) => isShown(x.replaceAll(/\s/g, ''), value, look, 2n)))
+        throw failed(`"${n}" shows another number than it holds, and nothing says so`);
+    }
     const held = parse(textOf(field));
     if (numbers.includes(null) || held === null || !isRight(way, numbers as Decimal[], held))
       throw failed(`"${name}" is not what the form works out`);
-    if (!isMoved(name)) continue;
+    const isRedrawn = drawnIn(l, old, was.get(name)).join('\n') !== drawnIn(l, next, field).join('\n');
+    if (!isMoved(name) && !isRedrawn) continue;
     const look = lookOf(field);
     for (const drawn of drawnIn(l, next, field)) {
-      const figures = look === null ? drawn : drawn.replace(look.money, '').replace('%', '');
-      const shown = look === null ? parse(drawn) : figure(figures, look.mark);
-      const seen = shown !== null && look?.percent === true ? { c: shown.c, e: shown.e + 2 } : shown;
-      const places = look === null ? PLACES : look.places + (look.percent ? 2 : 0);
-      if (seen === null || !isNear(seen, held, places))
+      const seen = look === null ? parse(drawn) : null;
+      if (look === null ? seen === null || !isNear(seen, held, PLACES) : !isShown(drawn, held, look))
         throw failed(`"${name}" shows "${drawn.slice(0, 40)}" for ${format(held)}`);
     }
     out[name] = textOf(field);

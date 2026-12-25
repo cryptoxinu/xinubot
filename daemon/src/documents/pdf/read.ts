@@ -162,22 +162,47 @@ export async function valuesIn(bytes: Buffer): Promise<Map<string, string>> {
   return values;
 }
 
-/** What of a form is for the owner alone, whether it asks for a signature at all, and the words beside its fields. */
-export async function ownersPart(
-  bytes: Buffer,
-): Promise<{ owners: Map<string, OwnersPart>; isToSign: boolean; beside: Map<string, string> }> {
+/** What the pictures of these fields show, each one, by the name of the field. */
+function addPictures(all: Map<string, string[]>, over: readonly Annotation[]): void {
+  for (const a of over)
+    if (a.subtype === 'Widget' && a.fieldType === 'Tx' && a.fieldName != null && a.textContent !== undefined)
+      all.set(a.fieldName, [...(all.get(a.fieldName) ?? []), a.textContent.join(' ')]);
+}
+export async function picturesIn(bytes: Buffer): Promise<Map<string, string[]>> {
   const { got: pdf } = await opened(bytes);
+  const all = new Map<string, string[]>();
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n);
+    addPictures(all, (await heard(() => page.getAnnotations({ intent: 'any' }))).got);
+    page.cleanup();
+  }
+  return all;
+}
+
+export interface FormAround {
+  /** What of it is for the owner alone, and whether it asks for a signature at all. */
+  owners: Map<string, OwnersPart>;
+  isToSign: boolean;
+  /** The words beside its fields, and what the fields show. */
+  beside: Map<string, string>;
+  pictures: Map<string, string[]>;
+}
+export async function ownersPart(bytes: Buffer): Promise<FormAround> {
+  const { got: pdf } = await opened(bytes);
+  const pictures = new Map<string, string[]>();
   const owners = new Map<string, OwnersPart>();
   const beside = new Map<string, string>();
   let isToSign = false;
   for (let n = 1; n <= pdf.numPages; n++) {
     const { items, over } = await partsOf(pdf, n);
     if (!over.some((a) => a.subtype === 'Widget')) continue;
+    addPictures(pictures, over);
     for (const [name, part] of ownersFields(items, over)) owners.set(name, part);
     for (const [name, words] of besideFields(items, over)) if (!beside.has(name)) beside.set(name, words);
     isToSign ||= asksForSignature(items);
   }
-  return { owners, isToSign: isToSign || [...owners.values()].includes('signature'), beside };
+  const isSignatureThere = [...owners.values()].includes('signature');
+  return { owners, isToSign: isToSign || isSignatureThere, beside, pictures };
 }
 async function partsOf(
   pdf: Pdf,
