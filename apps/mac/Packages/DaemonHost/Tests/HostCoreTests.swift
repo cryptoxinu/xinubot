@@ -259,6 +259,8 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     // One that was revoked while the daemon was away opens nothing any more.
     devices = HostDevices(paired: [phone], pending: [mac])
     #expect(devices.revocationWords(phone).contains("vault"))
+    devices = HostDevices(pending: [])
+    #expect(devices.revocationWords(phone).contains("vault"))
   }
 
   /// The daemon answers for its status and then not for the revocation.
