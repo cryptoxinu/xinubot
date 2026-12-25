@@ -7,7 +7,16 @@ import { listed, plural } from '../telling.ts';
 import type { Doc, Unit } from '../text.ts';
 import { type Annotation, type Item, type PageFields, withFields } from './fields.ts';
 import { besideFields, fieldsOf } from './captions.ts';
-import { type OwnersPart, asksForSignature, ownersFields } from './owners-fields.ts';
+import {
+  type DrawnOver,
+  type PartOfPage,
+  type Picture,
+  type StepNames,
+  type Steps,
+  drawnOver,
+  partOfPage,
+} from './by-hand.ts';
+import { type OwnersPlace, asksForSignature, ownersFields, ownersPlaces } from './owners-fields.ts';
 
 /** The part of `pdfjs-dist` that is used here. It is loaded only for a PDF, as it is large. */
 interface Page {
@@ -15,7 +24,14 @@ interface Page {
   userUnit: number;
   getTextContent(o: { disableNormalization: boolean }): Promise<{ items: (Item | { type: string })[] }>;
   getAnnotations(o: { intent: 'any' }): Promise<Annotation[]>;
+  getOperatorList(o: { annotationMode: number }): Promise<Steps>;
+  objs: Pictures;
+  commonObjs: Pictures;
   cleanup(): boolean;
+}
+/** The pictures of a page by their names. Each is told once it is there, and null where it could not be read. */
+interface Pictures {
+  get(name: string, tell: (picture: Picture | null) => void): void;
 }
 interface Bookmark {
   title: string;
@@ -32,16 +48,20 @@ interface Pdf {
 }
 interface Library {
   getDocument(o: object): { promise: Promise<Pdf> };
+  OPS: StepNames;
 }
 
 /** Drawing is never asked for, and without these two names the library looks for a native module and complains. */
 class Nothing {}
 
-/** How the letters of some scripts are numbered. The folder lies beside the bundle, and in the package else. */
-function charMaps(): string {
-  const beside = join(import.meta.dirname, 'cmaps');
+/**
+ * How the letters of some scripts are numbered (`cmaps`), and the readers of pictures as scanners and fax machines write
+ * them (`wasm`). The folders lie beside the bundle, and in the package else.
+ */
+function folderOf(name: 'cmaps' | 'wasm'): string {
+  const beside = join(import.meta.dirname, name);
   if (existsSync(beside)) return `${beside}/`;
-  return `${join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), 'cmaps')}/`;
+  return `${join(dirname(createRequire(import.meta.url).resolve('pdfjs-dist/package.json')), name)}/`;
 }
 
 async function load(): Promise<Library> {
@@ -121,7 +141,8 @@ async function opened(bytes: Buffer): Promise<{ got: Pdf; isDamaged: boolean }> 
         isEvalSupported: false,
         disableFontFace: true,
         useSystemFonts: false,
-        cMapUrl: charMaps(),
+        cMapUrl: folderOf('cmaps'),
+        wasmUrl: folderOf('wasm'),
         cMapPacked: true,
         stopAtErrors: false,
       },
@@ -181,28 +202,65 @@ export async function picturesIn(bytes: Buffer): Promise<Map<string, string[]>> 
 
 export interface FormAround {
   /** What of it is for the owner alone, and whether it asks for a signature at all. */
-  owners: Map<string, OwnersPart>;
+  owners: Map<string, OwnersPlace & { page: number }>;
   isToSign: boolean;
   /** The words beside its fields, and what the fields show. */
   beside: Map<string, string>;
   pictures: Map<string, string[]>;
+  /** Signatures that lie over its pages, and those that are part of them. */
+  drawn: DrawnOver[];
+  fixed: PartOfPage[];
 }
 export async function ownersPart(bytes: Buffer): Promise<FormAround> {
   const { got: pdf } = await opened(bytes);
   const pictures = new Map<string, string[]>();
-  const owners = new Map<string, OwnersPart>();
+  const owners: FormAround['owners'] = new Map();
   const beside = new Map<string, string>();
+  const [drawn, fixed]: [DrawnOver[], PartOfPage[]] = [[], []];
   let isToSign = false;
   for (let n = 1; n <= pdf.numPages; n++) {
     const { items, over } = await partsOf(pdf, n);
+    const places = ownersPlaces(items, over);
+    drawn.push(...drawnOver(n, items, over, places));
+    fixed.push(...(await partOfPage({ page: n, items, over, owners: places }, () => stepsOf(pdf, n))));
     if (!over.some((a) => a.subtype === 'Widget')) continue;
     addPictures(pictures, over);
-    for (const [name, part] of ownersFields(items, over)) owners.set(name, part);
+    for (const [name, place] of places) owners.set(name, { ...place, page: n });
     for (const [name, words] of besideFields(items, over)) if (!beside.has(name)) beside.set(name, words);
     isToSign ||= asksForSignature(items);
   }
-  const isSignatureThere = [...owners.values()].includes('signature');
-  return { owners, isToSign: isToSign || isSignatureThere, beside, pictures };
+  const isSignatureThere = [...owners.values()].some(({ part }) => part === 'signature');
+  return { owners, isToSign: isToSign || isSignatureThere, beside, pictures, drawn, fixed };
+}
+/** How a page is drawn, without what lies over it. */
+async function stepsOf(
+  pdf: Pdf,
+  n: number,
+): Promise<{ steps: Steps; names: StepNames; pictureOf: (given: unknown) => Promise<Picture | null> }> {
+  const [page, { OPS: names }] = [await pdf.getPage(n), await load()];
+  const { got: steps } = await heard(() => page.getOperatorList({ annotationMode: 0 }));
+  // One that several pages show has such a name.
+  const named = (name: string): Promise<Picture | null> =>
+    new Promise((tell) => (name.startsWith('g_') ? page.commonObjs : page.objs).get(name, tell));
+  const isPicture = (o: unknown): o is Picture =>
+    typeof o === 'object' && o !== null && 'data' in o && ArrayBuffer.isView(o.data);
+  return {
+    ...{ steps, names },
+    async pictureOf(given) {
+      const {
+        data,
+        width = 0,
+        height = 0,
+      } = (typeof given === 'object' ? given : {}) as {
+        [K in keyof Picture]?: Picture[K] | string;
+      };
+      const name = typeof given === 'string' ? given : data;
+      const found = typeof name === 'string' ? await named(name) : given;
+      // A mask has one bit for each dot and does not say so.
+      const picture = ArrayBuffer.isView(found) ? { kind: 1, width, height, data: found } : found;
+      return isPicture(picture) ? { ...picture, kind: picture.kind ?? 1 } : null;
+    },
+  };
 }
 async function partsOf(
   pdf: Pdf,

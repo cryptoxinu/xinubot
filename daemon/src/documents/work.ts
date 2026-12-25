@@ -30,7 +30,8 @@ export interface PagesArgs {
 export type Change =
   | { op: 'cells'; changes: SetCells[]; formulasAsText: boolean; separator?: Separator }
   | { op: 'text'; change: TextChange; isUntracked: boolean }
-  | { op: 'fill'; fields: FieldValues }
+  /** `mayUnsign`: the owner has told the bot to change this very form, so what is signed goes from the copy (R-548). */
+  | { op: 'fill'; fields: FieldValues; mayUnsign?: boolean }
   | ({ op: 'pages' } & PagesArgs)
   | { op: 'make'; file: NewFile; isUntrusted: boolean };
 /** Work is done by one process and checked by another one, which shares no memory with the first (rule 18). */
@@ -109,16 +110,17 @@ async function write(change: Change, read: Read): Promise<Done> {
     }
     case 'fill': {
       of(['pdf'], 'Only a PDF has fields to fill');
-      const { owners, isToSign, beside, pictures } = await ownersPart(old.bytes);
-      const made = await fillPdf(old.bytes, change.fields, owners, pictures);
-      const { bytes, manifest, fields, notes, named = [], apart = [] } = made;
-      if (isToSign) notes.push(TO_SIGN);
+      const around = await ownersPart(old.bytes);
+      const { isToSign, beside } = around;
+      const made = await fillPdf(old.bytes, change.fields, around, change.mayUnsign);
+      const { bytes, manifest, fields, notes, named = [], apart = [], takenOut = [] } = made;
+      if (isToSign && takenOut.length === 0) notes.push(TO_SIGN);
       const said = fields.map((f) => ({
         ...f,
         ...(beside.has(f.name) ? { beside: beside.get(f.name) } : {}),
       }));
       const counts = { fields: fields.length };
-      const answer = json({ fields: said, counts, notes });
+      const answer = json({ fields: said, counts, notes, takenOut });
       return { kind, answer, made: bytes, stated: { manifest, named, apart } };
     }
     case 'pages': {
@@ -185,7 +187,7 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       await checkFields(
         old.bytes,
         next.bytes,
-        await checkFilled(old.bytes, next.bytes, change.fields, stated),
+        await checkFilled(old.bytes, next.bytes, change.fields, stated, change.mayUnsign),
       );
       return { kind, answer: {} };
     case 'pages':

@@ -27,7 +27,7 @@ import type { Stated, Work } from './work.ts';
 
 /** The bundler puts them beside the daemon. */
 const BUNDLED = join(import.meta.dirname, 'parser.mjs');
-const LETTERS = 'cmaps';
+const OF_PDF = ['cmaps', 'wasm'];
 /** A run of a workspace has a folder `jobs`, and the start of the daemon ends and clears what lies in one. */
 const PLACE = join('workspaces', '.documents', 'jobs');
 /** The heap ends in good order a little before the process is ended from outside. */
@@ -93,7 +93,7 @@ function ours(): Program {
     folders: [source, join(root, 'daemon', modules), join(root, modules)],
   };
 }
-/** The maps of the letters are many files, and only a PDF needs them. */
+/** The maps of the letters are many files, and only a PDF needs them and the readers of scans. */
 function mayBePdf(path: string): boolean {
   const file = openSync(path, 'r');
   try {
@@ -250,9 +250,12 @@ export class ParserProcess {
     const own = join(folder, 'parser.mjs');
     if (bundle !== null) copyFileSync(bundle, own, constants.COPYFILE_FICLONE);
     const inputs = names.map((n) => join(folder, INPUTS[n]));
-    const letters = join(folder, LETTERS);
+    const ofPdf = OF_PDF.map((name) => join(folder, name));
     if (bundle !== null && inputs.some(mayBePdf))
-      cpSync(join(dirname(bundle), LETTERS), letters, { recursive: true, mode: constants.COPYFILE_FICLONE });
+      for (const [i, to] of ofPdf.entries())
+        cpSync(join(dirname(bundle), OF_PDF[i] ?? ''), to, {
+          ...{ recursive: true, mode: constants.COPYFILE_FICLONE },
+        });
     const commandFile = join(folder, 'command');
     // What it complains of can hold text of the file, so nobody reads it.
     writeFileSync(
@@ -267,7 +270,7 @@ export class ParserProcess {
         reach: {
           readFiles: [folder, ...inputs, join(folder, REQUEST), ...(bundle === null ? files : [own])],
           ...{
-            readRoots: bundle === null ? folders : [letters],
+            readRoots: bundle === null ? folders : ofPdf,
             writeRoots: [scratch],
             noStart: inputs,
             noRead: [],

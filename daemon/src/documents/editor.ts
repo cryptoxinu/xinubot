@@ -41,7 +41,7 @@ export type EditAsk =
       isCopy: boolean;
     }
   | { op: 'text'; path: string; baseTag: string; change: TextChange; isUntracked: boolean }
-  | { op: 'fill'; path: string; fields: FieldValues; to: string }
+  | { op: 'fill'; path: string; fields: FieldValues; mayUnsign: boolean; to: string }
   | { op: 'pages'; path: string; keep?: string; add?: { path: string; pages: string }; to: string }
   | { op: 'make'; file: NewFile; to: string }
   | { op: 'undo'; editId: string };
@@ -263,13 +263,14 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       )
     )
       throw new XinuError('conflict', 'read the file first in this conversation. Nothing was changed');
-    const { diff, counts, stale, notUpdated, sends, asText, notFound, left, fields, notes } = done.answer;
+    const { diff, counts, stale, notUpdated, sends, asText, notFound, left, fields, notes, takenOut } =
+      done.answer;
     const lines = linesOf(diff ?? fields);
     const draft: Draft = {
       ...{ next: done.made, tag: done.tag, beforeTag, lines },
       labels: joined([context, ...known.map((k) => k.labels)]),
       origin: known.some((k) => k.origin === 'untrusted') ? 'untrusted' : 'agent',
-      told: filled({ counts, notUpdated, stale, sends, asText, notFound, left, notes }),
+      told: filled({ counts, notUpdated, stale, sends, asText, notFound, left, notes, takenOut }),
       ownFlag:
         (done.stated?.manifest.some((s) => s.kind === 'calc_flag') ?? false) ||
         this.#p.journal.isOurFlag(beforeTag),
@@ -640,7 +641,7 @@ function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' }>, isUntrusted: b
     case 'text':
       return { op: 'text', change: ask.change, isUntracked: ask.isUntracked };
     case 'fill':
-      return { op: 'fill', fields: ask.fields };
+      return { op: 'fill', fields: ask.fields, mayUnsign: ask.mayUnsign };
     case 'pages': {
       const { keep, add } = ask;
       return {

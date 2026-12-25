@@ -3,7 +3,11 @@ import { test } from 'node:test';
 import { type PDFDocument, PDFHexString, PDFName, PDFNumber, PDFString } from '@cantoo/pdf-lib';
 import { type Told, numbersIn, totalsIn } from '../../src/documents/pdf/check-totals.ts';
 import { library, loaded } from '../../src/documents/pdf/library.ts';
-import { valuesIn } from '../../src/documents/pdf/read.ts';
+import { format } from '../../src/documents/decimal.ts';
+import { signsFile } from '../../src/documents/make/fonts.ts';
+import { givenTo, seenFor } from '../../src/documents/pdf/held.ts';
+import { picturesIn, valuesIn } from '../../src/documents/pdf/read.ts';
+import { lookOf } from '../../src/documents/pdf/scripts.ts';
 import { readFile, refuses } from './support/books.ts';
 import { type Made, calculation, filled, notesOf, scriptIn, withFields } from './support/calculated.ts';
 import { madeForm } from './support/made.ts';
@@ -331,4 +335,108 @@ test('pdf.held: the check finds each of these errors by itself', async () => {
     /programs for forms count "a" as another number/,
   );
   assert.deepEqual(totalsIn(l, was, now, { b: '1' }, { apart: ['a'] }), { sum: '1235.5' });
+});
+
+const SHARE = 'AFPercent_Format(1, 2);';
+/** Every whole percent up to ten times as much as there is, and some with places: what is held, and what is seen. */
+const SHARES = [...Array.from({ length: 1001 }, (_, i) => i * 10), 1, 5, 75, 125, 1005, 9999].map(
+  (tenths) => ({
+    given: `${(tenths / 10).toString().replace('.', ',')}%`,
+    held: (tenths / 1000).toString(),
+    seen: `${(tenths / 10)
+      .toFixed(1)
+      .replace('.', ',')
+      .replace(/^(\d)(\d{3}),/, '$1.$2,')}%`,
+  }),
+);
+test('pdf.shares: every whole percent is shown, held and proved as what it is', async () => {
+  const look = lookOf(SHARE);
+  assert.ok(look != null);
+  for (const { given, held, seen } of SHARES) {
+    assert.equal(seenFor(held, look), seen);
+    const value = givenTo(given, look);
+    assert.ok(value !== null && 'value' in value, given);
+    assert.equal(format(value.value), held);
+  }
+  // The whole way for as many as one form holds, and the viewer as the judge of some.
+  const some = SHARES.filter((_, i) => i % 10 === 0 || i > 1000);
+  const all: Record<string, Made> = Object.fromEntries(some.map((_, i) => [`r${i}`, { f: SHARE }]));
+  const old = await madeForm(withFields(all));
+  const { next, answer } = await filled(old, Object.fromEntries(some.map((s, i) => [`r${i}`, s.given])));
+  const [now, after] = [await valuesIn(next), answer['fields'] as { name: string; after: string }[]];
+  for (const [i, { held, seen }] of some.entries()) {
+    assert.equal(now.get(`r${i}`), held);
+    assert.equal(after.find((f) => f.name === `r${i}`)?.after, seen);
+  }
+  const typed = { r1: '0,1', r2: '0,5', r3: '1' };
+  const viewed = await typedInViewer(old, typed);
+  assert.deepEqual(
+    Object.keys(typed).map((n) => viewed.get(n)?.shown),
+    ['10,0%', '50,0%', '100,0%'],
+  );
+});
+test('pdf.shares: a total of shares that makes a whole is worked out, and a saved one is read rightly', async () => {
+  const sum = { f: SHARE, c: calculation('SUM', ['a', 'b']) };
+  const old = await madeForm(
+    withFields({ a: { value: '0.4', shown: '40,0%', f: SHARE }, b: { f: SHARE }, sum }),
+  );
+  const { next, answer } = await filled(old, { b: '60%' });
+  assert.equal((await valuesIn(next)).get('sum'), '1');
+  assert.equal((answer['fields'] as { after: string }[])[1]?.after, '100,0%');
+  const { text = '' } = await readFile(next, { part: 'form' });
+  assert.match(text, /"a" .*0\.4, shown as 40,0%/);
+  assert.match(text, /"sum" .*1, shown as 100,0%/);
+});
+test('pdf.parents: what stands over a field says how it is shown and worked out, for the check too', async () => {
+  const under = (keys: Record<string, string>, name: string) => (pdf: PDFDocument) => {
+    withFields({ a: { value: '1' }, 'over.b': { value: '' }, 'over.sum': { value: '0' } })(pdf);
+    const form = pdf.getForm();
+    const parent = form.getTextField(`over.${name}`).acroField.getParent();
+    const AA = Object.fromEntries(Object.entries(keys).map(([k, js]) => [k, scriptIn(pdf, js)]));
+    parent?.dict.set(PDFName.of('AA'), pdf.context.obj(AA));
+    form.acroForm.dict.set(PDFName.of('CO'), pdf.context.obj([form.getField('over.sum').ref]));
+  };
+  const shown = await madeForm(under({ F: GERMAN }, 'b'));
+  assert.equal(
+    (await valuesIn((await filled(shown, { 'over.b': '1.234,50' })).next)).get('over.b'),
+    '1234.5',
+  );
+  const worked = await madeForm(under({ C: calculation('SUM', ['a']) }, 'sum'));
+  assert.equal((await valuesIn((await filled(worked, { a: '7' })).next)).get('over.sum'), '7');
+});
+test('pdf.currencies: forms in every currency can be filled, and show their sign', async () => {
+  const signs = [
+    ' z\u0142',
+    ' K\u010d',
+    ' \u20ba',
+    ' \u20bd',
+    ' \u20b9',
+    ' \u20aa',
+    ' \u0440\u0443\u0431.',
+    ' Ft',
+    ' \u00a3',
+    ' \u20ac',
+  ];
+  const all: Record<string, Made> = {};
+  for (const [i, sign] of signs.entries()) {
+    all[`a${i}`] = { f: look(2, 2, sign) };
+    all[`s${i}`] = { f: look(2, 2, sign), c: calculation('SUM', [`a${i}`]) };
+  }
+  const old = await madeForm(withFields(all));
+  const { next, answer } = await filled(old, Object.fromEntries(signs.map((_, i) => [`a${i}`, '1.500,50'])));
+  const pictures = await picturesIn(next);
+  const after = new Map(
+    (answer['fields'] as { name: string; after: string }[]).map((f) => [f.name, f.after]),
+  );
+  for (const [i, sign] of signs.entries())
+    for (const name of [`a${i}`, `s${i}`]) {
+      // The signs that Arial lacks are in a font that every Mac has, and another machine shows the number without them.
+      const isKnown = !/[\u20ba\u20bd\u20b9\u20aa]/.test(sign) || signsFile() !== null;
+      const shows = `1.500,50${isKnown ? sign : ''}`;
+      assert.equal(after.get(name)?.trim(), shows);
+      assert.equal(pictures.get(name)?.join('').trim(), shows);
+    }
+  // A name goes the same way: no letter becomes a question mark.
+  const named = await filled(await madeForm(), { name: 'Pawe\u0142 K\u0159\u00ed\u017e' });
+  assert.deepEqual((await picturesIn(named.next)).get('name'), ['Pawe\u0142 K\u0159\u00ed\u017e']);
 });

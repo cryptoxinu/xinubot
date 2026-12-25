@@ -1,6 +1,6 @@
 import { short } from '../answer.ts';
 import { type Annotation, type Any, valueOf } from './fields.ts';
-import { type OwnersPart, isUnseen } from './owners-fields.ts';
+import { type OwnersPart, isInvitation, isUnseen } from './owners-fields.ts';
 
 /** A text of a page, with the pieces of one line put together, as many programs write each word alone. */
 export interface Printed {
@@ -165,9 +165,12 @@ export function besideFields(items: readonly Any[], annotations: readonly Annota
 const ending = (text: string): string => (text.length <= SIGNS ? text : `\u2026${text.slice(-SIGNS)}`);
 
 function stateOf(a: Annotation, part: OwnersPart | undefined): string {
-  if (part !== undefined)
-    return `${part === 'date' ? 'day of the signature' : 'signature'}: only the owner fills it in`;
   const value = valueOf(a);
+  if (part !== undefined) {
+    const typed = typeof a.fieldValue === 'string' ? a.fieldValue : '';
+    const is = value == null || isInvitation(typed) ? '' : 'filled in, ';
+    return `${part === 'date' ? 'day of the signature' : 'signature'}: ${is}only the owner fills it in`;
+  }
   const said =
     value === undefined
       ? 'cannot be read'

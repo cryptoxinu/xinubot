@@ -10,8 +10,8 @@ const SIGNATURE =
 /** The other ways in which forms ask for a name in somebody's own hand, in English, German, Spanish and French. */
 const BY_HAND = new RegExp(
   [
-    String.raw`(?<!\p{L})(?<!middle )initials(?!\p{L})|(?<!\p{L})initial( here|\W*$)`,
-    String.raw`(?<!\p{L})sign(ed)?( (here|by|below|for|in (this|the) (box|space|field))|\W*$)|(?<!\p{L})signed\s*[,:(]`,
+    String.raw`(?<!\p{L})(?<!middle )initials(?!\p{L})|(?<!\p{L})initial( (here|each|every|all|and date)(?!\p{L})|\W*$)`,
+    String.raw`(?<!\p{L})sign(ed)?( (here|by|below|for|as|in (this|the) (box|space|field))|\W*$)|(?<!\p{L})signed\s*[,:(]`,
     String.raw`(?<!\p{L})(sig|signator(y|ies))(?!\p{L})|^\W*by\s*:\W*$`,
     String.raw`(?<!\p{L})(paraphen?|initialen|handzeichen|namenszeichen|gezeichnet|gez\.)(?!\p{L})`,
     String.raw`(?<!\p{L})(unterschreiben|unterzeichnen|hier signieren)(?!\p{L})|unter(schrieben|zeichnet)( von|\W*$)`,
@@ -33,143 +33,38 @@ const OF_NAME = /(?<!\p{L})(first|middle|given|last|second|m\.?)\P{L}.*initial/i
 const asks = (text: string): boolean =>
   SIGNATURE.test(text) || (BY_HAND.test(text) && !NO_HAND.test(text) && !OF_NAME.test(text));
 
-/** All words of a request for a signature or its day, and those for whoever is asked. */
-const ASKING = new RegExp(
-  String.raw`(?<!\p{L})(${[
-    ...[
-      'sign',
-      'signed',
-      'signature',
-      'signatures',
-      'sig',
-      'initial',
-      'initials',
-      'here',
-      'below',
-      'please',
-      'click',
-      'tap',
-    ],
-    ...[
-      'to',
-      'by',
-      'of',
-      'the',
-      'your',
-      'a',
-      'and',
-      'or',
-      'required',
-      'type',
-      'enter',
-      'electronic',
-      'digital',
-      'authori[sz]ed',
-    ],
-    ...[
-      'applicant',
-      'employee',
-      'employer',
-      'owner',
-      'buyer',
-      'seller',
-      'tenant',
-      'landlord',
-      'client',
-      'customer',
-      'taxpayer',
-    ],
-    ...[
-      'spouse',
-      'parent',
-      'guardian',
-      'witness',
-      'signatory',
-      'name',
-      'date',
-      'day',
-      'in',
-      'this',
-      'box',
-      'field',
-      'space',
-    ],
-    ...[
-      'unterschrift',
-      'unterschreiben',
-      'unterzeichnen',
-      'signieren',
-      'signatur',
-      'hier',
-      'bitte',
-      'der',
-      'die',
-      'des',
-      'vom',
-      'und',
-    ],
-    ...[
-      'antragstellers?',
-      'antragstellerin',
-      'arbeitnehmers?',
-      'arbeitgebers?',
-      'mieters?',
-      'vermieters?',
-      'k[a\u00e4]ufers?',
-    ],
-    ...[
-      'verk[a\u00e4]ufers?',
-      'kunden?',
-      'datum',
-      'handzeichen',
-      'initialen',
-      'paraphe',
-      'rechtsverbindliche',
-    ],
-    ...[
-      'firma',
-      'firme',
-      'firmar',
-      'aqu[i\u00ed]',
-      'por',
-      'favor',
-      'del',
-      'de',
-      'la',
-      'el',
-      'solicitante',
-      'iniciales',
-      'fecha',
-      'y',
-    ],
-    ...[
-      'signez',
-      'signer',
-      'ici',
-      'du',
-      'et',
-      'demandeur',
-      'employ[e\u00e9]',
-      'initiales',
-      'parapher',
-      'veuillez',
-      'le',
-      'dato',
-      'data',
-    ],
-    // How a day is to be written.
-    ...['d{1,2}', 't{1,2}', 'm{2,4}', 'y{2,4}', 'j{2,4}', 'a{2,4}'],
-  ].join('|')})(?!\p{L})`,
+const wordsOf = (all: string): RegExp =>
+  new RegExp(String.raw`(?<!\p{L})(?:${all.trim().split(/\s+/).join('|')})(?!\p{L})`, 'giu');
+/** Words that ask for a signature. A request has one of them at least. */
+const ASKS = wordsOf(String.raw`
+  sign signed signatures? sig initials? here click
+  unterschrift unterschreiben unterzeichnen signieren signatur hier handzeichen initialen paraphe
+  firma firme firmar aqu[i\u00ed] iniciales signez signer ici initiales parapher`);
+/** The words around them: small ones, and those for whoever is asked. Alone they ask for nothing and may be a name. */
+const AROUND = wordsOf(String.raw`
+  of the by to your my and or in on at this below above please required type enter electronic digital authori[sz]ed
+  applicant employee employer owner buyer seller tenant landlord client customer taxpayer spouse parent guardian
+  witness signatory name date day box field space full
+  bitte der die des vom und antragstellers? antragstellerin arbeitnehmers? arbeitgebers? mieters? vermieters?
+  k[a\u00e4]ufers? verk[a\u00e4]ufers? kunden? datum rechtsverbindliche
+  por favor del de la el solicitante fecha y du et demandeur employ[e\u00e9] veuillez le dato data`);
+/** How a day is to be written: the whole pattern with its signs. A part of it may be somebody's initials. */
+const [OF_DAY, OF_YEAR] = ['(?:d{1,2}|t{1,2}|j{1,2}|m{2,4})', '(?:y{2,4}|j{2,4}|a{2,4})'];
+const DAY_ASKED = new RegExp(
+  String.raw`(?<!\p{L})(?:${OF_DAY}([\s./-]+)${OF_DAY}\1${OF_YEAR}|${OF_YEAR}([./-])${OF_DAY}\2${OF_DAY}|m{2}[./-](?:y{4}|j{4}|a{4}))(?!\p{L})`,
   'giu',
 );
+const FOR_DAY = /^\W*(date|datum|fecha|dagtekening)\W*$/iu;
 /** A line to write on, with the cross that stands before it. */
 const LINE = /(?<!\p{L})x(?=[\s_.]*[_.]{3})|[\s\p{P}_]+/giu;
 /** What a form itself puts into such a field, so that somebody finds it. Whatever is left beside those words is of somebody. */
-export const isInvitation = (text: string): boolean =>
-  text
-    .replaceAll(LINE, (m) => (/x/i.test(m) ? '' : ' '))
-    .replaceAll(ASKING, ' ')
-    .trim() === '';
+export function isInvitation(text: string): boolean {
+  if (FOR_DAY.test(text)) return true;
+  const bare = (t: string): string => t.replaceAll(LINE, (m) => (/x/i.test(m) ? '' : ' ')).trim();
+  const rest = text.replaceAll(DAY_ASKED, ' ');
+  const own = rest.replaceAll(ASKS, ' ');
+  return bare(rest) === '' || (own !== rest && bare(own.replaceAll(AROUND, ' ')) === '');
+}
 /** Words that programs for signing, and people, put before their name: a signature wherever it stands. */
 const SIGNED_AS =
   /^\s*(\/s\/|gez\.|gezeichnet:?|((digitally|electronically) )?signed by:?|e-?signed by:?|(electronic|digital) signature:?|(digital |elektronisch )?(unterschrieben|unterzeichnet|signiert) von:?|firmado (digitalmente |electr[o\u00f3]nicamente )?por:?|sign[e\u00e9] ([\p{L}]+ment )?par:?)\s+\S/iu;
@@ -177,13 +72,47 @@ export const isSignedAs = (text: string): boolean =>
   text.length <= LONGEST_NAME && SIGNED_AS.test(text) && !isInvitation(text);
 const LONGEST_NAME = 200;
 
+/** A day, in figures or with the name of its month. */
+const DAY = /\d{1,2}\.?\s+\p{L}{3,9}\.?,?\s+\d{4}|\p{L}{3,9}\.?\s+\d{1,2},?\s+\d{4}|\d[\d./: -]*/gu;
+/** Large letters alone are initials and name nobody. */
+const LETTERS = /^[\p{Lu}.]{1,5}$/u;
+/** One to five words that begin with a large letter, as a name does. */
+const NAME = /^\p{Lu}[\p{L}.'\u2019-]+(\s+[\p{L}.'\u2019-]+){0,4}$/u;
+/** Who has signed with this text, where it is a name. Neither a mark nor a request to sign names anybody. */
+export function whoIn(text: string): string | null {
+  const prefix = SIGNED_AS.exec(text);
+  const own = prefix === null ? text : text.slice(prefix[0].length - 1);
+  const name = (own.split(/[\r\n]/)[0] ?? '')
+    .replaceAll(/\([^()]*\)/g, ' ')
+    .replaceAll(DAY, ' ')
+    .replaceAll(/^[\s,;:]+|[\s,;:]+$/g, '')
+    .replaceAll(/\s+/g, ' ');
+  const isName = NAME.test(name) && !LETTERS.test(name) && !isInvitation(name);
+  return isName && name.length > 2 && name.length <= LONGEST ? name : null;
+}
+
 const DATE = /(?<!\p{L})(date[ds]?|signed on|datum|fecha|data|dato|dagtekening)(?!\p{L})/iu;
 const SIGNED = /(?<!\p{L})(sign(ed|ing)?|unterzeichn\p{L}*|firmad[ao]|signé|ondertekend)(?!\p{L})/iu;
 /** Words that make it another field: the name in letters below a signature, or the office of who signed. */
 const BESIDE =
   /(?<!\p{L})(names?|nom|nombre|naam|nome|title|titel|phone|numbers?|address|print(ed)?|e-?mail|position|capacity)(?!\p{L})/iu;
+/** The name or the office of somebody who signs, and no signature. */
+const OF_SIGNER =
+  /(?<!\p{L})(names?|title|titel|position|capacity|office|e-?mail|phone|address)\s+(of|des|der|del|de|du)\s/iu;
+/** A caption that begins with it asks for it, whatever follows: `Signature (print name below)`. */
+const FIRST = new RegExp(String.raw`^\W*(?:${SIGNATURE.source})`, 'iu');
 /** One field for both. */
 const BOTH = /[,/&+;]|\s(and|und|y|e|et|en|og)\s/iu;
+
+/** A day that has nothing to do with who signs when. */
+const OTHER_DAY =
+  /(?<!\p{L})(births?|born|geburt\p{L}*|geb(oren)?|nacimiento|naissance|nascita|hired?|start(ing)?|begin(ning)?|beginn|end(ing)?|issued?|expir\p{L}*|due|valid|from|until|since|entry|delivery|invoice|ablauf\p{L}*|g[u\u00fc]ltig\p{L}*|f[a\u00e4]llig\p{L}*|ausstell\p{L}*|liefer\p{L}*|rechnung\p{L}*|eintritt\p{L}*)(?!\p{L})/iu;
+/** Captions of names. A letter that is asked for in their line is that of a middle name. */
+const OF_NAMES =
+  /(?<!\p{L})(first|last|given|family|middle|sur|full)\s?names?(?!\p{L})|^\W*(names?|surname|vorname|nachname|nombre|apellidos?|nom|pr[e\u00e9]nom)\W*$/iu;
+const LETTER = /^\W*(initials?|m\.? ?i\.?)\W*$/iu;
+/** As far as fields of one line stand from each other in height, in points. */
+const LEVEL = 8;
 
 /** A caption is short. A sentence that speaks of a signature stands beside many fields that are for none. */
 const LONGEST = 60;
@@ -200,6 +129,9 @@ const words = (name: string): string =>
 /** The words that stand next to the field, where they are many. */
 const ends = (text: string): string => (ENDING.test(text) ? text.slice(-LONGEST) : text.slice(0, LONGEST));
 const ENDING = new RegExp(String.raw`(?:${SIGNATURE.source})\W*$`, 'iu');
+/** Words that ask for a signature and say nothing else. */
+const isPlainRequest = (text: string): boolean =>
+  !/_{3}/.test(text) && asks(text) && !FOR_DAY.test(text) && isInvitation(text);
 /** `By:` and a cross say that somebody signs only together with what stands above or below the line. */
 const WEAK = /^\W*(by|per|x|por|par|pour|durch|i\. ?[av]\.|ppa?\.)?\W*$/iu;
 
@@ -213,13 +145,19 @@ function nearest(a: Annotation, texts: readonly Printed[], all: readonly Annotat
   const isClose = left !== undefined && left.far < CLOSE;
   const main = isClose ? left : (over[0] ?? left);
   if (main === undefined) return [];
-  if (!WEAK.test(main.text) && (isClose || main.text.length <= LONGEST)) return [main.text];
   const isOfAnother = (c: Caption): boolean =>
     all.some((b) => {
       const theirs = b === a ? [] : Object.values(captionsOf(b, texts, all) as Record<string, Caption>);
       return theirs.some((t) => t.text === c.text && t.far < c.far);
     });
-  return [main.text, ...over.filter((c) => c !== main && !isOfAnother(c)).map((c) => c.text)];
+  const more = over.filter((c) => c !== main && !isOfAnother(c));
+  // `(Signature)` below a line asks for one, whatever stands to its left.
+  if (!WEAK.test(main.text) && (isClose || main.text.length <= LONGEST))
+    return [
+      main.text,
+      ...more.filter((c) => !BESIDE.test(main.text) && isPlainRequest(c.text)).map((c) => c.text),
+    ];
+  return [main.text, ...more.map((c) => c.text)];
 }
 
 /** A field for a signature without any size holds the one of a publisher, and nobody signs there. */
@@ -231,8 +169,46 @@ export function ownersFields(
   items: readonly Any[],
   annotations: readonly Annotation[],
 ): Map<string, OwnersPart> {
+  return new Map([...ownersPlaces(items, annotations)].map(([name, { part }]) => [name, part]));
+}
+export interface OwnersPlace {
+  part: OwnersPart;
+  /** The words that say so. */
+  at: string;
+  rect: readonly number[];
+  /** A day whose own words do not speak of signing. It may be another one while nobody has signed beside it. */
+  isUnsure: boolean;
+}
+/** Whether a day stands in the line of a signature. */
+export function isBeside(day: readonly number[], [, bottom = 0, , top = 0]: readonly number[]): boolean {
+  const middle = ((day[1] ?? 0) + (day[3] ?? 0)) / 2;
+  return middle > bottom - NEAR && middle < top + NEAR;
+}
+/** The name under which something that is drawn over a page is looked at as if it were a field. */
+const DRAWN = '\u0000drawn';
+/** The place for a signature or its day on which this lies: the one that a field there would be for. */
+export function placeUnder(
+  rect: readonly number[],
+  items: readonly Any[],
+  annotations: readonly Annotation[],
+): OwnersPlace | undefined {
+  const drawn = { subtype: 'Widget', fieldType: 'Tx', fieldName: DRAWN, rect: [...rect] };
+  return ownersPlaces(items, [...annotations, drawn]).get(DRAWN);
+}
+/** Captions that something drawn lies on, as a signature does on `Signature ________`. */
+const under = ({ rect }: Annotation, texts: readonly Printed[]): string[] =>
+  texts.filter((t) => meet(rect, [t.left, t.y, t.right, t.y + t.height])).map((t) => t.text);
+export const meet = (
+  [left = 0, bottom = 0, right = 0, top = 0]: readonly number[],
+  [l = 0, b = 0, r = 0, t = 0]: readonly number[],
+): boolean => left < r && right > l && bottom < t && top > b;
+
+export function ownersPlaces(
+  items: readonly Any[],
+  annotations: readonly Annotation[],
+): Map<string, OwnersPlace> {
   const texts = printed(items);
-  const found = new Map<string, OwnersPart>();
+  const found = new Map<string, OwnersPlace>();
   const isSpanish = texts.some((t) => SPANISH.test(t.text));
   const isToSign = (s: string): boolean => asks(s) || (isSpanish && FIRMA.test(s));
   const lines = texts
@@ -242,27 +218,49 @@ export function ownersFields(
     a.subtype === 'Widget' && a.fieldName != null && !isUnseen(a) ? [{ ...a, name: a.fieldName }] : [],
   );
   const texted = fields
-    .filter((a) => a.fieldType === 'Tx')
+    // Some forms take a picture of a signature on a button.
+    .filter((a) => a.fieldType === 'Tx' || a.pushButton === true)
     .map((a) => ({
       a,
-      said: [a.alternativeText ?? '', words(a.name), ...nearest(a, texts, fields)].map(ends),
+      said: [
+        ...(a.name === DRAWN ? under(a, texts) : [a.alternativeText ?? '', words(a.name)]),
+        ...nearest(a, texts, fields),
+      ].map(ends),
     }));
-  const mark = (a: Annotation & { name: string }): void => {
-    found.set(a.name, 'signature');
+  const isAmongNames = (a: Annotation): boolean =>
+    texted.some(
+      (b) =>
+        b.a !== a &&
+        Math.abs((b.a.rect[1] ?? 0) - (a.rect[1] ?? 0)) < LEVEL &&
+        b.said.some((s) => OF_NAMES.test(s) && !isToSign(s)),
+    );
+  const mark = (a: Annotation & { name: string }, at: string): void => {
+    found.set(a.name, { part: 'signature', at, rect: a.rect, isUnsure: false });
     lines.push({ low: (a.rect[1] ?? 0) - NEAR, high: (a.rect[3] ?? 0) + NEAR });
   };
-  for (const a of fields) if (a.fieldType === 'Sig') mark(a);
-  for (const { a, said } of texted)
-    if (said.some((s) => isToSign(s) && !DATE.test(s) && (!BESIDE.test(s) || BOTH.test(s)))) mark(a);
+  for (const a of fields)
+    if (a.fieldType === 'Sig') mark(a, nearest(a, texts, fields).map(ends).find(isToSign) ?? '');
+  for (const { a, said } of texted) {
+    const at = said.find(
+      (s) =>
+        isToSign(s) &&
+        !DATE.test(s) &&
+        !OF_SIGNER.test(s) &&
+        (!BESIDE.test(s) || BOTH.test(s) || FIRST.test(s)),
+    );
+    if (at !== undefined && !(LETTER.test(at) && isAmongNames(a))) mark(a, at);
+  }
   for (const { a, said } of texted) {
     if (found.has(a.name)) continue;
     const middle = ((a.rect[1] ?? 0) + (a.rect[3] ?? 0)) / 2;
-    const isBeside = lines.some((l) => middle > l.low && middle < l.high);
-    if (said.some((s) => DATE.test(s) && (isBeside || SIGNATURE.test(s) || SIGNED.test(s))))
-      found.set(a.name, 'date');
+    const isNear = lines.some((l) => middle > l.low && middle < l.high);
+    const isOfSigning = (s: string): boolean => SIGNATURE.test(s) || SIGNED.test(s) || isToSign(s);
+    const at = said.find((s) => DATE.test(s) && (isOfSigning(s) || (isNear && !OTHER_DAY.test(s))));
+    if (at !== undefined) found.set(a.name, { part: 'date', at, rect: a.rect, isUnsure: !isOfSigning(at) });
   }
   return found;
 }
-/** Whether the page asks for a signature at all, be it in a field or on paper. */
-export const asksForSignature = (items: readonly Any[]): boolean =>
-  printed(items).some((t) => asks(ends(t.text)));
+/** Where the page asks for a signature on paper, and whether it does so at all, be it in a field or not. */
+export const askingTexts = (items: readonly Any[]): Printed[] =>
+  printed(items).filter((t) => asks(ends(t.text)));
+export const asksForSignature = (items: readonly Any[]): boolean => askingTexts(items).length > 0;

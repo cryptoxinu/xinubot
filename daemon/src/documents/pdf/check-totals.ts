@@ -52,6 +52,9 @@ function scriptIn(l: Library, field: PDFField, key: string): string | null {
   const at = (d: PDFObject | undefined, name: string): PDFObject | undefined =>
     d instanceof l.PDFDict ? d.lookup(l.PDFName.of(name)) : undefined;
   const all = [field.acroField.dict, ...field.acroField.getWidgets().map((w) => w.dict)];
+  // A viewer takes scripts from what the field stands under as well.
+  for (let up = at(all[0], 'Parent'), n = 0; up instanceof l.PDFDict && n < 32; up = at(up, 'Parent'), n++)
+    all.push(up);
   const action = all.map((d) => at(at(d, 'AA'), key)).find((a) => a !== undefined);
   const js = at(action, 'JS');
   if (js instanceof l.PDFString || js instanceof l.PDFHexString) return js.decodeText();
@@ -92,11 +95,26 @@ function figure(text: string, mark: '.' | ','): Decimal | null {
   return value !== null && isLess ? negate(value) : value;
 }
 
-/** The text that the pictures of a field show, each one. The writer draws totals with a font of one byte a letter. */
-function drawnIn(l: Library, pdf: PDFDocument, field: PDFField | undefined): string[] {
-  return (field?.acroField.getWidgets() ?? []).map((w) => {
+/** What the fields show, each picture, as a reader of pages sees it. */
+type Pictures = ReadonlyMap<string, readonly string[]>;
+/**
+ * The text that the pictures of a field show, each one. A font of one byte a letter is read here. One that numbers its
+ * letters in its own way is left to the reader of pages, whose code is no part of ours.
+ */
+function drawnIn(l: Library, pdf: PDFDocument, field: PDFField | undefined, seen: Pictures): string[] {
+  return (field?.acroField.getWidgets() ?? []).map((w, i) => {
     const all = pdf.context.lookup(w.dict.get(l.PDFName.of('AP')));
     const picture = all instanceof l.PDFDict ? all.lookup(l.PDFName.of('N')) : undefined;
+    let fonts: PDFObject | undefined = picture instanceof l.PDFStream ? picture.dict : undefined;
+    for (const key of ['Resources', 'Font'])
+      fonts = fonts instanceof l.PDFDict ? fonts.lookup(l.PDFName.of(key)) : undefined;
+    const isWide =
+      fonts instanceof l.PDFDict &&
+      fonts.keys().some((key) => {
+        const font = fonts.lookup(key);
+        return font instanceof l.PDFDict && String(font.lookup(l.PDFName.of('Subtype'))) === '/Type0';
+      });
+    if (isWide) return seen.get(field?.getName() ?? '')?.[i] ?? '';
     const content =
       picture instanceof l.PDFRawStream
         ? Buffer.from(l.decodePDFRawStream(picture).decode())
@@ -159,7 +177,12 @@ function isShown(text: string, held: Decimal, look: Seen, slack = 1n): boolean {
  * The fields with the look of a number that were given one: each holds it as bare digits, which are the number that was
  * asked for, and shows it. Gives what they hold.
  */
-export function numbersIn(l: Library, next: PDFDocument, given: FieldValues): Record<string, string> {
+export function numbersIn(
+  l: Library,
+  next: PDFDocument,
+  given: FieldValues,
+  seen: Pictures = new Map(),
+): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, asked] of Object.entries(given)) {
     const field = next.getForm().getField(name);
@@ -178,7 +201,7 @@ export function numbersIn(l: Library, next: PDFDocument, given: FieldValues): Re
     const value = parse(held);
     if (value === null || number === null || compare(value, number) !== 0 || third(held) !== Number(held))
       throw failed(`"${name}" holds ${held}, and that is not what was asked for`);
-    if (!drawnIn(l, next, field).every((drawn) => isShown(drawn, value, look)))
+    if (!drawnIn(l, next, field, seen).every((drawn) => isShown(drawn, value, look)))
       throw failed(`"${name}" does not show ${held}`);
     out[name] = held;
   }
@@ -194,7 +217,7 @@ export interface Told {
  * The fields whose value has changed as the form works them out, with that value. Each one is proved from what the other
  * fields of the new file hold, and its picture shows that number in the look of the field. One that hangs on a change and
  * is neither right nor among `named`, of which the answer says that they were not worked out, ends the edit. `pictures`: what
- * the fields of the old file show, as a reader of pages sees it.
+ * the fields of the old file show, as a reader of pages sees it, and `seen` what those of the new one do.
  */
 export function totalsIn(
   l: Library,
@@ -202,7 +225,8 @@ export function totalsIn(
   next: PDFDocument,
   given: FieldValues,
   { named = [], apart = [] }: Told,
-  pictures: ReadonlyMap<string, readonly string[]> = new Map(),
+  pictures: Pictures = new Map(),
+  seen: Pictures = new Map(),
 ): Record<string, string> {
   const [was, now] = [old, next].map(
     (pdf) =>
@@ -262,10 +286,11 @@ export function totalsIn(
     const held = parse(textOf(field));
     if (numbers.includes(null) || held === null || !isRight(way, numbers as Decimal[], held))
       throw failed(`"${name}" is not what the form works out`);
-    const isRedrawn = drawnIn(l, old, was.get(name)).join('\n') !== drawnIn(l, next, field).join('\n');
+    const isRedrawn =
+      drawnIn(l, old, was.get(name), pictures).join('\n') !== drawnIn(l, next, field, seen).join('\n');
     if (!isMoved(name) && !isRedrawn) continue;
     const look = lookOf(field);
-    for (const drawn of drawnIn(l, next, field)) {
+    for (const drawn of drawnIn(l, next, field, seen)) {
       const seen = look === null ? parse(drawn) : null;
       if (look === null ? seen === null || !isNear(seen, held, PLACES) : !isShown(drawn, held, look))
         throw failed(`"${name}" shows "${drawn.slice(0, 40)}" for ${format(held)}`);

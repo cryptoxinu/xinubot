@@ -4,12 +4,14 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFRef, PDFString } from 
 import { type FieldValues, fillPdf } from '../../src/documents/pdf/change.ts';
 import { checkOnlyPages } from '../../src/documents/pdf/compare.ts';
 import { pagesOf } from '../../src/documents/pdf/pages.ts';
-import { valuesIn } from '../../src/documents/pdf/read.ts';
+import { ownersPart, valuesIn } from '../../src/documents/pdf/read.ts';
 import { carryOut } from '../../src/documents/work.ts';
 import { makePdf } from '../fixtures/workbooks/docs.ts';
 import { readFile, refuses, tagOf } from './support/books.ts';
 import { madeForm, keepToLookAt } from './support/made.ts';
 
+const filledIn = async (old: Buffer, fields: FieldValues): ReturnType<typeof fillPdf> =>
+  fillPdf(old, fields, await ownersPart(old));
 /** The change by one step and its check by the other one, as two processes do it. */
 async function filled(old: Buffer, fields: FieldValues): Promise<Buffer> {
   const change = { op: 'fill', fields } as const;
@@ -45,7 +47,7 @@ describe('pdf.fill', () => {
         town: 'Graz',
       },
     });
-    const { fields } = await fillPdf(next, { town: 'Linz' });
+    const { fields } = await filledIn(next, { town: 'Linz' });
     assert.deepEqual(fields, [{ name: 'town', before: 'Graz', after: 'Linz' }]);
   });
   it('a choice of one and a list are set, and all else of them stays', async () => {
@@ -61,7 +63,7 @@ describe('pdf.fill', () => {
     });
     const now = await valuesIn(await filled(old, { way: 'by post', days: 'Friday' }));
     assert.deepEqual([now.get('days'), now.get('town')], ['Friday', 'Graz']);
-    await refuses(fillPdf(old, { way: 'by air' }), /"by post", "by hand"/);
+    await refuses(filledIn(old, { way: 'by air' }), /"by post", "by hand"/);
   });
   it('letters beyond those of the western world stand in the field', async () => {
     const next = await filled(await madeForm(), { name: 'Zoë Łukasz Κώστας' });
@@ -69,24 +71,24 @@ describe('pdf.fill', () => {
     assert.equal((await valuesIn(next)).get('name'), 'Zoë Łukasz Κώστας');
   });
   it('a text that is longer than its field is told of', async () => {
-    const { notes } = await fillPdf(await madeForm(), { remarks: 'word '.repeat(600), name: 'Ana' });
+    const { notes } = await filledIn(await madeForm(), { remarks: 'word '.repeat(600), name: 'Ana' });
     assert.equal(notes.length, 1);
     assert.match(notes[0] ?? '', /"remarks" is longer/);
   });
   it('a field that is not there, a value that it does not take and a form without fields are refused', async () => {
     const old = await madeForm();
-    await refuses(fillPdf(old, { nme: 'x' }), /"name", "remarks"/, 'not_found');
-    await refuses(fillPdf(old, { size: 'huge' }), /"small", "large"/);
-    await refuses(fillPdf(old, { member: 'yes' }), /true or false/);
-    await refuses(fillPdf(old, { name: 'דנה כהן' }), /from right to left/, 'needs_app');
-    await refuses(fillPdf(makePdf([[[50, 700, 'no form']]]), { a: 'b' }), /no form/, 'unsupported');
+    await refuses(filledIn(old, { nme: 'x' }), /"name", "remarks"/, 'not_found');
+    await refuses(filledIn(old, { size: 'huge' }), /"small", "large"/);
+    await refuses(filledIn(old, { member: 'yes' }), /true or false/);
+    await refuses(filledIn(old, { name: 'דנה כהן' }), /from right to left/, 'needs_app');
+    await refuses(filledIn(makePdf([[[50, 700, 'no form']]]), { a: 'b' }), /no form/, 'unsupported');
   });
   it('a form of the old kind (XFA) without any other description is refused', async () => {
     const pdf = await PDFDocument.create();
     pdf.addPage();
     pdf.getForm().acroForm.dict.set(PDFName.of('XFA'), pdf.context.obj([]));
     const old = Buffer.from(await pdf.save({ updateFieldAppearances: false }));
-    await refuses(fillPdf(old, { name: 'x' }), /XFA/, 'unsupported');
+    await refuses(filledIn(old, { name: 'x' }), /XFA/, 'unsupported');
   });
 });
 

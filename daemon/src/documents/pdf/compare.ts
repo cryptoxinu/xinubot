@@ -1,12 +1,13 @@
-import type { PDFDict, PDFDocument, PDFObject, PDFRef } from '@cantoo/pdf-lib';
+import type { PDFArray, PDFDict, PDFDocument, PDFObject, PDFRef } from '@cantoo/pdf-lib';
 import { DocFault, failed } from '../limits.ts';
 import type { FieldValues } from './change.ts';
 import { type Told, numbersIn, totalsIn } from './check-totals.ts';
 import { leavable } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
 import { outwardIn } from './pages.ts';
-import { picturesIn } from './read.ts';
+import { ownersPart, picturesIn } from './read.ts';
 import { holds, isSigned, signaturesIn } from './signatures.ts';
+import { closedBy, goesWith, standingIn } from './take-out.ts';
 
 /** What filling a field may touch: its value, its picture and which of its pictures is shown. */
 const OF_FIELD = ['V', 'AP', 'AS', 'I'];
@@ -15,41 +16,73 @@ const OF_FIELD = ['V', 'AP', 'AS', 'I'];
  * Holds the filled form against the old one, object by object from the catalog and from the trailer on. Beside the
  * fields that were named only that may be gone which belongs to the signature of the publisher and to the older form. Gives
  * the value of every field that had to change: those that were given, and those that the form works out from them. `told`:
- * what the answer says of the others.
+ * what the answer says of the others. `mayUnsign`: signatures of the old form are to be gone, each one, and nothing else.
  */
 export async function checkFilled(
   old: Buffer,
   next: Buffer,
   fields: FieldValues,
   told: Told = {},
+  mayUnsign = false,
 ): Promise<FieldValues> {
   const l = await library();
   const [a, b] = [await loaded(l, old, false), await loaded(l, next, false)];
   const was = signaturesIn(l, a, old);
   const isAdded = next.subarray(0, old.length).equals(old);
-  if (was.others > 0) throw failed('somebody has signed it');
+  const around = await ownersPart(old);
+  const standing = standingIn(l, a, was, around, isAdded);
+  if (around.fixed.length > 0) throw failed('a signature is part of a page and stands above the change');
+  if (standing.length > 0 && !mayUnsign) throw failed('it was signed, and it was changed without an order');
+  if (standing.length > 0 && isAdded) throw failed('the old signature is still in the file');
   const isKept = isAdded && was.certified !== null;
+  if (isKept && (was.certified?.allows ?? 0) < 2) throw failed('its publisher allows no change');
   if (isKept && !holds(l, next, old.length, was.certified?.signature))
     throw failed('the signature is broken');
   if (isAdded && was.isOpened) throw failed('a signature stayed that nobody here can judge');
-  if (!isAdded && !isSigned(was) && a.catalog.getAcroForm()?.dict.has(l.PDFName.of('XFA')) !== true)
+  if (
+    !isAdded &&
+    !isSigned(was) &&
+    standing.length === 0 &&
+    a.catalog.getAcroForm()?.dict.has(l.PDFName.of('XFA')) !== true
+  )
     throw failed('the old file does not stand in it as it was');
   const free = new Map<PDFDict, readonly string[]>(isAdded ? [] : leavable(l, a, was));
+  const out = goesWith(l, a, standing);
+  for (const [d, keys] of out.keys) free.set(d, [...(free.get(d) ?? []), ...keys, 'DA']);
   if (!isAdded) {
-    if (isSigned(signaturesIn(l, b, next))) throw failed('a part of a signature is left in it');
+    const now = signaturesIn(l, b, next);
+    if (isSigned(now)) throw failed('a part of a signature is left in it');
+    const { fixed, ...rest } = await ownersPart(next);
+    if (fixed.length > 0 || standingIn(l, b, now, { ...rest, fixed }).length > 0)
+      throw failed('a signature is left in it');
     for (const [d, keys] of leavable(l, b, { ...was, certified: null }))
       for (const key of keys)
         if (key !== 'SigFlags' && d.has(l.PDFName.of(key))) throw failed(`${key} is left in it`);
   }
   const form = a.getForm();
-  const totals = totalsIn(l, a, b, fields, told, await picturesIn(old));
-  const all = { ...totals, ...fields, ...numbersIn(l, b, fields) };
+  const seen = await picturesIn(next);
+  const totals = totalsIn(l, a, b, fields, told, around.pictures, seen);
+  const emptied = standing.flatMap(({ name }) =>
+    name !== undefined && form.getFieldMaybe(name) instanceof l.PDFTextField ? [[name, '']] : [],
+  );
+  const all = {
+    ...{ ...totals, ...(Object.fromEntries(emptied) as Record<string, string>) },
+    ...{ ...fields, ...numbersIn(l, b, fields, seen) },
+  };
   for (const name of Object.keys(all)) {
     const { acroField } = form.getField(name);
     for (const { dict } of [acroField, ...acroField.getWidgets()])
       free.set(dict, [...(free.get(dict) ?? []), ...OF_FIELD, ...(isKept ? [] : ['DA'])]);
   }
-  same(l, a, b, free);
+  for (const name of Object.keys(fields)) {
+    const [x, y] = [a, b].map((pdf) => pdf.getForm().getField(name));
+    if (isAdded || x === undefined || !x.isReadOnly()) continue;
+    // Closed by a signature that is gone, it may be open now, and nothing else of its kind may be another one.
+    if (!closedBy(l, was, name) || y === undefined) throw failed(`"${name}" was closed by the form`);
+    if (x.acroField.getFlags() !== (y.acroField.getFlags() | 1)) throw failed(`"${name}" is another field`);
+    free.set(x.acroField.dict, [...(free.get(x.acroField.dict) ?? []), 'Ff']);
+  }
+  same(l, a, b, free, out.whole);
   return all;
 }
 
@@ -67,6 +100,7 @@ function same(
   a: PDFDocument,
   b: PDFDocument,
   free: ReadonlyMap<PDFDict, readonly string[]>,
+  gone: ReadonlySet<PDFDict> = new Set(),
 ): void {
   const pairs = new Map<PDFRef, PDFRef>();
   const open: [PDFObject | undefined, PDFObject | undefined, string][] = [
@@ -93,13 +127,21 @@ function same(
     }
     [x, y] = [a.context.lookup(x), b.context.lookup(y)];
     if (x === undefined && y === undefined) continue;
+    // What is gone may still be named by the tags of its page, and there is nothing behind that name.
+    if (x instanceof l.PDFDict && gone.has(x) && y === undefined) continue;
     if (x instanceof l.PDFDict && y instanceof l.PDFDict) dicts(x, y, path, free.get(x) ?? []);
     else if (x instanceof l.PDFArray && y instanceof l.PDFArray) {
-      if (x.size() !== y.size()) throw differs(path);
-      for (let i = 0; i < x.size(); i++) open.push([x.get(i), y.get(i), `${path}[${i}]`]);
+      const from = path.endsWith('/Annots') ? without(l, x, gone) : x.asArray();
+      if (from.length !== y.size()) throw differs(path);
+      for (const [i, o] of from.entries()) open.push([o, y.get(i), `${path}[${i}]`]);
     } else if (x instanceof l.PDFStream && y instanceof l.PDFStream) {
       dicts(x.dict, y.dict, path, ['Length']);
       if (!Buffer.from(x.getContents()).equals(y.getContents())) throw differs(path);
     } else if (x === undefined || y === undefined || x.toString() !== y.toString()) throw differs(path);
   }
 }
+const without = (l: Library, all: PDFArray, gone: ReadonlySet<PDFDict>): PDFObject[] =>
+  all.asArray().filter((_, i) => {
+    const d = all.lookup(i);
+    return !(d instanceof l.PDFDict && gone.has(d));
+  });

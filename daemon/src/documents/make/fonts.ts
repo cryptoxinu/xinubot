@@ -20,6 +20,10 @@ const IN_THE_CHECKOUT: Readonly<Record<Face, string>> = {
   ...{ italic: 'LiberationSans-Italic.ttf', both: 'LiberationSans-BoldItalic.ttf' },
 };
 
+/** Signs of currencies that Arial lacks, such as those of the lira, the rouble and the rupee. Its licence is an open one. */
+const WITH_SIGNS = join(ON_THE_MAC, 'STIXTwoText.ttf');
+export const signsFile = (): Buffer | null => (existsSync(WITH_SIGNS) ? readFileSync(WITH_SIGNS) : null);
+
 export function fontFile(face: Face): Buffer {
   const own = join(ON_THE_MAC, OF_THE_MAC[face]);
   if (existsSync(own)) return readFileSync(own);

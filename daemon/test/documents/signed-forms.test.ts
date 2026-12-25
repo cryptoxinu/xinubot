@@ -1,28 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PDFDict, PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
-import type { JsonObject } from '@xinu/proto';
+import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
 import type { FieldValues } from '../../src/documents/pdf/change.ts';
 import { checkFilled } from '../../src/documents/pdf/compare.ts';
 import { ownersPart, valuesIn } from '../../src/documents/pdf/read.ts';
-import { type Change, carryOut } from '../../src/documents/work.ts';
-import { readFile, refuses, tagOf } from './support/books.ts';
+import { readFile, refuses } from './support/books.ts';
+import { asks, carried, fill } from './support/hands.ts';
 import { keepToLookAt, madeForm } from './support/made.ts';
 import { WITH_REAL, officeForm, realForm, signedForm, signer } from './support/signed.ts';
 
-/** The change by one step and its check by the other one, as two processes do it. */
-async function carried(old: Buffer, change: Change): Promise<{ next: Buffer; answer: JsonObject }> {
-  const given = { name: 'a.pdf', tag: tagOf(old) };
-  const work = { is: 'write', change } as const;
-  const { made, stated, answer } = await carryOut({ files: { input: given }, work }, () => old);
-  assert.ok(made !== undefined && stated !== undefined);
-  await carryOut({ files: { input: given, next: given }, work: { is: 'check', change }, stated }, (name) =>
-    name === 'next' ? made : old,
-  );
-  return { next: made, answer };
-}
-const fill = (old: Buffer, fields: FieldValues): ReturnType<typeof carried> =>
-  carried(old, { op: 'fill', fields });
 const LEFT_OUT = 'Filled in a copy. The publisher’s own signature is not in the copy.';
 const KEPT = 'Filled in a copy. The publisher’s own signature is still in it, and it holds.';
 const TO_SIGN = 'Nothing was signed. The signature and its date are for the owner to fill in.';
@@ -167,16 +153,6 @@ describe('pdf.publisher', () => {
 });
 
 describe('pdf.signed', () => {
-  it('what a person has signed, and what a publisher has closed, is never filled', async (t) => {
-    const sign = signer(t);
-    for (const [o, words] of [
-      [{ as: 'person', isSeen: true }, /somebody has signed/],
-      [{ as: 'person' }, /somebody has signed/],
-      [{ as: 'certified', allows: 1 }, /allows no change/],
-      [{ as: 'certified', isSeen: true, locks: true }, /somebody has signed/],
-    ] as const)
-      await refuses(fill(await signedForm(sign, o), { name: 'x' }), words, 'needs_app');
-  });
   it('it is read, and its pages go into a new file without the signature, which is told', async (t) => {
     const old = await signedForm(signer(t), { as: 'person', isSeen: true });
     assert.match((await readFile(old, { part: 'text' })).text ?? '', /garden plot/);
@@ -224,18 +200,6 @@ describe('pdf.owners', () => {
     assert.match(text, /"size" one of "small", "large": empty/);
   });
 
-  /** A form with these captions, each above its field. */
-  const asks = (captions: readonly string[], more: Record<string, string> = {}): Promise<Buffer> =>
-    madeForm((pdf) => {
-      const [page, form] = [pdf.getPage(0), pdf.getForm()];
-      captions.forEach((words, i) => {
-        const [x, y] = [50 + (i % 3) * 180, 440 - Math.floor(i / 3) * 48];
-        page.drawText(words, { x, y: y + 20, size: 8 });
-        form.createTextField(`q${i}`).addToPage(page, { x, y, width: 120, height: 16 });
-      });
-      for (const [name, text] of Object.entries(more)) form.getTextField(name).setText(text);
-      form.updateFieldAppearances();
-    });
   it('initials and other words for a name by hand are for the owner too, in four languages', async () => {
     const theirs = [
       ...[
@@ -338,40 +302,6 @@ describe('pdf.owners', () => {
       'needs_app',
     );
   });
-  it('above a name that is typed in as a signature nothing is changed any more', async () => {
-    const words = ['Amount', 'Signature'];
-    const says = /"q1" is filled in already, .+ signature whose writer never saw it/;
-    for (const typed of [
-      ...['Robin Example', 'gez. Anna Muster', 'gezeichnet Anna Muster', 'Signed by Anna Muster'],
-      ...['Digitally signed by Anna Muster', 'Electronic signature: Anna Muster', '/s/ Anna Muster'],
-      ...['Anna Muster (signature)', '\u2713', 'x'],
-    ]) {
-      const old = await asks(words, { q0: '100', q1: typed });
-      await refuses(fill(old, { q0: '9999' }), says, 'needs_app');
-    }
-    for (const placeholder of [
-      ...['Sign here', '______', '', 'Signature of applicant', 'Please sign here', 'X ______'],
-      ...['Hier unterschreiben', 'Unterschrift Arbeitnehmer', 'Firme aqu\u00ed', 'Signez ici'],
-    ])
-      await fill(await asks(words, { q0: '100', q1: placeholder }), { q0: '200' });
-  });
-  it('a day of the signature that is filled in counts as one, alone or with the name', async () => {
-    for (const [caption, typed] of [
-      ['Datum, Unterschrift', '1.12.2026 Anna Muster'],
-      ['Date and signature', 'Anna Muster, 1 Dec 2026'],
-      ['Date of signature', '2026-12-01'],
-    ] as const) {
-      const old = await asks(['Amount', caption], { q0: '100', q1: typed });
-      await refuses(fill(old, { q0: '9999' }), /"q1" is filled in already/, 'needs_app');
-    }
-    for (const typed of ['TT.MM.JJJJ', 'dd/mm/yyyy', ''])
-      await fill(await asks(['Amount', 'Date of signature'], { q0: '100', q1: typed }), { q0: '200' });
-    // The words say it, wherever they stand.
-    const old = await asks(['Amount', 'Remarks'], { q0: '100', q1: 'Digitally signed by Anna Muster' });
-    await refuses(fill(old, { q0: '9999' }), /"q1" is filled in already/, 'needs_app');
-    const other = await asks(['Amount', 'Remarks'], { q0: '100', q1: 'The lease was signed by both.' });
-    await fill(other, { q0: '9999' });
-  });
   it('the block at the end of a contract is for the owner, and the lines beside it are not', async () => {
     const old = await madeForm((pdf) => {
       const [page, form] = [pdf.getPage(0), pdf.getForm()];
@@ -402,39 +332,6 @@ describe('pdf.owners', () => {
     for (const name of ['a', 'b', 'd', 'f'])
       await refuses(fill(old, { [name]: 'Ana' }), /only the owner fills in/, 'needs_app');
     await fill(old, { c: 'Ana Moreau', e: '100' });
-  });
-});
-
-describe('pdf.hidden_signature', () => {
-  it('a signature that lies within its field is found, also beside the rights that a publisher gave', async (t) => {
-    const within = (pdf: PDFDocument): void => {
-      const { context } = pdf;
-      const range = {
-        Type: 'Sig',
-        Filter: 'Adobe.PPKLite',
-        ByteRange: [0, 1, 2, 3],
-        Contents: PDFString.of('x'),
-      };
-      const parent = context.register(context.obj({ FT: 'Sig', T: PDFString.of('person') }));
-      const widget = {
-        Type: 'Annot',
-        Subtype: 'Widget',
-        Parent: parent,
-        Rect: [50, 300, 200, 330],
-        V: range,
-      };
-      const ref = context.register(context.obj(widget));
-      context.lookup(parent, PDFDict).set(PDFName.of('Kids'), context.obj([ref]));
-      pdf.getForm().acroForm.addField(parent);
-      pdf.getPage(0).node.addAnnot(ref);
-    };
-    const sign = signer(t);
-    for (const old of [
-      await signedForm(sign, { as: 'usage', more: within }),
-      await signedForm(sign, { as: 'certified', more: within }),
-      await madeForm(within),
-    ])
-      await refuses(fill(old, { name: 'Ana' }), /somebody has signed this PDF/, 'needs_app');
   });
 });
 

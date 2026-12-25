@@ -12,6 +12,8 @@ export interface Signatures {
   certified: Certified | null;
   /** How many others there are: of persons, of witnesses of the time, and any whose sense is not clear. */
   others: number;
+  /** The fields, or the places of a field, that hold one of those. */
+  persons: { field: PDFDict; signature?: PDFDict }[];
 }
 export interface Certified {
   signature: PDFDict;
@@ -57,6 +59,7 @@ export function signaturesIn(l: Library, pdf: PDFDocument, bytes: Buffer): Signa
   const usage = new Set([byPerms('UR'), byPerms('UR3')].filter((d) => d !== undefined));
   const certification = byPerms('DocMDP');
   const others = new Set<PDFDict>();
+  const persons: Signatures['persons'] = [];
   let field: PDFDict | null = null;
   const objects: PDFDict[] = [];
   const open = pdf.context.enumerateIndirectObjects().map(([, o]) => o);
@@ -68,14 +71,19 @@ export function signaturesIn(l: Library, pdf: PDFDocument, bytes: Buffer): Signa
     for (const [, x] of o.entries()) open.push(x);
   }
   for (const d of objects) {
+    const held = at(l, d, 'V');
+    const isHeld =
+      held instanceof l.PDFDict && (held === certification || held.has(l.PDFName.of('ByteRange')));
+    if (isHeld && held === certification) field = d;
+    else if (isHeld || (held !== undefined && String(at(l, d, 'FT')) === '/Sig'))
+      persons.push({ field: d, ...(held instanceof l.PDFDict ? { signature: held } : {}) });
     if (String(at(l, d, 'FT')) === '/Sig' || d.has(l.PDFName.of('ByteRange'))) {
       const isField = !d.has(l.PDFName.of('ByteRange'));
       const signature = isField ? at(l, d, 'V') : d;
       if (!(signature instanceof l.PDFDict)) {
         // A value that is no signature in a field for one says nothing good.
         if (signature !== undefined) others.add(d);
-      } else if (signature === certification) field = isField ? d : field;
-      else {
+      } else if (signature !== certification) {
         const by = transforms(l, pdf, signature);
         if (!isField && (by.has('UR') || by.has('UR3'))) usage.add(signature);
         else if (!usage.has(signature)) others.add(signature);
@@ -97,6 +105,7 @@ export function signaturesIn(l: Library, pdf: PDFDocument, bytes: Buffer): Signa
             ...{ allows: allows instanceof l.PDFNumber ? allows.asNumber() : 2, locks: by.has('FieldMDP') },
           },
     others: isMissed ? Math.max(1, others.size) : others.size,
+    persons,
   };
 }
 /** Whether a field shows something on a page: it has a size and is not hidden. */
@@ -145,6 +154,41 @@ export function holds(l: Library, bytes: Buffer, length: number, signature?: PDF
     // Not written as this reads it, so nothing is proven.
     return false;
   }
+}
+
+/** Who has signed, in the words of the signature or of its certificate. They are the signer's own and prove nothing. */
+export function signerOf(l: Library, signature: PDFDict): string | null {
+  const name = at(l, signature, 'Name');
+  const said = name instanceof l.PDFString || name instanceof l.PDFHexString ? name.decodeText().trim() : '';
+  if (said !== '') return said;
+  const contents = at(l, signature, 'Contents');
+  if (!(contents instanceof l.PDFHexString || contents instanceof l.PDFString)) return null;
+  try {
+    const [, content] = inside(next(Buffer.from(contents.asBytes())), SEQUENCE);
+    const parts = inside(inside(content, FIRST)[0], SEQUENCE);
+    const certificates = parts.find((p, i) => i > 2 && p.tag === FIRST);
+    const all = inside(certificates, FIRST).map((c) => new X509Certificate(c.all));
+    const own = all.find((c) => !c.ca) ?? all[0];
+    return /^CN=(.+)$/m.exec(own?.subject ?? '')?.[1]?.trim() ?? null;
+  } catch {
+    // Written in another way than is read here, so nobody is named.
+    return null;
+  }
+}
+
+/** Bends that a hand draws. A frame with round corners has fewer. */
+const LEAST_CURVES = 6;
+/** Whether the picture of a field draws something else than letters and a frame, as a program for signing puts it there. */
+export function drawsByHand(l: Library, widget: PDFDict): boolean {
+  const all = at(l, widget, 'AP');
+  const picture = all instanceof l.PDFDict ? at(l, all, 'N') : undefined;
+  if (!(picture instanceof l.PDFStream)) return false;
+  const text = (
+    picture instanceof l.PDFRawStream
+      ? Buffer.from(l.decodePDFRawStream(picture).decode())
+      : Buffer.from(picture.getContents())
+  ).toString('latin1');
+  return /\sDo\b|\bBI\s/.test(text) || (text.match(/[\d.]\s+[cvy]\s/g)?.length ?? 0) >= LEAST_CURVES;
 }
 
 interface Der {

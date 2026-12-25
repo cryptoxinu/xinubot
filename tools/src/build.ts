@@ -41,8 +41,11 @@ const fromDaemon = createRequire(join(ROOT, 'daemon/package.json'));
 const WASM = ['web-tree-sitter/web-tree-sitter.wasm', 'tree-sitter-bash/tree-sitter-bash.wasm'].map((path) =>
   fromDaemon.resolve(path),
 );
-/** How PDF files number the letters of some scripts. */
-const CMAPS = join(dirname(fromDaemon.resolve('pdfjs-dist/package.json')), 'cmaps');
+/** How PDF files number the letters of some scripts, and the readers of scanned pictures with their licences. */
+const PDFJS = dirname(fromDaemon.resolve('pdfjs-dist/package.json'));
+const OF_SCANS = ['jbig2.wasm', 'openjpeg.wasm', 'LICENSE_JBIG2', 'LICENSE_OPENJPEG'].flatMap((name) =>
+  name.startsWith('LICENSE') ? [name, name.replace('_', '_PDFJS_')] : [name],
+);
 
 /** A package written as CommonJS asks for Node's own modules with `require`, which a module file does not have. */
 const REQUIRE = `import { createRequire as xinuRequire } from 'node:module';
@@ -88,7 +91,8 @@ export async function buildBundles(o: {
   const files = [
     ...FILES.map(([from, name]) => ({ from: join(ROOT, from, name), name })),
     ...WASM.map((from) => ({ from, name: basename(from) })),
-    { from: CMAPS, name: 'cmaps' },
+    { from: join(PDFJS, 'cmaps'), name: 'cmaps' },
+    ...OF_SCANS.map((name) => ({ from: join(PDFJS, 'wasm', name), name: join('wasm', name) })),
   ];
   for (const { from, name } of files) {
     const to = join(o.outDir, name);

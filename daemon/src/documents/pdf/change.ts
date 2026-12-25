@@ -11,20 +11,29 @@ import type {
 import { short } from '../answer.ts';
 import { format } from '../decimal.ts';
 import { DocFault, needsApp, wrong } from '../limits.ts';
-import { fontFile } from '../make/fonts.ts';
+import { fontFile, signsFile } from '../make/fonts.ts';
 import { hasFromRight } from '../make/letters.ts';
 import { readsFonts } from '../make/pdf.ts';
 import type { StatedSpan } from '../verify.ts';
-import { type Calculated, type Pictures, workOut } from './calculate.ts';
+import { type Calculated, workOut } from './calculate.ts';
 import { givenTo, seenFor, shownAs } from './held.ts';
 import { leaveOut } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
-import { type OwnersPart, isInvitation, isSignedAs } from './owners-fields.ts';
+import { type OwnersPart, isSignedAs, whoIn } from './owners-fields.ts';
+import type { FormAround } from './read.ts';
 import { lookOf, scriptOf, setsInXfa, textIn } from './scripts.ts';
-import { type Signatures, holds, isSigned, signaturesIn } from './signatures.ts';
+import { type Signatures, holds, signaturesIn } from './signatures.ts';
+import {
+  closedBy,
+  isOfPerson,
+  outOf,
+  requireOrder,
+  standingIn,
+  takeOut,
+  toSignAgain,
+  unsureOf,
+} from './take-out.ts';
 
-const SIGNED =
-  'somebody has signed this PDF, and any change would break the signature. Ask for a copy without it, or let the owner do it where they signed';
 /** In the words of the owner's answer. */
 const LEFT_OUT = 'Filled in a copy. The publisher\u2019s own signature is not in the copy.';
 const KEPT = 'Filled in a copy. The publisher\u2019s own signature is still in it, and it holds.';
@@ -45,6 +54,8 @@ export interface ChangedPdf {
   named?: string[];
   /** Fields that programs for PDF count as another number than it was done here. */
   apart?: string[];
+  /** Signatures that are not in the copy, one line each, with what stood there. */
+  takenOut?: string[];
 }
 
 const MOST_NAMES = 40;
@@ -56,36 +67,36 @@ function staysWhole(l: Library, pdf: PDFDocument, bytes: Buffer, s: Signatures):
   // A form that is described twice would show its fields empty in Adobe's programs, which look at the older one (XFA).
   if (pdf.catalog.getAcroForm()?.dict.has(l.PDFName.of('XFA')) === true) return false;
   if (s.isOpened) return false;
-  return s.certified === null || (!s.certified.locks && holds(l, bytes, bytes.length, s.certified.signature));
-}
-function requireOpen({ others, certified }: Signatures): void {
-  if (others > 0) throw needsApp(SIGNED);
-  if (certified !== null && certified.allows < 2)
-    throw needsApp('whoever has published this PDF has closed it with their signature: it allows no change');
+  const { certified } = s;
+  if (certified === null) return true;
+  return certified.allows > 1 && !certified.locks && holds(l, bytes, bytes.length, certified.signature);
 }
 
 /**
  * Fills fields of a form. All is added behind the last byte, or written as a file of its own where the form comes with a
- * signature of its publisher or with its older description (XFA). `owners`: fields that take nothing from a bot.
- * `pictures`: what each field shows on its page.
+ * signature of its publisher, with its older description (XFA) or with a signature that goes (R-548). `around`: what the
+ * pages say of the fields. `mayUnsign`: the owner has told the bot to change this very form.
  */
 export async function fillPdf(
   bytes: Buffer,
   values: FieldValues,
-  owners: ReadonlyMap<string, OwnersPart> = new Map(),
-  pictures: Pictures = new Map(),
+  around: FormAround,
+  mayUnsign = false,
 ): Promise<ChangedPdf> {
+  const { owners, pictures } = around;
   const l = await library();
   let pdf = await loaded(l, bytes, true);
   const signatures = signaturesIn(l, pdf, bytes);
-  requireOpen(signatures);
   if (pdf.catalog.getAcroForm() === undefined)
     throw new DocFault(
       'unsupported',
       'the PDF has no form to fill. It only looks like one; the owner has to write on it in a viewer',
     );
-  const isAdded = staysWhole(l, pdf, bytes, signatures);
-  if (!isAdded && signatures.certified?.isSeen === true) throw needsApp(SIGNED);
+  const isWhole = staysWhole(l, pdf, bytes, signatures);
+  const standing = standingIn(l, pdf, signatures, around, isWhole);
+  requireOrder(around, standing, mayUnsign);
+  // Behind the old bytes the old signature would still be in the file.
+  const isAdded = isWhole && standing.length === 0;
   const hasOlder = !isAdded && setsInXfa(l, pdf);
   if (!isAdded) {
     pdf = await loaded(l, bytes, false);
@@ -94,15 +105,12 @@ export async function fillPdf(
         'unsupported',
         'the form is one of the old kind (XFA), which only Adobe’s own programs fill',
       );
-    leaveOut(l, pdf, signaturesIn(l, pdf, bytes));
+    const now = signaturesIn(l, pdf, bytes);
+    takeOut(l, pdf, standingIn(l, pdf, now, around));
+    leaveOut(l, pdf, now);
   }
   const form = pdf.getForm();
   const known = form.getFields().map((f) => f.getName());
-  for (const field of form.getFields()) {
-    const typed = field instanceof l.PDFTextField ? (textIn(l, field) ?? '').trim() : '';
-    const isOwners = owners.has(field.getName()) && !isInvitation(typed);
-    if (typed !== '' && (isOwners || isSignedAs(typed))) throw needsApp(isTyped(field.getName()));
-  }
   const unknown = Object.keys(values).filter((name) => !known.includes(name));
   if (unknown.length > 0)
     throw new DocFault(
@@ -115,9 +123,30 @@ export async function fillPdf(
   const snapshot = pdf.takeSnapshot();
   const before = objectsOf(l, pdf);
   const latin = pdf.embedStandardFont(l.StandardFonts.Helvetica);
-  let wide: PDFFont | null = null;
+  const embedded = new Map<typeof fontFile | typeof signsFile, PDFFont>();
+  /** The font that has every letter of the text: the one that each viewer brings, or else one that goes into the file. */
+  const fontFor = async (text: string): Promise<{ font: PDFFont; lacks: string[] }> => {
+    if (lackingIn(latin, text).length === 0) return { font: latin, lacks: [] };
+    let first: { font: PDFFont; lacks: string[] } | undefined;
+    for (const from of [fontFile, signsFile]) {
+      const file = embedded.has(from) ? null : from('regular');
+      if (file !== null) {
+        await readsFonts(pdf);
+        // The whole font: whoever fills on needs letters that are not there yet.
+        embedded.set(from, await pdf.embedFont(file, { subset: false }));
+      }
+      const font = embedded.get(from);
+      const found = font === undefined ? undefined : { font, lacks: lackingIn(font, text) };
+      if (found?.lacks.length === 0) return found;
+      first ??= found;
+    }
+    return first ?? { font: latin, lacks: lackingIn(latin, text) };
+  };
   const fields: FilledField[] = [];
-  const notes = isSigned(signatures) ? [isAdded ? KEPT : LEFT_OUT] : [];
+  const { isOpened, certified } = signatures;
+  const isPublished = isOpened || (certified !== null && (isAdded || !isOfPerson(certified)));
+  const notes = isPublished ? [isAdded ? KEPT : LEFT_OUT] : [];
+  if (standing.length > 0) notes.unshift(toSignAgain(standing), ...unsureOf(standing, around.beside));
   // Drawing a field writes a font of the library into it that the form does not know, and its flags anew, so what stood
   // there comes back.
   const kept = {
@@ -130,25 +159,41 @@ export async function fillPdf(
   // Another size of the letters is a change that no signature of a publisher allows.
   const isKept = isAdded && signatures.certified !== null;
   /** Drawn as the form shows it, and held as the bare number that a program for forms calculates with. */
-  const hold = (name: string, value: string, shown: string): string => {
+  const hold = async (name: string, value: string, shown: string): Promise<string> => {
     const field = form.getTextField(name);
+    const { font, lacks } = await fontFor(shown);
     // A currency without a letter here is left out, and the signs of the number stay as the form has them.
-    const seen = canWrite(latin, shown) ? shown : shown.replaceAll(/\p{L}+\.?|[^\d.,'()%-]/gu, '');
+    const seen = lacks.length === 0 ? shown : shown.replaceAll(/\p{L}+\.?|[^\d.,'()%-]/gu, '');
     field.acroField.setValue(l.PDFHexString.fromText(seen));
-    if (!fits(l, form, name, seen, latin)) notes.push(tooLong(name));
+    if (!fits(l, form, name, seen, font)) notes.push(tooLong(name));
     if (!isKept) keep(name, 'DA');
-    field.updateAppearances(latin);
+    field.updateAppearances(font);
     field.acroField.setValue(l.PDFHexString.fromText(value));
     return seen;
   };
+  for (const { name, text } of standing) {
+    const field = name === undefined ? undefined : form.getFieldMaybe(name);
+    if (name === undefined || !(field instanceof l.PDFTextField)) continue;
+    if (textIn(l, field) !== '') throw needsApp(isStuck(name));
+    if (Object.hasOwn(values, name)) continue;
+    keep(name, 'DA');
+    keep(name, 'Ff');
+    if (!field.isRichFormatted()) field.updateAppearances(latin);
+    fields.push({ name, before: text, after: '' });
+  }
   for (const [name, value] of Object.entries(values)) {
-    const part = owners.get(name);
+    const part = owners.get(name)?.part;
     if (part !== undefined) throw needsApp(isOwners(name, part));
+    // The signature that was just taken out does not come back in another field.
+    const by = typeof value === 'string' && isSignedAs(value) ? whoIn(value) : null;
+    if (by !== null && standing.some((s) => s.who === by)) throw needsApp(readsAsOne(name));
+    const closed = !isAdded && closedBy(l, signatures, name) ? form.getField(name) : null;
+    if (closed?.isReadOnly() === true) closed.disableReadOnly();
     keep(name, 'DA');
     keep(name, 'Ff');
     const { held, ...filled } = set(l, form, name, value);
     if (held !== undefined) {
-      fields.push({ ...filled, after: hold(name, held, filled.after) });
+      fields.push({ ...filled, after: await hold(name, held, filled.after) });
       continue;
     }
     fields.push(filled);
@@ -157,37 +202,29 @@ export async function fillPdf(
       throw needsApp(
         `the text for "${short(name, 80)}" runs from right to left, and its letters cannot be set in a form here. The owner can type it in a program for PDF. Fill in the others without it`,
       );
-    const isLatin = canWrite(latin, filled.after);
-    if (isLatin) {
-      if (!fits(l, form, name, filled.after, latin)) notes.push(tooLong(name));
-      if (!isKept) keep(name, 'DA');
-      continue;
-    }
-    if (wide === null) {
-      await readsFonts(pdf);
-      // The whole font: whoever fills on needs letters that are not there yet.
-      wide = await pdf.embedFont(fontFile('regular'), { subset: false });
-    }
-    const letters = new Set(wide.getCharacterSet());
-    const lacks = [...filled.after].filter((c) => !letters.has(c.codePointAt(0) ?? 0) && !/\s/.test(c));
+    const { font, lacks } = await fontFor(filled.after);
     if (lacks.length > 0)
       throw wrong(
         `"${short(name, 80)}": there is no letter here for ${[...new Set(lacks)].slice(0, 10).join(' ')}`,
       );
-    if (!fits(l, form, name, filled.after, wide)) notes.push(tooLong(name));
+    if (!fits(l, form, name, filled.after, font)) notes.push(tooLong(name));
     if (!isKept) keep(name, 'DA');
+    if (font === latin) continue;
     const field = form.getField(name);
     if (field instanceof l.PDFTextField || field instanceof l.PDFDropdown || field instanceof l.PDFOptionList)
-      field.updateAppearances(wide);
+      field.updateAppearances(font);
   }
   const calculated = workOut(l, pdf, values, pictures);
   for (const { name, value, shown, before } of calculated.worked) {
     keep(name, 'DA');
     keep(name, 'Ff');
-    fields.push({ name, before, after: hold(name, value, shown) });
+    fields.push({ name, before, after: await hold(name, value, shown) });
   }
   notes.push(...saysOf(calculated, hasOlder));
-  const told = { fields, notes, named: [...calculated.not.keys()], apart: calculated.apart };
+  const told = {
+    ...{ fields, notes, named: [...calculated.not.keys()], apart: calculated.apart },
+    takenOut: outOf(standing, around.beside),
+  };
   for (const { name } of fields) {
     const field = form.getField(name);
     if (field.needsAppearancesUpdate()) field.defaultUpdateAppearances(latin);
@@ -252,8 +289,10 @@ function saysOf({ worked, not, set: given, apart, mayReach }: Calculated, hasOld
 }
 const isOwners = (name: string, part: OwnersPart): string =>
   `"${short(name, 80)}" is for ${part === 'date' ? 'the day of the signature' : 'a signature'}, which only the owner fills in. Fill in the others without it`;
-const isTyped = (name: string): string =>
-  `"${short(name, 80)}" is filled in already, and it is for a signature or its day, so whatever is changed now would stand above a signature whose writer never saw it. Ask for the blank form, or let the owner change it`;
+const readsAsOne = (name: string): string =>
+  `the text for "${short(name, 80)}" reads as a signature, which only the owner fills in. Fill in the others without it`;
+const isStuck = (name: string): string =>
+  `the signature in "${short(name, 80)}" is held in a way that cannot be taken out here, so a change would stand above it. Tell the owner so in one sentence and ask for a blank form`;
 const tooLong = (name: string): string =>
   `The text for "${short(name, 80)}" is longer than its field shows. The whole of it is in the field, and on paper its end is missing.`;
 
@@ -308,13 +347,10 @@ const objectsOf = (l: Library, pdf: PDFDocument): Map<PDFRef, string> =>
       .enumerateIndirectObjects()
       .map(([ref, o]) => [ref, o instanceof l.PDFStream ? o.dict.toString() : o.toString()]),
   );
-function canWrite(font: PDFFont, text: string): boolean {
-  try {
-    font.encodeText(text.replaceAll(/\s/g, ' '));
-    return true;
-  } catch {
-    return false;
-  }
+/** The letters of a text that a font does not have. The library writes a question mark for them, without a word. */
+function lackingIn(font: PDFFont, text: string): string[] {
+  const letters = new Set(font.getCharacterSet());
+  return [...text].filter((c) => !letters.has(c.codePointAt(0) ?? 0) && !/\s/.test(c));
 }
 
 /** `held`: the bare number, where the field has the look of one. `after` is then what it shows. */
