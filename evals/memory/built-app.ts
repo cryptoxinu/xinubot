@@ -39,7 +39,9 @@ const WARM = 'What should I look at today?';
 const [LOOK_MS, WAIT_MS] = [20, 60_000];
 /** How long the vectors of the month may take, on a machine that is busy with something else. */
 const VECTORS_MS = 10 * 60_000;
-const ROUND_MS = 20_000;
+const ROUND_MS = 2_000;
+/** The embedder sleeps five minutes after its last use. */
+const AWAKE_MS = 4 * 60_000;
 export const BARS = { direct: { least: 45, within: 10 }, near: { least: 34, within: 6 } };
 
 /** Where the runtime and the files of the daemon are. */
@@ -98,6 +100,8 @@ async function month(t: TestContext, socket: string): Promise<{ data: string; no
       signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
     // The key that signed this is a row of the test, and no phone of the owner's.
     tx.prepare("UPDATE devices SET kind = 'node'").run();
+    // Those of the tests have the number of the real model, and would pass for its own.
+    tx.prepare('DELETE FROM vectors').run();
     // From here on a Xinu Host answers.
     tx.prepare('DELETE FROM host_heard').run();
   });
@@ -250,14 +254,15 @@ export class BuiltApp {
     }
   }
 
-  /** Rows of the month without a vector, read while no daemon runs. */
+  /** Rows that the daemon makes vectors for and that have none, as `missingFrom` in the daemon counts them. */
   #without(): number {
     const db = new DatabaseSync(join(this.#data, 'xinu.db'), { readOnly: true });
     try {
       const row = db
         .prepare(
           `SELECT (SELECT count(*) FROM facts WHERE id NOT IN (SELECT item FROM vectors)) +
-                  (SELECT count(*) FROM chunks WHERE id NOT IN (SELECT item FROM vectors)) AS n`,
+                  (SELECT count(*) FROM chunks WHERE kind NOT IN ('document', 'pending')
+                     AND id NOT IN (SELECT item FROM vectors)) AS n`,
         )
         .get();
       return Number(row?.['n']);
@@ -265,16 +270,24 @@ export class BuiltApp {
       db.close();
     }
   }
-  /** Lets the daemon make the vectors of the month, as it does whenever the embedder is awake and the Mac is calm. */
-  async makeVectors(built: Built, say: (line: string) => void): Promise<void> {
-    const end = performance.now() + VECTORS_MS;
+  /** Waits until the daemon has made the vectors of the month, as it does whenever the embedder is awake. */
+  async vectorsMade(say: (line: string) => void): Promise<void> {
+    const began = performance.now();
+    let asked = began;
+    let last = -1;
     for (let left = this.#without(); left > 0; left = this.#without()) {
-      if (performance.now() > end) throw new Error(`${left} rows still have no vector\n${this.#tail()}`);
-      say(`rows without a vector: ${left}`);
-      await this.start(built);
-      await this.awake();
+      const at = performance.now();
+      if (left !== last) say(`${Math.round((at - began) / 1000)} s: ${left} rows without a vector`);
+      last = left;
+      if (at - began > VECTORS_MS) {
+        const faults = this.#lines.filter((l) => /"level":"(?:error|warn)"/.test(l)).slice(-12);
+        throw new Error(`${left} rows still have no vector\n${faults.join('\n')}\n${this.#tail()}`);
+      }
+      if (at - asked > AWAKE_MS) {
+        asked = at;
+        await this.awake();
+      }
       await setTimeout(ROUND_MS);
-      await this.stop();
     }
   }
 }
@@ -308,9 +321,9 @@ async function main(app: string): Promise<boolean> {
     const folder = join(app, 'Contents', 'Resources', 'daemon');
     const built: Built = { runtime: join(folder, 'xinud'), folder };
     const x = await BuiltApp.make(t);
-    await x.makeVectors(built, console.log);
     await x.start(built);
     await x.awake();
+    await x.vectorsMade(console.log);
     const real = await score(x, 'as built');
     const said = await x.embedderHealth();
     await x.stop();
