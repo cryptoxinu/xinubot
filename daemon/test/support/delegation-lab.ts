@@ -4,6 +4,7 @@ import { delegationModule } from '../../src/bots/delegation/module.ts';
 import { type Task, tasksWhere } from '../../src/bots/delegation/tasks.ts';
 import { runsWhere } from '../../src/engine/rows.ts';
 import type { Action, Run } from '../../src/engine/types.ts';
+import { noticeActs } from '../../src/gateway/ports.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import type { LoopSink } from '../../src/memory/service.ts';
 import { offerOf } from '../../src/policy/approvals.ts';
@@ -45,6 +46,8 @@ export interface DelegationTest extends MemoryTest {
   asks(): Action[];
   /** The owner answers a card on the phone. */
   decide(actionId: string, decision: Exclude<ApprovalDecision, 'deny'>): void;
+  /** The owner presses a button of the last notice with this code. */
+  press(code: string, action: 'answer_now'): void;
   /** What was written for somebody and never asked for is not said any more. */
   forget(): void;
   /** What waits for a digest of memory with its open loops. */
@@ -206,6 +209,22 @@ export async function delegationLab(
         ...{ deviceId: DEVICE, actionId, decision, authority: phone.authority('approval', body) },
         ...(grant === null ? {} : { grant: phone.authority('grant', grant) }),
       });
+    });
+  };
+  x.press = (code, action) => {
+    x.tx((tx) => {
+      const row = tx
+        .prepare(
+          "SELECT id, body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = ? ORDER BY id DESC",
+        )
+        .get([code]);
+      const card = {
+        kind: 'notice',
+        id: String(row?.['id']),
+        body: JSON.parse(String(row?.['body'])) as JsonObject,
+      };
+      noticeActs.get(code)?.act(tx, card as never, action, { deviceId: DEVICE } as never);
+      tx.updateCard(card.id, { state: 'resolved', resolvedBy: DEVICE });
     });
   };
   const isReady = async (): Promise<void> => {

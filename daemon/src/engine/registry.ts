@@ -125,6 +125,8 @@ export interface LinkHooks {
   ended(t: Tx, run: Run): void;
   /** Whether the bot of this run is at work, and in its space. */
   works(t: Tx, run: Run): boolean;
+  /** A word of the owner waits for the end of this run, which tells of a task: shows them that and for what. */
+  wordWaits(t: Tx, run: Run): void;
   /** The owner has said "stop" in this thread: tells them what goes on all the same. */
   stopped(t: Tx, threadId: string): void;
 }

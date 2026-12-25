@@ -121,7 +121,7 @@ export const readTo = (r: Reader, runId: string): number =>
 /** What waits to be read by this run, oldest first. Nothing is marked. */
 export function unread(
   r: Reader,
-  run: Pick<Run, 'id' | 'threadId' | 'link' | 'parentId'>,
+  run: Pick<Run, 'id' | 'threadId' | 'link'>,
   by: ResumedBy | undefined,
 ): Unread[] {
   const news = storedInputs(r, run.id).flatMap((i): Unread[] => {
@@ -191,7 +191,7 @@ export const answeredWords = (e: Entry): string[] =>
  */
 export function ownMessage(
   r: Reader,
-  run: Pick<Run, 'id' | 'threadId' | 'link' | 'parentId'>,
+  run: Pick<Run, 'id' | 'threadId' | 'link'>,
 ): { id: string; seq: number; words: string } | null {
   if (!hearsOwner(run)) return null;
   if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;

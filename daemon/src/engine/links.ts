@@ -14,14 +14,19 @@ export const DEADLINE = 'deadline';
 export const timeUp = (run: Pick<Run, 'link'>): { state: 'cancelled' | 'failed'; reason: string } =>
   isBelow(run) ? { state: 'cancelled', reason: DEADLINE } : { state: 'failed', reason: 'timeout' };
 
-/** Why a run ended whose owner said that it should: one of these, or the device on which they said it. */
-const STOPS = /^(owner|pause|parent|held|sender|stop_word|dev_.*)$/;
+/** Why the news of a task ended: the owner wanted the answer to their next word first. Nothing was stopped by it. */
+export const ANSWER_NOW = 'answer_now';
+/**
+ * Why a run ended that was to end: the owner said so, on that device or with a word, or it lost its right or its place.
+ */
+const STOPS =
+  /^(owner|pause|parent|held|sender|stop_word|purge|archived|left_space|bot_invalid|bot_removed|dev_.*)$/;
 /**
  * The one rule for "this was stopped": by the owner, by a pause or with the work that it belongs to, also when an effect
- * of it is still in doubt. One whose own time was over was not stopped by anybody.
+ * of it is still in doubt. One whose own time was over was not stopped by anybody, nor one that only made room.
  */
 export const wasStopped = (r: { state: unknown; reason: unknown }): boolean =>
-  (r.state === 'cancelled' && r.reason !== DEADLINE) ||
+  (r.state === 'cancelled' && r.reason !== DEADLINE && r.reason !== ANSWER_NOW) ||
   (r.state === 'outcome_unknown' && STOPS.test(String(r.reason)));
 /** What a restore has taken back: it is over, and nothing of it begins again by itself. */
 export const RESTORE = 'restore';
@@ -42,10 +47,10 @@ export const isNews = (run: Pick<Run, 'link'>): boolean => run.link === 'result'
 export const depthOf = (run: Pick<Run, 'link' | 'parentId'>): 0 | 1 =>
   run.parentId === undefined || run.link === 'result' ? 0 : 1;
 /**
- * Whether what the owner writes in its thread is for this run. One that another run began has the depth, the money and the
- * limits of that work, so it leaves their words to the next run, which is theirs.
+ * Whether what the owner writes in its thread is for this run. The news of a task has the depth of that work, so it leaves
+ * their words to the next run, which is theirs. One that waits takes them in and goes on as the owner's (`takesOwner`).
  */
-export const hearsOwner = (run: Pick<Run, 'link' | 'parentId'>): boolean => depthOf(run) === 0;
+export const hearsOwner = (run: Pick<Run, 'link'>): boolean => run.link !== 'report';
 
 /**
  * The runs that end with this one and have not ended yet. With a run that began the work, or tells of it, ends all of its

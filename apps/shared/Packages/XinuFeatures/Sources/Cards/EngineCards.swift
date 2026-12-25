@@ -181,11 +181,12 @@ public enum NoticeModule: CardModule {
         case .keep: "Keep"
         case .raise: "Raise"
         case .open: "Open"
+        case .answerNow: "Answer now"
         case .unknown: nil
         }
       return title.map {
         CardAction(
-          id: action.rawValue, title: $0, style: action == .ack ? .main : .plain,
+          id: action.rawValue, title: $0, style: [.ack, .answerNow].contains(action) ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }

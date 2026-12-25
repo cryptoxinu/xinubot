@@ -88,6 +88,12 @@ import XinuSync
     #expect(ids(other, CardStatus(state: .resolved)) == [])
   }
 
+  @Test func aWordThatWaitsCanBeAnsweredNow() {
+    let waits = Samples.notice("Your message waits.", code: "word_waits", [.answerNow])
+    #expect(ids(waits) == ["answer_now"])
+    #expect(ids(waits, CardStatus(state: .resolved)) == [])
+  }
+
   @Test func aLostFileSaysSoAndNothingMore() {
     let blob = String(repeating: "a", count: 64)
     let there = AttachmentBlock(blob: blob, name: "plan.pdf", mediaType: "application/pdf", size: 9)

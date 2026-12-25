@@ -33,6 +33,7 @@ import type {
 
 export { actionContent } from './freeze.ts';
 export { expectedBackAt } from './rows.ts';
+export { answerNow } from './word-waits.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
 export {
   type LinkHooks,

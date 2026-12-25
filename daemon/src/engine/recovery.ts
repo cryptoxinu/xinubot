@@ -8,7 +8,7 @@ import { RESTORE, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
-import { ALL_READ, endRun, endWork, queueNext } from './run-end.ts';
+import { ALL_READ, endRun, endWork, orAside, queueNext } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
 import { stopMessage, stoppedAllSince } from './stop-words.ts';
@@ -37,7 +37,7 @@ export function recover(e: Engine, t: Tx): Recovered {
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {
     const by = cancelledBy(run) ?? stoppedBy(t, run);
-    if (by !== null) cancelTree(e, t, run, by);
+    if (by !== null) orAside(e, t, run, () => void cancelTree(e, t, run, by));
   }
   if (isPaused(t)) {
     cancelAll(e, t, 'pause');
@@ -45,8 +45,9 @@ export function recover(e: Engine, t: Tx): Recovered {
   }
   const runs: Run[] = [];
   for (const run of stillActive(e, t)) {
-    const next = run.state === 'running' ? takeOver(e, t, run) : null;
-    if (next !== null) runs.push(next);
+    if (run.state !== 'running') continue;
+    const next = orAside(e, t, run, () => takeOver(e, t, run));
+    if (next?.state === 'running') runs.push(next);
   }
   dropOrphans(e, t);
   return { runs, unconfirmed: inFlight.length };
@@ -131,7 +132,7 @@ export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: s
        (SELECT thread_id FROM runs WHERE state IN ('queued', 'running', 'needs_owner'))`,
   );
   for (const { thread_id: threadId } of unread.all()) queueNext(e, t, String(threadId));
-  // A run that does not hear the owner leaves their words to one that its end begins. That one reads them, and ends as well.
+  // The news of a task leaves the words of the owner to a run that its end begins. That one reads them, and ends as well.
   for (let left = active(t); left.length > 0; left = active(t))
     for (const run of left) endRun(e, t, run, { state: 'failed', reason: RESTORE, readTo: ALL_READ });
   return { expired: waiting.length, unconfirmed: inFlight.map((a) => a.id) };

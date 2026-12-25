@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import type { TaskRecord, TasksQuery } from '@xinu/proto';
 import { setLinkHooks } from '../../engine/registry.ts';
 import { begunBy } from '../../engine/links.ts';
+import { WORD_WAITS, answerNow } from '../../engine/word-waits.ts';
+import { onNoticeAction } from '../../gateway/mount.ts';
 import { mountTasks } from '../../gateway/routes/tasks.ts';
 import type { DaemonModule, Host } from '../../host.ts';
 import { idMaker } from '../../ids.ts';
@@ -97,6 +99,10 @@ function build(h: Host, dir: DataDir) {
     cancelTree: (rootId, by) => p.linked().cancelTree(rootId, by),
   });
   setLinkHooks(board);
+  onNoticeAction(WORD_WAITS, (t, card) => {
+    answerNow(t, card);
+    return 'final';
+  });
   registerLinkedInput(new Words(p, () => h.ready(NAME)));
   // What it says of its labels counts beside those of the other parts.
   const loops = (runId: string) => p.store().readTx((r) => openLoops(r, runId));
@@ -116,7 +122,7 @@ function build(h: Host, dir: DataDir) {
   registerFloor('task', 'handoff', null, (a) =>
     a.target['crosses'] === true ? [signature('crossing')] : [],
   );
-  // What only some bots were told is the owner's to pass on (R-526).
+  // What only some bots were told is the owner's to pass on (R-543).
   for (const [tool, operation] of [
     ['consult_bot', 'consult'],
     ['spawn_task', 'spawn'],

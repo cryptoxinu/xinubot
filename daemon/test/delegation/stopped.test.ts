@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { wasStopped } from '../../src/engine/links.ts';
 import type { Run } from '../../src/engine/types.ts';
 import { type DelegationTest, delegationLab, handoff, slowly, spawn } from '../support/delegation-lab.ts';
 import { signed, soon } from '../support/engine-start.ts';
@@ -183,4 +184,59 @@ test('spawn.same_thread: "stop that" later reaches what the same bot began in th
   );
   await x.quiet();
   assert.equal(x.runs("link IN ('result', 'report')").length, 0, 'it knows');
+});
+
+for (const news of ['result', 'report'] as const)
+  test(`stop.waiting_news: "stop" also ends the news that waits behind the run at work (${news})`, async (t) => {
+    const x = await delegationLab(t);
+    const thread = x.chat();
+    const work =
+      news === 'result' ? spawn('A', ['memory']) : handoff('research', { title: 'A', body: 'Do it.' });
+    x.plays('primary', work, says('Started.'));
+    x.plays(news === 'result' ? 'primary/child' : 'research/task', slowly(MINUTE, says('A is ready.')));
+    await x.talk(thread, 'Do A.');
+    const word = x.say(thread, 'And think about B.');
+    x.playsWhen('primary', 'think about B', slowly(10 * MINUTE, says('Never said.')));
+    await soon(x, 'the news waits', () => x.runs(`link = '${news}' AND state = 'queued'`).length === 1);
+    const asked = x.requests('primary').length;
+    x.say(thread, 'stop');
+    await soon(x, 'it has ended', over(x, word));
+    await x.wait(MINUTE);
+    await x.quiet();
+    const [waiting] = x.runs(`link = '${news}'`);
+    assert.equal(waiting?.state, 'cancelled');
+    assert.equal(x.requests('primary').length, asked, 'no model is asked');
+    assert.equal(botWords(x, thread), 1);
+  });
+
+test('stop.told_once: a crash within the stop does not say a second time what goes on', async (t) => {
+  const x = await delegationLab(t);
+  const thread = x.chat();
+  x.plays('primary', handoff('research', { title: 'The market', body: 'Look.' }), says('Given.'));
+  x.plays('research/task', slowly(10 * MINUTE, says('Late.')));
+  await x.talk(thread, 'Give it to research.');
+  x.outside.page.run = () => new Promise(() => undefined);
+  x.plays('primary', calls({ name: 'page', args: { op: 'read' } }));
+  const id = x.say(thread, 'Read the page.');
+  const reads = "SELECT count(*) FROM steps WHERE tool = 'page' AND status = 'started'";
+  await soon(x, 'it reads', () => x.count(reads) === 1);
+  x.say(thread, 'stop');
+  assert.equal(x.run(id).state, 'running', 'its step may still end');
+  await x.crash();
+  await x.wait(MINUTE);
+  assert.equal(x.run(id).state, 'cancelled');
+  const lines = x.messages(thread).filter((m) => m.role === 'system');
+  assert.equal(lines.filter((m) => m.text.startsWith('Stopped. This goes on:')).length, 1);
+});
+
+test('stop.reasons: whatever takes the right or the place of a run counts as a stop when an effect is in doubt', () => {
+  const doubtful = (reason: string | null): boolean => wasStopped({ state: 'outcome_unknown', reason });
+  for (const reason of ['purge', 'archived', 'left_space', 'bot_invalid', 'bot_removed', 'pause', 'dev_1'])
+    assert.ok(doubtful(reason), reason);
+  for (const reason of [null, 'timeout', 'deadline', 'answer_now', 'crash_loop', 'steps'])
+    assert.ok(!doubtful(reason), String(reason));
+  assert.ok(
+    !wasStopped({ state: 'cancelled', reason: 'answer_now' }),
+    'the owner wants the news all the same',
+  );
 });

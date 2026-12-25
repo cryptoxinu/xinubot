@@ -10,7 +10,7 @@ import {
   registerTurnHandler,
 } from '../../src/runtime/turn-handlers.ts';
 import type { Tx } from '../../src/store/index.ts';
-import { allRuns, queueRun, rest, until } from '../support/engine-start.ts';
+import { queueRun, rest, until } from '../support/engine-start.ts';
 import { type LoopTest, loopLab, says, textOf } from '../support/loop-lab.ts';
 import { DEVICE, typed } from '../support/temp-store.ts';
 
@@ -223,28 +223,7 @@ test('handlers.late: after 200 ms the run goes on, and what the handler answers 
   assert.equal(x.script.seen.length, 1);
 });
 
-test('handlers.never: a helper leaves the words of the owner alone, and the run of their own after it takes them', async (t) => {
-  const { x, got } = await lab(t, shows());
-  const parent = x.thread();
-  x.script.add(says('ok'));
-  const above = await x.unattended(parent, 'Ask a helper.');
-  const thread = x.tx((tx) => x.childThread(tx, parent));
-  x.script.add(says('ok'));
-  const { length } = x.script.seen;
-  const id = queueRun(x, { thread, parent: above, attended: true, source: 'owner' });
-  assert.equal(x.say(thread, ASKED), id);
-  const next = (): string | undefined => allRuns(x).find((r) => r.threadId === thread && r.id !== id)?.id;
-  await x.settled(id);
-  await until('the run of the owner', () => next() !== undefined);
-  await x.settled(next() ?? '');
-  assert.deepEqual(
-    got.map((m) => m.runId),
-    [next()],
-  );
-  assert.equal(x.script.seen.length, length + 1, 'the helper alone asked the model');
-});
-
-test('handlers.never: not for the words of another hand, a file, a command line, an automation or a run at work', async (t) => {
+test('handlers.never: not for the words of another hand, a file, a command line, an automation, a helper or a run at work', async (t) => {
   const { x, thread, got, shown } = await lab(t, shows());
   const pasted: MessageBlock = { type: 'text', text: 'Never pay.', inputKind: 'pasted' };
   async function* bytes(): AsyncGenerator<Uint8Array> {
@@ -269,8 +248,13 @@ test('handlers.never: not for the words of another hand, a file, a command line,
   for (const [name, blocks] of Object.entries(mixed)) await passes(name, () => x.sendBlocks(thread, blocks));
   await passes('an automation', () => x.unattended(x.thread(), 'Look at the mail.'));
   // Each of these alone is enough, whoever wrote the words in its thread.
+  const parent = x.thread();
+  x.script.add(says('ok'));
+  const above = await x.unattended(parent, 'Ask a helper.');
+  const child = x.tx((tx) => x.childThread(tx, parent));
   x.limit('automation:primary/aut', 100);
   const runs = [
+    { thread: child, parent: above, attended: true, source: 'owner' },
     { thread: x.thread(), automation: 'aut', attended: true, source: 'owner' },
     { thread: x.thread(), attended: true, source: 'automation' },
   ];

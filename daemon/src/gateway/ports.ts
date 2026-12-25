@@ -239,7 +239,7 @@ export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise',
+  action: 'undo' | 'undo_all' | 'raise' | 'answer_now',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /**

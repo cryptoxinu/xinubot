@@ -3,6 +3,7 @@ import { sayLowDisk } from './disk.ts';
 import { expireDue } from './expiry.ts';
 import { runsWhere } from './rows.ts';
 import type { Run } from './types.ts';
+import { lookAtWords } from './word-waits.ts';
 
 /** Runs at work at the same time. An engineering value, not a setting. */
 const PLACES = 4;
@@ -83,6 +84,7 @@ export class Queue {
     if (e.barrier) return;
     e.ownerDispatch.pass();
     e.lookups.pass();
+    lookAtWords(e);
     for (const run of this.#recovered.values()) {
       this.#recovered.delete(run.id);
       e.workers.startRecovered(run, e.host.room !== 'enough');

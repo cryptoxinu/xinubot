@@ -4,7 +4,7 @@ import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
-import { hearsOwner, isBelow, timeUp } from './links.ts';
+import { ANSWER_NOW, hearsOwner, isBelow, timeUp } from './links.ts';
 import { automationGate, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
@@ -22,6 +22,7 @@ import {
   type Step,
 } from './types.ts';
 import { waitEnd } from './waits.ts';
+import { takesOwner } from './word-waits.ts';
 
 export const LEASE_MS = 30_000;
 const RENEW_MS = 10_000;
@@ -49,6 +50,10 @@ interface Held {
   effects: Set<Promise<unknown>>;
   /** Waits that ended at once, since it last read something new or began a step. */
   idleWaits: number;
+  /** The calls of tools that are under way. */
+  acts: Set<string>;
+  /** It ends as soon as none of them is. */
+  makesRoom: boolean;
   /** One of its own effects ended with nobody knowing the result. */
   unknown: boolean;
   ended: PromiseWithResolvers<void>;
@@ -159,7 +164,7 @@ export class Workers {
         endRun(e, t, waiting, { state: 'out_of_budget', reason: this.#limitName(t, waiting) });
         return null;
       }
-      return { run: this.#goOn(t, waiting), resumed: { ref: wait.ref, by } };
+      return { run: this.#goOn(t, waiting, by), resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
     if (next === null) return false;
@@ -171,7 +176,8 @@ export class Workers {
    * Back to work under a new generation. The time it waited does not count against its deadline. Of a run that another
    * one counts on it does, but for the wait for an approval once that one has ended (R-525).
    */
-  #goOn(t: Tx, run: Run): Run {
+  #goOn(t: Tx, run: Run, by: ResumedBy): Run {
+    if (by === 'owner_message') takesOwner(this.#e, t, run);
     const row = t
       .prepare(
         `SELECT r.waiting_since, p.ended_at FROM runs r LEFT JOIN runs p ON p.id = r.parent_id WHERE r.id = ?`,
@@ -203,6 +209,7 @@ export class Workers {
   #start(run: Run, lowDisk: boolean, resumed?: Resumed, idleWaits = 0): void {
     const held: Held = {
       ...{ run, lowDisk, abort: new AbortController(), steer: new Set(), effects: new Set() },
+      ...{ acts: new Set(), makesRoom: false },
       ...{ idleWaits, unknown: false, ended: Promise.withResolvers<void>() },
       ...(resumed === undefined ? {} : { resumed }),
     };
@@ -324,7 +331,7 @@ export class Workers {
         endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
         return null;
       }
-      return { run: this.#goOn(t, run), resumed: { ref: wait.ref, by: ended } };
+      return { run: this.#goOn(t, run, ended), resumed: { ref: wait.ref, by: ended } };
     }
     e.budget.settleLeft(t, run.id);
     moveRun(t, run, 'needs_owner', {
@@ -350,6 +357,18 @@ export class Workers {
       this.#e.wakes.set(`grace:${runId}`, this.#e.clock.now() + GRACE_MS, () => this.#force(h));
     }
     return h.ended.promise;
+  }
+
+  /** Ends it for the word of the owner that waits behind it, once the act that is under way has come to its end. */
+  makeRoom(runId: string): void {
+    const h = this.#held.get(runId);
+    if (h === undefined) return;
+    h.makesRoom = true;
+    this.#mayEnd(h);
+  }
+  #mayEnd(h: Held): void {
+    if (h.makesRoom && h.acts.size === 0)
+      void this.stop(h.run.id, { state: 'cancelled', reason: ANSWER_NOW });
   }
 
   #force(h: Held): void {
@@ -451,6 +470,7 @@ export class Workers {
         FAULT: fault('after_step_begin');
         if (!('reached' in result)) {
           h.idleWaits = 0;
+          if (s.kind === 'tool') h.acts.add(result.id);
           return result;
         }
         if (!result.ends) throw new LegEnded(result.reached);
@@ -468,6 +488,8 @@ export class Workers {
           also?.(t);
         });
         FAULT: fault('after_step_end');
+        h.acts.delete(stepId);
+        this.#mayEnd(h);
       },
       commit: (fn) =>
         store.tx((t) => {

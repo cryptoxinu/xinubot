@@ -1,11 +1,14 @@
+import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { becomesOwners } from '../store/messages.ts';
 import type { Engine } from './engine.ts';
-import { hearsOwner, isNews, isSilent } from './links.ts';
+import { putNotice } from './health.ts';
+import { ANSWER_NOW, hearsOwner, isNews, isSilent } from './links.ts';
 import { byOwner, linkHooks, sentByEngine } from './registry.ts';
-import { actionsWhere, findRun, isActive, runsWhere } from './rows.ts';
+import { actionsWhere, findRun, isActive, readRun, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
-import type { Action, Run } from './types.ts';
+import { dropWordWaits } from './word-waits.ts';
+import { type Action, LeaseLost, type Run } from './types.ts';
 
 export interface End {
   state: EndState;
@@ -35,8 +38,69 @@ export function endWork(e: Engine, t: Tx, run: Run, how: 'ends' | 'winds_down' |
     ).run([...[e.clock.now(), run.id]]);
 }
 
-/** Ends a run with everything that hangs on it, in one transaction. */
-export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
+/**
+ * Ends a run with everything that hangs on it, in one transaction. When something in it throws, this run alone is set
+ * aside: else it would never end, and every start of the daemon would stop at it.
+ */
+export const endRun = (e: Engine, t: Tx, run: Run, end: End): Run =>
+  orAside(e, t, run, () => endWhole(e, t, run, end));
+
+/** The disk, or a worker that is not the run's any more: that says nothing about the run, and is tried again. */
+const isElsewhere = (error: unknown): boolean =>
+  error instanceof LeaseLost ||
+  (error instanceof XinuError && ['disk_low', 'tool_failed'].includes(error.code));
+
+/** Does something with a run and, if that throws, undoes it and sets the run aside. */
+export function orAside<T>(e: Engine, t: Tx, run: Run, fn: () => T): T | Run {
+  try {
+    return t.savepoint(fn);
+  } catch (error) {
+    if (isElsewhere(error)) throw error;
+    e.log.error('engine.set_aside', error, { run: run.id });
+    return setAside(e, t, run);
+  }
+}
+
+export const BROKEN = 'broken';
+/** The least with which a run is over. Whatever else belongs to its end is tried, each part by itself. */
+function setAside(e: Engine, t: Tx, was: Run): Run {
+  const run = readRun(t, was.id);
+  if (!isActive(run.state)) return run;
+  const tried = (fn: () => void): void => {
+    try {
+      t.savepoint(fn);
+    } catch (error) {
+      if (isElsewhere(error)) throw error;
+      e.log.error('engine.set_aside', error, { run: run.id });
+    }
+  };
+  tried(() => {
+    endWork(e, t, run, 'ends');
+  });
+  tried(() => {
+    e.budget.settleLeft(t, run.id);
+  });
+  tried(() => {
+    e.leases.endOf(t, run.id);
+  });
+  const ended = moveRun(t, run, 'failed', { reason: BROKEN, set: { ...OVER, ended_at: e.clock.now() } });
+  tried(() => {
+    if (readUpTo(t, run, run.state === 'queued' ? ALL_READ : run.inputSeq)) queueNext(e, t, run.threadId);
+  });
+  tried(() => {
+    dropWordWaits(t, run.id);
+    putNotice(t, { code: 'run_broken', text: SET_ASIDE, threadId: run.threadId, runId: run.id });
+  });
+  return ended;
+}
+const SET_ASIDE =
+  'This work could not be ended as it should, so it was set aside as failed. What it had done by then stands. Write here to go on.';
+const OVER = {
+  ...{ lease_owner: null, lease_until: null, wait_ref: null, wait_until: null, waiting_since: null },
+  inputs: '[]',
+};
+
+function endWhole(e: Engine, t: Tx, run: Run, end: End): Run {
   const now = e.clock.now();
   const unknown = actionsWhere(t, "run_id = ? AND state = 'unconfirmed'", [run.id]).length > 0;
   // First, so that no hook and no parent sees an ended run with a live action.
@@ -48,17 +112,18 @@ export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
   const ended = moveRun(t, run, unknown ? 'outcome_unknown' : end.state, {
     ...(end.reason === undefined ? {} : { reason: end.reason }),
     set: {
-      ...{ lease_owner: null, lease_until: null, wait_ref: null, wait_until: null, waiting_since: null },
-      ...{ inputs: '[]', ended_at: now },
+      ...{ ...OVER, ended_at: now },
       ...(end.handledBy === undefined ? {} : { handled_by: end.handledBy }),
     },
   });
   if (unread) queueNext(e, t, run.threadId);
+  dropWordWaits(t, ended.id);
   tellAbove(e, t, ended);
   linkHooks()?.ended(t, ended);
   // Read by nobody: what ended a moment before this run still has to reach the owner. A run that began only to tell of it
   // and could not does not begin again for ever.
-  if (!isSilent(ended) && (!isNews(ended) || isWell(ended))) for (const i of news) tellThread(e, t, ended, i);
+  const goesOn = !isNews(ended) || isWell(ended) || ended.stateReason === ANSWER_NOW;
+  if (!isSilent(ended) && goesOn) for (const i of news) tellThread(e, t, ended, i);
   return ended;
 }
 

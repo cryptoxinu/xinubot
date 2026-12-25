@@ -28786,7 +28786,7 @@ return errors === 0;
 }
 
 const schema259 = {"type":"object","additionalProperties":false,"required":["code","text","actions"],"properties":{"code":{"type":"string"},"text":{"type":"string"},"actions":{"type":"array","items":{"$ref":"#/$defs/NoticeAction"}},"chips":{"type":"array","items":{"$ref":"#/$defs/VaultChip"},"maxItems":200}}};
-const schema260 = {"type":"string","enum":["ack","undo","undo_all","keep","raise","open"]};
+const schema260 = {"type":"string","enum":["ack","undo","undo_all","keep","raise","open","answer_now"]};
 
 function validate808(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -28795,7 +28795,7 @@ if(typeof data !== "string"){
 validate808.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open"))){
+if(!(((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now"))){
 validate808.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema260.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -39200,7 +39200,7 @@ if(typeof data !== "string"){
 validate1055.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open"))){
+if(!(((((((data === "ack") || (data === "undo")) || (data === "undo_all")) || (data === "keep")) || (data === "raise")) || (data === "open")) || (data === "answer_now"))){
 validate1055.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema260.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

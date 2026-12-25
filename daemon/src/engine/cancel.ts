@@ -1,8 +1,8 @@
 import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
-import { markCancelled } from './fence.ts';
-import { endsWith, isBelow, leftAtWork } from './links.ts';
+import { cancelledBy, markCancelled } from './fence.ts';
+import { endsWith, isBelow, isNews, leftAtWork } from './links.ts';
 import { linkHooks } from './registry.ts';
 import { findRun, isActive, runsWhere } from './rows.ts';
 import { type End, endRun, endWork } from './run-end.ts';
@@ -41,7 +41,7 @@ interface Stopped {
  * One run and all that ends with it, in the caller's transaction; of a run that is over, what it left at work. When the
  * owner said "stop", it means the next one of the owner's in this thread too, and what was written up to that word counts
  * as read. What came after it starts the next run. The hard words also end what every other run of the thread had left at
- * work by then, and code says what goes on (R-524).
+ * work by then, and the news that waits to be told, and code says once what goes on (R-524).
  */
 export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
   const stop = stopMessage(t, run.id, run.threadId);
@@ -49,15 +49,17 @@ export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
   const next =
     stop === null || !isActive(run.state)
       ? []
-      : runsWhere(t, "thread_id = ? AND state = 'queued' AND source = 'owner' AND id <> ?", [
-          ...[run.threadId, run.id],
-        ]);
+      : runsWhere(t, "thread_id = ? AND state = 'queued' AND id <> ?", [run.threadId, run.id]).filter(
+          (r) => r.source === 'owner' || (stop.hard && isNews(r) && r.createdAt <= stop.at),
+        );
   const others =
     stop?.hard === true
       ? leftAtWork(t, run.threadId)
           .flatMap((left) => endsWith(t, left))
           .filter((r) => r.createdAt <= stop.at)
       : [];
+  // Marked already: a stop that a crash broke off has said it.
+  const isTold = cancelledBy(run) !== null;
   const below = new Map([...endsWith(t, run), ...others].map((r) => [r.id, r]));
   for (const { id } of [...next, run]) below.delete(id);
   const stopped = [
@@ -65,7 +67,7 @@ export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
     ...[...below.values()].map((r) => cancelOne(e, t, r, { state: 'cancelled', reason: 'parent' })),
     ...(isActive(run.state) ? [cancelOne(e, t, run, end)] : []),
   ];
-  if (stop !== null && stopped.length > 0) linkHooks()?.stopped(t, run.threadId);
+  if (stop !== null && stopped.length > 0 && !isTold) linkHooks()?.stopped(t, run.threadId);
   return stopped;
 }
 

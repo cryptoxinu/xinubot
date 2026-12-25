@@ -1,7 +1,6 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { refusedTo } from '../bots/delegation/rights.ts';
-import { depthOf } from '../engine/links.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
@@ -600,9 +599,7 @@ export class Executor implements ToolExecutor {
   /** The model goes on with the owner's message; the action stays open. */
   #stillWaiting(at: At): Called {
     at.late = 'waiting';
-    // One that another run began does not read that message, and the run that does begins as soon as this one ends.
-    const next = depthOf(at.ctx.run) === 1 ? '; it is answered as soon as you end' : '';
-    const out = said(`still waiting for the answer of the owner, who has written a message meanwhile${next}`);
+    const out = said('still waiting for the answer of the owner, who has written a message meanwhile');
     return this.#settle(at, null, { ...out, isError: false });
   }
 

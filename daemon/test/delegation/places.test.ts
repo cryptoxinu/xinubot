@@ -63,48 +63,19 @@ test('owner.next_run: what the owner writes while a report is told is answered b
   );
 });
 
-test('owner.next_run: a report that waits for the owner makes room for what they write', async (t) => {
+test('owner.next_run: a word in the thread of a child is read by it, and its result tells of it', async (t) => {
   const x = await delegationLab(t);
-  x.tx((tx) => {
-    signed(tx, {
-      ...{ kind: 'bot_permission', key: 'primary.tools.allow', value: ['board'], at: x.clock.now() },
-    });
-  });
-  const thread = x.chat();
-  x.plays('primary', handoff('research', { title: 'It', body: 'Do it.' }), says('Given.'));
-  x.plays('research/task', says('It is done.'));
-  x.plays('primary', calls({ name: 'board', args: { op: 'write', text: 'Done.' } }));
-  await x.talk(thread, 'Give it to research, and note it on the board.');
-  await soon(x, 'the report waits', () => x.asks().length === 1);
-  x.always('primary', (text) =>
-    says(text.includes('What time is it?') ? 'It is noon.' : 'It waits for your word.'),
-  );
-  const from = x.clock.now();
-  const id = x.say(thread, 'What time is it?');
-  await soon(x, 'it is answered', () => x.run(id).state === 'succeeded');
-  assert.ok(x.clock.now() - from < MINUTE);
-  assert.equal(x.run(id).link, undefined);
-  assert.equal(x.messages(thread).at(-1)?.text, 'It is noon.');
-  const told = x.requests('primary').find((r) => r.includes('has written a message meanwhile'));
-  assert.match(told ?? '', /answered as soon as you end/);
-});
-
-test('owner.next_run: a word in the thread of a child is left for the run after it', async (t) => {
-  const x = await delegationLab(t);
-  x.plays('primary', spawn('A', ['memory']), says('Started.'), says('A it is.'));
+  x.plays('primary', spawn('A', ['memory']), says('Started.'), says('A and B it is.'));
   x.plays('primary/child', slowly(5_000, says('A.')));
   await x.talk(x.chat(), 'Split it.');
   await soon(x, 'it is at work', () => x.runs("link = 'spawn' AND state = 'running'").length === 1);
   const [child] = x.runs("link = 'spawn'");
   assert.ok(child);
-  // This thread began with what the child was told, so its next run reads that too.
   x.playsWhen('primary/child', 'And what of B?', says('B too.'));
   const id = x.say(child.threadId, 'And what of B?');
   await x.quiet();
-  assert.notEqual(id, child.id);
-  assert.deepEqual([x.run(id).state, x.run(child.id).state], ['succeeded', 'succeeded']);
-  const asked = x.requests('primary/child').map((r) => r.includes('And what of B?'));
-  assert.deepEqual(asked, [false, true]);
+  assert.equal(id, child.id, 'the owner is told which run answers');
+  assert.equal(x.runs(`thread_id = '${child.threadId}'`).length, 1);
   assert.deepEqual(
     x
       .messages(child.threadId)
@@ -112,6 +83,7 @@ test('owner.next_run: a word in the thread of a child is left for the run after 
       .map((m) => m.text),
     ['A.', 'B too.'],
   );
+  assert.match(x.requests('primary').at(-1) ?? '', /B too\./);
 });
 
 test('child.deadline: a card of a child whose talk has ended stays as long as it says', async (t) => {
