@@ -4,6 +4,7 @@ import { PLACEHOLDERS } from '../redact/patterns.ts';
 import { reading } from '../redact/remembered.ts';
 import { clauses, isOtherTalk, isRemark, isToWhom, undescribed } from './clauses.ts';
 import { cueOf } from './cues.ts';
+import { endOfWords } from './doubt.ts';
 import { figures, withSigns } from './figures.ts';
 import { type Before, contextOf, follows } from './followup.ts';
 import { cardParts, forms } from './forms.ts';
@@ -82,6 +83,8 @@ function merge(found: readonly Found[]): Found[] {
     const plain = Number(isPlainField(last)) - Number(isPlainField(f));
     const surer = plain !== 0 ? plain > 0 : RANK[f.by] > RANK[last.by];
     if (surer) Object.assign(last, { kind: f.kind, field: f.field, by: f.by });
+    // A form is a proof, and more words are another reading.
+    if (surer || f.end > last.end) delete last.doubt;
     last.end = Math.max(last.end, f.end);
   }
   return out;
@@ -239,7 +242,8 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const signed = byWord
     .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))
     .filter((f) => !isMoment(text.slice(f.start, f.end), text))
-    .map((f) => withSigns(list, f));
+    .map((f) => withSigns(list, f))
+    .map((f) => endOfWords(text, f));
   const first = [...byForm, ...signed, ...pairs(list, isMarked), ...cards, ...byNet];
   if (first.length === 0 && before !== undefined) first.push(...follows(said, before));
   let found = merge([...first, ...company(list, first, isMarked)]);

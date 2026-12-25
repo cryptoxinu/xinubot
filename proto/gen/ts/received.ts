@@ -777,6 +777,7 @@ export interface VaultHint {
   user?: string;
   brand?: string;
   ending?: string;
+  doubtful?: boolean;
 }
 
 /** What stands in a message or on a card in the place of a value. Never the value. */

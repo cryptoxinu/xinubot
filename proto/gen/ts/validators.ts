@@ -19030,7 +19030,7 @@ return errors === 0;
 }
 
 const checkVaultHint = validate396;
-const schema160 = {"type":"object","additionalProperties":false,"required":[],"properties":{"user":{"type":"string","maxLength":320},"brand":{"type":"string","maxLength":64},"ending":{"type":"string","maxLength":4}}};
+const schema160 = {"type":"object","additionalProperties":false,"required":[],"properties":{"user":{"type":"string","maxLength":320},"brand":{"type":"string","maxLength":64},"ending":{"type":"string","maxLength":4},"doubtful":{"type":"boolean"}}};
 
 function validate396(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -19039,7 +19039,7 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "user") || (key0 === "brand")) || (key0 === "ending"))){
+if(!((((key0 === "user") || (key0 === "brand")) || (key0 === "ending")) || (key0 === "doubtful"))){
 validate396.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -19107,6 +19107,19 @@ var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.doubtful !== undefined){
+const _errs8 = errors;
+if(typeof data.doubtful !== "boolean"){
+validate396.errors = [{instancePath:instancePath+"/doubtful",schemaPath:"#/properties/doubtful/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

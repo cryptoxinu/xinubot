@@ -15,6 +15,7 @@ import {
   isPasswordWord,
   isTopic,
 } from './cues.ts';
+import { beforeJob, beginning, isBeginning } from './doubt.ts';
 import type { Found, Kind } from './kinds.ts';
 import {
   COSTS,
@@ -127,6 +128,11 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
       [linked, soft, isEmphasis] = [true, false, false];
       continue;
     }
+    if ((cue.want === 'word' || cue.want === 'phrase') && (linked || i === at + 1)) {
+      const last = quotedRun(list, i);
+      if (last > i && !list.slice(i, last + 1).some((x) => IS_RULE.test(bare(x.text))))
+        return span(list, i, last);
+    }
     // After a colon stands the value, whatever its words are.
     if (cue.want === 'word' && /:$/.test(list[i - 1]!.text) && !SAYS_MORE.has(word) && !hasDigit(t.text)) {
       const last = wholeRun(list, i);
@@ -189,7 +195,8 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
     const last = spokenRun(list, i);
     // "The password at Kim's": the name of a sign alone is a word of the sentence.
     if (startsSpoken && cue.want !== 'key' && !soft && (last > i || NUMBER_WORDS.has(word))) {
-      if (cue.want === 'word' || cue.want === 'phrase') return span(list, i, clauseRun(list, last));
+      if (cue.want === 'word' || cue.want === 'phrase')
+        return span(list, linked ? i : beginning(list, at, i), clauseRun(list, last));
       if (last - i >= 2) return span(list, i, last);
     }
     if (cue.want === 'word' && ((linked && !soft) || i === at + 1) && /^\d{1,4}$/.test(trim(t.text))) {
@@ -233,7 +240,13 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
         const spoken = list
           .slice(i, last + 1)
           .some((x) => NUMBER_WORDS.has(bare(x.text)) || SPOKEN_SIGNS.has(bare(x.text)));
-        if (linked || spoken) return withoutAsking(list, last, span(list, i, last));
+        const from = linked ? i : beginning(list, at, i);
+        if (linked || spoken) return withoutAsking(list, last, span(list, from, last));
+      }
+      if (!linked && i === at + 1 && (!taken || isBeginning(word)) && !OTHER_AFTER.has(word)) {
+        const last = beforeJob(list, at);
+        if (last !== undefined && list.slice(i, last + 1).every((x) => cueOf(bare(x.text)) === undefined))
+          return span(list, i, last);
       }
       if (linked && taken) soft = true;
     }
@@ -286,6 +299,17 @@ const isCodeWord = (t: Token, name: string): boolean =>
 const IS = /^(?:is|are|ist|es|est|è|é|lautet|=)$/;
 const IS_RULE =
   /^(?:characters?|letters?|digits?|symbols?|zeichen|caracteres|caractères|caratteri|required|minimum|optional)$/;
+/** `password "open the door and run"`: somebody who sets marks around it says where it ends. */
+const MOST_QUOTED = 12;
+/** `password "is too short"` */
+const SAYS_WRONG = /^(?:is|was|must|has|have|does|should|cannot|can|not|too|incorrect|ist|muss|war|es|debe)$/;
+function quotedRun(list: readonly Token[], from: number): number {
+  const first = list[from]!.text;
+  if (!/^["“„«][\p{L}\d]/u.test(first) || /["”“»]\W*$/.test(first) || SAYS_WRONG.test(bare(first)))
+    return from;
+  const last = list.findIndex((t, i) => i > from && i <= from + MOST_QUOTED && /["”“»]\W*$/.test(t.text));
+  return last < 0 ? from : last;
+}
 /** To the end of the clause, small words included. */
 function wholeRun(list: readonly Token[], from: number): number {
   let last = from;

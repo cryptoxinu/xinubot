@@ -22,6 +22,8 @@ export interface Gathered {
   person?: string;
   /** The item that this puts right, or a piece of which it is. */
   corrects?: string;
+  /** Several words without quotes: `password` may be too long, or `longer` beside it the right one. */
+  isDoubtful?: true;
   /** What could be a value and waits for somebody who reads it. It is no thing, and compared with none. */
   isHeld?: true;
 }
@@ -29,7 +31,10 @@ interface Piece extends Place {
   field: string;
   kind: Kind;
   by: FoundBy;
+  doubt?: NonNullable<Found['doubt']>;
 }
+/** The longer reading of a password in words, beside the shorter one in `password`. It is tried after it. */
+export const LONGER = 'longer';
 
 /** The name of what waits for the reader, or was never read. */
 const HELD_BACK = 'Held back';
@@ -92,16 +97,21 @@ function things(pieces: readonly Piece[], kept: (p: Piece) => string): Gathered[
     const open = lastOf.get(kind);
     const full =
       open?.fields.some((f) => f.name === name || (name === 'user' && f.name === 'password')) ?? true;
-    const field = { ...place, name, secret: isSecret };
+    const { doubt } = p;
+    const fields = [
+      { ...place, end: doubt?.first === undefined ? end : start + doubt.first, name, secret: isSecret },
+    ];
+    if (doubt?.first !== undefined) fields.push({ ...place, name: LONGER, secret: true });
     let mine = open;
     if (mine !== undefined && (!full || isList(kind, name))) {
-      mine.fields.push(field);
+      mine.fields.push(...fields);
       mine.places.push(place);
     } else {
-      mine = { kind, by: p.by, fields: [field], places: [place], title: '' };
+      mine = { kind, by: p.by, fields, places: [place], title: '' };
       out.push(mine);
       lastOf.set(kind, mine);
     }
+    if (doubt !== undefined) mine.isDoubtful = true;
     if (isSecret) byValue.set(value, mine);
   }
   return out;

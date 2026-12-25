@@ -207,9 +207,12 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
   const title = isGeneric(s.kind, String(old['title'])) ? fresh : String(old['title']);
   const places = String(old['places']) === '[]' ? site : String(old['places']);
   const isValue = s.how === 'version' || s.how === 'pending';
+  // A new value has its own doubt or none.
+  const hint = parsed<VaultHint>(old['hint']);
+  if (isValue) delete hint.doubtful;
   return {
     ...{ title, places },
-    hint: { ...parsed<VaultHint>(old['hint']), ...(isValue ? s.hint : {}) },
+    hint: { ...hint, ...(isValue ? s.hint : {}) },
     plain: { ...parsed<object>(old['plain']), ...(isValue ? s.plain : {}) },
   };
 }

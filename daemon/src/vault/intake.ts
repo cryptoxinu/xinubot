@@ -7,6 +7,7 @@ import type { Store } from '../store/index.ts';
 import { type Earlier, earlier, saidBefore } from './earlier.ts';
 import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
+import { endOfWords } from './doubt.ts';
 import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
 import type { SealedItem, Take } from './items.ts';
 import { Late, type Pending } from './late.ts';
@@ -185,7 +186,7 @@ export class Intake {
       const own = withReader(
         // What the reader read may be of an earlier try, so a find is told by its place.
         (byCode[i] ?? []).filter((f) => !drop[i]?.some((d) => d.start === f.start && d.end === f.end)),
-        (more[i] ?? []).filter((f) => isOpen(text, f)),
+        (more[i] ?? []).filter((f) => isOpen(text, f)).map((f) => endOfWords(text, f)),
       );
       return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });

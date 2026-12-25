@@ -23,15 +23,18 @@ export function nameFor(kind: Kind, words: string): string {
   return plain === '' || secretsIn(plain).length > 0 ? KINDS[kind].title : plain;
 }
 
+/** So the bot can ask where the password ends, before it tries it or after it failed. */
+const DOUBTFUL = ', may end sooner';
 /** What a model and a list may see in the place of a value: `[vault: Visa ending 1111]`. */
 export function standIn(kind: Kind, title: string, hint: VaultHint): string {
-  const { user, ending } = hint;
+  const { user, ending, doubtful } = hint;
   const name = nameFor(kind, title);
   const words = [
     `${name}${user === undefined ? '' : `, ${user.replace(/[\][\s]+/g, ' ')}`}`,
     ...(ending === undefined ? [] : [`ending ${ending.replace(/[\][\s]/g, '')}`]),
   ].join(' ');
-  return `[vault: ${secretsIn(words).length > 0 ? name : words}]`;
+  const doubt = doubtful === true ? DOUBTFUL : '';
+  return `[vault: ${secretsIn(words).length > 0 ? name : words}${doubt}]`;
 }
 
 /** The stand-ins of an item in a text, in their order. */

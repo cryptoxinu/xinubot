@@ -18,7 +18,7 @@ import { put } from '../redact/edits.ts';
 import { placeholder } from '../redact/patterns.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { type TextRange, standIn } from './chip.ts';
-import { type Gathered, type Place, brandOf, isMore, valueOf } from './gather.ts';
+import { type Gathered, type Place, LONGER, brandOf, isMore, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
 import { KINDS } from './kinds.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
@@ -258,7 +258,8 @@ function onlyOnce(names: readonly string[], there: ReadonlySet<string>): string[
 function valuesOf(g: Gathered, texts: readonly string[]): VaultField[] {
   const { secret, plain: open, ending } = KINDS[g.kind];
   const names = [...new Set(g.fields.map((f) => f.name))];
-  names.sort((a, b) => [...secret, ...open].indexOf(a) - [...secret, ...open].indexOf(b));
+  const order = [...secret, LONGER, ...open];
+  names.sort((a, b) => order.indexOf(a) - order.indexOf(b));
   return names.map((name) => {
     const parts = g.fields.filter((f) => f.name === name);
     const value = parts
@@ -274,7 +275,10 @@ function valuesOf(g: Gathered, texts: readonly string[]): VaultField[] {
       );
     // A name that is made like a password may be one, so it is shown to nobody.
     const isSecret =
-      secret.includes(name) || isMore(name) || (name === 'user' && isStrong(value) && !isAddress(value));
+      secret.includes(name) ||
+      name === LONGER ||
+      isMore(name) ||
+      (name === 'user' && isStrong(value) && !isAddress(value));
     return { name, secret: isSecret, value, ...(name === ending ? { ending: true } : {}) };
   });
 }
@@ -300,6 +304,7 @@ function outlineOf(
     ...(user === undefined ? {} : { user }),
     ...(brand === undefined ? {} : { brand }),
     ...(isEnding ? { ending: number.slice(-4) } : {}),
+    ...(g.isDoubtful === true ? { doubtful: true } : {}),
   };
   const site = g.kind === 'login' || g.kind === 'membership' ? siteFor(g.title, sites) : undefined;
   return {

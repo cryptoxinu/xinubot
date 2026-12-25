@@ -14,6 +14,11 @@ export interface Found {
   by: FoundBy;
   /** Only a piece of a value: its ending, or a sign that was missing. */
   isPart?: true;
+  /**
+   * Several words without quotes, so nobody can be sure that all of them are the password. `first`: how long the
+   * shorter reading is, which is tried before the longer one.
+   */
+  doubt?: { first?: number };
 }
 
 interface KindRow {

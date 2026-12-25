@@ -38,7 +38,11 @@
       "properties": {
         "user": { "type": "string", "maxLength": 320 },
         "brand": { "type": "string", "maxLength": 64 },
-        "ending": { "type": "string", "maxLength": 4 }
+        "ending": { "type": "string", "maxLength": 4 },
+        "doubtful": {
+          "type": "boolean",
+          "description": "The password stood in several words without quotes, so it may end sooner. A field `longer` holds the longer reading when there are two."
+        }
       }
     },
     "VaultChip": {
