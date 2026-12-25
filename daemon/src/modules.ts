@@ -63,7 +63,8 @@ export const modules = (o: {
   { module: modelControlModule() },
   { module: agentLoopModule() },
   // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
-  { module: claudePlanModule() },
+  // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
+  { module: claudePlanModule({ dataDir: o.dir.root }) },
   { module: botsModule({ dir: o.dir }), whenPaused: true },
   { module: coreToolsModule({ folder: o.dir.root }) },
   { module: coreShellModule({ folder: o.dir.root }) },
