@@ -67,6 +67,16 @@ test('tables.totals: a marked total is left out and named; a word and a subtotal
   assert.equal(formula?.totals, 'maybe', 'a formula that adds, though nothing is stored');
 });
 
+test('tables.totals: a long table of few kinds is looked through for a kind that holds the others', async () => {
+  // More rows than one call takes arguments.
+  const rows = Array.from({ length: 130_000 }, (_, i) => `K${i % 7},${(i * 7919) % 1000}.${i % 10}`);
+  const r = await ask(csv(['Kind,Sum', ...rows].join('\n')), {
+    table: 'Sheet1!A1:B130001',
+    measures: [{ fn: 'count', as: 'n' }],
+  });
+  assert.deepEqual([r.rows, r.exact], [[[{ n: '130000' }]], true]);
+});
+
 test('tables: heads over two rows, a title, columns without a name and names that come twice', async () => {
   const [t] = await tablesIn(
     oneSheet(

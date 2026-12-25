@@ -2,7 +2,7 @@ import type { Column } from './columns.ts';
 import { monthOf } from './dates.ts';
 import type { Grid } from './grid.ts';
 import type { Range } from './refs.ts';
-import { type Row, type Sign, sumsIn } from './sums.ts';
+import { type Figures, type Row, type Sign, sumsIn } from './sums.ts';
 import { addsOwnColumn } from './xlsx/formula.ts';
 
 /** Any of these somewhere in a text, so that most texts are not looked at twice. */
@@ -125,20 +125,11 @@ export function totalsOf(t: TotalsOf): Totals {
   const numbers = t.names
     .map((_, i) => t.column(i))
     .filter((c) => c.info.type === 'number' || c.info.type === 'mixed');
-  const digits = function* (c: Column): Generator<string | null> {
-    for (const at of rows) {
-      const cell = grid.findIn(at, c.column);
-      // A sum that the app stored before its cells changed is a total all the same.
-      const worked = grid.differs.get(cell);
-      const v = worked === undefined ? c.value(cell) : null;
-      yield worked ?? (v?.kind === 'number' ? v.text : null);
-    }
-  };
-  const texts = numbers.map((c) => [...digits(c)]);
-  const found = sumsIn({ columns: texts, count: rows.length, sign: (i) => signs.get(i), isBare, isLess });
+  const figures = numbers.map((c) => figuresOf(grid, rows, c));
+  const found = sumsIn({ columns: figures, count: rows.length, sign: (i) => signs.get(i), isBare, isLess });
   const kinds = new Set<number>();
   sameName(t, signs, where, found.rows, kinds);
-  if (found.rows.every((r) => r === 'data')) sameKind(t, texts, found.rows, where, kinds);
+  if (found.rows.every((r) => r === 'data')) sameKind(t, figures, found.rows, where, kinds);
   const of = (...all: Row[]): number[] =>
     found.rows.flatMap((r, i) => (all.includes(r) ? [rows[i] ?? 0] : []));
   return {
@@ -149,6 +140,25 @@ export function totalsOf(t: TotalsOf): Totals {
     kinds: [...kinds].map((i) => rows[i] ?? 0),
     signs: new Map([...where].map(([i, columns]) => [rows[i] ?? 0, columns])),
   };
+}
+
+function figuresOf(grid: Grid, rows: readonly number[], c: Column): Figures {
+  const values = new Float64Array(rows.length).fill(NaN);
+  let places = 0;
+  rows.forEach((at, i) => {
+    const cell = grid.findIn(at, c.column);
+    // A sum that the app stored before its cells changed is a total all the same.
+    let text = grid.differs.size === 0 ? undefined : grid.differs.get(cell);
+    if (text === undefined) {
+      const v = c.value(cell);
+      if (v.kind !== 'number') return;
+      text = v.text;
+    }
+    values[i] = Number(text);
+    const dot = text.indexOf('.');
+    if (dot >= 0) places = Math.max(places, text.length - dot - 1);
+  });
+  return { values, places };
 }
 
 /**
@@ -204,7 +214,7 @@ const MOST_KINDS = 300;
 /** `World` beside the parts of the world, in each month: one kind of row that is the sum of all others together. */
 function sameKind(
   { grid, rows, range, names }: TotalsOf,
-  numbers: readonly (readonly (string | null)[])[],
+  numbers: readonly Figures[],
   found: Row[],
   where: Map<number, number[]>,
   kinds: Set<number>,
@@ -218,13 +228,13 @@ function sameKind(
       const left = new Map(own.map((i) => [keyOf(i), i]));
       if (left.size !== own.length || left.has('')) return false;
       const totals = new Set(own);
-      return numbers.some((texts) => {
+      return numbers.some(({ values }) => {
         const sums = new Map<string, number>();
         rows.forEach((_, i) => {
-          if (!totals.has(i)) sums.set(keyOf(i), (sums.get(keyOf(i)) ?? 0) + Number(texts[i] ?? 0));
+          if (!totals.has(i)) sums.set(keyOf(i), (sums.get(keyOf(i)) ?? 0) + (values[i] || 0));
         });
         return [...left].every(([k, i]) => {
-          const v = Number(texts[i] ?? NaN);
+          const v = values[i] ?? NaN;
           return Math.abs((sums.get(k) ?? NaN) - v) <= 1e-9 * Math.max(1, Math.abs(v));
         });
       });
@@ -241,16 +251,18 @@ function sameKind(
     if (byKind.size < OFTEN || byKind.size > MOST_KINDS || byKind.size * 1.2 > rows.length) continue;
     // The parts and their sum, each as one row of a small table.
     const all = [...byKind.values()];
-    const sums = numbers.map((texts) => {
-      const places = Math.max(
-        ...texts.map((t) => (t?.includes('.') === true ? t.length - t.indexOf('.') - 1 : 0)),
-      );
-      return all.map((own) => {
-        const has = own.filter((i) => texts[i] != null);
-        const sum = has.reduce((n, i) => n + Number(texts[i]), 0);
-        return has.length === 0 ? null : sum.toFixed(Math.min(places, 6));
-      });
-    });
+    const sums = numbers.map(({ values, places }) =>
+      all.map((own) => {
+        let [sum, isAny] = [0, false];
+        for (const i of own) {
+          const v = values[i] ?? NaN;
+          if (Number.isNaN(v)) continue;
+          sum += v;
+          isAny = true;
+        }
+        return isAny ? sum.toFixed(Math.min(places, 6)) : null;
+      }),
+    );
     const whole = sums.map((s) => s.reduce((n, v) => n + Number(v ?? 0), 0));
     const fits = (k: number): boolean => {
       const same = sums.map(
@@ -277,7 +289,7 @@ function signsIn({ grid, rows, range, names }: TotalsOf): {
   isBare: (i: number) => boolean;
   isLess: (a: number, b: number) => boolean;
 } {
-  const known = new Map<string, Named | null>();
+  const known = new Map<string, { named: Named | null; isWord: boolean }>();
   const signs = new Map<number, Sign>();
   const columns = new Map<number, number[]>();
   const parts: { i: number; column: number; of: string }[] = [];
@@ -296,8 +308,11 @@ function signsIn({ grid, rows, range, names }: TotalsOf): {
       if (column < range.left || column > range.right) continue;
       const k = column - range.left;
       const formula = grid.formulas.size === 0 ? undefined : grid.formulas.get(cell);
-      const own = { sheet: grid.name, row: grid.rowNumber(at), column, name: names[k] ?? '', body };
-      const adds = formula !== undefined && addsOwnColumn(formula, own);
+      const adds =
+        formula !== undefined &&
+        addsOwnColumn(formula, {
+          ...{ sheet: grid.name, row: grid.rowNumber(at), column, name: names[k] ?? '', body },
+        });
       if (adds === true) sign = sign === 'sure' ? sign : 'formula';
       else if (adds === 'perhaps') sign ??= 'name';
       const text = grid.textOf(cell);
@@ -306,14 +321,15 @@ function signsIn({ grid, rows, range, names }: TotalsOf): {
         filled[i] = (filled[i] ?? 0) + 1;
       }
       if (text === null) continue;
-      if (/\p{L}/u.test(text)) {
+      let seen = known.get(text);
+      if (seen === undefined) {
+        seen = { named: signOf(text), isWord: /\p{L}/u.test(text) };
+        if (known.size < 10_000) known.set(text, seen);
+      }
+      const { named, isWord } = seen;
+      if (isWord) {
         worded[k] = (worded[k] ?? 0) + 1;
         if (k < 32) has[i] = (has[i] ?? 0) | (1 << k);
-      }
-      let named = known.get(text);
-      if (named === undefined) {
-        named = signOf(text);
-        if (known.size < 10_000) known.set(text, named);
       }
       if (named === null) continue;
       columns.set(i, [...(columns.get(i) ?? []), k]);

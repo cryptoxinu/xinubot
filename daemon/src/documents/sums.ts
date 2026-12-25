@@ -17,7 +17,13 @@ const MOST_STEPS = 40_000_000;
 /** Totals of totals of totals. */
 const MOST_LEVELS = 6;
 
-/** The numbers of one column in steps of its last decimal place. */
+/** The numbers of one column, NaN where a row has none, and the most decimal places that one of them has. */
+export interface Figures {
+  values: Float64Array;
+  places: number;
+}
+
+/** The same in steps of the last decimal place. */
 class Numbers {
   readonly values: Float64Array;
   readonly isSigned: boolean = false;
@@ -31,20 +37,17 @@ class Numbers {
   readonly #round: number = 1;
   readonly #step: number = 1;
 
-  constructor(texts: Iterable<string | null>, n: number) {
-    this.values = new Float64Array(n).fill(NaN);
-    let [places, i, last, isIndex] = [0, 0, NaN, true];
-    for (const text of texts) {
-      if (text !== null) {
-        const dot = text.indexOf('.');
-        if (dot >= 0) places = Math.max(places, text.length - dot - 1);
-        const v = Number(text);
-        this.values[i] = v;
-        if (v < 0) this.isSigned = true;
-        if (!Number.isNaN(last) && v !== last + 1) isIndex = false;
-        last = v;
-      }
-      i++;
+  constructor({ values, places }: Figures) {
+    this.values = values.slice();
+    const n = values.length;
+    let last = NaN;
+    let isIndex = true;
+    for (let i = 0; i < n; i++) {
+      const v = values[i] ?? NaN;
+      if (Number.isNaN(v)) continue;
+      if (v < 0) this.isSigned = true;
+      if (!Number.isNaN(last) && v !== last + 1) isIndex = false;
+      last = v;
     }
     this.isIndex = isIndex;
     this.#isWhole = places <= MOST_PLACES;
@@ -174,11 +177,14 @@ export interface Found {
   rows: Row[];
 }
 
-const [DATA, SIGNED, OUT] = [0, 1, 2];
+const DATA = 0;
+const SIGNED = 1;
+const OUT = 2;
+type Three = [Float64Array, Float64Array, Float64Array];
+const at = (of: Float64Array | Uint32Array, i: number): number => of[i] ?? 0;
 
 export function sumsIn(o: {
-  /** The numbers of each column as digits, null where a row has none. */
-  columns: readonly Iterable<string | null>[];
+  columns: readonly Figures[];
   count: number;
   sign: (i: number) => Sign | undefined;
   /** The row leaves out what most others name. */
@@ -188,7 +194,7 @@ export function sumsIn(o: {
 }): Found {
   const { count } = o;
   const columns = o.columns
-    .map((texts) => new Numbers(texts, count))
+    .map((c) => new Numbers(c))
     .filter((c) => !c.isIndex)
     .slice(0, MOST_COLUMNS);
   const rows: Row[] = Array.from({ length: count }, () => 'data');
@@ -219,26 +225,46 @@ export function sumsIn(o: {
     return isApart;
   };
   /** The chance of all these columns together, by the two that say the most. */
+  const chances = new Float64Array(columns.length);
   const chanceOf = (i: number, of: readonly number[]): number => {
-    const all = of
-      .map((k) => ({ k, p: columns[k]?.chance(columns[k].at(i)) ?? 1 }))
-      .sort((a, b) => a.p - b.p);
-    const [first] = all;
-    if (first === undefined) return 1;
-    const second = all.find(({ k }) => k !== first.k && areApart(first.k, k));
-    return first.p * (second?.p ?? 1);
+    let first = -1;
+    for (const k of of) {
+      const c = columns[k] as Numbers;
+      chances[k] = c.chance(c.at(i));
+      if (first < 0 || at(chances, k) < at(chances, first)) first = k;
+    }
+    if (first < 0) return 1;
+    let second = -1;
+    for (const k of of)
+      if (k !== first && (second < 0 || at(chances, k) < at(chances, second)) && areApart(first, k))
+        second = k;
+    return at(chances, first) * (second < 0 ? 1 : at(chances, second));
   };
-  const filled = (i: number): number[] =>
-    columns.flatMap((c, k) => (Number.isNaN(c.at(i)) || c.at(i) === 0 ? [] : [k]));
+  const filled = (i: number): number[] => {
+    const all: number[] = [];
+    for (let k = 0; k < columns.length; k++) {
+      const v = (columns[k] as Numbers).at(i);
+      if (!Number.isNaN(v) && v !== 0) all.push(k);
+    }
+    return all;
+  };
 
+  // Every row of a table is tried in both directions, so these are made once.
+  const [own, sums, sizes] = [0, 1, 2].map(() => new Float64Array(columns.length)) as Three;
+  const parts = new Uint32Array(columns.length);
   /** The rows from here on in one direction that add up to this one, best match first. */
   const scan = (i: number, way: 1 | -1, least: number): Match | null => {
-    const own = columns.map((c) => c.at(i));
-    const sums = columns.map(() => 0);
-    const sizes = columns.map(() => 0);
-    const parts = columns.map(() => 0);
-    const canEnd = columns.every((c, k) => Number.isNaN(own[k]) || !c.isSigned);
-    if (own.every((v) => Number.isNaN(v) || v === 0)) return null;
+    let [canEnd, isNothing] = [true, true];
+    for (let k = 0; k < columns.length; k++) {
+      const c = columns[k] as Numbers;
+      const v = c.at(i);
+      own[k] = v;
+      sums[k] = sizes[k] = parts[k] = 0;
+      if (Number.isNaN(v)) continue;
+      if (c.isSigned) canEnd = false;
+      if (v !== 0) isNothing = false;
+    }
+    if (isNothing) return null;
     let best: Match | null = null;
     let rowsSeen = 0;
     for (let j = i + way; j >= 0 && j < count; j += way) {
@@ -247,23 +273,29 @@ export function sumsIn(o: {
       rowsSeen++;
       let isOver = true;
       let off = 0;
-      const same: number[] = [];
+      let isAny = false;
       for (let k = 0; k < columns.length; k++) {
         const c = columns[k] as Numbers;
         const v = c.at(j);
         if (!Number.isNaN(v) && v !== 0) {
-          sums[k] = (sums[k] ?? 0) + v;
-          sizes[k] = (sizes[k] ?? 0) + Math.abs(v);
-          parts[k] = (parts[k] ?? 0) + 1;
+          sums[k] = at(sums, k) + v;
+          sizes[k] = at(sizes, k) + Math.abs(v);
+          parts[k] = at(parts, k) + 1;
         }
-        const [mine, sum, size] = [own[k] ?? NaN, sums[k] ?? 0, sizes[k] ?? 0];
+        const mine = at(own, k);
         if (Number.isNaN(mine)) continue;
-        const fits = c.isSame(sum, mine, size);
+        const sum = at(sums, k);
+        const fits = c.isSame(sum, mine, at(sizes, k));
         if (!fits) off++;
-        else if (mine !== 0 && (parts[k] ?? 0) >= least) same.push(k);
+        else if (mine !== 0 && at(parts, k) >= least) isAny = true;
         if (!(sum > mine) || fits) isOver = false;
       }
-      if (same.length > 0 && (best === null || off < best.off || (off === best.off && best.rows < 2)))
+      if (isAny && (best === null || off < best.off || (off === best.off && best.rows < 2))) {
+        const same = columns.flatMap((c, k) => {
+          const mine = at(own, k);
+          const isPart = mine !== 0 && at(parts, k) >= least;
+          return isPart && c.isSame(at(sums, k), mine, at(sizes, k)) ? [k] : [];
+        });
         best = {
           from: Math.min(i + way, j),
           to: Math.max(i + way, j),
@@ -272,6 +304,7 @@ export function sumsIn(o: {
           off,
           chance: chanceOf(i, same),
         };
+      }
       if ((best?.off === 0 && best.rows > 1) || (canEnd && isOver)) break;
     }
     return best;
@@ -374,11 +407,8 @@ export function sumsIn(o: {
     for (let i = 0; i < count; i++) if (state[i] === DATA) active.push(i);
     const width = columns.length;
     const hits: { i: number; m: Match; way: number }[] = [];
-    let expected = 0;
     for (const i of active) {
       if (isSettled[i] === 1) continue;
-      const chance = chanceOf(i, filled(i));
-      expected += 2 * chance;
       const [up, down] = [scan(i, -1, 2), scan(i, 1, 2)];
       let m = better(up, down, whole(i));
       const isEdge = i === active[0] || i === active.at(-1);
@@ -387,7 +417,9 @@ export function sumsIn(o: {
       if (m !== null) hits.push({ i, m, way });
     }
     const full = hits.filter(({ m }) => m.off === 0);
-    const isSystem = full.length > 1 && isMore(full.length, expected);
+    const expected = (): number =>
+      active.reduce((n, i) => (isSettled[i] === 1 ? n : n + 2 * chanceOf(i, filled(i))), 0);
+    const isSystem = full.length > 1 && isMore(full.length, expected());
     const [first, last] = [active[0], active.at(-1)];
     let isNew = false;
     for (const { i, m, way } of hits) {

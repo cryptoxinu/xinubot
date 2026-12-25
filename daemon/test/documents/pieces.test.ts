@@ -8,10 +8,13 @@ import { readXml } from '../../src/documents/xml.ts';
 
 const strings = ['Lamp', 'Desk', 'a text of more than thirteen signs'];
 const sheetOf = (rows: string): string =>
-  `<?xml version="1.0"?><worksheet xmlns="m"><sheetData>${rows}</sheetData></worksheet>`;
+  `<?xml version="1.0"?><worksheet xmlns="m" xmlns:x="x"><sheetData>${rows}</sheetData></worksheet>`;
 
 /** What the grid holds after the part came in pieces of this size, and how many cells took the short way. */
-async function readIn(xml: string, size: number): Promise<{ cells: unknown[]; short: number }> {
+async function readIn(
+  xml: string,
+  size: number,
+): Promise<{ cells: unknown[]; short: number; hidden: number[] }> {
   const bytes = Buffer.from(xml);
   let short = 0;
   async function* pieces(): AsyncGenerator<Buffer> {
@@ -36,7 +39,7 @@ async function readIn(xml: string, size: number): Promise<{ cells: unknown[]; sh
   grid.each({ top: 1, left: 1, bottom: 99, right: 99 }, (cell, row, column) =>
     cells.push([grid.refOf(cell), grid.value(cell), grid.cell(row, column).formula]),
   );
-  return { cells, short };
+  return { cells, short, hidden: [...grid.hiddenRows] };
 }
 
 const ROWS = [
@@ -49,16 +52,23 @@ const ROWS = [
   // What only looks like a cell.
   '<row r="6"><!-- <c r="A6"><v>9</v></c> --><c r="B6" t="inlineStr"><is><t><![CDATA[<c r="C6"><v>9</v></c>]]></t></is></c><?x <c r="C6"><v>9</v></c> ?><c r="D6"><v>6</v></c></row>',
   '<row r="7"><extLst><c r="A7"><v>9</v></c></extLst><c r="B7"><v>7</v></c></row>',
+  // Rows with more to say, without a number, and without a cell.
+  '<row r="8" spans="1:3" ht="15" x:dyDescent="0.2"><c r="A8"><v>8</v></c></row>',
+  '<row r="9" spans="1:3" hidden="1"><c r="A9"><v>9</v></c></row><row><c r="A10"><v>10</v></c></row>',
+  '<row r="11"/><row r="12" ht="2"></row><row r="14"><c r="A14"><v>14</v></c></row>',
 ].join('');
 
 test('types.pieces: a cell that takes the short way holds what the XML parser would have read', async () => {
   const slow = await readIn(sheetOf(ROWS), 1);
   assert.equal(slow.short, 0);
-  assert.equal(slow.cells.length, 18);
+  assert.equal(slow.cells.length, 22);
+  assert.deepEqual(slow.hidden, [9]);
   assert.ok(!JSON.stringify(slow.cells).includes('"D5"'), 'an empty number of a text is not the first text');
-  for (const size of [2, 3, 7, 16, 33, 64, 100, 257, 1000, 1_000_000])
-    assert.deepEqual((await readIn(sheetOf(ROWS), size)).cells, slow.cells, `pieces of ${size}`);
-  assert.equal((await readIn(sheetOf(ROWS), 1_000_000)).short, 12);
+  for (const size of [2, 3, 7, 16, 33, 64, 100, 257, 1000, 1_000_000]) {
+    const { cells, hidden } = await readIn(sheetOf(ROWS), size);
+    assert.deepEqual([cells, hidden], [slow.cells, slow.hidden], `pieces of ${size}`);
+  }
+  assert.equal((await readIn(sheetOf(ROWS), 1_000_000)).short, 16);
 });
 
 test('types.pieces: XML that is not sound, and a cell in a wrong place, are refused on both ways', async () => {
@@ -70,6 +80,12 @@ test('types.pieces: XML that is not sound, and a cell in a wrong place, are refu
     [sheetOf(`<row r="1">${one}&nbsp;</row>`), /no sound XML/],
     [sheetOf(`<row r="1">${one}${one}</row>`), /occurs twice/],
     [sheetOf(`<row r="1"><c r="A2"><v>1</v></c></row>`), /outside its row/],
+    [sheetOf(`<row r="1">${one}</row><row r="3"><c r="A2"><v>1</v></c></row>`), /outside its row/],
+    [sheetOf(`<row r="2"><c r="A2"><v>1</v></c></row><row r="1">${one}</row>`), /out of order/],
+    [
+      sheetOf(`<row r="1">${one}</row><row r="1048577"><c r="A1048577"><v>1</v></c></row>`),
+      /outside the sheet/,
+    ],
     [sheetOf(`<row r="1"><c r="A1" t="s"><v>3</v></c></row>`), /text that is not there/],
     [sheetOf(`<row r="1"><c r="A1" t="str"><v>${'x'.repeat(1_100_000)}</v></c></row>`), /longer than 1 MB/],
   ];

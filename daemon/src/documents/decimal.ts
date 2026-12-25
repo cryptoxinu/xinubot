@@ -9,6 +9,9 @@ const NUMBER = /^([+-]?)(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d{1,4}))?$/;
 const MAX_POWER = 400;
 export const ZERO: Decimal = { c: 0n, e: 0 };
 
+/** The digits that a spreadsheet keeps, and that a number of the machine holds. */
+const MOST = 15;
+
 const powers: bigint[] = [1n];
 /** Ten to the power of `n`. */
 function ten(n: number): bigint {
@@ -16,8 +19,24 @@ function ten(n: number): bigint {
   return powers[n] ?? 1n;
 }
 
+/** Digits with a point or without, so few that a number of the machine holds them exactly: nearly all there are. */
+function short(text: string): Decimal | null {
+  const from = text.startsWith('-') ? 1 : 0;
+  if (text.length === from || text.length > MOST) return null;
+  let [c, point] = [0, -1];
+  for (let i = from; i < text.length; i++) {
+    const digit = text.charCodeAt(i) - 48;
+    if (digit >= 0 && digit <= 9) c = c * 10 + digit;
+    else if (digit === -2 && point < 0 && i > from && i < text.length - 1) point = i;
+    else return null;
+  }
+  return { c: BigInt(from === 1 ? -c : c), e: point < 0 ? 0 : text.length - point - 1 };
+}
+
 /** Null for a text that is no number. */
 export function parse(text: string): Decimal | null {
+  const known = short(text);
+  if (known !== null) return known;
   const m = NUMBER.exec(text);
   if (m === null) return null;
   const [, sign = '', whole = '', part = '', power = '0'] = m;
@@ -93,7 +112,6 @@ export function isClose(a: Decimal, b: Decimal, slack: number): boolean {
   return off.c === 0n || Number(format(off)) <= slack;
 }
 
-const MOST = 15;
 /**
  * The digits of a number cell. A spreadsheet keeps 15 that count; what a file holds beyond that in a fraction is the
  * noise of its binary form, so 1.1000000000000001 is 1.1. Null for a whole number with more: that is a mark such as a

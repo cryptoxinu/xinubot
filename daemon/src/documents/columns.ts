@@ -49,6 +49,25 @@ class Years {
 
 const spanOf = ({ first, last }: Years): string => (first === last ? first : `${first}-${last}`);
 
+/** What one text could be. */
+interface Said {
+  number: NumberText | null;
+  day: DateText | null;
+  isMonth: boolean;
+  isTruth: boolean;
+}
+function saidBy(text: string): Said {
+  const number = numberText(text);
+  return {
+    number,
+    day: number === null || number.point !== number.comma ? dateText(text) : null,
+    isMonth: /^(?:0[1-9]|1[0-2])\.(?:19|20)\d{2}$/.test(text),
+    isTruth: /^(?:true|false|wahr|falsch)$/i.test(text),
+  };
+}
+/** So many different texts of a column are read once only. */
+const MOST_KNOWN = 10_000;
+
 /** What the texts of a column could be, with a count for each. */
 class Texts {
   all = 0;
@@ -80,6 +99,7 @@ class Texts {
   /** After this many that are neither, no text is looked at closely again: it cannot reach the share. */
   readonly #most: number;
   #neither = 0;
+  readonly #known = new Map<string, Said>();
 
   constructor(rows: number, today: string) {
     this.#today = today;
@@ -89,13 +109,17 @@ class Texts {
   add(text: string): void {
     this.all++;
     if (this.#neither > this.#most) return;
-    const n = numberText(text);
-    if (/^(?:0[1-9]|1[0-2])\.(?:19|20)\d{2}$/.test(text)) this.months++;
-    const day = n === null || n.point !== n.comma ? dateText(text) : null;
-    if (n !== null) this.#number(n);
+    let said = this.#known.get(text);
+    if (said === undefined) {
+      said = saidBy(text);
+      if (this.#known.size < MOST_KNOWN) this.#known.set(text, said);
+    }
+    const { number, day } = said;
+    if (said.isMonth) this.months++;
+    if (number !== null) this.#number(number);
     if (day !== null) this.#day(day);
-    if (n !== null || day !== null) return;
-    if (/^(?:true|false|wahr|falsch)$/i.test(text)) this.truths++;
+    if (number !== null || day !== null) return;
+    if (said.isTruth) this.truths++;
     this.#neither++;
   }
   #number(n: NumberText): void {

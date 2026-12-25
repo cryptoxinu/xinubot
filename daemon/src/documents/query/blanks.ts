@@ -26,6 +26,9 @@ function mergedOver(t: Table, column: number): Map<number, number> {
 export function blanksOf(t: Table, index: number): Blanks | null {
   const { grid } = t;
   const column = t.range.left + index;
+  const isBlank = (cell: number): boolean =>
+    cell < 0 || grid.isError(cell) || grid.textOf(cell)?.trim() === '';
+  if (![...t.rows, ...t.totalRows].some((at) => isBlank(grid.findIn(at, column)))) return null;
   const merged = mergedOver(t, column);
   const cells = new Map<number, number>();
   // A total says a name too, as the region over its products in an outline.
@@ -36,8 +39,7 @@ export function blanksOf(t: Table, index: number): Blanks | null {
   let isAgain = false;
   for (const at of rows) {
     const cell = grid.findIn(at, column);
-    const text = cell < 0 ? '' : grid.shown(cell).trim();
-    if (text === '') {
+    if (isBlank(cell)) {
       const over = merged.get(grid.rowNumber(at)) ?? name;
       if (over >= 0) cells.set(at, over);
       else if (isFirst) isTwice = true;
@@ -46,6 +48,7 @@ export function blanksOf(t: Table, index: number): Blanks | null {
       isFirst = false;
       continue;
     }
+    const text = grid.shown(cell).trim();
     if (grid.textOf(cell) === null) isWord = false;
     if (!isAfterBlank && text === last) isTwice = true;
     if (seen.has(text)) isAgain = true;
