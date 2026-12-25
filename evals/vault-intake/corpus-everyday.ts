@@ -97,7 +97,7 @@ const CLEAN: readonly Row[] = [
 
 const rows = (list: readonly Row[], prefix: string): EverydayCase[] =>
   list.map(([before, text, ...cut], i) => ({
-    ...{ id: `${prefix}-${i + 1}`, set: 'everyday', before, text, cut },
+    ...{ id: `${prefix}-${i + 1}`, set: 'everyday', before, text, cut, tags: [] },
   }));
 
 export const EVERYDAY_CASES: readonly EverydayCase[] = [...rows(SECRET, 'e'), ...rows(CLEAN, 'e-c')];

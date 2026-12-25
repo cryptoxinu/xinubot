@@ -7,6 +7,7 @@ import trace from '../../daemon/test/scripts/ten-turns.json' with { type: 'json'
 import { isMain } from '../../tools/src/lib.ts';
 import { PROVIDERS } from '../live/models/providers.ts';
 import { tokensOf } from '../live/skills/find.ts';
+import { loadOf } from '../live/vault/catch.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { TASKS } from './tasks/manifest.ts';
 
@@ -61,6 +62,7 @@ export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> =
   },
   // What it sends depends on what each model can do, or on what it says.
   tasks: tasksLoad,
+  vault: () => loadOf(),
   models: () => null,
   memory: () => null,
 };

@@ -9,7 +9,8 @@
  *
  * `before` can be missing, one text or a list, oldest first; a text is the owner's. With `"values": [...]`, the secret
  * parts of `text` word for word and `[]` for a clean one, missed and wrong are counted too. `set:<name>` in the place
- * of a file is one of the sets here, `set:dev,hard` two. `--code` leaves the reader out.
+ * of a file is one of the sets here, `set:dev,hard` two. `--code` leaves the reader out. `--steps` prints in place of
+ * the lines what the model that answers would see of each message, for `evals/live/vault`.
  *
  * Every message goes through `Intake.take`, the one call that reads a message with the ones before it, and is stored,
  * so that the next one finds it. The reader is waited for as long as it takes: `late` says that it took longer than the
@@ -36,6 +37,7 @@ import { FakeVault } from '../../daemon/test/support/fake-vault.ts';
 import { CHECK_CASES } from './corpus-check.ts';
 import { EVERYDAY_CASES } from './corpus-everyday.ts';
 import { FRESH_CASES } from './corpus-fresh.ts';
+import { type Step4, isGone, remains } from './gone.ts';
 import { HARD_CASES } from './corpus-hard.ts';
 import { LAST_CASES } from './corpus-last.ts';
 import { READER_CASES } from './corpus-reader.ts';
@@ -81,13 +83,14 @@ interface Line {
 
 const usage = (why: string): never => {
   process.stderr.write(
-    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code]\nSets: dev kept hard hard-kept last round round-kept fresh everyday old-dev old-held check\n`,
+    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code] [--steps]\nSets: dev kept hard hard-kept last round round-kept fresh everyday old-dev old-held check\n`,
   );
   process.exit(2);
 };
 
 const [given = usage('Which messages?'), ...flags] = process.argv.slice(2);
 const isCodeAlone = flags.includes('--code');
+const isForStep5 = flags.includes('--steps');
 
 function messagesOf(name: string): Message[] {
   if (name.startsWith('set:')) {
@@ -238,15 +241,6 @@ async function one(m: Message): Promise<Line> {
   return { ...line, id: m.id, ...(before.length === 0 ? {} : { before }) };
 }
 
-/** Whether every letter and digit of the value lies in what was taken. */
-function isGone(value: string, gone: readonly string[]): boolean {
-  let left = value;
-  for (const part of gone.toSorted((a, b) => b.length - a.length))
-    if (part.includes(value)) return true;
-    else left = left.replace(part, ' ');
-  return !/[\p{L}\d]/u.test(left);
-}
-
 const lines: Line[] = [];
 try {
   if (!isCodeAlone) {
@@ -256,13 +250,38 @@ try {
   for (const m of messages) {
     const line = await one(m);
     lines.push(line);
-    process.stdout.write(`${JSON.stringify(line)}\n`);
+    if (!isForStep5) process.stdout.write(`${JSON.stringify(line)}\n`);
   }
 } finally {
   reader.stop();
   store.close();
   rmSync(root, { recursive: true, force: true });
 }
+
+const takenOf = (l: Line): string[] => [...l.vault.flatMap((v) => v.said), ...l.dropped];
+/** The conversation as it is stored, and what is left in its last message. */
+function step4({ id, before, values = [] }: Message, line: Line): Step4 {
+  const own = [...(line.before ?? [])];
+  const said = before.map((b): Step4['said'][number] =>
+    typeof b === 'string' || b.role === 'owner'
+      ? { role: 'owner', text: own.shift()?.stored ?? '' }
+      : { role: 'bot', text: b.text },
+  );
+  const gone = takenOf(line);
+  return {
+    ...{ id, said: [...said, { role: 'owner', text: line.stored }], values: values.length },
+    missed: values.map((v) => remains(v, gone)).filter((left) => left !== ''),
+    isWrong: values.length === 0 && gone.length > 0,
+  };
+}
+if (isForStep5)
+  process.stdout.write(
+    `${JSON.stringify(
+      messages.flatMap((m, i) => (lines[i] === undefined ? [] : [step4(m, lines[i])])),
+      null,
+      1,
+    )}\n`,
+  );
 
 const times = lines.filter((l) => l.how === 'read').map((l) => l.ms);
 times.sort((a, b) => a - b);
@@ -278,10 +297,11 @@ const known = messages.flatMap((m, i) => {
   return m.values === undefined || line === undefined ? [] : [{ ...m, values: m.values, line }];
 });
 if (known.length > 0) {
-  const taken = (l: Line): string[] => [...l.vault.flatMap((v) => v.said), ...l.dropped];
-  const values = known.flatMap((k) => k.values.map((v) => ({ id: k.id, isGone: isGone(v, taken(k.line)) })));
+  const values = known.flatMap((k) =>
+    k.values.map((v) => ({ id: k.id, isGone: isGone(v, takenOf(k.line)) })),
+  );
   const clean = known.filter((k) => k.values.length === 0);
-  const wrong = clean.filter((k) => taken(k.line).length > 0);
+  const wrong = clean.filter((k) => takenOf(k.line).length > 0);
   const missed = values.filter((v) => !v.isGone);
   const of = (n: number, all: number): string =>
     `${n} of ${all}${all === 0 ? '' : ` (${((100 * n) / all).toFixed(1)} in 100)`}`;
