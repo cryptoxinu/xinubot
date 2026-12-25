@@ -122,6 +122,11 @@ export class Devices implements DeviceService {
     this.#takers.push(fn);
   }
 
+  /** Writes the cards about devices that ended again, line by line. Gives the ids of those that have changed. */
+  retell(t: Tx, line: (was: string) => string): string[] {
+    return this.#newcomers().retell(t, line);
+  }
+
   onVouched(fn: (t: Tx, deviceId: string) => void): void {
     this.#vouched.push(fn);
   }

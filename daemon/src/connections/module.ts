@@ -5,7 +5,7 @@ import { idMaker } from '../ids.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { Bundles } from './bundle.ts';
 import { Calls } from './calls.ts';
-import { namedOfConnections } from './disowned.ts';
+import { namedOfConnections, withoutNames } from './disowned.ts';
 import { Flow } from './flow.ts';
 import { Guides } from './guides.ts';
 import { Health } from './health.ts';
@@ -83,6 +83,9 @@ export function connectionsModule(o: {
       mountAccounts({ connections: () => port, store });
       pauses.register();
       h.extend('devices', (d) => d.onDisowned(namedOfConnections));
+      h.extend('purger', (p) =>
+        p.onAccounts((t, ids) => h.optional('devices')?.retell(t, withoutNames(t, ids)) ?? []),
+      );
       registerSystemJob('connections.renew', 'every@1m', () => access.renewDue());
       registerSystemJob('connections.health', 'every@60m', async () => {
         await port.tidy();
