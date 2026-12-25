@@ -993,6 +993,17 @@
         "version": { "type": "string", "maxLength": 64 }
       }
     },
+    "RulesApplyRequest": {
+      "description": "version: the change that brought a rule for all bots. messageId: the owner's message that said it, from the receipt kept_own.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "version", "messageId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "version": { "type": "string", "maxLength": 64 },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" }
+      }
+    },
     "TaskChangeAnswer": {
       "description": "version is the new change. gone: the task is there no more.",
       "type": "object",
@@ -2252,6 +2263,12 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/RulesUndoRequest" },
+      "response": { "$ref": "#/$defs/TaskChangeAnswer" }
+    },
+    "POST /rules/{bot}/apply": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/RulesApplyRequest" },
       "response": { "$ref": "#/$defs/TaskChangeAnswer" }
     },
     "POST /memory/purge": {

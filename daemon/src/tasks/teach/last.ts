@@ -36,7 +36,9 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
     .prepare(
       `SELECT m.n, m.run_id, m.created_at, b.value AS block FROM messages m, json_each(m.blocks) b
        WHERE m.thread_id = ? AND m.role = 'bot' AND m.n >= ? AND b.value ->> 'type' = 'receipt'
-         AND (b.value ->> 'version' IS NOT NULL OR b.value ->> 'change' = 'replaced') ORDER BY m.n DESC, b.key DESC LIMIT ${NEAR}`,
+         AND (b.value ->> 'version' IS NOT NULL OR b.value ->> 'change' = 'replaced')
+         -- It says who keeps a rule, and changed nothing.
+         AND b.value ->> 'change' <> 'kept_own' ORDER BY m.n DESC, b.key DESC LIMIT ${NEAR}`,
     )
     .all([threadId, since])
     .map((row) => ({ row, receipt: JSON.parse(String(row['block'])) as Receipt }))

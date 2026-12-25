@@ -22,10 +22,18 @@ struct ReceiptView: View {
       if let words = TaskWords.receipt(receipt) {
         QuietLine(
           line: MessageLine(words, undo: TaskWords.act(receipt, bot: bot.slug)), isOwners: false,
-          stage: stage, act: receipt.change == .offered ? .use : .undo)
+          stage: stage, act: act)
       }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("receipt")
+  }
+
+  private var act: QuietLine.Act {
+    switch receipt.change {
+    case .offered: .use
+    case .keptOwn: .apply
+    default: .undo
+    }
   }
 
   /// Nil for what this version cannot open.

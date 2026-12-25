@@ -13,5 +13,5 @@ export function rulesText(view: HomeView | null, bot: string, space: string): st
   const newest = lines.reverse().filter((l) => (length += l.length + 1) <= MOST_CHARACTERS);
   return newest.length === 0
     ? ''
-    : `What the owner has told you about how you work:\n${newest.reverse().join('\n')}`;
+    : `What the owner has told you about how you work. It is for you alone, so it holds where a standing rule for all bots says otherwise:\n${newest.reverse().join('\n')}`;
 }

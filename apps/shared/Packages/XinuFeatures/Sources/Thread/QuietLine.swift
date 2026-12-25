@@ -14,16 +14,30 @@ struct QuietLine: View {
 
   /// What the tap does, and what stands there afterwards.
   enum Act: String {
-    case undo, use
+    case undo, use, apply
 
-    var title: LocalizedStringKey { self == .undo ? "Undo" : "Use this one" }
+    var title: LocalizedStringKey {
+      switch self {
+      case .undo: "Undo"
+      case .use: "Use this one"
+      case .apply: "Apply there too"
+      }
+    }
     var done: LocalizedStringKey { self == .undo ? "Undone" : "Done" }
+    /// What a test looks for once it is done.
+    var doneId: String {
+      switch self {
+      case .undo: "line.undone"
+      case .use: "line.used"
+      case .apply: "line.applied"
+      }
+    }
   }
 
   var body: some View {
     HStack(spacing: Space.s) {
       if isDone {
-        Text(act.done).accessibilityIdentifier("line.\(act == .undo ? "undone" : "used")")
+        Text(act.done).accessibilityIdentifier(act.doneId)
       } else {
         if let route = line.opens {
           Button {

@@ -100,6 +100,11 @@ export function tasksModule(): DaemonModule {
       const keep = new Keep({
         ...{ clock, newId, home },
         takeValueBack: (t, item, source) => takeValueBack(t, item, source, { audit: h.port('audit'), clock }),
+        bots: (r) =>
+          h
+            .port('roster')
+            .list(r)
+            .filter((b) => b.state === 'active'),
         useOffered: (t, item, source) =>
           usedLine(t, useOffered(t, item, source, { audit: h.port('audit'), clock }), source),
         places: (r, bot, space) => ({

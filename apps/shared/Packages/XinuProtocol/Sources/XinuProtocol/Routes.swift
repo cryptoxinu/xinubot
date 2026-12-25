@@ -1689,6 +1689,19 @@ public struct RulesUndoRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// version: the change that brought a rule for all bots. messageId: the owner's message that said it, from the receipt kept_own.
+public struct RulesApplyRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var version: String
+  public var messageId: MessageId
+
+  public init(clientOpId: ClientOpId, version: String, messageId: MessageId) {
+    self.clientOpId = clientOpId
+    self.version = version
+    self.messageId = messageId
+  }
+}
+
 /// version is the new change. gone: the task is there no more.
 public struct TaskChangeAnswer: Codable, Sendable, Equatable {
   public var version: String
@@ -3711,6 +3724,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/tasks/{bot}/{name}/bring-back", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "DELETE", path: "/tasks/{bot}/{name}/lines/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/rules/{bot}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/rules/{bot}/apply", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/memory/purge", auth: .device, approvalKey: ["purge"], mutation: true, transient: false),
     Route(method: "GET", path: "/entities", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/entities/{id}/merge", auth: .device, approvalKey: nil, mutation: true, transient: false),

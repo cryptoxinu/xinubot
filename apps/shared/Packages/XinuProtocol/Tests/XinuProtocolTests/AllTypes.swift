@@ -398,6 +398,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "TaskUndoRequest": TaskUndoRequest.self,
   "TaskBringBackRequest": TaskBringBackRequest.self,
   "RulesUndoRequest": RulesUndoRequest.self,
+  "RulesApplyRequest": RulesApplyRequest.self,
   "TaskChangeAnswer": TaskChangeAnswer.self,
   "PurgeRequest": PurgeRequest.self,
   "TombstoneAnswer": TombstoneAnswer.self,

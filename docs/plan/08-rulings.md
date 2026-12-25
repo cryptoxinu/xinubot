@@ -6809,13 +6809,19 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    another password for point.me. I kept yours." Its stand-in shows only what its own text said. Right after that line his own "yes, take that one" does what the tap does, and an Undo offers it again. Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
    (the language, the length of an answer, the form of address and his name) the newer rule ends the older one, says
    which one that was, and one Undo brings both back to what they were.
+
+   **The narrower rule wins.** A bot's own rule holds for that bot, and the rule for all bots goes on for the others; the
+   bot reads both and which of them goes first. A new rule for all ends the own one of the bot that he says it to. Of the
+   other bots with one on the matter nothing is asked and nothing is lost: the answer names them in one sentence ("Dr.
+   Eggbot keeps its own rule."), and one tap, "Apply there too", gives them the new one, as one change with one Undo. What
+   such a bot was told later than the rule for all stays. No word of its rule is shown, since it can be of another space.
 6. The figure that counts is "sure and wrong", and it must be 0 over the builder's sentences, over some thousands that a
    generator makes with fillers and typing errors, one by one and beside each other, and over the auditor's hidden set.
    How often code hands over is only reported. The 190 of 200 of R-374 are judged with the model in the loop
    (`live.yml`, suite `task-routes`).
 
 Tests: `sure-is-earned`, `beside`, `ordinary-work`, `tainted`, `dictated`, `taken-back`, `replaced`, `of-others`, `newer-rule`,
-`teach-from-outside` (ST-240, ST-241).
+`own-rules`, `teach-from-outside` (ST-240, ST-241).
 
 **R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of
 the environment of another program with the rules of the shell (LK-10). Measured on macOS 27.3 (26C62, Apple silicon):

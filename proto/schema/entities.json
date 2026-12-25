@@ -97,7 +97,7 @@
       }
     },
     "ReceiptBlock": {
-      "description": "Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers \"Use this one\".",
+      "description": "Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers \"Use this one\". kept_own changed nothing: single bots keep a rule of their own beside the one for all bots that version brought and messageId said, and the app offers to apply it to them too.",
       "type": "object",
       "additionalProperties": false,
       "required": ["type", "change", "lines"],
@@ -105,7 +105,7 @@
         "type": { "const": "receipt" },
         "change": {
           "type": "string",
-          "enum": ["learnt", "changed", "picked_up", "undone", "removed", "rule", "replaced", "offered"]
+          "enum": ["learnt", "changed", "picked_up", "undone", "removed", "rule", "replaced", "offered", "kept_own"]
         },
         "version": { "type": "string", "maxLength": 64 },
         "item": { "$ref": "common.json#/$defs/ItemId" },

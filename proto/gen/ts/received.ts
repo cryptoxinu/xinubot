@@ -819,10 +819,10 @@ export interface ReceiptLine {
   say?: string;
 }
 
-/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers "Use this one". */
+/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers "Use this one". kept_own changed nothing: single bots keep a rule of their own beside the one for all bots that version brought and messageId said, and the app offers to apply it to them too. */
 export interface ReceiptBlock {
   type: "receipt";
-  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced" | "offered" | "unknown";
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced" | "offered" | "kept_own" | "unknown";
   version?: string;
   item?: ItemId;
   messageId?: MessageId;
@@ -2414,6 +2414,13 @@ export interface TaskBringBackRequest {
 export interface RulesUndoRequest {
   clientOpId: ClientOpId;
   version: string;
+}
+
+/** version: the change that brought a rule for all bots. messageId: the owner's message that said it, from the receipt kept_own. */
+export interface RulesApplyRequest {
+  clientOpId: ClientOpId;
+  version: string;
+  messageId: MessageId;
 }
 
 /** version is the new change. gone: the task is there no more. */
@@ -4398,6 +4405,7 @@ export interface ReceivedTypes {
   "TaskUndoRequest": TaskUndoRequest;
   "TaskBringBackRequest": TaskBringBackRequest;
   "RulesUndoRequest": RulesUndoRequest;
+  "RulesApplyRequest": RulesApplyRequest;
   "TaskChangeAnswer": TaskChangeAnswer;
   "PurgeRequest": PurgeRequest;
   "TombstoneAnswer": TombstoneAnswer;

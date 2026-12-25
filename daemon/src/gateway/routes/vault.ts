@@ -54,7 +54,7 @@ interface OwnMessage {
   blocks: MessageBlock[];
 }
 /** A message of the owner that this device sees. */
-function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
+export function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
   const row = r.prepare("SELECT thread_id, blocks FROM messages WHERE id = ? AND role = 'owner'").get([id]);
   if (row === undefined || !new Visibility(r, deviceId).thread(String(row['thread_id'])))
     return hidden('message');

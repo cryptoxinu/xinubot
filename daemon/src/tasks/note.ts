@@ -5,7 +5,7 @@ import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
 import { shownValue } from './inputs/resolve.ts';
 import type { TaskJson } from './schema/types.ts';
-import { rulesOf } from './teach/rules.ts';
+import { type RuleHome, rulesOf } from './teach/rules.ts';
 import type { Doubted } from './teach/teacher.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
 import { taughtOf } from './teach/taught.ts';
@@ -59,12 +59,21 @@ function newsOfRules(r: Reader, home: HomeRepo, w: { runId: string; bot: string;
     .prepare('SELECT change_id FROM home_changes WHERE created_at <= ? ORDER BY n DESC LIMIT 1')
     .get([session.since])?.['change_id'];
   if (typeof then !== 'string') return [];
-  const wordsAt = (view: Parameters<typeof rulesOf>[0]): Set<string> =>
-    new Set(rulesOf(view, w.bot, w.space).map((x) => flat(x.words)));
+  const wordsAt = (view: Parameters<typeof rulesOf>[0]): Map<string, RuleHome> =>
+    new Map(rulesOf(view, w.bot, w.space).map((x) => [flat(x.words), x.home]));
   const [before, now] = [wordsAt(home.sides(r, then).after), wordsAt(home.view(r))];
-  const [come, gone] = [[...now].filter((x) => !before.has(x)), [...before].filter((x) => !now.has(x))];
+  const [come, gone] = [
+    [...now].filter(([x]) => !before.has(x)),
+    [...before.keys()].filter((x) => !now.has(x)),
+  ];
   return [
-    ...come.slice(-MOST_NEWS).map((x) => `New rule of the owner, in force now: ${x}`),
+    ...come
+      .slice(-MOST_NEWS)
+      .map(([x, home]) =>
+        home === 'bot_rule'
+          ? `New rule of the owner, in force now: ${x}`
+          : `New rule of the owner for all bots, in force now, except where a rule for you alone says otherwise: ${x}`,
+      ),
     ...gone.slice(-MOST_NEWS).map((x) => `No longer a rule of the owner: ${x}`),
   ];
 }

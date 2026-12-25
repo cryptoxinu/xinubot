@@ -107,6 +107,19 @@ import XinuSync
           body: ["messageId": .string("msg_1")]))
   }
 
+  /// "Mara keeps its own rule." and below it "Apply there too".
+  @Test func aRuleForAllBotsCanBeAppliedToThoseWithTheirOwn() {
+    let kept = ReceiptBlock(change: .keptOwn, version: "c1", messageId: "msg_1", lines: [])
+    #expect(TaskWords.receipt(kept) == "")
+    #expect(
+      TaskWords.act(kept, bot: "atlas")
+        == Mutation(
+          kind: .other, route: "POST /rules/atlas/apply",
+          body: ["version": .string("c1"), "messageId": .string("msg_1")]))
+    #expect(
+      TaskWords.act(ReceiptBlock(change: .keptOwn, version: "c1", lines: []), bot: "atlas") == nil)
+  }
+
   @Test func theTaskGoesInFrontOfTheWords() {
     let pasted = [TextSpan(start: 0, end: 4, kind: .pasted)]
     let (words, spans) = Composition.addressed("Skip it.", pasted, to: "Trip search")

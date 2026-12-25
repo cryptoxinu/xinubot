@@ -1,5 +1,7 @@
 import type {
+  MessageBlock,
   Operation,
+  RulesApplyRequest,
   RulesUndoRequest,
   TaskBringBackRequest,
   TaskChangeAnswer,
@@ -16,6 +18,7 @@ import { listOf, noteOf } from '../../tasks/sheet.ts';
 import { taskOf } from '../../tasks/teach/files.ts';
 import type { Keep } from '../../tasks/teach/keep.ts';
 import { saved } from '../../tasks/teach/teacher.ts';
+import { ownMessage } from './vault.ts';
 
 export interface TaskRoutes {
   home: () => HomeRepo;
@@ -110,6 +113,18 @@ export function mountTasks(o: TaskRoutes): void {
       spaces(t, bot);
       const { receipt } = o.keep.undoRule(t, { bot, deviceId: c.deviceId }, body.version);
       return ok({ version: receipt?.version ?? '', gone: true });
+    },
+  });
+  mount<RouteInput<RulesApplyRequest>, TaskChangeAnswer>('POST /rules/{bot}/apply', {
+    handle(t, { params, body }, c) {
+      const bot = params['bot'] ?? '';
+      spaces(t, bot);
+      const { threadId } = ownMessage(t, body.messageId, c.deviceId);
+      const { text, receipt } = o.keep.applyToAll(t, { bot, deviceId: c.deviceId }, body.version);
+      // What it changed stands in the talk with an Undo of its own.
+      const blocks: MessageBlock[] = [{ type: 'text', text }, receipt];
+      t.putMessage({ role: 'bot', source: 'bot', origin: 'system', threadId, blocks });
+      return ok({ version: receipt.version, gone: false });
     },
   });
 }

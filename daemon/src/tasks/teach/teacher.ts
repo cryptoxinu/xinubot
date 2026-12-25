@@ -500,11 +500,12 @@ export function saved(
   messageId?: string,
 ): void {
   if (receipt?.task === undefined || receipt.version === undefined) return;
-  if (receipt.change === 'rule' || receipt.change === 'replaced' || receipt.change === 'offered') return;
+  const { change } = receipt;
+  if (change === 'rule' || change === 'replaced' || change === 'offered' || change === 'kept_own') return;
   t.append({
     ...{ type: 'task.saved', ...(w.threadId === undefined ? {} : { threadId: w.threadId }) },
     payload: {
-      ...{ bot: w.bot, task: receipt.task, version: receipt.version, change: receipt.change },
+      ...{ bot: w.bot, task: receipt.task, version: receipt.version, change },
       ...(messageId === undefined ? {} : { messageId }),
     },
   });

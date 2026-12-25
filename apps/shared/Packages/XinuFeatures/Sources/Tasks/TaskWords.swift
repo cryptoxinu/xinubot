@@ -58,7 +58,7 @@ enum TaskWords {
     let name = receipt.title
     return switch receipt.change {
     // The words over it have said all: only "Undo" stands there.
-    case .learnt, .replaced, .offered: ""
+    case .learnt, .replaced, .offered, .keptOwn: ""
     case .changed: name.map { "\($0) changed" } ?? "Changed"
     case .pickedUp: name.map { "Picked up as \($0)" } ?? "Picked up"
     case .removed: name.map { "\($0) removed" } ?? "Removed"
@@ -67,13 +67,20 @@ enum TaskWords {
     }
   }
 
-  /// What the tap under the line does: "Undo", or "Use this one" where other people's words gave a value.
+  /// What the tap under the line does: "Undo", "Use this one" where other people's words gave a value, or "Apply there
+  /// too" where single bots keep a rule of their own.
   static func act(_ receipt: ReceiptBlock, bot: Slug) -> Mutation? {
     if receipt.change == .replaced {
       return ofValue(receipt, "put-back", ["valueOnly": .bool(true)])
     }
     if receipt.change == .offered { return ofValue(receipt, "use") }
     guard let version = receipt.version else { return nil }
+    if receipt.change == .keptOwn {
+      guard let message = receipt.messageId else { return nil }
+      return Mutation(
+        kind: .other, route: "POST /rules/\(bot)/apply",
+        body: ["version": .string(version), "messageId": .string(message)])
+    }
     let route = receipt.task.map { "POST /tasks/\(bot)/\($0)/undo" } ?? "POST /rules/\(bot)/undo"
     return Mutation(kind: .other, route: route, body: ["version": .string(version)])
   }

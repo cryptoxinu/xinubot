@@ -1,12 +1,17 @@
+import { findChange } from '../../bots/home-log.ts';
 import type { HomeRepo } from '../../bots/home-repo.ts';
 import type { Reader } from '../../engine/rows.ts';
+import { readJournal } from '../../memory/notes.ts';
 import { nameIn, theirs } from '../../vault/replaced.ts';
 import type { Kind } from '../../vault/kinds.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { type Wish, bare, short } from './asks.ts';
 import { taskOf } from './files.ts';
+import { type Named, forAllIn, othersIn } from './keepers.ts';
 import type { LastChange } from './last.ts';
-import { type RuleLine, rulesOf } from './rules.ts';
+import { takesThePlaceOf } from './matter.ts';
+import { listed } from './receipt.ts';
+import { type RuleLine, fileOfRules, rulesOf } from './rules.ts';
 import { forAll, voiced } from './voice.ts';
 
 /** One thing that the last answer changed, as the owner can speak of it. */
@@ -20,6 +25,8 @@ export interface Changed {
 }
 
 type At = { bot: string; space: string };
+/** The bots by their names, for a change that is of others than the one that speaks. */
+type AtAll = At & { bots: readonly Named[] };
 /** What a task says, each place, step and rule by itself. */
 const partsOf = (t: TaskJson | null): string[] =>
   t === null
@@ -47,8 +54,25 @@ export function rulesBeside(
   return { came: without(is, was), went: without(was, is) };
 }
 
+/** What a tap has ended for other bots: words of the rule that came, of those that went, or the name of a bot. */
+function ofOthers(home: HomeRepo, r: Reader, others: readonly Named[], version: string): Changed {
+  const { before, after } = home.sides(r, version);
+  const names = others.map((b) => b.name);
+  const went = others.flatMap(({ slug }) => {
+    const path = fileOfRules('bot_rule', slug);
+    const is = (after.read(path) ?? '').split('\n');
+    return readJournal(before?.read(path) ?? '').filter((l) => !is.some((x) => x.includes(l.text)));
+  });
+  const came = forAllIn(null, after).filter((x) => went.some((l) => takesThePlaceOf(x, l.text)));
+  return {
+    ...{ kind: 'rule', about: [...names, ...went.map((l) => l.text), ...came].join(' ') },
+    name: `${listed(names)}'s own rule`,
+    wish: { do: 'undo', version },
+  };
+}
+
 /** What a change is about, so that the owner's words can be held against it alone (R-529, TK-30). */
-export function changedBy(home: HomeRepo, r: Reader, w: At, x: LastChange): Changed {
+export function changedBy(home: HomeRepo, r: Reader, w: AtAll, x: LastChange): Changed {
   if ('replaced' in x) {
     const { item, source } = x.replaced;
     const its = r.prepare('SELECT kind, title FROM vault_items WHERE id = ?').get([item]);
@@ -63,6 +87,8 @@ export function changedBy(home: HomeRepo, r: Reader, w: At, x: LastChange): Chan
   if (id === undefined) {
     const { came, went } = rulesBeside(home, r, w, version);
     const [first] = [...came, ...went];
+    const others = othersIn(findChange(r, version)?.paths ?? [], w.bot, w.bots);
+    if (first === undefined && others.length > 0) return ofOthers(home, r, others, version);
     return {
       ...{ kind: 'rule', about: [...came, ...went].map((l) => l.words).join(' ') },
       name: first === undefined ? 'the rule' : `the rule ${short(sayRule(first), 80)}`,

@@ -44,6 +44,16 @@ import { filesBack, takeBack } from './history.ts';
 import { giveItem, placesOf, saysMore, takersOf } from './items.ts';
 import { joined } from './join.ts';
 import {
+  type Named,
+  forAllIn,
+  keepersOf,
+  othersIn,
+  sayApplied,
+  sayKept,
+  sayOwnAgain,
+  withoutKept,
+} from './keepers.ts';
+import {
   type Found,
   isTainted,
   namesIt,
@@ -123,6 +133,8 @@ export interface KeepParts {
   places: (r: Reader, bot: string, space: string) => Places;
   /** A value of the vault that a newer one took the place of holds again. True: the newer one is offered again. */
   takeValueBack: (t: Tx, item: string, source: Source) => boolean;
+  /** The bots that work, as the owner calls them. */
+  bots: (r: Reader) => Named[];
   /** "Use this one": what the thread is told of it. */
   useOffered: (t: Tx, item: string, source: Source) => ReplacedLine;
 }
@@ -156,7 +168,9 @@ export class Keep {
   }
   /** In the order in which the owner read them, so that "the first one" is the first. */
   #changesOf(r: Reader, w: Pick<Where, 'bot' | 'space'>, last: Pick<Last, 'together'>): Changed[] {
-    return last.together.map((x) => changedBy(this.#p.home(), r, w, x)).reverse();
+    return last.together
+      .map((x) => changedBy(this.#p.home(), r, { ...w, bots: this.#p.bots(r) }, x))
+      .reverse();
   }
 
   /** The task that teaching the same once more would change (rule 12 of the lane). */
@@ -464,11 +478,15 @@ export class Keep {
     try {
       const info = this.#commit(t, w, 'edit', files);
       const no = ended.map((x) => ` ${holdsNoMore(x)}`).join('');
-      return {
-        text: `Done. ${home === 'all_bots_rule' ? confirmedForAll(words) : confirmed(words)}${no}`,
-        home,
-        receipt: { type: 'receipt', change: 'rule', version: info.changeId, lines: [] },
-      };
+      const text = `Done. ${home === 'all_bots_rule' ? confirmedForAll(words) : confirmed(words)}${no}`;
+      const version = info.changeId;
+      const receipt: Receipt = { type: 'receipt', change: 'rule', version, lines: [] };
+      const keepers =
+        home === 'all_bots_rule' ? keepersOf(this.#p.home().view(t), this.#p.bots(t), words) : [];
+      if (keepers.length === 0) return { text, home, receipt };
+      // Nobody is asked first: the narrower rule holds for these, and one tap gives them the new one (R-529, point 5).
+      const kept: Receipt = { ...receipt, change: 'kept_own', messageId: at.messageId };
+      return { text: `${text} ${sayKept(keepers, w.bot)}`, home, receipt, more: [kept] };
     } catch (e) {
       if (!(e instanceof XinuError) || e.code !== 'invalid_argument' || e.details?.['limit'] === undefined)
         throw e;
@@ -701,19 +719,47 @@ export class Keep {
       },
     };
   }
+  /** A rule for all bots takes the place of what single bots had of their own when it was said. What came later stays. */
+  applyToAll(t: Tx, w: Who, version: string): { text: string; receipt: Receipt & { version: string } } {
+    const home = this.#p.home();
+    const { before, after } = home.sides(t, version);
+    const view = home.view(t);
+    const said = forAllIn(before, after);
+    if (said.length === 0) throw new XinuError('not_found', 'this change is of something else');
+    const words = said.filter((x) => rulesOf(view, w.bot, '').some((r) => r.words === x));
+    if (words.length === 0) throw new XinuError('conflict', 'This rule holds no more.');
+    const bots = this.#p.bots(t);
+    const keepers = words
+      .flatMap((x) => {
+        const then = keepersOf(after, bots, x).flatMap((k) => k.lines.map((line) => `${k.slug} ${line}`));
+        return keepersOf(view, bots, x).map((k) => ({
+          ...k,
+          lines: k.lines.filter((line) => then.includes(`${k.slug} ${line}`)),
+        }));
+      })
+      .filter((k) => k.lines.length > 0);
+    if (keepers.length === 0) throw new XinuError('conflict', 'All your bots go by this rule already.');
+    const info = this.#commit(t, w, 'edit', withoutKept(view, keepers));
+    return {
+      text: `Done. ${sayApplied(keepers, w.bot)}`,
+      receipt: { type: 'receipt', change: 'rule', version: info.changeId, lines: [] },
+    };
+  }
   /** One change of the rules taken back. What was taught after it stays, also where it stands in the next line. */
   undoRule(t: Tx, w: Who, version: string): Reply {
     const home = this.#p.home();
     const { change, files } = this.#backOf(t, version);
-    if (change.paths.some((p) => p !== STANDING && p !== `bots/${w.bot}/corrections.md`))
+    if (change.paths.some((p) => p !== STANDING && !/^bots\/[^/]+\/corrections\.md$/u.test(p)))
       throw new XinuError('not_found', 'this change is of something else');
     const space = w.space;
+    const others = othersIn(change.paths, w.bot, this.#p.bots(t));
     const { came, went } =
       space === undefined ? { came: [], went: [] } : rulesBeside(home, t, { bot: w.bot, space }, version);
     const info = this.#commit(t, w, 'revert', files, change.changeId);
     const lines = [
       ...came.map((l) => `This holds no more: ${sayRule(l)}.`),
       ...went.map((l) => `This holds again: ${sayRule(l)}.`),
+      ...(others.length === 0 ? [] : [sayOwnAgain(others)]),
     ];
     return {
       text: `Done. ${lines.length === 0 ? 'Your rules are as they were before.' : lines.join(' ')}`,
