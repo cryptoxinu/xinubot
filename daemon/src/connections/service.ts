@@ -1,0 +1,409 @@
+import type { AccountAnswer, AccountRequest, AccountsAnswer, SetupRow } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { SPACES } from '../bots/names.ts';
+import { XinuError } from '../errors.ts';
+import type { Tx } from '../store/index.ts';
+import type { Bundles } from './bundle.ts';
+import { type Calls, during } from './calls.ts';
+import { mayPush, settleCards } from './cards.ts';
+import { type Guides, openGuide } from './guides.ts';
+import type { Health } from './health.ts';
+import type { By } from './attempt.ts';
+import type { FinishRequest, Flow } from './flow.ts';
+import { ConnectionError } from './oauth.ts';
+import type { Parts } from './parts.ts';
+import type { Pauses } from './pause.ts';
+import { descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
+import type { Access } from './renewal.ts';
+import type { Removals } from './remove.ts';
+import {
+  allRows,
+  changeRow,
+  deleteRow,
+  findRow,
+  insertRow,
+  isRoot,
+  isUnfinished,
+  partRows,
+  rootOf,
+  rowOf,
+  stateOf,
+} from './rows.ts';
+import type {
+  Account,
+  AskService,
+  ConnectionDescriptor,
+  ConnectionReason,
+  ConnectionState,
+  Credentials,
+  GuideAnswer,
+  OAuthStart,
+  Proof,
+  Redirect,
+  SignInAnswer,
+  Use,
+} from './types.ts';
+import { type Views, wordOf } from './views.ts';
+import { nameOf } from './words.ts';
+
+const MINUTE = 60_000;
+/** A row that never worked goes after this time. */
+const UNFINISHED_MS = 7 * 24 * 60 * MINUTE;
+const MOST_CHOICES = 200;
+const CHOICE_TEXT = 200;
+
+/** What a model may know of an account (rule 30). */
+export interface KnownAccount {
+  id: string;
+  service: string;
+  space: string;
+  label: string;
+  state: string;
+}
+export interface SignInParts {
+  access: Access;
+  bundles: Bundles;
+  calls: Calls;
+  flow: Flow;
+  guides: Guides;
+  health: Health;
+  pauses: Pauses;
+  removals: Removals;
+  views: Views;
+}
+
+/** The port `connections`: what the routes and the connectors use of this folder. */
+export class Connections {
+  readonly #p: Parts;
+  readonly #o: SignInParts;
+  #repair: Promise<void> | null = null;
+
+  constructor(p: Parts, o: SignInParts) {
+    [this.#p, this.#o] = [p, o];
+  }
+
+  // For connectors.
+
+  /** One request to a service through the guarded way out, for what a suite or a descriptor reads. */
+  get ask(): AskService {
+    return this.#p.ask;
+  }
+
+  /**
+   * One piece of work of a connector at a service. `space`: that of the bot, and an account of another one is not there
+   * for it. A pause or a removal ends the signal, and nothing begins after it.
+   */
+  async use<T>(
+    accountId: string,
+    space: string,
+    fn: (c: Credentials, signal: AbortSignal) => Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const ids = this.#p.store().readTx((r) => {
+      const a = findRow(r, accountId);
+      if (a === null || a.space !== space) throw new XinuError('not_found', 'there is no such account');
+      return [...new Set([a.id, rootOf(r, a).id])];
+    });
+    const work = async (s: AbortSignal): Promise<T> =>
+      fn(during(s, await this.#o.access.credentials(accountId)), s);
+    return this.#o.calls.run(ids, work, signal);
+  }
+  /** A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person. */
+  reportFailure(accountId: string, reason: ConnectionReason, detail?: string): void {
+    this.#p
+      .log()
+      .info('connections.met', { account: accountId, reason, ...(detail === undefined ? {} : { detail }) });
+    this.#o.health.report(accountId, reason);
+  }
+  /** After a poll that worked. It is written at most once a minute. */
+  noteSync(accountId: string): void {
+    const { clock } = this.#p;
+    this.#p.store().tx((t) => {
+      const a = findRow(t, accountId);
+      if (a === null || clock.now() - (stateOf(a).lastSync ?? 0) < MINUTE) return;
+      changeRow(t, clock, accountId, { connection: { lastSync: clock.now() } });
+    });
+  }
+  /** What a tool may show of the accounts of one space. */
+  known(r: Reader, space: string): KnownAccount[] {
+    return allRows(r)
+      .filter((a) => a.space === space && a.connection !== null && suiteOf(stateOf(a).service) === undefined)
+      .map((a) => ({
+        ...{ id: a.id, service: stateOf(a).service, space, label: a.label, state: wordOf(a, rootOf(r, a)) },
+      }));
+  }
+  /** For the sender of pushes: one for each connection in a day (rule 20). */
+  mayPush(t: Tx, cardId: string): boolean {
+    return mayPush(t, this.#p.clock, cardId);
+  }
+  setupRow(r: Reader): SetupRow {
+    return this.#o.views.setupRow(r);
+  }
+
+  // For the routes.
+
+  async list(deviceId: string, choicesOf?: string): Promise<AccountsAnswer> {
+    const { views } = this.#o;
+    const store = this.#p.store();
+    const rows = store.readTx(allRows);
+    const known = await views.describe(rows);
+    const read = store.readTx((r) => ({
+      accounts: views.accounts(r, known, deviceId),
+      services: views.services(r),
+    }));
+    if (choicesOf === undefined) return read;
+    const a = rows.find((x) => x.id === choicesOf);
+    if (a === undefined) throw new XinuError('not_found', 'there is no such account');
+    const all = (await known.get(a.id)?.choices?.(a)) ?? [];
+    const choices = all
+      .slice(0, MOST_CHOICES)
+      .map(({ id, title, kind }) => ({ id, title: title.slice(0, CHOICE_TEXT), kind }));
+    return { ...read, choices };
+  }
+
+  /** The rows of a new connection, in the transaction of the route. `label`: a name that the owner gave. */
+  create(t: Tx, q: AccountRequest): string[] {
+    const { service, space, parts, suite } = q;
+    if (!SPACES.some((s) => s === space))
+      throw new XinuError('invalid_argument', 'there is no such space', { field: 'space' });
+    if (q.definition !== undefined)
+      throw new XinuError('unsupported', 'servers cannot be added by their address yet');
+    if (suite !== undefined) return this.#addPart(t, rowOf(t, suite), service, space);
+    this.#o.flow.taking.guard(space, service);
+    const whole = suiteOf(service);
+    if (whole === undefined) {
+      const d = descriptorNamed(service);
+      if (d === undefined || d.suite !== undefined)
+        throw new XinuError('not_found', 'there is no such service', { reason: 'not_supported' });
+      return [(this.#unfinished(t, q) ?? this.#begin(t, d.accountKind, d.name, q, { service }, d)).id];
+    }
+    const all = partsOf(service);
+    const wanted = parts === undefined ? all : all.filter((d) => parts.includes(d.id));
+    if (wanted.length === 0 || (parts !== undefined && wanted.length !== new Set(parts).size))
+      throw new XinuError('invalid_argument', 'this service has no such part', { field: 'parts' });
+    const open = this.#unfinished(t, q);
+    const root = open ?? this.#begin(t, 'suite', whole.name, q, { service });
+    // What is asked for now counts, and not what was asked for in the try before.
+    const before = new Map(partRows(t, root.id).map((x) => [stateOf(x).service, x]));
+    for (const [id, x] of before) if (!wanted.some((d) => d.id === id)) deleteRow(t, x);
+    const made = wanted.map(
+      (d) =>
+        before.get(d.id) ??
+        this.#begin(t, d.accountKind, d.name, { space }, { service: d.id, suite: root.id }, d),
+    );
+    return [root.id, ...made.map((x) => x.id)];
+  }
+  /** One try for each service and space: whoever starts again goes on with the one that nobody finished (rule 26). */
+  #unfinished(t: Tx, { service, space, label }: AccountRequest): Account | null {
+    const open = allRows(t).find(
+      (a) => a.connection?.service === service && a.space === space && isRoot(a) && isUnfinished(a),
+    );
+    if (open === undefined) return null;
+    const named = label === undefined ? {} : { label, connection: { named: true as const } };
+    return changeRow(t, this.#p.clock, open.id, named);
+  }
+  #addPart(t: Tx, root: Account, service: string, space: string): string[] {
+    const d = partsOf(stateOf(root).service).find((x) => x.id === service);
+    if (d === undefined || root.space !== space)
+      throw new XinuError('invalid_argument', 'this service has no such part', { field: 'service' });
+    if (root.state === 'removing') throw new XinuError('conflict', 'it is being removed');
+    const known = partRows(t, root.id).find((x) => stateOf(x).service === service);
+    if (known !== undefined)
+      throw new XinuError('conflict', 'this part is there already', { accountId: known.id });
+    const made = this.#begin(t, d.accountKind, d.name, { space }, { service, suite: root.id }, d);
+    changeRow(t, this.#p.clock, root.id, {});
+    return [root.id, made.id];
+  }
+  #begin(
+    t: Tx,
+    kind: string,
+    name: string,
+    { space, label }: { space: string; label?: string },
+    c: Pick<ConnectionState, 'service' | 'suite'>,
+    d?: ConnectionDescriptor,
+  ): Account {
+    const { clock, newId } = this.#p;
+    const id = newId('acc');
+    return insertRow(t, clock, {
+      ...{ id, space, kind, label: label ?? name, config: d?.config?.(id) ?? {} },
+      connection: {
+        ...{ ...c, inForce: 0, since: clock.now(), deadlines: [] },
+        ...(label === undefined ? {} : { named: true as const }),
+      },
+    });
+  }
+  /** After the rows are there: a service that needs a set-up first opens its guide. */
+  async begun([first = '']: readonly string[]): Promise<void> {
+    const guide = await this.#o.flow.needsGuide(first);
+    if (guide !== null) this.#o.guides.begin(first, guide);
+    else this.#o.guides.drop(first);
+  }
+  /** Of a suite its own row, in which its parts stand. */
+  show(r: Reader, ids: readonly string[], deviceId: string): AccountAnswer {
+    const rows = ids.flatMap((id) => findRow(r, id) ?? []).filter(isRoot);
+    return { accounts: rows.map((a) => this.#o.views.one(r, a, new Map(), deviceId)) };
+  }
+
+  generationOf(id: string): number {
+    return this.#p.store().readTx((r) => rowOf(r, id)).generation;
+  }
+  remove(t: Tx, id: string): void {
+    const root = rootOf(t, rowOf(t, id));
+    this.#o.removals.remove(t, id);
+    if (rowOf(t, root.id).state === 'removing') this.#o.flow.attempts.endAfter(t, root.id);
+  }
+  pause(t: Tx, id: string): void {
+    this.#o.pauses.pause(t, id);
+  }
+  stopped(id: string): Promise<void> {
+    return this.#o.pauses.stopped(id);
+  }
+
+  start(id: string, q: { redirect: Redirect; use?: Use }, by: By): Promise<OAuthStart> {
+    return this.#o.flow.start(id, q, by);
+  }
+  finish(id: string, q: FinishRequest, by: By): Promise<SignInAnswer> {
+    return this.#o.flow.finish(id, q, by);
+  }
+  /** The present state of an operation that is asked for again (rule 48). Nothing runs a second time. */
+  presentStart(id: string, deviceId: string): OAuthStart {
+    return this.#o.flow.attempts.presentStart(this.#rootId(id), deviceId);
+  }
+  presentFinish(id: string, deviceId: string): SignInAnswer {
+    return this.#o.flow.attempts.presentFinish(this.#rootId(id), deviceId);
+  }
+  presentAny(id: string, deviceId: string): OAuthStart | SignInAnswer | GuideAnswer {
+    const root = this.#p.store().readTx((r) => rootOf(r, rowOf(r, id)));
+    const open = openGuide(root);
+    if (open !== null)
+      return { status: 'step', step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } };
+    return this.#o.flow.attempts.isOpen(root.id, deviceId)
+      ? this.presentStart(id, deviceId)
+      : this.presentFinish(id, deviceId);
+  }
+  #rootId(id: string): string {
+    return this.#p.store().readTx((r) => rootOf(r, rowOf(r, id))).id;
+  }
+
+  /** "Check now", a step of a guide, or values that were just typed: whichever this row waits for. */
+  async check(id: string, by: By): Promise<SignInAnswer | GuideAnswer> {
+    const [a, root] = this.#p.store().readTx((r) => {
+      const row = rowOf(r, id);
+      return [row, rootOf(r, row)] as const;
+    });
+    if (a.state === 'removing' || root.state === 'removing')
+      throw new XinuError('conflict', 'it is being removed');
+    if (openGuide(root) !== null) return this.#o.guides.advance(root.id);
+    const d = await descriptorOf(a);
+    if (d?.signIn === 'none' && stateOf(a).inForce === 0) return this.#o.flow.tryEntered(root, by);
+    const { entered } = d?.signIn === 'key' ? await this.#o.bundles.read(root.id) : {};
+    if (entered !== undefined) return this.#o.flow.tryEntered(root, by);
+    if (stateOf(root).inForce === 0)
+      throw new ConnectionError(d?.signIn === 'key' ? 'key_missing' : 'expired');
+    if (a.paused || root.paused) throw new XinuError('paused', 'the owner has paused this account');
+    try {
+      const reason = await this.#o.health.look(a.id);
+      if (reason !== null) throw new ConnectionError(reason);
+      return { status: 'connected', ...(await this.#proof(a)) };
+    } catch (e) {
+      // What a pause has ended says nothing of the service.
+      const now = this.#p.store().readTx((r) => [findRow(r, a.id), findRow(r, root.id)]);
+      if (now.some((x) => x?.paused === true))
+        throw new XinuError('paused', 'the owner has paused this account');
+      throw e;
+    }
+  }
+  async #proof(a: Account): Promise<{ proof?: Proof }> {
+    const rows = this.#p.store().readTx((r) => (isRoot(a) ? [a, ...partRows(r, a.id)] : [a]));
+    const of = rows.find((x) => suiteOf(stateOf(x).service) === undefined && x.state === 'ok' && !x.paused);
+    const d = of === undefined ? null : await descriptorOf(of);
+    if (of === undefined || d === null) return {};
+    const { access, calls, flow } = this.#o;
+    const work = async (s: AbortSignal): Promise<Proof> =>
+      flow.proofOf(d, of, during(s, await access.credentials(of.id)));
+    return { proof: await calls.run([of.id, a.id], work) };
+  }
+
+  /** One value that the owner typed, for a guide or as a key. It waits under `entered` until it is tried. */
+  async enter(id: string, entry: string | undefined, value: string): Promise<void> {
+    const a = this.#p.store().readTx((r) => rowOf(r, id));
+    if (a.state === 'removing') throw new XinuError('conflict', 'it is being removed');
+    if (!isRoot(a)) throw new XinuError('invalid_argument', 'a part of a suite has no secret of its own');
+    const d = await descriptorOf(a);
+    const ofGuide = openGuide(a)?.guide.steps.flatMap((s) =>
+      s.kind !== 'enter' ? [] : s.fromFile === undefined ? [s.entry] : ['client_id', 'client_secret'],
+    );
+    const known = ofGuide ?? (d?.signIn === 'key' ? (d.entries ?? [KEY]).map((e) => e.name) : []);
+    const name = entry ?? (known.length === 1 ? known[0] : undefined);
+    if (name === undefined || !known.includes(name))
+      throw new XinuError('invalid_argument', 'this connection asks for no such value', { field: 'entry' });
+    await this.#o.bundles.enter(id, name, value.trim());
+    this.#p.store().tx((t) => {
+      const now = findRow(t, id);
+      if (now !== null && isUnfinished(now)) changeRow(t, this.#p.clock, id, {});
+    });
+  }
+
+  // At a start, and every hour.
+
+  /**
+   * What a crash can have left (rules 24, 26 and 49), before anything else runs. One at a time: a start that took too
+   * long is tried again while the first one still waits for the helper.
+   */
+  repair(): Promise<void> {
+    this.#repair ??= this.#putInOrder().finally(() => (this.#repair = null));
+    return this.#repair;
+  }
+  async #putInOrder(): Promise<void> {
+    this.#o.removals.resume();
+    const store = this.#p.store();
+    for (const a of store.readTx(allRows)) {
+      if (a.connection === null || !isRoot(a)) continue;
+      try {
+        await this.#o.bundles.only(a.id, () => {
+          const now = store.readTx((r) => findRow(r, a.id));
+          if (now === null || now.state === 'removing') return null;
+          const { inForce, guide, slotsUnknown } = stateOf(now);
+          // A guide goes on with what was typed for it, and so does a first try.
+          return slotsUnknown === true ? null : { slot: inForce, typed: guide === undefined && inForce > 0 };
+        });
+      } catch (e) {
+        this.#p.log().error('connections.repair', e, { account: a.id });
+      }
+    }
+    this.#p.store().tx((t) => settleCards(t, this.#p.clock));
+  }
+
+  /** Cards ahead of an end, and rows that nobody finished. */
+  async tidy(): Promise<void> {
+    const { clock } = this.#p;
+    const old = this.#p.store().tx((t) => {
+      settleCards(t, clock);
+      const isOld = (a: Account): boolean =>
+        isUnfinished(a) &&
+        clock.now() - stateOf(a).since >= UNFINISHED_MS &&
+        // The parts of a try leave with it, and not before it.
+        (isRoot(a) || stateOf(rootOf(t, a)).inForce > 0) &&
+        // The owner is at it now, whatever the clock says.
+        this.#o.flow.attempts.shown(rootOf(t, a).id) === null;
+      return allRows(t).filter(isOld);
+    });
+    for (const a of old) {
+      if (isRoot(a)) await this.#o.removals.forgetNew(a.id);
+      else this.#p.store().tx((t) => deleteRow(t, a));
+    }
+  }
+
+  /** The ends of sign-ins, for the list of dates. */
+  dates(): { name: string; at: number }[] {
+    return this.#p
+      .store()
+      .readTx(allRows)
+      .flatMap((a) => {
+        if (a.connection === null || a.state !== 'ok' || !isRoot(a)) return [];
+        const [first] = [...a.connection.deadlines].sort((x, y) => x.at - y.at);
+        return first === undefined ? [] : [{ name: nameOf(a), at: first.at }];
+      });
+  }
+}
+const KEY = { name: 'key' };

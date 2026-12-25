@@ -1214,7 +1214,70 @@
         "bots": { "type": "array", "items": { "type": "string" } },
         "can": { "$ref": "#/$defs/ConnectionCan" },
         "canAdd": { "type": "array", "items": { "type": "string" } },
-        "parts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionPart" } }
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionPart" } },
+        "on": {
+          "description": "The name of another device of the owner, where a sign-in of this row is open or was just finished.",
+          "type": "string"
+        },
+        "note": {
+          "description": "One sentence of the daemon about this connection, beside its state, such as what may be left at the service.",
+          "type": "string"
+        },
+        "noteWhere": {
+          "description": "How the owner gets to what the note is about, as one sentence. The page shows it when the owner asks for it.",
+          "type": "string"
+        }
+      }
+    },
+    "ServicePart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "can"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "can": { "$ref": "#/$defs/ConnectionCan" }
+      }
+    },
+    "ServiceEntry": {
+      "description": "One value that the owner types for a service with a key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "secret"],
+      "properties": {
+        "name": { "type": "string" },
+        "label": { "type": "string" },
+        "secret": { "type": "boolean" },
+        "default": { "type": "string" },
+        "optional": { "type": "boolean" }
+      }
+    },
+    "GuideStep": {
+      "description": "One sentence and one button. text: what is copied there, or the request to an administrator.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["say", "kind"],
+      "properties": {
+        "say": { "type": "string" },
+        "kind": { "type": "string", "enum": ["open", "copy", "enter", "check", "sign", "admin"] },
+        "url": { "type": "string" },
+        "text": { "type": "string" },
+        "entry": { "type": "string" },
+        "secret": { "type": "boolean" },
+        "fromFile": { "type": "string", "enum": ["google_client_json"] },
+        "key": { "type": "string" }
+      }
+    },
+    "ServiceGuide": {
+      "description": "A set-up that is done once. It holds nothing of any account.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "ownedBy", "steps"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "ownedBy": { "type": "string", "enum": ["personal_account", "organisation"] },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/GuideStep" } }
       }
     },
     "ServiceView": {
@@ -1232,7 +1295,18 @@
         "place": { "type": "string" },
         "signInLasts": { "type": "integer", "minimum": 0 },
         "available": { "type": "boolean" },
-        "note": { "type": "string" }
+        "note": { "type": "string" },
+        "workNote": { "type": "string" },
+        "signIn": {
+          "type": "string",
+          "enum": ["oauth", "key", "code", "mac_permission", "live_view", "none"]
+        },
+        "redirect": { "type": "string", "enum": ["app_scheme", "loopback"] },
+        "can": { "$ref": "#/$defs/ConnectionCan" },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/ServicePart" } },
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/ServiceEntry" } },
+        "keyPage": { "type": "string" },
+        "guide": { "$ref": "#/$defs/ServiceGuide" }
       }
     },
     "ConnectionChoice": {
@@ -1339,6 +1413,10 @@
         "choiceId": { "type": "string" },
         "why": { "type": "string", "enum": ["space", "other_account"] },
         "shown": { "type": "string" },
+        "takenIn": {
+          "description": "With why space: the space where this account is connected already. Without it the account only looks like one of the other space.",
+          "$ref": "common.json#/$defs/Slug"
+        },
         "until": { "$ref": "common.json#/$defs/Millis" },
         "choices": { "type": "array", "items": { "$ref": "#/$defs/SignInChoice" } }
       }

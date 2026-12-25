@@ -9,7 +9,7 @@ export const CONDITIONS = [
 export const SIGNATURE_REASONS = [
   ...(['always_ask', 'crossing', 'earlier_copy', 'lint_failed_twice', 'permanent_delete'] as const),
   /** `unknown`: a rule that failed, or a name nobody knows. */
-  ...(['credential_release', 'install', 'more_authority', 'money', 'unknown'] as const),
+  ...(['credential_release', 'install', 'more_authority', 'money', 'sensitive', 'unknown'] as const),
 ] as const;
 export type Condition = (typeof CONDITIONS)[number];
 export type SignatureReason = (typeof SIGNATURE_REASONS)[number];

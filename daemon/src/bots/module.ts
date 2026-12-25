@@ -215,17 +215,29 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     });
   }
 
-  /** The runs that go on for a bot that is not at work any more, or in a space that it has left, and why they end. */
+  /**
+   * The runs that go on for a bot that is not at work any more, or in a space that it has left, and why they end. What such
+   * a bot has asked for or split off ends too, also when the run that did so is over: nobody reads the answer.
+   */
   function runsWithoutRight(r: Reader): { id: string; reason: string }[] {
     const bots = new Map(roster.all(r).map((b) => [b.slug, b]));
+    const lost = (slug: unknown, space: unknown): string | null => {
+      const bot = bots.get(String(slug));
+      if (bot?.state === 'active' && bot.rights.spaces.includes(String(space))) return null;
+      return ENDS_AS[bot?.state ?? 'removed'];
+    };
     return r
-      .prepare("SELECT id, bot, space FROM runs WHERE state IN ('queued', 'running', 'needs_owner')")
+      .prepare(
+        `SELECT r.id, r.bot, r.space, r.link, p.bot AS by_bot, p.space AS by_space FROM runs r
+         LEFT JOIN runs p ON p.id = r.parent_id WHERE r.state IN ('queued', 'running', 'needs_owner')`,
+      )
       .all()
       .flatMap((x) => {
-        const bot = bots.get(String(x['bot']));
-        if (bot?.state === 'active' && bot.rights.spaces.includes(String(x['space']))) return [];
-        const state = bot?.state ?? 'removed';
-        return [{ id: String(x['id']), reason: ENDS_AS[state] }];
+        const isPart = x['link'] === 'consult' || x['link'] === 'spawn';
+        const reason =
+          lost(x['bot'], x['space']) ??
+          (isPart && lost(x['by_bot'], x['by_space']) !== null ? 'parent' : null);
+        return reason === null ? [] : [{ id: String(x['id']), reason }];
       });
   }
   /** Together with the change: none of them starts anything more, whatever happens before `endRuns` has ended them. */
