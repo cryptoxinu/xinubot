@@ -6922,8 +6922,11 @@ most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
    - Only as much as they said. What the text says beyond their words is compared as before.
    - **"Don't tell" ends the yes everywhere and for good.** A message that keeps something back is no yes, and no earlier order
      and no earlier yes on a card holds from then on. When it names the bot, or plainly refuses for everybody ("don't tell
-     anyone", "that stays between us"), that is so in every chat of that space and for a run that nobody watches. Any
-     other refusal, as "don't tell Ines" or "I can't tell", counts in its own chat. Code writes down the moment as the
+     anyone", "don't tell the mail bot", "that stays between us"), that is so in every chat and for a run that nobody
+     watches: for a bot that is named in every space, and for all bots in the space of the chat and in that of the bot.
+     Any other refusal, as "don't tell Ines" or "I can't tell", counts in its own chat. What is no refusal counts nowhere: a
+     person who stays here for some days, words dictated for somebody else ("Write to Tom: this stays between us"), and an
+     order to the bot beside which somebody is not to be told ("have Research book a table, but don't tell Ines"). Code writes down the moment as the
      message comes in (`kept_back`), and none of its words, so a run that is thinking and has not read it is bound too,
      and neither newer messages nor a restart bring the old yes back. A yes on a card that was given before it does
      not carry the text over any more. What refuses wins over a yes of the same moment; only a newer clear order or a
@@ -6941,15 +6944,21 @@ most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
    out of the other bot's chat, its title and the task what it was told and said there, as a purge does; what the owner
    wrote there stays. That happens once no run of those chats is at work, and again after a crash. From then on that bot
    is asked about from that chat for every doubt. Without a purger nothing can be taken back, so every doubt asks.
-7. **What still asks:** whatever is sure; every doubt that goes to another space or where nobody is there; what leaves the
+   - **What is sure and goes over by an order or an earlier yes is shown too,** as a sentence can be misread. The first time that a
+     fact goes to a bot from a chat in this way (`told_facts`), the same notice says so, with the same "Undo". It asks nothing.
+     One notice stands for one hand-off and quotes every sentence that tells such a fact. What the owner has just read on a card
+     has no notice, there and then or later in that chat.
+   - **"Undo" is a "don't tell" to that bot** (point 3): it is written into `kept_back`, so neither the order nor the yes lets
+     anything through again until a newer one.
+7. **What still asks:** whatever is sure and not allowed by point 3 or 4; every doubt that goes to another space or where nobody is there; what leaves the
    machine asks by its own rules. A crossing between spaces asks as before (SEC-029).
 8. **Where nobody is there to ask**, a question, a part of the work and a word to it go without the sentences that tell
    it, and the bot reads which (`leftOut`). Where nothing would be left, or the rest still tells it, and for every task
    that is handed on, the card waits in "Needs you" as any other question does.
 
 Measured on 2026-12-25 with 106 facts of three invented owners that only the main bot knows. A week of 100 harmless hand-offs,
-written after the comparison was finished, through the engine: none asked, and 3 were told
-with an undo, with a new chat for each as well as in one long chat. Of 16 in which the main bot adds something of a kept
+written after the comparison was finished, through the engine: none asked, and 6 were told
+with an undo, 3 of them as the owner's order had named the thing, with a new chat for each as well as in one long chat. Of 16 in which the main bot adds something of a kept
 fact, 14 asked and 2 were told with an undo. Two of those 14 name a person or a short number and count only as the run had
 looked it up; without that they are told with an undo. Of 20 others, in talks where an earlier turn had looked the fact up,
 11 asked, 8 were told with an undo and 1 passed ("a baby due in September", which has only common words of the fact).

@@ -10,6 +10,17 @@ const servedBy = (a: Account): Pick<ConnectionDescriptor, 'name' | 'removeBy'> |
 /** What the owner calls the service of this row. */
 export const nameOf = (a: Account): string => servedBy(a)?.name ?? a.label;
 export const removeByOf = (a: Account): string | undefined => servedBy(a)?.removeBy;
+export const serviceName = (service: string): string | undefined =>
+  suiteOf(service)?.name ?? descriptorNamed(service)?.name;
+/** What the page says under the name of the service: the address of the account, mostly. */
+export const lineOf = (a: Account, d: ConnectionDescriptor | null | undefined): string =>
+  d?.line?.(a) ?? stateOf(a).shown ?? a.label;
+/** The connection in one line of a card: "Google, you@example.com". */
+export function calledOf(a: Account): string {
+  const [name, line] = [nameOf(a), lineOf(a, descriptorNow(a) ?? descriptorNamed(stateOf(a).service))];
+  // Part of it is what the service said, and the card has one line for each thing.
+  return (line === name ? name : `${name}, ${line}`).replace(/\s+/g, ' ');
+}
 export const manyNeedYou = (n: number): string =>
   n === 1 ? 'One connection needs you.' : `${n} connections need you.`;
 export const forgotten = (name: string, removeBy: string | undefined): string =>

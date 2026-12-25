@@ -17,7 +17,7 @@ import {
 } from './registry.ts';
 import { allRows, isRoot, partRows, stateOf } from './rows.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, SetupGuide, Suite } from './types.ts';
-import { leftAtService, nameOf, removeByOf, whereToEnd } from './words.ts';
+import { leftAtService, lineOf, nameOf, removeByOf, whereToEnd } from './words.ts';
 
 /** So long the page says what may be left at the service. What nobody renews ends by itself in the meantime. */
 const LEFT_MS = 30 * 24 * 60 * 60_000;
@@ -111,7 +111,7 @@ export class Views {
     const had = new Set(parts.map((x) => stateOf(x).service));
     const canAdd = words === 'removing' ? [] : partsOf(c.service).filter((x) => !had.has(x.id));
     return {
-      ...{ id: a.id, service: c.service, space: a.space, label: d?.line?.(a) ?? c.shown ?? a.label },
+      ...{ id: a.id, service: c.service, space: a.space, label: lineOf(a, d) },
       ...{ rev: a.rev, words, paused: a.paused, can },
       ...(reason === undefined ? {} : { reason }),
       ...(reason === 'moved' && c.leadsTo !== undefined ? { leadsTo: c.leadsTo } : {}),
