@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import { endLeftovers } from '../../src/tools/shell/runner.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
+import { shownOf } from '../support/shown.ts';
 
 const alive = (pid: number): boolean => {
   try {
@@ -156,14 +157,24 @@ test('clean_env', ON_MAC, async (t) => {
 test('shell.args_clean', ON_MAC, async (t) => {
   const lab = sandboxLab(t);
   const canary = randomUUID();
-  const run = lab.run(`x='${canary}'; echo ready > ready; sleep 1.5; echo "$x"`);
-  for (let n = 0; n < 50 && !existsSync(join(lab.files, 'ready')); n++) await wait(50);
-  const ps = spawn('/bin/ps', ['-axEwwo', 'command'], { stdio: ['ignore', 'pipe', 'ignore'] });
-  let seen = '';
-  ps.stdout.on('data', (d) => (seen += String(d)));
-  await once(ps, 'close');
+  // It says its number and lives until it has been looked at, however slow this Mac is.
+  const run = lab.run(
+    `x='${canary}'; echo $$ > new; mv new pid; until [ -e seen ]; do sleep 0.1; done; echo "$x"`,
+    { limits: { timeoutMs: 120_000 } },
+  );
+  const pid = join(lab.files, 'pid');
+  let isOver = false;
+  void run.finally(() => (isOver = true)).catch(() => undefined);
+  let shown: ReturnType<typeof shownOf>;
+  try {
+    while (!isOver && !existsSync(pid)) await wait(20);
+    shown = shownOf(Number(readFileSync(pid, 'utf8')));
+  } finally {
+    writeFileSync(join(lab.files, 'seen'), '');
+  }
   const { text } = await run;
-  assert.match(seen, /\/jobs\/1\/command/, 'the job was seen');
-  assert.ok(!seen.includes(canary) && !seen.includes(lab.mount));
-  assert.ok(text.includes(canary));
+  assert.ok(shown('/jobs/1/command'), 'the job was seen');
+  assert.ok(!shown(canary), "what the job was told is in nobody's list of processes");
+  assert.ok(!shown(lab.mount), "what the job may read is in nobody's list of processes");
+  assert.ok(text.includes(canary), 'the job knew it');
 });
