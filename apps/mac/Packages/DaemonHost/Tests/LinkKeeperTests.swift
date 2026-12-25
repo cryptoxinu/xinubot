@@ -127,10 +127,11 @@ private struct Bench {
     let b = try await Bench()
     await b.keeper.admit(b.list)
     for (n, pause) in [0.0, 1, 2, 4].enumerated() {
-      await until { b.launcher.count == n + 1 }
+      await until { b.launcher.count == n + 1 && !b.run.records().all.isEmpty }
       b.launcher.last.end(DaemonExit(code: nil))
       guard pause > 0 else { continue }
-      await until { b.clock.waits(pause) }
+      // Settled first: the time for an orderly end is as long as one of the pauses.
+      await until { b.run.records().all.isEmpty && b.clock.waits(pause) }
       b.clock.advance(pause)
     }
     await until { b.launcher.count == 5 }
