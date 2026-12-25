@@ -1,0 +1,343 @@
+import {
+  closeSync,
+  constants,
+  copyFileSync,
+  existsSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { statfs } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readHolder } from '../backup/claim.ts';
+import { reasonOf, trouble } from '../backup/destination.ts';
+import { type BackupManifest, damaged, isNewer } from '../backup/manifest.ts';
+import type { SealedPlace, Worker } from '../backup/place.ts';
+import { type Check, isUnreadable, manifestOf, opens, setsThere } from '../backup/service.ts';
+import { blobName, inOrder, inSet, readSetName } from '../backup/set.ts';
+import type { CopyFacts } from '../backup/snapshot.ts';
+import type { Whereabouts } from '../backup/whereabouts.ts';
+import { flushFolder } from '../bots/git/objects.ts';
+import { DISK_FLOOR } from '../engine/disk.ts';
+import { XinuError, diskError } from '../errors.ts';
+import { readCopy } from '../ledger/copy.ts';
+import { shippedMigrations } from '../store/migrate.ts';
+import type { Found, LostFile, RestoreFiles } from './journal.ts';
+
+/** The plain parts in `restore/staging/`. */
+export const partsOf = (staging: string) => ({
+  manifest: join(staging, 'manifest.json'),
+  database: join(staging, 'db.sqlite'),
+  pack: join(staging, 'home.pack'),
+  home: join(staging, 'home'),
+  blobs: join(staging, 'blobs'),
+  ledger: join(staging, 'revocations.jsonl'),
+  /** What the owner knows the lost files as, for Xinu Host: `Whereabouts[]`. */
+  lost: join(staging, 'lost.json'),
+});
+
+/** What a set names, or a snapshot of this Mac. */
+type Wanted = Pick<BackupManifest, 'epoch' | 'headSeq' | 'schemaVersion' | 'homeCommit' | 'auditHead'> & {
+  blobs: string[];
+  /** Files that were lost before the set was made. */
+  lost: string[];
+};
+/** What is known before all of it is looked at. */
+interface Fetched extends Pick<
+  Found,
+  'setAt' | 'ledgerN' | 'purges' | 'keys' | 'claimEpoch' | 'ledgerCopy' | 'lost'
+> {
+  wanted: Wanted;
+  /** Opened, and right. */
+  tried: string[];
+  /** They lie in staging. The weekly test only reads them. */
+  kept: boolean;
+}
+
+/**
+ * Brings a set into staging, opened. What is there already with the right digest is kept (step `fetched`). A file of a
+ * talk that does not open is noted and ends nothing: whether it goes on without is for the owner to say.
+ */
+export async function fetchSet(o: {
+  place: SealedPlace;
+  worker: Worker;
+  set: string;
+  files: RestoreFiles;
+  /** Reads only these of the blobs and keeps none; without it all of them come. */
+  sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
+  free?: () => Promise<number>;
+}): Promise<void> {
+  const { place, worker, set, files } = o;
+  const parts = partsOf(files.staging);
+  if (readSetName(set) === null) throw new XinuError('not_found', 'there is no such set');
+  if (!(await place.to.stat()).present) throw trouble('destination_missing');
+  if ((await place.checkFormat({ write: false })) === 'new')
+    throw new XinuError('not_found', 'this folder holds no backup', { reason: 'no_backup' });
+  const m = await manifestOf(place, set);
+  // Before anything large is fetched for nothing.
+  if (m.schemaVersion > (shippedMigrations().at(-1)?.version ?? 0)) isNewer();
+  const { claim } = await readHolder(place);
+  const copy = await ledgerOf(place, claim?.ledger ?? 0);
+  mkdirSync(parts.blobs, { recursive: true, mode: 0o700 });
+  const { sample } = o;
+  const blobs = sample === undefined ? m.blobs : sample(m.blobs);
+  // The owner may have tried another set before this one.
+  const named = new Set(sample === undefined ? blobs.map((b) => b.plain) : []);
+  for (const name of readdirSync(parts.blobs)) if (!named.has(name)) rmSync(join(parts.blobs, name));
+  rmSync(parts.ledger, { force: true });
+  // Those of a sample are there one after the other, so the largest is all the room they take.
+  await room(files, sample === undefined ? [...m.files, ...blobs] : m.files, blobs, o.free);
+
+  for (const f of m.files) {
+    const to = f.name === 'db.age' ? parts.database : parts.pack;
+    if ((await worker.do('digest', { path: to })) === f.plainSha256) continue;
+    rmSync(to, { force: true });
+    const made = await place.getFile(inSet(set, f.name), to);
+    if (made.sha256 !== f.sha256 || made.plainSha256 !== f.plainSha256 || made.size !== f.size)
+      damaged(f.name === 'db.age' ? 'database' : 'history of the files');
+  }
+  const tried: string[] = [];
+  const lost: LostFile[] = [];
+  for (const b of blobs) {
+    const to = join(parts.blobs, b.plain);
+    const isHere = (await worker.do('digest', { path: to })) === b.plain;
+    if (!isHere) {
+      rmSync(to, { force: true });
+      if (!(await opens(place, b, to))) {
+        rmSync(to, { force: true });
+        lost.push({ plain: b.plain, stored: b.stored });
+        continue;
+      }
+    }
+    if (sample !== undefined) rmSync(to, { force: true });
+    tried.push(b.plain);
+  }
+  if (sample !== undefined) lost.push(...(await goneThere(place, m, lost)));
+  if (copy !== null) writeNew(parts.ledger, copy.text);
+  const { epoch, headSeq, schemaVersion, homeCommit, auditHead } = m;
+  const fetched: Fetched = {
+    ...{ setAt: m.at, ledgerN: m.ledgerN, purges: m.purges, claimEpoch: claim?.epoch ?? 0 },
+    keys: [...new Set([...(copy?.keys ?? []), m.identityPub])],
+    ledgerCopy: copy === null ? 'missing' : 'ok',
+    wanted: {
+      ...{ epoch, headSeq, schemaVersion, homeCommit, auditHead },
+      ...{ blobs: m.blobs.map((b) => b.plain), lost: (m.lost ?? []).map((l) => l.plain) },
+    },
+    ...{ tried, lost, kept: sample === undefined },
+  };
+  writeNew(parts.manifest, JSON.stringify(fetched));
+  flushFolder(parts.blobs);
+  flushFolder(files.staging);
+}
+
+/** The same from `previous/snapshot/`, which stays as it is, so that a kill in the middle of a rollback loses nothing. */
+export async function fetchSnapshot(o: {
+  worker: Worker;
+  files: RestoreFiles;
+  /** The claim at the destination, when that is there. */
+  claimed: () => Promise<number>;
+}): Promise<void> {
+  const { worker, files } = o;
+  const from = snapshotOf(files.root);
+  const parts = partsOf(files.staging);
+  files.emptyStaging();
+  mkdirSync(parts.blobs, { mode: 0o700 });
+  if (!existsSync(from.database) || !existsSync(from.pack))
+    throw new XinuError('not_found', 'the copy from before the update is not there', {
+      reason: 'no_snapshot',
+    });
+  clone(from.database, parts.database);
+  clone(from.pack, parts.pack);
+  const facts = await worker.do('clean', { path: parts.database });
+  if (hasUnknown(facts)) isNewer();
+  for (const { sha256 } of facts.blobs) {
+    const path = join(from.blobs, sha256);
+    if (existsSync(path)) clone(path, join(parts.blobs, sha256));
+  }
+  const blobs = facts.blobs.map((b) => b.sha256);
+  const gone = blobs.filter((name) => !existsSync(join(parts.blobs, name)));
+  const { epoch, headSeq, schemaVersion, auditHead, ledgerN } = facts;
+  const homeCommit = facts.homeCommit ?? damaged('database');
+  const at = readFileSync(from.about, 'utf8');
+  const fetched: Fetched = {
+    ...{ setAt: (JSON.parse(at) as { at: number }).at, ledgerN, purges: null, keys: [], ledgerCopy: 'ok' },
+    claimEpoch: await o.claimed(),
+    wanted: { epoch, headSeq, schemaVersion, homeCommit, auditHead, blobs, lost: [] },
+    ...{ tried: blobs.filter((name) => !gone.includes(name)), kept: true },
+    lost: gone.map((plain) => ({ plain, stored: null })),
+  };
+  writeNew(parts.manifest, JSON.stringify(fetched));
+  flushFolder(parts.blobs);
+  flushFolder(files.staging);
+}
+
+/** The start would refuse it, after everything is in its place. */
+function hasUnknown({ migrations }: CopyFacts): boolean {
+  const known = new Set(shippedMigrations().map((m) => m.version));
+  return migrations.some((version) => !known.has(version));
+}
+
+/** What L33 leaves before an update. `about`: `{at}`. */
+export const snapshotOf = (root: string) => {
+  const at = join(root, 'previous', 'snapshot');
+  return {
+    ...{ database: join(at, 'xinu.db'), pack: join(at, 'home.pack'), blobs: join(at, 'blobs') },
+    about: join(at, 'snapshot.json'),
+  };
+};
+
+/**
+ * Reads everything in staging again, against what the set says of itself and against each other, and makes `home/`
+ * (step `verified`). Whatever is wrong, the data folder has not been touched.
+ */
+export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): Promise<Found> {
+  const { worker, files } = o;
+  const parts = partsOf(files.staging);
+  const f = JSON.parse(readFileSync(parts.manifest, 'utf8')) as Fetched;
+  const { wanted } = f;
+  const { facts, audit } = await worker.do('examine', { path: parts.database });
+  const same = (['epoch', 'headSeq', 'schemaVersion', 'homeCommit'] as const).every(
+    (k) => facts[k] === wanted[k],
+  );
+  const head = facts.auditHead.n === wanted.auditHead.n && facts.auditHead.hash === wanted.auditHead.hash;
+  if (!same || !head || !audit.ok) damaged(audit.ok ? 'database' : 'audit log');
+  if (hasUnknown(facts)) isNewer();
+  const named = new Set([...wanted.blobs, ...wanted.lost]);
+  if (facts.blobs.length !== named.size || facts.blobs.some((b) => !named.has(b.sha256)))
+    throw trouble('blob_missing');
+  const lost = [...f.lost];
+  for (const sha256 of f.kept ? f.tried : []) {
+    const path = join(parts.blobs, sha256);
+    if ((await worker.do('digest', { path })) === sha256) continue;
+    rmSync(path, { force: true });
+    lost.push({ plain: sha256, stored: null });
+  }
+  const gone = new Set(lost.map((l) => l.plain));
+  const opened = f.tried.filter((name) => !gone.has(name));
+  // What the set never had is no fault of the set. A test does not fail for it, and a restore says it all the same.
+  const before = wanted.lost;
+  const lacks = [...gone, ...before];
+  const names: Whereabouts[] =
+    lacks.length === 0 ? [] : await worker.do('whereabouts', { path: parts.database, files: lacks });
+  writeNew(parts.lost, JSON.stringify(names));
+  rmSync(parts.home, { recursive: true, force: true });
+  await worker.do('unpack', { pack: parts.pack, to: parts.home, commit: wanted.homeCommit });
+  const database = (await worker.do('digest', { path: parts.database })) ?? damaged('database');
+  flushFolder(files.staging);
+  const checks: Check[] = [
+    ...['seal', 'database', 'audit', 'home'].map((name) => ({ name, ok: true })),
+    {
+      ...{ name: 'blobs', ok: gone.size === 0 },
+      detail: `${opened.length} of ${wanted.blobs.length} opened${before.length === 0 ? '' : `, ${before.length} lost before it was made`}`,
+    },
+    f.ledgerCopy === 'ok'
+      ? { name: 'ledger', ok: true }
+      : { name: 'ledger', ok: false, detail: 'there is no copy of the ledger' },
+  ];
+  const { setAt, ledgerN, purges, keys, claimEpoch, ledgerCopy } = f;
+  return {
+    ...{ v: 1, setAt, ledgerN, purges, keys, claimEpoch, ledgerCopy, checks, database, lost },
+    ...{ lostBefore: before, letGo: facts.letGo.filter((name) => before.includes(name)) },
+    ...{ epoch: wanted.epoch, auditHead: wanted.auditHead, homeCommit: wanted.homeCommit },
+    ...{ blobs: wanted.blobs.filter((name) => !gone.has(name)), opened, kept: f.kept },
+  };
+}
+
+/**
+ * The ledger as it lies there; null when there is none, none that can be opened, or one that ends before what the claim
+ * or any set there has known (rule 23): a folder that went back in time holds a ledger that is right in itself
+ * and lacks the end. When the newest set does not say what it has known, nobody can tell, and it counts as lacking too.
+ */
+async function ledgerOf(
+  place: SealedPlace,
+  claimed: number,
+): Promise<{ keys: string[]; text: string } | null> {
+  try {
+    const text = await place.getText('ledger.age');
+    if (text === null) return null;
+    const { keys, lines } = readCopy(text);
+    const head = lines.at(-1)?.n ?? 0;
+    const has = new Set(lines.flatMap((l) => (l.kind === 'purge' ? [l.tombstoneId] : [])));
+    const sets = await manifestsAt(place);
+    if (sets === null || claimed > head) return null;
+    for (const m of sets) if (m.ledgerN > head || m.purges.some((id) => !has.has(id))) return null;
+    return { keys, text: text.slice(text.indexOf('\n') + 1) };
+  } catch (e) {
+    if (['set_damaged', 'set_forged'].includes(reasonOf(e) ?? '')) return null;
+    throw e;
+  }
+}
+
+/** Every manifest there that this program can read; null when it cannot read the newest. */
+async function manifestsAt(place: SealedPlace): Promise<BackupManifest[] | null> {
+  const sets = [...(await setsThere(place.to))].flatMap(([set, files]) =>
+    files.has('manifest.age') ? (readSetName(set) ?? []) : [],
+  );
+  const newest = sets.toSorted(inOrder).at(-1);
+  const found: BackupManifest[] = [];
+  for (const { name } of sets) {
+    try {
+      found.push(await manifestOf(place, name));
+    } catch (e) {
+      if (!isUnreadable(e)) throw e;
+      if (name === newest?.name) return null;
+    }
+  }
+  return found;
+}
+
+/** The weekly test opens some of the files and looks at the others by name and size. */
+async function goneThere(
+  place: SealedPlace,
+  m: BackupManifest,
+  known: readonly LostFile[],
+): Promise<LostFile[]> {
+  const there = new Map((await place.to.list('blobs/')).map((f) => [f.name, f.size]));
+  return m.blobs
+    .filter((b) => there.get(blobName(b.stored)) !== b.size && !known.some((l) => l.plain === b.plain))
+    .map((b) => ({ plain: b.plain, stored: b.stored }));
+}
+
+/** Each file is on this disk twice for a moment, sealed and opened. `passing`: these too, and one at a time. */
+async function room(
+  files: RestoreFiles,
+  parts: readonly { size: number }[],
+  passing: readonly { size: number }[],
+  free = async () => {
+    const { bavail, bsize } = await statfs(files.root);
+    return bavail * bsize;
+  },
+): Promise<void> {
+  const all = parts.reduce((sum, p) => sum + p.size, 0);
+  const largest = [...parts, ...passing].reduce((most, p) => Math.max(most, p.size), 0);
+  if ((await free()) - all - 2 * largest < DISK_FLOOR)
+    throw new XinuError('disk_low', 'there is no room for this backup');
+}
+
+function writeNew(path: string, text: string): void {
+  try {
+    rmSync(path, { force: true });
+    writeFileSync(path, text, { flag: 'wx', mode: 0o600, flush: true });
+  } catch (e) {
+    throw diskError(e);
+  }
+}
+
+/** On the volume of the data a copy shares its bytes with the file until one of them changes. */
+function clone(from: string, to: string): void {
+  try {
+    copyFileSync(from, to, constants.COPYFILE_FICLONE | constants.COPYFILE_EXCL);
+    const file = openSync(to, 'r+');
+    try {
+      fsyncSync(file);
+    } finally {
+      closeSync(file);
+    }
+  } catch (e) {
+    throw diskError(e);
+  }
+}

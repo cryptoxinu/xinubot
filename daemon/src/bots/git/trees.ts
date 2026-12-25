@@ -3,7 +3,7 @@ import { type Objects, damaged } from './objects.ts';
 const FILE = '100644';
 const FOLDER = '40000';
 /** A repository of its own inside this one: its name is a commit there, and no object of ours. */
-const LINK = '160000';
+export const LINK = '160000';
 interface Entry {
   mode: string;
   oid: string;

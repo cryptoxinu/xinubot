@@ -4,38 +4,15 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { ApprovalCard, JsonObject } from '@xinu/proto';
-import { canonicalJson } from '@xinu/proto/signing';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
-import type { DaemonModule } from '../../src/host.ts';
-import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
-import { oneDisk } from '../support/mac-disk.ts';
+import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
-
-/** What the owner does in the app: names a folder and signs that bots may write in it. */
-async function openFolder(d: WholeDaemon, path: string, signs: JsonObject = {}): Promise<void> {
-  const item = { kind: 'folder', path, access: 'write', space: 'personal', label: 'Papers' };
-  const said = await d.phone.change('POST', '/policy/pending', { items: [item] });
-  const [row] = d.rows(
-    "SELECT json_extract(source, '$.item.folderId') AS id FROM proposals WHERE id = ?",
-    said['pendingId'] as string,
-  );
-  const key = d.phone.approve ?? assert.fail('this phone cannot approve');
-  const body = canonicalJson({
-    ...{ v: 1, kind: 'folder', folderId: String(row?.['id']), path, access: 'write', space: 'personal' },
-    ...{ expiresAt: d.host.clock.now() + 60_000, deviceId: d.phone.id, nonce: d.phone.nonce() },
-    epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
-    ...signs,
-  });
-  await d.phone.change('POST', '/policy/confirm', {
-    authority: { body, keyId: key.keyId, signature: key.sign(body) },
-  });
-}
 
 const writes = (args: JsonObject): Turn => ({
   events: [{ tool_call: { name: 'files_write', args: { op: 'write', ...args } } }, { stop: 'tool_calls' }],
@@ -62,9 +39,6 @@ function plan(t: TestContext) {
   return { folder, path, change, text: () => readFileSync(path, 'utf8') };
 }
 
-/** Every other part is the one that ships; only the list of disks is that of a Mac. */
-const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
-  m.name === 'core-tools' ? coreToolsModule({ folder: root, volumes: oneDisk() }) : m;
 const calls = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });

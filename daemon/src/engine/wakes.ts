@@ -1,14 +1,23 @@
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 
-/** Every moment the engine waits for, on one timer of the platform: that of the earliest. */
+interface Wake {
+  /** By the time of day. */
+  at: number;
+  /** When it was so far away as it was when it was set, by the clock that nobody can set. */
+  by: number;
+  fn: () => void;
+}
+
+/**
+ * Every moment the engine waits for, on one timer of the platform: that of the earliest. Nothing waits longer than it was
+ * to wait when it was set: when the time of day is put back meanwhile, `fn` runs before its time and looks again.
+ */
 export class Wakes {
   readonly #clock: Clock;
   readonly #log: Pick<Logger, 'error'>;
-  readonly #due = new Map<string, { at: number; fn: () => void }>();
-  /** By the time that passes, not by the time of day. */
-  readonly #beats: { at: number; ms: number; fn: () => void }[] = [];
-  #timer: { at: number; beat: number; cancel(): void } | null = null;
+  readonly #due = new Map<string, Wake>();
+  #timer: { by: number; cancel(): void } | null = null;
   #closed = false;
 
   constructor(clock: Clock, log: Pick<Logger, 'error'>) {
@@ -16,11 +25,11 @@ export class Wakes {
     this.#log = log;
   }
 
-  /** Calls `fn` at that time, once. A second call with the same key replaces the first; null takes it away. */
+  /** Calls `fn` at that time, once, or before it when the clock was put back. A second call with the same key replaces the first; null takes it away. */
   set(key: string, at: number | null, fn: () => void): void {
     if (this.#closed) return;
     if (at === null) this.#due.delete(key);
-    else this.#due.set(key, { at, fn });
+    else this.#due.set(key, { at, by: this.#by(at), fn });
     this.#arm();
   }
 
@@ -28,50 +37,43 @@ export class Wakes {
     if (this.#due.delete(key)) this.#arm();
   }
 
-  /** Calls `fn` again and again after so much time, whatever the time of day is set to meanwhile. */
-  every(ms: number, fn: () => void): void {
-    if (this.#closed) return;
-    this.#beats.push({ at: this.#clock.elapsed() + ms, ms, fn });
-    this.#arm();
-  }
-
   close(): void {
     this.#closed = true;
-    this.#beats.length = 0;
     this.#due.clear();
     this.#arm();
   }
 
+  #by(at: number): number {
+    return this.#clock.elapsed() + Math.max(0, at - this.#clock.now());
+  }
+
   #arm(): void {
-    const at = Math.min(...[...this.#due.values()].map((d) => d.at));
-    const beat = Math.min(...this.#beats.map((b) => b.at));
-    if (this.#timer?.at === at && this.#timer.beat === beat) return;
+    const next = Math.min(...[...this.#due.values()].map((d) => d.by));
+    if (this.#timer?.by === next) return;
     this.#timer?.cancel();
     this.#timer = null;
-    const wait = Math.min(at - this.#clock.now(), beat - this.#clock.elapsed());
-    if (wait === Infinity) return;
-    const timer = this.#clock.setTimer(Math.max(0, wait), () => this.#fire());
-    this.#timer = { at, beat, cancel: () => timer.cancel() };
+    if (next === Infinity) return;
+    const timer = this.#clock.setTimer(Math.max(0, next - this.#clock.elapsed()), () => this.#fire());
+    this.#timer = { by: next, cancel: () => timer.cancel() };
   }
 
   #fire(): void {
     this.#timer = null;
     const [now, elapsed] = [this.#clock.now(), this.#clock.elapsed()];
-    const due = [...this.#due].filter(([, d]) => d.at <= now).sort(([, a], [, b]) => a.at - b.at);
+    // Those of a clock that was put forward are nearer now.
+    for (const d of this.#due.values()) d.by = Math.min(d.by, this.#by(d.at));
+    const due = [...this.#due]
+      .filter(([, d]) => d.at <= now || d.by <= elapsed)
+      .sort(([, a], [, b]) => a.at - b.at);
     for (const [key] of due) this.#due.delete(key);
-    const beats = this.#beats.filter((b) => b.at <= elapsed);
-    for (const b of beats) b.at = elapsed + b.ms;
-    // The others are due as well when one fails.
-    for (const [key, d] of due) this.#call(key, d.fn);
-    for (const b of beats) this.#call('beat', b.fn);
-    this.#arm();
-  }
-
-  #call(wake: string, fn: () => void): void {
-    try {
-      fn();
-    } catch (error) {
-      this.#log.error('engine.wake', error, { wake });
+    for (const [key, d] of due) {
+      try {
+        d.fn();
+      } catch (error) {
+        // The others are due as well.
+        this.#log.error('engine.wake', error, { wake: key });
+      }
     }
+    this.#arm();
   }
 }

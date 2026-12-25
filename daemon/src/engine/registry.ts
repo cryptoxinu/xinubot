@@ -13,6 +13,7 @@ const enders = new Registry<string, (t: Tx, runId: string) => void>('end hook');
 const gates = new Registry<'automation', { fn: AutomationGate; accounts?: (run: Run) => string[] }>('gate');
 const desktopTargets = new Registry<AccountKind, DesktopTarget>('desktop target');
 export const jobs = new Registry<string, Job>('job');
+const resumeGuards = new Registry<string, ResumeGuard>('resume guard');
 
 export type TransitionHook = (t: Tx, a: Action, from: ActionState | null) => void;
 interface Hook {
@@ -21,6 +22,8 @@ interface Hook {
   fn: TransitionHook;
 }
 export type AutomationGate = (t: Tx, run: Run) => string | null;
+/** Why the system may not go on yet, as a reason and a sentence; null: it may. */
+export type ResumeGuard = (r: Pick<Tx, 'prepare'>) => { reason: string; text: string } | null;
 export interface Job {
   schedule: string;
   fn: () => Promise<void>;
@@ -35,6 +38,17 @@ const fit = (pattern: string, name: string): number =>
     : pattern === name
       ? name.length + 1
       : -1;
+
+/** Asked in the transaction of each resume, wherever the owner asks for it. */
+export function registerResumeGuard(name: string, fn: ResumeGuard): void {
+  resumeGuards.add(name, fn);
+}
+export function requireResumable(r: Pick<Tx, 'prepare'>): void {
+  for (const name of resumeGuards.keys()) {
+    const no = resumeGuards.get(name)?.(r) ?? null;
+    if (no !== null) throw new XinuError('conflict', no.text, { reason: no.reason });
+  }
+}
 
 export function registerEffect(spec: EffectSpec): void {
   if (spec.by === 'engine' && spec.run === undefined)

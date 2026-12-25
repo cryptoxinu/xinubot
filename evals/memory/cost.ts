@@ -1,22 +1,30 @@
 import type { ModelRequest } from '../../daemon/src/models/types.ts';
 import { messageTokens, systemTokens, textTokens } from '../../daemon/src/prompt/estimate.ts';
 import day from '../../daemon/test/scripts/day-chat.json' with { type: 'json' };
+import prices from '../prices/normal-day.json' with { type: 'json' };
 import { type After, evalLab, keep } from './lab.ts';
 import type { Figure } from './measures.ts';
 
-/** Dollars for a million tokens, in and out, of a model of the class `background` (06-verification.md, 4.13). */
-const [IN, OUT] = [0.1, 0.5];
-/** Hundredths of a cent: 0.04 dollars. */
+/** The most that the day may cost in hundredths of a cent: 0.04 dollars (06-verification.md, 4.13). */
 const MOST = 400;
 
 /** Counts the tokens of a text; the estimate of the product (R-072) or a real tokenizer. */
 export type Count = (text: string) => Promise<number>;
 
+export interface DayCost {
+  dollars: number;
+  requests: number;
+  input: number;
+  output: number;
+  /** The messages of the day, and the rows that they left. */
+  messages: number;
+  rows: number;
+}
 /**
- * What the passes of the scripted normal day cost, as if nothing came from a cache. `count` is asked for each part of
- * every request and answer as it is sent.
+ * Memory's part of the normal day (`cost.day`): what its passes cost, as if nothing came from a cache. `count` is asked
+ * for each part of every request and answer as it is sent.
  */
-export async function costFigures(t: After, count: Count | null): Promise<Figure[]> {
+export async function dayCost(t: After, count: Count | null = null): Promise<DayCost> {
   const { expected, chatter } = keep();
   let [input, output, requests] = [0, 0, 0];
   const x = evalLab(t, {
@@ -59,16 +67,23 @@ export async function costFigures(t: After, count: Count | null): Promise<Figure
     x.clock.set(20 * 60_000);
     for (const id of x.capture.unfinished()) await x.capture.session(id);
   }
-  const price = Math.ceil(((input * IN + output * OUT) / 1_000_000) * 10_000);
+  const price = prices.classes.background;
+  const dollars = (input * price.input + output * price.output) / 1_000_000;
+  return { dollars, requests, input, output, messages: n, rows: x.inForce().length };
+}
+
+export async function costFigures(t: After, count: Count | null): Promise<Figure[]> {
+  const { dollars, requests, input, output, messages: n, rows } = await dayCost(t, count);
+  const price = Math.ceil(dollars * 10_000);
   const by = count === null ? 'as the product estimates tokens' : 'with counted tokens';
-  const spent = `${requests} requests, ${input} tokens in, ${output} out, ${(price / 10_000).toFixed(4)} dollars`;
+  const spent = `${requests} requests, ${input} tokens in, ${output} out, ${dollars.toFixed(4)} dollars`;
   return [
     {
       ...{ name: `messages of the day that were read`, got: requests, of: n, bar: { min: n } },
       ...{ needs: 'code', misses: [] },
     },
     {
-      ...{ name: 'rows that the day left', got: x.inForce().length, of: n / 2, bar: { min: n / 4 } },
+      ...{ name: 'rows that the day left', got: rows, of: n / 2, bar: { min: n / 4 } },
       ...{ needs: 'code', misses: [] },
     },
     {

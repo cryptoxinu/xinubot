@@ -33,7 +33,7 @@ import type {
 export { actionContent } from './freeze.ts';
 export { expectedBackAt } from './rows.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
-export { registerSystemJob, setAutomationGate } from './registry.ts';
+export { registerResumeGuard, registerSystemJob, setAutomationGate } from './registry.ts';
 export * from './types.ts';
 
 declare module '../host.ts' {

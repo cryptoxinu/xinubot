@@ -21,6 +21,7 @@ import {
   changedText,
   goneText,
   ofLastRun,
+  withoutVersions,
 } from './kept-words.ts';
 import { type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
@@ -492,6 +493,26 @@ export class KeptFiles {
   #drop(t: Tx, row: Row): void {
     t.prepare('DELETE FROM kept_files WHERE id = ?').run([row.id]);
     if (row.oldBlob !== null) this.#p.blobs().dropRef(t, row.oldBlob);
+  }
+}
+
+/**
+ * After a restore. The sets hold no versions before (L34), and what stands in the files now nobody has compared, so no
+ * notice offers Undo and none says that Xinu Bot tries again.
+ */
+export function endUndo(t: Tx): void {
+  t.prepare('DELETE FROM kept_files').run();
+  const cards = t
+    .prepare(
+      `SELECT id, json_extract(body, '$.code') AS code, json_extract(body, '$.text') AS text FROM cards
+       WHERE kind = 'notice' AND (json_extract(body, '$.code') = ? AND EXISTS
+           (SELECT 1 FROM json_each(body, '$.actions') WHERE value IN ('undo', 'undo_all'))
+         OR json_extract(body, '$.code') = ? AND state = 'open') ORDER BY id`,
+    )
+    .all([CHANGED, PUT_BACK]);
+  for (const { id, code, text } of cards) {
+    const now = withoutVersions(String(text), code === CHANGED ? 'changed' : 'back');
+    if (now !== text) t.updateCard(String(id), { body: { code: String(code), text: now, actions: ['ack'] } });
   }
 }
 
