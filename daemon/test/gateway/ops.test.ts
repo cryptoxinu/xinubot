@@ -14,7 +14,7 @@ import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 
-/** All that a request can change, but the stored answers. */
+/** All that a request can change, but the stored answers, and when a device was last seen: once a minute that is any contact. */
 const effects = (g: FakeGateway): unknown => [
   ...[
     'events',
@@ -29,7 +29,7 @@ const effects = (g: FakeGateway): unknown => [
     'vault_items',
     'vault_versions',
     'vault_takes',
-  ].map((table) => g.rows(`SELECT * FROM ${table}`)),
+  ].map((table) => g.rows(`SELECT * FROM ${table}`).map((row) => ({ ...row, last_seen_at: null }))),
   // The engine may be told twice, since only a change in the database makes it do anything.
   [...new Set(g.engine.told)],
   [...g.mac.calls],
