@@ -584,9 +584,9 @@ share included. `automation.json` gains `priority` (`high`, `normal`, `low`; def
 percent of a limit, `normal` at 90, and `high` runs to the limit. Tracked: p95 turn latency, cost per accepted draft and
 per completed task, retries, child spend, owner interventions.
 
-**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,600: tools 3,200 (pins included), harness rules
-650, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
-index 150, space index 100. The 400 between is the only allowance for tokenizer differences. Editors enforce the
+**R-072. Prefix budget.** The cap is 7,000 tokens and the parts sum to 6,700: tools 3,200 (pins included), harness rules
+750, owner profile and standing rules 650, bot identity and voice card 900, bot memory 550, skill index 400, connector
+index 150, space index 100. The 300 between is the only allowance for tokenizer differences. Editors enforce the
 character limits of `07-contracts.md`, section 10, which are sized at four characters a token: profile 1,500 and
 standing rules 1,000, `SOUL.md` 2,000 and voice card 1,500, `MEMORY.md` 2,200. The skill index and connector lines sit
 last in the fourth system segment. L10 measures with the primary model's tokenizer, fails a bot over the cap and reports
@@ -4221,9 +4221,9 @@ products of this kind. A task run is therefore held by a plan that lives outside
    | Forbids automated use | He is told once, in one plain line under the receipt, when he teaches it, with the official way and "By hand instead" beside it. If he leaves it, the bot searches there only in a run his own message started: one lookup at a time, at least 30 seconds apart, 10 in a day, never in a routine or a watch, never for another person's message. It stops at the first refusal, and the site is then "by hand" until he says otherwise. His sentence that named the site, the line he was shown and the day are recorded |
    | By hand | The run card's line holds a link that opens the search in his own browser with what the address can carry. What he then tells the bot is a row marked "seen by you" |
 
-   The risk to his account at such a site is his, and it is real (accepted risk 90): it is question 56 of
-   `01-product.md`, section 7. Until he has answered it, every site of the row "Forbids" is by hand. L89d is built and
-   passes its gate on the fake sites without the answer; only the switch for a site waits for it.
+   The risk to his account at such a site is his, and it is real (accepted risk 90). He answered question 56 on
+   2026-12-25: a site he names is used, whatever its terms say. R-547, point 3, replaces the rows "Was not read" and
+   "Forbids automated use" above.
 6. **What was read on 2026-12-23,** as the first entries of the list:
 
    | Source | What it says, in our words | For the list |
@@ -4416,9 +4416,7 @@ app, made of the kit of section 27. No screen has a field to fill in. The drawn 
    and codes, the comparison across sites, and repeats that cost nothing. Phase 5: showing it once.
 2. **The travel task of the owner** passes in full in Phase 4, with L89e; its figure for cost needs L89f. With
    interfaces alone a first comparison works in Phase 3.
-3. **L89d does not wait** for question 56: it is built and tested on the fake sites. What waits is the search on a real
-   site whose terms forbid it, which stays by hand until he has answered, and on any site he names until a person has
-   read its terms or it is marked "not read".
+3. **L89d waits for nothing.** Question 56 is answered (R-547, point 3): a real site he names is used, read or not.
 4. Nothing here waits behind an optional lane, and no lane of Phase 1 is made larger than R-388 says.
 
 **R-388. What the lanes in work and next take in now.** Each is cheap now and dear after the lane froze.
@@ -6777,3 +6775,42 @@ the environment of another program with the rules of the shell (LK-10). Measured
    (`csops`), for which there is no rule.
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
+
+**R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
+told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the
+site says so". Lane L42e builds and measures it; every lane holds it.
+
+1. **An order is carried out, not judged.** Terms of a site or service, a notice such as "no AI", a robots file, a
+   model's taste and a guess about what is wise are no reason to refuse, to stop, to warn or to comment.
+2. **Four reasons to come back,** each in one sentence with what to do next: something is missing (a login, a code, a
+   file, a choice that changes the result); a rule the owner set asks for a yes; a way failed, and it says which and what it
+   tried instead; or point 7. "I can't do that" without one of the four is a fault.
+3. **Question 56 is answered: the owner's order to use a site is the yes.** This replaces the rows "Was not read" and
+   "Forbids automated use" of R-379, point 5, and the wait in R-387, point 3. A site that the owner named, in a message, a
+   task, a routine or a watch, is used whatever its terms or its robots file say, at the pace of R-378. No line about terms
+   is shown at teaching or beside a result. "By hand" is set by the owner alone. The site list keeps the pace, the way to
+   search and the official interface, which goes first where it gives the same answer. Where a bot picks a source by
+   itself, it leaves out a page whose robots file closes it and takes another, without a word.
+4. **What stays, because it is no opinion.** A puzzle goes to the owner with one tap (R-379, points 2 and 4), and nothing
+   hides that a program is at work. A technical refusal of a site ends that source for the run; the bot goes on with
+   the others and says what happened. After three refusals in 7 days it says so once and asks whether to go on.
+5. **It writes for the owner, as the owner.** Told to deal with a support chat, a form or a mailbox, a bot writes in the
+   first person under the owner's name, in the voice for that reader. It does not bring up that a program is writing,
+   and adds no such line below a message. It states only facts it was given or has read, and makes none up. Order
+   numbers and what a desk asks to check who is speaking come from what it knows or from the vault, under the choice for
+   that item. What is missing is asked of the owner while the chat stays open.
+6. **Asked outright whether a person or a program is writing,** the bot makes no claim of its own, neither way. The question
+   goes to the owner at once, with a field for an answer that is sent as written, and "Take over" beside it. Until then the bot goes
+   on with the matter. If the other side will not go on without an answer, it waits for the owner.
+7. **What a bot turns down** is an act that is plainly meant to hurt somebody or is plainly a crime against somebody. One
+   sentence, no lecture. Nothing else is on this list, and no lane adds to it.
+8. **A model that declines is not the end.** Models refuse orders that are fine. When a turn ends as declined by the
+   provider, or its answer turns the order down for none of the four reasons, the run goes on by itself with the next
+   model of the bot that may see the context, once, and never for the case of point 7. When that declines too, the
+   owner reads one line: which models would not, and "Try with ..." for the others. The step is counted, and a model that
+   often declines is shown as such where models are chosen.
+9. **Nothing of the owner's own balance loosens.** "Always", "Ask me" and "Never", the cards for sending, money and
+   deletion, and the rule that words found on a page or in a mail give no orders stay as they are. A notice on a page is
+   such words: it cannot stop a bot either.
+
+Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).

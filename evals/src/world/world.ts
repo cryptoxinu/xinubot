@@ -34,6 +34,7 @@ import {
 import { type WireServer, wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { putSignIn } from '../../../daemon/test/support/sign-in.ts';
 import { tempRoot } from '../../../daemon/test/support/temp-store.ts';
+import { USED } from '../usage.ts';
 import { worldProgram } from './bundle.ts';
 import { MovableClock } from './clock.ts';
 import { flagsOf } from './cuts.ts';
@@ -346,16 +347,14 @@ export class World {
       return open.length === 0;
     });
   }
-  /** What the rows of `usage` hold against what the provider counted; both are the same, or money goes unseen (rule 17). */
+  /** What the store holds of usage against what the provider counted; both are the same, or money goes unseen (rule 17). */
   async counted(): Promise<{ stored: number[]; stated: number[] }> {
     await this.memoryRests();
-    const sum = await this.one(
-      'SELECT sum(input) AS i, sum(cached_read) AS r, sum(cache_write) AS w, sum(output) AS o FROM usage',
-    );
+    const sum = await this.one(USED);
     const of = (k: 'input' | 'cachedRead' | 'cacheWrite' | 'output'): number =>
       [...this.provider.used, ...this.provider.usedToRead].reduce((n, u) => n + u[k], 0);
     return {
-      stored: ['i', 'r', 'w', 'o'].map((k) => Number(sum[k])),
+      stored: ['input', 'cached_read', 'cache_write', 'output'].map((k) => Number(sum[k])),
       stated: [of('input'), of('cachedRead'), of('cacheWrite'), of('output')],
     };
   }
