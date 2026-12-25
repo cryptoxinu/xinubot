@@ -248,6 +248,30 @@ function stopTurns(modules: readonly DaemonModule[]): DaemonModule[][] {
   return turns;
 }
 
+const reconcile = (host: Host, modules: readonly DaemonModule[]): Promise<void> =>
+  withoutNetworkUntil(async () => {
+    for (const m of modules) {
+      try {
+        await m.reconcile?.(host);
+      } catch (e) {
+        throw named(m.name, e);
+      }
+    }
+  });
+
+/**
+ * The steps `wire` and `reconcile` alone, on a store that nobody else uses: what the test of a backup needs of a start.
+ * Nothing serves, no module works, and the network is cut.
+ */
+export async function rehearse(
+  o: Pick<StartOptions, 'clock' | 'log' | 'entries'> & { store: Store },
+): Promise<void> {
+  const modules = o.entries.map((e) => e.module);
+  const host = new Wiring({ clock: o.clock, log: o.log, release: BUILD_KIND === 'release' });
+  host.wire(modules, o.store);
+  await reconcile(host, modules);
+}
+
 /** Starts the daemon in the eight steps of R-101. A failure before `work` takes everything back and names itself. */
 export async function start(o: StartOptions): Promise<Running> {
   const { clock, log, steps } = o;
@@ -288,17 +312,7 @@ export async function start(o: StartOptions): Promise<Running> {
   const store = await step('store', () => steps.store());
   undo.push(() => store.close());
   await step('wire', () => host.wire(modules, store));
-  await step('reconcile', () =>
-    withoutNetworkUntil(async () => {
-      for (const m of modules) {
-        try {
-          await m.reconcile?.(host);
-        } catch (e) {
-          throw named(m.name, e);
-        }
-      }
-    }),
-  );
+  await step('reconcile', () => reconcile(host, modules));
 
   const works = new Works({ host, entries: o.entries });
   host.works = works;

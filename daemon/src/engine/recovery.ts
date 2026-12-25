@@ -7,7 +7,7 @@ import { LEASE_MS } from './lease.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
-import { ALL_READ, endRun, endWork } from './run-end.ts';
+import { ALL_READ, endRun, endWork, queueNext } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
 import { stopMessage } from './stop-words.ts';
@@ -112,6 +112,12 @@ export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: s
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'restore', null);
   e.budget.settleLeft(t);
   t.prepare('DELETE FROM leases').run();
+  // What nobody has read yet gets a run too, which ends with the others: the owner sees that it was not answered.
+  const unread = t.prepare(
+    `SELECT DISTINCT thread_id FROM messages WHERE role = 'owner' AND run_id IS NULL AND thread_id NOT IN
+       (SELECT thread_id FROM runs WHERE state IN ('queued', 'running', 'needs_owner'))`,
+  );
+  for (const { thread_id: threadId } of unread.all()) queueNext(e, t, String(threadId));
   for (const run of runsWhere(t, "state IN ('queued', 'running', 'needs_owner')"))
     endRun(e, t, run, { state: 'failed', reason: 'restore', readTo: ALL_READ });
   return { expired: waiting.length, unconfirmed: inFlight.map((a) => a.id) };

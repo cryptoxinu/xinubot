@@ -52,7 +52,7 @@ export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
   });
   if (run.parentId !== undefined)
     pushInput(t, findRun(t, run.parentId), { kind: 'child', runId: run.id, state: ended.state });
-  if (unread) queueNext(e, t, run);
+  if (unread) queueNext(e, t, run.threadId);
   return ended;
 }
 
@@ -82,16 +82,14 @@ function readUpTo(t: Tx, run: Run, seq: number): boolean {
   );
 }
 
-function queueNext(e: Engine, t: Tx, run: Run): void {
-  const there = t
-    .prepare("SELECT 1 AS n FROM runs WHERE thread_id = ? AND state = 'queued'")
-    .get([run.threadId]);
+export function queueNext(e: Engine, t: Tx, threadId: string): void {
+  const there = t.prepare("SELECT 1 AS n FROM runs WHERE thread_id = ? AND state = 'queued'").get([threadId]);
   if (there !== undefined) return;
   const id = e.newId('run');
   t.prepare(
     `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
        spent_micro, generation, created_at)
      SELECT ?, ?, id, bot, space, 'owner', 'ask', 1, 'queued', '', 'native', 0, 0, 0, ? FROM threads WHERE id = ?`,
-  ).run([id, id, e.clock.now(), run.threadId]);
-  t.append({ type: 'run.state', threadId: run.threadId, payload: { runId: id, state: 'queued' } });
+  ).run([id, id, e.clock.now(), threadId]);
+  t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } });
 }

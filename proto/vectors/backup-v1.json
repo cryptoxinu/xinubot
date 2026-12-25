@@ -1,0 +1,165 @@
+{
+  "keys": [
+    {
+      "name": "counting",
+      "bytes": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "text": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P",
+      "identity": [
+        "AGE-SECRET-K",
+        "EY-18A0VARAU",
+        "P28T4R6UL6FS",
+        "PQHWNLM6SFUF",
+        "N2P4NYMCQ0CG",
+        "FHG5T3KSFJFF",
+        "9P"
+      ],
+      "recipient": "age10p7d3fe6mx5nz0p8d0suwf4y3l76nss4p7fqvytj349se39sng4sn6jz79",
+      "mac": [
+        "7fl9s9UDPqiG",
+        "mxQFuPnQE1fa",
+        "LpLyFBsdUqYo",
+        "xhAmRgg"
+      ],
+      "fingerprint": "2272152becaa27ab",
+      "vaultPoint": "BBNcjCAh1pJKCzlKVVtjl__PcxpOEpETauOfkWrt5csKKPQ9TpTkYwr2ZIGrtibqdMGAjd788GiCFbGpKfErGqk"
+    },
+    {
+      "name": "zeros",
+      "bytes": "0000000000000000000000000000000000000000000000000000000000000000",
+      "text": "0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-0000-HWFT",
+      "identity": [
+        "AGE-SECRET-K",
+        "EY-1XEGJRYTL",
+        "AYLKFE323UFP",
+        "YST75WZ0WTPA",
+        "MQG498KM7E0W",
+        "ZT6YF57QTX25",
+        "GJ"
+      ],
+      "recipient": "age1vuf3s3hyvg5ppc9g5wg7s92u77v39u4s7sawl75tqa0f47ac4f6qe9v460",
+      "mac": [
+        "DgW0JJIPfPSX",
+        "aTCFaKNFgVFg",
+        "uEXh3s73-BWR",
+        "e4qJOz0"
+      ],
+      "fingerprint": "0470438d76b680b7",
+      "vaultPoint": "BO9cK2JwzOIELWh4yoU0ckmjMq0QnTHNK7Do3O495XwEwwRT2z2HD_pVVNpc5cvMrrbGPUSuy6CPFUWGlrV8gBU"
+    },
+    {
+      "name": "ones",
+      "bytes": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "text": "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZG-M8PQ",
+      "identity": [
+        "AGE-SECRET-K",
+        "EY-1G58FPE4P",
+        "M6RJG6CD6XSE",
+        "NWDTAGZRHLTZ",
+        "K0LR73HX8Q03",
+        "XYEWXPUQJFJJ",
+        "R7"
+      ],
+      "recipient": "age1206lkkz7yuamcmut8y25z55yfz7h66p34yda2quustsnvuux3qrqtqfndk",
+      "mac": [
+        "qnjDV5D_wP2-",
+        "vE4sax4Tkl0k",
+        "sDg0GDcl-Lu9",
+        "TYUNn3M"
+      ],
+      "fingerprint": "9350f24f283c633d",
+      "vaultPoint": "BMP33ApUps7dNXcknOlEyahWW31E25RbUNVVBbBQb4TZKJMrR5kxxysDPFI13TktuUZzeIFo4GiXzqVJe21legM"
+    },
+    {
+      "name": "steps",
+      "bytes": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186",
+      "text": "1CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-HCSP",
+      "identity": [
+        "AGE-SECRET-K",
+        "EY-17ZYSP7YQ",
+        "7SZFFD53XK0H",
+        "HPUH5LVD6KZZ",
+        "ZZXTA5GF3QT8",
+        "EVH9HQ5SD2X9",
+        "33"
+      ],
+      "recipient": "age16mrk07433msutjahyn4l6s63nehqwl3deh5k4w2cn3qdnz5w4d9syhj4ut",
+      "mac": [
+        "Zdns_iNd1Hkf",
+        "pb4anHJn-_wo",
+        "sne5l3r69_Sh",
+        "Q2XxTUs"
+      ],
+      "fingerprint": "589fc9656b39003d",
+      "vaultPoint": "BHLhzfwHzlEIslOXjcdSB-cxmNrRzWbp16YpzbUb-q3ThB5ySx9o-LotlmS8JiriHmJVZTaqGZ5MSWt63pKTmtc"
+    }
+  ],
+  "typed": [
+    {
+      "name": "as it is written",
+      "text": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P",
+      "same": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P"
+    },
+    {
+      "name": "small letters",
+      "text": "000g-40r4-0m30-e209-185g-r38e-1w81-24gk-2gah-c5rr-34d1-p70x-3rfg-kr3p",
+      "same": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P"
+    },
+    {
+      "name": "spaces and no dashes",
+      "text": " 000G  40R4  0M30  E209  185G  R38E  1W81  24GK  2GAH  C5RR  34D1  P70X  3RFG  KR3P\n",
+      "same": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P"
+    },
+    {
+      "name": "O for 0 and l for 1",
+      "text": "OOOG-4OR4-OM3O-E2O9-l85G-R38E-lW8l-24GK-2GAH-C5RR-34Dl-P7OX-3RFG-KR3P",
+      "same": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P"
+    },
+    {
+      "name": "one character is another",
+      "text": "7CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-HCSP",
+      "same": null
+    },
+    {
+      "name": "the last check character is another",
+      "text": "1CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-HCS7",
+      "same": null
+    },
+    {
+      "name": "two characters changed places",
+      "text": "C1R5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-HCSP",
+      "same": null
+    },
+    {
+      "name": "a character is missing",
+      "text": "1CR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-HCS",
+      "same": null
+    },
+    {
+      "name": "a sign of no key",
+      "text": "UCR5-AYMZ-RKMG-WCTR-FPHC-FV0H-6SDR-19EA-XWA3-JQM3-N36Z-45SW-C630-HCSP",
+      "same": null
+    },
+    {
+      "name": "nothing",
+      "text": "",
+      "same": null
+    }
+  ],
+  "tagged": [
+    {
+      "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "text": "{\"v\":1}",
+      "whole": "{\"v\":1}\nf01ccaf0f169db442547f9e1f5555ba7442507dbfb25984be2217e54ce089f2a"
+    },
+    {
+      "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "text": "",
+      "whole": "\n5d349da32e8e909a4e7a6bbe893f95b2c1f6ba4a8d8059d227051aa1b909f6d6"
+    },
+    {
+      "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "text": "two\nlines, and a sign: é",
+      "whole": "two\nlines, and a sign: é\n056af11e9b4d4023a8673d6300f233d4215ad68af3772b6414444f3d60718a06"
+    }
+  ]
+}
