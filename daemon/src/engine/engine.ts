@@ -208,18 +208,29 @@ export class Engine implements EngineControl {
     if (events.some((e) => WAKING.has(e.type))) this.queue.pulse();
   }
 
-  async work(): Promise<void> {
+  /** `signal`: of this try. Once the engine works, only a stop of the daemon fires it, before any part has its turn. */
+  async work(signal: AbortSignal): Promise<void> {
     await this.host.read();
+    if (signal.aborted) return;
     this.queue.begin();
     this.jobs.begin();
     this.leases.begin();
+    signal.addEventListener('abort', () => this.close(), { once: true });
   }
 
-  /** Starts nothing more, tells what is under way and waits for its receipts. Whatever is left is recovery's. */
-  async stop(): Promise<void> {
+  /**
+   * From here on nothing begins and nothing goes out, however long the gateway still has with a request. Every run hears of
+   * it in the same moment: one that went on would read that Xinu Bot is paused, and say so to the owner.
+   */
+  close(): void {
     this.stopping = true;
     this.queue.close();
     this.workers.abortAll();
+  }
+
+  /** Waits for the receipts of what is under way. Whatever is left is recovery's. */
+  async stop(): Promise<void> {
+    this.close();
     await this.effects.waitForAll();
     this.wakes.close();
   }

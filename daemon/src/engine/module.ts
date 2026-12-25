@@ -133,7 +133,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
       wired().reconcile();
       return Promise.resolve();
     },
-    work: () => wired().work(),
+    work: (_, { signal }) => wired().work(signal),
     stop: () => wired().stop(),
   };
 }

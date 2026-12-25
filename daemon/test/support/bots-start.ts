@@ -132,7 +132,7 @@ export async function botsStart(
     });
   const contextOf = (ctx: RunContext, more: Partial<ToolContext> = {}): ToolContext => ({
     ...{ runId: ctx.run.id, stepId: 'stp_none', threadId: ctx.run.threadId, bot: ctx.run.bot },
-    ...{ space: ctx.run.space, attended: true, signal: ctx.signal, clock: p.clock },
+    ...{ space: ctx.run.space, attended: true, signal: ctx.signal, stopping: ctx.signal, clock: p.clock },
     ...{ cards: cardsOf(ctx), blobs: p.port('blobs'), progress: () => undefined },
     commit: () => {
       throw new Error('no step is kept here');

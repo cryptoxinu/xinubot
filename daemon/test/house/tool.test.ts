@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { NeverBegun } from '../../src/tools/limits.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { chatHouse } from './support/chat.ts';
 import { type FakeDriver, HUB, prt } from './support/fake-house.ts';
@@ -25,6 +26,14 @@ test('house.tool: a bot does what the owner named, and reads back what the devic
   assert.equal((json['outcomes'] as { result: string }[])[0]?.result, 'confirmed');
   assert.deepEqual([h.last().body.line, h.last().body.undo?.before.length], ['Kitchen lamp: off.', 1]);
   assert.equal(h.log_().find((r) => String(r['cause']).startsWith('bot:run_'))?.['value_to'], '"off"');
+});
+
+test('house.tool: after a stop nothing is sent to a device, and nothing says that it was', async (t) => {
+  const h = await chatHouse(t, some);
+  const args = { parts: [prt(1)], ...OFF };
+  const stopped = h.calls('act', args, { said: 'the kitchen lamp off', stopping: AbortSignal.abort() });
+  await assert.rejects(stopped, NeverBegun);
+  assert.deepEqual([acts(h.driver), h.cards()], [[], []]);
 });
 
 test('house.tool: a part that he did not name is listed first, with "Do it" (rule 24)', async (t) => {

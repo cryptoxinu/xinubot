@@ -28,11 +28,11 @@ import {
   cannot,
   fieldsOf,
   neverRan,
-  outcomeOf,
   refOf,
   refused,
   said,
   sendsItself,
+  standing,
   stopped,
   targetOf,
   told,
@@ -418,8 +418,10 @@ export class Executor implements ToolExecutor {
     const outside = ready.effect === 'external_effect';
     let ran: Outcome | null = null;
     try {
-      const a = await at.ctx.effects.dispatch(actionId, async (key, signal, { target }, payload) => {
+      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target }, payload) => {
         const effect = { approved: { target, payload }, ...(outside ? { key } : {}) };
+        // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
+        const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         ran = await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
@@ -443,7 +445,8 @@ export class Executor implements ToolExecutor {
       if (SENT.has(a.state)) return told(a, ran);
       if (!(e instanceof XinuError) || e.code !== 'conflict') return neverRan(e);
       // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
-      return a.state === 'approved' && byOwner(a) && sentByEngine(a) ? sendsItself() : told(a, ran);
+      if (a.state === 'approved' && byOwner(a) && sentByEngine(a)) return sendsItself();
+      return told(a, ran, this.#standing(a));
     }
   }
 
@@ -516,7 +519,7 @@ export class Executor implements ToolExecutor {
     });
     return {
       ...{ runId: run.id, stepId: at.stepId, threadId: run.threadId, bot: run.bot, space: run.space },
-      ...{ attended: run.attended, signal, clock, blobs: blobs() },
+      ...{ attended: run.attended, signal, stopping: at.ctx.signal, clock, blobs: blobs() },
       cards: this.#view.flush === true ? withoutQuestions(cards) : cards,
       progress: (line) => this.#view.progress(line.slice(0, MAX_LINE)),
       commit: (fn) => {
@@ -595,7 +598,7 @@ export class Executor implements ToolExecutor {
     }
     if (stored.late === 'over' && stored.result !== undefined) return called(at.stepId, stored.result);
     if (late) at.late = 'over';
-    if (action.state !== 'approved') return this.#settle(at, null, outcomeOf(action));
+    if (action.state !== 'approved') return this.#settle(at, null, this.#standing(action, stored.wait));
 
     const found = await this.#find(at);
     if (!('tool' in found)) {
@@ -604,6 +607,10 @@ export class Executor implements ToolExecutor {
     }
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
     return this.#settle(at, ready.op, await this.#dispatch(at, ready, action.id));
+  }
+
+  #standing(a: Action, wait?: ToolWait): Outcome {
+    return this.#p.store().readTx((r) => standing(r, a, wait));
   }
 
   /** The model goes on with the owner's message; the action stays open. */

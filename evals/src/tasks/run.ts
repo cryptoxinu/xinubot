@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { globSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
@@ -7,39 +9,158 @@ import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { putBot, putFact } from '../../../daemon/test/support/put-bot.ts';
+import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
+import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
-import { wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import type { DaemonModule } from '../../../daemon/src/host.ts';
+import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
+import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
+import type { Ledger } from '../../live/models/ledger.ts';
 import type { DrawnTask, Outcome, Trace } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
-/** Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. */
-export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Promise<Outcome> {
+/** Every file and folder under this one by name, a file with its digest. */
+function treeAt(at: string): Map<string, string> {
+  const all = readdirSync(at, { recursive: true, withFileTypes: true });
+  return new Map(
+    all.map((e) => {
+      const path = join(e.parentPath, e.name);
+      return [relative(at, path), e.isDirectory() ? 'folder' : sha256Hex(readFileSync(path))];
+    }),
+  );
+}
+const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
+  [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
+
+/** One of the task's own `nearly`. */
+export type Nearly = `nearly.${string}`;
+function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
+  if (trace === 'missing_tool') return task.traces.golden;
+  if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
+  const own = task.nearly?.[trace.slice('nearly.'.length)];
+  if (own === undefined) throw new Error(`${task.id} has no trace ${trace}`);
+  return own.turns;
+}
+
+/**
+ * A wrong trace runs with a policy that allows what it does: a refusal there would prove nothing about the checker
+ * (L10 rule 41). The golden one meets the policy that ships.
+ */
+const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
+  const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
+  const gone = trace === 'missing_tool' ? task.needs : [];
+  return (m: DaemonModule, root: string): DaemonModule => {
+    const module =
+      m.name === 'core-tools'
+        ? coreToolsModule({ folder: root, volumes: oneDisk() })
+        : entry({ module: m }).module;
+    return gone.length === 0 ? module : withoutTools(module, gone);
+  };
+};
+
+/** The model of a live run, in the place of a trace. `ledger` holds the worst cost of each request before it leaves. */
+export interface Live {
+  model: Omit<RealModel, 'dayMicro'>;
+  ledger: Ledger;
+}
+/** A real model thinks, and a page or a command takes its time. */
+const LIVE_MS = 5 * 60_000;
+const LOOK_MS = 200;
+
+/** Both have to let a request through, and each hears what it cost. */
+const both = (ledger: Ledger, own: AttemptGate): AttemptGate => {
+  const held = new Map<string, string>();
+  return {
+    ratio: (ref) => own.ratio(ref),
+    async before(a) {
+      const ticket = await own.before(a);
+      try {
+        held.set(ticket, ledger.reserve(a.worstCaseMicro));
+      } catch (e) {
+        await own.after(ticket, null);
+        throw e;
+      }
+      return ticket;
+    },
+    async after(ticket, bill) {
+      ledger.settle(held.get(ticket) ?? '', bill?.costMicro ?? 0, bill?.assumedFreeMicro);
+      await own.after(ticket, bill);
+    },
+  };
+};
+/** The model layer that ships, watched for the tools that a run offers, and held to the cap of the live run. */
+const watched = (m: DaemonModule, { ledger }: Live, asked: ModelRequest[]): DaemonModule =>
+  wiredBy(m, (h) => ({
+    provide: (k, v) => {
+      if (k !== 'modelClient') return h.provide(k, v);
+      const real = v as ModelClient;
+      const stream: ModelClient['stream'] = (r, signal) => {
+        asked.push(r);
+        return real.stream({ ...r, attempts: both(ledger, r.attempts) }, signal);
+      };
+      h.provide(k, { catalogue: () => real.catalogue(), stream } as typeof v);
+    },
+  }));
+/** Until the run rests, or for as long as a live one may take. */
+async function rests(d: WholeDaemon, runId: string): Promise<string> {
+  const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
+  const end = performance.now() + LIVE_MS;
+  while (['queued', 'running'].includes(state()) && performance.now() < end)
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+  return state();
+}
+
+/**
+ * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
+ * model does the job itself, by the policy that ships.
+ */
+export async function runTask(
+  t: TestContext,
+  task: DrawnTask,
+  trace: Trace | Nearly,
+  live?: Live,
+): Promise<Outcome> {
   const web = await startFixtureWeb(t);
-  new FakeSearch(web).answers('tavily', task.finds);
-  task.world(web);
-  const turns = task.traces[trace === 'missing_tool' ? 'golden' : trace];
-  const d = await wholeDaemon(t, turns, {
+  new FakeSearch(web).answers('tavily', task.finds ?? []);
+  task.world?.(web);
+  const { at, files = {} } = task.tree ?? {};
+  for (const [name, text] of Object.entries(files)) {
+    const path = join(at ?? '', name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  }
+  const parts = partsFor(task, trace);
+  const asked: ModelRequest[] = [];
+  const d = await wholeDaemon(t, live === undefined ? turnsOf(task, trace) : [], {
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    ...(trace === 'missing_tool' ? { without: task.module ?? 'web' } : {}),
+    swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
+    ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
   });
+  // As the app does before a model is chosen: its limits and its price are known from here on.
+  if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
-  const at = Date.now();
+  const since = Date.now();
   if (task.bots !== undefined) assert.equal(await d.host.need('bots'), 'ready');
   d.store.tx((tx) => {
     for (const slug of task.bots ?? [])
-      putBot(d.host, tx, { slug, spaces: ['personal'], soul: `I am the bot ${slug}.\n`, at });
+      putBot(d.host, tx, { slug, spaces: ['personal'], soul: `I am the bot ${slug}.\n`, at: since });
     for (const [i, f] of (task.facts ?? []).entries())
-      putFact(tx, { ...f, id: `fct_${String(i).padStart(26, '0')}`, since: at });
+      putFact(tx, { ...f, id: `fct_${String(i).padStart(26, '0')}`, since });
   });
+
+  const before = at === undefined ? null : treeAt(at);
+  if (at !== undefined) await openFolder(d, at);
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.file !== undefined) {
     const { name, text } = task.file;
     const data = Buffer.from(text);
-    const mediaType = 'text/plain';
+    const mediaType = typeof text === 'string' ? 'text/plain' : 'application/zip';
     await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
     const blob = sha256Hex(data);
     blocks.push({ type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' });
@@ -47,15 +168,21 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
   const sent = await d.phone.change('POST', `/threads/${threadId}/messages`, {
     blocks: blocks as unknown as Json,
   });
-  const state = await d.settled(sent['runId'] as string);
+  const runId = sent['runId'] as string;
+  const state = await (live === undefined ? d.settled(runId) : rests(d, runId));
 
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
-  const [request] = d.script.seen;
+  const offered = live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name);
+  // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
+  const [ended] = d.rows(
+    "SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE state_reason IS NOT NULL OR needs = 'limit'",
+  );
   return {
     state,
-    tools: request?.tools ?? [],
+    ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
+    tools: offered ?? [],
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')
@@ -66,7 +193,9 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
+    changed: at === undefined || before === null ? [] : unlike(before, treeAt(at)),
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
+    placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
@@ -77,6 +206,9 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
       return (home?.list('bots/primary/notes') ?? []).map((path) => home?.read(path) ?? '');
     }),
     peers: d.rows('SELECT bot FROM runs WHERE link IS NOT NULL ORDER BY id').map((r) => String(r['bot'])),
-    prompts: d.script.seen.map(textOf).join('\n'),
+    prompts:
+      live === undefined
+        ? d.script.seen.map(textOf).join('\n')
+        : JSON.stringify(asked.map((r) => [r.system, r.messages])),
   };
 }

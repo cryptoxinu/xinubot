@@ -175,7 +175,7 @@ test('purge.card by route: the card first, then only with the signature of the o
   const card = await look(x, { places: 1, refs: id });
   assert.ok(card.items.length > 0);
   assert.ok(card.clearOnly.length > 0 && card.notSearched.length > 0);
-  assert.deepEqual(Object.keys(card).sort(), ['clearOnly', 'items', 'notSearched', 'places']);
+  assert.deepEqual(Object.keys(card).sort(), ['clearOnly', 'items', 'notOpened', 'notSearched', 'places']);
   const signed = (refs: string[], kind = 'purge') =>
     ({
       v: 1,

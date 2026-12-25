@@ -98,6 +98,35 @@ test('executor.limits: a slow tool is cut off, a stop ends it, a long result is 
   await w.end();
 });
 
+test('executor.stop: what goes outside has two seconds to end after a stop, and everything else hears it at once', async (t) => {
+  for (const [effect, ms] of [
+    ['external_effect', 2000],
+    ['internal_write', 0],
+  ] as const) {
+    let signal: AbortSignal | null = null;
+    const does = (_: unknown, ctx: { signal: AbortSignal }): Promise<never> => {
+      signal = ctx.signal;
+      return new Promise(() => undefined);
+    };
+    const x = await toolStart(t, [fakeTool('t', { go: { effect, does } })]);
+    x.policy.usual = decision('allow');
+    const w = await atWork(x);
+    // The run may be over before the tool, and then nobody takes its result.
+    const cut = x.call(w.ctx, 't', { op: 'go' }).catch(() => null);
+    await until('the tool runs', () => signal !== null);
+    x.e.cancel(w.run.id, 'owner');
+    await rest();
+    if (ms > 0) {
+      await x.clock.advance(ms - 1);
+      assert.equal((signal as AbortSignal | null)?.aborted, false);
+      await x.clock.advance(1);
+    }
+    assert.equal((signal as AbortSignal | null)?.aborted, true);
+    await cut;
+    await w.end();
+  }
+});
+
 test('executor.module_off: a tool of a part that is off says why, and one that has not begun is started first', async (t) => {
   let works = false;
   const tool = fakeTool('late_tool', { get: {} });
