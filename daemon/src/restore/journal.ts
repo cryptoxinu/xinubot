@@ -164,7 +164,7 @@ export class RestoreFiles {
     this.#put('found', f);
   }
 
-  /** Null too when it is damaged: it is there to be read out, and no start and no backup may fail because of it. */
+  /** Null too when it is damaged: no start and no backup may fail because of it, and the database has it as well. */
   report<T>(): T | null {
     let r: unknown;
     try {

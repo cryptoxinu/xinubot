@@ -9,8 +9,8 @@ import { startDaemon } from '../support/daemon-process.ts';
 import { until } from '../support/model-lab.ts';
 import { type NewMac, newMac } from '../support/new-mac.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { onNewMac, postTool, rested, says, usedDaemon } from '../support/used-daemon.ts';
-import { wholeDaemon } from '../support/whole-daemon.ts';
+import { onNewMac, pairAgain, postTool, rested, resume, says, usedDaemon } from '../support/used-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty folder, and goes on with the same chat', async (t) => {
   const { d: old, key, disk, set, thread, post: sent, stolen } = await usedDaemon(t);
@@ -88,8 +88,10 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
 });
 
 /** Everything of the set is in place and gone through, and the first set of what was restored is still to be made. */
-async function killedBeforeItsFirstSet(t: TestContext): Promise<{ mac: NewMac; disk: string }> {
-  const { key, disk, set } = await usedDaemon(t);
+async function killedBeforeItsFirstSet(
+  t: TestContext,
+): Promise<{ mac: NewMac; disk: string; phone: WholeDaemon['phone'] }> {
+  const { d: old, key, disk, set } = await usedDaemon(t);
   const mac = newMac(t, { disk, key, set });
   const killed = await startDaemon(t, {
     ...{ data: mac.root, helper: { fixtures: {}, secrets: mac.secrets, backup: mac.backup } },
@@ -97,7 +99,7 @@ async function killedBeforeItsFirstSet(t: TestContext): Promise<{ mac: NewMac; d
   });
   assert.equal((await killed.ended).signal, 'SIGKILL', killed.lines().slice(-20).join('\n'));
   assert.equal(mac.files.journal()?.step, 'replayed');
-  return { mac, disk };
+  return { mac, disk, phone: old.phone };
 }
 
 test('restore.first_set: without its journal, which was damaged, a restore still makes its first set at once, and just one', async (t) => {
@@ -120,23 +122,38 @@ test('restore.first_set: without its journal, which was damaged, a restore still
   assert.equal(ofThis().length, 1);
 });
 
-test('restore.report_damaged: the restore ends without a report that can be read, and the daemon starts', async (t) => {
-  const { mac, disk } = await killedBeforeItsFirstSet(t);
+test('restore.report_lost: damaged or gone before the owner has read it, the report is shown all the same', async (t) => {
+  const { mac, disk, phone: was } = await killedBeforeItsFirstSet(t);
+  const path = join(mac.root, 'restore', 'report.json');
+  const damaged = (text: string) => () => writeFileSync(path, text);
+  const status = (d: WholeDaemon) => d.mac.call('daemon.restore_status', {});
+  const stateOf = async (d: WholeDaemon) => (await status(d))['state'];
   const before = setsIn(disk);
-  const damaged = (text: string): void => writeFileSync(join(mac.root, 'restore', 'report.json'), text);
-  const none = { state: 'none', journal: null, report: null };
+  const made = mac.files.report<RestoreReport>();
+  assert.ok(made !== null);
+  const checks = [...made.checks, { name: 'first_set', ok: true }];
+  const whole = { state: 'awaiting_owner', journal: null, report: { ...made, checks } };
 
-  damaged('{"kind":"resto');
+  damaged('{"kind":"resto')();
   const first = await onNewMac(t, mac, []);
   await until('the end of the restore', () => mac.files.journal() === null);
   assert.equal(setsIn(disk).filter((x) => !before.includes(x)).length, 1);
-  assert.deepEqual(await first.mac.call('daemon.restore_status', {}), none);
+  assert.deepEqual(await status(first), whole);
   await first.stop();
-
-  for (const text of ['{"kind":"resto', '', 'null', '[]', '{}']) {
-    damaged(text);
+  for (const harm of [() => rmSync(path), damaged(''), damaged('[]'), damaged('{}')]) {
+    harm();
     const next = await onNewMac(t, mac, []);
-    assert.deepEqual(await next.mac.call('daemon.restore_status', {}), none, text);
+    assert.deepEqual(await status(next), whole);
+    assert.equal(next.host.port('restoreSteps').owesSet(), false);
     await next.stop();
   }
+
+  // Once the owner has let things go on, a pause of their own is no restore that waits for them.
+  const d = await onNewMac(t, mac, []);
+  const phone = await pairAgain(d, was);
+  await resume(phone);
+  assert.equal(await stateOf(d), 'none');
+  rmSync(path);
+  await phone.change('POST', '/pause', {});
+  assert.equal(await stateOf(d), 'none');
 });
