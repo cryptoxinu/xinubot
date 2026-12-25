@@ -311,7 +311,7 @@ private func findings(
   }
 
   @Test func realFilesAreRead() throws {
-    let path = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let path = URL.forTests.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(
       at: path, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
     defer {
@@ -351,7 +351,7 @@ private func findings(
 
 @Suite("commands") struct CommandTests {
   @Test func aToolThatWillNotEndIsUnknownInTimeAndEndedByForce() async throws {
-    let mark = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString).path()
+    let mark = URL.forTests.appending(path: UUID().uuidString).path()
     defer { try? FileManager.default.removeItem(atPath: mark) }
     let began = ContinuousClock.now
     let script = "trap '' TERM; echo $$ > '\(mark)'; echo status: enabled; while :; do :; done"

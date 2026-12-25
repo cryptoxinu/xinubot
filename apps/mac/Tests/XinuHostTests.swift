@@ -61,7 +61,7 @@ import Testing
   }
 
   @Test func aLinkIsKnownAsOne() throws {
-    let link = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let link = URL.forTests.appending(path: UUID().uuidString)
     try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/usr")
     defer { try? FileManager.default.removeItem(at: link) }
     #expect(fileFacts(link.path)?.isLink == true)
@@ -136,7 +136,7 @@ import Testing
 
   /// The whole app from its real parts; only the Keychain, the commands and the data folder are the test's.
   @Test func theAppHoldsBackADaemonThatIsNotOurs() async throws {
-    let data = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let data = URL.forTests.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: data) }
     var outside = Assembly.Outside(vault: MemoryVault(), storage: MemoryStorage())
     (outside.data, outside.commands, outside.launchd) = (data, NoCommands(), NoLaunchd())

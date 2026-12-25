@@ -163,7 +163,7 @@ final class FakeControl: DaemonControl, DaemonCalling {
 final class Scratch: Sendable {
   let root: URL
   init() throws {
-    root = try Files.real(.temporaryDirectory).appending(
+    root = try Files.real(.forTests).appending(
       path: "xinu-backup-\(UUID().uuidString)", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
   }
