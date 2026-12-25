@@ -44,6 +44,7 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
 10. **Optional: a relay of your own.** Until then a free public one passes the sealed bytes when no direct way exists. Your
     own costs about a dollar or two a month in use: `relay/README.md` has the steps, and Settings, Connection the switch.
 11. **Go on with "Set up" on the phone:** spending limits, one model key, a first question, your accounts.
+    Google and Microsoft each need one registration of your own first: `connect-accounts.md`.
 12. **Print the page for loss** from the menu of Xinu Host, and keep it away from this Mac. Print it again when you have
     added an account or a device.
 
