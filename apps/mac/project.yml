@@ -27,7 +27,11 @@ targets:
   XinuHost:
     type: application
     platform: macOS
-    sources: [App]
+    sources:
+      - App
+      # The page that the window "Print" fills in.
+      - path: ../../docs/operations/loss-export-retirement.md
+        buildPhase: resources
     dependencies:
       - package: HelperCore
       - package: DaemonHost

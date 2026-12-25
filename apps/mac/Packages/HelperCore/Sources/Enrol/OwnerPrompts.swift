@@ -48,14 +48,19 @@ struct UnlockedPrompts: OwnerPrompts {
   }
 }
 
-/// A name that another device gave itself: one line, no marks that turn or hide text.
-public func shownName(_ name: String) -> String {
-  let plain = name.unicodeScalars.filter {
+/// One line of text from elsewhere, without marks that turn or hide text.
+public func plainLine(_ text: String) -> String {
+  let plain = text.unicodeScalars.filter {
     switch $0.properties.generalCategory {
     case .control, .format, .lineSeparator, .paragraphSeparator, .privateUse, .surrogate: false
     default: true
     }
   }
-  let text = String(String.UnicodeScalarView(plain)).trimmingCharacters(in: .whitespaces)
+  return String(String.UnicodeScalarView(plain)).trimmingCharacters(in: .whitespaces)
+}
+
+/// A name that another device gave itself.
+public func shownName(_ name: String) -> String {
+  let text = plainLine(name)
   return text.isEmpty ? "A device without a name" : String(text.prefix(64))
 }

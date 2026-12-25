@@ -27,6 +27,7 @@ struct XinuHostApp: App {
     window(.health, "Health") { HealthWindow(model: $0) }
     window(.permissions, "Permissions") { PermissionsWindow(model: $0) }
     window(.secrets, "Keys and Passwords") { SecretsWindow(model: $0) }
+    window(.print, "If Something Is Lost") { PrintWindow(model: $0) }
   }
 
   private func window(

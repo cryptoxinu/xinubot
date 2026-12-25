@@ -40,6 +40,8 @@ const APP_FILES = [
   'Contents/MacOS/xinu-link',
   'Contents/MacOS/xinu-stop',
   'Contents/PkgInfo',
+  // The page that the window "Print" fills in.
+  'Contents/Resources/loss-export-retirement.md',
 ];
 
 /** Every file under a folder. A link stands for itself, whatever it leads to. */

@@ -52,6 +52,7 @@ function lab(t: TestContext, o: { program?: string } = {}) {
   };
   write(join(app, 'Contents/Info.plist'), JSON.stringify(info));
   write(join(app, 'Contents/PkgInfo'), 'APPL????');
+  write(join(app, 'Contents/Resources/loss-export-retirement.md'), '# The page');
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
   for (const name of ['Xinu Host', 'xinu-link', 'xinu-stop']) program(join(app, 'Contents/MacOS', name));
 
