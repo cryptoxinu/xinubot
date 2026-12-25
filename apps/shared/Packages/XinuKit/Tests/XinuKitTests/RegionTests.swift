@@ -60,6 +60,12 @@ import XinuProtocol
     }
   }
 
+  @Test func whichUnitsAreMoney() {
+    #expect(["EUR", "€", "$ a month", "EUR a year"].allSatisfy { Said.isMoney($0) })
+    #expect(["min", "h", "%", "eur", "Eur", "KG", "°", ""].allSatisfy { !Said.isMoney($0) })
+    #expect(!Said.isMoney(nil))
+  }
+
   /// The lines of code and what VoiceOver says go through the same function as what is drawn.
   @Test func linesAndSpokenWordsToo() throws {
     let prices = [1200, 1301.5, 1240, 1250, 1260, 1270]

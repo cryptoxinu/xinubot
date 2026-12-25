@@ -18,24 +18,30 @@ struct Beside: Layout {
     var height: CGFloat
   }
 
-  /// The plans of one pass. A stack asks for the same width many times.
-  typealias Cache = [CGFloat?: Plan]
-  func makeCache(subviews: Subviews) -> Cache { [:] }
+  /// What one pass found out. A stack asks for the same width many times, and a grid for many widths of the same words.
+  struct Cache {
+    var plans: [CGFloat?: Plan] = [:]
+    var ideals: [CGFloat]?
+  }
+  func makeCache(subviews: Subviews) -> Cache { Cache() }
 
   private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews, _ cache: inout Cache)
     -> Plan
   {
-    if let known = cache[proposal.width] { return known }
-    let plan = plan(proposal, subviews)
-    cache[proposal.width] = plan
-    return plan
-  }
-
-  private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews) -> Plan {
+    if let known = cache.plans[proposal.width] { return known }
     // One part alone has all of the width, however wide it wants to be.
     let isAlone = subviews.count == 1 && proposal.width?.isFinite == true
     let ideals =
-      isAlone ? [0] : subviews.map { $0.sizeThatFits(.unspecified).width.rounded(.up) }
+      isAlone
+      ? [0] : cache.ideals ?? subviews.map { $0.sizeThatFits(.unspecified).width.rounded(.up) }
+    if !isAlone { cache.ideals = ideals }
+    let plan = plan(proposal, subviews, ideals)
+    cache.plans[proposal.width] = plan
+    return plan
+  }
+
+  private func plan(_ proposal: ProposedViewSize, _ subviews: Subviews, _ ideals: [CGFloat]) -> Plan
+  {
     let gaps = gap * CGFloat(max(subviews.count - 1, 0))
     let first = ideals.first ?? 0
     var widths = ideals

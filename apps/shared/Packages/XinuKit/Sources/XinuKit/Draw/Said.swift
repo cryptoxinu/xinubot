@@ -11,7 +11,10 @@ enum Said {
 
   /// Money is the unit of which one asks how far it came.
   static func isMoney(_ unit: String?) -> Bool {
-    unit?.firstMatch(of: /^(?:[€$£¥]|[A-Z]{3})/) != nil
+    guard let unit, let first = unit.first else { return false }
+    let code = unit.prefix(3)
+    return "€$£¥".contains(first)
+      || (code.count == 3 && code.allSatisfy { ("A"..."Z").contains($0) })
   }
 
   /// A value beside its unit, for units that stand close to the number.

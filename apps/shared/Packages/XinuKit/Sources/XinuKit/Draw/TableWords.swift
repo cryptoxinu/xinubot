@@ -137,6 +137,13 @@ struct TableWords {
     return said(number, column, withUnit: withUnit)
   }
 
+  /// A cell as it stands under its head, and as it is said to somebody who does not see the head. Only money leaves its
+  /// unit to the head, so all else is written once.
+  func both(_ row: TableRow, _ column: Column) -> (seen: String?, said: String?) {
+    let seen = cell(row, column, withUnit: false)
+    return (seen, Said.isMoney(column.unit) ? cell(row, column, withUnit: true) : seen)
+  }
+
   private func said(_ number: Double, _ column: Column, unit own: String? = nil, withUnit: Bool)
     -> String
   {

@@ -230,15 +230,13 @@ private struct TableGrid: View {
     }
     .padding(.leading, Space.m)
     ForEach(columns, id: \.key) { column in
-      let cell = words.cell(row, column, withUnit: false)
+      let cell = words.both(row, column)
       // A total has nothing to say in a column that cannot be added up.
-      Text(verbatim: cell ?? (row.isTotal == true ? "" : "\u{2013}"))
+      Text(verbatim: cell.seen ?? (row.isTotal == true ? "" : "\u{2013}"))
         .letters(column == words.total || row.isTotal == true ? .cellTotal : .cellNumber)
         .foregroundStyle(Tint.ink)
         .lineLimit(1).fixedSize()
-        .accessibilityLabel(
-          Text(verbatim: words.spoken(column, words.cell(row, column, withUnit: true)))
-        )
+        .accessibilityLabel(Text(verbatim: words.spoken(column, cell.said)))
         .frame(width: widths[column.key], alignment: .trailing)
     }
   }
@@ -276,16 +274,24 @@ private struct TableGrid: View {
     }
   }
 
-  private func titled(_ row: TableRow, opens: Bool) -> some View {
-    Beside(gap: KitSpace.tag) {
-      HStack(alignment: .firstTextBaseline, spacing: KitSpace.arrow) {
-        Text(verbatim: words.title(row)).letters(.cellTitle).foregroundStyle(Tint.ink).wraps()
-        if opens {
-          Image(systemName: "chevron.right").font(KitSymbol.chevron).foregroundStyle(Tint.text2)
-            .accessibilityHidden(true)
-        }
+  @ViewBuilder private func titled(_ row: TableRow, opens: Bool) -> some View {
+    if let tag = row.tag ?? (words.isPick(row) ? KitWords.pick : nil) {
+      Beside(gap: KitSpace.tag) {
+        title(row, opens: opens)
+        Tag(tag)
       }
-      if let tag = row.tag ?? (words.isPick(row) ? KitWords.pick : nil) { Tag(tag) }
+    } else {
+      title(row, opens: opens)
+    }
+  }
+
+  private func title(_ row: TableRow, opens: Bool) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: KitSpace.arrow) {
+      Text(verbatim: words.title(row)).letters(.cellTitle).foregroundStyle(Tint.ink).wraps()
+      if opens {
+        Image(systemName: "chevron.right").font(KitSymbol.chevron).foregroundStyle(Tint.text2)
+          .accessibilityHidden(true)
+      }
     }
   }
 }

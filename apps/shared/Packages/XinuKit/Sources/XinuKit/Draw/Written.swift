@@ -5,33 +5,56 @@ import XinuProtocol
 /// The last step before a number is seen or spoken. The host and both apps work out and compare numbers in one shared
 /// form, "1,284.30 EUR"; here it becomes that of the region of the device: "1.284,30 EUR", "12 €", "12,84,300".
 enum Written {
+  /// The parts of a number in the shared form.
+  private struct Parts: Sendable {
+    let sign: String
+    let minus: String
+    let number: Decimal
+    let decimals: Int
+    let rest: String
+  }
+
+  // A pattern takes longer to make than to use, and a table has hundreds of cells. A pattern may not be shared between
+  // threads, so each stands behind a lock.
+  private static let number = Mutex(
+    /([€$£¥₹]?)([−+\-]?)([€$£¥₹]?)([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.([0-9]+))?(.*)/)
+  private static let sumOrShare = Mutex(
+    /[€$£¥₹][−+\-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?|[−+\-]?[€$£¥₹]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?(?: ?[A-Z]{3}|%)/
+  )
+
+  private static func parts(_ shared: String) -> Parts? {
+    number.withLock { form in
+      guard let found = shared.wholeMatch(of: form),
+        let number = Decimal(
+          string: "\(found.4.filter { $0 != "," })\(found.5.map { ".\($0)" } ?? "")",
+          locale: Locale(identifier: "en_US_POSIX"))
+      else { return nil }
+      return Parts(
+        sign: String(found.1.isEmpty ? found.3 : found.1), minus: String(found.2), number: number,
+        decimals: found.5?.count ?? 0, rest: String(found.6))
+    }
+  }
+
   /// A number in the shared form, with the unit that the shared rules put beside it. All else is left as it is.
   static func written(_ shared: String, in locale: Locale) -> String {
     let habits = habits(locale)
-    if habits.isShared { return shared }
-    let form = /([€$£¥₹]?)([−+\-]?)([€$£¥₹]?)([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.([0-9]+))?(.*)/
-    guard let found = shared.wholeMatch(of: form),
-      let number = Decimal(
-        string: "\(found.4.filter { $0 != "," })\(found.5.map { ".\($0)" } ?? "")",
-        locale: Locale(identifier: "en_US_POSIX"))
-    else { return shared }
-    let digits = number.formatted(
-      .number.locale(locale).precision(.fractionLength(found.5?.count ?? 0)))
-    let sign = String(found.1.isEmpty ? found.3 : found.1)
-    let minus = found.2
+    guard !habits.isShared, let parts = parts(shared) else { return shared }
+    let digits = parts.number.formatted(
+      .number.locale(locale).precision(.fractionLength(parts.decimals)))
+    let (minus, sign) = (parts.minus, parts.sign)
     if !sign.isEmpty {
       return habits.signIsBefore ? "\(minus)\(sign)\(digits)" : "\(minus)\(digits)\u{a0}\(sign)"
     }
-    if found.6 == "%", habits.hasGapBeforePercent { return "\(minus)\(digits)\u{a0}%" }
-    return "\(minus)\(digits)\(found.6)"
+    if parts.rest == "%", habits.hasGapBeforePercent { return "\(minus)\(digits)\u{a0}%" }
+    return "\(minus)\(digits)\(parts.rest)"
   }
 
   /// What a bot wrote as words is a number only where nothing else can be meant: a whole sum of money or a share, in
   /// the shared form. "12.500 EUR" is one thing in one country and another in the next, so it stays.
   static func ofBot(_ text: String, in locale: Locale) -> String {
-    let form =
-      /[€$£¥₹][−+\-]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?|[−+\-]?[€$£¥₹]?(?:[0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]{1,2})?(?: ?[A-Z]{3}|%)/
-    return text.wholeMatch(of: form) == nil ? text : written(text, in: locale)
+    if habits(locale).isShared { return text }
+    let isNumber = sumOrShare.withLock { text.wholeMatch(of: $0) != nil }
+    return isNumber ? written(text, in: locale) : text
   }
 
   /// What a region does otherwise than the shared form.
