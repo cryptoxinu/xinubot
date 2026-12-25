@@ -288,7 +288,9 @@ const isForTheVault = (sentence: string): boolean =>
 export function announcedIn(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): Announced {
   const last = r
     .prepare(
-      "SELECT blocks FROM messages WHERE thread_id = ? AND source = 'owner' AND created_at > ? ORDER BY id DESC LIMIT 1",
+      `SELECT blocks FROM messages m WHERE thread_id = ? AND source = 'owner' AND created_at > ?
+         AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.is_owners = 0)
+       ORDER BY id DESC LIMIT 1`,
     )
     .get([thread, now - NEXT_MS]);
   if (last === undefined) return null;

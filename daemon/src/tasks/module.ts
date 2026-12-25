@@ -32,6 +32,7 @@ import type { Statement } from './schema/types.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
 import { Keep } from './teach/keep.ts';
 import type { Places } from './teach/proposal.ts';
+import { isInQuestion } from './teach/said.ts';
 import { type Doubted, Teacher } from './teach/teacher.ts';
 import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
 import type { WriterParts } from './teach/writer.ts';
@@ -128,6 +129,19 @@ export function tasksModule(): DaemonModule {
 
       h.extend('homeRepo', (repo) => repo.addCheck('bots/*/skills/*/task.json', checkTask));
       h.extend('memoryService', (m) => m.onTeaching(teacher.heard, teacher.elsewhere));
+      // What it said is read by the memory pass now, which hands on what teaches. Its answers on cards wait here.
+      h.extend('devices', (d) =>
+        d.onVouched(
+          () =>
+            void clock.setTimer(0, () => {
+              try {
+                teacher.redoAnswers();
+              } catch (e) {
+                h.log.error('tasks.vouched', e);
+              }
+            }),
+        ),
+      );
       mountTasks({
         ...{ home, keep },
         spacesOf: (r, bot) => h.port('roster').find(r, bot)?.rights.spaces ?? null,
@@ -140,7 +154,7 @@ export function tasksModule(): DaemonModule {
         5,
         async (m, ctx) => {
           if ((await ready()) === 'off') return 'pass';
-          if (saysNotThis(m.words)) {
+          if (saysNotThis(m.words) && !ctx.read((r) => isInQuestion(r, m.id))) {
             const last = ctx.read((r) => lastTaskRun(r, m.threadId, m.bot, m.runId));
             if (last !== null) return { handled: (t) => notThis(t, m, last) };
           }
@@ -189,8 +203,9 @@ export function tasksModule(): DaemonModule {
       ): { doubts: Doubted[]; changes: string[] } => {
         const none = { doubts: [], changes: [] };
         try {
-          if (ids.length === 0) return none;
-          const { doubts, changes } = teacher.read(r, w, ids);
+          const theirs = ids.filter((id) => !isInQuestion(r, id));
+          if (theirs.length === 0) return none;
+          const { doubts, changes } = teacher.read(r, w, theirs);
           return { doubts, changes };
         } catch (e) {
           if (e instanceof XinuError && e.code === 'policy_blocked') return none;
@@ -400,7 +415,7 @@ export function tasksModule(): DaemonModule {
           const run = readRun(t, runId);
           const blocks = t.prepare('SELECT blocks FROM messages WHERE id = ?').get([id])?.['blocks'];
           const [first] = JSON.parse(String(blocks ?? '[]')) as MessageBlock[];
-          if (first?.type !== 'text' || !saysNotThis(first.text)) return;
+          if (first?.type !== 'text' || !saysNotThis(first.text) || isInQuestion(t, id)) return;
           const last = lastTaskRun(t, run.threadId, run.bot, runId);
           if (last?.runId === runId) notThis(t, { id, runId, threadId: run.threadId, bot: run.bot }, last);
         });

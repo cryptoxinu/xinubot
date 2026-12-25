@@ -24,7 +24,7 @@ import { type Keep, type KeepParts, type Placed, type Reply, type Where, type Wi
 import { isTainted } from './keep-parts.ts';
 import { usesIn } from './offered.ts';
 import type { Proposal } from './proposal.ts';
-import { type Said, saidBy } from './said.ts';
+import { type Said, isInQuestion, saidBy, waitedForOwner } from './said.ts';
 import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
 import { type TaughtRow, askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
 import { wordsAt } from './evidence.ts';
@@ -278,6 +278,7 @@ export class Teacher {
   /** What code is sure of is written before a model is asked; a message that only teaches needs no model at all. */
   readonly first = async (m: FirstMessage, ctx: HandlerContext): Promise<HandlerAnswer> => {
     const seen = ctx.read((r) => {
+      if (isInQuestion(r, m.id)) return null;
       const { said, statements } = this.read(r, m, [m.id]);
       const done = taughtOf(r, [m.id]);
       const w: Where = { ...m, deviceId: deviceOf(r, m.id) ?? '' };
@@ -293,8 +294,8 @@ export class Teacher {
         return { w, said, todo: [...todo, uses.placed], isAll: uses.isAll };
       return { w, said, todo, isAll: said.every((x) => teachesOnly(x, statements, todo)) };
     });
+    if (seen === null || seen.todo.length === 0) return 'pass';
     const { w, said, todo } = seen;
-    if (todo.length === 0) return 'pass';
     const written = await this.#written(w, said, todo, ctx.signal);
     const write = (t: Tx): undefined => void this.#settle(t, w, said, todo, written);
     return seen.isAll ? { handled: write } : { also: write };
@@ -352,6 +353,7 @@ export class Teacher {
     const now = this.#p.clock.now();
     let open = false;
     const isFromOutside = isTainted(t, m.threadId);
+    const isLate = waitedForOwner(t, m.messageId);
     const { tasks } = this.#p.keep.around(t, m);
     for (const s of statements) {
       if (!OURS.has(s.home) || s.setting === true) continue;
@@ -365,7 +367,9 @@ export class Teacher {
         m.items.some(
           (i) => (i.kind === 'rule' || i.kind === 'procedure') && i.start < s.end && s.start < i.end,
         );
-      const isMeant = s.sure || agreed;
+      // "Undo that." was of what stood then. After the owner's word it would hit whatever was changed since.
+      const isOver = isLate && s.act !== undefined;
+      const isMeant = (s.sure && !isOver) || agreed;
       open ||= isMeant;
       const task = tasks.find((x) => x.name === s.task)?.id ?? null;
       markTaught(t, { ...s, state: isMeant ? 'open' : 'left', task }, now);
@@ -429,13 +433,18 @@ export class Teacher {
     store().tx((t) => void this.#settle(t, seen.w, seen.said, seen.todo, written));
   }
 
-  /** The owner has answered a card of this part. */
+  /** The owner has answered a card of this part. The answer of a device in question waits like what it says (R-541). */
   answered(cardId: string): void {
     this.#p.store().tx((t) => {
       const row = askedBy(t, cardId);
       if (row === null) return;
       const w = whereOf(t, row.messageId);
-      const card = t.prepare('SELECT state, body FROM cards WHERE id = ?').get([cardId]);
+      const card = t
+        .prepare(
+          `SELECT c.state, c.body, d.is_owners FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by WHERE c.id = ?`,
+        )
+        .get([cardId]);
+      if (card?.['is_owners'] === 0) return;
       const { answer } = JSON.parse(String(card?.['body'] ?? '{}')) as { answer?: string };
       const wish =
         answer === undefined || !Object.hasOwn(row.options, answer) ? undefined : row.options[answer];

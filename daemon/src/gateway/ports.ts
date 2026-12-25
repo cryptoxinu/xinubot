@@ -18,10 +18,13 @@ import type {
   OwnerSigned,
   PairingOffer,
   Proof,
+  RouteId,
   SignedAuthority,
   SignedPairing,
 } from '@xinu/proto';
 import type { PauseSwitch } from '../engine/types.ts';
+import type { Device } from './devices.ts';
+import type { Deed } from './under-question.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
@@ -48,8 +51,15 @@ export interface Listener {
   readonly port: number;
   /** Hands over each connection from now on. Resolves when it takes them, and throws when it cannot. */
   open(take: (c: Duplex, from?: Door) => void, failed: (e: Error) => void): Promise<void>;
-  /** Opens or closes the door for whoever holds nothing but a pairing code. A listener without one has no such door. */
-  pairing?(open: boolean): void;
+  /** Why no device can come in over the link now, in words for the owner, or null. A port stays open beside it. */
+  readonly fault?: string | null;
+  /** `fn` is called each time `fault` has changed. */
+  watch?(fn: () => void): void;
+  /**
+   * Opens or closes the door for whoever holds nothing but a pairing code. Resolves when that is done. A listener
+   * without one has no such door.
+   */
+  pairing?(open: boolean): Promise<void>;
   /** Takes no more. Those that were handed over stay with the gateway. */
   close(): void;
 }
@@ -70,11 +80,15 @@ export interface LinkAdmission {
   /** Called after each commit, or step of a pairing, that changed the list. */
   changed(fn: () => void): void;
 }
-/** L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. */
+/**
+ * L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. `off`: why nobody gets in
+ * now, whoever is on the list, in words for the owner.
+ */
 export interface LinkList {
   devices: string[];
   code?: string;
   gone?: { key: string; word: string }[];
+  off?: string;
 }
 /** L88a: who starts `xinu-link`, and so passes the list on to it. */
 export interface LinkHost {
@@ -104,6 +118,8 @@ export interface PairingService {
    * the link. Without it the code names the port, where there is one.
    */
   begin(link?: LinkPlace): { pairingId: string; code: string; qr: string; expiresAt: number };
+  /** Resolves once a device can come in with the code of this attempt. Otherwise the attempt ends and this says why. */
+  reachable(pairingId: string): Promise<void>;
   /** Ends the attempt with this id, begun or claimed or from an offer. Any other id changes nothing. */
   cancel(pairingId: string): void;
   /** A Mac that is known keeps its `deviceId`; each of its offers is an attempt of its own. */
@@ -143,12 +159,18 @@ export interface DecidedAction {
 /** L08: `system.secret_put`. */
 export interface SecretCarrier {
   put(name: string, value: string): Promise<void>;
+  /**
+   * From a device that the owner is still asked about: throws `conflict` where there is one already, and keeps a new one
+   * apart until the owner has said that the device is theirs.
+   */
+  aside(name: string, value: string, deviceId: string): Promise<void>;
 }
 
 /** L34. Until then nothing is pending, nothing is recorded and `/sync/ledger` is `unsupported`. */
 export interface LedgerPort {
   pending(deviceId: string): boolean;
-  deviceRevoked(t: Tx, deviceId: string, keyIds: string[]): void;
+  /** `notMe`: all the devices that ended by the same "This was not me", so that a line does the whole tap again. */
+  deviceRevoked(t: Tx, deviceId: string, keyIds: string[], notMe?: readonly string[]): void;
   revoked(deviceId: string, keyId: string): boolean;
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void;
   /** L06, when `mac_approval_on_host` goes out of force. */
@@ -165,6 +187,22 @@ export interface LedgerPort {
   unproven?(t: Tx, deviceId: string, entries: ClientEntry[]): void;
 }
 
+/** What the owner has said was never theirs. */
+export interface Disowned {
+  /** The device, and those that came in through it. All of them have ended. */
+  devices: readonly string[];
+  /** The runs that took words or an answer from one of them, and every run below these. */
+  runs: readonly string[];
+  /** The device of the owner that said so. */
+  by: string;
+  /** What they did while the owner was still asked about them, and no table of its own says whose it was. */
+  deeds: readonly Deed[];
+}
+/**
+ * Takes back what these devices began. It answers with what the owner is to know of it, one sentence for each thing; they
+ * stand on one card.
+ */
+export type OnDisowned = (t: Tx, d: Disowned) => readonly string[];
 export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
@@ -172,10 +210,26 @@ export interface DeviceService {
   /** Returns once it is committed. A device that is revoked already is done: nothing changes. */
   revoke(deviceId: string, by: string): void;
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
-  /** A line of the ledger that this copy of the database may be too old to know (L34). An unknown id changes nothing. */
-  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void;
+  /**
+   * A line of the ledger that this copy of the database may be too old to know (L34). An unknown id changes nothing. With
+   * `notMe` the whole tap is done again, with what it takes back and its card.
+   */
+  endAgain(
+    t: Tx,
+    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+  ): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
   onRevoked(fn: OnRevoked): void;
+  /**
+   * In `wire`, through `Host.extend`: runs in the transaction of "This was not me", after every one of these devices has
+   * ended, in the order in which the modules were wired.
+   */
+  onDisowned(fn: OnDisowned): void;
+  /**
+   * In `wire`, through `Host.extend`: runs in the transaction in which the owner calls a device theirs that was in
+   * question. What it said meanwhile is their word from now on.
+   */
+  onVouched(fn: (t: Tx, deviceId: string) => void): void;
   /**
    * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
    * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.
@@ -268,11 +322,11 @@ export type CardAnswer = (
   c: CallContext,
 ) => 'final' | { final: CardContent['body'] } | 'stays' | { stays: AnswerRef };
 export type ExpandRef = (t: Tx, id: string, deviceId: string) => Json;
-/** Does what a button of a `notice` asks, in the transaction of the answer. 'stays': the card has more to offer. */
+/** Does what a button of a `notice` asks, in the transaction of the answer. 'stays': the act saw to the card itself. */
 export type NoticeAct = (
   t: Tx,
   card: CardRecord,
-  action: 'undo' | 'undo_all' | 'raise',
+  action: 'undo' | 'undo_all' | 'raise' | 'not_me',
   c: CallContext,
 ) => 'final' | 'stays' | undefined;
 /**
@@ -281,12 +335,25 @@ export type NoticeAct = (
  */
 export type Acknowledged = (t: Tx, card: CardRecord) => void;
 
+/**
+ * Looked at before every request, upload and stream, after its device is known and before a body is read; `device` is
+ * null on a route that is open to strangers. It throws what the caller is told (R-245).
+ */
+export type RequestCheck = (id: RouteId, device: Device | null) => void;
+
 export const transients = new Registry<string, TransientHandler<unknown>>('transient route');
 export const sockets = new Registry<SocketRoute, SocketHandler>('socket');
 export const cardAnswers = new Registry<CardKind, CardAnswer>('answer to a card');
 export const answerRefs = new Registry<string, ExpandRef>('answer reference');
 export const noticeActs = new Registry<string, { act: NoticeAct; alsoSettled: boolean }>('notice');
 export const acknowledged = new Registry<string, Acknowledged>('acknowledged notice');
+export const requestChecks = new Registry<string, RequestCheck>('check before a request');
+
+/** For who has registered a check of requests and begins to refuse: a stream was asked about only when it opened. */
+export interface OpenStreams {
+  /** Asks every check about each open stream, and closes those that one refuses. */
+  askAgain(): void;
+}
 
 declare module '../host.ts' {
   interface PortMap {
@@ -313,6 +380,7 @@ declare module '../host.ts' {
     ownerSigned: OwnerSignedCheck;
     presence: Presence;
     pairing: PairingService;
+    openStreams: OpenStreams;
     deltas: DeltaSink;
     gateway: { listen(): Promise<() => Promise<void>> };
   }

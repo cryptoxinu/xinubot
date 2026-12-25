@@ -257,14 +257,16 @@ public struct SecretValue: Codable, Sendable, Equatable {
   }
 }
 
-/// For connector.<account id> the value is {entry, value}.
+/// For connector.<account id> the value is {entry, value}. by: the device that gave it, while the owner is still asked whether it is theirs. Then nothing that is there is replaced, and a new one is kept aside until system.device_vouched.
 public struct SecretPutParams: Codable, Sendable, Equatable {
   public var name: String
   public var value: JSONValue
+  public var by: DeviceId?
 
-  public init(name: String, value: JSONValue) {
+  public init(name: String, value: JSONValue, by: DeviceId? = nil) {
     self.name = name
     self.value = value
+    self.by = by
   }
 }
 
@@ -452,6 +454,15 @@ public struct DeviceRevokedParams: Codable, Sendable, Equatable {
   public init(deviceId: DeviceId, keyIds: [String]) {
     self.deviceId = deviceId
     self.keyIds = keyIds
+  }
+}
+
+/// The owner has said that this device is theirs. Until then no signature of one that came in through another device counts.
+public struct DeviceVouchedParams: Codable, Sendable, Equatable {
+  public var deviceId: DeviceId
+
+  public init(deviceId: DeviceId) {
+    self.deviceId = deviceId
   }
 }
 
@@ -1851,11 +1862,13 @@ public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
   public var code: LinkKey?
   public var gone: [LinkGone]?
+  public var off: String?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
     self.devices = devices
     self.code = code
     self.gone = gone
+    self.off = off
   }
 }
 
@@ -2388,6 +2401,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemSecretDelete = "system.secret_delete"
   case systemLocalAuth = "system.local_auth"
   case systemPairingCancel = "system.pairing_cancel"
+  case systemDeviceVouched = "system.device_vouched"
   case systemDeviceRevoked = "system.device_revoked"
   case systemKeyRetired = "system.key_retired"
   case systemGrantRevoked = "system.grant_revoked"

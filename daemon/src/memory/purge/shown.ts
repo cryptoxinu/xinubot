@@ -1,0 +1,106 @@
+import type { Json } from '@xinu/proto';
+import { Files } from '../../gateway/files.ts';
+import { Visibility } from '../../gateway/private.ts';
+import { type Store, cardRecord, eventRow } from '../../store/index.ts';
+import type { Reader } from '../types.ts';
+import { blobRef } from './files.ts';
+import type { Digest } from './rows.ts';
+
+type Ref = Parameters<Visibility['shows']>[0];
+/** Rows that name what they belong to, by how their refs begin. */
+const NAMED: Readonly<Record<string, Ref>> = {
+  ...{ msg_: 'messageId', act_: 'actionId', drf_: 'draftId', prp_: 'proposalId' },
+};
+/** Rows that belong to a run, a message or a thread that stands in one of their columns. */
+const OF: Readonly<Record<string, readonly [Ref | 'threadId', string]>> = {
+  fct_: ['messageId', 'SELECT source_msg AS id FROM facts WHERE id = ?'],
+  // The path of a round is the message that it began with.
+  chk_: ['messageId', "SELECT path AS id FROM chunks WHERE kind = 'round' AND id = ?"],
+  rcl_: ['runId', 'SELECT run_id AS id FROM recall_log WHERE id = ?'],
+  lse_: ['runId', 'SELECT run_id AS id FROM leases WHERE id = ?'],
+  sty_: ['runId', 'SELECT run_id AS id FROM style_events WHERE id = ?'],
+  tsk_: ['runId', 'SELECT root_run_id AS id FROM tasks WHERE id = ?'],
+  'tgt:': [
+    'messageId',
+    "SELECT message_id AS id FROM taught WHERE 'tgt:' || message_id || ':' || from_at = ?",
+  ],
+  trn_: ['runId', 'SELECT run_id AS id FROM task_runs WHERE id = ?'],
+  'kpt:': ['runId', "SELECT run_id AS id FROM kept_files WHERE 'kpt:' || id = ?"],
+  vw_: ['threadId', 'SELECT thread_id AS id FROM views WHERE id = ?'],
+  'vwr:': [
+    'threadId',
+    "SELECT thread_id AS id FROM views WHERE id = substr(?, 5, instr(substr(?1, 5), ':') - 1)",
+  ],
+  'vws:': ['threadId', 'SELECT thread_id AS id FROM views WHERE id = substr(?, 5)'],
+};
+/** Whole rows, whose JSON names the thread or the run. */
+const HOLDS: Readonly<Record<string, string>> = {
+  'op:': "SELECT response AS body FROM client_ops WHERE 'op:' || device_id || ':' || client_op_id = ?",
+  'aud:': 'SELECT body FROM audit_log WHERE n = CAST(substr(?, 5) AS INTEGER)',
+};
+
+/** Whether a device may be told of an item of a purge: of nothing that `Visibility` keeps from it. */
+export function shownTo(
+  r: Reader,
+  o: { store: Store; deviceId: string; now: number; digest: Digest },
+): (ref: string) => boolean {
+  const seen = new Visibility(r, o.deviceId);
+  const files = new Files({ store: o.store, r, deviceId: o.deviceId, now: o.now });
+  let hiddenFiles: Set<string> | null = null;
+  const isHiddenFile = (ref: string): boolean => {
+    hiddenFiles ??= new Set(
+      r
+        .prepare('SELECT sha256 FROM blobs')
+        .all()
+        .map((b) => String(b['sha256']))
+        .filter((sha) => files.held(sha) === null)
+        .map((sha) => blobRef(o.digest, sha)),
+    );
+    return hiddenFiles.has(ref);
+  };
+  return (ref) => {
+    const start = /^[a-z]+[_:]/.exec(ref)?.[0] ?? '';
+    if (start === 'crd_') {
+      const row = r.prepare('SELECT * FROM cards WHERE id = ?').get([ref]);
+      return row === undefined || seen.card(cardRecord(row));
+    }
+    if (start === 'evt:') {
+      const row = r.prepare('SELECT * FROM events WHERE seq = ?').get([Number(ref.slice(start.length))]);
+      return row === undefined || seen.event(eventRow(row));
+    }
+    if (seen.all) return true;
+    if (start === 'title:') return seen.thread(ref.slice(start.length));
+    if (start === 'state:') return seen.stateKey(ref.slice(start.length));
+    if (start === 'blob:') return !isHiddenFile(ref);
+    const name = NAMED[start];
+    if (name !== undefined) return seen.shows(name, ref);
+    const holds = HOLDS[start];
+    if (holds !== undefined) {
+      const body = r.prepare(holds).get([ref])?.['body'];
+      return typeof body !== 'string' || seen.object(JSON.parse(body) as Json);
+    }
+    const [what, sql] = OF[start] ?? [];
+    const id = sql === undefined ? undefined : r.prepare(sql).get([ref])?.['id'];
+    if (what === undefined || typeof id !== 'string') return true;
+    return what === 'threadId' ? seen.thread(id) : seen.shows(what, id);
+  };
+}
+
+/**
+ * The open cards that ask about a device, or tell what became of one, with the events that carry them. No purge takes
+ * them out: with the card would go the question, and with it what holds a stranger's device up (R-530).
+ */
+export function askedAbout(r: Reader): ReadonlySet<string> {
+  const cards = r
+    .prepare("SELECT id FROM cards WHERE state = 'open' AND json_type(body, '$.device') IS NOT NULL")
+    .all()
+    .map((c) => String(c['id']));
+  if (cards.length === 0) return new Set();
+  const events = r
+    .prepare(
+      `SELECT seq FROM events WHERE json_extract(payload, '$.card.id') IN (SELECT value FROM json_each(?))`,
+    )
+    .all([JSON.stringify(cards)])
+    .map((e) => `evt:${String(e['seq'])}`);
+  return new Set([...cards, ...events]);
+}

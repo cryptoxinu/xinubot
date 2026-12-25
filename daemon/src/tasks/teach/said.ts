@@ -87,6 +87,23 @@ const NOT_THEIRS = (): never => {
   });
 };
 /**
+ * Whether the owner has not said yet that the device of this message is theirs, or has said that it is not. Until then its
+ * words teach nothing and take nothing back (R-541). With "It was me" they are read like any other.
+ */
+export const isInQuestion = (r: Reader, messageId: string): boolean =>
+  r
+    .prepare(
+      'SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ? AND d.is_owners = 0',
+    )
+    .get([messageId]) !== undefined;
+/** Whether the owner said only after this message that its device is theirs. */
+export const waitedForOwner = (r: Reader, messageId: string): boolean =>
+  r
+    .prepare(
+      'SELECT 1 AS n FROM messages m JOIN devices d ON d.id = m.device_id WHERE m.id = ? AND d.vouched_at > m.created_at',
+    )
+    .get([messageId]) !== undefined;
+/**
  * The owner's own messages of this thread (R-372): from a paired phone or Mac, answered by a run that the owner started.
  * Any other id is refused, and nothing says which (SEC-362).
  */
@@ -96,7 +113,7 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   const rows = r
     .prepare(
       `SELECT m.id, m.n, m.created_at, m.blocks FROM messages m
-         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac')
+         JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
          LEFT JOIN runs x ON x.id = m.run_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
          AND m.id IN (SELECT value FROM json_each(?))
@@ -117,7 +134,8 @@ const NEXT_MS = 60 * 60_000;
 function announcedBefore(r: Reader, threadId: string, m: { n: number; at: number }): 'sure' | 'maybe' | null {
   const before = r
     .prepare(
-      `SELECT id, blocks FROM messages WHERE thread_id = ? AND n < ? AND role = 'owner' AND created_at > ?
+      `SELECT id, blocks FROM messages m WHERE thread_id = ? AND n < ? AND role = 'owner' AND created_at > ?
+         AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.is_owners = 0)
        ORDER BY n DESC LIMIT 1`,
     )
     .get([threadId, m.n, m.at - NEXT_MS]);

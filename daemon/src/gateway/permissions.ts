@@ -11,6 +11,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /pair/complete': 'open',
   'GET /pair/status': 'open',
   'POST /hello': 'open',
+  'POST /pair/successor': 'open',
   'POST /hooks/{hook}': 'open',
   'GET /snapshot': 'read',
   'GET /sync': 'read',
@@ -124,6 +125,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   // Blobs stand with the read routes in the table of L02, uploads included.
   'POST /blobs': 'read',
   'GET /blobs/{sha}': 'read',
+  'POST /devices/continuity': 'write',
   'POST /push/register': 'write',
   'WS /computer/{id}': 'write',
   'POST /secrets/{name}': 'write',

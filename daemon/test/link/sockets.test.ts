@@ -15,8 +15,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { type TestContext, test } from 'node:test';
-import { waysIn } from '../../src/gateway/link.ts';
+import { NOT_OPEN, TOO_LONG, waysIn } from '../../src/gateway/link.ts';
 import type { Door, Listener } from '../../src/gateway/ports.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { fakeGateway } from '../support/fake-gateway.ts';
 import { onEnd } from '../support/on-end.ts';
 import { until } from '../support/scripted-client.ts';
@@ -31,12 +32,13 @@ const listen = (path: string): Promise<Server> =>
   new Promise((resolve) => {
     const server = createServer().listen(path, () => resolve(server));
   });
-const opened = async (t: TestContext, l: Listener): Promise<{ c: Duplex; from: Door | undefined }[]> => {
+const opened = async (
+  t: TestContext,
+  l: Listener,
+  failed: (e: Error) => void = (e) => assert.fail(e),
+): Promise<{ c: Duplex; from: Door | undefined }[]> => {
   const came: { c: Duplex; from: Door | undefined }[] = [];
-  await l.open(
-    (c, from) => came.push({ c, from }),
-    (e) => assert.fail(e),
-  );
+  await l.open((c, from) => came.push({ c, from }), failed);
   onEnd(t, () => {
     for (const { c } of came) c.destroy();
     l.close();
@@ -58,15 +60,38 @@ test('link.sockets: the socket is for the owner alone, also in the place of one 
   old.close();
 });
 
-test('link.sockets: what is no socket stays, and a path that is too long is said', async (t) => {
+test('link.sockets: what is no socket stays and is no end, and once it is gone the way opens by itself', async (t) => {
   const run = runFolder(t);
-  writeFileSync(join(run, 'gateway.sock'), 'mine');
-  const l = waysIn({ run, address: null });
-  await assert.rejects(opened(t, l), codeIs('conflict'));
-  assert.ok(existsSync(join(run, 'gateway.sock')));
-  const deep = join(run, 'x'.repeat(100));
+  const path = join(run, 'gateway.sock');
+  writeFileSync(path, 'mine');
+  const clock = new FakeClock();
+  const l = waysIn({ run, address: { port: 0 }, clock });
+  const [failures, faults]: [Error[], unknown[]] = [[], []];
+  l.watch?.(() => faults.push(l.fault));
+  await opened(t, l, (e) => failures.push(e));
+  assert.ok(l.port > 0, 'the port of this Mac is open all the same');
+  await clock.advance(60_000);
+  assert.deepEqual([l.fault, faults, failures.length], [NOT_OPEN, [NOT_OPEN], 1], 'said once');
+  assert.ok(codeIs('conflict')(failures[0]));
+  assert.ok(statSync(path).isFile());
+  rmSync(path);
+  await clock.advance(60_000);
+  await until(() => l.fault === null, 'the way');
+  assert.ok(statSync(path).isSocket());
+  assert.deepEqual(faults, [NOT_OPEN, null]);
+});
+
+test('link.sockets: a path that is too long is said, and not tried again', async (t) => {
+  const deep = join(runFolder(t), 'x'.repeat(100));
   mkdirSync(deep);
-  await assert.rejects(opened(t, waysIn({ run: deep, address: null })), codeIs('invalid_argument'));
+  const clock = new FakeClock();
+  const l = waysIn({ run: deep, address: null, clock });
+  const failures: Error[] = [];
+  await opened(t, l, (e) => failures.push(e));
+  await clock.advance(180_000);
+  assert.deepEqual([l.fault, failures.length], [TOO_LONG, 1]);
+  assert.ok(codeIs('invalid_argument')(failures[0]));
+  await assert.rejects(l.pairing?.(true) ?? Promise.resolve(), codeIs('invalid_argument'));
 });
 
 test('link.sockets: the door for a code is there while the code is, and each change is taken in turn', async (t) => {
@@ -75,11 +100,11 @@ test('link.sockets: the door for a code is there while the code is, and each cha
   const l = waysIn({ run, address: null });
   await opened(t, l);
   assert.equal(existsSync(path), false);
-  l.pairing?.(true);
+  void l.pairing?.(true);
   await until(() => existsSync(path) && (statSync(path).mode & 0o777) === 0o600, 'the door');
-  for (const open of [false, true, false, true, false]) l.pairing?.(open);
+  for (const open of [false, true, false, true, false]) void l.pairing?.(open);
   await until(() => !existsSync(path), 'the end of the door');
-  for (const open of [true, false, true]) l.pairing?.(open);
+  for (const open of [true, false, true]) void l.pairing?.(open);
   await until(() => existsSync(path), 'the door again');
 });
 

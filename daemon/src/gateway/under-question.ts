@@ -1,0 +1,165 @@
+import type { Json, JsonObject, RouteId } from '@xinu/proto';
+import type { RouteInput } from '../routes.ts';
+
+/**
+ * R-530: while the question about a device is open, that device can do nothing that "This was not me" could not take
+ * back. What each route that changes something is for it meanwhile:
+ *
+ * - `back`: the tap takes it back.
+ * - `own`: it is about the device itself, or nothing of it stays.
+ * - `named`: no code takes it back, so it is noted with the device, and the card says it.
+ * - `refused`: it waits for the owner's word.
+ * - `kept`: the same, for what a bot reads later in every talk. One that was paired at Xinu Host waits for nothing, so
+ *   what it wrote there is noted for the card.
+ */
+export type Way = 'back' | 'own' | 'named' | 'refused' | 'kept';
+
+/** These come before a device is known, or from a service. */
+type Unpaired = 'POST /pair/complete' | 'POST /hello' | 'POST /pair/successor' | 'POST /hooks/{hook}';
+/** What only reads is a GET. */
+export type Changing = Exclude<RouteId, `GET ${string}` | Unpaired>;
+
+/** Every such route by name, so that a new one does not compile before somebody has decided. */
+export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
+  // Talk, and what comes of it.
+  'POST /threads': 'named',
+  'POST /threads/{id}/messages': 'back',
+  'POST /threads/{id}/reset': 'named',
+  'PUT /threads/{id}/model': 'named',
+  'POST /runs/{id}/steer': 'back',
+  'POST /runs/{id}/cancel': 'named',
+  'POST /tasks/{id}/cancel': 'refused',
+  'POST /cards/{id}/answer': 'named',
+  'POST /cards/{id}/notify': 'own',
+  'POST /cards/{id}/seen': 'own',
+  'POST /drafts/{id}/prepare': 'refused',
+  'POST /views/{id}/act': 'named',
+  'POST /blobs': 'back',
+  // Of an unsent text the last one goes; the order of the bots and the marks of what was read are named.
+  'PUT /state/{key}': 'named',
+  // What is allowed. A signature of the device is not the owner's word yet (`held.ts`), and its "no" is named.
+  'POST /actions/{id}/decision': 'named',
+  'POST /actions/{id}/resolve': 'refused',
+  'POST /grants/{id}/revoke': 'named',
+  'POST /limits/raise': 'refused',
+  'POST /policy/pending': 'back',
+  'POST /policy/pending/{id}/decline': 'named',
+  'POST /policy/confirm': 'refused',
+  'POST /pause': 'named',
+  'POST /resume': 'refused',
+  'POST /prices': 'refused',
+  // Bots, their files and what is proposed.
+  'POST /bots/{slug}/files': 'kept',
+  'POST /bots/{slug}/archive': 'named',
+  'DELETE /bots/{slug}': 'refused',
+  'POST /home/file': 'kept',
+  'POST /home/revert': 'refused',
+  'POST /imports': 'refused',
+  'DELETE /extensions/{id}': 'refused',
+  // A "no". It accepts none.
+  'POST /proposals/{id}/resolve': 'named',
+  'POST /models/choice': 'back',
+  'POST /models/everyone/preview': 'own',
+  'POST /models/everyone/apply': 'back',
+  'POST /models/everyone/undo': 'named',
+  // What a bot was taught. The way back of a task waits like that of a file.
+  'DELETE /tasks/{bot}/{name}': 'refused',
+  'DELETE /tasks/{bot}/{name}/lines/{id}': 'refused',
+  'POST /tasks/{bot}/{name}/undo': 'refused',
+  'POST /tasks/{bot}/{name}/bring-back': 'refused',
+  'POST /rules/{bot}/undo': 'refused',
+  'POST /rules/{bot}/apply': 'kept',
+  // What is known.
+  'POST /memory/facts': 'kept',
+  'POST /memory/audience': 'back',
+  'POST /memory/forget': 'named',
+  'POST /memory/purge': 'refused',
+  'POST /vault/items/{id}/put-back': 'refused',
+  'POST /vault/items/{id}/use': 'refused',
+  'POST /vault/items/{id}/forget': 'refused',
+  'POST /vault/save': 'refused',
+  // Devices, and what they hold.
+  'POST /devices/enrol': 'back',
+  // Of itself and of what came in through it alone: `Newcomers.mayEnd`.
+  'POST /devices/{id}/revoke': 'own',
+  'POST /devices/{id}/drop-approval': 'own',
+  'POST /devices/continuity': 'own',
+  'POST /push/register': 'own',
+  // Only lines that this daemon has signed.
+  'POST /sync/ledger': 'own',
+  // One that is there it replaces not, and a new one waits aside at Xinu Host.
+  'POST /secrets/{name}': 'named',
+  'WS /stream': 'own',
+  'WS /node': 'refused',
+  'WS /computer/{id}': 'refused',
+  // The house: what was switched is named. How it is set up waits.
+  'POST /house/act': 'named',
+  'POST /house/read': 'own',
+  'POST /house/find': 'own',
+  'POST /house/pair': 'refused',
+  'DELETE /house/devices/{id}': 'refused',
+  'POST /house/scenes': 'refused',
+  'POST /house/remove': 'refused',
+  'POST /house/parts/{id}/no-heat': 'refused',
+  'PATCH /house/parts/{id}': 'refused',
+  'PATCH /house/rooms/{id}': 'refused',
+  'PATCH /house/groups/{id}': 'refused',
+  'PATCH /house/candidates/{id}': 'refused',
+  // A new set can push an older one out.
+  'POST /backup/run': 'refused',
+  'POST /backup/test': 'refused',
+  // No part serves these yet. The lane that does decides, and takes back or names what it lets through.
+  'POST /entities/{id}/merge': 'refused',
+  'POST /entities/{id}/split': 'refused',
+  'POST /entities/{id}/voice': 'refused',
+  'POST /trackers/{space}/{slug}/records': 'refused',
+  'POST /wiki/{space}/pages': 'refused',
+  'POST /wiki/{space}/sources': 'refused',
+  'PUT /wiki/{space}/pages/{id}/lines/{line}': 'refused',
+  'POST /records/{id}/undo': 'refused',
+  'PUT /automations/{bot}/{slug}': 'refused',
+  'POST /automations/{bot}/{slug}/state': 'refused',
+  'POST /automations/enable': 'refused',
+  'POST /automations/{bot}/{slug}/run': 'refused',
+  'POST /accounts': 'refused',
+  'DELETE /accounts/{id}': 'refused',
+  'POST /accounts/{id}/oauth/start': 'refused',
+  'POST /accounts/{id}/oauth/finish': 'refused',
+  'POST /accounts/{id}/reauth': 'refused',
+  'POST /accounts/{id}/pause': 'refused',
+};
+
+/** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */
+export function wayOf(route: RouteId): Way | null {
+  if (Object.hasOwn(WHILE_ASKED, route)) return WHILE_ASKED[route as Changing];
+  return route.startsWith('GET ') ? null : 'refused';
+}
+
+/** What a device did while it was asked about: the route, and which thing it was, never what it said. */
+export interface Deed {
+  route: Changing;
+  /** An id or a name. Empty where the route is about one thing alone. */
+  what: string;
+}
+
+/** The deed in an answered request. Null: there is nothing to say of it later. */
+export function deedOf(route: RouteId, q: RouteInput, response: Json): Deed | null {
+  const way = wayOf(route);
+  if (way !== 'back' && way !== 'named' && way !== 'kept') return null;
+  // It notes for itself, before the value goes, and whether that waits aside.
+  if (route === 'POST /secrets/{name}') return null;
+  const [body, said] = [q.body, response] as (JsonObject | null)[];
+  const text = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
+  const what = ((): string => {
+    if (route === 'POST /memory/forget')
+      return `${body?.['undo'] === undefined ? '' : UNDONE}${text(said?.['tombstoneId'])}`;
+    if (route === 'POST /memory/audience') return text(said?.['auditId']);
+    if (route === 'POST /threads') return text((said?.['thread'] as JsonObject | undefined)?.['id']);
+    return Object.values(q.params).join('/');
+  })();
+  return { route: route as Changing, what };
+}
+/** Stands before the name of a key that waits aside at Xinu Host. */
+export const ASIDE = 'aside:';
+/** Stands before the id of a forget that was taken back. */
+export const UNDONE = 'undone:';

@@ -78,6 +78,9 @@ export type ItemId = string;
 /** A bot, space, voice, automation, skill or tracker. */
 export type Slug = string;
 
+/** 32 bytes: a secret, or a proof under one. */
+export type Base64Url32 = string;
+
 export type Sha256 = string;
 
 /** Made by the client, once for each mutation. */
@@ -1698,13 +1701,21 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "unknown";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "not_me" | "unknown";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+  device?: NoticeDevice;
   chips?: VaultChip[];
+}
+
+/** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none. */
+export interface NoticeDevice {
+  id: DeviceId;
+  shownTo: DeviceId[];
+  letInBy?: DeviceId;
 }
 
 export interface ModelRef {
@@ -1835,6 +1846,21 @@ export interface HelloAnswer {
   protocol: ProtocolRange;
   refused?: "client_too_old" | "daemon_too_old" | "unknown";
   signature: string;
+}
+
+/** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
+export interface SuccessorRequest {
+  nonce: string;
+}
+
+/** One proof for each device that a restore cut off. A device pairs again only when its own is there. */
+export interface SuccessorAnswer {
+  proofs: Base64Url32[];
+}
+
+export interface ContinuityRequest {
+  clientOpId: ClientOpId;
+  secret: Base64Url32;
 }
 
 /** A ClientEntry with its ledger line n; seqs as in purge.applied. */
@@ -2896,6 +2922,17 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. */
+export interface RevokeRequest {
+  clientOpId: ClientOpId;
+  about?: WhoseDevice[];
+}
+
+export interface WhoseDevice {
+  deviceId: DeviceId;
+  is: "mine" | "not_me" | "later" | "unknown";
+}
+
 /** tTap is the time of the tap by the clock of the phone. */
 export interface HouseActRequest {
   clientOpId: ClientOpId;
@@ -3094,10 +3131,11 @@ export interface SecretValue {
   value: string;
 }
 
-/** For connector.<account id> the value is {entry, value}. */
+/** For connector.<account id> the value is {entry, value}. by: the device that gave it, while the owner is still asked whether it is theirs. Then nothing that is there is replaced, and a new one is kept aside until system.device_vouched. */
 export interface SecretPutParams {
   name: string;
   value: Json;
+  by?: DeviceId;
 }
 
 export interface SecretStoreParams {
@@ -3151,6 +3189,11 @@ export interface LocalAuthParams {
 export interface DeviceRevokedParams {
   deviceId: DeviceId;
   keyIds: string[];
+}
+
+/** The owner has said that this device is theirs. Until then no signature of one that came in through another device counts. */
+export interface DeviceVouchedParams {
+  deviceId: DeviceId;
 }
 
 export interface DeviceRevokedResult {
@@ -3655,6 +3698,7 @@ export interface LinkAdmitParams {
   devices: LinkKey[];
   code?: LinkKey;
   gone?: LinkGone[];
+  off?: string;
 }
 
 /** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
@@ -4044,6 +4088,7 @@ export interface ReceivedTypes {
   "HouseGroupId": HouseGroupId;
   "ItemId": ItemId;
   "Slug": Slug;
+  "Base64Url32": Base64Url32;
   "Sha256": Sha256;
   "ClientOpId": ClientOpId;
   "Millis": Millis;
@@ -4297,6 +4342,7 @@ export interface ReceivedTypes {
   "GrantRenewalCard": GrantRenewalCard;
   "NoticeAction": NoticeAction;
   "NoticeCard": NoticeCard;
+  "NoticeDevice": NoticeDevice;
   "ModelRef": ModelRef;
   "PickerOption": PickerOption;
   "ModelPickerAction": ModelPickerAction;
@@ -4316,6 +4362,9 @@ export interface ReceivedTypes {
   "PairStatus": PairStatus;
   "HelloRequest": HelloRequest;
   "HelloAnswer": HelloAnswer;
+  "SuccessorRequest": SuccessorRequest;
+  "SuccessorAnswer": SuccessorAnswer;
+  "ContinuityRequest": ContinuityRequest;
   "MissedEntry": MissedEntry;
   "SnapshotQuery": SnapshotQuery;
   "SnapshotRun": SnapshotRun;
@@ -4484,6 +4533,8 @@ export interface ReceivedTypes {
   "EnrolRequest": EnrolRequest;
   "EnrolAnswer": EnrolAnswer;
   "DropApprovalRequest": DropApprovalRequest;
+  "RevokeRequest": RevokeRequest;
+  "WhoseDevice": WhoseDevice;
   "HouseActRequest": HouseActRequest;
   "HouseActOutcome": HouseActOutcome;
   "HouseActAnswer": HouseActAnswer;
@@ -4530,6 +4581,7 @@ export interface ReceivedTypes {
   "LocalAuthPurpose": LocalAuthPurpose;
   "LocalAuthParams": LocalAuthParams;
   "DeviceRevokedParams": DeviceRevokedParams;
+  "DeviceVouchedParams": DeviceVouchedParams;
   "DeviceRevokedResult": DeviceRevokedResult;
   "KeyRetiredParams": KeyRetiredParams;
   "KeyRetiredResult": KeyRetiredResult;

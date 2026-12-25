@@ -105,7 +105,8 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
         return { origin: 'owner', content: facts({ cardId, status: 'answered', ...said, ...known }) };
       }
       if (by === 'expired') return { origin: 'system', content: facts({ cardId, status: 'expired' }) };
-      const note = by === 'owner_message' ? 'The owner wrote a message instead; it follows.' : undefined;
+      const note =
+        by === 'owner_message' ? 'It got no answer. What the owner did instead follows.' : undefined;
       return {
         origin: 'system',
         content: facts({ cardId, status: 'cancelled', ...(note === undefined ? {} : { note }) }),
