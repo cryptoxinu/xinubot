@@ -216,12 +216,7 @@ export class LedgerFile {
       closeSync(fd);
     }
     if (fresh) syncFolder(dirname(this.#path));
-    this.#took(
-      { n, prev: this.#last, ...added.entry },
-      raw,
-      this.#size,
-      Buffer.byteLength(raw) + 1,
-    );
+    this.#took({ n, prev: this.#last, ...added.entry }, raw, this.#size, Buffer.byteLength(raw) + 1);
     return n;
   }
 
