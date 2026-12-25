@@ -1,5 +1,5 @@
 import { type KeyObject, createHash, generateKeyPairSync, randomBytes, randomInt, sign } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
@@ -118,6 +118,8 @@ export class UpdateMac {
   readonly phone: ScriptedDevice;
   secrets: Record<string, string> = {};
   backup: FakeHelperOptions['backup'];
+  /** What Xinu Host remembers of the owner's rules. It does not lie in the data folder. */
+  memory: FakeHelperOptions['memory'];
   /** What lies in the place of the app, and the builds that a release may turn out to be. */
   placed: Build = { version: '1.0.0' };
   previous: Build | null = null;
@@ -126,7 +128,9 @@ export class UpdateMac {
   /** Every call that Xinu Host got for an update. */
   readonly calls: { method: string; params: Json }[] = [];
   /** What the helper answers in place of its yes. */
-  refuses: Partial<Record<'verify' | 'install' | 'back', string>> = {};
+  refuses: Partial<Record<'order' | 'verify' | 'install' | 'back', string>> = {};
+  /** Whether macOS starts Xinu Host at login. */
+  startsAtLogin = true;
   daemon!: DaemonProcess;
   /** Checks the word of the owner itself, whatever the daemon has checked before. */
   readonly desk: FakeUpdateDesk;
@@ -149,7 +153,7 @@ export class UpdateMac {
         return approve?.keyId === keyId ? { pub: approve.publicKey, deviceId: id } : null;
       },
       ...{ version: () => this.placed.version, previous: () => this.previous?.version ?? null },
-      now: () => systemClock.now(),
+      ...{ now: () => systemClock.now(), startsAtLogin: () => this.startsAtLogin },
     });
   }
 
@@ -172,7 +176,7 @@ export class UpdateMac {
 
   #fixtures(): FixtureMap {
     const on =
-      (name: 'verify' | 'install' | 'back', fn: (p: JsonObject) => void) =>
+      (name: 'order' | 'verify' | 'install' | 'back', fn: (p: JsonObject) => void) =>
       async (params: Json): Promise<Json> => {
         this.calls.push({ method: name, params });
         const reason = this.refuses[name];
@@ -189,14 +193,16 @@ export class UpdateMac {
       };
     return {
       'system.update.state': () => ({ ...this.seen }),
-      'system.update.verify': on('verify', ({ authority, release }) =>
-        this.desk.verify(authority as unknown as OwnerSigned, release as unknown as ReleaseEntry),
+      'system.update.order': on('order', ({ authority, release }) =>
+        this.desk.order(authority as unknown as OwnerSigned, release as unknown as ReleaseEntry),
       ),
+      'system.update.verify': on('verify', ({ digest }) => this.desk.verify(digest as string)),
       'system.update.install': on('install', ({ digest }) => {
         const to = this.desk.install(digest as string);
         this.#next = () => {
           const next = this.builds.get(to) ?? { version: to };
-          this.seen = { ...this.seen, state: 'watching', from: this.placed.version, to };
+          const { version: from } = this.placed;
+          this.#sees({ state: 'watching', from, to, previous: from });
           [this.previous, this.placed] = [this.placed, next];
         };
         this.#end();
@@ -204,13 +210,18 @@ export class UpdateMac {
       'system.update.back': on('back', ({ authority }) => {
         if (this.desk.back(authority as unknown as OwnerSigned) === null) return;
         this.#next = () => {
-          this.seen = { ...this.seen, state: 'none' };
+          this.#sees({ state: 'none' });
           if (this.previous !== null) this.placed = this.previous;
           this.previous = null;
         };
         this.#end();
       }),
     };
+  }
+  /** What it says from now on; what is not named here it no longer says. */
+  #sees(now: Pick<UpdateSeen, 'state' | 'from' | 'to' | 'reason' | 'previous'>): void {
+    const { updater, repository } = this.seen;
+    this.seen = { updater, repository, ...now };
   }
   /** The orderly end that Xinu Host asks for after its answer has gone out. */
   #end(): void {
@@ -229,12 +240,24 @@ export class UpdateMac {
       helper: {
         ...{ fixtures: this.#fixtures(), secrets: this.secrets, appVersion: version },
         ...(permissions === undefined ? {} : { permissions }),
+        ...(this.memory === undefined ? {} : { memory: this.memory }),
         ...(this.backup === undefined ? {} : { backup: this.backup }),
       },
       env: { NODE_COMPILE_CACHE: join(tempRoot(this.t), '..', 'compiled'), ...env },
     });
     this.secrets = Object.fromEntries(this.daemon.helper.secrets);
+    this.memory = this.daemon.helper.memory;
     return this.daemon;
+  }
+  /** Starts it as Xinu Host does after the fifth fall: it only says what is wrong. */
+  async inRescue(): Promise<DaemonProcess> {
+    const { placed } = this;
+    this.placed = { ...placed, args: [...(placed.args ?? []), '--rescue'] };
+    try {
+      return await this.up();
+    } finally {
+      this.placed = placed;
+    }
   }
   /** Until it serves. */
   async up(env: NodeJS.ProcessEnv = {}): Promise<DaemonProcess> {
@@ -279,25 +302,45 @@ export class UpdateMac {
    * daemon that has ended again, a few times. `env` is for the first of them.
    */
   async hostGoesOn(env: NodeJS.ProcessEnv = {}): Promise<void> {
-    await this.over();
-    this.#next?.();
-    this.#next = null;
+    await this.takes();
     if (this.seen.state !== 'watching') return void (await this.up(env));
     for (let n = 0; n < STARTS; n += 1) {
       const d = await this.start(n === 0 ? env : {});
       if (await this.#isGood(d)) {
-        this.seen = { ...this.seen, state: 'good' };
+        this.good();
         return;
       }
       d.child.kill('SIGKILL');
       await d.ended;
     }
+    await this.returns();
+  }
+  /** The daemon has ended by its word, and what it asked for lies in the place of the app. Nothing is started yet. */
+  async takes(): Promise<void> {
+    await this.over();
+    this.#next?.();
+    this.#next = null;
+  }
+  /** The watch of Xinu Host is content with the build that runs. */
+  good(): void {
+    const { from, to } = this.seen;
+    const previous = this.previous?.version;
+    this.#sees({
+      state: 'good',
+      ...(from === undefined ? {} : { from }),
+      ...(to === undefined ? {} : { to }),
+      ...(previous === undefined ? {} : { previous }),
+    });
+  }
+  /** The build before comes back, as the new one did not come up or fell again and again after it was good. */
+  async returns(): Promise<void> {
+    const { from = '', to = '' } = this.seen;
     if (this.previous !== null) this.placed = this.previous;
     this.previous = null;
-    this.seen = { ...this.seen, state: 'back', reason: 'not_good' };
+    this.#sees({ state: 'returned', from, to, reason: 'not_good' });
     await this.up();
   }
-  /** As the watch of Xinu Host judges it: it serves, and its row `update` is well. */
+  /** As the watch of Xinu Host judges it: it serves, and its row `update` is well, which takes the time of its trial. */
   async #isGood(d: DaemonProcess): Promise<boolean> {
     let over = false;
     void d.ended.then(() => (over = true));
@@ -374,6 +417,26 @@ export class UpdateMac {
     });
   }
 
+  /** The state of the row by which Xinu Host judges the build that runs. */
+  async row(): Promise<string | undefined> {
+    const { components } = await this.daemon.helper.call('daemon.status', {});
+    return components?.find((c) => c.component === 'update')?.state;
+  }
+  rowIs(state: string): Promise<true> {
+    return this.#until(async () => ((await this.row()) === state ? true : null), `row ${state}`);
+  }
+  /** The owner writes this, and it lies in the data. */
+  async write(text: string): Promise<string> {
+    const { thread } = await this.phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+    return (await this.phone.send((thread as { id: string }).id, text))['messageId'] as string;
+  }
+  /** The owner takes it out of everything with a signature, and it is done. */
+  async purge(ref: string): Promise<void> {
+    const authority = this.phone.own({ kind: 'purge', refs: [ref] }) as unknown as JsonObject;
+    await this.phone.change('POST', '/memory/purge', { refs: [ref], authority });
+    await this.#until(async () => (await this.told('purge_done')) || null, 'end of the purge');
+  }
+
   /** Reads the database while no daemon has it. */
   rows(sql: string): string[] {
     const db = new DatabaseSync(join(this.root, 'xinu.db'), { readOnly: true });
@@ -386,7 +449,23 @@ export class UpdateMac {
       db.close();
     }
   }
-  /** What the owner was told under this code; empty when nothing was. */
+  /** What the phone shows under this code now. */
+  async told(code: string): Promise<string> {
+    const { cards } = await this.phone.snapshot();
+    return cards
+      .map((c) => JSON.stringify(c.body))
+      .filter((b) => b.includes(`"${code}"`))
+      .join('\n');
+  }
+  /** Until the list of who may come in when nothing else can be read has this phone. */
+  known(): Promise<true> {
+    const path = join(this.root, 'run', 'door.json');
+    return this.#until(
+      () => Promise.resolve((existsSync(path) && readFileSync(path, 'utf8').includes(this.phone.id)) || null),
+      'list with this phone',
+    );
+  }
+  /** What the owner was told under this code, read while no daemon runs; empty when nothing was. */
   notice(code: string): string {
     return this.rows("SELECT body FROM cards WHERE kind = 'notice'")
       .filter((b) => (JSON.parse(b) as { code: string }).code === code)
@@ -413,7 +492,15 @@ export async function newerSchema(t: TestContext, version: string, sick = false)
     join(migrations, `${next}_planted.sql`),
     'CREATE TABLE planted (id TEXT PRIMARY KEY) STRICT;\n',
   );
-  if (!sick) return { version, main: join(outDir, 'xinud.mjs') };
+  if (!sick) {
+    // The program as it is shipped, with a trial that a test can wait for.
+    const main = join(outDir, 'xinud.mjs');
+    const text = readFileSync(main, 'utf8');
+    const short = text.replace(/\bTRIAL_MS = [^;,]+/, 'TRIAL_MS = 1500');
+    if (short === text) throw new Error('the bundle has no TRIAL_MS');
+    writeFileSync(main, short);
+    return { version, main };
+  }
   // It migrates, and then it falls.
   const main = join(outDir, 'sick.mjs');
   writeFileSync(

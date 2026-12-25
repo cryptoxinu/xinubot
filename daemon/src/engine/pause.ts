@@ -5,7 +5,7 @@ import { noteUnchecked } from './health.ts';
 import { GRACE_MS } from './lease.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { requireResumable } from './registry.ts';
-import { EXPECTED_BACK, PAUSED_BY, isPaused, meta, readAction } from './rows.ts';
+import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, meta, readAction } from './rows.ts';
 import type { PauseSwitch as PauseParts } from './types.ts';
 
 const setPaused = (t: Tx, value: '0' | '1'): void =>
@@ -22,7 +22,6 @@ function setExpectedBack(t: Tx, at: number | null, now: number): void {
     ]);
 }
 
-const OF_AN_UPDATE: ReadonlySet<string> = new Set(['update', 'rollback']);
 /** Who paused last. What paused the system by itself lets go only of its own pause. */
 function setPausedBy(t: Tx, by: string | null, now: number): void {
   t.prepare('DELETE FROM meta WHERE key = ?').run([PAUSED_BY]);

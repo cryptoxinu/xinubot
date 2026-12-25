@@ -7,7 +7,8 @@ import { Http } from '../web/http.ts';
 import { type Releases, releasesOver } from './fetch.ts';
 import type { Waits } from './listener.ts';
 import { type ProvenanceCheck, checkProvenance } from './provenance.ts';
-import { Updates } from './service.ts';
+import { readyRescue } from './rescue.ts';
+import { TRIAL_MS, Updates } from './service.ts';
 import { stateIn } from './state.ts';
 
 declare module '../host.ts' {
@@ -19,7 +20,9 @@ declare module '../host.ts' {
 export interface UpdateOptions {
   dir: DataDir;
   version: () => string;
-  judged: () => readonly string[];
+  judged: (inTrial: boolean) => readonly string[];
+  /** For tests: how long the bots work on a new build before it is good. */
+  trialMs?: number;
   shutdown: () => void;
   waits: Waits | null;
   /** For tests: who signed the certificates of the internet that they play. */
@@ -34,6 +37,10 @@ export interface UpdateOptions {
 export function updateModule(o: UpdateOptions): DaemonModule {
   let host: Host;
   let updates: Updates;
+  /** For a start that only says what is wrong. What waits for the owner works on a copy, which is no source for that. */
+  const noteDoor = (): void => {
+    if (o.waits === null) host.store.readTx((r) => readyRescue(o.dir.root, r));
+  };
   return {
     name: 'update',
     core: true,
@@ -45,7 +52,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
         host: () => host,
         ...{ root: o.dir.root, database: o.dir.database, blobs: o.dir.blobs },
         ...{ version: o.version, judged: o.judged, shutdown: o.shutdown, waits: o.waits },
-        proves: o.proves ?? checkProvenance,
+        ...{ proves: o.proves ?? checkProvenance, trialMs: o.trialMs ?? TRIAL_MS },
         ...(o.free === undefined ? {} : { free: o.free }),
         releases: () =>
           (releases ??= releasesOver(
@@ -53,6 +60,7 @@ export function updateModule(o: UpdateOptions): DaemonModule {
               ...{ dialer: () => host.port('guardedDialer'), clock: host.clock },
               ...(o.ca === undefined ? {} : { ca: o.ca }),
             }),
+            host.clock,
           )),
       });
       h.provide('updates', updates);
@@ -74,9 +82,15 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       );
       // A look at a list, once a week. Whatever it finds, nothing is fetched before the owner has signed.
       registerSystemJob('update-look', 'weekly@mon@10:00', () => updates.look());
-      registerSystemJob('update-tidy', 'every@60m', () => Promise.try(() => updates.tidy()));
+      registerSystemJob('update-tidy', 'every@60m', () =>
+        Promise.try(() => {
+          updates.tidy();
+          noteDoor();
+        }),
+      );
     },
     async work() {
+      noteDoor();
       await updates.settle();
     },
     async stop() {

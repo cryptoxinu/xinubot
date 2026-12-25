@@ -15,18 +15,18 @@ import type { NewMac } from './new-mac.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { tempRoot, typed } from './temp-store.ts';
-import { type FakeTool, factsOf, fakeTool } from './tool-start.ts';
+import { type FakeTool, factsOf, fakeTool, words } from './tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const posts = (text: string): Turn => ({
   events: [{ tool_call: { name: 'post', args: { op: 'send', text } } }, { stop: 'tool_calls' }],
 });
-/** A tool whose every use asks the owner. */
-export const postTool = (): FakeTool =>
+/** A tool whose every use asks the owner. `ends`: how long the sending takes. */
+export const postTool = (ends: Promise<void> = Promise.resolve()): FakeTool =>
   fakeTool(
     'post',
-    { send: { effect: 'external_effect' } },
+    { send: { effect: 'external_effect', does: () => ends.then(() => words('sent')) } },
     { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload: Buffer.from('noon') })) },
   );
 

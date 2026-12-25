@@ -10,7 +10,7 @@ import type {
 import { COMMIT } from '../build-info.ts';
 import { putNotice } from '../engine/health.ts';
 import { faultAt } from '../engine/fault.ts';
-import { PAUSED_BY, isPaused, meta } from '../engine/rows.ts';
+import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, isPausedForUpdate, meta } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
@@ -45,8 +45,13 @@ const LAST_WORD_MS = 2 * MINUTE;
 const LOOK_AGAIN_MS = 10 * MINUTE;
 /** A look that failed is tried again sooner. */
 const AFTER_FAILURE_MS = MINUTE;
-/** What every device is told: the longest that a good update takes, and one that goes back. */
+/** What every device is told: the longest that a good update takes, and one that goes back. It is told anew when that is over. */
 const AWAY_MS = 5 * MINUTE;
+/** The bots have to work on a new build for so long before it counts as good (R-542). */
+export const TRIAL_MS = 10 * MINUTE;
+/** A new build that was started more often than this has fallen each time. */
+const MOST_STARTS = 5;
+const SELDOM_MS = 5_000;
 const DISPATCH_MS = 30_000;
 const POLL_MS = 500;
 /** Xinu Host ends this process within a few seconds of its yes. After so long it will not. */
@@ -61,8 +66,10 @@ export interface UpdateParts {
   blobs: string;
   /** The version of Xinu Host that started this process. The daemon has no other one: they are one release. */
   version: () => string;
-  /** The parts that work while the system is paused: by them a new build is judged. */
-  judged: () => readonly string[];
+  /** The parts by which a new build is judged: those that work while the system is paused, and in its trial all. */
+  judged: (inTrial: boolean) => readonly string[];
+  /** How long the trial is. */
+  trialMs: number;
   releases: () => Releases;
   proves: ProvenanceCheck;
   shutdown: () => void;
@@ -86,6 +93,10 @@ export class Updates {
   #seen: UpdateSeen | null = null;
   #lookedAt: number | null = null;
   #work: Promise<void> | null = null;
+  /** The trial of the build that runs: how long the bots have worked in it, and how it ended. Null: it has none. */
+  #trial: { worked: number; verdict: 'open' | 'good' | 'failed'; why?: string } | null = null;
+  /** The owner has signed the way back in the middle of the trial. */
+  #leaves = false;
 
   constructor(p: UpdateParts) {
     this.#p = p;
@@ -132,6 +143,7 @@ export class Updates {
       ...(state === null ? {} : { state }),
       ...(at === null ? {} : { checkedAt: at }),
       ways: this.#ways(),
+      ...(this.#seen?.updaterVersion === undefined ? {} : { updater: this.#seen.updaterVersion }),
     };
   }
 
@@ -140,25 +152,42 @@ export class Updates {
     const { waits } = this.#p;
     if (waits !== null)
       return { version: this.#p.version(), until: waits.note.at + KEPT_MS, dataFrom: waits.note.at };
-    const kept = rows.keptIn(r);
-    if (kept === null || kept.until <= this.#h.clock.now()) return null;
+    const kept = this.#keptNow(r);
+    // Only Xinu Host knows whether that build still lies there (R-542).
+    if (kept === null || kept.until <= this.#h.clock.now() || this.#seen?.previous !== kept.version)
+      return null;
     const { version, until, newSchema } = kept;
     if (!newSchema) return { version, until };
     const note = snapshotNote(this.#p.root);
     return note?.version === version ? { version, until, dataFrom: note.at } : null;
   }
 
+  #keptNow(r: Reader): rows.Kept | null {
+    const j = this.files.journal();
+    if (j?.step !== 'trial' || j.to !== this.#p.version()) return rows.keptIn(r);
+    return { version: j.from, until: j.startedAt + KEPT_MS, newSchema: isNewSchema(j) };
+  }
+
   /** The row `update` of the health window. By it Xinu Host judges a build that it has just put in place. */
   health(): { state: string; detail?: string } {
     if (this.#p.waits !== null) return { state: 'waits_for_owner' };
     const j = this.files.journal();
-    if (j?.step !== 'installing' || j.to !== this.#p.version()) return { state: 'ok' };
-    const parts = this.#h
-      .health()
-      .filter((p: Health) => this.#p.judged().includes(p.module) && !j.off.includes(p.module));
-    const off = parts.find((p) => p.state === 'degraded');
+    if (j === null || j.step === 'preparing') return { state: 'ok' };
+    // The build before, which has not yet settled what became of the new one.
+    if (j.to !== this.#p.version()) return { state: 'starting' };
+    if ((j.starts ?? 0) > MOST_STARTS)
+      return { state: 'failed', detail: `It fell ${MOST_STARTS} times and never came through its trial.` };
+    const off = this.#parts(j, false).find((p) => p.state === 'degraded');
     if (off !== undefined) return { state: 'failed', detail: off.reason ?? off.module };
-    return { state: parts.every((p) => p.state === 'ready') ? 'ok' : 'starting' };
+    if (this.#trial === null) return { state: 'starting' };
+    const { verdict, why } = this.#trial;
+    if (verdict === 'failed') return { state: 'failed', ...(why === undefined ? {} : { detail: why }) };
+    return { state: verdict === 'good' ? 'ok' : 'trial' };
+  }
+  /** Those that worked before, or were not looked at then. */
+  #parts(j: UpdateJournal, inTrial: boolean): Health[] {
+    const judged = this.#p.judged(inTrial);
+    return this.#h.health().filter((p) => judged.includes(p.module) && !j.off.includes(p.module));
   }
 
   // -- Looking for a release
@@ -169,20 +198,20 @@ export class Updates {
     const last = this.#lookedAt ?? this.#h.store.readTx((r) => rows.checkedAt(r));
     if (this.#p.waits !== null || this.#ways() !== 'ready' || this.#work !== null) return;
     if (last !== null && last <= clock.now() && clock.now() - last < LOOK_AGAIN_MS) return;
-    void this.look().catch((e: unknown) => {
+    void this.look(true).catch((e: unknown) => {
       this.#lookedAt = clock.now() - LOOK_AGAIN_MS + AFTER_FAILURE_MS;
       log.error('update.look', e);
     });
   }
 
-  /** One request that names nobody. It fetches a list and no build. */
-  async look(): Promise<void> {
+  /** One request that names nobody. It fetches a list and no build. `asked`: the owner looks, so a pause does not count. */
+  async look(asked = false): Promise<void> {
     const { clock, store } = this.#h;
     this.#lookedAt = clock.now();
     const seen = await this.see();
     if (seen === null || this.#p.waits !== null || this.#ways() !== 'ready') return;
-    if (store.readTx(isPaused)) return;
-    const found = await this.#p.releases().newest(seen.repository, this.#stop.signal);
+    if (!asked && store.readTx(isPaused)) return;
+    const found = await this.#p.releases().newest(seen.repository, this.#stop.signal, asked);
     store.tx((t) => {
       const now = clock.now();
       rows.putChecked(t, now);
@@ -219,9 +248,12 @@ export class Updates {
       throw new XinuError('conflict', 'a restore is under way', { reason: 'restore_running' });
   }
   #begin(work: () => Promise<void>): void {
-    this.#work = work()
+    const now = work()
       .catch((e: unknown) => this.#h.log.error('update.failed', e))
-      .finally(() => (this.#work = null));
+      .finally(() => {
+        if (this.#work === now) this.#work = null;
+      });
+    this.#work = now;
   }
 
   async #update(r: ReleaseEntry, authority: OwnerSigned): Promise<void> {
@@ -233,10 +265,11 @@ export class Updates {
     const j: UpdateJournal = {
       ...{ v: 1, step: 'preparing', startedAt: this.#h.clock.now() },
       ...{ from: version(), to: r.version, digest: r.sha256, migrations: shippedMigrations().length },
-      off: this.#h.health().flatMap((p) => (p.state === 'degraded' ? [p.module] : [])),
+      // Also what was not tried, as in a pause: nobody knows whether it would have worked.
+      off: this.#h.health().flatMap((p) => (p.state === 'ready' ? [] : [p.module])),
       allowed: (health?.namespaces ?? []).flatMap((n) => (n.permission === 'ok' ? [n.name] : [])),
     };
-    let otherwise: Why = 'not_reached';
+    let otherwise: Why = 'not_placed';
     try {
       files.emptyStaging();
       files.write(j);
@@ -244,6 +277,11 @@ export class Updates {
       if (seen?.updater !== true) throw because('updater_missing');
       const free = await (this.#p.free ?? (() => freeBytes(root)))();
       if (free < r.size * 2 + snapshotSize(database) * 2 + FLOOR) throw because('disk_low');
+      // At once: the word lives for minutes. What counts from here on is the digest in it, however long the line takes.
+      FAULT: await faultAt('before_update_ordered');
+      await helper.call('system.update.order', { authority, release: r });
+      FAULT: await faultAt('after_update_ordered');
+      otherwise = 'not_reached';
       FAULT: await faultAt('before_update_fetched');
       await releases().image(seen.repository, r, files.image(r.sha256), signal);
       FAULT: await faultAt('after_update_fetched');
@@ -252,17 +290,18 @@ export class Updates {
       proves(proof, claimOf({ repository: seen.repository, version: r.version, commit, digest }));
       otherwise = 'not_placed';
       FAULT: await faultAt('before_update_verified');
-      await helper.call('system.update.verify', { authority, release: r });
+      await helper.call('system.update.verify', { digest: r.sha256 });
       this.#h.store.tx((t) => this.#say(t, { state: 'verified', version: r.version }));
       FAULT: await faultAt('after_update_verified');
-      await this.#still();
+      // The bots go on during the backup, which may take hours. They stand still for the copy and the change alone.
       otherwise = 'backup_failed';
       FAULT: await faultAt('before_update_backed_up');
       await this.#backUp();
       FAULT: await faultAt('after_update_backed_up');
       otherwise = 'snapshot_failed';
+      await this.#still();
       FAULT: await faultAt('before_update_copied');
-      await this.#copy();
+      await this.#away(this.#copy());
       FAULT: await faultAt('after_update_copied');
       otherwise = 'not_placed';
       this.#h.store.tx((t) => this.#say(t, { state: 'installing', version: r.version }));
@@ -290,6 +329,25 @@ export class Updates {
     await this.#none("SELECT count(*) AS n FROM actions WHERE state = 'dispatched'", DISPATCH_MS);
     FAULT: await faultAt('after_update_paused');
   }
+  /** While this takes its time, every device hears the true one. */
+  async #away(work: Promise<void>): Promise<void> {
+    let isOver = false;
+    const done = work.finally(() => (isOver = true));
+    done.catch(() => undefined);
+    while (!isOver && !this.#stop.signal.aborted) {
+      await Promise.race([done.catch(() => undefined), this.#wait(SELDOM_MS)]);
+      if (!isOver) await this.#stillAway();
+    }
+    return done;
+  }
+  /** The time that was told is almost over, and the pause is ours: a new time. */
+  async #stillAway(): Promise<void> {
+    const { clock, store } = this.#h;
+    const [isOurs, back] = store.readTx((r) => [isPausedForUpdate(r), Number(meta(r, EXPECTED_BACK) ?? 0)]);
+    if (isOurs && back < clock.now() + MINUTE)
+      await this.#h.port('engine').pause('update', clock.now() + AWAY_MS);
+  }
+
   /** Until this counts nothing, or for so long. */
   async #none(sql: string, limit: number): Promise<void> {
     const { clock, store } = this.#h;
@@ -320,33 +378,79 @@ export class Updates {
 
   // -- How it ends
 
-  /** `patience`: how long a yes of Xinu Host may stay without a deed. At a start there is none to wait for. */
+  /**
+   * The build before waits for what becomes of the new one. `patience`: how long a yes of Xinu Host may stay without a
+   * deed. At a start there is none to wait for.
+   */
   async #follow(j: UpdateJournal, patience: number): Promise<void> {
     const { clock } = this.#h;
     const until = clock.elapsed() + patience;
-    const isNew = this.#p.version() === j.to;
     while (!this.#stop.signal.aborted) {
       const seen = await this.see();
       const about = seen?.to === j.to ? seen.state : 'none';
-      if (seen !== null) {
-        if (about === 'back' && !isNew)
-          return this.#wentBack(j, isWhy(seen.reason) ? seen.reason : 'not_good');
-        // Also a build that somebody put here by hand while the journal lay: it runs, and it is the one.
-        if (isNew && (about === 'good' || about === 'none')) return this.#isGood(j);
-        if (!isNew && about !== 'placing' && about !== 'watching' && clock.elapsed() >= until)
-          return this.#giveUp(
-            isWhy(seen.reason) ? seen.reason : patience === 0 ? 'interrupted' : 'not_placed',
-            j.to,
-          );
-      }
+      if (about === 'back' || about === 'returned')
+        return this.#wentBack(j, isWhy(seen?.reason) ? seen.reason : 'not_good');
+      const isOpen = about === 'placing' || about === 'watching' || about === 'rescue';
+      if (seen !== null && !isOpen && clock.elapsed() >= until)
+        return this.#giveUp(
+          isWhy(seen.reason) ? seen.reason : patience === 0 ? 'interrupted' : 'not_placed',
+          j.to,
+        );
+      await this.#stillAway();
       await this.#wait(POLL_MS);
     }
   }
 
+  /**
+   * The new build runs. When its parts are ready the bots go on, and only after they have worked for ten minutes it says
+   * that it is well; then Xinu Host calls it good (R-542). While the owner has it paused that time stands still.
+   */
+  async #tryOut(j: UpdateJournal): Promise<void> {
+    const { clock, store } = this.#h;
+    let last = clock.elapsed();
+    while (!this.#stop.signal.aborted && !this.#leaves) {
+      const seen = await this.see();
+      const about = seen?.to === j.to ? seen.state : 'none';
+      // None: somebody has put this very build here by hand while the journal lay. It runs, and it is the one.
+      if (seen !== null && (about === 'good' || about === 'none')) return this.#isGood(j, seen);
+      const now = clock.elapsed();
+      if (this.#trial === null) {
+        if (this.#parts(j, false).every((p) => p.state === 'ready')) await this.#beginTrial(j);
+        await this.#stillAway();
+      } else if (!store.readTx(isPaused)) this.#judge(j, now - last);
+      last = now;
+      await this.#wait(this.#trial?.verdict === 'open' ? Math.min(SELDOM_MS, this.#p.trialMs / 3) : POLL_MS);
+    }
+  }
+  #judge(j: UpdateJournal, worked: number): void {
+    const trial = this.#trial;
+    if (trial?.verdict !== 'open') return;
+    trial.worked += worked;
+    if (trial.worked < this.#p.trialMs) return;
+    const parts = this.#parts(j, true);
+    const off = parts.find((p) => p.state === 'degraded');
+    if (off !== undefined) this.#trial = { ...trial, verdict: 'failed', why: off.reason ?? off.module };
+    else if (parts.every((p) => p.state === 'ready')) this.#trial = { ...trial, verdict: 'good' };
+  }
+  async #beginTrial(j: UpdateJournal): Promise<void> {
+    FAULT: await faultAt('before_update_tried');
+    this.files.write({ ...(this.files.journal() ?? j), step: 'trial' });
+    this.#h.store.tx((t) => {
+      this.#say(t, { state: 'trial', version: j.to });
+      this.#goOn(t);
+    });
+    await this.#h.port('pauseSwitch').after();
+    this.#trial = { worked: 0, verdict: 'open' };
+    this.#h.log.info('update.trial', { version: j.to });
+    FAULT: await faultAt('after_update_tried');
+  }
+
   async #giveUp(why: Why, version: string): Promise<void> {
     const note = snapshotNote(this.#p.root);
+    const owes = this.files.owesPurge();
     // The copy of an earlier update, which its own way back needs, has another version.
-    if (note === null || note.version === this.#p.version()) dropSnapshot(this.#p.root);
+    if (owes || note === null || note.version === this.#p.version()) dropSnapshot(this.#p.root);
+    if (owes) this.#wayGone();
     this.#h.store.tx((t) => {
       this.#say(t, { state: 'refused', version, reason: why });
       this.#audit(t, { what: 'refused', version, reason: why });
@@ -375,19 +479,23 @@ export class Updates {
       this.#goOn(t);
     });
     await this.#h.port('pauseSwitch').after();
+    this.files.keep(null);
     this.files.done('journal');
   }
 
-  async #isGood(j: UpdateJournal): Promise<void> {
+  async #isGood(j: UpdateJournal, seen: UpdateSeen): Promise<void> {
+    const newSchema = isNewSchema(j);
+    // What was purged meanwhile is still in the copy. It goes now, and a way back that needs it goes too.
+    const owes = this.files.owesPurge();
+    const hasWay = seen.previous === j.from && !(owes && newSchema);
     const allowed = this.#h.port('hostStatus').health()?.namespaces ?? [];
     const lost = j.allowed.filter((name) => allowed.some((n) => n.name === name && n.permission !== 'ok'));
     FAULT: await faultAt('before_update_settled');
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
-      const newSchema = shippedMigrations().length !== j.migrations;
       this.#say(t, { state: 'good', version: j.to });
       this.#audit(t, { what: 'good', version: j.to, from: j.from, newSchema, lost });
-      rows.putKept(t, { version: j.from, until: now + KEPT_MS, newSchema }, now);
+      rows.putKept(t, hasWay ? { version: j.from, until: now + KEPT_MS, newSchema } : null, now);
       rows.putOffer(t, null, now);
       if (lost.length > 0) {
         const text = `macOS no longer allows this after the update: ${lost.join(', ')}. These parts are off until you allow them again at the Mac.`;
@@ -397,6 +505,9 @@ export class Updates {
     });
     FAULT: await faultAt('after_update_settled');
     await this.#h.port('pauseSwitch').after();
+    if (owes || !hasWay) dropSnapshot(this.#p.root);
+    this.files.keep(hasWay ? j : null);
+    this.#trial = null;
     this.#h.log.info('update.good', { version: j.to, ms: this.#h.clock.now() - j.startedAt });
     this.files.done('journal');
   }
@@ -404,7 +515,7 @@ export class Updates {
   /** Back to how it was before, unless the owner has paused it meanwhile, or something else speaks against it. */
   #goOn(t: Tx): void {
     const by = meta(t, PAUSED_BY);
-    if (!isPaused(t) || (by !== 'update' && by !== 'rollback')) return;
+    if (!isPaused(t) || by === null || !OF_AN_UPDATE.has(by)) return;
     try {
       t.savepoint(() => this.#h.port('pauseSwitch').write(t, false, by));
     } catch (e) {
@@ -415,7 +526,9 @@ export class Updates {
   // -- The way back
 
   acceptBack(t: Tx, body: Rollback, authority: OwnerSigned): void {
-    this.#free(t);
+    // In its trial a build may be left at any time. What watches it then lets go.
+    const isTrial = this.#trial !== null && !this.#leaves && this.files.back() === null;
+    if (!isTrial) this.#free(t);
     const to = this.#previous(t);
     if (to === null)
       throw new XinuError('not_found', 'there is no build to go back to', { reason: 'no_previous' });
@@ -428,7 +541,18 @@ export class Updates {
       keyId: authority.keyId,
       dataFrom: to.dataFrom ?? 0,
     });
-    openOf(t).afterCommit.push(() => this.#begin(() => this.#back(to.version, to.dataFrom, authority)));
+    openOf(t).afterCommit.push(() => {
+      const watch = this.#work;
+      this.#leaves = true;
+      this.#begin(async () => {
+        await watch;
+        await this.#back(to.version, to.dataFrom, authority);
+        // It was not taken, so the trial goes on.
+        this.#leaves = false;
+        const j = this.files.journal();
+        if (isTrial && j !== null && !this.#stop.signal.aborted) await this.#tryOut(j);
+      });
+    });
   }
 
   async #back(to: string, dataFrom: number | undefined, authority: OwnerSigned): Promise<void> {
@@ -503,7 +627,14 @@ export class Updates {
       else this.#isBack(back);
     }
     const j = this.files.journal();
-    if (j?.step === 'installing') return this.#begin(() => this.#follow(j, 0));
+    // The new build was good, and then it fell and fell: Xinu Host has put this one back.
+    const kept = this.files.kept();
+    const { to, state: about, reason } = this.#seen ?? {};
+    const isLeft = (about === 'returned' || about === 'back') && reason !== undefined && to === kept?.to;
+    if (kept !== null && isLeft && kept.from === this.#p.version())
+      return this.#wentBack(kept, isWhy(reason) ? reason : 'not_good');
+    if (j !== null && j.step !== 'preparing')
+      return this.#begin(() => (j.to === this.#p.version() ? this.#tryOut(j) : this.#follow(j, 0)));
     const state = this.#h.store.readTx((r) => rows.stateIn(r));
     if (j !== null || rows.isUnderWay(state))
       await this.#giveUp('interrupted', j?.to ?? state?.version ?? '');
@@ -519,6 +650,7 @@ export class Updates {
       // It always starts paused, and only the owner ends that.
       this.#h.port('pauseSwitch').write(t, true, 'rollback');
     });
+    this.files.keep(null);
     this.files.done('journal');
     this.files.done('back');
   }
@@ -529,12 +661,39 @@ export class Updates {
     const kept = store.readTx((r) => rows.keptIn(r));
     if (kept === null || kept.until > clock.now() || this.#work !== null) return;
     if (snapshotNote(this.#p.root)?.version === kept.version) dropSnapshot(this.#p.root);
+    this.files.keep(null);
     store.tx((t) => rows.putKept(t, null, clock.now()));
   }
 
-  /** What was purged is gone from here too. A way back that needs the copy is then no longer offered (L33, rule 9). */
+  /**
+   * What was purged is gone from here too, and a way back that needs the copy is then no longer offered (L33, rule 9).
+   * While an update is under way its way back is not taken from it: the copy goes when that is over, and if it is used
+   * instead, the ledger takes the same things out of it again (R-542). The owner hears that.
+   */
   purged(): void {
-    dropSnapshot(this.#p.waits?.root ?? this.#p.root);
+    const { files } = this;
+    if (files.journal() === null) {
+      dropSnapshot(files.root);
+      if (this.#p.waits === null) this.#wayGone();
+      return;
+    }
+    if (files.owesPurge()) return;
+    files.owePurge();
+    const text =
+      'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
+    // The caller may be in the middle of its own transaction.
+    queueMicrotask(() => {
+      try {
+        this.#h.store.tx((t) => putNotice(t, { code: 'update_holds_copy', text }));
+      } catch (e) {
+        this.#h.log.error('update.purge', e);
+      }
+    });
+  }
+  /** Without its copy a build that reads another schema cannot come back by itself. */
+  #wayGone(): void {
+    const kept = this.files.kept();
+    if (kept !== null && isNewSchema(kept)) this.files.keep(null);
   }
 
   async stop(): Promise<void> {
@@ -566,6 +725,8 @@ export class Updates {
     });
   }
 }
+/** Of the build that has just come: whether it has changed the database. */
+const isNewSchema = (j: UpdateJournal): boolean => shippedMigrations().length !== j.migrations;
 const auditOf = (h: Host) => h.port('audit');
 
 /** Whether Xinu Host has agreed: it said so, or the build that was asked for runs. */

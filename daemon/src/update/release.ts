@@ -8,7 +8,8 @@ export const WHY = {
   not_reached: 'The place where releases lie could not be reached.',
   no_release: 'What lies there is no release of Xinu Bot.',
   wrong_digest: 'The download is not the build that you signed for.',
-  no_provenance: 'Nothing proves that the download was built by the release workflow.',
+  no_provenance:
+    'Nothing proves that the download was built by the release workflow. If every new version is refused like this, an administrator has to install the next one at the Mac.',
   bad_signature: 'The download is not signed as a build of Xinu Bot, or it was changed.',
   not_newer: 'The download is not newer than what runs.',
   macos_old: 'This version needs a newer macOS than the one on the Mac.',
@@ -21,6 +22,15 @@ export const WHY = {
   interrupted: 'It was interrupted before anything was replaced.',
   not_good: 'The new build did not come up.',
   power: 'The Mac went off while the new build was put in place.',
+  signature_late: 'Your signature came too late to be used. Sign once more.',
+  no_login_item:
+    'macOS does not start Xinu Host at login, so nothing would start it after the update. Allow Xinu Host at the Mac first: System Settings, General, Login Items.',
+  by_hand: 'Somebody has installed another build at the Mac, and that one stays.',
+  no_previous: 'The build before is not on the Mac any more.',
+  no_copy:
+    'The copy of your data from before the update is not whole, and the build before cannot read the data of now.',
+  not_restored: 'Your data from before the update could not be put back yet.',
+  falls: 'Xinu Bot falls each time it starts.',
 } as const;
 export type Why = keyof typeof WHY;
 export const isWhy = (text: unknown): text is Why => typeof text === 'string' && Object.hasOwn(WHY, text);
@@ -57,8 +67,7 @@ export function readRelease(text: string): ReleaseEntry {
     throw because('no_release');
   }
   const authority = { body: '', keyId: '', signature: '' };
-  if (!helperMethods['system.update.verify'].params({ authority, release: host }))
-    throw because('no_release');
+  if (!helperMethods['system.update.order'].params({ authority, release: host })) throw because('no_release');
   const r = host as ReleaseEntry;
   const right =
     isVersion(r.version) &&

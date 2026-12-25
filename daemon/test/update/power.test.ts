@@ -58,13 +58,13 @@ test('update.power: a stop at every step ends with the build before or with the 
   await mac.down();
   const threads = mac.rows(THREADS);
   await cases(t, mac, both(UPDATE_STEPS), async (m, point) => {
-    const inNew = point.endsWith('_settled');
+    const inNew = point.endsWith('_settled') || point.endsWith('_tried');
     await m.up(inNew ? {} : { XINU_FAULT: `${point}:1` });
     await m.sign(entry);
     if (!inNew) await killed(m, point);
     await m.hostGoesOn(inNew ? { XINU_FAULT: `${point}:1` } : {});
-    // Xinu Host has called it good already, and starts it once more.
-    if (inNew) {
+    // Xinu Host has called it good already, and starts it once more. One that falls in its trial it starts by itself.
+    if (point.endsWith('_settled')) {
       await killed(m, point);
       await m.hostGoesOn();
     }
@@ -82,7 +82,7 @@ test('update.power: a stop at every step ends with the build before or with the 
     await m.phone.snapshot();
     await m.down();
     assert.deepEqual([m.rows(PAUSED), m.rows(THREADS)], [['0'], threads]);
-    assert.deepEqual(m.left(), ['previous/snapshot']);
+    assert.deepEqual(m.left(), ['previous/snapshot', 'update/kept.json']);
   });
 });
 

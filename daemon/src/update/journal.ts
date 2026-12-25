@@ -8,12 +8,14 @@ import type { AccountNote } from '../restore/journal.ts';
 
 /** The steps of an update that a test may stop, each before and after it is on the disk. */
 export const UPDATE_STEPS = [
+  'ordered',
   'fetched',
   'verified',
-  'paused',
   'backed_up',
+  'paused',
   'copied',
   'asked',
+  'tried',
   'settled',
 ] as const;
 FAULT: defineFaultPoints(
@@ -26,11 +28,12 @@ FAULT: defineFaultPoints(
 
 /**
  * `update/journal.json`: an update that is under way. While its step is `preparing` nothing outside `update/` and
- * `previous/snapshot/` has changed, and a start gives it up. From `installing` on Xinu Host has the word.
+ * `previous/snapshot/` has changed, and a start gives it up. From `installing` on Xinu Host has the word. In `trial` the
+ * new build is whole and the bots work on it, for ten minutes, before it is good (R-542).
  */
 export interface UpdateJournal {
   v: 1;
-  step: 'preparing' | 'installing';
+  step: 'preparing' | 'installing' | 'trial';
   startedAt: number;
   from: string;
   to: string;
@@ -41,6 +44,8 @@ export interface UpdateJournal {
   off: string[];
   /** What macOS allowed before, by namespace. */
   allowed: string[];
+  /** How often the new build was started. One that falls again and again has no more tries than that. */
+  starts?: number;
 }
 
 /** `update/back.json`: the owner has signed the way back. */
@@ -66,7 +71,8 @@ const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && Number(v) >=
 const isUpdate = (v: unknown): v is UpdateJournal =>
   isObject(v) &&
   v['v'] === 1 &&
-  (v['step'] === 'preparing' || v['step'] === 'installing') &&
+  ['preparing', 'installing', 'trial'].some((s) => s === v['step']) &&
+  (v['starts'] === undefined || isCount(v['starts'])) &&
   [v['from'], v['to'], v['digest']].every(isText) &&
   [v['startedAt'], v['migrations']].every(isCount) &&
   [v['off'], v['allowed']].every(Array.isArray);
@@ -112,6 +118,28 @@ export class UpdateFiles {
     this.#put('back', j);
   }
 
+  /** The update that was good last, while its way back lies ready: by it the build before knows why it runs again. */
+  kept(): UpdateJournal | null {
+    return this.#read('kept', isUpdate);
+  }
+  keep(j: UpdateJournal | null): void {
+    if (j !== null) this.#put('kept', j);
+    else this.#drop('kept.json');
+  }
+  /** Before anything can fall over: this start of a build that is still being judged. */
+  countStart(version: string): void {
+    const j = this.journal();
+    if (j !== null && j.step !== 'preparing' && j.to === version)
+      this.write({ ...j, starts: (j.starts ?? 0) + 1 });
+  }
+  /** Something was purged that the copy of the data still has. */
+  owesPurge(): boolean {
+    return existsSync(join(this.folder, 'purge-owed.json'));
+  }
+  owePurge(): void {
+    if (!this.owesPurge()) this.#put('purge-owed', { v: 1 });
+  }
+
   emptyStaging(): void {
     rmSync(this.staging, { recursive: true, force: true });
     mkdirSync(this.staging, { recursive: true, mode: 0o700 });
@@ -123,8 +151,12 @@ export class UpdateFiles {
   done(which: 'journal' | 'back'): void {
     if (which === 'journal')
       for (const path of [this.staging, this.listener]) rmSync(path, { recursive: true, force: true });
-    if (!existsSync(this.folder)) return;
-    rmSync(join(this.folder, `${which}.json`), { force: true });
+    if (which === 'journal') this.#drop('purge-owed.json');
+    this.#drop(`${which}.json`);
+  }
+  #drop(name: string): void {
+    if (!existsSync(join(this.folder, name))) return;
+    rmSync(join(this.folder, name), { force: true });
     flushFolder(this.folder);
   }
 

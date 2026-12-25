@@ -18,10 +18,12 @@ interface Word {
   change?: JsonObject;
 }
 interface Step {
-  call: 'verify' | 'install' | 'back' | 'revoke';
+  call: 'order' | 'verify' | 'install' | 'back' | 'revoke' | 'wait' | 'login';
   word?: Word;
   release?: Partial<ReleaseEntry>;
   digest?: string;
+  seconds?: number;
+  on?: boolean;
   reason?: string | null;
 }
 const script = JSON.parse(readFileSync(join(import.meta.dirname, 'update-parity.json'), 'utf8')) as {
@@ -38,13 +40,15 @@ test('fake-parity: the stand-in for updates takes the words that Xinu Host takes
   const entry: ReleaseEntry = { ...script.release, sha256, size: image.length };
   assert.ok(script.cases.length > 25);
   for (const c of script.cases) {
-    const now = 1_000_000;
+    let now = 1_000_000;
+    let isAllowed = true;
     const [approve, request] = [newKey(), newKey()];
     let isRevoked = false;
     let last: OwnerSigned | null = null;
     const desk = new FakeUpdateDesk({
       ...{ bundleId: entry.bundleId, macos: '27.1', staging, now: () => now },
       ...{ version: () => '1.0.0', previous: () => c.previous ?? null },
+      startsAtLogin: () => isAllowed,
       key: (id) =>
         id === approve.keyId && !isRevoked ? { pub: approve.publicKey, deviceId: 'dev_phone' } : null,
     });
@@ -74,9 +78,12 @@ test('fake-parity: the stand-in for updates takes the words that Xinu Host takes
     for (const [n, s] of c.steps.entries()) {
       const done = (): unknown => {
         if (s.call === 'revoke') return (isRevoked = true);
+        if (s.call === 'wait') return (now += (s.seconds ?? 0) * 1000);
+        if (s.call === 'login') return (isAllowed = s.on === true);
+        if (s.call === 'verify') return desk.verify(s.digest ?? sha256);
         if (s.call === 'install') return desk.install(s.digest ?? sha256);
         if (s.call === 'back') return desk.back(word(s.word ?? {}, 'rollback'));
-        return desk.verify(word(s.word ?? {}, 'release'), { ...entry, ...s.release });
+        return desk.order(word(s.word ?? {}, 'release'), { ...entry, ...s.release });
       };
       const at = `${c.name}, step ${n}`;
       const { reason } = s;

@@ -31,9 +31,10 @@ export const OPEN_WHILE_WAITING: ReadonlySet<RouteId> = new Set<RouteId>([
 /** Null: this is a start like any other. It only reads. */
 export function waitsFor(root: string): Waits | null {
   const files = new UpdateFiles(root);
-  const journal = files.journal();
+  // Also the newer build that was good, and fell and fell after that.
+  const journal = [files.journal(), files.kept()].find((j) => j !== null && j.step !== 'preparing') ?? null;
   const back = files.back();
-  if (journal?.step !== 'installing' || (back !== null && back.step !== 'asked')) return null;
+  if (journal === null || (back !== null && back.step !== 'asked')) return null;
   const { database } = dataDir(root);
   if (isReadable(database) !== false) return null;
   if (new RestoreFiles(root).journal() !== null) return null;

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { STOP_WORDS } from '@xinu/proto/stop-words';
 import { expectedBackAt } from '../../src/engine/module.ts';
@@ -112,6 +112,43 @@ test('pause.barrier', async (t) => {
       x.audit.entries.map((e) => e.kind),
       ['pause', 'resume'],
     );
+  });
+});
+
+test('pause.of_an_update: what waits for the owner is still waiting on the new build, and only then', async (t) => {
+  const waiting = async (
+    t: TestContext,
+    by: string,
+  ): Promise<{ x: EngineTest; id: string; draft: string }> => {
+    const x = await engineStart(t);
+    const w = await atWork(x);
+    const { draftId } = await draftSend(x, w.ctx);
+    const until = x.clock.now() + 24 * 60 * 60_000;
+    await w.end({ state: 'needs_owner', needs: 'draft_review', ref: draftId, until });
+    const paused = x.e.pause(by);
+    await x.clock.advance(2000);
+    await paused;
+    return { x, id: w.run.id, draft: draftId };
+  };
+  for (const by of ['update', 'rollback'])
+    await t.test(by, async (t) => {
+      const { x, id, draft } = await waiting(t, by);
+      assert.equal(x.run(id).state, 'needs_owner');
+      await x.crash();
+      assert.equal(x.run(id).state, 'needs_owner');
+      await x.e.resume(by);
+      x.tx((tx) => x.e.signals.reviewEnded(tx, { ref: draft, state: 'discarded' }));
+      x.e.queue.pulse();
+      await until('it goes on', () => x.run(id).state === 'succeeded');
+    });
+  await t.test('the owner', async (t) => {
+    const { x, id } = await waiting(t, DEVICE);
+    assert.equal(x.run(id).state, 'cancelled');
+  });
+  await t.test('the owner in the middle of an update', async (t) => {
+    const { x, id } = await waiting(t, 'update');
+    await pause(x);
+    assert.equal(x.run(id).state, 'cancelled');
   });
 });
 

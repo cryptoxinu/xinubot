@@ -27,7 +27,7 @@ export interface Parts {
   files: FileWords;
   sync: Sync;
   /** While an unfinished update waits for the owner: the routes that answer (L86). Every other one says so. */
-  only: ReadonlySet<RouteId> | null;
+  only: { routes: ReadonlySet<RouteId>; why: () => Error } | null;
 }
 
 /** What exists once the daemon serves. */

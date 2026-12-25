@@ -15,6 +15,8 @@ const { values } = parseArgs({
   options: {
     ...{ data: { type: 'string' }, port: { type: 'string' }, web: { type: 'string' } },
     ...{ ca: { type: 'string' }, proof: { type: 'string' }, sick: { type: 'boolean' } },
+    ...{ trial: { type: 'string' }, falls: { type: 'string' } },
+    rescue: { type: 'boolean' },
   },
 });
 const net = new FakeNetwork();
@@ -23,13 +25,22 @@ net.places.set(PUBLIC.a, Number(values.web));
 const outside: Outside = {
   web: { net, ca: readFileSync(values.ca ?? '', 'utf8') },
   proves: provesWith(values.proof ?? ''),
+  trialMs: Number(values.trial ?? 300),
 };
 if (values.sick === true)
   StoredAuditLog.prototype.verify = () => {
     throw new Error('sick on purpose');
   };
+// It comes up, and falls once the bots work.
+if (values.falls !== undefined) {
+  const write = process.stderr.write.bind(process.stderr);
+  process.stderr.write = (text) => {
+    if (String(text).includes('"update.trial"')) setTimeout(() => process.exit(9), Number(values.falls));
+    return write(text);
+  };
+}
 try {
-  await run(values.data ?? '', { port: Number(values.port) }, outside);
+  await run(values.data ?? '', { port: Number(values.port) }, outside, values.rescue === true);
 } catch (e) {
   console.error(errorFields(e));
   process.exit(1);

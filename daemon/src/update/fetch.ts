@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { type FileHandle, open, rename, rm, statfs } from 'node:fs/promises';
 import type { ReleaseEntry } from '@xinu/proto';
 import { XinuError, diskError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
 import type { Http } from '../web/http.ts';
 import { because, readRelease } from './release.ts';
 
@@ -12,7 +13,10 @@ export const PROOF = `${IMAGE}.sigstore.json`;
 const MOST_TEXT = 1024 * 1024;
 const MOST_STEPS = 5;
 const TEXT_MS = 30_000;
-const IMAGE_MS = 60 * 60 * 1000;
+/** Of the whole image, on the slowest line that somebody still uses. The word of the owner counts for a day. */
+const IMAGE_MS = 12 * 60 * 60 * 1000;
+/** So long without a byte, and the line is dead. */
+const SILENT_MS = 2 * 60 * 1000;
 
 /** Where the files of a release lie: GitHub itself, and the stores that it sends a download to. */
 const isOurs = (u: URL): boolean =>
@@ -24,16 +28,17 @@ const isOurs = (u: URL): boolean =>
 export const isRepository = (text: string): boolean => /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(text);
 
 export interface Releases {
-  /** The newest one. It says who asks as little as any reader of a web page does. */
-  newest(repository: string, signal: AbortSignal): Promise<ReleaseEntry>;
+  /** The newest one. It says who asks as little as any reader of a web page does. `asked`: the owner has the page open. */
+  newest(repository: string, signal: AbortSignal, asked: boolean): Promise<ReleaseEntry>;
   proof(repository: string, r: ReleaseEntry, signal: AbortSignal): Promise<string>;
   /** Writes the image to `to`, whole and with the digest of the release, or not at all. */
   image(repository: string, r: ReleaseEntry, to: string, signal: AbortSignal): Promise<void>;
 }
 
-export function releasesOver(http: Pick<Http, 'ask'>): Releases {
+export function releasesOver(http: Pick<Http, 'ask'>, clock: Pick<Clock, 'setTimer'>): Releases {
   const get = async (
     from: string,
+    /** `signed`: a pause does not stand in its way, as the owner has just asked for it. */
     o: { signal: AbortSignal; totalMs: number; maxBytes: number; signed: boolean; into?: Into },
   ): Promise<Buffer> => {
     let url = new URL(from);
@@ -63,11 +68,11 @@ export function releasesOver(http: Pick<Http, 'ask'>): Releases {
     `https://github.com/${repository}/releases/download/mac-v${r.version}/${file}`;
   const text = (b: Buffer): string => b.toString('utf8');
   return {
-    newest: async (repository, signal) =>
+    newest: async (repository, signal, asked) =>
       readRelease(
         text(
           await get(`https://github.com/${repository}/releases/latest/download/${MANIFEST}`, {
-            ...{ signal, totalMs: TEXT_MS, maxBytes: MOST_TEXT, signed: false },
+            ...{ signal, totalMs: TEXT_MS, maxBytes: MOST_TEXT, signed: asked },
           }),
         ),
       ),
@@ -78,9 +83,24 @@ export function releasesOver(http: Pick<Http, 'ask'>): Releases {
         }),
       ),
     image: (repository, r, to, signal) =>
-      whole(to, r, (into) =>
-        get(at(repository, r, IMAGE), { signal, totalMs: IMAGE_MS, maxBytes: r.size, signed: true, into }),
-      ),
+      whole(to, r, async (into) => {
+        const silent = new AbortController();
+        const watch = (): { cancel(): void } => clock.setTimer(SILENT_MS, () => silent.abort());
+        let timer = watch();
+        try {
+          return await get(at(repository, r, IMAGE), {
+            ...{ signal: AbortSignal.any([signal, silent.signal]), totalMs: IMAGE_MS },
+            ...{ maxBytes: r.size, signed: true },
+            into: async (part) => {
+              timer.cancel();
+              await into(part);
+              timer = watch();
+            },
+          });
+        } finally {
+          timer.cancel();
+        }
+      }),
   };
 }
 type Into = (part: Buffer) => Promise<void>;
@@ -100,7 +120,9 @@ async function whole(to: string, r: ReleaseEntry, load: (into: Into) => Promise<
       size += bytes.length;
       await f.writeFile(bytes);
     });
-    if (size !== r.size || hash.digest('hex') !== r.sha256) throw because('wrong_digest', 'bad_signature');
+    // The line broke off, or the file there is not whole. Nobody has laid another one there for that.
+    if (size < r.size) throw because('not_reached');
+    if (hash.digest('hex') !== r.sha256) throw because('wrong_digest', 'bad_signature');
     await file.sync();
     await file.close();
     file = null;

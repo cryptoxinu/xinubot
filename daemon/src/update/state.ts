@@ -36,5 +36,5 @@ export function putState(t: Tx, s: UpdateState): void {
   t.append({ type: 'update.state', payload: s });
 }
 
-const UNDER_WAY = ['checking', 'verified', 'installing'];
+const UNDER_WAY = ['checking', 'verified', 'installing', 'trial'];
 export const isUnderWay = (s: UpdateState | null): boolean => s !== null && UNDER_WAY.includes(s.state);

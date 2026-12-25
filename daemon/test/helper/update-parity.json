@@ -1,5 +1,5 @@
 {
-  "about": "One list for the stand-in of the lab and for the real helper: whose word puts a build in place. Every case begins with version 1.0.0 in place, no build kept, epoch 7, macOS 27.1, one phone, and the image of `release` in the folder of the daemon. A word is right as it is, but for what `word` names; `change` is laid over its body and `release` over the entry that the daemon hands on. `key`: the other key of the phone signs under the name of the approval key. `reason` null: it is done.",
+  "about": "One list for the stand-in of the lab and for the real helper: whose word puts a build in place. Every case begins with version 1.0.0 in place, no build kept, epoch 7, macOS 27.1, a login item that is allowed, one phone, and the image of `release` in the folder of the daemon. A word is right as it is, but for what `word` names; `change` is laid over its body and `release` over the entry that the daemon hands on. `key`: the other key of the phone signs under the name of the approval key. `wait`: so many seconds pass. `login`: whether macOS starts Xinu Host at login from now on. `reason` null: it is done.",
   "release": {
     "bundleId": "org.example.host",
     "version": "1.1.0",
@@ -12,64 +12,198 @@
     "wrong_digest": "bad_signature",
     "not_newer": "conflict",
     "macos_old": "unsupported",
-    "no_previous": "not_found"
+    "no_previous": "not_found",
+    "signature_late": "bad_signature",
+    "no_login_item": "unsupported"
   },
   "cases": [
     {
       "name": "one word, one install",
       "steps": [
-        { "call": "verify", "reason": null },
-        { "call": "install", "reason": null },
-        { "call": "install", "reason": "not_signed" }
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "install",
+          "reason": null
+        },
+        {
+          "call": "install",
+          "reason": "not_signed"
+        },
+        {
+          "call": "verify",
+          "reason": "not_signed"
+        }
       ]
     },
-    { "name": "nothing was verified", "steps": [{ "call": "install", "reason": "not_signed" }] },
+    {
+      "name": "nothing was ordered",
+      "steps": [
+        {
+          "call": "verify",
+          "reason": "not_signed"
+        },
+        {
+          "call": "install",
+          "reason": "not_signed"
+        }
+      ]
+    },
+    {
+      "name": "ordered, and nothing was verified",
+      "steps": [
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "install",
+          "reason": "not_signed"
+        }
+      ]
+    },
+    {
+      "name": "other bytes than the ordered ones",
+      "steps": [
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "reason": "not_signed"
+        },
+        {
+          "call": "verify",
+          "reason": null
+        }
+      ]
+    },
     {
       "name": "another digest than the verified one",
       "steps": [
-        { "call": "verify", "reason": null },
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
         {
           "call": "install",
           "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
           "reason": "not_signed"
         },
-        { "call": "install", "reason": "not_signed" }
+        {
+          "call": "install",
+          "reason": "not_signed"
+        }
       ]
     },
     {
       "name": "a refused word takes back the one before",
       "steps": [
-        { "call": "verify", "reason": null },
-        { "call": "verify", "word": { "key": "request" }, "reason": "not_signed" },
-        { "call": "install", "reason": "not_signed" }
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "order",
+          "word": {
+            "key": "request"
+          },
+          "reason": "not_signed"
+        },
+        {
+          "call": "install",
+          "reason": "not_signed"
+        }
       ]
     },
     {
       "name": "the same word twice",
       "steps": [
-        { "call": "verify", "reason": null },
-        { "call": "verify", "word": { "again": true }, "reason": "not_signed" },
-        { "call": "install", "reason": "not_signed" }
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "order",
+          "word": {
+            "again": true
+          },
+          "reason": "not_signed"
+        },
+        {
+          "call": "install",
+          "reason": "not_signed"
+        }
       ]
     },
     {
       "name": "the key for requests",
-      "steps": [{ "call": "verify", "word": { "key": "request" }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "order",
+          "word": {
+            "key": "request"
+          },
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "one more space after it was signed",
-      "steps": [{ "call": "verify", "word": { "spaced": true }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "order",
+          "word": {
+            "spaced": true
+          },
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "signed for another version",
-      "steps": [{ "call": "verify", "word": { "change": { "version": "1.2.0" } }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "order",
+          "word": {
+            "change": {
+              "version": "1.2.0"
+            }
+          },
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "signed for another commit",
       "steps": [
         {
-          "call": "verify",
-          "word": { "change": { "commit": "dddddddddddddddddddddddddddddddddddddddd" } },
+          "call": "order",
+          "word": {
+            "change": {
+              "commit": "dddddddddddddddddddddddddddddddddddddddd"
+            }
+          },
           "reason": "not_signed"
         }
       ]
@@ -78,9 +212,11 @@
       "name": "signed for other bytes",
       "steps": [
         {
-          "call": "verify",
+          "call": "order",
           "word": {
-            "change": { "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" }
+            "change": {
+              "digest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            }
           },
           "reason": "not_signed"
         }
@@ -88,41 +224,125 @@
     },
     {
       "name": "signed before a restore",
-      "steps": [{ "call": "verify", "word": { "change": { "epoch": 6 } }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "order",
+          "word": {
+            "change": {
+              "epoch": 6
+            }
+          },
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "signed for another device",
       "steps": [
-        { "call": "verify", "word": { "change": { "deviceId": "dev_other" } }, "reason": "not_signed" }
+        {
+          "call": "order",
+          "word": {
+            "change": {
+              "deviceId": "dev_other"
+            }
+          },
+          "reason": "not_signed"
+        }
       ]
     },
     {
       "name": "the time is over",
-      "steps": [{ "call": "verify", "word": { "lasts": 0 }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "order",
+          "word": {
+            "lasts": 0
+          },
+          "reason": "signature_late"
+        }
+      ]
     },
     {
       "name": "a word for the way back is none for an update",
-      "steps": [{ "call": "verify", "word": { "kind": "rollback" }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "order",
+          "word": {
+            "kind": "rollback"
+          },
+          "reason": "not_signed"
+        }
+      ]
+    },
+    {
+      "name": "a device that is revoked while its build is on the way",
+      "steps": [
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "revoke"
+        },
+        {
+          "call": "verify",
+          "reason": "not_signed"
+        },
+        {
+          "call": "install",
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "a device that was revoked",
-      "steps": [{ "call": "revoke" }, { "call": "verify", "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "revoke"
+        },
+        {
+          "call": "order",
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "the daemon hands on another app",
-      "steps": [{ "call": "verify", "release": { "bundleId": "org.example.client" }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "order",
+          "release": {
+            "bundleId": "org.example.client"
+          },
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "the daemon hands on another version",
-      "steps": [{ "call": "verify", "release": { "version": "1.3.0" }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "order",
+          "release": {
+            "version": "1.3.0"
+          },
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "the version that runs, signed",
       "steps": [
         {
-          "call": "verify",
-          "word": { "change": { "version": "1.0.0" } },
-          "release": { "version": "1.0.0" },
+          "call": "order",
+          "word": {
+            "change": {
+              "version": "1.0.0"
+            }
+          },
+          "release": {
+            "version": "1.0.0"
+          },
           "reason": "not_newer"
         }
       ]
@@ -131,9 +351,15 @@
       "name": "an older version, signed",
       "steps": [
         {
-          "call": "verify",
-          "word": { "change": { "version": "0.9.0" } },
-          "release": { "version": "0.9.0" },
+          "call": "order",
+          "word": {
+            "change": {
+              "version": "0.9.0"
+            }
+          },
+          "release": {
+            "version": "0.9.0"
+          },
           "reason": "not_newer"
         }
       ]
@@ -142,26 +368,49 @@
       "name": "no version of a release, signed",
       "steps": [
         {
-          "call": "verify",
-          "word": { "change": { "version": "1.1-beta" } },
-          "release": { "version": "1.1-beta" },
+          "call": "order",
+          "word": {
+            "change": {
+              "version": "1.1-beta"
+            }
+          },
+          "release": {
+            "version": "1.1-beta"
+          },
           "reason": "not_newer"
         }
       ]
     },
     {
       "name": "it needs a newer macOS",
-      "steps": [{ "call": "verify", "release": { "minMacos": "27.2" }, "reason": "macos_old" }]
+      "steps": [
+        {
+          "call": "order",
+          "release": {
+            "minMacos": "27.2"
+          },
+          "reason": "macos_old"
+        }
+      ]
     },
     {
       "name": "there is no such file",
       "steps": [
         {
-          "call": "verify",
+          "call": "order",
           "word": {
-            "change": { "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" }
+            "change": {
+              "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
           },
-          "release": { "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" },
+          "release": {
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "digest": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
           "reason": "wrong_digest"
         }
       ]
@@ -170,35 +419,210 @@
       "name": "the way back to the build that is kept",
       "previous": "0.9.0",
       "steps": [
-        { "call": "back", "reason": null },
-        { "call": "back", "word": { "again": true }, "reason": "not_signed" }
+        {
+          "call": "back",
+          "reason": null
+        },
+        {
+          "call": "back",
+          "word": {
+            "again": true
+          },
+          "reason": "not_signed"
+        }
       ]
     },
-    { "name": "no build is kept", "steps": [{ "call": "back", "reason": "no_previous" }] },
+    {
+      "name": "no build is kept",
+      "steps": [
+        {
+          "call": "back",
+          "reason": "no_previous"
+        }
+      ]
+    },
     {
       "name": "another build is kept",
       "previous": "0.8.0",
-      "steps": [{ "call": "back", "reason": "no_previous" }]
+      "steps": [
+        {
+          "call": "back",
+          "reason": "no_previous"
+        }
+      ]
     },
     {
       "name": "a word for an update is none for the way back",
       "previous": "0.9.0",
-      "steps": [{ "call": "back", "word": { "kind": "release" }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "back",
+          "word": {
+            "kind": "release"
+          },
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "the way back with the key for requests",
       "previous": "0.9.0",
-      "steps": [{ "call": "back", "word": { "key": "request" }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "back",
+          "word": {
+            "key": "request"
+          },
+          "reason": "not_signed"
+        }
+      ]
     },
     {
       "name": "the way back, too late",
       "previous": "0.9.0",
-      "steps": [{ "call": "back", "word": { "lasts": 0 }, "reason": "not_signed" }]
+      "steps": [
+        {
+          "call": "back",
+          "word": {
+            "lasts": 0
+          },
+          "reason": "signature_late"
+        }
+      ]
     },
     {
       "name": "the build went back by itself, and the data follows",
       "steps": [
-        { "call": "back", "word": { "change": { "version": "1.0.0", "dataFrom": 5 } }, "reason": null }
+        {
+          "call": "back",
+          "word": {
+            "change": {
+              "version": "1.0.0",
+              "dataFrom": 5
+            }
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "name": "the download takes hours",
+      "steps": [
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "wait",
+          "seconds": 36000
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "install",
+          "reason": null
+        }
+      ]
+    },
+    {
+      "name": "a word does not count for ever",
+      "steps": [
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "wait",
+          "seconds": 86401
+        },
+        {
+          "call": "verify",
+          "reason": "signature_late"
+        },
+        {
+          "call": "install",
+          "reason": "not_signed"
+        }
+      ]
+    },
+    {
+      "name": "macOS does not start Xinu Host at login, and the word is not spent",
+      "steps": [
+        {
+          "call": "login",
+          "on": false
+        },
+        {
+          "call": "order",
+          "reason": "no_login_item"
+        },
+        {
+          "call": "login",
+          "on": true
+        },
+        {
+          "call": "order",
+          "word": {
+            "again": true
+          },
+          "reason": null
+        }
+      ]
+    },
+    {
+      "name": "the login item is taken away while the build is on the way",
+      "steps": [
+        {
+          "call": "order",
+          "reason": null
+        },
+        {
+          "call": "verify",
+          "reason": null
+        },
+        {
+          "call": "login",
+          "on": false
+        },
+        {
+          "call": "install",
+          "reason": "no_login_item"
+        }
+      ]
+    },
+    {
+      "name": "no way back to another build without the login item",
+      "previous": "0.9.0",
+      "steps": [
+        {
+          "call": "login",
+          "on": false
+        },
+        {
+          "call": "back",
+          "reason": "no_login_item"
+        }
+      ]
+    },
+    {
+      "name": "the data goes back without the login item",
+      "steps": [
+        {
+          "call": "login",
+          "on": false
+        },
+        {
+          "call": "back",
+          "word": {
+            "change": {
+              "version": "1.0.0",
+              "dataFrom": 5
+            }
+          },
+          "reason": null
+        }
       ]
     }
   ]

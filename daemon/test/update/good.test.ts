@@ -29,7 +29,7 @@ test('update.good: one signature on the phone, and the new build runs as the old
   assert.equal(after.previous.dataFrom, undefined, 'the schema is the same, so nothing would be lost');
   assert.deepEqual(
     mac.calls.map((c) => c.method),
-    ['verify', 'install'],
+    ['order', 'verify', 'install'],
   );
   // The request for the list names nobody.
   const [asked] = shelf.web.asked;
@@ -40,5 +40,5 @@ test('update.good: one signature on the phone, and the new build runs as the old
   // macOS took one grant away with the new build: that is said, and the update stays.
   assert.match(mac.notice('update_grants_lost'), /: apple.calendar\./);
   assert.deepEqual(mac.rows(PAUSED), ['0']);
-  assert.deepEqual(mac.left(), ['previous/snapshot']);
+  assert.deepEqual(mac.left(), ['previous/snapshot', 'update/kept.json']);
 });

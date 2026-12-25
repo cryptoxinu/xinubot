@@ -35,8 +35,8 @@ interface Updating {
   state(): string | undefined;
   /** Until the daemon has said "install": what comes then is the work of Xinu Host. */
   asksToInstall(): Promise<void>;
-  /** Xinu Host has put the new build in its place, and starts it. */
-  asNew(): Promise<WholeDaemon>;
+  /** Xinu Host has put the new build in its place, and starts it. `turns`: what the model says from then on. */
+  asNew(turns?: Turn[]): Promise<WholeDaemon>;
   /** The same build starts again, and what begins before its part for updates needs until `turn`. */
   asBefore(turn: Promise<void>): Promise<WholeDaemon>;
 }
@@ -57,6 +57,10 @@ async function updating(
     ...{ version: '1.0.0', proves: provesWith(shelf.pub), free: () => Promise.resolve(disk.free) },
     fixtures: {
       'system.update.state': () => ({ ...seen }),
+      'system.update.order'() {
+        asked.push(`order, ${shelf.images()} fetched`);
+        return { ok: true };
+      },
       async 'system.update.verify'() {
         await check.hold;
         asked.push('verify');
@@ -80,9 +84,10 @@ async function updating(
   const again = async (
     version: string,
     more: Parameters<typeof wholeDaemon>[2] = {},
+    next = turns,
   ): Promise<WholeDaemon> => {
     await d.stop();
-    runs = await wholeDaemon(t, turns, {
+    runs = await wholeDaemon(t, next, {
       ...{ ...o, ...more, web, update: { ...update, version } },
       again: { root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
     });
@@ -100,10 +105,10 @@ async function updating(
       });
     },
     asksToInstall: () => until('install', () => asked.some((a) => a.startsWith('install'))),
-    async asNew() {
+    async asNew(next) {
       await d.stop();
-      Object.assign(seen, { state: 'good', from: '1.0.0', to: '1.1.0' });
-      return again('1.1.0');
+      Object.assign(seen, { state: 'good', from: '1.0.0', to: '1.1.0', previous: '1.0.0' });
+      return again('1.1.0', {}, next);
     },
     asBefore: (turn) =>
       again('1.0.0', {
@@ -129,7 +134,7 @@ test('an update lets the run that is at work say its last word, and then it paus
   await modelClock.advance(1000);
   assert.equal(await d.settled(runId as string), 'succeeded');
   await u.asksToInstall();
-  assert.deepEqual(u.asked, ['verify', 'install, paused 1']);
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
 });
 
 test('a run that does not end is stopped after two minutes, and what the owner wrote stays', async (t) => {
@@ -156,8 +161,7 @@ test('a signature that comes before a paused start has seen to what was left is 
   u.check.hold = checked.promise;
   await u.d.phone.change('POST', '/pause');
   const n = await u.asBefore(turn.promise);
-  const { sign, approve, id, epoch, daemonPub } = u.d.phone;
-  Object.assign(n.phone, { sign, approve, id, epoch, daemonPub });
+  takesPhone(n, u.d);
   const signed = u.sign(n);
   // Two answers later the signature has long come too.
   for (let i = 0; i < 2; i += 1) await n.phone.snapshot();
@@ -167,7 +171,89 @@ test('a signature that comes before a paused start has seen to what was left is 
   checked.resolve();
   await u.asksToInstall();
   assert.deepEqual(n.rows("SELECT body FROM cards WHERE body LIKE '%update_refused%'"), []);
-  assert.deepEqual(u.asked, ['verify', 'install, paused 1']);
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
+});
+
+/** The phone of the first daemon goes on with this one. */
+function takesPhone(n: WholeDaemon, d: WholeDaemon): void {
+  const { sign, approve, id, epoch, daemonPub } = d.phone;
+  Object.assign(n.phone, { sign, approve, id, epoch, daemonPub });
+}
+
+test('R-542: what waits for the yes of the owner waits over the update, and goes on with it on the new build', async (t) => {
+  const post = postTool();
+  const u = await updating(t, [POST], { tools: [post] });
+  const { d } = u;
+  const { runId } = await d.phone.send(await d.thread(), 'Tell them.');
+  assert.equal(await d.settled(runId as string), 'needs_owner');
+  await u.sign();
+  await u.asksToInstall();
+  assert.equal(metaOf(d, 'paused'), '1');
+  assert.equal(d.rows('SELECT state FROM runs WHERE id = ?', runId as string)[0]?.['state'], 'needs_owner');
+  const n = await u.asNew([says('It is sent.')]);
+  await isGood(n);
+  takesPhone(n, d);
+  assert.equal(post.ran.length, 0);
+  assert.equal(await n.approve(), runId);
+  assert.equal(await n.settled(runId as string, 'needs_owner'), 'succeeded');
+  assert.equal(post.ran.length, 1);
+});
+
+test('R-542: the bots go on during the backup, and stand still only for the copy and the change', async (t) => {
+  const u = await updating(t, []);
+  const at: string[] = [];
+  t.after(() => watchFaults(null));
+  watchFaults((now) => {
+    if (now.endsWith('update_backed_up') || now.endsWith('update_copied'))
+      at.push(`${now} ${String(metaOf(u.d, 'paused'))}`);
+  });
+  await u.sign();
+  await u.asksToInstall();
+  assert.deepEqual(at, [
+    ...['before_update_backed_up 0', 'after_update_backed_up 0'],
+    ...['before_update_copied 1', 'after_update_copied 1'],
+  ]);
+  // The devices hear a new time when the one that they were told is over and it still takes longer.
+  const back = (): number => Number(metaOf(u.d, 'expected_back_at') ?? 0);
+  const first = back();
+  assert.ok(first > 0);
+  u.d.later(5 * 60_000);
+  Object.assign(u.seen, { state: 'placing', from: '1.0.0', to: '1.1.0' });
+  await until('the new time', () => back() > first);
+});
+
+test('R-542: whoever opens the page hears what is there now, also while everything is paused', async (t) => {
+  const u = await updating(t, []);
+  await u.d.phone.change('POST', '/pause', {});
+  const before = (await u.status()).checkedAt ?? 0;
+  u.shelf.put('1.2.0');
+  u.d.later(11 * 60_000);
+  await u.status();
+  await until('the look', () => String(metaOf(u.d, 'update_offer')).includes('1.2.0'));
+  const s = await u.status();
+  assert.equal(s.available?.version, '1.2.0');
+  assert.ok((s.checkedAt ?? 0) > before);
+});
+
+test('an update waits for the answer to what is just being sent', async (t) => {
+  const sent = Promise.withResolvers<void>();
+  const post = postTool(sent.promise);
+  const u = await updating(t, [POST, says('It is sent.')], { tools: [post] });
+  const { d } = u;
+  const { runId } = await d.phone.send(await d.thread(), 'Tell them.');
+  assert.equal(await d.settled(runId as string), 'needs_owner');
+  await d.approve();
+  await until('it goes out', () => post.ran.length === 1);
+  await u.sign();
+  await until('verified', () => u.asked.includes('verify'));
+  assert.equal(metaOf(d, 'paused'), '0');
+  sent.resolve();
+  await u.asksToInstall();
+  assert.deepEqual(
+    d.rows('SELECT state FROM actions').map((a) => a['state']),
+    ['confirmed'],
+  );
+  assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded');
 });
 
 test('two updates at once are one, and a pause of the owner in the middle of it stays', async (t) => {
@@ -181,15 +267,14 @@ test('two updates at once are one, and a pause of the owner in the middle of it 
   await d.phone.change('POST', '/pause', {});
   go();
   await u.asksToInstall();
-  assert.deepEqual(u.asked, ['verify', 'install, paused 1']);
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify', 'install, paused 1']);
   assert.equal(u.shelf.images(), 1);
   const n = await u.asNew();
   await isGood(n);
   assert.equal(metaOf(n, 'paused'), '1');
   // The owner says when it goes on.
   const authority = n.phone;
-  Object.assign(authority, { sign: d.phone.sign, approve: d.phone.approve, id: d.phone.id });
-  Object.assign(authority, { epoch: d.phone.epoch, daemonPub: d.phone.daemonPub });
+  takesPhone(n, d);
   await authority.change('POST', '/resume', {
     authority: authority.own({ kind: 'resume' }) as unknown as JsonObject,
   });
@@ -210,7 +295,7 @@ test('the backup is made first, and one that fails stops the update before anyth
   await until('refused', () => u.state() === 'refused');
   assert.equal((await u.status()).state?.reason, 'backup_failed');
   await until('it goes on', () => metaOf(d, 'paused') === '0');
-  assert.deepEqual(u.asked, ['verify']);
+  assert.deepEqual(u.asked, ['order, 0 fetched', 'verify']);
   assert.equal(existsSync(join(d.root, 'previous', 'snapshot')), false);
 
   mkdirSync(disk);

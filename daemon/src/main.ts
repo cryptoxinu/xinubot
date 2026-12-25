@@ -42,13 +42,15 @@ const { values } = parseArgs({
     data: { type: 'string' },
     port: { type: 'string' },
     name: { type: 'string' },
+    // Xinu Host sets it when the daemon has fallen five times.
+    rescue: { type: 'boolean' },
   },
 });
 if (values.version === true) {
   console.log(versionLine('xinud'));
 } else {
   try {
-    await run(dataFolder(values.data), addressOf(values));
+    await run(dataFolder(values.data), addressOf(values), {}, values.rescue === true);
   } catch (e) {
     const { error, message } = errorFields(e);
     console.error(`xinud: ${message ?? error}`);

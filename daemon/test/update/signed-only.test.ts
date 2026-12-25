@@ -34,7 +34,8 @@ test('update.signed_only: only the build that the owner has signed for is put in
   const cases: { reason: string; lay?: () => void; refuses?: string }[] = [
     { reason: 'wrong_digest', lay: () => shelf.lay(entry, other) },
     { reason: 'wrong_digest', lay: () => shelf.lay(entry, Buffer.concat([image, other])) },
-    { reason: 'wrong_digest', lay: () => shelf.lay(entry, image.subarray(1)) },
+    // What is not whole may have broken off on the way, and nobody is called a forger for that.
+    { reason: 'not_reached', lay: () => shelf.lay(entry, image.subarray(1)) },
     { reason: 'no_provenance', lay: () => shelf.lay(entry, image, shelf.proof(entry, { commit: 'x' })) },
     {
       reason: 'no_provenance',
@@ -53,7 +54,7 @@ test('update.signed_only: only the build that the owner has signed for is put in
     const s = await mac.rests('refused');
     assert.equal(s.state?.reason, c.reason);
     const asked = mac.calls.slice(before).map((x) => x.method);
-    assert.deepEqual(asked, c.refuses === undefined ? [] : ['verify'], c.reason);
+    assert.deepEqual(asked, c.refuses === undefined ? ['order'] : ['order', 'verify'], c.reason);
     assert.equal(s.available?.version, '1.1.0', 'the owner may try again');
     // The state is written before the last file goes.
     await mac.settled();

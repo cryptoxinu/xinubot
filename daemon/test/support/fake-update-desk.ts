@@ -7,7 +7,8 @@ import { isNewer, isVersion } from '../../src/update/versions.ts';
 
 const CODES = {
   ...{ not_signed: 'bad_signature', wrong_digest: 'bad_signature', not_newer: 'conflict' },
-  ...{ macos_old: 'unsupported', no_previous: 'not_found' },
+  ...{ macos_old: 'unsupported', no_previous: 'not_found', signature_late: 'bad_signature' },
+  no_login_item: 'unsupported',
 } as const;
 export type DeskReason = keyof typeof CODES;
 export class DeskRefusal extends Error {
@@ -30,7 +31,12 @@ export interface DeskParts {
   macos: string;
   staging: string;
   now: () => number;
+  /** Whether macOS starts Xinu Host at login, and so after a change of builds. */
+  startsAtLogin: () => boolean;
 }
+
+/** How long a word counts for the build that it names, while that is on its way. */
+const ORDER_MS = 24 * 60 * 60_000;
 
 /**
  * The part of Xinu Host that checks the word of the owner for an update, as `UpdateDesk.swift` does it. The cases of
@@ -42,7 +48,8 @@ export class FakeUpdateDesk {
   /** The next higher epoch counts: the owner has signed for the data of before. */
   #returns = false;
   readonly #used = new Set<string>();
-  #cleared: ReleaseEntry | null = null;
+  #ordered: { release: ReleaseEntry; until: number; keyId: string } | null = null;
+  #isReady = false;
 
   constructor(p: DeskParts) {
     this.#p = p;
@@ -62,32 +69,56 @@ export class FakeUpdateDesk {
     this.#returns = false;
   }
 
-  verify(authority: OwnerSigned, r: ReleaseEntry): void {
-    this.#cleared = null;
+  order(authority: OwnerSigned, r: ReleaseEntry): void {
+    this.#ordered = null;
+    this.#isReady = false;
+    this.#atLogin();
     const body = this.#owner(authority, 'release');
-    const { macos, bundleId } = this.#p;
+    const { macos, bundleId, now } = this.#p;
     if (body.version !== r.version || body.commit !== r.commit || body.digest !== r.sha256)
       throw new DeskRefusal('not_signed');
     if (r.bundleId !== bundleId) throw new DeskRefusal('not_signed');
     if (!isNewer(r.version, this.#p.version())) throw new DeskRefusal('not_newer');
     if (!isVersion(r.minMacos) || isNewer(r.minMacos, macos)) throw new DeskRefusal('macos_old');
-    const file = join(this.#p.staging, r.sha256);
-    const digest = existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null;
-    if (digest !== r.sha256) throw new DeskRefusal('wrong_digest');
-    this.#cleared = r;
+    this.#ordered = { release: r, until: now() + ORDER_MS, keyId: authority.keyId };
+  }
+  verify(digest: string): void {
+    this.#isReady = false;
+    const { sha256 } = this.#order(digest);
+    const file = join(this.#p.staging, sha256);
+    const found = existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null;
+    if (found !== sha256) throw new DeskRefusal('wrong_digest');
+    this.#isReady = true;
   }
   /** The version that goes to its place now. */
   install(digest: string): string {
-    const r = this.#cleared;
-    this.#cleared = null;
-    if (r?.sha256 !== digest) throw new DeskRefusal('not_signed');
-    return r.version;
+    const isReady = this.#isReady;
+    try {
+      const { version } = this.#order(digest);
+      if (!isReady) throw new DeskRefusal('not_signed');
+      this.#atLogin();
+      return version;
+    } finally {
+      this.#ordered = null;
+    }
+  }
+  #order(digest: string): ReleaseEntry {
+    const o = this.#ordered;
+    if (o === null || o.release.sha256 !== digest || this.#p.key(o.keyId) === null)
+      throw new DeskRefusal('not_signed');
+    if (this.#p.now() < o.until) return o.release;
+    this.#ordered = null;
+    throw new DeskRefusal('signature_late');
+  }
+  #atLogin(): void {
+    if (!this.#p.startsAtLogin()) throw new DeskRefusal('no_login_item');
   }
   /** The version that comes back; null when it runs already and only the data is left to go the same way. */
   back(authority: OwnerSigned): string | null {
     const { version, dataFrom } = this.#owner(authority, 'rollback');
     const isHere = version === this.#p.version();
     if (!isHere && version !== this.#p.previous()) throw new DeskRefusal('no_previous');
+    if (!isHere) this.#atLogin();
     if (dataFrom !== undefined) this.#returns = true;
     return isHere ? null : version;
   }
@@ -103,8 +134,9 @@ export class FakeUpdateDesk {
     }
     const { nonce, epoch, expiresAt, deviceId }: OwnerBody = body;
     const name = `${s.keyId} ${nonce}`;
-    const isNow = epoch === this.#epoch && expiresAt > this.#p.now();
-    if (deviceId !== key.deviceId || !isNow || this.#used.has(name)) throw new DeskRefusal('not_signed');
+    if (deviceId !== key.deviceId || epoch !== this.#epoch || this.#used.has(name))
+      throw new DeskRefusal('not_signed');
+    if (expiresAt <= this.#p.now()) throw new DeskRefusal('signature_late');
     this.#used.add(name);
     return body;
   }

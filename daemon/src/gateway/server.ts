@@ -55,7 +55,6 @@ import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
 import { type Match, findRoute } from './router.ts';
 import { Upgrades } from './upgrade.ts';
-import { waitsForWord } from '../update/release.ts';
 import { outside } from './versions.ts';
 
 const HEAD_BYTES = 16 * 1024;
@@ -190,7 +189,7 @@ export class GatewayServer {
   }
 
   #isOpen(match: Match): void {
-    if (this.#p.only?.has(match.id) === false) throw waitsForWord();
+    if (this.#p.only?.routes.has(match.id) === false) throw this.#p.only.why();
   }
 
   /** What a device that is known may do. Its refusals are signed. */

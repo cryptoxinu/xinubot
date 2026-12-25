@@ -25,6 +25,8 @@ import { coreShellModule } from './tools/shell/module.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
 import { updateModule } from './update/module.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
+import { waitsForWord } from './update/release.ts';
+import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
 import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
@@ -47,6 +49,8 @@ export const modules = (o: {
   proves?: ProvenanceCheck;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: how long the bots work on a new build before it is good. */
+  trialMs?: number;
   /** A newer build has changed the database and did not come up: this one waits for the owner's word (L86). */
   waits?: Waits;
 }): ModuleEntry[] => {
@@ -94,21 +98,47 @@ export const modules = (o: {
         ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
         ...(o.proves === undefined ? {} : { proves: o.proves }),
         ...(o.freeForUpdate === undefined ? {} : { free: o.freeForUpdate }),
+        ...(o.trialMs === undefined ? {} : { trialMs: o.trialMs }),
       }),
       whenPaused: true,
     },
     {
       module: gatewayModule({
         ...{ listener: loopback(o.address), release: BUILD_KIND === 'release' },
-        ...(o.waits === undefined ? {} : { only: OPEN_WHILE_WAITING }),
+        ...(o.waits === undefined ? {} : { only: { routes: OPEN_WHILE_WAITING, why: waitsForWord } }),
       }),
     },
   ];
-  /** What works during a pause, but for the part that judges, and the house: a hub that is off undoes no update. */
-  function judged(): string[] {
+  /**
+   * What works during a pause, and in the trial of a new build everything, but for the part that judges, and the house: a
+   * hub that is off undoes no update.
+   */
+  function judged(inTrial: boolean): string[] {
     return entries.flatMap(({ whenPaused, module: { name } }) =>
-      whenPaused === true && name !== 'update' && name !== 'house' ? [name] : [],
+      (inTrial || whenPaused === true) && name !== 'update' && name !== 'house' ? [name] : [],
     );
   }
   return entries;
 };
+
+/** The few parts that say what is wrong when the others do not come up (R-542). `root`: the data folder itself. */
+export const rescueModules = (o: {
+  root: string;
+  dir: DataDir;
+  redactor: Redactor;
+  address: Address;
+  link: () => HelperLink;
+  shutdown: () => void;
+  parts: () => Health[];
+}): ModuleEntry[] => [
+  { module: storeModule(o), whenPaused: true },
+  { module: helperModule(o), whenPaused: true },
+  { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
+  {
+    module: gatewayModule({
+      ...{ listener: loopback(o.address), release: BUILD_KIND === 'release' },
+      only: { routes: OPEN_IN_RESCUE, why: inRescue },
+    }),
+    whenPaused: true,
+  },
+];

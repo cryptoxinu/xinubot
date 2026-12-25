@@ -29,7 +29,8 @@ import { Sync } from './sync.ts';
 export function gatewayModule(o: {
   listener: Listener;
   release: boolean;
-  only?: ReadonlySet<RouteId>;
+  /** The routes that answer now, and what every other one says. */
+  only?: { routes: ReadonlySet<RouteId>; why: () => Error };
   recognise?: IntakeOptions['recognise'];
 }): DaemonModule {
   let host: Host;
