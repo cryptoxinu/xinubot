@@ -82,6 +82,8 @@ export class Installation {
   ended: Promise<number | null> = Promise.resolve(null);
   /** All starts together. */
   readonly lines: string[] = [];
+  /** Where the lines of the start begin that is at work now. */
+  #since = 0;
   /** Every path beyond its own folders that the daemon touched. */
   readonly outside: { permission: string; resource: string }[] = [];
   readonly #t: TestContext;
@@ -188,8 +190,24 @@ export class Installation {
     return this;
   }
 
+  /**
+   * Until the shell of this start has tried its sandbox and has cleared away what it tried with. The daemon does that by
+   * itself, some ten seconds after its start: whoever looks at what it touched would see all of it, a part or nothing,
+   * as fast as this Mac is.
+   */
+  async selfChecked(): Promise<void> {
+    if (process.platform !== 'darwin' || !this.running) return;
+    await this.says('"module":"core-shell"', this.#since);
+    const tried = join(this.dir.root, 'workspaces', '.canary', 'jobs', 'one');
+    for (const end = performance.now() + LONGEST_MS; existsSync(tried);) {
+      if (performance.now() > end) throw new Error(`the self-check of ${this.id} left its folder`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
   /** The same without waiting, for a start that is to fail. */
   async launch(o: StartOptions & { data?: string; port?: number; disk?: string } = {}): Promise<void> {
+    this.#since = this.lines.length;
     const own = [this.folder, ...(this.main === MAIN ? [] : [join(this.main, '..')])];
     const plant = new URL('./plant.ts', import.meta.url);
     if (o.plant !== undefined)

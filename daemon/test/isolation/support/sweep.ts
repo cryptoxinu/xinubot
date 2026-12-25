@@ -284,22 +284,26 @@ const OF_THE_MAC = new Set(
 );
 
 /**
- * What the shell touches as it begins on a Mac, where it runs a job to see that its walls hold: it looks for the program
- * of the system that makes them, and puts a link to the runtime into the folder of the job. For a link the runtime notes
- * its target as read and written, and before that a question without a path. Nothing is opened there; what lies there is
- * searched all the same.
+ * What the shell touches when it tries its sandbox at each start. It starts the sandbox of the Mac, and gives the job a
+ * link to the runtime under the name `node`: before a link the runtime asks for its whole permission, which has no path,
+ * and for reading and writing where the link leads. Nothing is opened there; what lies there is searched all the same.
  */
-const isShellCheck = (o: { permission: string; resource: string }): boolean =>
-  (o.permission === 'FileSystem' && o.resource === '') ||
-  (o.permission === 'FileSystemRead' && o.resource === '/usr/bin/sandbox-exec') ||
-  o.resource === process.execPath;
+const BY_THE_SELF_CHECK = new Set([
+  'FileSystemRead /usr/bin/sandbox-exec',
+  'FileSystem ',
+  `FileSystemRead ${process.execPath}`,
+  `FileSystemWrite ${process.execPath}`,
+]);
 
 /** What either program touched beyond its own folder: noted by its runtime, or held open now. */
 export function sweepReach(as: Installation, other: Installation): Read[] {
   const beyond = [
     ...as.outside
       .filter((o) => o.permission !== 'FileSystemRead' || !OF_THE_MAC.has(o.resource))
-      .map((o) => ({ path: o.resource, how: o.permission, opened: !isShellCheck(o) })),
+      .map((o) => ({
+        ...{ path: o.resource, how: o.permission },
+        opened: !BY_THE_SELF_CHECK.has(`${o.permission} ${o.resource}`),
+      })),
     ...openFiles(as)
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))
       .map((path) => ({ path, how: 'holds it open', opened: true })),
