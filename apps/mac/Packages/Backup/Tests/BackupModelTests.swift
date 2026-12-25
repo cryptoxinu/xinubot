@@ -251,8 +251,8 @@ import XinuProtocol
     let later = try bench.restarted()
     try later.control.says(.daemonBackupConfigure, #"{"ok":true}"#)
     let next = BackupModel(later.parts)
-    await next.tellPlace()
-    await next.tellPlace()
+    await next.follow(isPaused: false)
+    await next.follow(isPaused: false)
     let told = later.control.params(.daemonBackupConfigure)
     #expect(told.count == 1)
     #expect(told[0]["fingerprint"] == .string(key.fingerprint))
@@ -388,6 +388,13 @@ import XinuProtocol
     await model.restore.accept(report)
     await model.lookAtRestore()
     #expect(!model.isAsking && !model.owesLook)
+
+    let looks = { [bench] in bench.control.params(.daemonRestoreStatus).count }
+    let before = looks()
+    await model.follow(isPaused: false)
+    #expect(looks() == before, "nothing is owed")
+    await model.follow(isPaused: true)
+    #expect(looks() == before + 1, "a restore may have paused it")
   }
 
   // -- R-546 (BR-4)

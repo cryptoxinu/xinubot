@@ -154,7 +154,7 @@ public struct Aside: Sendable {
   }
 
   /// A journal that cannot be read, of a restore whose report the owner has accepted: the restored one serves, and there
-  /// is no way back. All that it still said is that a first backup is owed, and one is made within the day anyway.
+  /// is no way back. That a first backup is owed stands in the report too, and the daemon looks there.
   private func dropWhatIsDone() throws {
     guard files.look() == .damaged, try note()?.step == .lies, !service.mayUndoRestore else {
       return

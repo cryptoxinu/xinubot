@@ -62,18 +62,26 @@ public final class BackupModel {
 
   /// Before the owner has read what a restore changed, the menu leads here and not to "Resume".
   public private(set) var isAsking = false
+
+  /// At each look of Xinu Host while the daemon serves, whether a window is open or not. `isPaused`: a restore may have
+  /// paused it, and then there is a report to read.
+  public func follow(isPaused: Bool) async {
+    if isPaused || owesLook { await lookAtRestore() }
+    await tellPlace()
+  }
+
   /// Whether the menu may lack something that `lookAtRestore` would tell it.
-  public var owesLook: Bool { isAsking || !restore.knowsReport }
+  var owesLook: Bool { isAsking || !restore.knowsReport }
 
   /// For the menu: no disk but that of the data is asked.
-  public func lookAtRestore() async {
+  func lookAtRestore() async {
     await restore.look()
     isAsking = if case .report = restore.stage { true } else { false }
   }
 
   /// A place or a key that was chosen while the daemon was away: each device hears of it as soon as it serves, whether a
   /// window is open or not (R-546). What does not work now is tried again at the next look.
-  public func tellPlace() async {
+  func tellPlace() async {
     guard let place = parts.memory.load(), place.owesTelling == true,
       let key = try? parts.service.secrets.backupKey(), let daemon = try? parts.control.daemon()
     else { return }
