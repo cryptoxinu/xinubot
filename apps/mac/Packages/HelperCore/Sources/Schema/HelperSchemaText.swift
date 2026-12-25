@@ -184,7 +184,7 @@ let helperSchemaText = #"""
   "KnownRule":{"type":"object","additionalProperties":false,"required":["kind","key","epoch","revision","digest","removed"],"properties":{"kind":{"type":"string"},"key":{"type":"string"},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"revision":{"type":"integer","minimum":0,"maximum":9007199254740991},"digest":{"type":"string"},"removed":{"type":"boolean"},"closed":{"type":"string","enum":["rule","bot"]}}},
   "LeaseId":{"type":"string","pattern":"^lse_[0-9A-HJKMNP-TV-Z]{26}$","maxLength":30},
   "LeaseParams":{"type":"object","additionalProperties":false,"required":["leaseId"],"properties":{"leaseId":{"$ref":"#/$defs/LeaseId"}}},
-  "LinkAdmitParams":{"type":"object","additionalProperties":false,"required":["devices"],"properties":{"devices":{"type":"array","items":{"$ref":"#/$defs/LinkKey"},"maxItems":1000},"code":{"$ref":"#/$defs/LinkKey"},"gone":{"type":"array","items":{"$ref":"#/$defs/LinkGone"},"maxItems":200}}},
+  "LinkAdmitParams":{"type":"object","additionalProperties":false,"required":["devices"],"properties":{"devices":{"type":"array","items":{"$ref":"#/$defs/LinkKey"},"maxItems":1000},"code":{"$ref":"#/$defs/LinkKey"},"gone":{"type":"array","items":{"$ref":"#/$defs/LinkGone"},"maxItems":200},"off":{"type":"string","maxLength":300}}},
   "LinkGone":{"type":"object","additionalProperties":false,"required":["key","word"],"properties":{"key":{"$ref":"#/$defs/LinkKey"},"word":{"type":"string","maxLength":128}}},
   "LinkKey":{"type":"string","pattern":"^[0-9a-f]{64}$","maxLength":64},
   "LinkPlace":{"type":"object","additionalProperties":false,"required":["id","relays"],"properties":{"id":{"$ref":"#/$defs/LinkKey"},"relays":{"type":"array","items":{"$ref":"#/$defs/LinkRelay"},"maxItems":4}}},

@@ -71,7 +71,10 @@ export class Pairing implements PairingService {
   readonly #newId: () => string;
   readonly #address: () => string | null;
   readonly #release: boolean;
-  readonly #codeKey: (key: string | null) => void;
+  readonly #codeKey: (key: string | null) => Promise<void>;
+  readonly #linkFault: () => string | null;
+  /** The way in for the code that is open. */
+  #door: Promise<void> = Promise.resolve();
   /** The link key of the newest code. */
   #linkKey: string | null = null;
   /** The open code. Who claims it goes on under its id. */
@@ -90,8 +93,10 @@ export class Pairing implements PairingService {
     newDeviceId: () => string;
     /** Where a new device reaches the daemon without the link. */
     address: () => string | null;
-    /** The link key of the code that is in use from now on, or null when none is. */
-    codeKey?: (key: string | null) => void;
+    /** The link key of the code that is in use from now on, or null when none is. Resolves when its way in is open. */
+    codeKey?: (key: string | null) => Promise<void>;
+    /** Why nobody can come in over the link now, or null. */
+    linkFault?: () => string | null;
     release: boolean;
   }) {
     this.#h = o.host;
@@ -101,7 +106,8 @@ export class Pairing implements PairingService {
     this.#newId = o.newDeviceId;
     this.#address = o.address;
     this.#release = o.release;
-    this.#codeKey = o.codeKey ?? (() => undefined);
+    this.#codeKey = o.codeKey ?? (() => Promise.resolve());
+    this.#linkFault = o.linkFault ?? (() => null);
   }
 
   begin(link?: LinkPlace): ReturnType<PairingService['begin']> {
@@ -112,6 +118,8 @@ export class Pairing implements PairingService {
     if (link === undefined && host === null) {
       throw new XinuError('conflict', 'no device can reach this Mac now', { reason: 'link_off' });
     }
+    const fault = this.#linkFault();
+    if (link !== undefined && fault !== null) throw new XinuError('conflict', fault, { reason: 'link_off' });
     this.#closeWindow();
     for (const w of [...this.#waiting.values()]) if (w.request !== undefined) this.#end(w, 'declined');
     const code = randomBytes(16);
@@ -124,8 +132,21 @@ export class Pairing implements PairingService {
     const place = link === undefined ? { host } : { link };
     const qr = JSON.stringify({ v: 1, ...place, daemonKeyHash: hash, code: text });
     this.#linkKey = linkKeyOf(linkSecretOfCode(code));
-    this.#codeKey(this.#linkKey);
+    this.#door = this.#codeKey(this.#linkKey);
+    // Whoever shows the code asks for the end of it.
+    this.#door.catch(() => undefined);
     return { pairingId, code: text, qr, expiresAt: clock.now() + CODE_MS };
+  }
+
+  async reachable(pairingId: string): Promise<void> {
+    try {
+      await this.#door;
+    } catch {
+      this.cancel(pairingId);
+      const why =
+        'No new device can come in now, because the way in for its code could not be opened. Try again.';
+      throw new XinuError('conflict', why, { reason: 'link_off' });
+    }
   }
 
   /** An id that is unknown, or whose pairing is over, changes nothing. */
@@ -160,7 +181,7 @@ export class Pairing implements PairingService {
     if (this.#linkKey === null || this.#window !== null) return;
     if ([...this.#waiting.values()].some((w) => w.request !== undefined)) return;
     this.#linkKey = null;
-    this.#codeKey(null);
+    this.#codeKey(null).catch(() => undefined);
   }
 
   /** `POST /pair/complete`: a claim, or the answer of the new device's owner to the six digits. */

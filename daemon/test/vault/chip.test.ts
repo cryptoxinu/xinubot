@@ -171,7 +171,8 @@ test('chip: the owner’s words on a question go the same way, and come back the
   assert.equal(body().answer, 'it is door code [vault: Door code], thanks');
   const [item] = x.items();
   assert.equal(body().answerRanges?.[0]?.item, item?.id);
-  assert.ok(!x.database().includes('4471'));
+  // A digest or an id may hold the four digits by chance; the code stands alone.
+  assert.ok(!/(?<![\w-])4471(?![\w-])/.test(x.database()));
   await putBack(x, item?.id, { cardId: card });
   assert.equal(body().answer, 'it is door code 4471, thanks');
   assert.equal(body().answerRanges?.[0]?.kind, 'kept_plain');
