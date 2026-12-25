@@ -195,6 +195,20 @@ test('trust.feed', async (t) => {
     assert.deepEqual(said(helper.heard), [`grant ${id}`]);
   });
 
+  await t.test('a host that hangs holds up no start', async (t) => {
+    let asked = 0;
+    const p = await policyStart(t, {
+      wire: (h) => h.provide('hostTrust', () => new Promise(() => void (asked += 1))),
+    });
+    const id = grant(p);
+    p.tx((t) => p.port('grants').revoke(t, id, 'owner'));
+    await p.crash();
+    await rest();
+    assert.ok(asked > 0);
+    // No time has passed: it was not waited for.
+    assert.equal(p.health().find((h) => h.module === 'policy')?.state, 'ready');
+  });
+
   await t.test('a host that is lost while the daemon stops is not asked again', async (t) => {
     const lost: ((e: Error) => void)[] = [];
     const p = await policyStart(t, {
