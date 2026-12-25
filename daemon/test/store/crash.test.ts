@@ -161,10 +161,13 @@ test('store.second_writer: a second process is refused until the first one has g
   const s = prepared(t);
   const first = child(t, s, 'hold');
   await firstLine(first);
-  const began = process.hrtime.bigint();
-  assert.throws(() => takeWriterLock(s.dir), codeIs('conflict'));
-  const ms = Number(process.hrtime.bigint() - began) / 1e6;
-  assert.ok(ms < 1000, `it took ${ms} ms to be refused`);
+  // Nobody may wait for the lock. A wait is in every try, and a slow machine only in some, so the quickest one tells.
+  const tries = Array.from({ length: 10 }, () => {
+    const began = process.hrtime.bigint();
+    assert.throws(() => takeWriterLock(s.dir), codeIs('conflict'));
+    return Number(process.hrtime.bigint() - began) / 1e6;
+  });
+  assert.ok(Math.min(...tries) < 50, `it took ${tries.join(', ')} ms to be refused`);
   const { code, errors } = await child(t, s, 'accept', 'never').ended;
   assert.notEqual(code, 0);
   assert.match(errors, /another process holds the database/);

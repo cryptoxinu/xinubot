@@ -22,6 +22,8 @@ export interface Opening {
   words: OwnWords[];
   /** The notes, as the first entry when there are any, and what stays as it was. */
   entries: Entry[];
+  /** The whole of each text that was cut in them. The session has a reference to it. */
+  holds?: string[];
 }
 export interface OwnWords {
   at: number;

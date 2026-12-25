@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { HelperMethod, Json, JsonObject } from '@xinu/proto';
+import type { HelperMethod, Json, JsonObject, PolicyKnown } from '@xinu/proto';
 import { helperMethods } from '@xinu/proto/validators';
 import { HelperClient, MAX_LINE } from '../../src/helper/client.ts';
 import { createLogger } from '../../src/log.ts';
@@ -11,6 +11,7 @@ import { FakeClock, settle } from '../support/fake-clock.ts';
 import { HostMemory } from '../support/host-memory.ts';
 import { FakeHelper, type FakeHelperOptions } from '../support/fake-helper.ts';
 import { codeIs } from '../support/temp-store.ts';
+import { type Fill, fill, knownIn } from './fill.ts';
 
 function connected(o: Partial<FakeHelperOptions> = {}) {
   const clock = new FakeClock();
@@ -61,33 +62,42 @@ void test('fake-parity: the fake remembers rules as Xinu Host does', async () =>
     keyId: string;
     pub: string;
   }
+  interface Step {
+    method: string;
+    at?: number;
+    learns?: true;
+    prunes?: true;
+    params: Json;
+    verdict?: string;
+    known: Json;
+  }
   interface Script {
     start: number;
     epoch: number;
     keys: Key[];
     late: Key;
-    cases: {
-      name: string;
-      steps: { method: string; at?: number; learns?: true; params: Json; verdict?: string; known: Json }[];
-    }[];
+    cases: { name: string; fill?: Fill; steps: Step[] }[];
   }
   const { start, epoch, keys, late, cases } = JSON.parse(
     readFileSync(join(import.meta.dirname, 'rules.json'), 'utf8'),
   ) as Script;
   assert.ok(cases.length > 15);
-  for (const { name, steps } of cases) {
+  for (const { name, steps, fill: filled } of cases) {
     const memory = new HostMemory();
     for (const key of keys) memory.trust(key, epoch);
     let now = start;
     memory.now = () => now;
+    if (filled !== undefined) fill(memory, epoch, filled);
     const call = await lines(new FakeHelper({ fixtures: {}, memory }));
     await call('system.health', { schemaVersion: 1 });
-    for (const [i, { method, at, learns, params, verdict, known }] of steps.entries()) {
+    for (const [i, { method, at, learns, prunes, params, verdict, known }] of steps.entries()) {
       if (at !== undefined) now = start + at;
       if (learns) memory.trust(late, epoch);
+      if (prunes) memory.prune();
       const { result } = await call(method, params);
       assert.equal(result?.['verdict'], verdict, `${name}, step ${i}`);
-      assert.deepEqual((await call('system.policy_known', {})).result, known, `${name}, step ${i}`);
+      const { result: all } = await call('system.policy_known', {});
+      assert.deepEqual(knownIn(all as unknown as PolicyKnown), known, `${name}, step ${i}`);
     }
   }
 });

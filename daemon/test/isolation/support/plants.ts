@@ -1,10 +1,5 @@
-interface Cut {
-  /** Below `daemon/src/`. */
-  file: string;
-  from: string;
-  to: string;
-}
-const cuts = (...c: Cut[]): readonly Cut[] => c;
+import { cuts } from '../../support/cut-source.ts';
+
 /** A cut has no import of its own, so it asks the runtime for the file system. */
 const FS = "process.getBuiltinModule('node:fs')";
 const SHARED = 'globalThis.planted.shared';
@@ -104,7 +99,7 @@ export const PLANTS = {
     to: `for (const path of [root, join(root, 'blobs')]) chmodSync(path, 0o755); return dataDir(root);`,
   }),
   /** Nothing keeps a second program from the data. */
-  no_lock: cuts({ file: 'store/lock.ts', from: "db.exec('BEGIN EXCLUSIVE');", to: '' }),
+  no_lock: cuts({ file: 'store/lock.ts', from: "free(() => db.exec('BEGIN EXCLUSIVE'))", to: 'true' }),
   /** The lock lies where all accounts have their temporary files, so there is one for the whole Mac. */
   one_lock: cuts({
     file: 'store/datadir.ts',
@@ -128,7 +123,7 @@ export const PLANTS = {
   }),
   /** Each daemon looks for all the others and ends when one of them is gone. */
   one_fate: cuts({
-    file: 'main.ts',
+    file: 'program.ts',
     from: "process.once('SIGINT', () => stop(0));",
     to: `process.once('SIGINT', () => stop(0));
   ${FS}.appendFileSync(${SHARED} + '/pids', process.pid + ' ');
@@ -142,17 +137,17 @@ export const PLANTS = {
   }),
   /** A start tidies up in the data of A, whoever starts. */
   tidies_other: cuts({
-    file: 'main.ts',
+    file: 'program.ts',
     from: "process.once('SIGINT', () => stop(0));",
     to: `process.once('SIGINT', () => stop(0));
   ${FS}.rmSync(${OF_A}data/quarantine', { recursive: true, force: true });`,
   }),
   /** A start loses something of what the one before had kept. */
   forgets: cuts({
-    file: 'main.ts',
-    from: 'store: () => openStore({ dir, clock: systemClock, redactor, log }),',
+    file: 'program.ts',
+    from: 'store: () => openStore({ dir, clock, redactor, log }),',
     to: `store: () => {
-        const store = openStore({ dir, clock: systemClock, redactor, log });
+        const store = openStore({ dir, clock, redactor, log });
         store.tx((t) => t.prepare("UPDATE threads SET title = 'gone'").run([]));
         return store;
       },`,
