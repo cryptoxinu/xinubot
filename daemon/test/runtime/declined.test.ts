@@ -7,8 +7,8 @@ import type { StoredCall } from '../../src/tools/stored.ts';
 
 /** A run in which nothing waits for the owner's word. */
 const nothingWaits = { prepare: () => ({ get: () => undefined }) } as unknown as Reader;
-const after = (code: ErrorCode): StoredCall[] => [
-  { call: { name: 'page' }, result: { code } } as unknown as StoredCall,
+const after = (code: ErrorCode) => [
+  { stepId: 'step', stored: { call: { name: 'page' }, result: { code } } as unknown as StoredCall },
 ];
 
 test('told.rules: whatever the policy refuses with is a rule and no refusal of the model', () => {

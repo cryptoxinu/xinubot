@@ -15,10 +15,10 @@ import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
-import type { Contexts, DeclinedBy, EndReason, StoredStep } from './context.ts';
-import { turnsDown } from './declined.ts';
+import type { Contexts, DeclinedBy, EndReason, StoredStep, Verdict } from './context.ts';
 import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
 import { BudgetGate } from './budget-gate.ts';
+import { mayDecline } from './refusal-signs.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { RuntimeEvent } from './types.ts';
 
@@ -48,8 +48,8 @@ export interface Question {
    */
   keep(t: Tx): { step: StoredStep; entries: Entry[] };
   request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens'>;
-  /** An answer that may turn the order down is held, until the caller says what it is. */
-  holds?: true;
+  /** How an answer may turn the order down. Then it is held, until the caller has said what it is. */
+  holds?: (output: Entry | null, reason: EndReason) => DeclinedBy | null;
   signal: AbortSignal;
 }
 
@@ -83,10 +83,14 @@ export type Answer =
 export interface Held {
   by: DeclinedBy;
   stepId: string;
+  /** What of it was not shown yet. */
+  shows: RuntimeEvent[];
   /** It counts as it is. */
   keep(): void;
   /** Its words are dropped. `also` runs in the same transaction. */
-  drop(also: (t: Tx) => void): void;
+  drop(verdict: Verdict | null, also: (t: Tx) => void): void;
+  /** The same after `keep`, in a transaction of the caller. False: the step is not as it was left. */
+  takeBack(t: Tx, verdict: Verdict): boolean;
 }
 
 const gates = new WeakMap<Budget, BudgetGate>();
@@ -130,6 +134,32 @@ class Pieces {
     );
     const says = content.some((b) => b.type === 'tool_call' || (b.type === 'text' && b.text.trim() !== ''));
     return says ? content : null;
+  }
+}
+
+type Told = Extract<RuntimeEvent, { type: 'text' }>;
+/** More than this is seldom a refusal, and an answer that is long has to be read while it comes. */
+const BRIEF = 600;
+/**
+ * What the owner sees of an answer that may still turn out as a refusal. Pieces pass at once, but for as long as the
+ * answer is short and its words may be one; and no block is told of as finished before the whole of it counts.
+ */
+class Curtain {
+  readonly #texts = new Map<number, string>();
+  #held: Told[] = [];
+
+  pass(e: Told): Told[] {
+    this.#texts.set(e.index, (this.#texts.get(e.index) ?? '') + e.text);
+    this.#held.push(e.done ? { ...e, held: true } : e);
+    return this.isDown() ? [] : this.lift();
+  }
+  isDown(): boolean {
+    const text = [...this.#texts.values()].join('\n');
+    return text.length <= BRIEF && mayDecline(text);
+  }
+  /** What it kept back. */
+  lift(): Told[] {
+    return this.#held.splice(0);
   }
 }
 
@@ -192,6 +222,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
 
   const gate = gateOf(ctx, stepId);
   const pieces = new Pieces();
+  const curtain = q.holds === undefined ? null : new Curtain();
   let size: StoredStep['size'];
   let end: Pick<Extract<Answer, { kind: 'answer' }>, 'ref' | 'reason' | 'passed'> | null = null;
   try {
@@ -209,7 +240,8 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     for await (const e of p.client().stream(request, signal)) {
       if (e.type === 'text') {
         pieces.text(e.index, e.text, e.done);
-        yield e;
+        if (curtain === null) yield e;
+        else yield* curtain.pass(e);
       } else if (e.type === 'tool_call') pieces.blocks.push(e);
       else if (e.type === 'opaque') pieces.blocks.push(e.block);
       else if (e.type === 'usage') {
@@ -249,9 +281,14 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   };
   if (end === null) {
     if (!signal.aborted) return failed(body('provider_error', 'the answer had no end'), { hadOutput: true });
-    // What was said so far counts; a call that was never made does not.
-    for (const index of pieces.open()) yield { type: 'text', index, text: '', done: true };
-    const output = said(['text']);
+    // What was said so far counts, but not the beginning of a refusal; and a call that was never made does not.
+    const isRefusal = curtain?.isDown() === true;
+    if (isRefusal) yield { type: 'restart' };
+    else {
+      if (curtain !== null) yield* curtain.lift();
+      for (const index of pieces.open()) yield { type: 'text', index, text: '', done: true };
+    }
+    const output = isRefusal ? null : said(['text']);
     try {
       close('done', { output });
     } catch (e) {
@@ -260,9 +297,10 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     return { kind: 'stopped', output };
   }
   if (end.reason === 'refused') {
-    const index = pieces.next();
+    const [index, told] = [pieces.next(), { type: 'text', text: REFUSED, done: true } as const];
     pieces.text(index, REFUSED, true);
-    yield { type: 'text', index, text: REFUSED, done: true };
+    if (curtain === null) yield { ...told, index };
+    else yield* curtain.pass({ ...told, index });
   }
   // A call in an answer that reached its limit may be cut short, so none of that answer is made.
   const kinds =
@@ -272,7 +310,9 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const output = said(kinds);
   FAULT: fault('before_answer_commit');
   const whole = { ref: end.ref, output, reason: end.reason, ...(size === undefined ? {} : { size }) };
-  const by = q.holds === true ? turnsDown(output, end.reason) : null;
+  const by = q.holds?.(output, end.reason) ?? null;
+  const shows = curtain?.lift() ?? [];
+  if (by === null) yield* shows;
   close('done', by === null ? whole : {});
   FAULT: fault('after_answer_commit');
   const calls = callsOf(output).length;
@@ -280,16 +320,30 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     ...{ run: run.id, step: stepId, provider: end.ref.provider, model: end.ref.model },
     ...{ estimate, reported: size?.reported, calls, reason: end.reason },
   });
-  const swap = (more: Partial<StoredStep>, also?: (t: Tx) => void): void => {
+  /** Puts the step in its new form, wherever the transaction comes from. */
+  const swap = (more: Partial<StoredStep>, within: (fn: (t: Tx) => void) => void): void => {
     const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels);
-    ctx.commit((t) => {
-      p.contexts.swap(t, stepId, blob, next);
-      also?.(t);
-    });
+    within((t) => p.contexts.swap(t, stepId, blob, next));
     blob = next.sha256;
   };
+  const dropped = (kind: DeclinedBy, verdict: Verdict | null) => ({ declined: { by: kind, verdict } });
   const held = (kind: DeclinedBy): Held => ({
-    ...{ by: kind, stepId, keep: () => swap(whole), drop: (also) => swap({ declined: kind }, also) },
+    ...{ by: kind, stepId, shows },
+    keep: () => swap(whole, (fn) => ctx.commit(fn)),
+    drop: (verdict, also) =>
+      swap(dropped(kind, verdict), (fn) =>
+        ctx.commit((t) => {
+          fn(t);
+          also(t);
+        }),
+      ),
+    takeBack(t, verdict) {
+      // A purge can have been there meanwhile.
+      const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+      if (now !== blob) return false;
+      swap(dropped(kind, verdict), (fn) => fn(t));
+      return true;
+    },
   });
   return {
     ...{ kind: 'answer', ref: end.ref, output, reason: end.reason, passed: end.passed },

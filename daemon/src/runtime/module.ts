@@ -5,6 +5,7 @@ import type { PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
 import { Contexts } from './context.ts';
+import { LateVerdicts } from './late.ts';
 import { NativeRuntime } from './native.ts';
 import { noteReader } from './pictures.ts';
 import { Planner } from './planner.ts';
@@ -21,6 +22,7 @@ export * from './types.ts';
 
 /** The agent loop: every bot's way from a message to an answer. */
 export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
+  let late: LateVerdicts | null = null;
   return {
     name: 'agent-loop',
     core: true,
@@ -58,6 +60,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         executor,
       };
 
+      const verdicts = (late = new LateVerdicts({ clock, log, store, choice }));
       registerRuntime(
         'native',
         () =>
@@ -67,6 +70,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             allowed: () => h.port('allowedChain'),
             control,
             resolveModels,
+            late: (l) => verdicts.add(l),
           }),
       );
       h.provide('planner', new Planner({ store, clock, models: () => h.optional('botModels') }));
@@ -86,5 +90,6 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       );
       mountRoutes({ clock, store, pickModels, labels, sessions, prices: () => h.port('prices') });
     },
+    stop: () => late?.stop() ?? Promise.resolve(),
   };
 }

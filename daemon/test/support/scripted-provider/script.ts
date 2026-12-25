@@ -60,6 +60,11 @@ export interface Script {
   turns: Turn[];
   /** Answers by what is asked, for requests whose order a test does not fix. Without an answer the next of `turns` is played. */
   answer?: (seen: Seen) => Turn | undefined;
+  /**
+   * The script answers also when the daemon asks whether an answer turned the order down. Without it that question is
+   * no request of the test: each answer did what was asked.
+   */
+  judge?: true;
 }
 
 /** For a test in which nothing that the owner says is worth keeping: answers the reading of memory, and no other request. */
@@ -160,6 +165,9 @@ export class ScriptedProvider {
 
   /** Takes the next turn for this request. */
   play(seen: Seen): Beat[] {
+    const known = this.modelOf(seen);
+    if (this.script.judge !== true && isJudge(seen) && known !== undefined)
+      return this.#beats(0, judgedAs('done'), seen, known);
     this.seen.push(seen);
     const n = ++this.#n;
     const turn = this.script.answer?.(seen) ?? this.script.turns[this.#played++];

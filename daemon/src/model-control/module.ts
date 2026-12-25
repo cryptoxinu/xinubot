@@ -1,5 +1,5 @@
 import { onBotRemoved } from '../bots/ends.ts';
-import type { RunContext } from '../engine/types.ts';
+import type { Run, RunContext } from '../engine/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { onCardAnswer, onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
@@ -22,8 +22,8 @@ export interface ModelChoice {
   resolve(role: Role, where: Where, policy?: ContextPolicy): Resolved;
   /** Tells the owner of a talk, or keeps with the run, when another model answered than the one that was chosen. */
   answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: Answered): void;
-  /** Tells the owner in one line which models turned their order down, with the others to try it with (R-547). */
-  turnedDown(ctx: Pick<RunContext, 'run' | 'commit'>, by: readonly ModelRef[]): void;
+  /** Tells the owner in one line which models turned their order down, with the others to try it with (R-547). Once for a run. */
+  turnedDown(t: Tx, run: Run, by: readonly ModelRef[]): void;
   /** For writing to other people: a card that asks which model may take over. Gives its id. */
   askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
 }
@@ -74,7 +74,7 @@ export function modelControlModule(): DaemonModule {
             resolver.resolve(r, role, where, given === undefined ? {} : { policy: given }),
           ),
         answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
-        turnedDown: (ctx, by) => ctx.commit((t) => talk.turnedDown(t, ctx.run, by)),
+        turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
         askForWriting: (t, a) => talk.askForWriting(t, a),
       });
 

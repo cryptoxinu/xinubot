@@ -1,11 +1,12 @@
 import type { Labels, MessageBlock, ViewActionBlock } from '@xinu/proto';
-import { orderRun, takesUp } from '../engine/again.ts';
+import { DECLINED, orderRun, takesUp } from '../engine/again.ts';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { whereabouts } from '../tools/files/attachments.ts';
 import { NONE } from '../tools/labels.ts';
+import { declinesOf } from './declined.ts';
 import {
   type Entry,
   type Part,
@@ -93,9 +94,19 @@ const TOLD_BY: Readonly<Partial<Record<StoredInput['kind'], readonly ResumedBy[]
   ...{ child: ['child'], draft: ['draft'], decision: ['decision', 'expired'] },
 };
 
+/** Who turned the task of a helper down, so that whoever gave it can say so or go another way. */
+function whoDeclined(r: Reader, runId: string): string {
+  const reason = r.prepare('SELECT state_reason FROM runs WHERE id = ?').get([runId])?.['state_reason'];
+  const names = reason === DECLINED ? declinesOf(r, runId).map((d) => d.ref.model) : [];
+  return names.length === 0
+    ? ''
+    : ` ${[...new Set(names)].join(' and ')} turned it down, and nobody else was asked.`;
+}
+
 function newsOf(r: Reader, i: StoredInput, by: ResumedBy | undefined): string | null {
   if (by !== undefined && TOLD_BY[i.kind]?.includes(by) === true) return null;
-  if (i.kind === 'child') return `: a helper has ended its task (${i.runId}): ${i.state}.`;
+  if (i.kind === 'child')
+    return `: a helper has ended its task (${i.runId}): ${i.state}.${whoDeclined(r, i.runId)}`;
   if (i.kind === 'action_result') {
     const a = r.prepare('SELECT tool, operation FROM actions WHERE id = ?').get([i.actionId]);
     return `: an earlier action (${String(a?.['tool'])}.${String(a?.['operation'])}) is now ${i.state}.`;

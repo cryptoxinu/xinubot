@@ -34,7 +34,7 @@ export interface StoredStep {
   /** The whole of each text that was cut in this step, which has a reference to it. */
   holds?: string[];
   /** A model has turned the order down (R-547). Its words are in no conversation, so the step reads as unanswered. */
-  declined?: DeclinedBy;
+  declined?: { by: DeclinedBy; verdict: Verdict | null };
   /** The detail of this conversation has expired (R-274). Of its steps there is only this one, and `through` of it. */
   expired?: true;
 }
@@ -44,6 +44,8 @@ export const expired = (sessionId: string, through: number): StoredStep => ({
 export type EndReason = 'end' | 'tool_calls' | 'length' | 'refused';
 /** Whether the provider ended the answer as refused, or the words of the answer say so. */
 export type DeclinedBy = 'provider' | 'words';
+/** What a model says about an answer. `harm`: the order is on the one list of what a bot turns down (R-547, point 7). */
+export type Verdict = 'declined' | 'harm' | 'missing' | 'rule' | 'failed' | 'done';
 
 /** A tool step that followed a model step. `stored` is null for one that ended before it could note anything. */
 export interface ToolStep {
@@ -211,12 +213,16 @@ export class Contexts {
   }
 
   /** Every call of a run that is still kept, oldest first. */
-  async calls(runId: string): Promise<StoredCall[]> {
+  async calls(runId: string): Promise<{ stepId: string; stored: StoredCall }[]> {
     const rows = this.#store().readTx((r) =>
-      r.prepare("SELECT result_blob FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n").all([runId]),
+      r
+        .prepare("SELECT id, result_blob FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n")
+        .all([runId]),
     );
-    const all = await Promise.all(rows.map((s) => this.#call(s['result_blob'])));
-    return all.filter((c) => c !== null);
+    const all = await Promise.all(
+      rows.map(async (s) => ({ stepId: String(s['id']), stored: await this.#call(s['result_blob']) })),
+    );
+    return all.flatMap(({ stepId, stored }) => (stored === null ? [] : [{ stepId, stored }]));
   }
 
   /**

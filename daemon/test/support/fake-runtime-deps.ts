@@ -63,6 +63,9 @@ export class FakeExecutor implements ToolExecutor {
   describe(c: Pick<ToolCall, 'name' | 'args'>): string {
     return `running ${c.name}`;
   }
+  reads(): boolean {
+    return true;
+  }
 }
 
 /** The real `Budget` recorded. By default it allows; set `refuse` to make every reservation fail. */

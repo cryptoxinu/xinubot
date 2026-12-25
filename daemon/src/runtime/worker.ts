@@ -170,10 +170,10 @@ export class Worker implements RunWorker {
         case 'text':
           if (screen === null) break;
           progress.heard();
-          screen.text(e.index, e.text, e.done);
+          screen.text(e.index, e.text, e.done, e.held);
           break;
         case 'restart':
-          screen?.again();
+          screen?.restart();
           break;
         case 'answer':
           screen?.end();
@@ -231,11 +231,18 @@ export class Worker implements RunWorker {
   /** One line with the names of the models, and the others to try it with. */
   #turnedDown(ctx: RunContext, screen: Screen | null, refs: readonly ModelRef[]): RunOutcome {
     const choice = this.#p.choice();
-    if (choice === null) screen?.say(`${refs.map((r) => r.model).join(' and ')} turned this down.`);
-    else choice.turnedDown(ctx, refs);
+    if (choice !== null) ctx.commit((t) => choice.turnedDown(t, ctx.run, refs));
+    else if (!this.#hasTold(ctx.run))
+      screen?.say(`${refs.map((r) => r.model).join(' and ')} turned this down.`);
     return { state: 'failed', reason: DECLINED };
   }
 
+  /** A crash after that line comes here once more. */
+  #hasTold({ id }: Run): boolean {
+    const sql =
+      "SELECT 1 AS n FROM messages WHERE run_id = ? AND role = 'system' AND source = 'system' LIMIT 1";
+    return this.#p.store().readTx((r) => r.prepare(sql).get([id])) !== undefined;
+  }
   #madeCard(run: Run): boolean {
     return (
       this.#p

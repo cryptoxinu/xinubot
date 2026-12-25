@@ -622,8 +622,17 @@ export async function wireServer(
       if (b.type === 'raw') {
         begin();
         send(b.frames);
-      } else if (b.type === 'stall') await new Promise<void>((resolve) => o.clock.setTimer(b.ms, resolve));
-      else if (b.type === 'cut') {
+      } else if (b.type === 'stall') {
+        // Whoever asked may have gone, and then nobody waits for the rest.
+        await new Promise<void>((resolve) => {
+          const timer = o.clock.setTimer(b.ms, resolve);
+          res.once('close', () => {
+            timer.cancel();
+            resolve();
+          });
+        });
+        if (res.destroyed) return;
+      } else if (b.type === 'cut') {
         begin();
         return void setImmediate(() => res.destroy());
       } else if (b.type === 'error') {

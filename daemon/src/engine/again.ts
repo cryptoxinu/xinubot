@@ -5,7 +5,10 @@ import { findRun, type Reader } from './rows.ts';
 import { queueNext } from './run-end.ts';
 import type { Run, TakenUp } from './types.ts';
 
-/** The reason of a run that ended because each model that was asked turned the order down (R-547). */
+/**
+ * The reason of a run that ended because each model that was asked turned the order down (R-547). One that succeeded has it
+ * when that was found out after the owner had the answer.
+ */
 export const DECLINED = 'declined';
 
 /**
@@ -28,14 +31,14 @@ export function takeUp(e: Engine, t: Tx, runId: string): TakenUp {
   if (run?.stateReason !== DECLINED || run.source !== 'owner' || !run.attended || run.parentId !== undefined)
     return { not: 'gone_on' };
   // Something that it began outside has no clear end, so nobody can say what is left to do.
-  if (run.state !== 'failed') return { not: 'unknown' };
+  if (run.state === 'outcome_unknown') return { not: 'unknown' };
   if (hasGoneOn(t, run)) return { not: 'gone_on' };
   const next = queueNext(e, t, run.threadId, run.rootId);
   return next === null ? { not: 'gone_on' } : { runId: next };
 }
 
 /** Another run has read the talk since, which held this order too; or nothing can be answered here any more. */
-function hasGoneOn(r: Reader, run: Run): boolean {
+export function hasGoneOn(r: Reader, run: Run): boolean {
   const later = r
     .prepare('SELECT 1 AS n FROM runs WHERE thread_id = ? AND id > ? AND handled_by IS NULL LIMIT 1')
     .get([run.threadId, run.id]);

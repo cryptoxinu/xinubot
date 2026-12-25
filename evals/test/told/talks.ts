@@ -49,6 +49,7 @@ export async function talks(
       return typeof next === 'string' ? judgedAs(next) : next;
     },
     {
+      judge: true,
       signIns: o.alone === true ? [] : [OTHERS],
       ...(o.tools === undefined ? {} : { tools: o.tools }),
     },
@@ -69,3 +70,31 @@ export const said = (d: WholeDaemon, role = 'bot'): string[] =>
     .rows('SELECT blocks FROM messages WHERE role = ? ORDER BY id', role)
     .map((m) => (JSON.parse(String(m['blocks'])) as { text?: string }[]).map((b) => b.text ?? '').join('\n'));
 export const tail = (d: WholeDaemon): string => d.lines.slice(-8).join('');
+/**
+ * What an app shows of the bot, which makes a message of the blocks before its record comes (`Mirror.swift`). The table of
+ * the daemon says less: a block that was told of stays on a phone when no message takes its place.
+ */
+export function onPhone(d: WholeDaemon): string[] {
+  const shown = new Map<string, string[]>();
+  const kinds = "type IN ('message.block', 'message.created')";
+  for (const e of d.rows(`SELECT type, payload FROM events WHERE ${kinds} ORDER BY seq`)) {
+    const p = JSON.parse(String(e['payload'])) as {
+      messageId: string;
+      blockIndex: number;
+      block: { text?: string };
+      message?: { id: string; role: string; blocks: { text?: string }[] };
+    };
+    if (p.message === undefined) {
+      const there = shown.get(p.messageId) ?? [];
+      there[p.blockIndex] = p.block.text ?? '';
+      shown.set(p.messageId, there);
+    } else if (p.message.role !== 'owner')
+      shown.set(
+        p.message.id,
+        p.message.blocks.map((b) => b.text ?? ''),
+      );
+  }
+  return [...shown.values()].map((texts) => texts.join('\n'));
+}
+/** An answer of the judge that comes so late. */
+export const after = (ms: number, turn: Turn): Turn => ({ events: [{ stall_ms: ms }, ...turn.events] });

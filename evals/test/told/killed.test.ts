@@ -50,6 +50,7 @@ for (const [when, point, asked] of [
       {
         models: [{ ...model, capabilities: ['cache'] }],
         turns: [],
+        judge: true,
         answer(s) {
           const none = nothingToKeep(s);
           if (none !== undefined) return none;

@@ -192,6 +192,8 @@ export interface ToolExecutor {
   resume(ctx: RunContext, o?: { ending: true }): Promise<Resumed[]>;
   /** The progress line of a call, written by code and without any of its arguments' text. */
   describe(c: Pick<ToolCall, 'name' | 'args'>): string;
+  /** Whether a call only looks at something, whatever its arguments are. */
+  reads(c: Pick<ToolCall, 'name' | 'args'>): boolean;
 }
 
 export type FoundTool = {

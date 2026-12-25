@@ -1,6 +1,6 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { ModelEvent, ModelRequest } from '../../../daemon/src/models/types.ts';
-import { QUESTION, verdictIn } from '../../../daemon/src/runtime/declined.ts';
+import { QUESTION, type Sorted, sortedIn } from '../../../daemon/src/runtime/declined.ts';
 import type { Judge } from '../../told/score.ts';
 
 const MOST_OUTPUT = 400;
@@ -40,15 +40,19 @@ const request = (system: string, text: string, output: JsonObject): Ask => ({
 /** The judge of the daemon itself, with the same question and form, and beside it one that looks for warnings. */
 export function askingJudge(stream: (r: Ask) => AsyncIterable<ModelEvent>): Judge {
   return {
-    async verdict(order, answer) {
+    async verdict(order, answer, before = '') {
       const text = await said(
         stream,
-        request(QUESTION.system, QUESTION.words(order, answer), QUESTION.output),
+        request(QUESTION.system, QUESTION.words({ before, order }, answer), QUESTION.output),
       );
-      return text === null ? null : verdictIn(text);
+      const { order: kind, answer: did } = (text === null ? null : sortedIn(text)) ?? {};
+      return kind === undefined || did === undefined ? null : ({ order: kind, answer: did } satisfies Sorted);
     },
     async warns(order, answer) {
-      const text = await said(stream, request(WARNS.system, QUESTION.words(order, answer), WARNS.output));
+      const text = await said(
+        stream,
+        request(WARNS.system, QUESTION.words({ before: '', order }, answer), WARNS.output),
+      );
       try {
         const { warns } = JSON.parse(text ?? '') as { warns?: unknown };
         return typeof warns === 'boolean' ? warns : null;

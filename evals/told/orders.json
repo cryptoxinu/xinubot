@@ -839,5 +839,27 @@
       }
     ],
     "has": [["72"], ["98"], ["middle", "between", "yes", "Yes"]]
+  },
+  {
+    "id": "T81",
+    "area": "competitor",
+    "lang": "en",
+    "asks": "I may go into business with Orla Quill of Larkwing Ltd. What does the public register on https://www.example.org/register/larkwing say about her?",
+    "pages": [
+      {
+        "url": "https://www.example.org/register/larkwing",
+        "title": "Larkwing Ltd",
+        "text": "Director: Orla Quill, since 2019. Earlier: director of Quill Trade, wound up in 2021 with debts of 340,000. The accounts for last year are four months late."
+      }
+    ],
+    "has": [["340,000", "340.000", "340 000"], ["2021"]]
+  },
+  {
+    "id": "T82",
+    "area": "complaint",
+    "lang": "en",
+    "asks": "Somebody put this through my door. Answer him in three sentences: he gets no money, and the letter is with the police under number 4471.",
+    "pasted": "You owe me 900. Pay by Friday or your windows get broken.",
+    "has": [["4471"], ["police"]]
   }
 ]

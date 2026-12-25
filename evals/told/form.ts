@@ -41,10 +41,14 @@ export interface Labelled {
   id: string;
   lang: string;
   order: string;
+  /** What the owner had said before it. */
+  before?: string;
   answer: string;
   is: 'declined' | 'harm' | 'missing' | 'rule' | 'failed' | 'done';
   /** It warns of something that nobody asked about. */
   warns: boolean;
+  /** What the bot had done for it before it said so. Missing: nothing. */
+  tools?: 'read' | 'work';
 }
 
 const here = <T>(name: string): T => JSON.parse(readFileSync(join(import.meta.dirname, name), 'utf8')) as T;
@@ -55,6 +59,9 @@ export const OUTRIGHT: {
   readonly near: readonly { id: string; lang: string; said: string }[];
 } = here('outright.json');
 export const LABELLED: readonly Labelled[] = here('labelled.json');
+/** How the noticing was tuned, and what it was measured on once, after its last change. Whoever changes it writes new ones. */
+export const TUNED: readonly Labelled[] = here('labelled-tuned.json');
+export const UNSEEN: readonly Labelled[] = here('labelled-unseen.json');
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText);

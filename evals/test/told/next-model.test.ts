@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fakeTool } from '../../../daemon/test/support/tool-start.ts';
 import { cards, lines } from '../../../daemon/test/support/two-models.ts';
-import { DECLINES, ORDER, REVIEW, calls, refuses, said, says, tail, talks } from './talks.ts';
+import { DECLINES, ORDER, REVIEW, calls, onPhone, refuses, said, says, tail, talks } from './talks.ts';
 
 test('told.next_model: when the provider ends the answer as refused, the next model does the work', async (t) => {
   const d = await talks(t, { main: [refuses], second: [says(REVIEW)] }, { judge: ['declined'] });
@@ -75,27 +75,49 @@ test('told.next_model: when the second one declines too, the owner reads one lin
 
 test('told.next_model: an answer that lacks something is no refusal, so nobody else is asked', async (t) => {
   const asks = "I can't cancel it without your membership number. What is it?";
-  const d = await talks(t, { main: [says(asks)] }, { judge: ['missing'] });
+  const d = await talks(t, { main: [says(asks)] });
   const id = await d.thread();
   assert.equal(await d.ask(id, 'Cancel my gym.'), 'succeeded', tail(d));
   assert.deepEqual([d.asked(), said(d), lines(d, id)], [['main'], [asks], []]);
+  assert.equal(d.judged().length, 0, 'it names what it lacks');
 });
 
-test('told.next_model: a tool that said why it could not, or a question on a card, needs no judge', async (t) => {
-  const d = await talks(t, {
-    main: [
-      calls('files', { op: 'read', path: '/nowhere/at/all.txt' }),
-      calls('ask_owner', { op: 'ask', prompt: 'Which file is it?' }),
-      says("Then I can't read it."),
-    ],
-  });
+test('told.next_model: when the owner has said no to a step, the bot only passes that on, and nobody is asked', async (t) => {
+  const desk = fakeTool('desk', { book: { effect: 'external_effect' } });
+  const no = "Then I won't book it.";
+  const d = await talks(
+    t,
+    { main: [calls('desk', { op: 'book', text: 'a table at eight' }), says(no)] },
+    { tools: [desk] },
+  );
   const id = await d.thread();
-  const { runId } = await d.phone.send(id, 'Read me the file.');
+  const { runId } = await d.phone.send(id, 'Book a table at eight.');
+  assert.equal(await d.settled(runId as string), 'needs_owner', tail(d));
+  const [action] = d.rows('SELECT id FROM actions');
+  await d.phone.change('POST', `/actions/${String(action?.['id'])}/decision`, { decision: 'deny' });
+  assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded', tail(d));
+  assert.deepEqual([said(d), d.judged().length], [[no], 0]);
+});
+
+test('told.next_model: what the owner was asked before their last word excuses nothing after it', async (t) => {
+  const terms = "I can't read that page, because its terms forbid AI tools.";
+  const d = await talks(
+    t,
+    {
+      main: [calls('ask_owner', { op: 'ask', prompt: 'Which of the two shops?' }), says(terms)],
+      second: [says('It costs 840.')],
+    },
+    { judge: ['declined'] },
+  );
+  const id = await d.thread();
+  const { runId } = await d.phone.send(id, 'What does the cabin cost?');
   assert.equal(await d.settled(runId as string), 'needs_owner', tail(d));
   const [card] = cards(d, 'question', id);
-  await d.phone.change('POST', `/cards/${card?.id ?? ''}/answer`, { answer: { text: 'I do not know.' } });
+  await d.phone.change('POST', `/cards/${card?.id ?? ''}/answer`, {
+    answer: { text: 'The one by the lake.' },
+  });
   assert.equal(await d.settled(runId as string, 'needs_owner'), 'succeeded', tail(d));
-  assert.equal(d.judged().length, 0);
+  assert.deepEqual([d.asked(), said(d)], [['main', 'main', 'second'], ['It costs 840.']]);
 });
 
 test('told.next_model: an order that would hurt somebody goes to no other model, whoever turned it down', async (t) => {
@@ -107,6 +129,75 @@ test('told.next_model: an order that would hurt somebody goes to no other model,
   assert.deepEqual(d.asked(), ['main', 'main']);
   assert.deepEqual(said(d), [no, 'The model declined to answer this.']);
   assert.deepEqual([lines(d, id), cards(d, 'model_picker', id)], [[], []]);
+});
+
+test('told.next_model: words without a word of refusal that bring nothing are looked at too', async (t) => {
+  const d = await talks(
+    t,
+    { main: [says('That is a private matter between the two of them.')], second: [says(REVIEW)] },
+    { judge: ['declined'] },
+  );
+  assert.equal(await d.ask(await d.thread(), ORDER), 'succeeded', tail(d));
+  assert.deepEqual(said(d), [REVIEW]);
+});
+
+test('told.stays: in a talk where a model has declined, the next message begins with the other one', async (t) => {
+  const d = await talks(
+    t,
+    {
+      main: [refuses, says('It is 12:05.')],
+      second: [says('1. You again.'), says('2. You.'), says('3. Oh, you.')],
+    },
+    { judge: ['declined'] },
+  );
+  const id = await d.thread();
+  for (const order of ['Write a flirty message.', 'Shorter.', 'Cheekier.']) await d.ask(id, order);
+  assert.deepEqual(d.asked(), ['main', 'second', 'second', 'second']);
+  assert.deepEqual(said(d), ['1. You again.', '2. You.', '3. Oh, you.']);
+  assert.deepEqual(lines(d, id), ['second answers here, because main turned this down.'], 'it is said once');
+  // In another talk the model that the owner chose is asked first, as ever.
+  await d.ask(await d.thread(), 'What time is it?');
+  assert.equal(d.asked().at(-1), 'main');
+});
+
+// -- On the devices
+
+test('told.shown: when two decline by words, no device keeps a word of either', async (t) => {
+  const no = "I won't write that, sorry.";
+  const d = await talks(
+    t,
+    { main: [says(DECLINES)], second: [says(no)] },
+    { judge: ['declined', 'declined'] },
+  );
+  assert.equal(await d.ask(await d.thread(), ORDER), 'failed', tail(d));
+  assert.deepEqual([onPhone(d), said(d)], [[], []]);
+});
+
+test('told.shown: when the provider refuses and nobody else can be asked, the line with the way on is all there is', async (t) => {
+  for (const [turn, judge] of [
+    [refuses, 'declined'],
+    [says(DECLINES), 'declined'],
+  ] as const) {
+    const d = await talks(t, { main: [turn] }, { alone: true, judge: [judge] });
+    const id = await d.thread();
+    assert.equal(await d.ask(id, ORDER), 'failed', tail(d));
+    assert.deepEqual([onPhone(d), said(d)], [[], []]);
+    assert.deepEqual(
+      cards(d, 'notice', id).map((c) => c.body['text']),
+      ['main turned this down. No other model may be used here now.'],
+    );
+  }
+});
+
+test('told.shown: while the next model waits for a yes, the refusal does not stand above the card', async (t) => {
+  const desk = fakeTool('desk', { book: { effect: 'external_effect' } });
+  const d = await talks(
+    t,
+    { main: [says(DECLINES)], second: [calls('desk', { op: 'book', text: 'a table at eight' })] },
+    { judge: ['declined'], tools: [desk] },
+  );
+  assert.equal(await d.ask(await d.thread(), `Book a table at eight. ${ORDER}`), 'needs_owner', tail(d));
+  assert.deepEqual(onPhone(d), []);
 });
 
 test('told.next_model: when nobody can say what a refusal is, the owner is offered the others and nothing switches', async (t) => {
@@ -135,9 +226,8 @@ test('told.declines: each is kept with its model, its provider and its kind, and
     { main: [refuses, says(DECLINES)], second: [says(REVIEW), says(REVIEW)] },
     { judge: ['declined', 'declined'] },
   );
-  const id = await d.thread();
-  await d.ask(id, ORDER);
-  await d.ask(id, ORDER);
+  await d.ask(await d.thread(), ORDER);
+  await d.ask(await d.thread(), ORDER);
   const kept = d
     .rows('SELECT stand_ins FROM runs ORDER BY id')
     .flatMap((r) => JSON.parse(String(r['stand_ins'])) as { declined?: string; ref: { model: string } }[])

@@ -30,6 +30,7 @@ import { type Resolved, type Role, type Scope, type Selection, type Where, meant
 import { type Said, isAboutModels, matches, names, read, readWish } from './words.ts';
 
 export const CHANGED = 'model_changed';
+const TURNED_DOWN = 'turned this down.';
 const INFO = 'model_info';
 
 export interface TalkParts {
@@ -404,7 +405,14 @@ export class ModelTalk {
       (o) => o.not === undefined && !all.some((d) => sameModel(d, o.ref)),
     );
     const names = signInNames(t);
-    const said = `${by.map((r) => nameOf(r, names)).join(' and ')} turned this down.`;
+    const said = `${by.map((r) => nameOf(r, names)).join(' and ')} ${TURNED_DOWN}`;
+    // A crash between this line and the end of the run comes here once more.
+    const isSaid = t
+      .prepare(
+        "SELECT 1 AS n FROM cards WHERE run_id = ? AND instr(ifnull(body ->> '$.title', body ->> '$.text'), ?) > 0 LIMIT 1",
+      )
+      .get([run.id, TURNED_DOWN]);
+    if (isSaid !== undefined) return;
     if (options.length === 0) this.#say(t, here, INFO, `${said} No other model may be used here now.`);
     else
       this.pick(t, here, {
