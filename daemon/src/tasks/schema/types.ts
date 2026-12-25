@@ -64,6 +64,8 @@ export interface TaskStep {
 export type ResultForm = 'comparison' | 'table' | 'text' | 'file';
 export interface TaskJson {
   v: 1;
+  /** What tables, events and the apps call it. The name is made of the owner's words and stays in `home/` (R-528). */
+  id: string;
   name: string;
   title: string;
   when: string;

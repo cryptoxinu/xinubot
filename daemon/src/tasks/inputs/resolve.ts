@@ -19,13 +19,19 @@ export interface Resolved {
   missing: string[];
 }
 const EARLIER = 5;
+/** What was said longer ago was said for another time. */
+const AGE_MS = 86_400_000;
 
 interface Words {
   words: string;
   day: Day;
 }
 /** The owner's own words of this run, and then of the thread from the newest back. */
-function wordsOf(r: Reader, threadId: string, runId: string): { now: Words[]; before: Words[] } {
+function wordsOf(
+  r: Reader,
+  threadId: string,
+  runId: string,
+): { now: Words[]; before: Words[]; today: Day | null } {
   const zone = ownerZone(r);
   const rows = r
     .prepare(
@@ -36,10 +42,14 @@ function wordsOf(r: Reader, threadId: string, runId: string): { now: Words[]; be
     .all([threadId])
     .map((m) => ({
       mine: m['run_id'] === null || m['run_id'] === runId,
+      at: Number(m['created_at']),
       words: saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]).words,
       day: dayIn(Number(m['created_at']), zone),
     }));
-  return { now: rows.filter((x) => x.mine), before: rows.filter((x) => !x.mine).slice(0, EARLIER) };
+  const now = rows.filter((x) => x.mine);
+  const at = now[0]?.at ?? rows[0]?.at ?? 0;
+  const before = rows.filter((x) => !x.mine && x.at >= at - AGE_MS).slice(0, EARLIER);
+  return { now, before, today: rows.length === 0 ? null : dayIn(at, zone) };
 }
 
 const GENERAL = new Set(
@@ -76,7 +86,13 @@ export function resolveInputs(
   w: { bot: string; space: string; threadId: string; runId: string },
   known: readonly InputValue[] = [],
 ): Resolved {
-  const { now, before } = wordsOf(r, w.threadId, w.runId);
+  const { now, before, today } = wordsOf(r, w.threadId, w.runId);
+  /** A day that is over is no answer to "when", wherever it was found. */
+  const isOver = (i: TaskInput, value: string): boolean => {
+    if (today === null || (i.type !== 'date' && i.type !== 'days')) return false;
+    const last = /(\d{4}-\d{2}-\d{2})$/u.exec(value)?.[1];
+    return last !== undefined && last < today;
+  };
   const inputs: InputValue[] = [];
   const missing: string[] = [];
   // "Restaurant, please": what the task is called is no value for it.
@@ -87,7 +103,7 @@ export function resolveInputs(
   const find = (i: TaskInput, from: readonly Words[]): string | null => {
     for (const { words, day } of from) {
       const value = valueIn(i, words.replace(title, ' ').trim(), day);
-      if (value !== null) return value;
+      if (value !== null && !isOver(i, value)) return value;
     }
     return null;
   };
@@ -100,7 +116,9 @@ export function resolveInputs(
       ['memory', () => remembered(r, i, w)],
       ['default', () => i.assume?.value ?? null],
     ];
-    const found = sources.map(([from, get]) => ({ from, value: get() })).find((x) => x.value !== null);
+    const found = sources
+      .map(([from, get]) => ({ from, value: get() }))
+      .find((x) => x.value !== null && (x.from === 'answer' || !isOver(i, x.value)));
     if (found?.value != null) inputs.push({ name: i.name, value: found.value, from: found.from });
     else if (i.required) missing.push(i.name);
   }

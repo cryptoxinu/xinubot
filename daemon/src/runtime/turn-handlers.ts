@@ -44,7 +44,7 @@ interface Entry {
 }
 const handlers = new Registry<string, Entry>('turn handler');
 
-/** In `wire` only. The lowest `order` is asked first; of two with the same one, the first by name. */
+/** In `wire` only. The lowest `order` is asked first. Each has a number of its own, given by a ruling (R-509, R-527). */
 export function registerTurnHandler(
   name: string,
   order: number,
@@ -52,6 +52,9 @@ export function registerTurnHandler(
   { ms = HANDLER_MS }: { ms?: number } = {},
 ): void {
   if (ms > LONGEST_MS) throw new XinuError('invalid_argument', `${name} may take ${LONGEST_MS} ms at most`);
+  const there = handlers.keys().find((k) => k !== name && handlers.get(k)?.order === order);
+  if (there !== undefined)
+    throw new XinuError('conflict', `${name} and ${there} cannot both answer at ${order}`, { order });
   handlers.add(name, { order, handler, ms });
 }
 
@@ -62,7 +65,7 @@ const inOrder = (): (Entry & { name: string })[] =>
       const entry = handlers.get(name);
       return entry === undefined ? [] : [{ name, ...entry }];
     })
-    .sort((a, b) => a.order - b.order || (a.name < b.name ? -1 : 1));
+    .sort((a, b) => a.order - b.order);
 
 /** What code can answer without a model is answered before the first request of a run (R-445). */
 export class TurnHandlers {

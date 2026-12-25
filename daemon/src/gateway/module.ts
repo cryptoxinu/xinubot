@@ -112,6 +112,7 @@ export function gatewayModule(o: {
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
         ...{ redactor: () => host.port('redactor'), log: () => host.log },
+        itemOfTask: (r, at) => host.optional('tasks')?.itemToChange(r, at) ?? null,
         ...(o.recognise === undefined ? {} : { recognise: o.recognise }),
       });
       const files = new FileIntake({ host: h, intake });

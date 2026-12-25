@@ -3,7 +3,7 @@ import { meant } from '../teach/words.ts';
 import type { Act } from './acts.ts';
 import * as cue from './cues.ts';
 import type { Around, KnownTask, Reading } from './read.ts';
-import { spokenPlainly } from './spoken.ts';
+import { STAND_IN, spokenPlainly } from './spoken.ts';
 
 /*
  * What code may do without asking a model (R-527 to R-529 and the audit of L89a). A form here takes the WHOLE sentence:
@@ -19,7 +19,7 @@ const OPENING =
   /^(?:(?:please|and|also|so|now|right|alright|all right|listen|oh|one more thing|another thing|note|yes)[ ,:]+)+/u;
 const CLOSING = /(?:[ ,]+(?:please|thanks|thank you|thx|ok|okay|alright|will you|got it|deal|understood))+$/u;
 export const bare = (sentence: string): string =>
-  spokenPlainly(sentence.replace(/\[vault: [^\][\n]*\]/gu, 'vaultitem'))
+  spokenPlainly(sentence.replace(STAND_IN, 'vaultitem'))
     .replace(OPENING, '')
     .replace(CLOSING, '')
     .replace(/[\s,;:]+$/u, '');

@@ -1,7 +1,7 @@
 import type { Span } from '../schema/types.ts';
 import type { Said } from './said.ts';
 import { TALK } from '../route/cues.ts';
-import { spokenPlainly } from '../route/spoken.ts';
+import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
 import { meant } from './words.ts';
 
 /** Small letters, plain quotes, one space: how a thing was spelt makes no difference, what was said does. */
@@ -61,16 +61,18 @@ const LEAD =
 export function clauses(words: string, at: Span): Span[] {
   const out: Span[] = [];
   const part = words.slice(at.start, at.end);
+  // A stand-in of the vault is one word, with whatever is in its name.
+  const read = part.replace(STAND_IN, (x) => 'v'.repeat(x.length));
   let from = 0;
   const add = (to: number): void => {
-    const lead = LEAD.exec(part.slice(from, to))?.[0].length ?? 0;
+    const lead = LEAD.exec(read.slice(from, to))?.[0].length ?? 0;
     const start = from + lead;
-    const text = part.slice(start, to).replace(/[\s,;:.]+$/u, '');
+    const text = read.slice(start, to).replace(/[\s,;:.]+$/u, '');
     if (/\p{L}{2}/u.test(text))
       out.push({ messageId: at.messageId, start: at.start + start, end: at.start + start + text.length });
     from = to;
   };
-  for (const m of part.matchAll(CUT)) {
+  for (const m of read.matchAll(CUT)) {
     if (m.index < from) continue;
     add(m.index);
     from = m.index + (m[0].trim() === '' || /^\s/u.test(m[0]) ? 0 : m[0].length);

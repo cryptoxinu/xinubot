@@ -8,6 +8,7 @@ import type {
   VaultSealed,
 } from '@xinu/proto';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
+import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
@@ -22,7 +23,7 @@ import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
-import { KINDS } from './kinds.ts';
+import { type Kind, KINDS } from './kinds.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
 import { fileNameInShort } from './short.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
@@ -70,6 +71,11 @@ export interface IntakeOptions {
   redactor: () => Redactor;
   clock: Clock;
   log: () => Logger;
+  /** What a value is of when the words before it speak of a task: the item that it replaces, or its name and site. */
+  itemOfTask?: (
+    r: Reader,
+    at: { thread: string; kind: Kind; before: string },
+  ) => Pick<Gathered, 'title' | 'corrects' | 'site'> | null;
   /** Another recogniser, for a test that makes it blind. */
   recognise?: typeof recognise;
 }
@@ -171,6 +177,7 @@ export class Intake {
         : g,
     );
     groups = corrected(groups, texts, last);
+    if (file === undefined) groups = this.#ofTasks(input.thread, texts, groups);
     if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
@@ -182,6 +189,28 @@ export class Intake {
     return { ...written, codes: gone.length, renamed, net, stamp };
   }
 
+  /** "Change Award fares: the password is ...": it is of the site of that task, and "Change Award fares" is no name for it. */
+  #ofTasks(thread: string, texts: readonly string[], groups: Gathered[]): Gathered[] {
+    const { itemOfTask, store, log } = this.#o;
+    if (itemOfTask === undefined || groups.length === 0) return groups;
+    const from = (block: number): number =>
+      Math.min(...groups.flatMap((g) => g.places.filter((p) => p.block === block).map((p) => p.start)));
+    try {
+      return store().readTx((r) =>
+        groups.map((g) => {
+          const [first] = g.places;
+          if (first === undefined || g.corrects !== undefined) return g;
+          // Only what stands before every value leaves this module.
+          const before = (texts[first.block] ?? '').slice(0, from(first.block));
+          return { ...g, ...itemOfTask(r, { thread, kind: g.kind, before }) };
+        }),
+      );
+    } catch (e) {
+      // The value goes into the vault all the same, under the name that its own words give.
+      log().error('vault.item_of_task', e);
+      return groups;
+    }
+  }
   #withNet(
     thread: string,
     text: string,
@@ -465,12 +494,13 @@ function outlineOf(
     ...(brand === undefined ? {} : { brand }),
     ...(isEnding ? { ending: number.slice(-4) } : {}),
   };
-  const site = g.kind === 'login' || g.kind === 'membership' ? siteFor(g.title, sites) : undefined;
+  const site =
+    g.kind === 'login' || g.kind === 'membership' ? (g.site ?? siteFor(g.title, sites)) : undefined;
   return {
     ...{ kind: g.kind, hint, plain: plainFields },
     title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),
     ...(g.corrects === undefined ? {} : { corrects: g.corrects }),
-    ...(site === undefined ? {} : { site, isSiteSaid: sites.here.includes(site) }),
+    ...(site === undefined ? {} : { site, isSiteSaid: site === g.site || sites.here.includes(site) }),
   };
 }
 

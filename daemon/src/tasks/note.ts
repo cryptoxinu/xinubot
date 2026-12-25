@@ -5,9 +5,9 @@ import { sessionOf } from '../skills/hints.ts';
 import { type TaskRun, taskRunsOf } from './pick/runs.ts';
 import { shownValue } from './inputs/resolve.ts';
 import type { TaskJson } from './schema/types.ts';
-import { taskAt } from './teach/files.ts';
 import { rulesOf } from './teach/rules.ts';
-import type { Placed } from './teach/keep.ts';
+import type { Doubted } from './teach/teacher.ts';
+import { taskOf, tasksOf } from './teach/files.ts';
 import { taughtOf } from './teach/taught.ts';
 
 /** Below `TASK_TOKENS`, over which a run does not begin. */
@@ -69,6 +69,47 @@ function newsOfRules(r: Reader, home: HomeRepo, w: { runId: string; bot: string;
   ];
 }
 
+const MOST_DOUBTS = 5;
+const MOST_TASKS = 12;
+/**
+ * What the model that answers has to decide, in the turn that it runs anyway: which sentences are meant for good, and as
+ * what. The candidates are given, so that it picks and makes up nothing.
+ */
+export function doubtLines(
+  doubts: readonly Doubted[],
+  tasks: readonly Pick<TaskJson, 'name' | 'title'>[],
+): string[] {
+  const [first] = doubts;
+  if (first === undefined) return [];
+  const shown = doubts.filter((d) => d.messageId === first.messageId).slice(0, MOST_DOUBTS);
+  const asOf = (g: NonNullable<Doubted['guess']>): string =>
+    g.act === undefined
+      ? g.home
+      : g.act === 'undo'
+        ? 'undo'
+        : g.act === 'rename'
+          ? 'rename_task'
+          : g.home === 'task'
+            ? 'remove_task'
+            : 'remove_rule';
+  const sentences = shown.map((d) => {
+    const guess =
+      d.guess === undefined
+        ? ''
+        : ` Perhaps ${asOf(d.guess)}${d.guess.task === undefined ? '' : ` of ${d.guess.task}`}.`;
+    return `- sentence ${d.n}: "${flat(d.words, 100)}"${guess}`;
+  });
+  const names = tasks.slice(0, MOST_TASKS).map((t) => `${t.name} ("${t.title}")`);
+  const more = tasks.length > MOST_TASKS ? ` and ${tasks.length - MOST_TASKS} more` : '';
+  return [
+    'Decide what the owner means by:',
+    ...sentences,
+    `If it holds from now on and not only now, or takes back what they taught you, call skill.teach with messageIds ["${first.messageId}"], sentence, as, and task where one is meant. as: "task" = a job and how to do it whenever they ask for it; "task_rule" = how one task is done, also a place that comes to it or goes; "bot_rule" = how you always answer or work; "all_bots_rule" = the same said to all bots; "remove_task", "remove_rule", "rename_task", "undo" = only when they speak of the task or rule itself.`,
+    `Your tasks: ${names.length === 0 ? 'none yet' : `${names.join(', ')}${more}`}.`,
+    'If it is a request for now, a question, a wish of the moment, something that others said, or work on the thing itself ("cancel the rental car"), do not call it: just answer. When both can be meant, do the request and take nothing away.',
+  ];
+}
+
 /**
  * What stands beside the owner's message about tasks: the one that runs, the rules that came since the conversation
  * began, what code has kept of this message, and a sentence that may teach and that code is not sure of.
@@ -77,7 +118,7 @@ export function taskNote(
   r: Reader,
   home: HomeRepo,
   w: { runId: string; bot: string; space: string },
-  of: { messageIds: readonly string[]; statements: readonly Placed[] },
+  of: { messageIds: readonly string[]; doubts: readonly Doubted[] },
 ): string {
   const view = home.view(r);
   const news = newsOfRules(r, home, w);
@@ -90,33 +131,19 @@ export function taskNote(
     );
   if (kept.some((x) => x.state === 'asked'))
     lines.push('The owner was asked on a card which of their tasks or rules they mean. Do not ask again.');
-  const doubtful = of.statements.filter(
-    (s) =>
-      !s.sure &&
-      s.setting !== true &&
-      s.act === undefined &&
-      ['task', 'task_rule', 'bot_rule', 'all_bots_rule'].includes(s.home) &&
-      !kept.some((k) => k.messageId === s.messageId && k.start < s.end && s.start < k.end),
+  const open = of.doubts.filter(
+    (d) => !kept.some((k) => k.messageId === d.messageId && k.start < d.end && d.start < k.end),
   );
-  const act = of.statements.find(
-    (s) => s.act !== undefined && !kept.some((k) => k.messageId === s.messageId && k.start === s.start),
-  );
-  if (act !== undefined)
-    lines.push(
-      `The owner may want something that they taught you gone, renamed or as it was before. If they mean that, call skill.teach with messageIds ["${act.messageId}"]. If they mean something else, do that.`,
-    );
-  const [first] = doubtful;
-  if (first !== undefined)
-    lines.push(
-      `The owner may be teaching you something for good here. If they mean it for every time and not for now alone, call skill.teach with messageIds ["${first.messageId}"]${first.task === undefined ? '' : ` and task "${first.task}"`}, and nothing else is needed. If they mean it for now, just do it.`,
-    );
-  if (of.statements.some((s) => s.setting === true))
+  const settings = open.filter((d) => d.guess?.setting === true);
+  const doubts = open.filter((d) => d.guess?.setting !== true);
+  if (doubts.length > 0) lines.push(...doubtLines(doubts, tasksOf(view, w.bot, w.space)));
+  if (settings.length > 0)
     lines.push(
       'What the owner says here of your mode, or of what you may do without asking, is a setting and no rule to write down. Change it with the tool for it, or say where they change it.',
     );
   const text = lines.join('\n');
   const runs = taskRunsOf(r, w.runId).flatMap((run) => {
-    const task = taskAt(view, w.bot, run.task);
+    const task = taskOf(view, w.bot, run.task);
     return task === null ? [] : [{ run, task }];
   });
   const [current] = runs;

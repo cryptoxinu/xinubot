@@ -6,6 +6,8 @@ import { saidIn } from '../../src/tasks/teach/said.ts';
 import { proposalIn } from '../../src/tasks/teach/writer.ts';
 import { TRAVEL, TRAVEL_WRITTEN, blocks, made, typed } from './words.ts';
 
+const whats = (all: readonly { what: string }[]): string[] => all.map((x) => x.what);
+
 test('writer-evidence: what the model adds and the owner never said is left out and named', () => {
   const said = [typed(TRAVEL)];
   const { task, notSure } = made(said, {
@@ -20,7 +22,7 @@ test('writer-evidence: what the model adds and the owner never said is left out 
   });
   const text = JSON.stringify(task);
   for (const word of ['Innfinder', 'innfinder', 'Dana', '900']) assert.ok(!text.includes(word), word);
-  assert.deepEqual(notSure, [
+  assert.deepEqual(whats(notSure), [
     'the place "hotels at Innfinder"',
     'the step "send the result to Dana"',
     'the rule "never pay more than 900 euros"',
@@ -51,12 +53,21 @@ test('writer-evidence: an address counts when the owner said it or code knows it
   const alone = made(said, p);
   assert.equal(alone.task.sources[0]?.origin, 'https://point.me');
   assert.equal(alone.task.sources[1]?.origin, undefined);
-  assert.deepEqual(alone.notSure, ['the address of Farefinch']);
+  // The line begins an answer: "Farefinch is ...".
+  assert.deepEqual(alone.notSure, [{ what: 'the address of Farefinch', say: 'Farefinch is ' }]);
   const known = made(said, p, {
     siteOf: (n) => (n === 'Farefinch' ? { origin: 'https://farefinch.example' } : null),
   });
   assert.equal(known.task.sources[1]?.origin, 'https://farefinch.example');
   assert.deepEqual(known.notSure, []);
+  // One that only a search has found is asked about, and is no address of the task before the owner has said yes.
+  const guessed = made(said, p, {
+    siteOf: (n) => (n === 'Farefinch' ? { origin: 'https://farefinch.example', isGuess: true } : null),
+  });
+  assert.equal(guessed.task.sources[1]?.origin, undefined);
+  assert.deepEqual(guessed.notSure, [
+    { what: 'is Farefinch farefinch.example?', say: 'Farefinch is farefinch.example.' },
+  ]);
 });
 
 test('a title brings in no name, number or address of its own', () => {
@@ -88,7 +99,7 @@ test('a secret in a teaching sentence is a reference with the vault, and nothing
   assert.ok(!bare.words.includes('88213'));
   const without = made([bare]);
   assert.ok(!JSON.stringify(without).includes('88213'));
-  assert.match(without.notSure.join(), /which I did not keep/);
+  assert.match(whats(without.notSure).join(), /which I did not keep/);
 });
 
 test('words that were pasted or quoted are none of the owner', () => {

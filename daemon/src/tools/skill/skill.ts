@@ -8,6 +8,7 @@ import type { Reader } from '../../engine/rows.ts';
 import type { Store } from '../../store/index.ts';
 import { unionLabels } from '../../store/tx.ts';
 import { facts } from '../files/parts.ts';
+import { TEACH_AS, type TeachAsk } from '../../tasks/teach/kinds.ts';
 import type { Tool, ToolContext, ToolResult } from '../types.ts';
 
 export interface SkillToolParts {
@@ -20,12 +21,8 @@ export interface SkillToolParts {
 }
 /** What `tasks` does for this tool. */
 export interface TaskPort {
-  /** Keeps what the owner said in these messages of theirs. It takes ids and no word (R-372). */
-  teach(
-    ctx: ToolContext,
-    messageIds: string[],
-    task?: string,
-  ): Promise<{ task?: string; messageId: string; said: string[] }>;
+  /** Keeps what the owner said in these messages of theirs. It takes ids, a kind and a number, and no word (R-372). */
+  teach(ctx: ToolContext, ask: TeachAsk): Promise<{ task?: string; messageId: string; said: string[] }>;
   /** A task was loaded: its inputs as code found them, and the line that names it. Null for any other skill. */
   loaded(
     ctx: ToolContext,
@@ -76,14 +73,14 @@ export function skillTool(o: SkillToolParts): Tool {
     }
   }
 
-  async function teach(a: { messageIds: string[]; task?: string }, ctx: ToolContext): Promise<ToolResult> {
+  async function teach(a: TeachAsk, ctx: ToolContext): Promise<ToolResult> {
     const tasks = o.tasks();
     if (tasks === null) throw new XinuError('unsupported', 'Not learnt: tasks are off');
-    const { said, ...done } = await tasks.teach(ctx, a.messageIds, a.task);
+    const { said, ...done } = await tasks.teach(ctx, a);
     const note =
       said.length === 0
-        ? 'Nothing new was kept: it is kept already, or code found no task and no rule in it.'
-        : 'It is kept, and the owner has read this answer already. Do not say it again.';
+        ? 'Nothing was kept or changed: it is kept already, or the words do not say it of a task or a rule. If they ask for something to be done now, do that.'
+        : 'The owner has read this answer already. Do not say it again.';
     return { origin: 'system', labels: NONE, content: facts({ ...done, answered: said, note }) };
   }
 
@@ -126,6 +123,15 @@ export function skillTool(o: SkillToolParts): Tool {
               description: 'Ids of messages of the owner in this conversation, and no text',
             },
             task: { type: 'string', minLength: 1, maxLength: 64 },
+            as: {
+              ...{ type: 'string', enum: [...TEACH_AS] },
+              description:
+                'What the owner wants kept or changed. Never for something that they want done now',
+            },
+            sentence: {
+              ...{ type: 'integer', minimum: 1, maximum: 200 },
+              description: 'Only this sentence of the message, counted from 1',
+            },
           },
           required: ['messageIds'],
           additionalProperties: false,
@@ -134,8 +140,8 @@ export function skillTool(o: SkillToolParts): Tool {
     },
     run: (op, args, ctx) =>
       op === 'teach'
-        ? teach(args as { messageIds: string[]; task?: string }, ctx)
-        : load((args as { name: string }).name, ctx),
+        ? teach(args as TeachAsk, ctx)
+        : load((args as Record<string, string>)['name'] ?? '', ctx),
     summary: (op) => (op === 'load' ? 'Reading how this is done' : 'Learning a task'),
   };
 }

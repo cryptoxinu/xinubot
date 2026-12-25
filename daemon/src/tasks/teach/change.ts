@@ -2,7 +2,7 @@ import { spokenPlainly } from '../route/spoken.ts';
 import { LIMITS } from '../schema/check.ts';
 import type { RuleCheck, Span, TaskJson, TaskRule, TaskSource } from '../schema/types.ts';
 import { XinuError } from '../../errors.ts';
-import { isNamed, wordsAt } from './evidence.ts';
+import { isNamed, sitesSaid, wordsAt } from './evidence.ts';
 import { namesIn } from './draft.ts';
 import { idFor } from './names.ts';
 import { type Places, ruleAt } from './proposal.ts';
@@ -14,8 +14,6 @@ export interface Changed {
   task: TaskJson;
   /** What the bot says of it after "Done." */
   line: string;
-  /** One of the owner's rules goes or allows more: not without their tap once outside text was read (R-373, point 3). */
-  loosens: TaskRule[];
 }
 
 const letters = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
@@ -56,6 +54,8 @@ export function changeOf(task: TaskJson, said: readonly Said[], at: Span, places
     if (rules.length === 1) return withoutRules(task, rules);
     if (/(?<!\p{L})rules?(?!\p{L})/u.test(plain) || rules.length > 1) return null;
   }
+  const bound = withAddress(task, said, at);
+  if (bound !== null) return bound;
   const named = placesIn(task, words);
   const fresh = namesIn(said, at).filter(
     (n) => !named.some((s) => letters(s.label).includes(letters(n.name))),
@@ -67,6 +67,19 @@ export function changeOf(task: TaskJson, said: readonly Said[], at: Span, places
   if (fresh.length > 0 && ADDS.test(plain) && !LEAVES.test(plain))
     return withSources(task, fresh, places, words, said);
   return withRule(task, said, at);
+}
+/** "Larkwing is larkwing.example": the address of a place, in the owner's own words (R-498). */
+function withAddress(task: TaskJson, said: readonly Said[], at: Span): Changed | null {
+  const words = wordsAt(said, at);
+  const [, name = ''] =
+    /^\s*(.{2,60}?) (?:is|is at|is on|ist) (?:at |on )?(?:https?:\/\/)?\S+?[.!]?\s*$/iu.exec(words) ?? [];
+  const [site, ...more] = sitesSaid(said.filter((s) => s.messageId === at.messageId)).filter(
+    (s) => s.at.start >= at.start && s.at.end <= at.end,
+  );
+  const [place, ...others] = name === '' ? [] : placesIn(task, name);
+  if (site === undefined || more.length > 0 || place === undefined || others.length > 0) return null;
+  const sources = task.sources.map((s) => (s === place ? { ...s, origin: site.origin } : s));
+  return { task: { ...task, sources }, line: `${name.trim()} is ${site.host} from now on.` };
 }
 /** "Not Hertz any more" is of the place; "never the first flight at Hertz" is a rule. */
 const isAboutPlaces = (plain: string, named: readonly TaskSource[]): boolean => {
@@ -114,7 +127,9 @@ function withSources(
     const known = places.siteOf(name);
     const site = /^(?:[\p{L}\p{N}-]+\.)+[a-z]{2,24}$/iu.test(name)
       ? `https://${name.toLowerCase()}`
-      : known?.origin;
+      : known?.isGuess === true
+        ? undefined
+        : known?.origin;
     if (!isNamed(said, name)) continue;
     sources.push({
       ...{ id: idFor(name, new Set(sources.map((s) => s.id))), label: name },
@@ -123,7 +138,7 @@ function withSources(
       ...(known?.connection === undefined ? {} : { connection: known.connection }),
     });
   }
-  return { task: { ...task, sources }, line: confirmed(words), loosens: [] };
+  return { task: { ...task, sources }, line: confirmed(words) };
 }
 
 /** The words at a place as one more rule. */
@@ -136,22 +151,21 @@ function withRule(task: TaskJson, said: readonly Said[], at: Span): Changed {
   const rule = ruleAt(said, at, { fields, sources: task.sources, id });
   // The same thing said anew takes the place of the old rule, and is no second one.
   const over = task.rules.filter((r) => isSameThing(r, rule));
-  const loosens = over.filter((r) => allowsMore(r.check, rule.check));
   const rules = [...task.rules.filter((r) => !over.includes(r)), rule];
   if (rules.length > LIMITS.rules)
     throw new XinuError('invalid_argument', `a task has ${LIMITS.rules} rules at most`);
   const exact = task.exact || rule.check?.kind === 'in_order';
   const result = { ...task.result, ...(fields.length === 0 ? {} : { fields }) };
-  return { task: { ...task, rules, exact, result }, line: confirmed(words), loosens };
+  return { task: { ...task, rules, exact, result }, line: confirmed(words) };
 }
-function isSameThing(a: TaskRule, b: TaskRule): boolean {
+export function isSameThing(a: TaskRule, b: TaskRule): boolean {
   if (letters(a.words) === letters(b.words)) return true;
   const [x, y] = [a.check, b.check];
   if (x === undefined || y === undefined || x.kind !== y.kind) return false;
   if (x.kind === 'order') return true;
   return x.kind === 'limit' && y.kind === 'limit' && x.field === y.field && x.op === y.op;
 }
-function allowsMore(old: RuleCheck | undefined, now: RuleCheck | undefined): boolean {
+export function allowsMore(old: RuleCheck | undefined, now: RuleCheck | undefined): boolean {
   if (old?.kind !== 'limit' || now?.kind !== 'limit') return false;
   const [was, is] = [old.value, now.value].map((v) => Number(v.split(' ')[0]));
   return old.op === 'max' ? Number(is) > Number(was) : Number(is) < Number(was);
@@ -161,7 +175,6 @@ export function withoutRules(task: TaskJson, going: readonly TaskRule[]): Change
   return {
     task: { ...task, rules: task.rules.filter((r) => !going.includes(r)) },
     line: `This holds no more: "${going.map((r) => voiced(r.words).replace(/[.!]+$/u, '')).join('", "')}".`,
-    loosens: [...going],
   };
 }
 
@@ -174,4 +187,36 @@ export function renamed(task: TaskJson, title: string): TaskJson {
   if (words === '' || [...words].length > LIMITS.title)
     throw new XinuError('invalid_argument', `a name has 1 to ${LIMITS.title} letters`);
   return { ...task, title: words.charAt(0).toUpperCase() + words.slice(1) };
+}
+
+const IT =
+  'it|this|that|this one|that one|(?:the|this|that|my) .{0,60}?task|the task (?:called |named )?.{1,60}?';
+const RENAMES = [
+  /^(?:.{0,40}?[ ,])?rename (?<subject>.{1,80}?) (?:to|into|as) (?<to>.+)$/iu,
+  /^(?:.{0,40}?[ ,])?(?:change|set) the (?:name|title) of (?<subject>.{1,80}?) to (?<to>.+)$/iu,
+  /^(?:.{0,40}?[ ,])?(?:change|set) (?:its|the) (?:name|title) to (?<to>.+)$/iu,
+  new RegExp(`^(?:.{0,40}?[ ,])?(?:call|name) (?<subject>${IT}) (?<to>[^ ].*)$`, 'iu'),
+  /^(?:.{0,40}?[ ,])?(?<subject>(?:the|this|that|my|it)(?: .{1,60}?)?) (?:is|should be|shall be|will be|is now|is to be) (?:now )?called (?<to>.+)$/iu,
+];
+const NO_TITLE =
+  /^(?:a|an|the)? ?(?:off|back|up|when|if|to|at|on|after|before|tomorrow|today|now|later|again)(?!\p{L})/iu;
+/**
+ * The new name in the letters that the owner wrote, and what they gave it to. Null: they gave no name. "Call the
+ * restaurant tomorrow" gives none.
+ */
+export function renaming(words: string): { subject: string | null; to: string } | null {
+  const line = words
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[.!]+$/u, '');
+  for (const form of RENAMES) {
+    const found = form.exec(line)?.groups;
+    const to = found?.['to']
+      ?.replace(/[ ,]+(?:from now on|instead|now|please|in future)$/iu, '')
+      .replace(/^["“'‘]|["”'’]$/gu, '')
+      .trim();
+    if (to === undefined || to === '' || to.split(' ').length > 5 || NO_TITLE.test(to)) continue;
+    return { subject: found?.['subject']?.trim() ?? null, to };
+  }
+  return null;
 }

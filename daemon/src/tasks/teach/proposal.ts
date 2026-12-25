@@ -11,10 +11,12 @@ import {
   type TaskSource,
   type TaskStep,
 } from '../schema/types.ts';
+import { STAND_IN } from '../route/spoken.ts';
 import { checkFor } from './checks.ts';
 import { isNamed, isRule, leftOut, placeOf, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem } from './items.ts';
-import type { Said } from './said.ts';
+import type { KeptItem, Said } from './said.ts';
+import { withoutStandIns } from './voice.ts';
 
 /** What the writer answers, or code by itself. Nothing in it counts before it was held against the owner's words. */
 export interface Proposal {
@@ -31,13 +33,22 @@ export interface Proposal {
 }
 /** What code knows of places by itself. */
 export interface Places {
-  /** The address of a site that the owner named, from the list of sites, a connection or an item of the vault. */
-  siteOf(name: string): { origin: string; connection?: string } | null;
+  /**
+   * The address of a site that the owner named, from the list of sites, a connection or an item of the vault.
+   * `isGuess`: only a search has found it, so it is asked and not bound.
+   */
+  siteOf(name: string): { origin: string; connection?: string; isGuess?: true } | null;
 }
 export interface Made {
   task: TaskJson;
   /** What the owner's words do not hold, as they read it under the answer. */
-  notSure: string[];
+  notSure: Doubted[];
+}
+/** `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead. */
+export interface Doubted {
+  what: string;
+  say?: string;
+  isVault?: true;
 }
 
 const clean = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -45,6 +56,7 @@ const short = (s: string, max: number): string => {
   const all = [...clean(s)];
   return all.length <= max ? all.join('') : `${all.slice(0, max - 1).join('')}…`;
 };
+const standIn = (i: KeptItem): string => `[vault: ${i.title}]`;
 const FORMS = ['comparison', 'table', 'text', 'file'] as const;
 
 /** Whether a title says nothing that the owner did not: no name, no number and no address of its own. */
@@ -78,7 +90,8 @@ const COMMON = new Set(
 );
 const startsPlainly = (said: readonly Said[], w: string): boolean =>
   isNamed(said, w) || COMMON.has(w.toLowerCase());
-export function titleFrom(when: string): string {
+export function titleFrom(said: string): string {
+  const when = said.replace(STAND_IN, ' ');
   const about =
     /["“']([^"”']{2,40})["”']/u.exec(when)?.[1] ??
     /\b(?:for|about|to|want|need|say|send you|give you|is) (?:(?:you|a|an|the|my|some|any|to|me|new) )*(.+)$/iu.exec(
@@ -102,6 +115,7 @@ export function madeOf(
   p: Proposal,
   said: readonly Said[],
   o: {
+    id: string;
     places: Places;
     at: number;
     taken: ReadonlySet<string>;
@@ -111,9 +125,9 @@ export function madeOf(
     whole?: readonly Span[];
   },
 ): Made {
-  const notSure: string[] = [];
-  const doubt = (what: string): void => {
-    if (!notSure.includes(what)) notSure.push(what);
+  const notSure: Doubted[] = [];
+  const doubt = (what: string, more: Omit<Doubted, 'what'> = {}): void => {
+    if (!notSure.some((x) => x.what === what)) notSure.push({ what: withoutStandIns(what), ...more });
   };
   /** The places that something was made of. */
   const used: Span[] = [];
@@ -142,9 +156,14 @@ export function madeOf(
     const nameAt = placeOf(said, name);
     used.push(...(spoken === undefined ? [] : [spoken.at]), ...(nameAt === null ? [] : [nameAt]));
     const known = o.places.siteOf(name);
-    if (s.site !== undefined && spoken === undefined && known === null && !isNamed(said, s.site))
-      doubt(`the address of ${short(name, 40)}`);
-    const origin = spoken?.origin ?? known?.origin;
+    const place = short(name, 40);
+    if (spoken === undefined && known?.isGuess === true) {
+      // Nobody but a search says so: the owner says it, and then it is an address that they said (R-498).
+      const host = new URL(known.origin).host;
+      doubt(`is ${place} ${host}?`, { say: `${place} is ${host}.` });
+    } else if (s.site !== undefined && spoken === undefined && known === null && !isNamed(said, s.site))
+      doubt(`the address of ${place}`, { say: `${place} is ` });
+    const origin = spoken?.origin ?? (known?.isGuess === true ? undefined : known?.origin);
     const id = idFor(name, new Set(sources.map((x) => x.id)));
     if (sources.some((x) => x.label === label)) continue;
     idOf.set(clean(s.label).toLowerCase(), id).set(name.toLowerCase(), id);
@@ -212,13 +231,17 @@ export function madeOf(
     ];
   });
   for (const { items, messageId, masked } of said) {
-    for (const item of items)
-      if (!giveItem(said, messageId, item, sources)) doubt(`where ${item.title} is used`);
+    for (const item of items) {
+      if (!giveItem(said, messageId, item, sources)) doubt(`where ${withoutStandIns(standIn(item))} is used`);
+      // The value is never shown: where it ends is to be seen in the vault alone.
+      if (item.isDoubtful === true)
+        doubt(`whether ${withoutStandIns(standIn(item))} ends where I took it to`, { isVault: true });
+    }
     if (masked.length > 0) doubt('a code or a password in your words, which I did not keep');
   }
   const form = FORMS.find((f) => f === p.result.form) ?? (sources.length > 1 ? 'comparison' : 'text');
   const task: TaskJson = {
-    ...{ v: 1, name: o.name ?? idFor(title, o.taken), title, when, notFor: [] },
+    ...{ v: 1, id: o.id, name: o.name ?? idFor(title, o.taken), title, when, notFor: [] },
     ...{ inputs: inputs.filter((i, n) => inputs.findIndex((x) => x.name === i.name) === n), sources, steps },
     ...{ exact: p.exact && EXACT.test(said.map((s) => s.words).join(' ')), rules },
     result: { form, ...(fields.length === 0 ? {} : { fields }) },

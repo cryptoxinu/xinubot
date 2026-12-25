@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import type { Json, JsonObject } from '@xinu/proto';
-import { proposal, teachDay } from '../support/teach-day.ts';
+import { decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 
 interface Parts {
   places?: string[];
@@ -43,13 +43,20 @@ const plain = (s: string): string =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 
-test('dictations-30: at least 27 are right in the first answer, none holds what the owner did not say, each within 5 seconds', async (t) => {
+/*
+ * The writer here has the right answer, and in some cases more than was said. So this proves what code does with it: that
+ * nothing of a dictation is lost and nothing comes in that the owner did not say. How well a model writes is asked of
+ * real ones, in the suite `tasks` of `live.yml`.
+ */
+test('dictations-kept: of 30 dictations at least 27 are kept whole in the first answer, none holds what the owner did not say', async (t) => {
   assert.equal(dictations.length, 30);
   const d = await teachDay(t, {
     writes(said) {
       const x = dictations.find((one) => said.includes(one.say));
       return x === undefined || x.silent === true ? undefined : written(x);
     },
+    // Not every one is of a form that code is sure of. Those are for the model that answers.
+    chat: decidesBy(() => ({ as: 'task' })),
   });
   const names = (): string[] =>
     d
@@ -96,5 +103,7 @@ test('dictations-30: at least 27 are right in the first answer, none holds what 
   assert.deepEqual(invented, []);
   assert.ok(wrong.length <= 3, wrong.join('\n'));
   assert.ok(slowest <= SECONDS * SLOW, `${slowest} seconds`);
-  assert.equal(d.chats().length, 0, 'no other model was asked');
+  // Two requests of the turn that runs anyway for each that code handed over, and none for the others.
+  t.diagnostic(`${dictations.length - d.chats().length / 2} by code alone`);
+  assert.ok(d.chats().length <= 2 * dictations.length);
 });

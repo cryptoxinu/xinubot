@@ -28,7 +28,7 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
   );
   const said = r
     .prepare(
-      `SELECT m.n, m.run_id, b.value AS block FROM messages m, json_each(m.blocks) b
+      `SELECT m.n, m.run_id, m.created_at, b.value AS block FROM messages m, json_each(m.blocks) b
        WHERE m.thread_id = ? AND m.role = 'bot' AND m.n >= ? AND b.value ->> 'type' = 'receipt'
          AND b.value ->> 'version' IS NOT NULL ORDER BY m.n DESC, b.key DESC LIMIT 1`,
     )
@@ -49,9 +49,11 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
   const later = ranTask !== null && Number(ran?.['n']) > Number(said['n']);
   const answered = r
     .prepare(
-      "SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'bot' AND n > ? AND run_id IS NOT ? LIMIT 1",
+      `SELECT 1 AS n FROM messages WHERE thread_id = ?1 AND role = 'bot' AND n > ?2 AND run_id IS NOT ?3
+       UNION ALL SELECT 1 FROM cards WHERE thread_id = ?1 AND created_at >= ?4 AND run_id IS NOT ?3 LIMIT 1`,
     )
-    .get([threadId, Number(said['n']), said['run_id'] ?? null]);
+    // A card answers as well: "This talk uses second from now on" is what "take it back" speaks of then.
+    .get([threadId, Number(said['n']), said['run_id'] ?? null, Number(said['created_at'])]);
   return {
     receipt,
     isFresh: answered === undefined,

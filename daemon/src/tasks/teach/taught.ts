@@ -1,7 +1,7 @@
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Home } from '../schema/types.ts';
-import type { Wish } from './keep.ts';
+import type { Wish } from './asks.ts';
 
 /** `open`: to be written. `asked`: a card waits. `done`: it is written. `left`: nothing came of it. */
 export type TaughtState = 'open' | 'asked' | 'done' | 'left';
@@ -12,12 +12,15 @@ export interface TaughtRow {
   home: Home;
   task: string | null;
   state: TaughtState;
+  /** The owner has tapped for it on a card. */
+  isTapped: boolean;
 }
 
 const rowOf = (x: Record<string, unknown>): TaughtRow => ({
   ...{ messageId: String(x['message_id']), start: Number(x['from_at']), end: Number(x['to_at']) },
   ...{ home: x['home'] as Home, state: x['state'] as TaughtState },
   task: typeof x['task'] === 'string' ? x['task'] : null,
+  isTapped: x['state'] === 'open' && x['card_id'] !== null,
 });
 
 /** Which statements of these messages have been seen, so that a sentence teaches once. */
@@ -36,7 +39,10 @@ export const openRows = (r: Reader): TaughtRow[] =>
 
 export function markTaught(
   t: Tx,
-  s: Omit<TaughtRow, 'task'> & { task?: string | null; card?: { id: string; options: Record<string, Wish> } },
+  s: Omit<TaughtRow, 'task' | 'isTapped'> & {
+    task?: string | null;
+    card?: { id: string; options: Record<string, Wish> };
+  },
   at: number,
 ): void {
   t.prepare(

@@ -22,6 +22,7 @@ import type {
 import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
+import { taughtBy } from '../../tasks/purge.ts';
 import { linesGone } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
@@ -199,7 +200,16 @@ export class DataPurger implements Purger {
     // What another place says goes with it has no other text than what it shows.
     texts.push(...[...theirs.values()].map((x) => x.preview));
 
-    const find = finderOf(texts);
+    const taught = read((r) => taughtBy(r, refs));
+    const inHome = await searchHome(
+      home(),
+      texts.flatMap((x) => x.split('\n')),
+      finderOf(texts),
+      digest,
+      taught,
+    );
+    // What was made of a message stands elsewhere without the rest of it.
+    const find = finderOf([...texts, ...taught.words, ...inHome.tasks]);
     const found: (PlaceItem & { place: string })[] = [];
     const add = (place: string, items: readonly PlaceItem[]): void =>
       void found.push(...items.map((i) => ({ ...i, place })));
@@ -216,12 +226,7 @@ export class DataPurger implements Purger {
       const hit = find(s.value);
       if (hit !== null) add('unsent', [{ ref: s.ref, kind: 'unsent', at: s.at, preview: hit }]);
     }
-    const lines = await searchHome(
-      home(),
-      texts.flatMap((x) => x.split('\n')),
-      find,
-      digest,
-    );
+    const lines = inHome.hits;
     add(
       'home/',
       lines.map((h) => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),

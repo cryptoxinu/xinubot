@@ -1,4 +1,5 @@
 import { STARTS_DO } from '../route/cues.ts';
+import { STAND_IN } from '../route/spoken.ts';
 
 /** The owner's words as the bot says them back: first person to second, and nothing else (R-386, point 6). */
 const TURNED: Readonly<Record<string, string>> = {
@@ -18,7 +19,41 @@ const WORDS = new RegExp(
 /** "You" where the bot is the one who does it. */
 const SUBJECT = /^(?:you|you're|you are)$/iu;
 
+/** The vault says so of a password in words that it could not tell the end of (L80b). */
+export const DOUBTFUL = ', may end sooner';
+const NOUN = 'password|passcode|passphrase|pin|code|codes|number|login|key|username|user name|membership|id';
+const SHOWN = new RegExp(
+  `(?:(?<!\\p{L})(?:the|my|our|your|this|that) )?(?:(?<!\\p{L})(${NOUN})(?: is| to|:)? )?${STAND_IN.source}`,
+  'giu',
+);
+/** What a stand-in says of the thing: "point.me, ann ending 11" is of point.me. */
+const nameOf = (title: string): string =>
+  title
+    .replace(DOUBTFUL, '')
+    .replace(/ ending \S+$/u, '')
+    .replace(/,.*$/u, '')
+    .trim();
+/** A value of the vault as a person says it: "your password for point.me", "your company code". */
+export const withoutStandIns = (words: string): string =>
+  words.replace(SHOWN, (_all, noun: string | undefined, title: string) => {
+    const name = nameOf(title);
+    const small = name.toLowerCase();
+    const said = noun?.toLowerCase();
+    if (name === '' || small === said) return `your ${said ?? 'codes'}`;
+    if (new RegExp(`(?:${NOUN})$`, 'iu').test(name))
+      return `your ${/^\p{Lu}\p{Ll}+(?: \p{Ll}+)*$/u.test(name) ? small : name}`;
+    return `your ${said ?? 'codes'} for ${name}`;
+  });
+
 export function voiced(words: string): string {
+  // What stands inside a stand-in is a name, and no word of anybody.
+  const names: string[] = [];
+  const held = words.replace(STAND_IN, (x) => `\uE000${names.push(x) - 1}\uE001`);
+  return withoutStandIns(
+    turned(held).replace(/\uE000(\d+)\uE001/gu, (_, n: string) => names[Number(n)] ?? ''),
+  );
+}
+function turned(words: string): string {
   const plain = words.replace(/[’‘]/g, "'");
   return plain.replace(WORDS, (w, at: number) => {
     const small = w.toLowerCase();

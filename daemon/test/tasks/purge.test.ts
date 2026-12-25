@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { until } from '../support/model-lab.ts';
+import { filesIn, finds } from '../support/spellings.ts';
+import { decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
+
+const OPENING =
+  'Whenever I ask for the quokkatown clinic, check Kestrel. Never book a slot at the wombatdocks.';
+/** Words of the owner that nothing but these messages has brought into the program. */
+const WORDS = ['quokkatown', 'wombatdocks', 'numbatlane'];
+
+test('tasks.purge: after a full purge with the places of the home no table, event, file or git object holds what was taught (R-528)', async (t) => {
+  const d = await teachDay(t, {
+    writes: () =>
+      proposal({
+        ...{ title: 'Quokkatown clinic', when: 'Whenever I ask for the quokkatown clinic' },
+        sources: [{ label: 'Kestrel', name: null, site: null }],
+        rules: [{ words: 'Never book a slot at the wombatdocks.', check: null }],
+      }),
+    chat: decidesBy(
+      (words) => (words.includes('numbatlane') ? { as: 'bot_rule' } : null),
+      () => says('It is open.'),
+    ),
+  });
+  const thread = await d.thread();
+  const tell = async (words: string, where = thread): Promise<void> =>
+    assert.equal(await d.ask(where, words), 'succeeded', d.lines.slice(-6).join(''));
+  await tell(OPENING);
+  await tell('Quokkatown clinic, please.');
+  await tell('Good. Always say first whether numbatlane is open.');
+  // A talk that never names it: the index of the skills has the task all the same.
+  const other = await d.thread();
+  await tell('Good morning.', other);
+  const id = d.task('quokkatown-clinic')?.id ?? '';
+  await d.phone.change('POST', `/tasks/primary/${id}/undo`, {});
+  await d.phone.change('POST', `/tasks/primary/${id}/undo`, {});
+  assert.notEqual(d.task('quokkatown-clinic'), null, 'gone and back again');
+
+  // The id of a task says nothing, so what outlives a purge does not either.
+  const kept = JSON.stringify([
+    d.rows('SELECT message_id, home, task, state FROM taught'),
+    d.rows('SELECT id, bot, task, version FROM task_runs'),
+    d.rows("SELECT payload FROM events WHERE type = 'task.saved'"),
+  ]);
+  assert.match(id, /^tsk-[0-9a-z]{26}$/);
+  assert.ok(kept.includes(id));
+  assert.deepEqual(finds('quokkatown', new Map([['kept', kept]])), []);
+
+  // Every message of the talk, and then whatever the card names beside them.
+  const refs = d.rows('SELECT id FROM messages WHERE thread_id = ?', thread).map((x) => String(x['id']));
+  type Card = { places: { ref: string; place: string; preview: string }[] };
+  const card = async (): Promise<Card> =>
+    (await d.phone.call('GET', `/memory/search?places=1&refs=${refs.join(',')}`)) as unknown as Card;
+  const inHome = (await card()).places.filter((p) => p.place === 'home/');
+  assert.deepEqual(
+    inHome.map((p) => p.preview).sort(),
+    [
+      ...['Always say first whether numbatlane is open.'],
+      'Quokkatown clinic: Whenever I ask for the quokkatown clinic',
+    ].map((x) => inHome.find((p) => p.preview.includes(x))?.preview),
+  );
+  for (let more = (await card()).places; more.length > 0; more = (await card()).places)
+    refs.push(...more.map((p) => p.ref));
+  const authority = d.phone.own({ kind: 'purge', refs: refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+  await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length > 0);
+  assert.equal(d.task('quokkatown-clinic'), null);
+  await d.stop();
+  const left = filesIn(d.root);
+  assert.deepEqual(
+    WORDS.flatMap((w) => finds(w, left)),
+    [],
+  );
+});

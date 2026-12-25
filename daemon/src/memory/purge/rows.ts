@@ -95,6 +95,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'taught.wish', table: 'taught', kind: 'log', ids: 'tgt:', at: 'x.created_at' },
     key: "x.message_id || ':' || x.from_at",
+    goes: `SELECT 'tgt:' || message_id || ':' || from_at AS ref FROM taught WHERE message_id IN ${REFS}`,
     remove: "UPDATE taught SET wish = NULL WHERE message_id || ':' || from_at = :key",
   },
   {

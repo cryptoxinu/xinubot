@@ -12,3 +12,5 @@ export const spokenPlainly = (sentence: string): string =>
     .replace(/^[\s,;:.–—-]+/, '')
     .replace(/[.!…,;:\s]+$/, '')
     .trim();
+/** What stands in a message in the place of a value of the vault. */
+export const STAND_IN = /\[vault: ([^\][\n]{0,400})\]/gu;

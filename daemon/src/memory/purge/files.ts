@@ -3,6 +3,8 @@ import { stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
 import type { PlaceItem } from '../../ports.ts';
+import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
+import type { TaskJson } from '../../tasks/schema/types.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { readBlob } from '../../tools/stored.ts';
 import { holds, plain } from '../tombstones.ts';
@@ -132,7 +134,10 @@ export function removeBlobs(
 
 export const HOME = 'home/ home_paths.path';
 export interface HomeHit {
-  /** `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. */
+  /**
+   * `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. With the
+   * digest of a folder it is a task, which goes whole with every version of it: one with a hole is none.
+   */
   ref: string;
   path: string;
   preview: string;
@@ -142,22 +147,31 @@ export interface HomeHit {
 }
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
 
+/** `tasks`: the owner's words in the tasks that are among the hits, which stand in other places too. */
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
   texts: readonly string[],
   find: Finder,
   digest: Digest,
-): Promise<HomeHit[]> {
-  const old = texts.map(plain).filter((x) => x.length >= LEAST);
+  taught: TaughtBy = { tasks: new Set(), words: [] },
+): Promise<{ hits: HomeHit[]; tasks: string[] }> {
+  const old = [...texts, ...taught.words].map(plain).filter((x) => x.length >= LEAST);
   const hits = new Map<string, HomeHit>();
-  if (old.length === 0) return [];
+  const folders = new Map<string, { blobs: string[]; tasks: TaskJson[] }>();
+  if (old.length === 0 && taught.tasks.size === 0) return { hits: [], tasks: [] };
   for await (const { path, blobId, text } of home.versions()) {
+    const folder = skillOf(path);
+    if (folder !== null) {
+      const task = taskIn(path, text);
+      const { blobs, tasks } = folders.get(folder) ?? { blobs: [], tasks: [] };
+      folders.set(folder, { blobs: [...blobs, blobId], tasks: task === null ? tasks : [...tasks, task] });
+    }
     if (find(path) !== null) {
       const ref = `path:${digest(path)}`;
       const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
       hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
     }
-    if (find(text) === null) continue;
+    if (find(text) === null && taught.words.length === 0) continue;
     const lines = text.split('\n').filter((line) => old.some((x) => holds(plain(line), x)));
     const [first] = lines;
     // Words that run over the end of a line stand in none.
@@ -170,7 +184,23 @@ export async function searchHome(
       lines: [...new Set([...hit.lines, ...lines.map(digest)])],
     });
   }
-  return [...hits.values()];
+  const words: string[] = [];
+  for (const [folder, { blobs, tasks }] of folders) {
+    const inside = [...hits.values()].filter((h) => h.path.startsWith(`${folder}/`));
+    const [first] = tasks;
+    if (first === undefined || (inside.length === 0 && !tasks.some((x) => taught.tasks.has(x.id)))) continue;
+    for (const h of inside) hits.delete(h.ref);
+    const ref = `path:${digest(folder)}`;
+    hits.set(ref, {
+      ref,
+      path: folder,
+      preview: preview(`${first.title}: ${first.when}`),
+      versions: blobs,
+      lines: [],
+    });
+    words.push(...tasks.flatMap(wordsOf));
+  }
+  return { hits: [...hits.values()], tasks: [...new Set(words)] };
 }
 
 /** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
@@ -183,7 +213,8 @@ export async function removeFromHome(
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
-      if (refs.has(`path:${o.digest(path)}`)) {
+      const folder = skillOf(path);
+      if (refs.has(`path:${o.digest(path)}`) || (folder !== null && refs.has(`path:${o.digest(folder)}`))) {
         paths.add(path);
         return null;
       }

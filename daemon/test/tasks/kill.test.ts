@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { setTimeout as rest } from 'node:timers/promises';
-import { type TeachDay, proposal, teachDay } from '../support/teach-day.ts';
+import { type TeachDay, decidesBy, proposal, teachDay } from '../support/teach-day.ts';
 
 /** The ten places where the program is killed, from the message that comes in to the end of the run that answers it. */
 const LANES: [point: string, what: string, where: string][][] = [
@@ -101,6 +101,15 @@ test('one-commit-undo: what is taken back is byte for byte as it was', async (t)
         ...{ title: 'Flights', when: 'Whenever I ask for flights' },
         sources: ['Larkwing', 'Kestrel'].map((label) => ({ label, name: null, site: null })),
       }),
+    // What code leaves to the model goes the same way back.
+    chat: decidesBy((words) => {
+      const as = [
+        [/^(?:In|Not)/, 'task_rule'],
+        [/^Rename/, 'rename_task'],
+        [/^Forget/, 'remove_task'],
+      ].find(([form]) => (form as RegExp).test(words))?.[1];
+      return as === undefined ? null : { as: as as string, task: 'flights' };
+    }),
   });
   const thread = await d.thread();
   const tasks = (): Map<string, string | null> => {

@@ -135,7 +135,7 @@ test('one-commit-undo: what the bot saved by itself and the owner took back is n
       files: filesOf('primary', { ...task, madeBy: 'bot' }, 'personal'),
     }),
   );
-  await d.phone.change('POST', '/tasks/primary/rental-car/undo', { version: changeId });
+  await d.phone.change('POST', `/tasks/primary/${task.id}/undo`, { version: changeId });
   assert.equal(d.task('rental-car'), null);
   assert.equal(may(now), false);
   assert.equal(may(now, { ...task, name: 'cars' }), false, 'nor under another name');

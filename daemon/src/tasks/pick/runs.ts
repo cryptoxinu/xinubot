@@ -12,6 +12,7 @@ export interface TaskRun extends Resolved {
   id: string;
   runId: string;
   bot: string;
+  /** The id of the task. */
   task: string;
   version: string;
   rev: number;
@@ -70,6 +71,7 @@ export function startTask(
     at: number;
     view: HomeView | null;
     bot: string;
+    /** The name of its folder, as the owner or the model says it. */
     task: string;
     threadId: string;
     runId: string;
@@ -77,7 +79,7 @@ export function startTask(
 ): (TaskRun & { asked: boolean; json: TaskJson }) | null {
   const json = taskAt(o.view, o.bot, o.task);
   if (json === null) return null;
-  const there = taskRunsOf(t, o.runId).find((x) => x.task === o.task);
+  const there = taskRunsOf(t, o.runId).find((x) => x.task === json.id);
   if (there !== undefined) return { ...there, json };
   const where = {
     bot: o.bot,
@@ -89,8 +91,18 @@ export function startTask(
   const version = lastChangeOf(t, taskFile(o.bot, o.task))?.changeId ?? '';
   t.prepare(
     'INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
-  ).run([o.id, o.runId, o.bot, o.task, version, t.clean(JSON.stringify(plan)), o.at]);
-  return { id: o.id, runId: o.runId, bot: o.bot, task: o.task, version, rev: 1, ...plan, asked: false, json };
+  ).run([o.id, o.runId, o.bot, json.id, version, t.clean(JSON.stringify(plan)), o.at]);
+  return {
+    id: o.id,
+    runId: o.runId,
+    bot: o.bot,
+    task: json.id,
+    version,
+    rev: 1,
+    ...plan,
+    asked: false,
+    json,
+  };
 }
 export function writeInputs(
   t: Tx,

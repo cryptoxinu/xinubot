@@ -3,8 +3,9 @@ import { recognise } from '../../vault/recognise.ts';
 import type { Home } from '../schema/types.ts';
 import { type Act, readAct, spelled } from './acts.ts';
 import * as cue from './cues.ts';
-import { spokenPlainly } from './spoken.ts';
+import { STAND_IN, spokenPlainly } from './spoken.ts';
 import { bare, certain, goesOn, isDoubtful } from './sure.ts';
+import { read as aboutModels } from '../../model-control/words.ts';
 
 /** A task as far as a sentence can mean it. */
 export interface KnownTask {
@@ -106,12 +107,18 @@ export function readSentence(sentence: string, around: Around = {}): Reading {
 }
 /** Where the words speak for, by the weight of what they hold. It is right most of the time, and never acted on alone. */
 function guessed(sentence: string, around: Around): Reading {
+  if (isAboutModels(sentence)) return { home: null, sure: false };
   const reading = readingOf(sentence, around);
   const isRule = reading.home === 'bot_rule' || reading.home === 'all_bots_rule';
   return isRule && reading.act === undefined && cue.SETTING.test(spokenPlainly(sentence).replace(TAG, ''))
     ? { ...reading, setting: true }
     : reading;
 }
+/** "Switch the model to X from now on" is no rule in a file: the control of the models reads it (R-509). */
+const isAboutModels = (sentence: string): boolean => {
+  const said = aboutModels(sentence);
+  return said?.kind === 'change' ? said.by === 'word' : said?.kind === 'undo' && said.named;
+};
 /** A plain question, and the few words that people say beside the matter: nothing in them can be meant for good. */
 const isNothing = (sentence: string): boolean => {
   const said = bare(sentence);
@@ -150,7 +157,13 @@ function readingOf(sentence: string, around: Around): Reading {
   const all = cue.ALL_BOTS.test(said);
   const asks = QUESTION.test(said) || (said.length === plain.length - 1 && plain.endsWith('?'));
   const timed = timedReading(said);
-  const teaching = teachingReading(said, job, all, timed !== null, cue.DO_AT_A_NAME.test(sentence));
+  const teaching = teachingReading(
+    said,
+    { job, named },
+    all,
+    timed !== null,
+    cue.DO_AT_A_NAME.test(sentence),
+  );
   if (teaching !== null) return teaching;
 
   const secret = secretReading(sentence, said);
@@ -206,7 +219,10 @@ function readingOf(sentence: string, around: Around): Reading {
 /** The first words of a message that says which task it is about. */
 export const ADDRESS = /^\s*change [^:]{1,100}:\s*$/iu;
 /** "Change Trip search: skip basic economy": the note of a task writes so, and all that follows is about that task. */
-function addressedTo(words: string, tasks: readonly KnownTask[]): { task: string; start: number } | null {
+export function addressedTo(
+  words: string,
+  tasks: readonly KnownTask[],
+): { task: string; start: number } | null {
   for (const t of tasks) {
     const opens = new RegExp(`^\\s*change (?:the |my |your )?${escaped(t.title)}\\s*:\\s*(?=\\S)`, 'iu').exec(
       words,
@@ -277,7 +293,7 @@ const isOwnLife = (said: string): boolean =>
 
 function teachingReading(
   said: string,
-  job: string | null,
+  { job, named }: { job: string | null; named: string | null },
   all: boolean,
   timed: boolean,
   atName: boolean,
@@ -291,7 +307,9 @@ function teachingReading(
   }
   const next = cue.NEXT_TIME.exec(said);
   if (next !== null && method === null) return job === null ? at('task', false) : at('task_rule', true, job);
-  if (method !== null && !cue.NEGATED.test(said.slice(0, method.index))) return at('task', true, job);
+  if (method !== null && !cue.NEGATED.test(said.slice(0, method.index)))
+    // "This is how I want my invoices done" is a job of its own, whatever ran before it.
+    return at('task', true, POINTS.test(said) ? job : named);
   if (cue.ASKED_SOMEHOW.test(said) && cue.DO.test(said)) return at('task', false);
   if (cue.MEANS.test(said)) return at('task', true);
   const wanting = cue.WANTING.exec(said);
@@ -302,6 +320,9 @@ function teachingReading(
   }
   return null;
 }
+/** "It", "that", "this one", "what you just did": the job that was talked of. */
+const POINTS =
+  /(?<![\p{L}])(?:want|do|like|save|keep|remember|handle|have|need) (?:it|that|this|this one|that one|what you (?:just )?did)(?![\p{L}])(?! (?:\p{L}+ ){0,2}(?:for|with|of) (?:my|the|a) )/u;
 const ANYTHING =
   /^ ?(?:to )?(?:you |u )?(?:for )?(?:something|anything|a question|any question|questions|whatever|a thing|things|stuff)?(?: to do)?(?: \p{L}+){0,2}$/u;
 function isManner(said: string, asking: RegExpExecArray): boolean {
@@ -415,6 +436,15 @@ export interface ReadStatement extends Reading {
   end: number;
   home: Home;
 }
+/** A sentence that the model that answers has to read, since code does not know whether it is meant for good. */
+export interface Doubt {
+  /** Its number in the message, from 1. */
+  n: number;
+  start: number;
+  end: number;
+  /** What code would take it for, if anything. */
+  guess?: ReadStatement;
+}
 /** The first words of a sentence that go on with the task before it. */
 const GOES_ON =
   /^(?:and|also|then|after that|afterwards|next|finally|first|second|third|lastly|plus|at the end|once (?:that|you)|when (?:that|you)|if|for (?:that|this|it)|use|with|from|it|them|there|the (?:result|answer|list|table)|und|dann|auch|danach|zum schluss|luego|después|ensuite|puis)(?![\p{L}])/u;
@@ -423,31 +453,73 @@ const GOES_ON =
  * Every statement in the owner's words of one message, each with its place and its one home. What follows a task and
  * tells how to do it belongs to that task: it is one statement.
  */
-export function readWords(words: string, around: Around = {}): ReadStatement[] {
+export const readWords = (words: string, around: Around = {}): ReadStatement[] =>
+  readMessage(words, around).statements;
+/** The statements, and what of the message somebody else has to read. */
+export function readMessage(
+  words: string,
+  around: Around = {},
+): { statements: ReadStatement[]; doubts: Doubt[] } {
+  const statements: ReadStatement[] = [];
+  const doubts: Doubt[] = [];
   const to = addressedTo(words, around.tasks ?? []);
-  if (to !== null)
-    return sentencesOf(words.slice(to.start)).flatMap((s): ReadStatement[] => {
-      const { home, ...r } = changeOf(s.text, around, to.task);
-      return home === null ? [] : [{ ...r, home, start: s.start + to.start, end: s.end + to.start }];
-    });
-  const out: ReadStatement[] = [];
   let recent = around.recent ?? null;
-  for (const s of sentencesOf(words)) {
-    const reading = readSentence(s.text, { ...around, recent });
-    const last = out.at(-1);
-    const said = spokenPlainly(s.text);
-    const joins = last?.home === 'task' && words.slice(last.end, s.start).trim() === '';
-    if (joins && reading.home !== 'vault' && reading.act === undefined && belongsToTask(said, reading)) {
+  for (const [i, s] of sentencesIn(words).entries()) {
+    const isOpening = to !== null && s.start < to.start && s.end <= to.start;
+    if (isOpening) continue;
+    const start = to === null ? s.start : Math.max(s.start, to.start);
+    const text = words.slice(start, s.end);
+    const at = { start, end: s.end };
+    const reading = to === null ? readSentence(text, { ...around, recent }) : changeOf(text, around, to.task);
+    const last = statements.at(-1);
+    const joins = to === null && last?.home === 'task' && words.slice(last.end, start).trim() === '';
+    if (
+      joins &&
+      reading.home !== 'vault' &&
+      reading.act === undefined &&
+      belongsToTask(spokenPlainly(text), reading)
+    ) {
       last.end = s.end;
       // "Find me a flight." after it can be a step and can be what is wanted now: the model that answers knows.
-      last.sure &&= goesOn(s.text);
+      last.sure &&= goesOn(text);
       continue;
     }
-    if (reading.home === null) continue;
-    out.push({ ...reading, home: reading.home, start: s.start, end: s.end });
+    if (reading.home === null) {
+      if (!reading.sure && maySayMore(text, around)) doubts.push({ n: i + 1, ...at });
+      continue;
+    }
+    const statement = { ...reading, home: reading.home, ...at };
+    statements.push(statement);
+    const isElsewhere = ['memory', 'vault', 'routine'].includes(reading.home);
+    if (!isElsewhere || (!reading.sure && maySayMore(text, around)))
+      doubts.push({ n: i + 1, ...at, ...(isElsewhere ? {} : { guess: statement }) });
     if (reading.task !== undefined) recent = reading.task;
   }
-  return out;
+  return {
+    statements,
+    doubts: doubts
+      .filter((d) => d.guess?.sure !== true)
+      // The sentences that joined it are in it.
+      .map((d) => (d.guess === undefined ? d : { ...d, end: d.guess.end })),
+  };
+}
+/** The sentences of a message by their places. A stand-in of the vault is one word, whatever its name holds. */
+export const sentencesIn = (words: string): { start: number; end: number }[] =>
+  sentencesOf(words.replace(STAND_IN, (x) => 'v'.repeat(x.length))).map(({ start, end }) => ({ start, end }));
+
+/** Words that can mean "for good" or speak of what was taught. It may take many for one, and should miss none. */
+const LASTING =
+  /(?<![\p{L}])(?:when|whenever|if i|every ?time|each time|any ?time|always|never|ever|forever|from now|future|forward|default|as a rule|next time|the way|how i|how you|this is how|here is how|here's how|teach|learn|rules?|tasks?|usual\p{L}*|habit|by .{2,40} i mean|i mean|i say|means?|call it|rename|called|forget|unlearn|undo|revert|back|any ?more|no longer|stop|no more|again|all of you|everyone|every bot|all bots|you all|both of you|should|must|have to|has to|need to|make sure|remember to|keep|save|immer|nie|wenn ich|künftig|siempre|nunca|cuando|toujours|jamais|quand)(?![\p{L}])/u;
+const CHANGING =
+  /(?<![\p{L}])(?:add|also|too|as well|skip|leave out|drop|without|instead|only|not|don't|dont|include|exclude|swap|remove|replace|first|before|after|at most|at least|no)(?![\p{L}])/u;
+function maySayMore(sentence: string, around: Around): boolean {
+  const said = bare(sentence);
+  if (said === '') return false;
+  if (LASTING.test(said)) return true;
+  const tasks = around.tasks ?? [];
+  const isOfTask =
+    around.recent != null || namedTask(said, tasks) !== null || tasksAt(said, tasks).length > 0;
+  return isOfTask && CHANGING.test(said);
 }
 const belongsToTask = (said: string, r: Reading): boolean => {
   if (forOnce(said) || /\?$/u.test(said)) return false;

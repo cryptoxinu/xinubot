@@ -3,6 +3,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { TaskJson } from '../schema/types.ts';
 import type { Receipt } from './last.ts';
+import type { Doubted } from './proposal.ts';
 import type { RuleLine } from './rules.ts';
 import { shared } from './words.ts';
 
@@ -50,15 +51,16 @@ export function receiptOf(
   change: Receipt['change'],
   info: Pick<CommitInfo, 'changeId'>,
   task: TaskJson,
-  notSure: readonly string[] = [],
+  notSure: readonly Doubted[] = [],
 ): Receipt {
-  const lines = notSure.slice(0, MOST_LINES).map((what) => ({
-    text: `Not sure: ${what}.`.slice(0, 300),
-    action: 'say' as const,
-    say: `Change ${task.title}: `,
+  const lines = notSure.slice(0, MOST_LINES).map(({ what, say = '', isVault }) => ({
+    text: `Not sure: ${what}${what.endsWith('?') ? '' : '.'}`.slice(0, 300),
+    ...(isVault === true
+      ? { action: 'open_vault' as const }
+      : { action: 'say' as const, say: `Change ${task.title}: ${say}` }),
   }));
   return {
     ...{ type: 'receipt', change, version: info.changeId },
-    ...{ task: task.name, title: [...task.title].slice(0, 100).join(''), lines },
+    ...{ task: task.id, title: [...task.title].slice(0, 100).join(''), lines },
   };
 }

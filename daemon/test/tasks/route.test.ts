@@ -34,9 +34,12 @@ describe('route-homes', () => {
     for (const s of all) assert.equal(read(s).act !== undefined, s.home !== 'none', s.say);
     const of = (say: string, last: Home | null = 'task') =>
       readSentence(say, { tasks: TASKS, recent: 'trip-search', last });
-    assert.deepEqual(of('Rename the trip search to Travel.'), {
-      ...{ home: 'task', act: 'rename', sure: true, task: 'trip-search', to: 'travel' },
-    });
+    // A file can have that name too. With the word "task" there is nothing else that it can be (R-529).
+    for (const [say, sure] of [
+      ['Rename the trip search to Travel.', false],
+      ['Rename the trip search task to Travel.', true],
+    ] as const)
+      assert.deepEqual(of(say), { home: 'task', act: 'rename', sure, task: 'trip-search', to: 'travel' });
     // What was last a rule of the bot is what "that" means.
     assert.deepEqual(
       [of('Undo that.', 'bot_rule').home, of('Undo that.', 'bot_rule').act],
@@ -62,7 +65,7 @@ describe('route-homes', () => {
     const tasks = [...TASKS, { name: 'car-search', title: 'Car search' }];
     const around = { tasks, recent: 'trip-search' };
     assert.deepEqual(readSentence('In the car search, never take Rondo.', around), {
-      ...{ home: 'task_rule', sure: true, task: 'car-search' },
+      ...{ home: 'task_rule', sure: false, task: 'car-search' },
     });
     assert.equal(readSentence('Always skip basic economy.', around).task, 'trip-search');
     assert.equal(readSentence('Never use emojis.', around).home, 'bot_rule');

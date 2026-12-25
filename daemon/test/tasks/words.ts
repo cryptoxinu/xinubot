@@ -3,6 +3,7 @@ import { draftOf } from '../../src/tasks/teach/draft.ts';
 import { type Made, type Places, type Proposal, madeOf } from '../../src/tasks/teach/proposal.ts';
 import { type Said, saidIn } from '../../src/tasks/teach/said.ts';
 
+export const TASK_ID = `tsk-${'0'.repeat(26)}`;
 export const NO_PLACES: Places = { siteOf: () => null };
 export const typed = (text: string, id = 'msg_1'): Said =>
   saidIn(id, [{ type: 'text', text, inputKind: 'typed' }]);
@@ -31,4 +32,4 @@ export const TRAVEL_WRITTEN: Proposal = {
   result: { form: 'comparison', fields: [] },
 };
 export const made = (said: readonly Said[], p: Proposal | null = null, places = NO_PLACES): Made =>
-  madeOf(p ?? draftOf(said, []), said, { places, at: 0, taken: new Set(), madeBy: 'owner' });
+  madeOf(p ?? draftOf(said, []), said, { id: TASK_ID, places, at: 0, taken: new Set(), madeBy: 'owner' });

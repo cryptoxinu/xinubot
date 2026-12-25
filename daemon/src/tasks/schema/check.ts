@@ -94,6 +94,7 @@ const ROUTES = ['interface', 'fetch', 'browser', 'tool', 'by_hand'];
 const TASK = record(
   {
     v: oneOf(1),
+    id: text(30, /^tsk-[0-9a-z]{26}$/),
     name: text(LIMITS.name, NAME),
     title: text(LIMITS.title),
     when: text(LIMITS.text),

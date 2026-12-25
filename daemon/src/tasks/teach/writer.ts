@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Budget } from '../../engine/types.ts';
 import type { AllowedChain, ModelClient, ModelRef } from '../../models/types.ts';
+import type { Logger } from '../../log.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import { INPUT_TYPES, type TaskJson } from '../schema/types.ts';
 import { askOnce } from './one-call.ts';
@@ -17,6 +18,7 @@ const MOST_NAMES = 100;
 
 export interface WriterParts {
   clock: Clock;
+  log: () => Logger;
   redactor: () => Redactor;
   client: () => ModelClient;
   allowed: () => AllowedChain;

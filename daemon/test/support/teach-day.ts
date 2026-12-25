@@ -30,6 +30,48 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export const calls = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });
+/** What a model makes of a sentence that code has left to it. Null: it is no teaching, and is just answered. */
+export type Decides = (sentence: string) => { as: string; task?: string } | null;
+/** The sentences that the note beside the last message asks the model to decide, by their numbers. */
+export function askedToDecide(seen: Seen): { id: string; sentences: [number, string][] } | null {
+  // What stood beside an earlier message is still in the talk.
+  const since = seen.blocks.findLastIndex((b) => b.role === 'assistant') + 1;
+  const words = seen.blocks
+    .slice(since)
+    .map((b) => b.text ?? b.body)
+    .join('\n');
+  const at = words.lastIndexOf('Decide what the owner means by:');
+  if (at < 0) return null;
+  const note = words.slice(at);
+  const id = /call skill\.teach with messageIds \["(msg_\w+)"\]/.exec(note)?.[1];
+  const found = [...note.matchAll(/- sentence (\d+): "([^\n]*?)"(?: Perhaps [^\n]*)?(?=\n)/g)];
+  return id === undefined ? null : { id, sentences: found.map((m) => [Number(m[1]), m[2] ?? '']) };
+}
+/** A model that decides as the test says, with nothing but what the real note gives it, and says no more after that. */
+export const decidesBy =
+  (decides: Decides, otherwise: (seen: Seen) => Turn = () => says('All right.')) =>
+  (seen: Seen): Turn => {
+    const last = seen.blocks.at(-1)?.body ?? '';
+    // An answer of any other tool is for whoever asked for it.
+    if (last.includes('tool_result') && !/The owner has read this answer|Nothing was kept/.test(last))
+      return otherwise(seen);
+    // Code has answered the owner, or it has kept nothing and the sentence is answered like any other.
+    if (last.includes('tool_result')) return last.includes('Nothing was kept') ? otherwise(seen) : says('');
+    const asked = askedToDecide(seen);
+    const meant = (asked?.sentences ?? []).flatMap(([sentence, words]) => {
+      const found = decides(words);
+      return found === null ? [] : [{ messageIds: [asked?.id ?? ''], sentence, ...found }];
+    });
+    if (meant.length === 0) return otherwise(seen);
+    return {
+      events: [
+        ...meant.map((args) => ({
+          tool_call: { name: 'tool_call', args: { op: 'call', name: 'skill', operation: 'teach', args } },
+        })),
+        { stop: 'tool_calls' as const },
+      ],
+    };
+  };
 /** Nothing in particular, so that a test has to say what it wants of a task. */
 export const proposal = (p: JsonObject): JsonObject => ({
   ...{ title: '', when: '', exact: false, inputs: [], sources: [], steps: [], rules: [] },
@@ -77,7 +119,8 @@ export async function teachDay(
       };
     },
     writers: () => d.script.seen.filter((s) => toWriter(s) !== null),
-    chats: () => d.script.seen.filter((s) => s.model === 'main' && toWriter(s) === null),
+    // The memory pass asks the same model, without a tool.
+    chats: () => d.script.seen.filter((s) => s.model === 'main' && s.tools.length > 0),
     file,
     task(name, bot = 'primary') {
       const text = file(`bots/${bot}/skills/${name}/task.json`);

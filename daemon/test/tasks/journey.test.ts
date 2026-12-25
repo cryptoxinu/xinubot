@@ -5,7 +5,7 @@ import { fakeTool, factsOf } from '../support/tool-start.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import { filesIn, finds } from '../support/spellings.ts';
-import { type TeachDay, calls, proposal, says, teachDay } from '../support/teach-day.ts';
+import { type TeachDay, calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
 
 const TEACHES =
   'Whenever I ask you to log into point.me, check award fares; also the rental costs at Hertz with the company code; gather all rates and compare them; also check Google Flights.';
@@ -51,13 +51,20 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
   const asked: string[] = [];
   const d = await day(t, {
     tools: [post],
-    chat(seen) {
-      const all = seen.blocks.map((b) => b.text ?? '').join('\n');
-      asked.push(all);
-      return all.includes('Lisbon, 640') || !all.includes('Lisbon') || asked.length > 1
-        ? says('Kestrel is the best.')
-        : calls('post', { op: 'send', text: 'x' });
-    },
+    // What code is not sure of is decided by the model that answers, from the note beside the message.
+    chat: decidesBy(
+      (words) => {
+        const as = { 'Not Hertz any more.': 'task_rule', 'Forget the trip search.': 'remove_task' }[words];
+        return as === undefined ? null : { as, task: 'trip-search' };
+      },
+      (seen) => {
+        const all = seen.blocks.map((b) => b.text ?? '').join('\n');
+        asked.push(all);
+        return all.includes('Lisbon, 640') || !all.includes('Lisbon') || asked.length > 1
+          ? says('Kestrel is the best.')
+          : calls('post', { op: 'send', text: 'x' });
+      },
+    ),
   });
   const thread = await d.thread();
 
@@ -121,7 +128,9 @@ test("tasks.journey: the owner's own example is taught, used with an approval, c
   assert.equal(d.task('trip-search'), null);
   await tell(d, thread, 'Undo that.');
   assert.deepEqual(labels(d), ['award fares', 'Google Flights']);
-  assert.equal(d.chats().length, used, 'code did all of this');
+  // Three sentences were for the model: each took the turn that it runs anyway, and "Undo that." took none.
+  assert.equal(d.chats().length - used, 3 * 2);
+  assert.equal(d.writers().length, 1);
   noFault(d);
 });
 
@@ -129,8 +138,9 @@ test('tasks.routes: the phone reads the list and the note, takes a line out, tak
   const d = await day(t);
   const thread = await d.thread();
   await tell(d, thread, TEACHES);
+  const id = d.task('trip-search')?.id ?? '';
   const note = async (): Promise<TaskNote> =>
-    (await d.phone.call('GET', '/tasks/primary/trip-search')) as unknown as TaskNote;
+    (await d.phone.call('GET', `/tasks/primary/${id}`)) as unknown as TaskNote;
   const change = async (
     method: 'POST' | 'DELETE',
     path: string,
@@ -144,12 +154,12 @@ test('tasks.routes: the phone reads the list and the note, takes a line out, tak
     ['where', 'where', 'where', 'step', 'step', 'asks', 'asks'],
   );
   const hertz = first.lines.find((l) => l.text.includes('Hertz'));
-  const less = await change('DELETE', `trip-search/lines/${encodeURIComponent(hertz?.id ?? '')}`);
+  const less = await change('DELETE', `${id}/lines/${encodeURIComponent(hertz?.id ?? '')}`);
   assert.deepEqual(labels(d), ['award fares', 'Google Flights']);
   const second = await note();
   assert.deepEqual([second.version, second.earlier.map((e) => e.version)], [less.version, [first.version]]);
 
-  await change('POST', 'trip-search/undo', { version: less.version });
+  await change('POST', `${id}/undo`, { version: less.version });
   assert.equal(labels(d).length, 3);
   // The note says what each version changed, and marks the line that came in later.
   const third = await note();
@@ -165,17 +175,17 @@ test('tasks.routes: the phone reads the list and the note, takes a line out, tak
     ['The rental costs at Hertz'],
   );
   assert.deepEqual([third.used, third.lastUsedAt, first.earlier], [0, undefined, []]);
-  await change('POST', 'trip-search/bring-back', { version: less.version });
+  await change('POST', `${id}/bring-back`, { version: less.version });
   assert.equal(labels(d).length, 2);
 
-  const out = await change('DELETE', 'trip-search');
+  const out = await change('DELETE', id);
   assert.equal(out.gone, true);
   await assert.rejects(note(), { code: 'not_found' });
-  await change('POST', 'trip-search/undo', { version: out.version });
+  await change('POST', `${id}/undo`, { version: out.version });
   assert.equal(labels(d).length, 2);
 
   await assert.rejects(d.phone.call('GET', '/tasks/nobody'), { code: 'not_found' });
-  await assert.rejects(change('DELETE', 'trip-search/lines/where:nothing'), { code: 'not_found' });
+  await assert.rejects(change('DELETE', `${id}/lines/where:nothing`), { code: 'not_found' });
   await assert.rejects(change('POST', 'no-such/undo', { version: out.version }), { code: 'not_found' });
   noFault(d);
 });
@@ -193,7 +203,15 @@ test('tasks.which: what is taken away goes where it lives, and the bot asks when
       sources: [{ label: 'Innfinder', name: null, site: null }],
     }),
   };
-  const d = await day(t, { writes: (said) => (said.includes('hotel') ? made['hotel'] : made['flight']) });
+  const d = await day(t, {
+    writes: (said) => (said.includes('hotel') ? made['hotel'] : made['flight']),
+    // The model says what is meant, and where it names no task it is for the bot to ask.
+    chat: decidesBy((words) => {
+      if (words.startsWith('Whenever')) return { as: 'task' };
+      if (words.startsWith('Rename')) return { as: 'rename_task', task: 'flight-prices' };
+      return { as: words.includes('rule') ? 'remove_rule' : 'remove_task' };
+    }),
+  });
   const thread = await d.thread();
   await tell(d, thread, 'Whenever I ask for flight prices, check Kestrel.');
   await tell(d, thread, 'Whenever I ask for hotel prices, check Innfinder.');
@@ -226,7 +244,6 @@ test('tasks.which: what is taken away goes where it lives, and the bot asks when
     'Done. It is **Air fares** now.',
   );
   assert.equal(d.task('flight-prices')?.title, 'Air fares');
-  assert.equal(d.chats().length, 0);
   noFault(d);
 });
 
@@ -238,6 +255,7 @@ test('tasks.secret: one sentence gives the vault its value and the task a refere
         ...{ title: 'Rental car', when: 'Whenever I ask for a rental car' },
         sources: [{ label: 'Hertz', name: null, site: null }],
       }),
+    chat: decidesBy(() => ({ as: 'task' })),
   });
   const thread = await d.thread();
   const reply = await tell(
@@ -252,7 +270,10 @@ test('tasks.secret: one sentence gives the vault its value and the task a refere
   noFault(d);
 
   // In no file, row, log line, answer or request to a model, in whatever spelling.
-  const shown = [d.phone.applied(), await d.phone.call('GET', '/tasks/primary/rental-car')];
+  const shown = [
+    d.phone.applied(),
+    await d.phone.call('GET', `/tasks/primary/${d.task('rental-car')?.id ?? ''}`),
+  ];
   await d.stop();
   const all = new Map<string, Buffer | string>([
     ...filesIn(d.root),

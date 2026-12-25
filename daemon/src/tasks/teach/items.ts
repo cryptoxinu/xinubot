@@ -1,6 +1,6 @@
 import type { ReadStatement } from '../route/read.ts';
 import { tasksAt } from '../route/read.ts';
-import { spokenPlainly } from '../route/spoken.ts';
+import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
 import type { TaskJson, TaskSource } from '../schema/types.ts';
 import type { KeptItem, Said } from './said.ts';
 import { meant } from './words.ts';
@@ -37,12 +37,23 @@ export function takersOf(
   if (at.size === 0) return THERE.test(plain) ? now : [];
   return now.some((t) => at.has(t.name)) ? now : tasks.filter((t) => at.has(t.name));
 }
-const withoutStandIns = (words: string): string => words.replace(/\[vault: [^\][\n]*\]/gu, ' ');
+const withoutStandIns = (words: string): string => words.replace(STAND_IN, ' ');
 /** Whether a sentence says more of an item than where it is used: "only for trips longer than a week". */
-export function saysMore(words: string, task: TaskJson, items: readonly KeptItem[]): boolean {
-  const known = meant([CREDENTIAL, task.title, ...placesOf(task), ...items.map((i) => i.title)].join(' '));
-  return [...meant(withoutStandIns(words))].filter((w) => !known.has(w)).length >= 2;
+export const saysMore = (words: string, task: TaskJson, items: readonly KeptItem[]): boolean =>
+  leftOver(words, [task], items) >= 2;
+/** How many of its words speak of something else than the item, the tasks and their places. */
+export function leftOver(words: string, tasks: readonly TaskJson[], items: readonly KeptItem[]): number {
+  const names = tasks.flatMap((t) => [t.title, ...placesOf(t)]);
+  const known = meant([CREDENTIAL, ...names, ...items.map((i) => i.title)].join(' '));
+  return [...meant(withoutStandIns(words))].filter((w) => !known.has(w)).length;
 }
+
+/** Whether a sentence only gives a value: "the password is ...", with the stand-in where the value stood. */
+export const saysNothingElse = (words: string, items: readonly KeptItem[]): boolean => {
+  const known = meant([CREDENTIAL, 'new changed change now', ...items.map((i) => i.title)].join(' '));
+  const left = [...meant(withoutStandIns(words))].filter((w) => !known.has(w));
+  return left.length === 0 && !USED.test(spokenPlainly(withoutStandIns(words)));
+};
 
 /** An item of the vault goes to the place that it is said of: by its name, or beside it in the same sentence. */
 export function giveItem(

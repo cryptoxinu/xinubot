@@ -13,7 +13,7 @@ import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import { listOf, noteOf } from '../../tasks/sheet.ts';
-import { taskAt } from '../../tasks/teach/files.ts';
+import { taskOf } from '../../tasks/teach/files.ts';
 import type { Keep } from '../../tasks/teach/keep.ts';
 import { saved } from '../../tasks/teach/teacher.ts';
 
@@ -35,7 +35,7 @@ export function mountTasks(o: TaskRoutes): void {
     if (found === null) throw new XinuError('not_found', 'there is no such bot', { bot });
     return found;
   };
-  /** The name of a task of this bot that was there once: what is removed can still be taken back. */
+  /** The id of a task of this bot that was there once: what is removed can still be taken back. */
   const at = (t: Tx, p: Record<string, string>): { bot: string; name: string } => {
     const [bot, name] = [p['bot'] ?? '', p['name'] ?? ''];
     spaces(t, bot);
@@ -50,7 +50,7 @@ export function mountTasks(o: TaskRoutes): void {
     change: 'changed' | 'undone' | 'removed',
   ) => {
     saved(t, { bot }, { type: 'receipt', change, version: info.changeId, task: name, lines: [] });
-    const gone = taskAt(o.home().view(t), bot, name) === null;
+    const gone = taskOf(o.home().view(t), bot, name) === null;
     return ok<TaskChangeAnswer>({ version: info.changeId, gone });
   };
 

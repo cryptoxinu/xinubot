@@ -3,7 +3,15 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { type TeachDay, calls, proposal, says, teachDay } from '../support/teach-day.ts';
+import {
+  type Decides,
+  type TeachDay,
+  calls,
+  decidesBy,
+  proposal,
+  says,
+  teachDay,
+} from '../support/teach-day.ts';
 import { fakeTool } from '../support/tool-start.ts';
 
 const place = (label: string): JsonObject => ({ label, name: null, site: null });
@@ -22,8 +30,15 @@ const writes = (said: string): JsonObject => (said.includes('restaurant') ? REST
 
 /** A chat whose bot does what the test sets, and what is told to it. */
 async function talk(t: TestContext, o: Parameters<typeof teachDay>[1] = {}) {
-  const bot: { next: (seen: Seen) => Turn } = { next: () => says('All right.') };
-  const d = await teachDay(t, { writes, chat: (seen) => bot.next(seen), ...o });
+  const bot: { next: (seen: Seen) => Turn; decides: Decides } = {
+    next: () => says('All right.'),
+    decides: () => null,
+  };
+  const chat = decidesBy(
+    (words) => bot.decides(words),
+    (seen) => bot.next(seen),
+  );
+  const d = await teachDay(t, { writes, chat, ...o });
   const thread = await d.thread();
   const tell = async (words: string, state = 'succeeded'): Promise<string> => {
     assert.equal(await d.ask(thread, words), state, d.lines.slice(-8).join(''));
@@ -130,6 +145,10 @@ test('loosen-in-tainted: after a page was read, a rule goes only with a tap', as
   await tell('What does the page say?');
   assert.equal(labelsOf(d, thread).untrusted, true);
 
+  bot.decides = (words) => ({
+    as: words.startsWith('Forget') ? 'remove_rule' : 'task_rule',
+    task: 'rental-car',
+  });
   await tell('Forget the rule about 90 euros.');
   const card = d.question(thread);
   assert.equal(card?.prompt, 'Take this rule out?');
@@ -137,16 +156,28 @@ test('loosen-in-tainted: after a page was read, a rule goes only with a tap', as
   await d.phone.answer(card.id, { option: card.options[0] ?? '' });
   await until('it is gone', () => rules() === 0);
 
-  // To add something takes nothing away, so it needs no tap.
-  await tell('In the rental car, never take a diesel.');
+  // To add something takes nothing away, so what code is sure of needs no tap. What the model reads into it does.
+  await tell('Change Rental car: never take a diesel.');
   assert.equal(rules(), 1);
   assert.equal(d.question(thread), null);
+  await tell('In the rental car, never take a van.');
+  assert.equal(rules(), 1);
+  assert.match(d.question(thread)?.prompt ?? '', /^Shall I keep this/);
 });
 
 test('a task is changed in the words of a person, wherever they name it', async (t) => {
-  const { d, thread, tell } = await talk(t);
+  const { d, thread, bot, tell } = await talk(t);
   await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
   await tell('Whenever I ask for a restaurant, check Tablefinch.');
+  // What the model has to go by is what the note gives it.
+  const guesses: string[] = [];
+  bot.decides = (words) => {
+    guesses.push(words);
+    if (words.startsWith('All of you')) return { as: 'all_bots_rule' };
+    return /Mealhawk|Sixt/.test(words)
+      ? { as: 'task_rule', task: words.includes('Mealhawk') ? 'restaurant' : 'rental-car' }
+      : null;
+  };
   // By the name of a task, by the name of a place in it, and by the place alone.
   assert.equal(await tell('Add Mealhawk to the restaurant search.'), 'Done. Mealhawk too from now on.');
   assert.deepEqual(places(d, 'restaurant'), ['Tablefinch', 'Mealhawk']);
@@ -157,14 +188,15 @@ test('a task is changed in the words of a person, wherever they name it', async 
   // As the note of a task writes it, in words that alone would say nothing.
   assert.equal(await tell('Change Rental car: only automatic.'), 'Done. From now on: only automatic.');
   assert.deepEqual(d.task('rental-car')?.rules.at(-1)?.words, 'only automatic.');
-  assert.equal(d.chats().length, 0, 'code did all of it');
+  assert.equal(guesses.at(-1), 'Never use Sixt again.', 'what is said to a task by its name needs no model');
+  const asked = d.chats().length;
 
   // A request that has the name of a task in it changes nothing, and neither does an answer that is of something else.
   const before = [d.file('bots/primary/skills/rental-car/task.json'), d.task('restaurant')];
   await tell('Find me a restaurant in Lisbon for tomorrow.');
   await tell('Undo that.');
   assert.deepEqual([d.file('bots/primary/skills/rental-car/task.json'), d.task('restaurant')], before);
-  assert.equal(d.chats().length, 2);
+  assert.equal(d.chats().length - asked, 2);
 
   // How the bot may act is a setting of the thread, and no rule in a file.
   await tell('From now on only read.');
@@ -186,8 +218,10 @@ test('a task is changed in the words of a person, wherever they name it', async 
 });
 
 test('a code that is given later goes to the place it is for, and the bot asks when it cannot tell', async (t) => {
-  const { d, thread, tell } = await talk(t);
+  const { d, thread, bot, tell } = await talk(t);
   await tell('Whenever I ask for a rental car, check Hertz and Sixt.');
+  // It says more than where the code goes, so the model reads it.
+  bot.decides = () => ({ as: 'task_rule', task: 'rental-car' });
   const items = (): (string[] | undefined)[] => d.task('rental-car')?.sources.map((s) => s.items) ?? [];
   const said = await tell('Use the company code KX-8821447 at Hertz, but only for work trips.');
   assert.match(said, /Done\. I use your .+ at Hertz from now on\./);
@@ -195,7 +229,10 @@ test('a code that is given later goes to the place it is for, and the bot asks w
   assert.deepEqual(items(), [[first?.['id']], undefined]);
   assert.match(d.task('rental-car')?.rules[0]?.words ?? '', /only for work trips/);
 
+  // This one says nothing else, and code gives it.
+  const asked = d.chats().length;
   await tell('For the rental car use the membership number KX-5550123 there.');
+  assert.equal(d.chats().length, asked);
   const card = d.question(thread);
   assert.deepEqual(
     [card?.prompt, card?.options],

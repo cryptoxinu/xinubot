@@ -69,7 +69,8 @@ export function taskAt(view: HomeView | null, bot: string, name: string): TaskJs
 }
 /** The space of a task, from the first lines of its text. */
 export const spaceOf = (view: HomeView | null, bot: string, name: string): string | null =>
-  /^ {2}xinu-spaces: (\S+)$/mu.exec(view?.read(textFile(bot, name)) ?? '')?.[1] ?? null;
+  spaceIn(view?.read(textFile(bot, name)) ?? '');
+export const spaceIn = (text: string): string | null => /^ {2}xinu-spaces: (\S+)$/mu.exec(text)?.[1] ?? null;
 /** The tasks of a bot in one space, by name. */
 export function tasksOf(view: HomeView | null, bot: string, space?: string): TaskJson[] {
   if (view === null) return [];
@@ -80,5 +81,8 @@ export function tasksOf(view: HomeView | null, bot: string, space?: string): Tas
     .filter((name) => space === undefined || spaceOf(view, bot, name) === space)
     .flatMap((name) => taskAt(view, bot, name) ?? []);
 }
+/** A task by its id, under whatever name its folder has. */
+export const taskOf = (view: HomeView | null, bot: string, id: string): TaskJson | null =>
+  tasksOf(view, bot).find((t) => t.id === id) ?? null;
 export const takenNames = (view: HomeView | null, bot: string): Set<string> =>
   new Set((view?.list(rootOf(bot)) ?? []).map((path) => path.slice(rootOf(bot).length).split('/')[0] ?? ''));

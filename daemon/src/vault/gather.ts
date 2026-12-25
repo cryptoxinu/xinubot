@@ -22,6 +22,8 @@ export interface Gathered {
   person?: string;
   /** The item that this puts right. */
   corrects?: string;
+  /** Where it is used, when that is known by something else than the words of the message. */
+  site?: string;
 }
 interface Piece extends Place {
   field: string;

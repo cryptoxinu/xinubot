@@ -4,7 +4,7 @@ import { type LoggedChange, changesOf } from '../bots/home-log.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { TaskJson } from './schema/types.ts';
-import { cut, folderOf, spaceOf, taskAt, taskFile, tasksOf } from './teach/files.ts';
+import { cut, folderOf, spaceOf, taskAt, taskFile, taskOf, tasksOf } from './teach/files.ts';
 import { doesLine, inputWords } from './teach/receipt.ts';
 import { voiced } from './teach/voice.ts';
 
@@ -35,8 +35,8 @@ export function listOf(r: Reader, home: HomeRepo, bot: string, spaces: readonly 
       if (space === null || !spaces.includes(space)) return [];
       return [
         {
-          ...{ name: t.name, title: t.title, when: upper(line(voiced(t.when))), madeBy: t.madeBy, space },
-          ...{ line: `${upper(doesLine(t))}.`, ...usedOf(r, bot, t.name) },
+          ...{ name: t.id, title: t.title, when: upper(line(voiced(t.when))), madeBy: t.madeBy, space },
+          ...{ line: `${upper(doesLine(t))}.`, ...usedOf(r, bot, t.id) },
         },
       ];
     }),
@@ -102,15 +102,15 @@ export function noteOf(
   r: Reader,
   home: HomeRepo,
   bot: string,
-  name: string,
+  id: string,
   spaces: readonly string[],
 ): TaskNote {
   const view = home.view(r);
-  const task = taskAt(view, bot, name);
-  const space = spaceOf(view, bot, name);
+  const task = taskOf(view, bot, id);
+  const space = task === null ? null : spaceOf(view, bot, task.name);
   if (task === null || space === null || !spaces.includes(space))
     throw new XinuError('not_found', 'there is no such task');
-  const versions = versionsOf(r, home, bot, name);
+  const versions = versionsOf(r, home, bot, task.name);
   const [now, ...before] = versions;
   // The version that brought a line, unless it was there from the first.
   const cameIn = new Map<string, number>();
@@ -121,9 +121,9 @@ export function noteOf(
       if (!had.has(key) && !cameIn.has(key)) cameIn.set(key, v.change.at);
   }
   return {
-    ...{ bot, name, title: task.title, when: upper(line(voiced(task.when))), madeBy: task.madeBy },
+    ...{ bot, name: id, title: task.title, when: upper(line(voiced(task.when))), madeBy: task.madeBy },
     ...{ version: now?.change.changeId ?? '', learntAt: Date.parse(task.taughtAt) },
-    ...usedOf(r, bot, name),
+    ...usedOf(r, bot, id),
     lines: linesOf(task).map((l) => {
       const at = cameIn.get(`${l.part}:${l.text}`);
       return at === undefined ? l : { ...l, addedAt: at };

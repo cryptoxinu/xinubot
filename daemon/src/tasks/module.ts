@@ -11,6 +11,7 @@ import type { EventRow, Tx } from '../store/index.ts';
 import type { QuestionPort } from '../tools/cards/ask-owner.ts';
 import type { TaskPort } from '../tools/skill/skill.ts';
 import type { ToolContext } from '../tools/types.ts';
+import type { Kind } from '../vault/kinds.ts';
 import { valuesFrom } from './inputs/ask.ts';
 import {
   type InputValue,
@@ -26,10 +27,11 @@ import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
 import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
 import { checkTask } from './schema/check.ts';
 import type { Statement } from './schema/types.ts';
-import { taskAt } from './teach/files.ts';
-import { Keep, type Placed } from './teach/keep.ts';
+import { taskOf, tasksOf } from './teach/files.ts';
+import { Keep } from './teach/keep.ts';
 import type { Places } from './teach/proposal.ts';
-import { Teacher } from './teach/teacher.ts';
+import { type Doubted, Teacher } from './teach/teacher.ts';
+import { type ItemToChange, itemOf, namesOfVault, siteOfItem } from './teach/vault-names.ts';
 import type { WriterParts } from './teach/writer.ts';
 import { dayIn } from '../memory/dates.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -51,6 +53,8 @@ export interface Teaching {
 }
 export interface Tasks extends TaskPort, QuestionPort {
   teaching: Teaching;
+  /** What a value for the vault is of when the words before it speak to a task by its name. Null: they do not. */
+  itemToChange(r: Reader, at: { thread: string; kind: Kind; before: string }): ItemToChange | null;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -80,24 +84,32 @@ export function tasksModule(): DaemonModule {
         }),
       );
       const writer: WriterParts = {
-        ...{ clock, redactor: () => h.port('redactor'), client: () => h.port('modelClient') },
+        ...{
+          clock,
+          log: () => h.log,
+          redactor: () => h.port('redactor'),
+          client: () => h.port('modelClient'),
+        },
         ...{ allowed: () => h.port('allowedChain'), budget: () => h.port('budget') },
         chain: (of) => chain('talk', of),
       };
       const keep = new Keep({
         ...{ clock, newId, home },
-        places: (r, bot, space) => h.optional('taskPlaces')?.(r, bot, space) ?? { siteOf: () => null },
+        places: (r, bot, space) => ({
+          // The order of R-498: a kept item of that name, and then what the lists of L89d know.
+          siteOf: (name) =>
+            siteOfItem(r, space, name) ?? h.optional('taskPlaces')?.(r, bot, space).siteOf(name) ?? null,
+        }),
       });
       const teacher = new Teacher({
         ...{ clock, newId, store, keep, writer, log: () => h.log },
-        names: () =>
+        names: (_bot, space) =>
           Promise.resolve({
             tools: h
               .port('toolRegistry')
               .all()
               .map((t) => t.name),
-            items: [],
-            sites: [],
+            ...h.store.readTx((r) => namesOfVault(r, space)),
           }),
       });
       const ready = (): Promise<unknown> => h.need(NAME);
@@ -117,7 +129,7 @@ export function tasksModule(): DaemonModule {
         async (m, ctx) => {
           if ((await ready()) === 'off') return 'pass';
           if (saysNotThis(m.words)) {
-            const last = ctx.read((r) => lastTaskRun(r, m.threadId, m.bot));
+            const last = ctx.read((r) => lastTaskRun(r, m.threadId, m.bot, m.runId));
             if (last !== null) return { handled: (t) => notThis(t, m, last) };
           }
           const answer = await teacher.first(m, ctx);
@@ -147,24 +159,24 @@ export function tasksModule(): DaemonModule {
               )
               .all([runId, run.threadId])
               .map((x) => String(x['id']));
-            const statements = taught(r, run, messageIds);
+            const doubts = doubtsIn(r, run, messageIds);
             const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
             return {
-              task: taskNote(r, home(), { ...run, runId }, { messageIds, statements }),
+              task: taskNote(r, home(), { ...run, runId }, { messageIds, doubts }),
               labels: labelsOfInputs(inputs, run.space),
             };
           });
         },
         ['task'],
       );
-      /** The statements of messages that may teach; none when somebody else speaks. */
-      const taught = (
+      /** The sentences of these messages that may teach and that code is not sure of; none when somebody else speaks. */
+      const doubtsIn = (
         r: Reader,
         w: { bot: string; space: string; threadId: string },
         ids: string[],
-      ): Placed[] => {
+      ): Doubted[] => {
         try {
-          return ids.length === 0 ? [] : teacher.read(r, w, ids).statements;
+          return ids.length === 0 ? [] : teacher.read(r, w, ids).doubts;
         } catch (e) {
           if (e instanceof XinuError && e.code === 'policy_blocked') return [];
           throw e;
@@ -197,11 +209,11 @@ export function tasksModule(): DaemonModule {
       const open = (r: Reader, runId: string) => {
         const run =
           taskRunsOf(r, runId).find((x) => x.missing.length > 0 || x.asked) ?? taskRunsOf(r, runId)[0];
-        const task = run === undefined ? null : taskAt(home().view(r), run.bot, run.task);
+        const task = run === undefined ? null : taskOf(home().view(r), run.bot, run.task);
         return run === undefined || task === null ? null : { run, task };
       };
       h.provide('tasks', {
-        async teach(ctx, messageIds, task) {
+        async teach(ctx, ask) {
           const run = h.store.readTx((r) => readRun(r, ctx.runId));
           if (run.source !== 'owner' || run.parentId !== undefined || run.automation !== undefined)
             throw new XinuError('policy_blocked', 'only the owner teaches, in a chat of theirs', {
@@ -214,8 +226,11 @@ export function tasksModule(): DaemonModule {
             runId: ctx.runId,
             deviceId: '',
           };
-          const { replies, messageId } = await teacher.teach(w, messageIds, task, ctx.signal);
-          const name = replies.find((x) => x.task !== undefined)?.task;
+          const { replies, messageId } = await teacher.teach(w, ask, ctx.signal);
+          const id = replies.find((x) => x.task !== undefined)?.task;
+          // The model calls a task by its folder, as the index of the skills does.
+          const name =
+            id === undefined ? undefined : h.store.readTx((r) => taskOf(home().view(r), ctx.bot, id)?.name);
           return {
             ...(name === undefined ? {} : { task: name }),
             ...{ messageId, said: replies.map((x) => x.text || (x.ask?.prompt ?? '')) },
@@ -255,6 +270,12 @@ export function tasksModule(): DaemonModule {
           });
         },
         answered: (ctx, answer) => answered(ctx, answer),
+        itemToChange(r, { thread, ...at }) {
+          const x = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([thread]);
+          return x === undefined
+            ? null
+            : itemOf(r, tasksOf(home().view(r), String(x['bot']), String(x['space'])), at);
+        },
         teaching: {
           route: (turn) =>
             Promise.try(() =>
@@ -268,8 +289,7 @@ export function tasksModule(): DaemonModule {
             const w = { bot, space, threadId, runId, deviceId: '' };
             const { replies, messageId } = await teacher.teach(
               w,
-              messageIds,
-              task,
+              { messageIds, ...(task === undefined ? {} : { task }) },
               new AbortController().signal,
             );
             const [first] = replies;
@@ -363,7 +383,7 @@ export function tasksModule(): DaemonModule {
           const blocks = t.prepare('SELECT blocks FROM messages WHERE id = ?').get([id])?.['blocks'];
           const [first] = JSON.parse(String(blocks ?? '[]')) as MessageBlock[];
           if (first?.type !== 'text' || !saysNotThis(first.text)) return;
-          const last = lastTaskRun(t, run.threadId, run.bot);
+          const last = lastTaskRun(t, run.threadId, run.bot, runId);
           if (last?.runId === runId) notThis(t, { id, runId, threadId: run.threadId, bot: run.bot }, last);
         });
       }

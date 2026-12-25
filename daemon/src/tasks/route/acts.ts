@@ -113,11 +113,11 @@ export function readAct(said: string, a: ActAround): ActReading | null {
   if (OTHER.test(rest) && a.named === null) return null;
   if (a.named !== null && nothingLeft(rest, a.names ?? spelled(a.named)))
     return of('task', 'remove', true, a.named);
-  if (TASK.test(rest))
-    return of('task', 'remove', IT.test(rest) && a.recent !== null, IT.test(rest) ? a.recent : null);
+  // "The task about prices" is one that is told, and not the one that was talked of.
+  const isIt = IT.test(rest) && nothingLeft(rest.replace(IT, ''), []);
+  if (TASK.test(rest)) return of('task', 'remove', isIt && a.recent !== null, isIt ? a.recent : null);
   // Just after a receipt "forget it" can mean that; it can mean what was talked of too.
-  if (IT.test(rest) && nothingLeft(rest.replace(IT, ''), []) && a.last !== null)
-    return of(a.last === 'task_rule' ? 'task' : a.last, 'undo', false, a.recent);
+  if (isIt && a.last !== null) return of(a.last === 'task_rule' ? 'task' : a.last, 'undo', false, a.recent);
   return null;
 }
 const ALL = any('all (?:of you|bots)|every bot|all my bots|everyone|everybody|general(?: rule)?|überall');

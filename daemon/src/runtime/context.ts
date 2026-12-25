@@ -86,12 +86,19 @@ export function marked(entries: readonly Entry[], ...at: number[]): Entry[] {
   });
 }
 
-/** Whether code has answered the owner's last message in this run, as it does for what they teach: the model may be silent. */
+/**
+ * Whether the last thing that the model did was to have code teach, and code has answered the owner: then there is
+ * nothing left for it to say. What a turn handler wrote before the first request (`also`) answers a part of the message
+ * only, and the model still owes the rest.
+ */
 export const isAnsweredByCode = (r: Reader, runId: string): boolean =>
   r
     .prepare(
-      `SELECT 1 FROM messages WHERE run_id = ?1 AND role = 'bot' AND origin = 'system'
-         AND n > (SELECT max(n) FROM messages WHERE run_id = ?1 AND role = 'owner') LIMIT 1`,
+      `SELECT 1 FROM messages m JOIN steps s ON s.run_id = m.run_id
+       WHERE m.run_id = ?1 AND m.role = 'bot' AND m.origin = 'system'
+         AND m.n > (SELECT max(n) FROM messages WHERE run_id = ?1 AND role = 'owner')
+         AND s.id = (SELECT id FROM steps WHERE run_id = ?1 AND kind = 'tool' ORDER BY n DESC LIMIT 1)
+         AND s.tool = 'skill' AND s.operation = 'teach' AND m.created_at >= s.started_at LIMIT 1`,
     )
     .get([runId]) !== undefined;
 

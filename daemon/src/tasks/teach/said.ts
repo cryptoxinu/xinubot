@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { ownWords } from '../../memory/pass/own-words.ts';
 import { isSecretField } from '../../vault/kinds.ts';
 import { recognise } from '../../vault/recognise.ts';
+import { DOUBTFUL } from './voice.ts';
 
 /** An item of the vault that stands in the owner's words in the place of its value. */
 export interface KeptItem {
@@ -11,6 +12,8 @@ export interface KeptItem {
   end: number;
   item: string;
   title: string;
+  /** Several words without quotes: nobody can be sure that all of them are the password. */
+  isDoubtful?: true;
 }
 /** One message of the owner: only what they typed or spoke, and no value of a secret. */
 export interface Said {
@@ -54,7 +57,10 @@ export function saidIn(messageId: string, blocks: readonly MessageBlock[]): Said
         title !== undefined &&
         words.slice(start, end).trim() !== ''
       )
-        items.push({ start, end, item: r.item, title: title.trim() });
+        items.push({
+          ...{ start, end, item: r.item, title: title.replace(DOUBTFUL, '').trim() },
+          ...(title.endsWith(DOUBTFUL) ? { isDoubtful: true } : {}),
+        });
     }
     from += b.text.length + 1;
   }
