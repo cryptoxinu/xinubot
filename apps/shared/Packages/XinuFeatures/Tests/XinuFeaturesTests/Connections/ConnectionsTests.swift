@@ -218,12 +218,18 @@ typealias Seen = FakeDaemon.Seen
     let flow = scene.flow(.service("google"))
     await flow.connect(to: "personal")
     await flow.organisationRefused()
-    guard case .trouble(let trouble) = flow.page, case .administrator = trouble.act else {
+    guard case .trouble(let trouble) = flow.page, case .administrator(let parts) = trouble.act
+    else {
       Issue.record("no way on")
       return
     }
+    #expect(parts.map(\.name) == ["Calendar"])
     let finish = try #require(await scene.asked("/oauth/finish").last)
     #expect(String(decoding: finish.body, as: UTF8.self).contains("admin_consent_required"))
+    // The administrator has allowed it since.
+    scene.outcome(.granted)
+    await flow.signInOnceMore()
+    #expect(flow.page == .connected(account: "sam@example.com", item: "Lunch on Friday"))
   }
 
   /// The service signed the owner in with the account of its browser, without asking.
