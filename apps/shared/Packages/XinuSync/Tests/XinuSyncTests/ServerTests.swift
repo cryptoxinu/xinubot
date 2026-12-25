@@ -54,10 +54,7 @@
         .pair(.first, try await server.code())
       let talk = try await first.newThread(bot: "primary", space: "work").id
       let data = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 >> 9) })
-      let source = folder.appending(path: "film.mov")
-      try data.write(to: source)
-      let file = try await first.attach(
-        contentsOf: source, name: "film.mov", mediaType: "video/quicktime")
+      let file = try await first.attach(data, name: "film.mov", mediaType: "video/quicktime")
       try await first.send([.attachment(file)], in: talk)
       await first.ownerState.type(unsent("half a thought"), in: talk)
       let second = try await App(Cuts()).pair(.first, try await server.code())

@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import Synchronization
 import XinuProtocol
+import XinuSigning
 import XinuStore
 
 /// How far each file of a waiting message has come: from 0, before anything of it left, to 1.

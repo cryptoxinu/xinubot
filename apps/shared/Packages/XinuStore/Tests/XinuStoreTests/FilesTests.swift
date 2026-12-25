@@ -127,7 +127,9 @@ import XinuProtocol
     let files = try Files(folder)
     let seen = folder.appending(path: "seen")
     for (age, letter) in "abc".enumerated() {
-      try files.keepSeen(Data(count: 100), as: sha(letter))
+      let file = try files.new()
+      try Data(count: 100).write(to: file)
+      try files.keepSeen(movedFrom: file, as: sha(letter))
       try FileManager.default.setAttributes(
         [.modificationDate: Date(timeIntervalSince1970: Double(1000 + age))],
         ofItemAtPath: seen.appending(path: sha(letter)).path)
