@@ -128,4 +128,26 @@ final class VaultUITests: DemoCase {
     XCTAssertFalse(element("openers.problem").exists)
     picture("vault-openers-after")
   }
+
+  /// Rule 35: the owner's words lock one file, one face opens the vault for it, and the system asks where it goes.
+  func testTheVaultGoesIntoOneLockedFile() {
+    start("talks", ["XINU_OPEN": "vault.copy"])
+    let faces = fact("faces") ?? 0
+    for id in ["copy.passphrase", "copy.the same again"] {
+      let words = see(id)
+      words.tap()
+      words.typeText("four plain words here")
+    }
+    picture("vault-copy")
+    tap("copy.make")
+    let save = app.buttons["Save"].firstMatch
+    XCTAssertTrue(comes(save), "the system does not ask where the file goes")
+    picture("vault-copy-place")
+    wait(for: "faces", faces + 1)
+    save.tap()
+    seeText("things in it")
+    picture("vault-copy-saved")
+    tap("copy.done")
+    isGone("copy.done")
+  }
 }

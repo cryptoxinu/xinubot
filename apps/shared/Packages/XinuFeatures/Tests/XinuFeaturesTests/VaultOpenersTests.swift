@@ -90,6 +90,29 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     #expect(two[0].words.line == "2 older backups still hold it. They go by \(day).")
   }
 
+  /// `export.words`: nothing short, and nothing that was mistyped, locks the only copy.
+  @Test func theWordsOfACopyAreLongAndTypedTwice() {
+    func typed(_ first: String, _ again: String) -> Typed {
+      var typed = Typed()
+      (typed[CopyView.first], typed[CopyView.again]) = (first, again)
+      return typed
+    }
+    let good = typed("four plain words here", "four plain words here")
+    #expect(CopyView.isReady(good) && CopyView.missing(good) == nil)
+    let other = typed("four plain words here", "four plain words hers")
+    #expect(!CopyView.isReady(other) && CopyView.missing(other) == "The two are not the same.")
+    for easy in ["short", "aaaaaaaaaaaaaa"] {
+      #expect(!CopyView.isReady(typed(easy, easy)))
+      #expect(CopyView.missing(typed(easy, easy))?.hasPrefix("That is too easy") == true)
+    }
+    // Nobody is told off while they still type.
+    #expect(CopyView.missing(typed("four plain words here", "four")) == nil)
+    let place = CopyView.Saved(
+      URL(filePath: "/private/File Provider Storage/Vault 2026-12-25.age"), count: 1, left: [])
+    #expect(place.line.hasPrefix("“Vault 2026-12-25.age” is in “On My "))
+    #expect(place.line.hasSuffix("with 1 thing in it."))
+  }
+
   /// What one Face ID signs again stands there whole (VK-7).
   @Test func everyBotAndPlaceIsNamedBeforeItIsTurnedOn() throws {
     var card = try #require(DemoVault.items(now: now).first { $0.kind == .card })
@@ -165,6 +188,16 @@ private func content(_ change: (inout VaultContent) -> Void = { _ in }) -> Vault
     expectAlike(
       "turn-on", size,
       TurnOnView(items: items, left: [], unticked: [items[1].id], name: \.capitalized) { _ in })
+  }
+
+  @Test(arguments: Self.sizes) func copy(size: DynamicTypeSize) {
+    expectAlike("copy", size, CopyView(typed: .constant(Typed())))
+    expectAlike(
+      "copy-saved", size,
+      CopyView(
+        typed: .constant(Typed()),
+        saved: CopyView.Saved(
+          name: "Vault 2026-12-25.age", folder: "Downloads", count: 6, left: ["Alarm"])))
   }
 
   @Test(arguments: Self.sizes) func calls(size: DynamicTypeSize) {

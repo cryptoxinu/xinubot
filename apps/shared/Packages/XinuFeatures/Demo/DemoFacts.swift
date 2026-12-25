@@ -79,8 +79,16 @@
   }
 
   extension Demo {
-    /// For pictures: the pairing stands at "scan" or at "digits".
+    /// For pictures: the pairing stands at "scan" or at "digits". At "vault.copy" a file costs little, as this build has
+    /// no speed.
     public func pair(upTo step: String?) async {
+      while step == "vault.copy" {
+        if case .open(let workspace) = client.phase {
+          workspace.secrets.exportWork = 10
+          return
+        }
+        try? await Task.sleep(for: .milliseconds(20))
+      }
       guard step == "scan" || step == "digits" else { return }
       while client.beginPairing(.first) != .begun { try? await Task.sleep(for: .milliseconds(50)) }
       if step == "digits" { await client.pairing?.scanned(daemon.qr, deviceName: "Phone") }

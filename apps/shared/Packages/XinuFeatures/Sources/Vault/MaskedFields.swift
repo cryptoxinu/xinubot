@@ -60,6 +60,8 @@ struct MaskedFields: View {
   let fields: [VaultWords.FieldRow]
   let id: String
   @Binding var typed: Typed
+  /// Whether what is typed goes into the vault.
+  var isKept = true
   @Environment(VaultDesk.self) private var desk: VaultDesk?
 
   var body: some View {
@@ -77,7 +79,7 @@ struct MaskedFields: View {
         .entryLook().privacySensitive()
         .accessibilityIdentifier("\(id).\(field.name)")
       }
-      NotYet()
+      if isKept { NotYet() }
     }
     .onChange(of: desk?.leaves) { typed.forget() }
     .onDisappear { typed.forget() }

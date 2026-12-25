@@ -86,6 +86,11 @@ itself.
 3. Open it once to see that it can be read, before you delete anything.
 4. From then on that copy is yours to protect. Xinu Bot cannot delete it later.
 
+What the vault holds has a copy of its own, as no key and no password is in the one above: "Save a copy", at the end of
+the vault's page on your phone or Mac. You type a few words twice, one Face ID opens the vault, and you choose where the
+file goes. It is an ordinary `age` file: any program for those opens it with your words, also when Xinu Bot is gone.
+Write the words down, apart from the file. Without them nobody opens it.
+
 ## 6. Retire Xinu Bot for good
 
 1. Export what you want to keep (list 5) and check that it opens.

@@ -36,7 +36,9 @@ struct VaultList: View {
         content: desk.content, state: state, search: isSearching ? search : "",
         selected: selected, open: open, add: add, again: desk.refresh,
         openers: isSearching || !desk.content.isSetUp
-          ? nil : { show(SurfaceRoute(surface: VaultOpeners.id)) }
+          ? nil : { show(SurfaceRoute(surface: VaultOpeners.id)) },
+        copy: isSearching || !desk.content.opens || desk.content.items.isEmpty
+          ? nil : { show(SurfaceRoute(surface: VaultCopy.id)) }
       )
       .padding(.bottom, Space.xxl)
     }
@@ -93,6 +95,8 @@ struct VaultRows: View {
   let again: () -> Void
   /// Leads to who can open the vault.
   var openers: (() -> Void)?
+  /// Leads to the copy in a file.
+  var copy: (() -> Void)?
 
   @Environment(\.dynamicTypeSize) private var letters
 
@@ -132,19 +136,36 @@ struct VaultRows: View {
           ForEach(items, id: \.id) { row($0) }
         }
       }
-      if state == .read, let openers {
-        Button(action: openers) {
-          ListRow(Text("Who can open it"), line: Text("Your devices and your recovery key")) {
-            Tile("key.horizontal")
-          } end: {
-            Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)
-              .accessibilityHidden(true)
-          }
+      if state == .read {
+        if let openers {
+          page(
+            "key.horizontal", "Who can open it", "Your devices and your recovery key",
+            id: "vault.openers", openers
+          )
+          .padding(.top, Space.l)
         }
-        .buttonStyle(RowStyle()).padding(.top, Space.l)
-        .accessibilityIdentifier("vault.openers")
+        if let copy {
+          page(
+            "square.and.arrow.down", "Save a copy", "One locked file with everything in it",
+            id: "vault.copy", copy)
+        }
       }
     }
+  }
+
+  private func page(
+    _ symbol: String, _ name: LocalizedStringKey, _ line: LocalizedStringKey, id: String,
+    _ show: @escaping () -> Void
+  ) -> some View {
+    Button(action: show) {
+      ListRow(Text(name), line: Text(line)) {
+        Tile(symbol)
+      } end: {
+        Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)
+          .accessibilityHidden(true)
+      }
+    }
+    .buttonStyle(RowStyle()).accessibilityIdentifier(id)
   }
 
   private var found: [(group: VaultGroup, items: [VaultItem])] {

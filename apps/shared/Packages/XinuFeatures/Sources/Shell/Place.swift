@@ -91,7 +91,7 @@ struct PhoneShell: View {
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
       case "device": return .device
-      case "vault", VaultOpeners.id, VaultTurnOn.id: return .vault
+      case "vault", VaultOpeners.id, VaultTurnOn.id, VaultCopy.id: return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
@@ -104,7 +104,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
-    /// "vault", "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
+    /// "vault", "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", "vault.copy", or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif

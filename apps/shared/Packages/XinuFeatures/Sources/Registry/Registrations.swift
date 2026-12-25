@@ -19,4 +19,5 @@ public let registrations: [Registration] = [
   .card(SecretFormModule.self),
   .surface(VaultOpeners.self),
   .surface(VaultTurnOn.self),
+  .surface(VaultCopy.self),
 ]

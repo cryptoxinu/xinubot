@@ -131,6 +131,9 @@ public final class VaultDesk {
   /// Where the secret stood too when an item was typed in: the title, or an open field. The Mac left it out there.
   public private(set) var leftOut: [ItemId: [String]] = [:]
 
+  /// The work for one try of the passphrase of a file. Only a test takes less.
+  public var exportWork = PassphraseFile.work
+
   /// What was removed last while older backups still hold it.
   public private(set) var stillInBackups: StillInBackups?
 
