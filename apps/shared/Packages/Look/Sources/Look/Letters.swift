@@ -39,6 +39,15 @@ public enum Letters {
   public static let tileSymbol = Compat.letters(.body, phone: 18, mac: 16)
   public static let fieldSymbol = Compat.letters(.callout, phone: 15, mac: 13).medium
   public static let wordSymbol = Compat.letters(.footnote, phone: 14, mac: 12)
+  /// The kind of a device: in its tile, in the strip on Home and on its sheet.
+  public static let kindSymbol = Compat.letters(.title3, phone: 19, mac: 18)
+  public static let stripSymbol = Compat.letters(.title3, phone: 20, mac: 18)
+  public static let sheetSymbol = Compat.letters(.largeTitle, phone: 40, mac: 40)
+  /// The name under a disc of the strip.
+  public static let stripName = Compat.letters(.caption, phone: 11.5, mac: 11).medium
+  /// The temperature that is set.
+  public static let degrees = Compat.letters(.largeTitle, phone: 64, mac: 48).semibold
+    .monospacedDigit()
   public static let chevron = Compat.letters(.footnote, phone: 12, mac: 10).semibold
   public static let emoji = Compat.letters(.title, phone: 30, mac: 26)
   public static let fileKind = Compat.letters(.caption2, phone: 8.5, mac: 8.5).weight(.bold)

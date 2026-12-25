@@ -25,6 +25,9 @@ function lab(
   t: TestContext,
   more: { proxy?: EgressProxy; ready?: () => Promise<unknown>; isLinked?: boolean } = {},
 ) {
+  // The programs end before their folder goes: one that still starts would write into it, and then nobody would end them.
+  let made: LocalServers | null = null;
+  t.after(() => made?.close());
   const box = sandboxLab(t);
   const link = join(box.root, 'link');
   if (more.isLinked === true) symlinkSync(box.root, link);
@@ -46,7 +49,7 @@ function lab(
   };
   const told: string[] = [];
   const jobs = join(root, 'ws/connectors/jobs');
-  const servers = new LocalServers({
+  const servers = (made = new LocalServers({
     ...{
       clock,
       sandbox: () => box.sandbox,
@@ -61,8 +64,7 @@ function lab(
     onChanged: (s) => void told.push(`changed ${s}`),
     onStopped: (s, why) => void told.push(`${why} ${s}`),
     audit: (s, what) => void told.push(`${what} ${s}`),
-  });
-  t.after(() => servers.close());
+  }));
   const spec =
     (config: JsonObject, about: Partial<LocalSpec> = {}) =>
     (): Promise<LocalSpec> => {
@@ -297,19 +299,26 @@ test(
   async (t) => {
     const { servers, evaluate, spec, told } = lab(t);
     const end = new AbortController();
+    const atWork = new Set<string>();
     const hangs = (name: string, whose?: Whose) =>
       assert.rejects(
         servers.use(
           name,
           spec({}),
           end.signal,
-          (c) => c.call('hang', {}, {}, { signal: end.signal, timeoutMs: 60_000 }),
+          (c) => {
+            atWork.add(name);
+            return c.call('hang', {}, {}, { signal: end.signal, timeoutMs: 60_000 });
+          },
           whose,
         ),
       );
     const names = ['s', 'a', 'b', 'c'];
     for (const name of names) await evaluate(name, 'return 1');
     const works = names.map((name) => hangs(name));
+    await new Promise((r) => setImmediate(r));
+    // One that rests would make room for the next, and nobody would wait.
+    assert.deepEqual([...atWork], names);
     // It gets the place that the old program leaves.
     works.push(hangs('d'));
     await new Promise((r) => setImmediate(r));
@@ -318,6 +327,7 @@ test(
     await servers.stop('s', 'pause');
     assert.ok(performance.now() - began < 15_000, 'it waited for a place');
     assert.equal(told.filter((w) => w === 'start s').length, 1);
+    assert.deepEqual(servers.running().sort(), ['a', 'b', 'c']);
     end.abort();
     await Promise.all(works);
   },

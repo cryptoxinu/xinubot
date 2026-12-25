@@ -124,7 +124,7 @@ function build(h: Host, o: MemoryOptions) {
   const redactor = () => h.port('redactor');
   const blobs = () => h.port('blobs');
   const home = () => h.port('homeRepo');
-  const sinks: Listeners = { loops: null, teaching: null, ownerWords: null };
+  const sinks: Listeners = { loops: null, teaching: null, elsewhere: null, ownerWords: null };
   const health = new HealthReports();
   const report = (part: string, why: string | null): void => {
     const [name, state] = [`memory.${part}`, why === null ? 'ok' : 'degraded'] as const;
@@ -195,7 +195,7 @@ function build(h: Host, o: MemoryOptions) {
           ...{ budget: () => h.port('budget'), chain: (of) => chain('background', of) },
         },
         sinks: {
-          ...{ teaching: sinks.teaching, ownerWords: sinks.ownerWords },
+          ...{ teaching: sinks.teaching, elsewhere: sinks.elsewhere, ownerWords: sinks.ownerWords },
           promises: (t, g, kept) => {
             const loops = kept.map((f): OpenLoop => ({
               ...{ ref: f.id, by: f.origin === 'owner' ? 'owner' : 'bot', text: f.value },

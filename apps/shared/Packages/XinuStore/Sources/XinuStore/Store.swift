@@ -128,6 +128,10 @@ public final class Store: Sendable {
           CREATE TABLE history (thread_id TEXT PRIMARY KEY, first_seq INTEGER NOT NULL);
           """)
     }
+    migrator.registerMigration("house") { db in
+      try db.execute(
+        sql: "CREATE TABLE house (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
+    }
     return migrator
   }
 }
