@@ -13,6 +13,7 @@ import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/t
 import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
 import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
+import { USED } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
 import type { DrawnTask, Outcome, Trace } from './task.ts';
@@ -189,6 +190,6 @@ export async function runTask(
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
-    costMicro: Number(d.rows('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage')[0]?.['n']),
+    costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
   };
 }
