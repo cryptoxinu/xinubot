@@ -163,6 +163,8 @@ struct ListRowWords {
   var detail: String?
   /// What the detail is made of, where whole parts of it can be left out of a card.
   var facts: [String] = []
+  /// How many of the first facts are never left out and never cut: what a sum lacks.
+  var kept = 0
   /// The detail is said in ink: a date that has passed, a person who is needed.
   var isUrgent = false
   var end: String?
@@ -366,8 +368,8 @@ struct RowView: View {
           Text(verbatim: KitWords.waitingHere).letters(.small)
         }
         .foregroundStyle(Tint.text2)
-      } else if row.facts.count > 1, !size.isAccessibilitySize {
-        FactLine(facts: row.facts, isCut: form == .card)
+      } else if row.facts.count > 1 || row.kept > 0, !size.isAccessibilitySize {
+        FactLine(facts: row.facts, isCut: form == .card, kept: row.kept)
       } else if let detail = row.detail, row.isUrgent {
         Text(verbatim: detail).letters(.small).fontWeight(.semibold).foregroundStyle(Tint.ink)
           .wraps()
@@ -441,16 +443,20 @@ struct RowView: View {
 }
 
 /// Facts behind each other. None is ever cut in two: a card shows as many as it can hold, a page takes a second line.
-private struct FactLine: View {
+/// The first ones that are `kept` stand on a card too, on as many lines as they take.
+struct FactLine: View {
   let facts: [String]
   let isCut: Bool
+  var kept = 0
 
   var body: some View {
     Group {
       if isCut {
         ViewThatFits(in: .horizontal) {
-          ForEach((1...facts.count).reversed(), id: \.self) { count in
-            Text(verbatim: facts.prefix(count).joined(separator: " · ")).lineLimit(1)
+          ForEach((max(1, kept)...facts.count).reversed(), id: \.self) { count in
+            Text(verbatim: facts.prefix(count).joined(separator: " · "))
+              .lineLimit(count > kept ? 1 : nil)
+              .fixedSize(horizontal: false, vertical: count <= kept)
           }
         }
       } else {

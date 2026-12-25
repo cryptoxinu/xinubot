@@ -52,6 +52,7 @@ enum KitWords {
       ? String(localized: "1 \(thing) not known")
       : String(localized: "\(thing) not known for \(count)")
   }
+  static var noCurrency: String { String(localized: "currency not known") }
   static var next: String { String(localized: "Next") }
   static var again: String { String(localized: "Again") }
   static var right: String { String(localized: "Right") }

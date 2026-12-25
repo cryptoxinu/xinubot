@@ -410,6 +410,76 @@ import XinuProtocol
     #expect(heads("€", "EUR") == ["C0", "C1, EUR"])
   }
 
+  /// A price without a currency beside others in euros: nobody guesses, and every place says so.
+  @Test func aCurrencyThatNobodyGaveIsNotGuessed() throws {
+    func words(_ refund: String, _ cell: String) throws -> (TableWords, TableBlock) {
+      let model = KitModel(
+        try view(
+          """
+          {"type":"table","id":"t","total":["refund","cost"],"columns":[{"key":"n","title":"Name"},
+           {"key":"refund",\(refund),"kind":"money"},
+           {"key":"cost","title":"Cost","kind":"money","unit":"EUR"}],
+           "rows":[{"cells":{"n":"Rent","refund":\(cell),"cost":900}},{"cells":{"n":"Water","cost":40}}]}
+          """))
+      guard case .table(let table)? = model.view.block("t") else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
+      return (
+        TableWords(table, clock, model.parts(of: .table(table), in: .page, clock)), table
+      )
+    }
+    let (bare, table) = try words(#""title":"Refund""#, "120")
+    let (refund, rent) = (table.columns[1], table.rows[0])
+    #expect(
+      table.columns.dropFirst().map(bare.head) == ["Refund, currency not known", "Cost, EUR"])
+    #expect(bare.fact(rent, refund) == "120 refund, currency not known")
+    #expect(bare.both(rent, refund).said == "120, currency not known")
+    // What is not there has no currency that could be missing.
+    #expect(bare.both(table.rows[1], refund).said == nil)
+    // Where the rows end in the other column, and where they end in this one.
+    #expect(
+      bare.foot(isNarrow: false)?.facts == [
+        "1 refund not known", "120 refund, currency not known",
+      ])
+    let foot = bare.foot(isNarrow: true)
+    #expect(foot?.end == "120" && foot?.endNote == "currency not known")
+    #expect(bare.row(rent, number: nil, isNarrow: true).endNote == "currency not known")
+    // The cell or the title says it, so nothing is missing.
+    let (own, said) = try words(#""title":"Refund""#, #""120 USD""#)
+    #expect(own.head(said.columns[1]) == "Refund")
+    let (named, titled) = try words(#""title":"Refund (USD)""#, "120")
+    #expect(named.head(titled.columns[1]) == "Refund (USD)")
+  }
+
+  /// A card has room for few words. What a sum lacks is the last of them to go, and it is never cut.
+  @Test(arguments: [DynamicTypeSize.large, .xLarge, .xxLarge, .xxxLarge])
+  func aCardNeverShowsAPartAsTheWhole(letters: DynamicTypeSize) throws {
+    let model = KitModel(
+      try view(
+        """
+        {"type":"table","id":"t","total":["cost","time"],"columns":[{"key":"n","title":"Ferry"},
+         {"key":"time","title":"Crossing","kind":"duration","unit":"min"},
+         {"key":"cost","title":"Cost","kind":"money","unit":"EUR"}],"sort":"time",
+         "rows":[{"cells":{"n":"Morning star","time":95,"cost":1284.3}},
+          {"cells":{"n":"Seagull","time":70,"cost":212}},{"cells":{"n":"Night boat","time":410}}]}
+        """))
+    guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+    let words = TableWords(
+      table, clock, model.parts(of: .table(table), in: .card, clock), sort: "time")
+    let foot = try #require(words.foot(isNarrow: true))
+    let gap = "1 cost not known"
+    #expect(foot.end == "9 h 35" && foot.facts == [gap, "1,496.30 EUR cost"])
+    for width in [70, 130, 190, 250, 330] as [CGFloat] {
+      let line = FactLine(facts: foot.facts, isCut: true, kept: foot.kept)
+      let alone = size(of: Text(verbatim: gap).letters(.small).wraps(), width: width, size: letters)
+      #expect(size(of: line, width: width, size: letters).height >= alone.height - 0.5)
+      #if os(macOS)
+        let seen = Seen(line.dynamicTypeSize(letters), width: width).parts.map(\.words)
+        #expect(seen.contains { $0.contains(gap) }, "\(width): \(seen)")
+      #endif
+    }
+  }
+
   // MARK: Time
 
   private func time(_ work: () -> Void) -> Double {

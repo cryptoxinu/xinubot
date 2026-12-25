@@ -19,6 +19,8 @@ struct TableWords {
   /// The column that the row is judged by: a score, a sum, or the last one with numbers.
   let total: Column?
   private let best: Double?
+  /// The columns of money that do not say which, beside others that do.
+  private let unsaid: Set<String>
 
   struct Group {
     let name: String?
@@ -41,6 +43,7 @@ struct TableWords {
     self.clock = clock
     total = Self.total(of: block)
     best = Self.best(of: block, total)
+    unsaid = Self.unsaid(in: block)
     let key = (sort ?? block.sort).map { $0.hasPrefix("-") ? String($0.dropFirst()) : $0 }
     ranked = block.columns.dropFirst().first { $0.key == key && Self.isNumber($0) }
     let facts = block.columns.dropFirst().filter { $0.kind != nil && $0.kind != .text }
@@ -83,6 +86,27 @@ struct TableWords {
     else { return nil }
     let scores = block.rows.filter { $0.isTotal != true }.compactMap { $0.cells[total.key]?.double }
     return scores.max().flatMap { best in scores.count { $0 == best } == 1 ? best : nil }
+  }
+
+  /// Nobody guesses a currency: it is not that of the column beside it. A cell or a title may still name its own.
+  private static func unsaid(in block: TableBlock) -> Set<String> {
+    let bare = block.columns.dropFirst().filter { ($0.unit ?? "").isEmpty }
+    guard block.columns.contains(where: { isNumber($0) && Said.isMoney($0.unit) }) else {
+      return []
+    }
+    let money = bare.filter { column in
+      column.kind == .money
+        && !column.title.split(whereSeparator: { $0.isWhitespace || ",()".contains($0) })
+          .contains { Amount.isMoney(String($0)) }
+        && block.rows.contains { $0.cells[column.key]?.double != nil }
+    }.map(\.key)
+    let sums = bare.filter { $0.kind == .sum && $0.of?.contains(where: money.contains) == true }
+    return Set(money + sums.map(\.key))
+  }
+
+  /// Whether a number stands there of which nobody knows the currency.
+  private func isUnsaid(_ row: TableRow, _ column: Column) -> Bool {
+    unsaid.contains(column.key) && row.cells[column.key]?.double != nil
   }
 
   /// A second price, or a number of years, does not say what it is of: "610 EUR a year", "7 years cover".
@@ -141,6 +165,7 @@ struct TableWords {
   /// unit to the head, so all else is written once.
   func both(_ row: TableRow, _ column: Column) -> (seen: String?, said: String?) {
     let seen = cell(row, column, withUnit: false)
+    if let seen, isUnsaid(row, column) { return (seen, "\(seen), \(KitWords.noCurrency)") }
     return (seen, Said.isMoney(column.unit) ? cell(row, column, withUnit: true) : seen)
   }
 
@@ -167,6 +192,7 @@ struct TableWords {
     guard let said = cell(row, column, withUnit: true) else { return nil }
     let name = column.title.lowercased(with: clock.locale)
     if column.kind == .time { return "\(name) \(said)" }
+    if isUnsaid(row, column) { return "\(said) \(name), \(KitWords.noCurrency)" }
     if needsName(column) { return "\(said) \(name)" }
     return [KitWords.yes, KitWords.no].contains(said)
       ? "\(name): \(said.lowercased(with: clock.locale))" : said
@@ -177,6 +203,7 @@ struct TableWords {
 
   /// The head of a column. The one that decides says the money its numbers are in, and each one does where they differ.
   func head(_ column: Column) -> String {
+    if unsaid.contains(column.key) { return "\(column.title), \(KitWords.noCurrency)" }
     let units = Set(numbers.compactMap(\.unit).filter(Said.isMoney).map(Amount.canonical))
     let first = numbers.first { Said.isMoney($0.unit) }
     let says = numbers.last { Said.isMoney($0.unit) && $0 == total } ?? first
@@ -243,6 +270,7 @@ struct TableWords {
   }
 
   /// The foot as a row, for every place that draws no columns. It ends in the sum of the column that the rows end in.
+  /// What the sums lack comes before them, so that a card that has no room for all never shows a part as the whole.
   func foot(isNarrow: Bool) -> ListRowWords? {
     let added = block.columns.filter { foot[$0.key] != nil }
     let ends = ranked ?? (isNarrow ? deciding : total)
@@ -250,11 +278,22 @@ struct TableWords {
     var words = ListRowWords(title: KitWords.total)
     words.isTotal = true
     words.end = sum(main, withUnit: true)
-    if main != ends { words.endNote = main.title.lowercased(with: clock.locale) }
+    let noCurrency = { (column: Column) -> String? in
+      let isUnsaid = unsaid.contains(column.key) && foot[column.key]?.unit == nil
+      return isUnsaid && foot[column.key]?.result != nil ? KitWords.noCurrency : nil
+    }
+    words.endNote =
+      [main == ends ? nil : main.title.lowercased(with: clock.locale), noCurrency(main)]
+      .compactMap(\.self).nonEmpty?.joined(separator: ", ")
+    words.kept = notKnown == nil ? 0 : 1
     words.facts =
-      added.filter { $0 != main }.compactMap { column in
-        sum(column, withUnit: true).map { "\($0) \(column.title.lowercased(with: clock.locale))" }
-      } + [notKnown].compactMap(\.self)
+      [notKnown].compactMap(\.self)
+      + added.filter { $0 != main }.compactMap { column in
+        sum(column, withUnit: true).map { sum in
+          ["\(sum) \(column.title.lowercased(with: clock.locale))", noCurrency(column)]
+            .compactMap(\.self).joined(separator: ", ")
+        }
+      }
     words.detail = words.facts.nonEmpty?.joined(separator: " · ")
     return words
   }
@@ -294,6 +333,10 @@ struct TableWords {
         } else if hasScore {
           words.endNote = end.title.lowercased(with: clock.locale)
         }
+      }
+      if isUnsaid(row, end) {
+        words.endNote = [words.endNote, KitWords.noCurrency].compactMap(\.self)
+          .joined(separator: " · ")
       }
       // As in the table: what a row does not say is no empty place.
       if words.end == nil, words.score == nil, !words.isTotal { words.end = ListRowWords.nothing }
