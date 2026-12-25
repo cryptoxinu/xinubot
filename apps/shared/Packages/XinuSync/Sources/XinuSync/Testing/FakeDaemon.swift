@@ -592,10 +592,9 @@
         let request = try read(RulesApplyRequest.self, body)
         try said(request.messageId)
         return try json(TaskChangeAnswer(version: "\(request.version)-applied", gone: false))
-      case ("vault", "put-back"):
+      case ("vault", "put-back") where fields["valueOnly"] == .bool(true):
         // Under a line of code only the value goes back: the message stays as it is.
         let request = try read(VaultPutBackRequest.self, body)
-        guard request.valueOnly == true else { throw refusal(.invalidArgument) }
         return try json(["threadId": JSONValue.string(try said(request.messageId))])
       case ("vault", "use"):
         let request = try read(VaultUseRequest.self, body)
