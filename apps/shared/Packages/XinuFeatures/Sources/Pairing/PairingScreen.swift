@@ -1,6 +1,7 @@
 import Look
 import SwiftUI
 import XinuCompat
+import XinuProtocol
 import XinuSync
 
 /// The camera of the platform. It hands over each text it reads and nothing else: there is no field to paste into.
