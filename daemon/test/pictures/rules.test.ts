@@ -6,10 +6,15 @@ import { jobs } from '../../src/engine/registry.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { signed } from '../support/engine-start.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { modelOnSocket, ownFolder } from '../support/model-socket.ts';
+import { accountId } from '../support/sign-in.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { calls, then, uses } from '../documents/support/talk.ts';
 import { copied, page } from './support/eyes.ts';
-import { SEER, answers, pictureDaemon, saidIn } from './support/whole.ts';
+import { type Own, SEER, answers, pictureDaemon, saidIn } from './support/whole.ts';
+
+/** A model of the owner's own, which is blind. */
+const HOME: Own = { id: 'H', label: 'At home', slug: 'home', wire: 'openai_compatible', model: 'own' };
 
 /** What the owner has signed about a provider in the space Personal. */
 const entry = (d: WholeDaemon, slug: string, model: string, more: Record<string, unknown>): void =>
@@ -50,18 +55,28 @@ test('pictures.policy: a provider that may train on what it gets is never the on
 });
 
 test('pictures.policy: from a space that stays on this Mac no picture and none of its words leave', async (t) => {
-  // The model of the talk runs on this Mac and is blind, and the one that sees is elsewhere.
+  // The model of the talk is the owner's own, on a socket, and blind. The one that sees is elsewhere.
+  const socket = join(ownFolder(t), 'model.sock');
   const d = await pictureDaemon(
     t,
     [
       then((all) =>
         calls('look', { op: 'at', file: /file ([0-9a-f]{64})/.exec(all)?.[1] ?? '', question: 'Colour?' }),
       ),
-      answers('It has to stay here.'),
+      answers('It has to stay here.', 'home'),
     ],
-    { blind: true, signIns: [SEER] },
+    { blind: true, signIns: [HOME, { ...SEER, wire: 'openai' }] },
   );
-  entry(d, 'fake', 'main', { local: true, models: [{ model: 'main', role: 'primary' }] });
+  d.store.tx((tx) =>
+    tx
+      .prepare(
+        `UPDATE accounts SET config = json_set(json_remove(config, '$.provider.baseUrl', '$.provider.keyName'),
+           '$.provider.socket', ?, '$.provider.auth', 'none') WHERE id = ?`,
+      )
+      .run([socket, accountId(HOME.id)]),
+  );
+  entry(d, 'home', 'own', { socket, models: [{ model: 'own', role: 'primary' }] });
+  await modelOnSocket(t, socket, d.server);
   d.store.tx((tx) =>
     signed(tx, {
       ...{ kind: 'thing_setting', key: 'local_only.personal', value: true, at: d.host.clock.now() },
@@ -72,7 +87,7 @@ test('pictures.policy: from a space that stays on this Mac no picture and none o
   nowhere(d, blob);
   assert.deepEqual(
     d.script.seen.map((s) => s.provider),
-    ['fake', 'fake'],
+    ['home', 'home'],
   );
   assert.match(
     saidIn(d.script.seen[0]),
@@ -248,7 +263,7 @@ test('pictures.joined: the memory finds a picture, and a purge of its message ta
   assert.match(String(entries()[0]?.['text']), /harbour.*MERIDIAN 7/s);
   const [message] = d.rows("SELECT id FROM messages WHERE instr(blocks, 'board.png') > 0");
   const purger = d.host.port('purger');
-  const { items } = await purger.card([String(message?.['id'])]);
+  const { items } = await purger.card([String(message?.['id'])], '');
   assert.ok(
     items.some((i) => i.kind === 'picture'),
     JSON.stringify(items),
