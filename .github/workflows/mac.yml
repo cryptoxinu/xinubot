@@ -72,7 +72,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/2', '2/2']
+        part: ['1/3', '2/3', '3/3']
+    # Each part says so when its tests have passed; `mac` counts them.
+    outputs:
+      part_1: ${{ steps.tests.outputs.part_1 }}
+      part_2: ${{ steps.tests.outputs.part_2 }}
+      part_3: ${{ steps.tests.outputs.part_3 }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -82,12 +87,15 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
       # Every class of tests is in one of the parts; `tools/test/phone` makes sure of it.
-      - run: |
+      # The simulator is not started ahead: beside it the build took 17 minutes instead of 3 (Dec 25).
+      - id: tests
+        run: |
           only="$(node tools/src/phone-tests.ts "$PART")"
           # shellcheck disable=SC2086
           xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone $only \
             -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE" \
             -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
+          echo "part_${PART%/*}=$PART" >> "$GITHUB_OUTPUT"
 
   shared:
     needs: changes
@@ -172,6 +180,7 @@ jobs:
           CHANGED: ${{ needs.changes.outputs.changed }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          PHONE: ${{ needs.phone.outputs.part_1 }} ${{ needs.phone.outputs.part_2 }} ${{ needs.phone.outputs.part_3 }}
         run: |
           echo "changed: $CHANGED; draft: $DRAFT; $RESULTS"
           # GitHub takes a skipped check for one that passed. This one runs always, and a draft that was not tried is red.
@@ -182,3 +191,8 @@ jobs:
           for result in $RESULTS; do
             [ "$result" = success ] || { [ "$CHANGED" = false ] && [ "$result" = skipped ]; } || exit 1
           done
+          # A part that is missing or tried nothing leaves the result of `phone` green.
+          if [ "$CHANGED" != false ] && [ "$PHONE" != '1/3 2/3 3/3' ]; then
+            echo "::error::not every part of the phone's tests has passed: $PHONE"
+            exit 1
+          fi
