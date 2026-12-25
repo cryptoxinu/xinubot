@@ -1,4 +1,5 @@
 // Plays the ten-turn trace of the agent loop on the real providers, in the workflow `live.yml` alone. It costs money.
+import { keepLive, sharesFound } from '../../src/live-results.ts';
 import { PROVIDERS } from '../models/providers.ts';
 import { type TraceReport, passedAll, playTrace, table } from './trace.ts';
 
@@ -12,6 +13,7 @@ const providers = PROVIDERS.map((spec) => {
   if (key === '') throw new Error(`the environment "live" has no secret ${name}`);
   return { spec, key };
 });
+const startedAt = new Date().toISOString();
 const reports: TraceReport[] = [];
 // One after the other: a process holds one daemon at a time.
 for (const { spec, key } of providers) {
@@ -33,4 +35,5 @@ for (const { spec, key } of providers) {
   }
 }
 console.log(table(reports));
+keepLive('cache-share', sharesFound(reports), startedAt);
 process.exitCode = passedAll(reports) ? 0 : 1;

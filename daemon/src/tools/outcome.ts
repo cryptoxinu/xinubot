@@ -1,6 +1,8 @@
-import type { ErrorCode, Json } from '@xinu/proto';
+import type { ActionState, ErrorCode, Json } from '@xinu/proto';
+import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { type Action, EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
 import { NeverBegun, Stopped } from './limits.ts';
 import type { StoredResult } from './stored.ts';
@@ -64,8 +66,7 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
  * The one way from a stored action to what the model reads. The row decides; what the tool said counts only where it
  * agrees with the row, so a call reads the same at once, after a crash and in the next run.
  */
-export function told(a: Action, ran: Outcome | null): Outcome {
-  const row = outcomeOf(a);
+export function told(a: Action, ran: Outcome | null, row = outcomeOf(a)): Outcome {
   if (ran === null) return row;
   if (a.state === 'failed') return ran.applied === false ? ran : row;
   if (a.state !== 'confirmed') return row;
@@ -84,6 +85,49 @@ export const sendsItself = (): Outcome => ({
   ),
   isError: false,
 });
+
+/**
+ * The tool made it and the process ended before the wait for its card was noted. The card still stands and sends it, so
+ * whoever hears "it was not done" would make it a second time.
+ */
+const onItsCard = (): Outcome => ({
+  ...said(
+    'this has not gone out yet. It stands on a card of the owner and goes out from there; do not make this call again',
+  ),
+  isError: false,
+});
+
+/** One send came to nothing, and the owner still has the draft: "it was not done" alone would make the model write it anew. */
+const draftStands = (a: Action): Outcome => ({
+  ...said(
+    `this send did not happen${because(a)}. Its draft is still on a card of the owner, who can change it, send it or put it away there; do not write it again`,
+  ),
+  isError: false,
+});
+const NOT_SENT: ReadonlySet<ActionState> = new Set(['refused', 'expired', 'superseded', 'failed']);
+
+/**
+ * How an action stands, from rows alone, for the run that goes on after a wait and for the one that comes after an end. What
+ * the engine sends from a card is over only when that card is: `wait` names its draft, where the step has kept it.
+ */
+export function standing(r: Pick<Tx, 'prepare'>, a: Action, wait?: ToolWait): Outcome {
+  if (!sentByEngine(a)) return outcomeOf(a);
+  if (a.state === 'proposed' || a.state === 'approved') return onItsCard();
+  return NOT_SENT.has(a.state) && hasOpenDraft(r, a, wait) ? draftStands(a) : outcomeOf(a);
+}
+
+/** By the draft itself, or by the action that it or its card had last. */
+function hasOpenDraft(r: Pick<Tx, 'prepare'>, a: Action, wait?: ToolWait): boolean {
+  const draftId = wait?.needs === 'draft_review' ? wait.draftId : '';
+  const found = r
+    .prepare(
+      `SELECT 1 AS n FROM drafts d JOIN cards c ON c.id = d.card_id
+       WHERE (d.id = ?1 OR d.action_id = ?2 OR c.action_id = ?2)
+         AND c.state = 'open' AND d.state NOT IN ('sent', 'discarded', 'expired') LIMIT 1`,
+    )
+    .get([draftId, a.id]);
+  return found !== undefined;
+}
 
 export function fieldsOf(args: unknown): { op: string; rest: Json } {
   if (typeof args !== 'object' || args === null || Array.isArray(args)) return { op: '', rest: args as Json };
@@ -114,18 +158,30 @@ export const called = (stepId: string, r: StoredResult): Called => ({
   ...(r.unsupported === undefined ? {} : { unsupported: r.unsupported }),
 });
 
+const because = (a: Action): string => (a.stateReason === undefined ? '' : ` (${a.stateReason})`);
+
 /** An action as its row alone tells of it, when no result of the tool is at hand. */
-export function outcomeOf(a: Action): Outcome {
-  const reason = a.stateReason === undefined ? '' : ` (${a.stateReason})`;
+function outcomeOf(a: Action): Outcome {
   switch (a.state) {
     case 'confirmed':
       return { ...said(`done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}`), isError: false };
     case 'refused':
       return said('the owner has refused this');
     case 'expired':
-      return refused('approval_expired', 'the owner did not answer in time, so it was not done');
+      // What the backup had as waiting can have gone out after it was made.
+      if (a.stateReason === 'restore')
+        return refused(
+          'outcome_unknown',
+          'the data was restored from a backup, and nobody knows whether this was done after that backup was made; it is not done by itself now, so ask the owner before you do it again',
+        );
+      return refused(
+        'approval_expired',
+        byOwner(a)
+          ? 'the owner had allowed it, but its time ran out first, so it was not done'
+          : 'the owner did not answer in time, so it was not done',
+      );
     case 'superseded':
-      return refused('superseded', `things have changed since, so it was not done${reason}`);
+      return refused('superseded', `things have changed since, so it was not done${because(a)}`);
     case 'failed':
       return refused('tool_failed', 'it was not done');
     case 'proposed':
