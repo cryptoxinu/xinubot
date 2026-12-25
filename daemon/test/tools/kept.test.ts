@@ -7,11 +7,16 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { jobs } from '../../src/engine/registry.ts';
+import { retentionModule } from '../../src/retention/module.ts';
+import { noteNight } from '../../src/retention/night.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { words } from '../support/core-tools.ts';
@@ -139,6 +144,44 @@ test('kept.runs_later: what holds when it is judged must hold when it is written
   });
 });
 
+test('kept.approved: what stood there is kept too when the owner said yes to the change', async (t) => {
+  const asked = async (x: Papers, name: string, next: string) => {
+    const w = await x.p.atWork();
+    const c = await x.write(w, name, next);
+    assert.equal(c.wait?.needs, 'approval', words(c));
+    return x.answer(w, c);
+  };
+  await t.test('a program goes back with Undo, and can still be run', async (t) => {
+    const x = await papers(t);
+    x.put('papers/run.sh', 'echo old\n');
+    chmodSync(x.path('run.sh'), 0o755);
+    assert.equal((await asked(x, 'run.sh', 'echo new\n')).isError, false);
+    assert.equal(textOf(x.path('run.sh')), 'echo new\n');
+    assert.deepEqual([x.rows().length, x.rows()[0]?.['old_blob']], [1, digest('echo old\n')]);
+    assert.match(
+      textAt(x.notices('files_changed')[0]?.body ?? {}, 'text'),
+      /^Changed Papers\/run\.sh\. Undo puts back/,
+    );
+    await x.undo();
+    assert.equal(textOf(x.path('run.sh')), 'echo old\n');
+    assert.notEqual(statSync(x.path('run.sh')).mode & 0o100, 0);
+  });
+  await t.test('a file that was not there, and the same bytes again, leave no version', async (t) => {
+    const x = await papers(t);
+    await asked(x, 'run.sh', 'echo new\n');
+    await asked(x, 'run.sh', 'echo new\n');
+    assert.deepEqual([textOf(x.path('run.sh')), x.rows()], ['echo new\n', []]);
+  });
+  await t.test('with no room it is written, since the owner said yes, and the bot says so', async (t) => {
+    const x = await papers(t);
+    x.put('papers/run.sh', 'echo old\n');
+    t.mock.method(x.p.port('fileParts').kept, 'hasRoomFor', () => false);
+    const c = await asked(x, 'run.sh', 'echo new\n');
+    assert.deepEqual([textOf(x.path('run.sh')), x.rows()], ['echo new\n', []]);
+    assert.match(words(c), /The version before is not kept/);
+  });
+});
+
 test('kept.first: what cannot be kept is not written', async (t) => {
   const x = await papers(t);
   x.put('papers/a.txt', 'old');
@@ -259,10 +302,42 @@ test('kept.undo', async (t) => {
     x.p.tx((tx) => {
       kept.expire(tx);
     });
+    assert.equal(x.rows().length, 1, 'no night has counted since');
+    noteNight({ store: () => x.p.f.store ?? assert.fail() }, x.p.clock.now(), x.p.clock.now());
+    x.p.tx((tx) => {
+      kept.expire(tx);
+    });
     assert.deepEqual([refs(x, digest('one')), x.rows().length], [before - 1, 0]);
     assert.equal(x.notices('files_changed')[0]?.state, 'resolved');
     assert.equal(textOf(x.path('a.txt')), 'two');
   });
+});
+
+test('kept.clock: a clock that is ahead for a while takes no version from before (OA-11)', async (t) => {
+  const x = await papers(t, { more: (root) => [retentionModule({ dir: dataDir(root) })] });
+  const run = async (name: string): Promise<void> => {
+    await (jobs.get(name) ?? assert.fail(name)).fn();
+  };
+  const night = async (): Promise<void> => {
+    await x.p.clock.jump(DAY);
+    await run('retention');
+    await run('core-tools.upkeep');
+  };
+  x.put('papers/a.txt', 'one');
+  isFree(await x.write(await x.p.atWork(), 'a.txt', 'two'));
+  await run('retention');
+  await night();
+  const real = x.p.clock.now();
+  await x.p.clock.jump(365 * DAY);
+  await run('core-tools.upkeep');
+  assert.equal(x.rows().length, 1, 'before a night');
+  await run('retention');
+  await run('core-tools.upkeep');
+  assert.equal(x.rows().length, 1, 'after the first night');
+  await x.p.clock.jump(real - x.p.clock.now());
+  await night();
+  await x.undo();
+  assert.equal(textOf(x.path('a.txt')), 'one', 'and it goes back');
 });
 
 test('kept.stays_untrusted: no change and no undo makes a file of the owner trusted', async (t) => {

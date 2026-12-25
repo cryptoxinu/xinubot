@@ -14,6 +14,7 @@ import {
 import { epochOf, findRun, readAction, runsWhere } from '../../src/engine/rows.ts';
 import type { HostProbe } from '../../src/engine/types.ts';
 import type { DaemonModule, Host, ModuleEntry, Running } from '../../src/host.ts';
+import { noteSigned } from '../../src/policy/signed-items.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import { Counting } from './counting.ts';
@@ -39,8 +40,8 @@ export function fixtureEffects(
   const common = {
     tool: 'fixture',
     timeoutMs: o.timeoutMs ?? 20_000,
-    run: (_: Action, key: string, __: AbortSignal, payload: Uint8Array) =>
-      service.effect(key, decoder.decode(payload), now()),
+    run: (_: Action, key: string, signal: AbortSignal, payload: Uint8Array) =>
+      service.effect(key, decoder.decode(payload), now(), signal),
     lookup: (a: Action) => service.look(a.id),
     precheck: (a: Action) => o.precheck?.(a) ?? Promise.resolve(),
   };
@@ -425,10 +426,11 @@ export function signed(
       ? signLimit(by, { key, ...(value as { ceilingMicro: number }), epoch, at })
       : signItem(by, { ...item, epoch });
   putItem(t, { ...item, signature });
+  noteSigned(t, item, JSON.parse(signature) as { body: string });
 }
 
 /** The device that signs what the owner sets, and that the database has enrolled. */
-const owner = newSigner('dev_00000000000000000000000000');
+export const owner = newSigner('dev_00000000000000000000000000');
 export function ownerOf(t: Tx): Signer {
   const there = t.prepare('SELECT 1 AS n FROM approval_keys WHERE key_id = ?').get([owner.keyId]);
   if (there === undefined) enrol(t, owner, { at: 0 });

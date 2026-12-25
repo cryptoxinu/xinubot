@@ -91,6 +91,85 @@ private struct Spy: NamespaceHandling {
     }
     await wire.close()
   }
+
+  /// `make-rules-script.ts` makes the script, and the twin in the tests of the daemon goes through it too.
+  @Test func rulesAreRememberedAsTheTwinDoes() async throws {
+    let script = try JSONDecoder().decode(
+      JSONValue.self, from: repoFile("daemon/test/helper/rules.json")
+    ).fields
+    let cases = script["cases"]!.items!.map(\.fields)
+    #expect(cases.count > 15)
+    for one in cases {
+      let host = try TestHost()
+      #expect(script["start"] == .integer(Int64(host.clock.now().millis)))
+      func learn(_ key: [String: JSONValue]) throws {
+        try host.state.change { state in
+          let device = key["deviceId"]!.text!
+          state.devices[device] = .init(name: "a", kind: "phone", signPub: key["pub"]!.text!)
+          state.keys[key["keyId"]!.text!] = .init(
+            deviceId: device, pub: key["pub"]!.text!, state: .active, way: .host)
+        }
+      }
+      try host.state.change { $0.epoch = 7 }
+      for key in script["keys"]!.items!.map(\.fields) { try learn(key) }
+      #expect(script["epoch"] == .integer(7))
+      if let fill = one["fill"]?.fields { try self.fill(host, fill) }
+      let wire = Wire(host.service)
+      try await wire.greet()
+      var passed: Int64 = 0
+      for (n, step) in one["steps"]!.items!.map(\.fields).enumerated() {
+        let at = Comment(rawValue: "\(one["name"]!.text!), step \(n)")
+        if case .integer(let millis)? = step["at"] {
+          host.clock.advance(Double(millis - passed) / 1000)
+          passed = millis
+        }
+        if step["learns"] != nil { try learn(script["late"]!.fields) }
+        if step["prunes"] != nil {
+          try PolicyRules(state: host.state).prune(now: host.clock.now())
+        }
+        let answer = try await wire.call(step["method"]!.text!, step["params"]!)
+        #expect(answer.object("result")["verdict"] == step["verdict"], at)
+        let known = try await wire.call("system.policy_known", .object([:]))
+        #expect(withoutFill(known["result"]) == step["known"], at)
+      }
+      await wire.close()
+    }
+  }
+
+  /// Closes `rules` rules, each naming `names` bodies. Without names they go into the state at once, as each change of it
+  /// is stored for itself.
+  private func fill(_ host: TestHost, _ fill: [String: JSONValue]) throws {
+    guard case .integer(let rules)? = fill["rules"], case .integer(let names)? = fill["names"]
+    else {
+      Issue.record("a fill without numbers")
+      return
+    }
+    if names == 0 {
+      try host.state.change { state in
+        for n in 0..<rules {
+          state.policyRules?["thing_setting fill.\(n)"] = .init(
+            epoch: 7, revision: 0, digest: "", removed: false, closed: .rule)
+        }
+      }
+      return
+    }
+    for n in 0..<rules {
+      let bodies = (0..<names).map { sha256Hex("\(n)-\($0)") }
+      let said = try PolicyRules(state: host.state).closed(
+        PolicyClosed(
+          kind: .thingSetting, key: "fill.\(n)",
+          earlier: SignedEarlier(epoch: 7, revision: 0, bodies: bodies)),
+        now: host.clock.now())
+      #expect(said == .current)
+    }
+  }
+  private func withoutFill(_ known: JSONValue?) -> JSONValue? {
+    guard case .object(var fields)? = known, case .array(let rules)? = fields["rules"] else {
+      return known
+    }
+    fields["rules"] = .array(rules.filter { $0.fields["key"]?.text?.hasPrefix("fill.") != true })
+    return .object(fields)
+  }
 }
 
 @Suite("schema-fuzz") struct SchemaFuzzTests {

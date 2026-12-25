@@ -28,6 +28,11 @@ export {
   setUnattendedGate,
 } from './registries.ts';
 
+export { purgeRule } from './closed.ts';
+export { blankDenial } from './untold.ts';
+
+import type { HostRules, PolicyHost } from './host-rules.ts';
+
 declare module '../host.ts' {
   interface PortMap {
     policy: Policy;
@@ -45,5 +50,9 @@ declare module '../host.ts' {
     automationDigests: AutomationDigests;
     /** L08: what `work` attaches to the trust feed as `host`. */
     hostTrust: (c: TrustChange) => Promise<void>;
+    /** L08: what keeps the newest signed rule of each kind and key outside this process. */
+    policyHost: PolicyHost;
+    /** Asked before any other part reads what the owner has signed. */
+    hostRules: Pick<HostRules, 'ask' | 'tell' | 'heard'>;
   }
 }

@@ -1,3 +1,4 @@
+import AppKit
 import CoreImage
 import DaemonHost
 import Foundation
@@ -246,6 +247,22 @@ import Testing
     let reader = CIDetector(ofType: CIDetectorTypeQRCode, context: nil)
     let found = reader?.features(in: big).compactMap { ($0 as? CIQRCodeFeature)?.messageString }
     #expect(found == [text])
+  }
+
+  /// The window itself: the no of the phone reaches it as the end of its task.
+  @Test @MainActor func theWindowForANewDeviceClosesWithItsQuestion() async throws {
+    let question = OwnerQuestion.pair(
+      name: "A phone", kind: "phone", digits: "123456", canApprove: true)
+    let title = try #require(NewDevice(question)).title
+    func isOpen() -> Bool {
+      NSApplication.shared.windows.contains { $0.title == title && $0.isVisible }
+    }
+    let asked = Task { try await OwnerWindow().confirm(question) }
+    for _ in 0..<1000 where !isOpen() { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(isOpen())
+    asked.cancel()
+    await #expect(throws: CancellationError.self) { try await asked.value }
+    #expect(!isOpen())
   }
 
   @Test func onlyANewDeviceShowsDigits() {
