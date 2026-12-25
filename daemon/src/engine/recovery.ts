@@ -82,7 +82,8 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   const until = t.prepare('SELECT lease_until FROM runs WHERE id = ?').get([run.id])?.['lease_until'];
   const down = typeof until === 'number' ? Math.max(0, now - (until - LEASE_MS)) : 0;
   const deadline = run.deadlineAt === undefined ? null : run.deadlineAt + down;
-  if (deadline !== null && deadline <= now) {
+  // One in legs closes its leg at its next step, and so writes down how far it came.
+  if (deadline !== null && deadline <= now && run.leg === undefined) {
     endRun(e, t, run, timeUp(run));
     return null;
   }

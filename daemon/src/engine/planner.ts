@@ -3,6 +3,7 @@ import { ceilingOf, runCeiling } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { isNews } from './links.ts';
+import { mandateGate } from './registry.ts';
 import { findRun } from './rows.ts';
 import type { Run, RunPlan, RunPlanner } from './types.ts';
 import { ALL, spent } from './usage.ts';
@@ -28,11 +29,14 @@ export class Planning {
     const parent = run.parentId === undefined ? null : findRun(t, run.parentId);
     if (parent !== null) mode = strictest(mode, parent.mode);
     if (run.automation !== undefined) mode = strictest(mode, 'ask');
-    if (run.link === undefined || isNews(run)) return { ...plan, mode };
+    if (run.link === undefined || isNews(run))
+      return { ...plan, mode, ...(mandateGate()?.of(t, run) == null ? {} : { inLegs: true }) };
     // The mode and the money that it was given when it was made hold, however long ago that was.
     const { budgetMicro } = run;
     return {
       ...plan,
+      // What another run began is one leg, and its limit ends it (R-506, point 5).
+      inLegs: false,
       mode: strictest(strictest(mode, run.mode), 'ask'),
       budgetMicro: budgetMicro === 0 ? plan.budgetMicro : Math.min(plan.budgetMicro, budgetMicro),
     };

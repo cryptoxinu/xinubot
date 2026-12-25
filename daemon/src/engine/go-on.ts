@@ -1,0 +1,315 @@
+import type { CardRecord, Labels, NoticeAction, NoticeCard } from '@xinu/proto';
+import { ceilingOf } from '../policy/signed-items.ts';
+import { type Tx, openOf } from '../store/index.ts';
+import { LIMIT_WORDS, type Refused, dollars, runLimit } from './budget.ts';
+import { cancelTree, finishStops } from './cancel.ts';
+import type { Engine } from './engine.ts';
+import { putNotice } from './health.ts';
+import { closeLeg, legsOf, openLeg, presentLeg, worstLeg } from './legs.ts';
+import { legOf } from './limits.ts';
+import { wasStopped } from './links.ts';
+import { longWorkNews, mandateGate } from './registry.ts';
+import { findRun, isPaused, readRun } from './rows.ts';
+import type { End } from './run-end.ts';
+import { pushInput, storedInputs, writeInputs } from './run-states.ts';
+import { saidLimits } from './said-limits.ts';
+import { type HoldReason, PROVIDER, type ResumedBy, type Run } from './types.ts';
+import { ALL, ofTree, settled, spent } from './usage.ts';
+import type { Wait } from './waits.ts';
+import { dayOf, ownerZone } from './zone.ts';
+
+// How long work goes on, or waits for the owner (L87, rules 4, 5 and 15). All of it is decided from rows, by code.
+
+type Reader = Pick<Tx, 'prepare'>;
+
+const HOUR_MS = 60 * 60_000;
+/** What long work has without a word of the owner, and what "Go on" gives it again. */
+export const LEG_DEADLINE_MS = 8 * HOUR_MS;
+export const LONGEST_MS = 24 * HOUR_MS;
+/** The code of the one card with which it waits. */
+export const LONG_WORK = 'long_work_waits';
+const TASK_CHARS = 60;
+const DOLLAR = 1_000_000;
+
+/** When its time is over. The time that it waits for the owner does not count, unless they named the hour. */
+function deadlineNow(r: Reader, run: Run, now: number): number {
+  const row = r.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([run.id]);
+  const since = row?.['waiting_since'];
+  const waited = typeof since === 'number' && run.waitRef !== PROVIDER ? Math.max(0, now - since) : 0;
+  return Math.min((run.deadlineAt ?? Infinity) + waited, run.untilAt ?? Infinity);
+}
+export const isOverdue = (r: Reader, run: Run, now: number): boolean => deadlineNow(r, run, now) <= now;
+
+/** What the refused request, or one more leg like the dearest so far, would take. */
+function needed(r: Reader, run: Run): number {
+  if (presentLeg(r, run)?.endedBy !== undefined) return worstLeg(r, run.id);
+  const refused = storedInputs(r, run.id).findLast((i) => i.kind === 'limit');
+  return refused?.amountMicro ?? 0;
+}
+
+/**
+ * Why a run in legs may not go on; null when it may (rule 4). `asked`: the owner has said that it shall, which counts for
+ * one leg more after one that brought nothing, and for nothing else.
+ */
+export function whyNot(e: Engine, r: Reader, run: Run, asked: boolean): HoldReason | null {
+  const held = isPaused(r) ? 'paused' : (mandateGate()?.stands(r, run) ?? null);
+  if (held !== null) return held;
+  if (isOverdue(r, run, e.clock.now())) return 'deadline';
+  const legs = legsOf(r, run.id);
+  const last = legs.find((l) => l.leg === legOf(run));
+  if (last?.endedBy !== undefined && !asked) {
+    const before = legs.findLast((l) => l.leg < last.leg);
+    const isStuck = last.endedBy === 'repeated_call' || last.endedBy === 'failure_limit';
+    if (isStuck || last.digest === undefined || last.digest === before?.digest) return 'no_progress';
+  }
+  return e.budget.hasRoom(r, run.id, needed(r, run)) ? null : 'budget';
+}
+export const hasAsked = (r: Reader, runId: string): boolean =>
+  storedInputs(r, runId).some((i) => i.kind === 'go_on');
+
+// -- What the owner said
+
+/** Everything that this run may still spend today, with what it has spent. */
+function mostToday(r: Reader, run: Run, now: number): number {
+  const day = ceilingOf(r, 'day');
+  if (day === null) return Infinity;
+  const today = { ...ALL, period: dayOf(now, ownerZone(r)) };
+  return Math.max(0, day - spent(r, today)) + spent(r, ofTree(run.id));
+}
+
+/**
+ * Takes the money and the hour from messages of the owner's (rule 15). It is called with the messages that this run reads,
+ * so the words of a page, of a file or of a model never get here.
+ */
+export function takeSaid(e: Engine, t: Tx, run: Run, messageIds: readonly string[]): void {
+  if (run.leg === undefined) return;
+  const zone = ownerZone(t);
+  for (const id of messageIds) {
+    const own = wordsOf(e, t, id);
+    if (own === null) continue;
+    const said = saidLimits(own.text, own.at, zone);
+    if (said.micro !== undefined && !(said.onlyLess === true && said.micro >= readRun(t, run.id).budgetMicro))
+      t.prepare('UPDATE runs SET budget_micro = ? WHERE id = ?').run([
+        ...[Math.min(said.micro, mostToday(t, run, e.clock.now())), run.id],
+      ]);
+    if (said.until !== undefined)
+      t.prepare('UPDATE runs SET deadline_at = ?, until_at = ? WHERE id = ?').run([
+        ...[said.until, said.until, run.id],
+      ]);
+  }
+}
+/** Whether the day had less left than the most that they named last. */
+function wasCut(e: Engine, r: Reader, run: Run): boolean {
+  const said = ownersOf(r, run).flatMap((id) => {
+    const own = wordsOf(e, r, id);
+    const { micro, onlyLess } = own === null ? {} : saidLimits(own.text, own.at, 'UTC');
+    return micro === undefined || onlyLess === true ? [] : [micro];
+  });
+  return (said.at(-1) ?? 0) > runLimit(r, run);
+}
+const wordsOf = (e: Engine, r: Reader, messageId: string): { text: string; at: number } | null =>
+  e.h.optional('planner')?.words?.(r, messageId) ?? null;
+const ownersOf = (r: Reader, run: Run): string[] =>
+  r
+    .prepare("SELECT id FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id")
+    .all([run.id])
+    .map((m) => String(m['id']));
+const unreadOf = (r: Reader, run: Run, since = 0): string[] =>
+  r
+    .prepare(
+      `SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL AND created_at >= ? ORDER BY id`,
+    )
+    .all([run.threadId, since])
+    .map((m) => String(m['id']));
+
+const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
+const cut = (s: string, chars: number): string => {
+  const text = [...flat(s)];
+  return text.length <= chars ? text.join('') : `${text.slice(0, chars - 1).join('').trimEnd()}…`;
+};
+/** The start of what the owner asked for, in their own words. */
+function taskWords(e: Engine, r: Reader, run: Run): string {
+  for (const id of ownersOf(r, run)) {
+    const own = wordsOf(e, r, id);
+    if (own !== null && flat(own.text) !== '') return cut(own.text, TASK_CHARS);
+  }
+  return 'Long work';
+}
+
+// -- One line for each leg
+
+/** Tells the owner of a leg that is over (rule 6). The first line says so when their limit was cut to what the day has. */
+export function tellLeg(e: Engine, t: Tx, run: Run, line: string): void {
+  const limitMicro = runLimit(t, run);
+  const cutTo =
+    legOf(run) === 1 && wasCut(e, t, run)
+      ? `The limit is ${dollars(limitMicro)}, which is all that is left of today. `
+      : '';
+  t.append({
+    ...{ type: 'run.leg', threadId: run.threadId },
+    payload: {
+      ...{ runId: run.id, leg: legOf(run), line: cut(cutTo + line, 400), task: taskWords(e, t, run) },
+      ...{ spentMicro: settled(t, ofTree(run.id)), limitMicro },
+      startedAt: legsOf(t, run.id)[0]?.startedAt ?? run.createdAt,
+      ...(run.deadlineAt === undefined
+        ? {}
+        : { deadlineAt: Math.min(run.deadlineAt, run.untilAt ?? Infinity) }),
+    },
+  });
+}
+const lastLine = (r: Reader, run: Run): string | null => {
+  const row = r
+    .prepare(
+      `SELECT json_extract(payload, '$.line') AS line FROM events
+       WHERE thread_id = ? AND type = 'run.leg' AND json_extract(payload, '$.runId') = ? ORDER BY seq DESC LIMIT 1`,
+    )
+    .get([run.threadId, run.id]);
+  return typeof row?.['line'] === 'string' ? row['line'] : null;
+};
+
+/** What the end of a run leaves of its legs: the last one is closed, and of long work there is a last line. */
+export function endLegs(e: Engine, t: Tx, was: Run, ended: Run): void {
+  if (was.leg === undefined) return;
+  closeLeg(t, was, 'end', e.clock.now());
+  dropHold(t, was.id);
+  if (was.leg === 1) return;
+  const isStopped = wasStopped({ state: ended.state, reason: ended.stateReason });
+  const isDone = ended.state === 'succeeded' || ended.state === 'nothing_to_do';
+  tellLeg(e, t, was, isDone ? 'The work is over.' : isStopped ? 'Stopped.' : 'It ended before it was done.');
+  if (!isStopped) longWorkNews()?.(t, { kind: 'ended', runId: was.id, threadId: was.threadId });
+}
+
+// -- Waiting for the owner
+
+const WHY: Readonly<Record<Exclude<HoldReason, 'budget'>, string>> = {
+  deadline: 'Its time is over. “Go on” gives it 8 hours more.',
+  no_progress: 'The last stretch brought nothing new, so it does not go on by itself.',
+  paused: 'The standing order behind it is on hold. It goes on when that does.',
+  mandate: 'The standing order behind it is no longer in force.',
+};
+const time = (ms: number): string => {
+  const minutes = Math.max(1, Math.round(ms / 60_000));
+  const [h, m] = [Math.floor(minutes / 60), minutes % 60];
+  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
+};
+
+/** What the owner would sign so that it goes on: whole dollars, with room for two legs like the dearest. */
+function raised(r: Reader, run: Run, no: Refused): NoticeCard['raise'] {
+  if (no.limit !== 'run' && no.limit !== 'day' && no.limit !== 'month') return undefined;
+  const wanted = Math.max(no.spent + 2 * needed(r, run), no.ceiling + DOLLAR);
+  return {
+    ...{ limit: no.limit, ceilingMicro: Math.ceil(wanted / DOLLAR) * DOLLAR },
+    ...(no.limit === 'run' ? { runId: run.id } : {}),
+  };
+}
+
+const HOLDS = `SELECT id FROM cards WHERE run_id = ? AND kind = 'notice' AND state = 'open'
+  AND json_extract(body, '$.code') IN (SELECT value FROM json_each(?))`;
+function dropCards(t: Tx, runId: string, codes: readonly string[]): void {
+  for (const c of t.prepare(HOLDS).all([runId, JSON.stringify(codes)]))
+    t.updateCard(String(c['id']), { state: 'resolved', resolvedBy: null });
+}
+export const dropHold = (t: Tx, runId: string): void => dropCards(t, runId, [LONG_WORK]);
+
+/**
+ * The one card with which long work waits (rule 5). `null`: the engine has told of a limit that was never set, and that
+ * card is the one.
+ */
+export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | null {
+  const no = why === 'budget' ? e.budget.refusal(t, run.id, needed(t, run)) : null;
+  dropHold(t, run.id);
+  if (no !== null && no.ceiling === 0 && (no.limit === 'day' || no.limit === 'month')) return null;
+  dropCards(t, run.id, ['budget_reached']);
+  const legs = legsOf(t, run.id);
+  const began = legs[0]?.startedAt ?? run.createdAt;
+  const line = lastLine(t, run);
+  const raise = no === null ? undefined : raised(t, run, no);
+  const text = [
+    `“${taskWords(e, t, run)}” waits for you after ${time(e.clock.now() - began)}.`,
+    ...(line === null ? [] : [`So far: ${line}`]),
+    `It has spent ${dollars(settled(t, ofTree(run.id)))} of ${dollars(runLimit(t, run))}.`,
+    why === 'budget'
+      ? no === null
+        ? 'There is not enough left for it.'
+        : `${LIMIT_WORDS[no.limit]} has too little left for one more stretch: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`
+      : WHY[why],
+  ].join(' ');
+  const goes: NoticeAction[] =
+    why === 'deadline' || why === 'no_progress' ? ['go_on'] : raise === undefined ? [] : ['raise'];
+  const labels = t.prepare('SELECT labels FROM threads WHERE id = ?').get([run.threadId])?.['labels'];
+  const id = putNotice(t, {
+    ...{ code: LONG_WORK, text, actions: [...goes, 'stop_here'], threadId: run.threadId, runId: run.id },
+    labels: JSON.parse(String(labels)) as Labels,
+    ...(raise === undefined ? {} : { raise }),
+  });
+  if (id !== null) longWorkNews()?.(t, { kind: 'waits', runId: run.id, threadId: run.threadId, cardId: id });
+  return id;
+}
+
+/** After the owner's word: as much time again as long work has, and no hour named before counts any more. */
+function moreTime(t: Tx, run: Run, now: number): void {
+  t.prepare('UPDATE runs SET deadline_at = ?, until_at = NULL, waiting_since = ? WHERE id = ?').run([
+    ...[now + LEG_DEADLINE_MS, now, run.id],
+  ]);
+}
+
+/**
+ * What becomes of a run in legs that waits with `limit`: it goes on, it ends, or it waits on (null). What the owner writes
+ * is their word that it shall. When that is not enough, as with money, the run is over and their words begin the next one,
+ * so that nothing they write stays unanswered.
+ */
+export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy } | { end: End } | null {
+  const now = e.clock.now();
+  const since = Number(t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([was.id])?.['waiting_since']);
+  if (w.ref === PROVIDER) {
+    if (unreadOf(t, was, since).length > 0) return { by: 'owner_message' };
+    return w.until !== null && w.until <= now ? { by: 'limit' } : null;
+  }
+  const unread = unreadOf(t, was);
+  takeSaid(e, t, was, unread);
+  const asked = unread.length > 0 || hasAsked(t, was.id);
+  if (asked && isOverdue(t, readRun(t, was.id), now)) moreTime(t, was, now);
+  const run = readRun(t, was.id);
+  const why = whyNot(e, t, run, asked);
+  if (why === null) {
+    if (asked && !hasAsked(t, run.id)) pushInput(t, run, { kind: 'go_on' });
+    dropHold(t, run.id);
+    return { by: unread.length > 0 ? 'owner_message' : 'limit' };
+  }
+  if (unread.length > 0 || (w.until !== null && w.until <= now))
+    return { end: { state: 'out_of_budget', reason: why } };
+  if (why !== w.ref) {
+    t.prepare('UPDATE runs SET wait_ref = ? WHERE id = ?').run([why, run.id]);
+    showHold(e, t, run, why);
+  }
+  return null;
+}
+
+/** The buttons of that card, in the transaction of the tap. A limit is raised by a signature alone, and never here. */
+export function answerHold(e: Engine, t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void {
+  const run = card.runId === undefined ? null : findRun(t, card.runId);
+  t.updateCard(card.id, { state: 'resolved', resolvedBy: by });
+  if (run?.state !== 'needs_owner' || run.needs !== 'limit') return;
+  if (action === 'go_on') {
+    pushInput(t, run, { kind: 'go_on' });
+    openOf(t).afterCommit.push(() => e.queue.pulse());
+    return;
+  }
+  const stopped = cancelTree(e, t, run, by);
+  openOf(t).afterCommit.push(() => void finishStops(e, stopped));
+}
+
+/** The next leg of this run, which the caller has decided on. */
+export function openNext(e: Engine, t: Tx, run: Run): number {
+  const now = e.clock.now();
+  closeLeg(t, run, 'step_limit', now);
+  const leg = legOf(run) + 1;
+  t.prepare('UPDATE runs SET leg = ?, recoveries = 0 WHERE id = ?').run([leg, run.id]);
+  openLeg(t, run.id, leg, now);
+  writeInputs(
+    t,
+    run.id,
+    storedInputs(t, run.id).filter((i) => i.kind !== 'go_on' && i.kind !== 'limit'),
+  );
+  return leg;
+}

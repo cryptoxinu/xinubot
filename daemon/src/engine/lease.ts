@@ -3,9 +3,21 @@ import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
+import {
+  LEG_DEADLINE_MS,
+  LONGEST_MS,
+  endOfHold,
+  hasAsked,
+  isOverdue,
+  showHold,
+  takeSaid,
+  tellLeg,
+  whyNot,
+} from './go-on.ts';
+import { closeLeg, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
-import { ANSWER_NOW, hearsOwner, isBelow, timeUp } from './links.ts';
-import { automationGate, linkHooks } from './registry.ts';
+import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
+import { automationGate, linkHooks, mandateGate } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
@@ -14,7 +26,10 @@ import {
   type Action,
   type InputEvent,
   LeaseLost,
+  type LegEnd,
   LegEnded,
+  type Legs,
+  PROVIDER,
   type ResumedBy,
   type Run,
   type RunContext,
@@ -27,6 +42,8 @@ import { takesOwner } from './word-waits.ts';
 export const LEASE_MS = 30_000;
 const RENEW_MS = 10_000;
 const DEADLINE_MS = { owner: 30 * 60_000, others: 15 * 60_000 };
+/** A step of long work that is still at it so long after the deadline hangs. */
+const HUNG_MS = 15 * 60_000;
 const LIMIT_WAIT_MS = 24 * 60 * 60_000;
 /** How long a run that was stopped, and an effect under way in it, may take to end. */
 export const GRACE_MS = 2000;
@@ -119,13 +136,17 @@ export class Workers {
         }
       }
       const plan = e.planner.planFor(t, queued);
-      const time = queued.source === 'owner' ? DEADLINE_MS.owner : DEADLINE_MS.others;
+      const inLegs = plan.inLegs === true;
+      const time = inLegs ? LEG_DEADLINE_MS : queued.source === 'owner' ? DEADLINE_MS.owner : DEADLINE_MS.others;
+      const mandate = inLegs ? mandateGate()?.of(t, queued)?.deadlineAt : undefined;
+      const until = mandate === undefined ? now + time : Math.min(mandate, now + LONGEST_MS);
+      if (inLegs) openLeg(t, queued.id, 1, now);
       return moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
           ...{ mode: plan.mode, model: plan.model, lane: plan.lane, budget_micro: plan.budgetMicro },
-          ...{ step_limit: plan.stepLimit ?? STEPS, leg: plan.inLegs === true ? 1 : null },
-          deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time),
+          ...{ step_limit: plan.stepLimit ?? STEPS, leg: inLegs ? 1 : null },
+          deadline_at: Math.min(queued.deadlineAt ?? Infinity, until),
           input_seq: headOf(t),
         },
       });
@@ -158,6 +179,16 @@ export class Workers {
         ref: waiting.waitRef ?? '',
         until: waiting.waitUntil ?? null,
       };
+      if (wait.needs === 'limit' && waiting.leg !== undefined) {
+        const became = endOfHold(e, t, waiting, wait);
+        if (became === null) return null;
+        if ('end' in became) {
+          endRun(e, t, readRun(t, runId), became.end);
+          return null;
+        }
+        const { by } = became;
+        return { run: this.#goOn(t, readRun(t, runId), by), resumed: { ref: wait.ref, by } };
+      }
       const by = waitEnd(e, t, waiting, wait);
       if (by === null) return null;
       if (by === 'expired' && wait.needs === 'limit') {
@@ -186,7 +217,8 @@ export class Workers {
     const [since, ended] = [row?.['waiting_since'], row?.['ended_at']];
     const alone = run.needs === 'approval' && typeof ended === 'number' ? ended : Infinity;
     const from = typeof since !== 'number' ? Infinity : isBelow(run) ? Math.max(since, alone) : since;
-    const waited = Math.max(0, this.#e.clock.now() - from);
+    // That no model answers is no wait for the owner, so it counts.
+    const waited = run.waitRef === PROVIDER ? 0 : Math.max(0, this.#e.clock.now() - from);
     return moveRun(t, run, 'running', {
       set: {
         ...this.#lease(run.generation + 1),
@@ -215,11 +247,25 @@ export class Workers {
     };
     this.#held.set(run.id, held);
     this.#renewLater(held);
-    if (run.deadlineAt !== undefined)
-      this.#e.wakes.set(`deadline:${run.id}`, run.deadlineAt, () => {
-        void this.stop(run.id, timeUp(run));
-      });
+    this.#watchDeadline(held);
     void this.#work(held);
+  }
+
+  /** Long work ends its leg at the next step after its deadline. Only a step that hangs ends it from here. */
+  #watchDeadline(h: Held): void {
+    const { id, deadlineAt, leg } = h.run;
+    if (deadlineAt === undefined) return;
+    if (leg === undefined) {
+      this.#e.wakes.set(`deadline:${id}`, deadlineAt, () => void this.stop(id, timeUp(h.run)));
+      return;
+    }
+    this.#e.wakes.set(`deadline:${id}`, deadlineAt + HUNG_MS, () => {
+      if (this.#held.get(id) !== h) return;
+      // The owner may have named another hour meanwhile.
+      h.run = this.#e.store.readTx((r) => readRun(r, id));
+      if ((h.run.deadlineAt ?? 0) + HUNG_MS > this.#e.clock.now()) this.#watchDeadline(h);
+      else void this.stop(id, { state: 'out_of_budget', reason: DEADLINE });
+    });
   }
 
   #renewLater(h: Held): void {
@@ -261,7 +307,9 @@ export class Workers {
       outcome = await this.#e.worker.execute(this.#context(h));
     } catch (e) {
       const known = h.verdict !== undefined || h.unknown || e instanceof LeaseLost;
-      if (e instanceof LegEnded) outcome = { state: 'failed', reason: e.by };
+      // It knows of no way to the next leg, so it is the owner who says whether there is one.
+      if (e instanceof LegEnded)
+        outcome = { state: 'needs_owner', needs: 'limit', ref: 'no_progress', until: null };
       else {
         if (!known) this.#e.log.error('engine.worker', e, { run: h.run.id });
         outcome = { state: 'failed', reason: known ? 'stopped' : errorFields(e).error };
@@ -310,6 +358,10 @@ export class Workers {
       endRun(e, t, run, { state: 'outcome_unknown' });
       return null;
     }
+    if (run.leg !== undefined) {
+      if (outcome.state === 'out_of_budget') return this.#hold(t, h, run, { ref: 'budget', until: null });
+      if (outcome.state === 'needs_owner' && outcome.needs === 'limit') return this.#hold(t, h, run, outcome);
+    }
     // Of a run below another one it is that one that hears of it.
     if (outcome.state === 'out_of_budget' && (!run.attended || isBelow(run))) {
       endRun(e, t, run, { state: 'out_of_budget', reason: e.budget.reasonFor(t, run.id, outcome.limit) });
@@ -342,6 +394,49 @@ export class Workers {
       },
     });
     return null;
+  }
+
+  /**
+   * Long work waits, with one card, or by itself when no model answers. It goes on at once when what held it is over: a
+   * limit that was raised while the worker looked.
+   */
+  #hold(
+    t: Tx,
+    h: Held,
+    run: Run,
+    w: { ref: string; until: number | null },
+  ): { run: Run; resumed: Resumed } | null {
+    const e = this.#e;
+    const now = e.clock.now();
+    if (w.ref === PROVIDER && !isOverdue(t, run, now)) {
+      const until = Math.min(w.until ?? now + nextTry(t, run), run.deadlineAt ?? Infinity, run.untilAt ?? Infinity);
+      // They were not its own failures, and it shall not end for them.
+      t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
+      this.#wait(t, run, { ref: PROVIDER, until, tells: true });
+      return null;
+    }
+    if (w.ref === PROVIDER) closeLeg(t, run, 'deadline', now);
+    const why = whyNot(e, t, run, hasAsked(t, run.id));
+    if (why !== null) {
+      this.#wait(t, run, { ref: why, until: now + LIMIT_WAIT_MS });
+      showHold(e, t, readRun(t, run.id), why);
+      return null;
+    }
+    if (h.idleWaits < MAX_IDLE_WAITS)
+      return { run: this.#goOn(t, run, 'limit'), resumed: { ref: w.ref, by: 'limit' } };
+    endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
+    return null;
+  }
+
+  #wait(t: Tx, run: Run, w: { ref: string; until: number; tells?: true }): void {
+    this.#e.budget.settleLeft(t, run.id);
+    moveRun(t, run, 'needs_owner', {
+      ...{ needs: 'limit', reason: w.ref, ...(w.tells === undefined ? {} : { until: w.until }) },
+      set: {
+        ...{ lease_owner: null, lease_until: null, wait_ref: w.ref, wait_until: w.until },
+        waiting_since: this.#e.clock.now(),
+      },
+    });
   }
 
   /**
@@ -439,45 +534,51 @@ export class Workers {
     const { id, generation } = h.run;
     const { store, clock } = e;
     const fenced = (t: Tx, o?: { ending: true }): Run => e.fence.run(t, id, generation, o);
-    return {
-      ...{ run: h.run, signal: h.abort.signal, states: e.states, lowDisk: h.lowDisk },
+    const begin = (s: Parameters<RunContext['beginStep']>[0], reaches: (t: Tx, run: Run) => LegEnd | null): Step => {
+      FAULT: fault('before_step_begin');
+      const result = store.tx((t) => {
+        const run = fenced(t);
+        const reached = reaches(t, run);
+        if (reached !== null) return { reached, inLegs: run.leg !== undefined };
+        const step: Step = { id: e.newId('stp'), runId: id, n: nextStep(t, id), ...s };
+        t.prepare(
+          `INSERT INTO steps (id, run_id, n, kind, tool, operation, args_digest, leg, labels, status, started_at, created_at)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, labels, 'started', ?, ? FROM threads WHERE id = ?`,
+        ).run([
+          ...[step.id, id, step.n, s.kind, s.tool ?? null, s.operation ?? null, s.argsDigest ?? null],
+          ...[legOf(run), clock.now(), clock.now(), run.threadId],
+        ]);
+        return step;
+      });
+      FAULT: fault('after_step_begin');
+      if (!('reached' in result)) {
+        h.idleWaits = 0;
+        if (s.kind === 'tool') h.acts.add(result.id);
+        return result;
+      }
+      if (result.inLegs) throw new LegEnded(result.reached);
+      // The engine ends the run, whatever its worker makes of this.
+      void this.stop(id, { state: 'failed', reason: result.reached });
+      throw new LeaseLost();
+    };
+    const ctx: RunContext = {
+      get run() {
+        return h.run;
+      },
+      ...{ signal: h.abort.signal, states: e.states, lowDisk: h.lowDisk },
       ...(h.resumed === undefined ? {} : { resumed: h.resumed }),
       effects: e.effects.forRun(id, generation),
       budget: e.budget.forRun(id, generation),
       takeInputs: (t) => {
         fenced(t);
         const inputs = takeInputs(t, id);
+        const read = inputs.flatMap((i) => (i.kind === 'owner_message' ? [i.messageId] : []));
+        takeSaid(e, t, readRun(t, id), read);
         if (inputs.length > 0) h.idleWaits = 0;
         return inputs;
       },
       onSteer: (fn) => void h.steer.add(fn),
-      beginStep: (s) => {
-        FAULT: fault('before_step_begin');
-        const result = store.tx((t) => {
-          const run = fenced(t);
-          const reached = stepLimit(t, run);
-          if (reached !== null) return { reached, ends: run.leg === undefined };
-          const step: Step = { id: e.newId('stp'), runId: id, n: nextStep(t, id), ...s };
-          t.prepare(
-            `INSERT INTO steps (id, run_id, n, kind, tool, operation, args_digest, leg, labels, status, started_at, created_at)
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, labels, 'started', ?, ? FROM threads WHERE id = ?`,
-          ).run([
-            ...[step.id, id, step.n, s.kind, s.tool ?? null, s.operation ?? null, s.argsDigest ?? null],
-            ...[legOf(run), clock.now(), clock.now(), run.threadId],
-          ]);
-          return step;
-        });
-        FAULT: fault('after_step_begin');
-        if (!('reached' in result)) {
-          h.idleWaits = 0;
-          if (s.kind === 'tool') h.acts.add(result.id);
-          return result;
-        }
-        if (!result.ends) throw new LegEnded(result.reached);
-        // The engine ends the run, whatever its worker makes of this.
-        void this.stop(id, { state: 'failed', reason: result.reached });
-        throw new LeaseLost();
-      },
+      beginStep: (s) => begin(s, (t, run) => this.#reached(t, run)),
       endStep: (stepId, r, also) => {
         FAULT: fault('before_step_end');
         store.tx((t) => {
@@ -507,7 +608,87 @@ export class Workers {
         this.#forget(h);
       },
     };
+    if (h.run.leg !== undefined) ctx.legs = this.#legs(h, ctx, begin, fenced);
+    return ctx;
   }
+
+  /** The limit that this step meets. Of a run in legs it closes the leg, in the same transaction. */
+  #reached(t: Tx, run: Run): LegEnd | null {
+    if (run.leg === undefined) return stepLimit(t, run);
+    const over = presentLeg(t, run)?.endedBy;
+    if (over !== undefined && over !== 'end') return over;
+    const now = this.#e.clock.now();
+    const reached = isOverdue(t, run, now) ? DEADLINE : stepLimit(t, run);
+    if (reached !== null) closeLeg(t, run, reached, now);
+    return reached;
+  }
+
+  #legs(
+    h: Held,
+    ctx: RunContext,
+    begin: (s: Parameters<RunContext['beginStep']>[0], reaches: (t: Tx, run: Run) => LegEnd | null) => Step,
+    fenced: (t: Tx) => Run,
+  ): Legs {
+    const e = this.#e;
+    const closed: Legs['closed'] = () =>
+      e.store.readTx((r) => {
+        const leg = presentLeg(r, readRun(r, h.run.id));
+        if (leg?.endedBy === undefined || leg.endedBy === 'end') return null;
+        return { leg: leg.leg, by: leg.endedBy, ...(leg.digest === undefined ? {} : { digest: leg.digest }) };
+      });
+    return {
+      closed,
+      get aside() {
+        return {
+          ...ctx,
+          beginStep: (s) => begin(s, (t, run) => (mayStepAside(t, run) ? null : 'step_limit')),
+        } satisfies RunContext;
+      },
+      checkpoint: ({ digest, line }, fn) => {
+        FAULT: fault('before_checkpoint_commit');
+        e.store.tx((t) => {
+          const run = fenced(t);
+          const leg = presentLeg(t, run);
+          if (leg?.endedBy === undefined || leg.digest !== undefined) return;
+          fn(t);
+          t.prepare('UPDATE run_legs SET checkpoint_digest = ? WHERE run_id = ? AND leg = ?').run([
+            ...[digest, run.id, leg.leg],
+          ]);
+          tellLeg(e, t, run, line);
+        });
+        FAULT: fault('after_checkpoint_commit');
+      },
+      next: (fn) => {
+        FAULT: fault('before_leg_commit');
+        const result = e.store.tx((t) => {
+          const run = fenced(t);
+          const why = whyNot(e, t, run, hasAsked(t, run.id));
+          if (why !== null) return why;
+          fn(t, e.signals.nextLeg(t, run.id));
+          return readRun(t, run.id);
+        });
+        FAULT: fault('after_leg_commit');
+        if (typeof result === 'string')
+          return { state: 'needs_owner', needs: 'limit', ref: result, until: null };
+        h.run = result;
+        h.idleWaits = 0;
+        return null;
+      },
+    };
+  }
+}
+
+/** The model steps at the end of the run that no model answered. */
+const UNANSWERED = `run_id = ? AND kind = 'model' AND status IN ('failed', 'interrupted')
+  AND n > (SELECT ifnull(max(n), 0) FROM steps WHERE run_id = ? AND (kind <> 'model' OR status NOT IN ('failed', 'interrupted')))`;
+const FIRST_TRY_MS = 60_000;
+const LAST_TRY_MS = 15 * 60_000;
+/** Twice as long after each try, up to a quarter of an hour. */
+function nextTry(t: Pick<Tx, 'prepare'>, run: Run): number {
+  const tries = Number(
+    t.prepare(`SELECT count(*) AS n FROM steps WHERE ${UNANSWERED}`).get([run.id, run.id])?.['n'],
+  );
+  return Math.min(LAST_TRY_MS, FIRST_TRY_MS * 2 ** Math.min(10, Math.max(0, tries - 1)));
 }
 
 const headOf = (t: Pick<Tx, 'prepare'>): number =>

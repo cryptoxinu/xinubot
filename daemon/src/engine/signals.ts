@@ -1,7 +1,9 @@
+import type { CardRecord } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { cancelledBy } from './fence.ts';
+import { answerHold, openNext } from './go-on.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import { pushInput } from './run-states.ts';
 import type { EngineSignals, ReviewEnd } from './types.ts';
@@ -56,7 +58,10 @@ export class Signals implements EngineSignals {
     const run = readRun(t, runId);
     const goesOn = ['running', 'needs_owner'].includes(run.state) && cancelledBy(run) === null;
     if (!goesOn || run.leg === undefined) throw new XinuError('conflict', 'this run has no next leg');
-    t.prepare('UPDATE runs SET leg = ?, recoveries = 0 WHERE id = ?').run([run.leg + 1, runId]);
-    return run.leg + 1;
+    return openNext(this.#e, t, run);
+  }
+
+  answerHold(t: Tx, card: CardRecord, action: 'go_on' | 'stop_here', by: string): void {
+    answerHold(this.#e, t, card, action, by);
   }
 }

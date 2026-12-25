@@ -149,7 +149,11 @@ export class Budgets implements Budget {
   }
 
   hasRoom(r: Reader, runId: string, amount: number): boolean {
-    return this.#refusal(r, readRun(r, runId), amount, this.#e.clock.now()) === null;
+    return this.refusal(r, runId, amount) === null;
+  }
+  /** Which limit has no room for this much more, if one has none. */
+  refusal(r: Reader, runId: string, amount: number): Refused | null {
+    return this.#refusal(r, readRun(r, runId), amount, this.#e.clock.now());
   }
 
   /** As a run's `state_reason`: only a refusal after a request has gone out counts as reaching a budget (L19a). */
@@ -380,7 +384,7 @@ export class Budgets implements Budget {
 
   #reached(t: Tx, run: Run, no: Refused): void {
     if (no.isPart === true || !this.#tell(t, 'budget.reached', no)) return;
-    const what = WORDS[no.limit];
+    const what = LIMIT_WORDS[no.limit];
     const actions: NoticeAction[] = no.scope.startsWith(UNREAD) ? ['ack'] : ['raise', 'ack'];
     putNotice(t, {
       ...{ code: 'budget_reached', threadId: run.threadId, runId: run.id, actions },
@@ -448,12 +452,13 @@ export function credit(
   };
 }
 
-type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'isPart'>;
+/** A refusal with the limit that made it. */
+export type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'isPart'>;
 const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';
-const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
-const WORDS: Readonly<Record<LimitName, string>> = {
+export const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
+export const LIMIT_WORDS: Readonly<Record<LimitName, string>> = {
   run: 'The spending limit of this task',
   automation: 'The daily limit of this automation',
   bot_day: 'The daily limit of this bot',

@@ -129,6 +129,30 @@ export const automationAccounts = (): ((run: Run) => string[]) | undefined =>
   gates.get('automation')?.accounts;
 export const automationGateOwner = (): string | null => gates.moduleOf('automation');
 
+/** What the standing orders have to say of long work (L42c). Without anybody here, no run is bound to one. */
+export interface MandateGate {
+  /** Null when no mandate stands behind this run. It is asked when the run starts. */
+  of(t: Pick<Tx, 'prepare'>, run: Run): { deadlineAt?: number } | null;
+  /** Why the next leg may not begin for it, in the transaction that would open one: null for any other run. */
+  stands(t: Pick<Tx, 'prepare'>, run: Run): 'mandate' | 'paused' | null;
+}
+const mandates = new Registry<'mandate', MandateGate>('mandate gate');
+export function setMandateGate(g: MandateGate): void {
+  mandates.add('mandate', g);
+}
+export const mandateGate = (): MandateGate | undefined => mandates.get('mandate');
+
+/** Long work of the owner has come to its end, or waits for them with this card (R-506, point 3). */
+export type LongWorkNews = { runId: string; threadId: string } & (
+  { kind: 'ended' } | { kind: 'waits'; cardId: string }
+);
+const heralds = new Registry<'long work', (t: Tx, news: LongWorkNews) => void>('news of long work');
+/** For the one place that decides when anything speaks (R-437). It is told in the transaction and sends after it. */
+export function setLongWorkNews(fn: (t: Tx, news: LongWorkNews) => void): void {
+  heralds.add('long work', fn);
+}
+export const longWorkNews = (): ((t: Tx, news: LongWorkNews) => void) | undefined => heralds.get('long work');
+
 /** What the task board has to say of runs (L14), in the transaction that starts or ends one. */
 export interface LinkHooks {
   /** Null, or why a run that was handed a task may not start. */

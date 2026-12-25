@@ -22,7 +22,7 @@ export function runOf(r: Row): Run {
     ...(some(r, {
       ...{ parentId: 'parent_id', automation: 'automation', occurrenceId: 'occurrence_id' },
       ...{ stateReason: 'state_reason', waitRef: 'wait_ref', waitUntil: 'wait_until' },
-      ...{ deadlineAt: 'deadline_at', leg: 'leg', link: 'link', linkStep: 'link_step' },
+      ...{ deadlineAt: 'deadline_at', untilAt: 'until_at', leg: 'leg', link: 'link', linkStep: 'link_step' },
       ...{ tier: 'tier', requestRef: 'request_ref', answers: 'answers' },
     }) as Partial<Run>),
     ...(r['link_tools'] === null ? {} : { linkTools: parsed<string[]>(r, 'link_tools') }),

@@ -1,4 +1,4 @@
-import type { NoticeAction } from '@xinu/proto';
+import type { NoticeAction, NoticeCard } from '@xinu/proto';
 import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { findSpec } from './registry.ts';
@@ -58,6 +58,8 @@ export function putNotice(
     code: string;
     text: string;
     actions?: NoticeAction[];
+    /** What `raise` would sign. */
+    raise?: NoticeCard['raise'];
     threadId?: string;
     runId?: string;
     actionId?: string;
@@ -69,7 +71,10 @@ export function putNotice(
   if (threadId === null) return null;
   return t.putCard({
     ...{ kind: 'notice', threadId, createdBy: 'engine', labels: n.labels ?? NO_LABELS },
-    body: { code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
+    body: {
+      ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
+      ...(n.raise === undefined ? {} : { raise: n.raise }),
+    },
     ...(n.runId === undefined ? {} : { runId: n.runId }),
     ...(n.actionId === undefined ? {} : { actionId: n.actionId }),
   });

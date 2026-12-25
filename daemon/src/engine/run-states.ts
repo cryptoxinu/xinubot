@@ -35,7 +35,7 @@ export function moveRun(
   t: Tx,
   run: Run,
   to: RunState,
-  o: { reason?: string; needs?: Needs; set?: Readonly<Record<string, SqlValue>> } = {},
+  o: { reason?: string; needs?: Needs; until?: number; set?: Readonly<Record<string, SqlValue>> } = {},
 ): Run {
   if (!RUN_MOVES[run.state].includes(to))
     throw new XinuError('conflict', `a run that is ${run.state} does not become ${to}`);
@@ -59,19 +59,24 @@ export function moveRun(
       ...{ runId: run.id, state: to },
       ...(o.reason === undefined ? {} : { reason: o.reason }),
       ...(o.needs === undefined ? {} : { needs: o.needs }),
+      ...(o.until === undefined ? {} : { until: o.until }),
     },
   });
   return readRun(t, run.id);
 }
 
 /**
- * What waits to be read beside the owner's messages. Two are for the engine alone: `limit`, the request that was refused,
- * and `handed_back`, when the owner has given a computer back.
+ * What waits to be read beside the owner's messages. Three are for the engine alone: `limit`, the request that was refused,
+ * `handed_back`, when the owner has given a computer back, and `go_on`, their word that long work may take one more leg.
  */
 export type StoredInput =
-  ForWorker | { kind: 'limit'; limit: string; amountMicro: number } | { kind: 'handed_back' };
+  | ForWorker
+  | { kind: 'limit'; limit: string; amountMicro: number }
+  | { kind: 'handed_back' }
+  | { kind: 'go_on' };
 type ForWorker = Exclude<InputEvent, { kind: 'owner_message' }>;
-export const forWorker = (i: StoredInput): i is ForWorker => i.kind !== 'limit' && i.kind !== 'handed_back';
+export const forWorker = (i: StoredInput): i is ForWorker =>
+  i.kind !== 'limit' && i.kind !== 'handed_back' && i.kind !== 'go_on';
 
 export function storedInputs(t: Pick<Tx, 'prepare'>, runId: string): StoredInput[] {
   const row = t.prepare('SELECT inputs FROM runs WHERE id = ?').get([runId]);

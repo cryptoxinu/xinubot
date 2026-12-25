@@ -34,6 +34,7 @@ import type {
 
 export { actionContent } from './freeze.ts';
 export { expectedBackAt } from './rows.ts';
+export { LONG_WORK } from './go-on.ts';
 export { answerNow } from './word-waits.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
 export {
@@ -42,6 +43,8 @@ export {
   registerSystemJob,
   setAutomationGate,
   setLinkHooks,
+  setLongWorkNews,
+  setMandateGate,
 } from './registry.ts';
 export * from './types.ts';
 
@@ -72,7 +75,7 @@ FAULT: defineFaultPoints(
   'engine',
   [
     ...['lease', 'wait', 'reserve', 'settle', 'propose', 'approve', 'action_lease', 'dispatch', 'reask'],
-    ...['receipt', 'terminal'],
+    ...['receipt', 'terminal', 'checkpoint', 'leg'],
   ]
     .map((p) => `${p}_commit`)
     .concat('step_begin', 'step_end', 'effect_call')
