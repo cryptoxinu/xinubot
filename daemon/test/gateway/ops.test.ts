@@ -10,6 +10,7 @@ import { mountTransient } from '../../src/gateway/mount.ts';
 import { routes } from '../../src/routes.ts';
 import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { isTheirs } from '../support/newcomers.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { sealFor } from '../support/vault-keys.ts';
@@ -62,6 +63,7 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   });
   const { g, phone, add } = x;
   const mac = await add('mac');
+  await isTheirs(x, mac);
   const thread = g.thread();
   const text = (s: string): JsonObject => ({ blocks: [{ type: 'text', text: s, inputKind: 'typed' }] });
   const run = async (): Promise<string> => (await phone.send(g.thread(), 'go'))['runId'] as string;
