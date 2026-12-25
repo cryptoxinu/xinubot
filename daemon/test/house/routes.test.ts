@@ -25,7 +25,8 @@ import { tempRoot } from '../support/temp-store.ts';
 import { act, now, pair, view, withHouse } from './support/with-daemon.ts';
 
 test('house.routes: an app that gives a request 20 seconds hears in time that a slow device is still being added', async (t) => {
-  let [asked, end] = [0, (_: HousePairAnswer): void => undefined];
+  let asked = 0;
+  let end: (answer: HousePairAnswer) => void = () => undefined;
   const pairing = (): Promise<HousePairAnswer> => {
     asked += 1;
     return new Promise((resolve) => (end = resolve));
