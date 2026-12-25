@@ -16,7 +16,7 @@ import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
-import { signed } from './engine-start.ts';
+import { owner, signed } from './engine-start.ts';
 import { FakeHelper, type FixtureMap } from './fake-helper.ts';
 import { fakeModule } from './fake-start.ts';
 import type { FixtureWeb } from './fixture-web.ts';
@@ -72,7 +72,7 @@ export interface WholeDaemon {
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
-  /** The Xinu Host that started it. */
+  /** The Xinu Host that started it, with the vault that it keeps. */
   mac: FakeHelper;
   /** Its data folder, from which another one can start when this one has ended. */
   root: string;
@@ -107,6 +107,9 @@ export interface WholeDaemon {
   /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
   signIn(): void;
 }
+
+/** What the Mac of each data folder knows, which outlives a daemon. */
+const macs = new Map<string, FakeHelper['memory']>();
 
 /** The model for the role `background`, when a test wants one. */
 export const BACKGROUND = 'background';
@@ -206,8 +209,10 @@ export async function wholeDaemon(
       provider: { ...Object.fromEntries(more.map((s) => [s.wire, s.slug])), anthropic: 'fake' },
     },
   });
+  const before = macs.get(root);
   const mac = new FakeHelper({
     fixtures: o.fixtures ?? {},
+    ...(before === undefined ? {} : { memory: before }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
       [KEY]: 'a-key-of-the-test',
@@ -217,6 +222,8 @@ export async function wholeDaemon(
     },
     ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
+  mac.memory.now = () => clock.now();
+  macs.set(root, mac.memory);
   let link!: HelperLink;
 
   /**
@@ -315,6 +322,8 @@ export async function wholeDaemon(
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
   if (o.root === undefined && o.again === undefined) store.tx((tx) => setUp(tx));
+  mac.memory.trust(owner);
+  await host.port('hostRules').ask();
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
@@ -395,7 +404,7 @@ export async function wholeDaemon(
       await stop();
       const child = await startDaemon(t, {
         ...{ data: root, port, env },
-        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets) },
+        helper: { fixtures: o.fixtures ?? {}, secrets: Object.fromEntries(mac.secrets), memory: mac.memory },
       });
       // Its gateway listens before any module begins to work.
       await child.logged('start.step', { step: 'work' });
