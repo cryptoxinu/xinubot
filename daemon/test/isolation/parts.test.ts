@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { ROUTES } from '@xinu/proto';
@@ -7,8 +9,9 @@ import { markedRows } from './support/database.ts';
 import { digestOf } from './support/fixed-query.ts';
 import { FORMS, count, halves, newMark } from './support/marks.ts';
 import { type Inventory, type Place, coverage, inventory } from './support/places.ts';
-import { fill } from './support/seed.ts';
+import { fill, filesIn, heldIn } from './support/seed.ts';
 import { OPEN } from './support/sweep.ts';
+import { tempRoot } from '../support/temp-store.ts';
 
 const A = newMark('A');
 const B = newMark('B');
@@ -104,6 +107,21 @@ test('isolation.seeder: a new table with a key of two columns, a key to a number
   } finally {
     db.close();
   }
+});
+
+test('isolation.gone: a file that is gone between the list and the look holds nothing, and any other fault is told', (t) => {
+  const folder = tempRoot(t);
+  mkdirSync(folder, { recursive: true });
+  const [stays, goes] = [join(folder, 'stays.json'), join(folder, 'goes.json')];
+  for (const path of [stays, goes]) writeFileSync(path, 'held');
+  const listed = filesIn(folder);
+  rmSync(goes);
+  assert.deepEqual(listed.map((path) => [path, String(heldIn(path))]).sort(), [
+    [goes, ''],
+    [stays, 'held'],
+  ]);
+  // A file where the list had a folder is no file that is gone.
+  assert.throws(() => heldIn(join(stays, 'below')), { code: 'ENOTDIR' });
 });
 
 test('isolation.coverage: a place that was left out of the seeder or the sweeper is named', () => {
