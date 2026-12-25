@@ -16,6 +16,7 @@ import { developerTools } from '../../src/tools/shell/developer.ts';
 import type { EgressProxy } from '../../src/web/egress/proxy.ts';
 import { writeStdioServer } from '../fakes/mcp-server.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
+import { isSecret } from '../support/real-redactor.ts';
 
 const CANARY = 'canary-of-a-token-0123456789';
 const o = (timeoutMs = 20_000) => ({ signal: new AbortController().signal, timeoutMs });
@@ -60,7 +61,7 @@ function lab(t: TestContext, more: { proxy?: EgressProxy; ready?: () => Promise<
     (): Promise<LocalSpec> => {
       const definition = readConfig(
         { mcpServers: { s: { command: 'node', args: ['server.js'], startupTimeoutSec: 10, ...config } } },
-        { isSecret: () => false, folder: { folderId: 'f', relPath: '' } },
+        { isSecret, folder: { folderId: 'f', relPath: '' } },
       )[0]?.definition as LocalServer;
       return Promise.resolve({
         ...{ copy, secrets: {}, readRoots: [], writeRoots: [], space: 'work', definition },

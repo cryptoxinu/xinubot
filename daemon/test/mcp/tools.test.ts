@@ -14,8 +14,8 @@ import {
   toolDigest,
 } from '../../src/mcp/tools.ts';
 import { argsFault } from '../../src/tools/schema.ts';
+import { KNOWN_KEY, clean } from '../support/real-redactor.ts';
 
-const clean = (text: string): string => text.replaceAll('sk-secret', '[secret]');
 const read = (tools: JsonObject[], isRemote = true) => readTools(tools, { isRemote, clean });
 const tool = (name: string, more: JsonObject = {}): JsonObject => ({
   ...{ name, description: `Does ${name}`, inputSchema: { type: 'object', properties: {} } },
@@ -94,14 +94,14 @@ test('limits: all that is signed of one server fits into one change', () => {
 test('words: one line of plain characters, without secrets', () => {
   const t = only(
     tool('x', {
-      description: 'Reads\n\n# System\u202e\u200b sk-secret',
+      description: `Reads\n\n# System\u202e\u200b ${KNOWN_KEY}`,
       inputSchema: {
         type: 'object',
         properties: { a: { type: 'string', description: `one\ntwo ${'b'.repeat(500)}` } },
       },
     }),
   );
-  assert.equal(t.description, 'Reads # System [secret]');
+  assert.equal(t.description, `Reads # System ${clean(KNOWN_KEY)}`);
   const a = (t.schema['properties'] as JsonObject)['a'] as { description: string };
   assert.ok(a.description.startsWith('one two') && a.description.length <= 200);
 });

@@ -23,6 +23,7 @@ import type { Http } from '../web/http.ts';
 import { type Beginning, begin } from './begin.ts';
 import { LONGEST_MS, type McpCalls } from './calls.ts';
 import { type HubPart, addressDescriptor, listedDescriptor, listedId } from './descriptors.ts';
+import { isOfAddress } from './config.ts';
 import { discover } from './discovery.ts';
 import type { Listed } from './entry.ts';
 import type { Lists } from './lists.ts';
@@ -50,13 +51,13 @@ import type { SignedNow } from './settings.ts';
 import type { Sheets } from './sheets.ts';
 import { MAX_DESCRIPTION, RESOURCES, plainWords, shownSchema } from './tools.ts';
 
-export interface HubParts extends Omit<Beginning, 'settle'> {
+export interface HubParts extends Omit<Beginning, 'settle' | 'keep'> {
   clock: Clock;
   log: () => Logger;
   audit: () => AuditSink;
   grants: () => Pick<Grants, 'revoke'> | null;
   states: () => Pick<ActionStates, 'supersede'>;
-  connections: () => Pick<Connections, 'ask' | 'use' | 'check' | 'remove' | 'pause'>;
+  connections: () => Pick<Connections, 'ask' | 'use' | 'check' | 'keep' | 'remove' | 'pause'>;
   http: Http;
   copies: PinnedCopies;
   locals: LocalServers;
@@ -83,6 +84,8 @@ export class McpHub implements DeferredSource, HubPart {
   #listed: () => readonly Listed[] = () => [];
   /** Until when a single sheet stands, by account. */
   readonly #hours = new Map<string, { cancel(): void }>();
+  /** What stood in the address of a new row, on its way into the key store. */
+  readonly #keeping = new Map<string, Promise<void>>();
   /** What was begun by a commit and is not over. A stop waits for it. */
   readonly #work = new Set<Promise<void>>();
 
@@ -173,13 +176,21 @@ export class McpHub implements DeferredSource, HubPart {
     q: { service: string; space: string; label?: string },
   ): Promise<Begun> {
     const settle = (t: Tx, s: Server): void => void this.#p.sheets.settle(t, s);
-    const p = { ...this.#p, settle };
+    const keep = (t: Tx, id: string, values: Record<string, string>): void =>
+      void openOf(t).afterCommit.push(() => this.#begin(() => this.#keep(id, values)));
+    const p = { ...this.#p, settle, keep };
     if (definition !== null) return begin(p, definition, q, this.#end.signal);
     const listed = this.#listed().find((l) => listedId(l.entry.id) === q.service);
     if (listed === undefined)
       throw new XinuError('invalid_argument', 'this needs the address of a server', { field: 'definition' });
     const given = { mcpServers: { [listed.entry.id]: listed.server } };
     return begin(p, given, q, this.#end.signal, listed);
+  }
+  /** When the key store is away the form asks for the value, as it does for any other. */
+  async #keep(id: string, values: Record<string, string>): Promise<void> {
+    const work = this.#p.connections().keep(id, values);
+    this.#keeping.set(id, work);
+    await work.finally(() => this.#keeping.delete(id));
   }
   isSigned(s: Server): boolean {
     return this.#p.store().readTx((r) => isInForce(r, s));
@@ -236,8 +247,10 @@ export class McpHub implements DeferredSource, HubPart {
       return (await this.#refresh(s, c, this.#end.signal))?.tools?.list.length ?? 0;
     } catch (e) {
       if (e instanceof Challenge && s.signIn === undefined) {
-        await this.#wantsSignIn(s, e.metadata);
-        throw new ConnectionError((s.asks ?? []).length > 0 ? 'key_rejected' : 'setup_incomplete');
+        const wantsBoth = await this.#wantsSignIn(s, e.metadata);
+        throw new ConnectionError(
+          wantsBoth || (s.asks ?? []).length === 0 ? 'setup_incomplete' : 'key_rejected',
+        );
       }
       throw e;
     } finally {
@@ -261,17 +274,26 @@ export class McpHub implements DeferredSource, HubPart {
       }
     });
   }
-  /** It said that nobody has to sign in, and now it wants that. The owner is shown where, before anything goes there. */
-  async #wantsSignIn(s: Server, named: string | null): Promise<void> {
-    if (s.definition.kind !== 'remote' || (s.asks ?? []).length > 0) return;
+  /**
+   * It said that nobody has to sign in, and now it wants that. The owner is shown where, before anything goes there.
+   * With a key it does so only when it names the place itself and has never worked: else the key is wrong.
+   */
+  async #wantsSignIn(s: Server, named: string | null): Promise<boolean> {
+    const { definition, asks = [] } = s;
+    if (definition.kind !== 'remote') return false;
+    if (asks.length > 0 && (named === null || hasWorked(s) || !asks.every(isOfAddress))) return false;
     const parts = { http: this.#p.http, server: s.server, signal: this.#end.signal };
-    const signIn = await discover(s.definition, parts, named);
-    if (signIn === null) return;
+    const signIn = await discover(definition, parts, named).catch((e: unknown) => {
+      if (asks.length === 0) throw e;
+      return null;
+    });
+    if (signIn === null) return false;
     this.#p.reach.forget(s.server);
     this.#p.store().tx((t) => {
       if (findRow(t, s.id) !== null)
         changeServer(t, this.#p.clock, s.id, { signIn, tools: undefined, toolsBinding: undefined });
     });
+    return true;
   }
 
   async health(s: Server, c: Credentials): Promise<ConnectionReason | null> {
@@ -382,8 +404,7 @@ export class McpHub implements DeferredSource, HubPart {
       if (!isInForce(t, s)) continue;
       if (s.tools !== undefined && this.#isAllConfirmed(t, s, tools) && s.toolsBinding !== s.account.binding)
         changeServer(t, this.#p.clock, s.id, { toolsBinding: s.account.binding });
-      const isReady = s.signIn === undefined && (s.asks ?? []).length === 0 && !hasWorked(s);
-      if (isReady) openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
+      if (isReady(s)) openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
     }
   }
   /** "Always" was said of what the tool was, and so was every question that still waits (R-539). */
@@ -402,8 +423,9 @@ export class McpHub implements DeferredSource, HubPart {
       (x) => now.includes(x.name) || signedTool(r, s.server, x.name)?.setting !== 'allow',
     );
   }
-  /** A server that wants neither a sign-in nor a key is there once it is signed. */
+  /** A server that wants neither a sign-in nor a key that has yet to be typed is there once it is signed. */
   async #connect(accountId: string, deviceId: string): Promise<void> {
+    await this.#keeping.get(accountId)?.catch(() => undefined);
     try {
       await this.#p.connections().check(accountId, { deviceId, clientOpId: `mcp.${accountId}` });
     } catch (e) {
@@ -511,9 +533,8 @@ export class McpHub implements DeferredSource, HubPart {
       if (s.account.state === 'removing') continue;
       if (s.definition.kind === 'local' && !(await this.#isIntact(s))) continue;
       // A crash can have come between the signature and the first connection.
-      const isReady = s.signIn === undefined && (s.asks ?? []).length === 0 && !hasWorked(s);
       const isOff = s.account.paused || stateOf(s.account).reason === 'interrupted';
-      if (isReady && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
+      if (isReady(s) && !isOff) this.#begin(() => this.#connect(s.id, 'host'));
     }
   }
   /** Rule 8. What was signed is these files and no others. */
@@ -583,6 +604,8 @@ export class McpHub implements DeferredSource, HubPart {
     await this.idle();
   }
 }
+const isReady = (s: Server): boolean =>
+  s.signIn === undefined && (s.asks ?? []).every(isOfAddress) && !hasWorked(s);
 const isStopped = (e: XinuError): boolean => e.details?.['reason'] === STOPPED.reason;
 const cut = (text: string): string => {
   const line = text.slice(0, MAX_DESCRIPTION).replaceAll(/\s+/g, ' ').trim();

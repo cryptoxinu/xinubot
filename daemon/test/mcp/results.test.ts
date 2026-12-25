@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
 import { KEPT_BYTES, SEEN_CHARS, contentOf, fitted, oneLine } from '../../src/mcp/results.ts';
 import type { BlobStore } from '../../src/store/index.ts';
+import { KNOWN_KEY, clean } from '../support/real-redactor.ts';
 
 function lab() {
   const files: { name: string; data: Uint8Array }[] = [];
@@ -19,7 +20,7 @@ function lab() {
     return { sha256: 'a'.repeat(64), size: bytes.byteLength };
   };
   const parts = {
-    ...{ blobs: { put } as unknown as BlobStore, clean: (s: string) => s.replaceAll('canary', '…'), keep },
+    ...{ blobs: { put } as unknown as BlobStore, clean, keep },
     labels: { spaces: [], private: true, untrusted: true, privateSources: [] },
   };
   const of = async (content: Json) => {
@@ -60,9 +61,9 @@ test('results.cap: 5 MB are kept whole, one byte more says that it is truncated'
 test('results.cap: what will not be kept is cut off before anything is done with it', async () => {
   const seen: number[] = [];
   const { files, parts } = lab();
-  const clean = (s: string): string => {
+  const counted = (s: string): string => {
     seen.push(s.length);
-    return s;
+    return clean(s);
   };
   const text = 'a@b.example.com '.repeat(1_000_000);
   const [long] = await contentOf(
@@ -72,7 +73,7 @@ test('results.cap: what will not be kept is cut off before anything is done with
         { type: 'text', text },
       ],
     },
-    { ...parts, clean },
+    { ...parts, clean: counted },
   );
   assert.ok(long?.type === 'text');
   assert.match(long.text, /More than \d+ characters in all.*truncated at 5 MB/);
@@ -117,7 +118,10 @@ test('results.cap: pictures and files become blobs, too large ones are named, li
 
 test('results.cap: secrets are out of what is seen, and structured content stands in for an empty one', async () => {
   const { of, parts } = lab();
-  assert.equal((await of([{ type: 'text', text: 'the canary sings' }])).text, 'the … sings');
+  assert.equal(
+    (await of([{ type: 'text', text: `the ${KNOWN_KEY} sings` }])).text,
+    `the ${clean(KNOWN_KEY)} sings`,
+  );
   const blocks = await contentOf({ structuredContent: { n: 1 } }, parts);
   assert.deepEqual(blocks, [{ type: 'text', text: '{"n":1}' }]);
   assert.deepEqual(await contentOf({}, parts), [{ type: 'text', text: '' }]);

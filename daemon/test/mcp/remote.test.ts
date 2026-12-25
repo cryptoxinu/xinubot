@@ -15,11 +15,11 @@ import { Http } from '../../src/web/http.ts';
 import { type FakeServer, fakeServer, said } from '../fakes/mcp-server.ts';
 import { PUBLIC, scratch } from '../support/fake-network.ts';
 import { type Answer, redirect, startFixtureWeb } from '../support/fixture-web.ts';
+import { isSecret } from '../support/real-redactor.ts';
 
 const o = () => ({ signal: new AbortController().signal, timeoutMs: 5000 });
 const definition = (url: string, more: JsonObject = {}): RemoteServer =>
-  readConfig({ mcpServers: { tasks: { url, ...more } } }, { isSecret: () => false })[0]
-    ?.definition as RemoteServer;
+  readConfig({ mcpServers: { tasks: { url, ...more } } }, { isSecret })[0]?.definition as RemoteServer;
 
 async function lab(t: TestContext, about: Parameters<typeof fakeServer>[1] = {}) {
   const web = await startFixtureWeb(t);

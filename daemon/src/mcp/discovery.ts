@@ -40,12 +40,13 @@ export async function discover(
   /** The address that a refusal of the server named. It counts only on the server's own origin. */
   named: string | null = null,
 ): Promise<SignInFacts | null> {
-  const url = new URL(d.url);
+  // What stands in the query for a value of the owner is no part of what a token is made for.
+  const url = new URL(d.urlSecretKeys === undefined ? d.url : d.url.replace(/\?.*$/, ''));
   const own = d.oauth?.issuer;
   // An owner who names the issuer has said that there is a sign-in, also when the server publishes nothing of it.
   const found =
     (await resourceMetadata(url, p, named)) ??
-    (own === undefined ? null : { resource: d.url, issuers: [own], scopes: [] });
+    (own === undefined ? null : { resource: url.href, issuers: [own], scopes: [] });
   if (found === null) return null;
   const { resource, issuers, scopes } = found;
   const issuer = d.oauth?.issuer ?? issuers[0];

@@ -130,30 +130,72 @@ test('add: the row of a server says itself what it wants of the owner, for it is
   assert.equal(nameOf(x.mcp(id).account), 'My house');
 });
 
-test('add: a personal address keeps its key where keys are, and is shown without it', async (t) => {
-  const key = 'a1b2c3a1b2c3a1b2c3';
+const personal: [path: string, shown: string][] = [
+  ...['api_key', 'apikey', 'apiKey', 'tavilyApiKey', 'access_token', 'secret', 'password'].map(
+    (name): [string, string] => [`?${name}=KEY&team=blue`, `?${name}=<${name}>&team=blue`],
+  ),
+  ['/KEY/sse', '/<key>/sse'],
+  ['?KEY', '?<key>'],
+];
+for (const [path, shown] of personal)
+  test(`add.pasted_key: an address with ${path} works with one paste, and its key is only where keys are`, async (t) => {
+    const key = 'a1b2c3a1b2c3a1b2c3';
+    const x = await mcpStart(t);
+    const s = fakeServer(x.web, { path: `/mcp${path.replace('KEY', key)}` });
+    const { id, next } = await x.put({ url: s.url });
+    assert.equal(next, 'signature');
+    const { diff = '' } = (await x.sheet(id)) ?? {};
+    assert.ok(diff.includes(`Address: https://a.example.com/mcp${shown}`), diff);
+    assert.match(diff, /Kept in your Keychain, and not shown here: <\w+>/);
+    assert.equal(s.messages.length, 0);
+    await x.sign(id);
+    // Nobody is asked for what was pasted, and the next thing is to sign the tools.
+    assert.ok(s.messages.length > 0);
+    assert.equal(x.mcp(id).tools?.list.length, 1);
+    await x.sign(id);
+    assert.equal((await x.view(id)).words, 'working');
+    assert.equal((await x.view(id)).address, undefined);
+    assert.equal(x.written().includes(key), false, 'it is in no row and no log');
+    await x.restart();
+    await x.rest();
+    assert.match(words(await x.call(await x.atWork(), 'mcp:tasks:list_tasks')), /is done|approval|waiting/);
+  });
+
+test('add.pasted_key: a stand-in without a value, or a wrong key, is asked for in the form', async (t) => {
   const x = await mcpStart(t);
-  const s = fakeServer(x.web, { path: `/mcp/${key}/sse` });
-  const { id } = await x.put({ url: s.url });
-  const { diff = '' } = (await x.sheet(id)) ?? {};
-  assert.match(
-    diff,
-    /Address: https:\/\/a\.example\.com\/mcp\/\*key\*\/sse\n {2}Secret in the address: \*key\*/,
-  );
-  await x.sign(id);
-  const { next, own, address } = await x.view(id);
-  assert.equal(next, 'key');
-  assert.deepEqual(
-    own?.entries?.map((e) => [e.name, e.label, e.secret]),
-    [['url.key', 'The part of the address that stands as *key*', true]],
-  );
-  assert.equal(address, undefined);
-  assert.equal(s.messages.length, 0);
-  await x.enter(id, { 'url.key': key });
-  await x.check(id);
-  await x.rest();
-  await x.sign(id);
+  const [good, bad] = ['a1b2c3a1b2c3a1b2c3', 'd4e5f6d4e5f6d4e5f6'];
+  const s = fakeServer(x.web, { path: `/mcp?api_key=${good}` });
+  x.web.set('a.example.com/mcp?api_key=' + bad, () => ({ status: 401 }));
+  for (const [i, given] of ['<api_key>', bad].entries()) {
+    const { id } = await x.put(
+      { url: `https://a.example.com/mcp?api_key=${given}` },
+      { name: `s${String(i)}` },
+    );
+    await x.sign(id);
+    const { next, own, reason } = await x.view(id);
+    assert.deepEqual([next, reason], ['key', i === 0 ? undefined : 'key_rejected']);
+    assert.deepEqual(
+      own?.entries?.map((e) => [e.name, e.label, e.secret]),
+      [['url.api_key', 'The part of the address that stands as <api_key>', true]],
+    );
+    await x.enter(id, { 'url.api_key': good });
+    await x.check(id);
+    await x.rest();
+    await x.sign(id);
+    assert.equal((await x.view(id)).words, 'working');
+  }
   assert.ok(s.messages.length > 0);
-  assert.equal((await x.view(id)).words, 'working');
-  assert.equal(x.written().includes(key), false, 'it is in no row and no log');
+});
+
+test('add.pasted_key: of a server that the owner does not want its key does not stay either', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { path: '/mcp?api_key=a1b2c3a1b2c3a1b2c3' });
+  const { id } = await x.put({ url: s.url });
+  const kept = (): string => [...x.keychain.secrets.values()].join();
+  assert.match(kept(), /a1b2c3/);
+  await x.decline(id);
+  await x.gone();
+  await x.rest();
+  assert.doesNotMatch(kept(), /a1b2c3/);
+  assert.equal(s.messages.length, 0);
 });

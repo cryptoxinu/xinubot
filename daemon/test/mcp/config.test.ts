@@ -8,13 +8,12 @@ import {
   definitionDigest,
   readConfig,
   slugOf,
-  wholeAddress,
 } from '../../src/mcp/config.ts';
+import { wholeAddress } from '../../src/mcp/address.ts';
+import { KNOWN_KEY as SECRET, isSecret } from '../support/real-redactor.ts';
 
 const folder = { folderId: 'fld_1', relPath: 'servers/tasks' };
-/** Stands in for the redactor: whatever begins like this looks like a key. */
-const SECRET = 'canary-canary-canary';
-const o = { isSecret: (v: string) => v.includes(SECRET), folder };
+const o = { isSecret, folder };
 const local = (more: JsonObject = {}) => ({
   mcpServers: { Tasks: { command: 'node', args: ['server.js'], ...more } },
 });
@@ -60,48 +59,88 @@ test('config.shape: a secret among the arguments is refused', () => {
   readConfig(local({ args: ['server.js', '--key-file', './keys/a.pem'] }), o);
 });
 
+const uuid = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+const at = (url: string) => {
+  const [read] = readConfig(remote({ url: `https://mcp.example.com${url}` }), o);
+  const d = read?.definition as RemoteServer;
+  assert.deepEqual(
+    read?.asks,
+    (d.urlSecretKeys ?? []).map((name) => `url.${name}`),
+  );
+  return { read, d, shown: d.url.replace('https://mcp.example.com', '') };
+};
+
 test('config.shape: a secret in an address leaves it, and stands there by a name', () => {
-  const uuid = '3f2504e0-4f89-41d3-9a0c-0305e82c3301';
-  for (const [url, shown, asks, values] of [
-    [`/mcp/${uuid}/sse`, '/mcp/*key*/sse', ['key'], [uuid]],
-    ['/u/a1b2c3a1b2c3a1b2c3/mcp', '/u/*key*/mcp', ['key'], ['a1b2c3a1b2c3a1b2c3']],
-    [`/mcp?x=${SECRET}`, '/mcp?x=*x*', ['x'], [SECRET]],
-    ['/mcp?team=blue&api_key=ab%2Fcd', '/mcp?team=blue&api_key=*api_key*', ['api_key'], ['ab/cd']],
-    [
-      `/${uuid}/${uuid}?key=abc`,
-      '/*key*/*key-2*?key=*key-3*',
-      ['key', 'key-2', 'key-3'],
-      [uuid, uuid, 'abc'],
-    ],
-    // Somebody copied it from where it is shown.
-    ['/mcp/*key*/sse', '/mcp/*key*/sse', ['key'], ['abc']],
+  for (const [url, shown] of [
+    [`/mcp/${uuid}/sse`, '/mcp/<key>/sse'],
+    ['/u/a1b2c3a1b2c3a1b2c3/mcp', '/u/<key>/mcp'],
+    ['/mcp/abcdefghijklmnopqrstuvwx/sse', '/mcp/<key>/sse'],
+    [`/mcp?x=${SECRET}`, '/mcp?x=<x>'],
+    ['/mcp?team=blue&api_key=ab%2Fcd', '/mcp?team=blue&api_key=<api_key>'],
+    [`/${uuid}/${uuid}?key=abc`, '/<key>/<key-2>?key=<key-3>'],
+    ['/mcp;token=abc/sse', '/mcp;token=<token>/sse'],
+    // The key itself in the place of a name.
+    ['/mcp?a1b2c3a1b2c3a1b2c3', '/mcp?<key>'],
+    ['/mcp?x=1&abcdefghijklmnopqrstuvwx', '/mcp?x=1&<key>'],
+    ['/mcp?a1b2c3a1b2c3a1b2c3=', '/mcp?<key>='],
+    // Its name says it, however short it is, and else its form.
+    ['/mcp?code=a1&sig=b2;pw=c3&auth=d4&k=e5', '/mcp?code=<code>&sig=<sig>;pw=<pw>&auth=<auth>&k=<k>'],
+    ['/mcp?project_ref=abcdefghijklmnopqrst&read_only=true', '/mcp?project_ref=<project_ref>&read_only=true'],
+    ['/mcp?p=ab12-cd34-ef56-gh78', '/mcp?p=<p>'],
+    ['/mcp?password=my%20pass%2541', '/mcp?password=<password>'],
   ] as const) {
-    const given = `https://mcp.example.com${url}`;
-    const [read] = readConfig(remote({ url: given }), o);
-    const d = read?.definition as RemoteServer;
-    assert.equal(d.url, `https://mcp.example.com${shown}`);
-    assert.deepEqual([d.urlSecretKeys, read?.asks], [asks, asks.map((name) => `url.${name}`)]);
-    for (const value of values) if (value.length > 3) assert.ok(!JSON.stringify(read).includes(value), url);
-    const whole = wholeAddress(d, (name) => values[asks.indexOf(name as never)] ?? '');
-    if (!url.includes('*')) assert.equal(whole, given);
+    const { read, d, shown: is } = at(url);
+    assert.equal(is, shown);
+    // Nothing of a value is in what is kept, and with the values it is the same address again.
+    const { pasted = {} } = read ?? {};
+    assert.deepEqual(Object.keys(pasted).sort(), read?.asks);
+    assert.equal(
+      wholeAddress(d, (name) => pasted[`url.${name}`] ?? ''),
+      `https://mcp.example.com${url}`,
+    );
   }
+  // Somebody copied it from where it is shown.
+  assert.deepEqual([at('/mcp/<key>/sse').shown, at('/mcp/<key>/sse').read?.pasted], ['/mcp/<key>/sse', {}]);
   // What is no secret stays, and nothing new is in the definition.
-  for (const url of ['/a/b?team=1', '/v1/2026-01-01/mcp', '/getMyPersonalTasksServer', '/mcp?key=']) {
-    const [read] = readConfig(remote({ url: `https://mcp.example.com${url}` }), o);
-    assert.equal((read?.definition as RemoteServer).url, `https://mcp.example.com${url}`);
-    assert.deepEqual([read?.asks, 'urlSecretKeys' in (read?.definition ?? {})], [[], false]);
+  for (const url of [
+    ...['/a/b?team=1', '/v1/2026-01-01/mcp', '/getMyPersonalTasksServer', '/mcp?key=', '/mcp?debug'],
+    ...[
+      '/mcp?features=docs,database&v=2026-01-01',
+      '/mcp?region=eu-west-1&q=my+team',
+      '/mcp?name=Z%C3%BCrich',
+    ],
+  ]) {
+    const { d, shown, read } = at(url);
+    assert.equal(shown, url);
+    assert.deepEqual([read?.asks, read?.pasted, 'urlSecretKeys' in d], [[], {}, false]);
   }
   // A value leads to no other place than the one that was signed.
-  const [read] = readConfig(remote({ url: 'https://mcp.example.com/a/*key*/mcp' }), o);
-  for (const value of ['..', '%2e%2e', '', 'a b', 'a\nb'])
+  const { d } = at('/a/<key>/mcp');
+  for (const value of ['..', '%2e%2e', '', 'a\nb', 'a%0ab', 'x'.repeat(1025)])
     assert.equal(
-      wholeAddress(read?.definition as RemoteServer, () => value),
+      wholeAddress(d, () => value),
       null,
       value,
     );
   assert.equal(
-    wholeAddress(read?.definition as RemoteServer, () => 'x/../../admin?y=1#z'),
+    wholeAddress(d, () => 'x/../../admin?y=1#z'),
     'https://mcp.example.com/a/x%2F..%2F..%2Fadmin%3Fy%3D1%23z/mcp',
+  );
+});
+
+test('config.shape: an address without its key says nothing that the redactor would take for one', () => {
+  const names = ['api_key', 'apikey', 'apiKey', 'tavilyApiKey', 'access_token', 'secret', 'password'];
+  const more = ['key', 'token', 'exaApiKey', 'auth', 'k', 'client_secret', 'X-Api-Key', 'jwt', 'session_id'];
+  for (const name of [...names, ...more])
+    for (const value of ['tvly-dev-a1b2c3a1b2c3', 'abcd', uuid, SECRET])
+      for (const behind of ['', '&team=blue', '&x=1&token=abcdefgh']) {
+        const { d } = at(`/mcp?${name}=${value}${behind}`);
+        assert.ok(d.url.startsWith(`https://mcp.example.com/mcp?${name}=<${name}>`), d.url);
+        for (const text of [d.url, `Address: ${d.url}`, JSON.stringify(d)])
+          assert.equal(isSecret(text), false, text);
+      }
+  refused(
+    remote({ url: `https://${SECRET.replace('_', '-')}.example.com/mcp`.replace('ghp-', 'sk-ant-api03-') }),
   );
 });
 

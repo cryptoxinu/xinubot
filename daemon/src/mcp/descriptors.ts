@@ -141,6 +141,7 @@ export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor 
       ...(signIn.registration === 'dynamic' || definition.oauth?.clientId !== undefined
         ? {}
         : { registration: signIn.registration === 'own_app_secret' ? OWN_APP_SECRET.id : OWN_APP.id }),
+      ...(asks.length === 0 ? {} : { keeps: asks }),
       ...(signIn.revocation === undefined
         ? {}
         : { revoke: (_, c, registration) => hub.revoke(s, c, registration) }),
@@ -164,7 +165,7 @@ function requestOf(s: Server): OAuthRequest {
 const entryOf = (name: string): Entry => ({
   ...{ name, secret: true },
   label: name.startsWith('url.')
-    ? `The part of the address that stands as *${name.slice(4)}*`
+    ? `The part of the address that stands as <${name.slice(4)}>`
     : name.replace(/^(?:env|headers)\./, ''),
 });
 

@@ -19,10 +19,11 @@ import { type TestContext, test } from 'node:test';
 import { XinuError } from '../../src/errors.ts';
 import { type Definition, readConfig } from '../../src/mcp/config.ts';
 import { COPY_LIMITS, PinnedCopies } from '../../src/mcp/pinned-copy.ts';
+import { isSecret } from '../support/real-redactor.ts';
 
 const d = readConfig(
   { mcpServers: { tasks: { command: 'node', args: ['server.js'] } } },
-  { isSecret: () => false, folder: { folderId: 'fld_1', relPath: '' } },
+  { isSecret, folder: { folderId: 'fld_1', relPath: '' } },
 )[0]?.definition as Definition;
 
 function lab(t: TestContext) {

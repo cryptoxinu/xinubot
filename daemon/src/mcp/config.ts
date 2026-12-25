@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
+import { addressOf } from './address.ts';
 import {
   isEnvName,
   isHeaderName,
@@ -40,7 +41,7 @@ export interface LocalServer extends Common {
 }
 export interface RemoteServer extends Common {
   kind: 'remote';
-  /** With `*name*` in the place of each part that is a secret. */
+  /** With `<name>` in the place of each part that is a secret, or may be one. */
   url: string;
   /** The names of those parts, whose values are in the bundle. Absent when there is none. */
   urlSecretKeys?: string[];
@@ -56,7 +57,14 @@ export interface ReadServer {
   definition: Definition;
   /** The entries of the bundle, `env.NAME`, `headers.Name` or `url.name`. */
   asks: string[];
+  /** Those of them whose values stood in the address. They go into the key store and nowhere else. */
+  pasted: Record<string, string>;
+  /** One of the parts that left the address is a key, and not only something that may be one. */
+  hasKey: boolean;
 }
+
+/** Its value came with the address, so nobody has to type it. */
+export const isOfAddress = (entry: string): boolean => entry.startsWith('url.');
 
 export interface ReadOptions {
   /** Whether a value looks like a secret whatever its name is: the redactor. */
@@ -124,8 +132,13 @@ export function readServer(name: string, given: Json, o: ReadOptions): ReadServe
     startupTimeoutSec: seconds(given['startupTimeoutSec'], STARTUP_SEC, MAX_STARTUP_SEC),
     toolTimeoutSec: seconds(given['toolTimeoutSec'], TOOL_SEC, MAX_TOOL_SEC),
   };
-  const definition = isLocal ? localOf(given, common, asks, o) : remoteOf(given, common, asks, o);
-  return { name, definition, asks: [...asks].sort() };
+  if (isLocal)
+    return {
+      ...{ name, definition: localOf(given, common, asks, o), asks: [...asks].sort() },
+      ...{ pasted: {}, hasKey: false },
+    };
+  const { definition, pasted, hasKey } = remoteOf(given, common, asks, o);
+  return { name, definition, asks: [...asks].sort(), pasted, hasKey };
 }
 
 function localOf(given: JsonObject, common: Common, asks: Set<string>, o: ReadOptions): LocalServer {
@@ -163,13 +176,18 @@ function localOf(given: JsonObject, common: Common, asks: Set<string>, o: ReadOp
   };
 }
 
-function remoteOf(given: JsonObject, common: Common, asks: Set<string>, o: ReadOptions): RemoteServer {
+function remoteOf(
+  given: JsonObject,
+  common: Common,
+  asks: Set<string>,
+  o: ReadOptions,
+): Pick<ReadServer, 'pasted' | 'hasKey'> & { definition: RemoteServer } {
   const { type = 'http' } = given;
   if (type !== 'http' && type !== 'streamable-http')
     throw new XinuError('unsupported', 'only servers over Streamable HTTP are reached, not the older kind');
   const { url: address } = given;
   if (typeof address !== 'string') return wrong('a remote server has an address');
-  const { url, secrets } = addressOf(address, o);
+  const { url, names: secrets, values: pasted, hasKey } = addressOf(plain(address, 'url', o), o.isSecret);
   for (const name of secrets) asks.add(`url.${name}`);
   const headers = pairs(given['headers'], 'headers');
   const headerSecretKeys = new Set(texts(given['headerSecretKeys'], 'headerSecretKeys'));
@@ -183,70 +201,14 @@ function remoteOf(given: JsonObject, common: Common, asks: Set<string>, o: ReadO
   for (const v of Object.values(values)) if (!/^[\t\x20-\x7e]*$/.test(v)) wrong('a header is plain text');
   const oauth = oauthOf(given['oauth']);
   return {
-    ...{ kind: 'remote', url, headers: values, headerSecretKeys: [...headerSecretKeys].sort(), ...common },
-    ...(secrets.length === 0 ? {} : { urlSecretKeys: secrets }),
-    ...(oauth === undefined ? {} : { oauth }),
+    hasKey,
+    pasted: Object.fromEntries(Object.entries(pasted).map(([name, value]) => [`url.${name}`, value])),
+    definition: {
+      ...{ kind: 'remote', url, headers: values, headerSecretKeys: [...headerSecretKeys].sort(), ...common },
+      ...(secrets.length === 0 ? {} : { urlSecretKeys: secrets }),
+      ...(oauth === undefined ? {} : { oauth }),
+    },
   };
-}
-
-/** What stands in an address in the place of a secret. Whoever types it in means a secret there too. */
-const STAND_IN = /^\*([\w.-]{1,64})\*$/;
-/**
- * Many services give out a personal address, with a key as a part of its path or in its query. Such a part is kept like
- * any other key: it leaves the address, and the owner types it into the secure form.
- */
-function addressOf(given: string, o: ReadOptions): { url: string; secrets: string[] } {
-  const url = URL.parse(plain(given, 'url', o));
-  if (url === null || given.length > 2048) return wrong('this is no address');
-  if (url.protocol !== 'https:') return wrong('the address of a server begins with https');
-  if (url.username !== '' || url.password !== '') return wrong('an address holds no name and no password');
-  url.hash = '';
-  const secrets: string[] = [];
-  const standIn = (wanted: string): string => {
-    const name = /^[\w.-]{1,60}$/.test(wanted) ? wanted : 'key';
-    const free = (n: number): string => (n === 1 ? name : `${name}-${n}`);
-    let n = 1;
-    while (secrets.includes(free(n))) n += 1;
-    secrets.push(free(n));
-    return `*${free(n)}*`;
-  };
-  const isHidden = (part: string): boolean => STAND_IN.test(part) || o.isSecret(part) || looksLikeKey(part);
-  const named = (part: string): string => STAND_IN.exec(part)?.[1] ?? 'key';
-  url.pathname = url.pathname
-    .split('/')
-    .map((part) => (isHidden(decoded(part)) ? standIn(named(decoded(part))) : part))
-    .join('/');
-  const query = [...url.searchParams];
-  if (query.some(([name, value]) => (isSecretName(name) && value !== '') || isHidden(value)))
-    url.search = query
-      .map(([name, value]) => {
-        const hides = (isSecretName(name) && value !== '') || isHidden(value);
-        return `${encodeURIComponent(name)}=${hides ? standIn(name) : encodeURIComponent(value)}`;
-      })
-      .join('&');
-  return { url: url.href, secrets: secrets.sort() };
-}
-const decoded = (part: string): string => {
-  try {
-    return decodeURIComponent(part);
-  } catch {
-    return part;
-  }
-};
-/** The address as it is asked, with the values of the owner in it. Null when one of them cannot stand in an address. */
-export function wholeAddress(d: RemoteServer, valueOf: (name: string) => string): string | null {
-  // It is copied out of an address, so it may be written as one is.
-  const values = new Map((d.urlSecretKeys ?? []).map((name) => [`*${name}*`, decoded(valueOf(name))]));
-  // A value with a slash or a dot alone would lead to another place than the one that was signed.
-  if ([...values.values()].some((v) => !/^[\x21-\x7e]{1,1024}$/.test(v) || /^\.{1,2}$/.test(v))) return null;
-  const url = new URL(d.url);
-  const put = (text: string): string => {
-    const value = values.get(text);
-    return value === undefined ? text : encodeURIComponent(value);
-  };
-  url.pathname = url.pathname.split('/').map(put).join('/');
-  url.search = url.search.replace(/(?<==)[^&]*/g, put);
-  return url.href;
 }
 
 function oauthOf(given: Json | undefined): RemoteServer['oauth'] {

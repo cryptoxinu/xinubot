@@ -10,7 +10,7 @@ import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Folders } from '../tools/paths/folders.ts';
 import type { Http } from '../web/http.ts';
-import { type Place, checkPlace, definitionDigest, readConfig, slugOf } from './config.ts';
+import { type Place, checkPlace, definitionDigest, isOfAddress, readConfig, slugOf } from './config.ts';
 import { type SignInFacts, discover } from './discovery.ts';
 import { ADDRESS, listedId } from './descriptors.ts';
 import { type Listed, knownOf } from './entry.ts';
@@ -75,6 +75,8 @@ export interface Beginning {
   isSecret: (value: string) => boolean;
   /** Offers the first sheet of a server, in the transaction that makes its row. */
   settle: (t: Tx, s: Server) => void;
+  /** Puts what stood in the address into the key store, once the row is there. */
+  keep: (t: Tx, id: string, values: Record<string, string>) => void;
 }
 
 /**
@@ -99,7 +101,7 @@ export async function begin(
   const [server] = read;
   if (server === undefined || read.length > 1)
     throw new XinuError('invalid_argument', 'servers are added one at a time', { field: 'definition' });
-  const { name, definition, asks } = server;
+  const { name, definition, asks, pasted, hasKey } = server;
   const label = (q.label ?? listed?.entry.name ?? name).slice(0, MAX_LABEL);
   const id = p.ids.free(name, ...(q.label === undefined ? [] : [q.label]));
   const release = p.ids.hold(id);
@@ -113,7 +115,9 @@ export async function begin(
     if (definition.kind === 'local') {
       await p.copies.claim(id);
       ({ digest } = await p.copies.copy(pathOf(p.folders(), definition.folder, q.space), id, definition));
-    } else if (asks.length === 0) signIn = await discover(definition, { http: p.http, server: id, signal });
+    } else if (!hasKey && asks.every(isOfAddress))
+      // One that has a key shows by an answer whether it wants a sign-in as well.
+      signIn = await discover(definition, { http: p.http, server: id, signal });
     // Whoever took the place of the service meanwhile gets nothing, and no other address is tried.
     if (listed !== null && signIn?.issuer !== listed.entry.issuer)
       throw new ConnectionError('issuer_changed');
@@ -138,6 +142,7 @@ export async function begin(
         if (Number(all?.['n']) !== 1 || s === null || settingKeysOf(t, keyOf(id)).length > 0)
           throw new XinuError('conflict', 'this name was given away meanwhile. Try again');
         p.settle(t, s);
+        if (Object.keys(pasted).length > 0) p.keep(t, a.id, pasted);
         release();
       },
       undo,

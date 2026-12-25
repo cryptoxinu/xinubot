@@ -11,6 +11,7 @@ import { visible } from '../policy/odd-characters.ts';
 import { toolsOf } from '../policy/settings.ts';
 import type { Setting } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
+import { mayBeKeyInHost } from './address.ts';
 import {
   type Definition,
   type LocalServer,
@@ -240,7 +241,12 @@ function remoteWords(s: Server, d: RemoteServer): string[] {
     `Address: ${d.url}`,
     ...(d.urlSecretKeys === undefined
       ? []
-      : [`Secret in the address: ${d.urlSecretKeys.map((name) => `*${name}*`).join(', ')}`]),
+      : [
+          `Kept in your Keychain, and not shown here: ${d.urlSecretKeys.map((name) => `<${name}>`).join(', ')}`,
+        ]),
+    ...(mayBeKeyInHost(new URL(d.url).host)
+      ? ['The name of this host may be a key itself. It cannot be taken out, so it stays readable here']
+      : []),
     s.signIn === undefined ? 'Sign-in: none' : `Sign-in at: ${s.signIn.issuer}`,
     ...(d.oauth?.clientId === undefined ? [] : [`Signs in through the app: ${d.oauth.clientId}`]),
     ...(s.signIn === undefined ? [] : [`Asks there for: ${list(s.signIn.scopes, 'nothing by name')}`]),

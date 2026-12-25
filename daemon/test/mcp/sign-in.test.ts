@@ -331,3 +331,44 @@ test('identity.binding: what a server published for one account is not told to t
   assert.match(now, /Letter to alex/);
   assert.doesNotMatch(now, /sam/);
 });
+
+const beside: [query: string, signatures: string, named: boolean][] = [
+  // The number of a project may be a key, so it is kept like one; the server says by itself that it wants a sign-in.
+  ['project_ref=abcdefghijklmnopqrst', 'one signature', false],
+  // This one is a key by its name. The server is asked with it first, and answers that it wants a sign-in as well.
+  ['workspace_key=a1b2c3a1b2c3a1b2c3', 'two signatures', true],
+];
+for (const [query, how, isAsked] of beside)
+  test(`add.pasted_key: a server that wants a sign-in beside what stands in its address gets both (${how})`, async (t) => {
+    const x = await mcpStart(t);
+    const s = fakeServer(x.web, { path: `/mcp?${query}` });
+    const desk = signInAt(x, s);
+    desk.resource = { ...desk.resource, resource: 'https://a.example.com/mcp' };
+    const answers = s.instead;
+    const metadata = 'https://a.example.com/.well-known/oauth-protected-resource/mcp';
+    s.instead = (m, a) =>
+      a.headers.authorization === undefined
+        ? { status: 401, headers: { 'www-authenticate': `Bearer resource_metadata="${metadata}"` } }
+        : (answers?.(m, a) ?? null);
+    const { id } = await x.put({ url: s.url });
+    await x.sign(id);
+    assert.equal(s.messages.length > 0, isAsked);
+    if (isAsked) {
+      assert.match((await x.sheet(id))?.diff ?? '', /Sign-in at: https:\/\/auth\.example\.com/);
+      await x.sign(id);
+    }
+    assert.equal((await x.view(id)).next, 'sign_in');
+    assert.equal((await x.signIn(id, desk.auth, sam)).status, 'connected');
+    await x.rest();
+    await x.sign(id, reads);
+    const call = async () =>
+      words(await inTime(x, x.call(await x.atWork({ thread: x.thread() }), 'mcp:tasks:list_tasks')));
+    assert.match(await call(), /is done/);
+    // It is still there after a renewal of the token and after a new sign-in.
+    desk.auth.expire();
+    assert.match(await call(), /is done/);
+    await signInAgain(x, id, desk, sam);
+    await x.rest();
+    assert.match(await call(), /is done/);
+    assert.equal(x.written().includes(query.split('=')[1] ?? ''), false);
+  });
