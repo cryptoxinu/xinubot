@@ -8,6 +8,14 @@ import Testing
 
 @testable import XinuHost
 
+/// The build writes these names only when it found the pictures.
+@Test func theBuiltAppHoldsItsIcon() throws {
+  #expect(Bundle.main.infoDictionary?["CFBundleIconName"] as? String == "AppIcon")
+  let file = try #require(Bundle.main.url(forResource: "AppIcon", withExtension: "icns"))
+  let icon = try #require(NSImage(contentsOf: file))
+  #expect(icon.representations.contains { $0.pixelsWide >= 256 })
+}
+
 @Suite("start-gate") struct StartGateTests {
   let ours = FakeCode(signed: [HostConfig.hostPath: testConfig.host])
 
