@@ -4,6 +4,7 @@ import type { QuestionCard } from '@xinu/proto';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { keptWords } from '../../src/vault/items.ts';
 import { putCard, question } from '../support/cards.ts';
+import { isTheirs } from '../support/newcomers.ts';
 import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
 import { type VaultLab, chipsOf, vaultLab } from '../support/vault-lab.ts';
 
@@ -230,6 +231,7 @@ test('chip.forget: the item goes with every word of it, and a marker stays where
 test('chip: a device sees and changes nothing of a thread that is private to another one', async (t) => {
   const x = await vaultLab(t);
   const other = await x.add('mac');
+  await isTheirs(x, other);
   const { messageId } = await x.say(x.g.thread({ privateTo: x.phone.id }), TEXT);
   const [item] = x.items();
   await assert.rejects(putBack(x, item?.id, { messageId }, other), refusedAs('not_found'));
