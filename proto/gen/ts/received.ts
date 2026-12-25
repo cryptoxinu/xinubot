@@ -2711,6 +2711,12 @@ export interface BlobAnswer {
   size: number;
 }
 
+export interface JoinBlobs {
+  sha256: Sha256;
+  parts: Sha256[];
+  mediaType: string;
+}
+
 export interface PushRequest {
   clientOpId: ClientOpId;
   kind: "alert" | "live_activity" | "unknown";
@@ -4348,6 +4354,7 @@ export interface ReceivedTypes {
   "HealthComponent": HealthComponent;
   "HealthAnswer": HealthAnswer;
   "BlobAnswer": BlobAnswer;
+  "JoinBlobs": JoinBlobs;
   "PushRequest": PushRequest;
   "VaultPutBackRequest": VaultPutBackRequest;
   "VaultPutBackAnswer": VaultPutBackAnswer;

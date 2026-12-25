@@ -452,6 +452,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "HealthComponent": HealthComponent.self,
   "HealthAnswer": HealthAnswer.self,
   "BlobAnswer": BlobAnswer.self,
+  "JoinBlobs": JoinBlobs.self,
   "PushRequest": PushRequest.self,
   "VaultPutBackRequest": VaultPutBackRequest.self,
   "VaultPutBackAnswer": VaultPutBackAnswer.self,

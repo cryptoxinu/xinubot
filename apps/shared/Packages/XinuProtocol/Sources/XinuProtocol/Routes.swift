@@ -2877,6 +2877,18 @@ public struct BlobAnswer: Codable, Sendable, Equatable {
   }
 }
 
+public struct JoinBlobs: Codable, Sendable, Equatable {
+  public var sha256: Sha256
+  public var parts: [Sha256]
+  public var mediaType: String
+
+  public init(sha256: Sha256, parts: [Sha256], mediaType: String) {
+    self.sha256 = sha256
+    self.parts = parts
+    self.mediaType = mediaType
+  }
+}
+
 public struct PushRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var kind: Kind
@@ -3480,6 +3492,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/blobs/join", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),

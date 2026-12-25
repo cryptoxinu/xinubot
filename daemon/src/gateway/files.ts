@@ -58,6 +58,11 @@ export class Files {
     this.#now = o.now;
   }
 
+  /** Whether it is an upload of this device from the last day. */
+  isOwn(sha: string): boolean {
+    return this.#uploaded(sha) !== null;
+  }
+
   /** To read it. */
   held(sha: string): Held | null {
     return (
@@ -112,6 +117,16 @@ const uploadKey = (deviceId: string, sha: string): `blob_upload:${string}` =>
 export function noteUpload(t: Tx, u: { deviceId: string; sha256: string } & Upload): void {
   forgetUploads(t, u.at);
   writeMeta(t, uploadKey(u.deviceId, u.sha256), { mediaType: u.mediaType, at: u.at }, u.at);
+}
+
+/** What this device no longer needs. Gives those that nobody else has brought and nothing refers to. */
+export function letGoOf(t: Tx, deviceId: string, names: readonly string[]): string[] {
+  return [...new Set(names)].filter((sha) => {
+    t.prepare('DELETE FROM meta WHERE key = ?').run([uploadKey(deviceId, sha)]);
+    const others = t.prepare("SELECT 1 FROM meta WHERE key GLOB 'blob_upload:*:' || ? LIMIT 1").get([sha]);
+    const row = t.prepare('SELECT refs FROM blobs WHERE sha256 = ?').get([sha]);
+    return others === undefined && Number(row?.['refs'] ?? 1) === 0;
+  });
 }
 
 export function forgetUploads(t: Tx, now: number): void {

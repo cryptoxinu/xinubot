@@ -14,6 +14,7 @@ import { Pairing } from './pairing.ts';
 import type { Parts, Serving } from './parts.ts';
 import type { Listener } from './ports.ts';
 import { PresenceBook } from './presence.ts';
+import { mountBlobs } from './routes/blobs.ts';
 import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
 import { mountReads } from './routes/read.ts';
@@ -131,6 +132,7 @@ export function gatewayModule(o: {
         house: (key, make) => serving?.streams.house(key, make),
       });
       host.provide('gateway', { listen });
+      mountBlobs(parts);
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);
