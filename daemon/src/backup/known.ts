@@ -33,10 +33,15 @@ export const drillDueAt = (r: Reader): number | null => numberOf(r, 'restore_dri
 export const lastFailure = (r: Reader): string | null => metaOf(r, 'backup_last_why');
 export const noteFailure = (t: Tx, why: string | null, now: number): void =>
   putMeta(t, 'backup_last_why', why, now);
-/** Whether the last test failed. A later one that passes ends that. */
-export const testFailed = (r: Reader): boolean => metaOf(r, 'restore_test_failed_at') !== null;
-export const noteTestFailed = (t: Tx, failed: boolean, now: number): void =>
-  putMeta(t, 'restore_test_failed_at', failed ? now : null, now);
+/** Why the last test failed; null: it did not. A later one that passes ends that. */
+export const testFailure = (r: Reader): string | null => metaOf(r, 'restore_test_why');
+export const noteTestFailure = (t: Tx, why: string | null, now: number): void =>
+  putMeta(t, 'restore_test_why', why, now);
+/** The second lock of an export (R-532), which is public. An export does not ask the Keychain. */
+export const exportPubOf = (r: Reader): string | null => metaOf(r, 'export_recovery_pub');
+export function noteExportPub(t: Tx, pub: string | null, now: number): void {
+  if (exportPubOf(t) !== pub) putMeta(t, 'export_recovery_pub', pub, now);
+}
 /** So many more runs remove nothing: the ledger had to be made again, and may lack a line or say one twice. */
 export const RUNS_AFTER_REBUILD = 2;
 export const removesNothing = (r: Reader): number => numberOf(r, 'ledger_rebuilt') ?? 0;

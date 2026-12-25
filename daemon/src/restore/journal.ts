@@ -55,6 +55,8 @@ export interface LostFile {
   plain: string;
   /** Its name at the destination; null: of a snapshot, or it went bad in staging. */
   stored: string | null;
+  /** The disk would not read it just now. It may well be whole. */
+  unread?: true;
 }
 
 /** What the steps before the database is opened found, for the ones after it. No key and no text. */
