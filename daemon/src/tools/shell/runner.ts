@@ -259,11 +259,15 @@ class RunningJob {
     const cancel = (): void => over.resolve('cancelled');
     signal.addEventListener('abort', cancel, { once: true });
     const { timeoutMs } = this.#job.limits;
-    const timer = Number.isFinite(timeoutMs) ? clock.setTimer(timeoutMs, () => over.resolve('time')) : null;
+    const timers: ReturnType<Clock['setTimer']>[] = [];
     const looking = new AbortController();
     try {
       await this.#launch(over.resolve);
-      await this.#untilReady();
+      // The time is that of the command. What the sandbox needs to come up has a limit of its own.
+      const begins = (): void => {
+        if (Number.isFinite(timeoutMs)) timers.push(clock.setTimer(timeoutMs, () => over.resolve('time')));
+      };
+      await this.#untilReady(begins);
       if (this.#child !== null) this.#up?.(this.#child);
       this.#watch(over.resolve, looking.signal).catch(() => over.resolve('time'));
       void this.#watchDisk(over.resolve, looking.signal);
@@ -278,7 +282,7 @@ class RunningJob {
       await this.#clear(true);
       throw e;
     } finally {
-      timer?.cancel();
+      for (const timer of timers) timer.cancel();
       signal.removeEventListener('abort', cancel);
       if (!this.isAlive) await rm(join(this.#job.folder, NOTE), { force: true });
     }
@@ -368,9 +372,10 @@ class RunningJob {
   }
 
   /** The sandbox is up, and the keeper sees the job in it. Without the second nothing could end the job later. */
-  async #untilReady(): Promise<void> {
+  async #untilReady(begins: () => void): Promise<void> {
     const { clock } = this.#p;
     if ((await within(clock, READY_MS, this.#ready.promise)) !== true) throw unavailable();
+    begins();
     const seen = await this.#keeper?.ask('look');
     if (seen?.members.some((p) => p.pid === this.#child?.pid)) return;
     // A short command is over before anybody can look.

@@ -3592,6 +3592,7 @@ export interface LinkAdmitParams {
   devices: LinkKey[];
   code?: LinkKey;
   gone?: LinkGone[];
+  off?: string;
 }
 
 /** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */

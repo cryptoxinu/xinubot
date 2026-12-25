@@ -5,8 +5,9 @@ import type { Duplex } from 'node:stream';
 import { systemClock } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
-import { type Address, loopback } from './loopback.ts';
+import type { Clock } from '../ports.ts';
 import { signProof } from './identity.ts';
+import { type Address, loopback } from './loopback.ts';
 import type { Door, IdentityKey, LinkAdmission, LinkHost, LinkList, Listener } from './ports.ts';
 
 /** The name under which every request of the link comes, whatever carried it. */
@@ -15,6 +16,12 @@ const GATEWAY = 'gateway.sock';
 const PAIRING = 'pairing.sock';
 /** The system takes no longer name for a socket, in bytes, on a Mac. */
 const MAX_PATH = 103;
+/** Its path is as long tomorrow. Every other reason may pass, and the owner may have no other way to this Mac. */
+const AGAIN_MS = 60_000;
+export const TOO_LONG =
+  'Your devices cannot reach this Mac, because the path of the folder with the data of Xinu Bot is too long. Xinu Bot works on meanwhile.';
+export const NOT_OPEN =
+  'Your devices cannot reach this Mac, because the way in for them could not be opened. It is tried again every minute, and Xinu Bot works on meanwhile.';
 /** How long a connection of an ended code has for the answer that is on its way. */
 const LAST_WORDS_MS = 500;
 /** So many revoked devices still hear that they were. */
@@ -25,7 +32,7 @@ const LINK_KEY = /^[0-9a-f]{64}$/;
 export const isLinkKey = (text: string): boolean => LINK_KEY.test(text);
 
 /** A socket in a folder that only the owner's account can enter. One that a crash left behind is taken away. */
-function serveAt(path: string, take: (c: Duplex) => void, failed: (e: Error) => void): Promise<Server> {
+async function serveAt(path: string, take: (c: Duplex) => void, failed: (e: Error) => void): Promise<Server> {
   if (Buffer.byteLength(path) > MAX_PATH)
     throw new XinuError('invalid_argument', 'the path of the data folder is too long for a socket');
   const there = lstatSync(path, { throwIfNoEntry: false });
@@ -34,22 +41,30 @@ function serveAt(path: string, take: (c: Duplex) => void, failed: (e: Error) => 
   // The lock of the data folder is held, so nobody listens there.
   rmSync(path, { force: true });
   const server = createServer({ allowHalfOpen: true }, take);
-  return new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     server.listen(path, () => {
       server.off('error', reject);
       server.on('error', failed);
-      chmodSync(path, 0o600);
-      resolve(server);
+      resolve();
     });
   });
+  try {
+    chmodSync(path, 0o600);
+  } catch (e) {
+    server.close();
+    throw e;
+  }
+  return server;
 }
 
 /**
  * The ways into the daemon (R-351): `run/gateway.sock` for whoever `xinu-link` admitted and for programs of this
- * account, `run/pairing.sock` while a code is open, and a port of this Mac where the start asked for one.
+ * account, `run/pairing.sock` while a code is open, and a port of this Mac where the start asked for one. A socket that
+ * cannot be made costs the link and never the daemon: `fault` says why.
  */
-export function waysIn(o: { run: string; address: Address | null }): Listener {
+export function waysIn(o: { run: string; address: Address | null; clock?: Clock }): Listener {
+  const { clock = systemClock } = o;
   const port = o.address === null ? null : loopback(o.address);
   const lasting: Door = { names: [LINK_NAME], pairingOnly: false };
   const byCode: Door = { names: [LINK_NAME], pairingOnly: true };
@@ -61,6 +76,9 @@ export function waysIn(o: { run: string; address: Address | null }): Listener {
   const guests = new Set<Duplex>();
   let take: ((c: Duplex, from?: Door) => void) | null = null;
   let failed: (e: Error) => void = () => undefined;
+  let fault: string | null = null;
+  let changed: () => void = () => undefined;
+  let again: { cancel(): void } | null = null;
 
   const letIn = (c: Duplex): void => {
     guests.add(c);
@@ -72,11 +90,33 @@ export function waysIn(o: { run: string; address: Address | null }): Listener {
     door?.close();
     door = null;
     const left = [...guests];
-    systemClock.setTimer(LAST_WORDS_MS, () => left.forEach((c) => c.destroy()));
+    clock.setTimer(LAST_WORDS_MS, () => left.forEach((c) => c.destroy()));
   };
   const step = async (): Promise<void> => {
     if (take === null || !wanted) shut();
     else door ??= await serveAt(join(o.run, PAIRING), letIn, failed);
+  };
+  const say = (now: string | null): void => {
+    if (now === fault) return;
+    fault = now;
+    changed();
+  };
+  const openGateway = async (): Promise<void> => {
+    try {
+      const server = await serveAt(join(o.run, GATEWAY), (c) => take?.(c, lasting), failed);
+      if (take === null) {
+        server.close();
+        return;
+      }
+      gateway = server;
+      say(null);
+    } catch (e) {
+      const isTooLong = e instanceof XinuError && e.code === 'invalid_argument';
+      // Said once, and not again with each try.
+      if (fault === null) failed(e as Error);
+      if (!isTooLong && take !== null) again = clock.setTimer(AGAIN_MS, () => void openGateway());
+      say(isTooLong ? TOO_LONG : NOT_OPEN);
+    }
   };
 
   return {
@@ -89,26 +129,28 @@ export function waysIn(o: { run: string; address: Address | null }): Listener {
     get port() {
       return port?.port ?? 0;
     },
+    get fault() {
+      return fault;
+    },
+    watch: (fn) => void (changed = fn),
     async open(given, onFailure) {
       failed = onFailure;
-      gateway = await serveAt(join(o.run, GATEWAY), (c) => given(c, lasting), onFailure);
-      try {
-        await port?.open(given, onFailure);
-      } catch (e) {
-        gateway.close();
-        throw e;
-      }
+      await port?.open(given, onFailure);
       take = given;
+      await openGateway();
     },
     pairing(open) {
       wanted = open;
       // One that came with an earlier code is no guest of the next.
       if (!open) shut();
-      steps = steps.then(step).catch((e: unknown) => failed(e as Error));
+      const done = steps.then(step);
+      steps = done.catch((e: unknown) => failed(e as Error));
+      return done;
     },
     close() {
       take = null;
       wanted = false;
+      again?.cancel();
       shut();
       gateway?.close();
       port?.close();
@@ -123,13 +165,16 @@ export const goneWord = (key: IdentityKey, id: string): string =>
 /** The list behind the link: read from the rows each time, so it cannot differ from them. */
 export class Admission implements LinkAdmission {
   readonly #h: () => Host;
+  readonly #fault: () => string | null;
   readonly #fns: (() => void)[] = [];
   #code: string | null = null;
   /** By device. A signature is made once. */
   readonly #words = new Map<string, string>();
 
-  constructor(host: () => Host) {
+  /** `fault`: why nobody can come in over the link now, or null. */
+  constructor(host: () => Host, fault: () => string | null = () => null) {
     this.#h = host;
+    this.#fault = fault;
   }
 
   /** The gateway serves from now on: whoever is enrolled or revoked changes the list. */
@@ -163,10 +208,12 @@ export class Admission implements LinkAdmission {
     );
     const devices = rows.map((r) => String(r['link_pub']));
     const gone = this.#gone(new Set(devices));
+    const off = this.#fault();
     return {
       devices,
       ...(this.#code === null ? {} : { code: this.#code }),
       ...(gone.length === 0 ? {} : { gone }),
+      ...(off === null ? {} : { off }),
     };
   }
 
