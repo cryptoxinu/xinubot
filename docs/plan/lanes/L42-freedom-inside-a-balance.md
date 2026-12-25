@@ -165,6 +165,10 @@ function replyEligible(a: ProposedAction): { ok: true } | { ok: false; point: Re
 | 16 | **A changed audience.** The audience is taken again at dispatch, with the account's binding. Any difference makes the action `superseded`, and one new card shows it. |
 | 17 | **Narrower** takes effect at once, also for actions waiting in their undo time. |
 
+As built, after the audit of L42b, where the rows above say otherwise: **what asks on files is R-535**, and rule 7 holds
+under full access for every kind of file, not only for the kinds it lists. **How "Ask first" holds is R-536.** When a bot is
+removed, the next one with its name asks first until the owner chooses, also when every bot has full access.
+
 ### L42c: mandates
 
 | Rule | |
@@ -232,7 +236,7 @@ L42d  daemon/src/policy/reply.ts   daemon/src/gateway/routes/activity.ts   apps/
 | `access.setup`, `access.settings` | integration | "Ask first" completes the row unsigned. "Full access" with four people for texts is one gesture and one commit. An unsigned `full_access` row gives nothing (ST-99) |
 | `kinds.table` | unit | The table "Full access at step 4" of `06-verification.md`, 4.3a: every row, with all six kinds at "show" and at "send", one recipient changed, two reasons at once |
 | `known.proofs` | integration | Sent mail of 11 and 13 months; 2,001 addresses; a copy of a bot's unshown send in Sent; a bot send after an owner send; a reconnect with a new binding; a daily re-import. Proof stays, bot copies prove nothing |
-| `text.helper` | integration, macOS | With the helper fake that enforces L08's check: the switch off and on; a signed handle; a handle with only "send" chosen; day 31 before and after renewal; a revoked term; a locked host. A daemon allow alone sends nothing |
+| `text.helper` (L42c) | integration, macOS | With the helper fake that enforces L08's check: the switch off and on; a signed handle; a handle with only "send" chosen; day 31 before and after renewal; a revoked term; a locked host. A daemon allow alone sends nothing |
 | `cli.asks` | integration | A run from a `cli` device with a matching term and full access, also after a restart: every effect outside asks, no reply is released |
 | `mandate.commit` | integration | Each kind of selection; a wrong signature, a wrong digest list, a stale revision and a kill at each step: all rows or none. A second "From now on" results in a sheet that lists both terms |
 | `mandate.revisions`, `mandate.shrink` | integration | A stale renewal card, two edits, Stop while a card is open, a term revoked by the old route during a renewal: nothing commits from an old revision. Each field that adds or raises is refused |
@@ -255,8 +259,8 @@ by that slice, and its pull request lists them.
 | Slice | Passes when |
 |---|---|
 | L42a | `free.items`, `free.effects_path`, `free.ask_me`, `free.claims`, `free.reader_fails`, `free.approved_then_shared`, `free.kept_version`, `kept.*` and `cond.lists` green; `pnpm test:area policy` green with the rewritten rows; `pnpm codegen:check` clean; `pnpm check` |
-| L42b | `access.*`, `kinds.table`, `known.proofs`, `text.helper`, `cli.asks` green: 0 texts sent that the helper fake refuses; day A's first three steps finish with 0 asks |
-| L42c | `mandate.*`, `migrate.*` green; all rows or none in 100 kills; 0 calls after Stop; the migration runs twice with one result; `pnpm codegen:check` clean; `pnpm test:area recovery` green |
+| L42b | `access.*`, `kinds.table`, `known.proofs`, `cli.asks` green; day A's first three steps finish with 0 asks, measured with looking first: list, read, search, then act (`access.day_a`). **`text.helper` waits for L42c**, which brings the terms a text needs; until then no text goes out |
+| L42c | `mandate.*`, `migrate.*` and `text.helper` green: 0 texts sent that the helper fake refuses; all rows or none in 100 kills; 0 calls after Stop; the migration runs twice with one result; `pnpm codegen:check` clean; `pnpm test:area recovery` green |
 | L42d | `reply.*`, `activity.one_list` and ST-94 green, and on real connector fakes: `asks.week1` (1 ask; 20 drafts for an unqualified voice, reported apart) and `asks.week6` (5 asks), every message of both days delivered or shown |
 | every slice | `pnpm check` |
 

@@ -393,10 +393,13 @@ grant. An action with three reasons shows three.
 | An address reached only by unshown bot replies; one in the Sent folder 11 months ago; the same after a later bot send | `new`; `known`; `known` |
 | A run from a `cli` device with a matching term | ask |
 | 5 mails moved to the Trash; 21 in one move | allow, each put back by Undo; ask |
+| Files (R-535): list, read and search an opened folder, then change, move and trash; the same after a web page | allow, 0 questions, each put back by Undo; allow, but a script asks |
+| A git hook or a `.command` written; a file of which no earlier version can be kept | ask, whatever was read before |
+| "Ask first" while the mode is `run_everything`; a bot with full access working for one that asks first | ask; ask |
 
 As built by L42b (`access.*`, `kinds.*`, `known.*`): the rows above run against the policy engine with fake tools that state
 their facts and audience as a connector will. The mail rows count at 20 in one move and 100 in the owner's day; putting
-them back is L20b's. Through the whole daemon (`access.daemon`): the sheet is read, one signature turns it on, a bot writes
+them back is L20b's. For files it is built (`access.day_a`, over HTTP). Through the whole daemon (`access.daemon`): the sheet is read, one signature turns it on, a bot writes
 a script, moves it and writes a note with no card, one tap takes it back and the next script asks; the same with the daemon
 killed in the middle of a write, after which nothing is done twice. A signature that no longer holds, an older list and a
 row that became wider each ask. The app does the same over real HTTP (`fullAccessIsSignedAndTakenBack`).

@@ -6758,3 +6758,44 @@ the environment of another program with the rules of the shell (LK-10). Measured
    (`csops`), for which there is no rule.
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
+
+**R-535. With full access an act on the owner's own files asks when it cannot be undone, or when it makes something run
+by itself.** Otherwise it does not ask, whatever the bot has looked at before. The audit of L42b found that a bot which had
+listed a folder asked for each change after it, and that an act which nobody could take back did not. This sharpens
+R-155, R-163 (8) and R-269 for files.
+
+1. **It can be undone** when the tool keeps what Undo needs before it changes anything: the bytes of every file, whatever
+   its kind; both places of a move; a copy of what goes to the Trash. One act keeps at most 1 GB of what goes to the
+   Trash, and all kept files together at most 2 GB. What does not fit asks (`full_access.asks.not_kept`).
+2. **It runs by itself** when something starts the file and nobody has to: a git hook, an editor task, a `.command`, a
+   login item and their like. It always asks (`full_access.asks.starts`). A script, a Makefile and a package.json, which
+   somebody has to start, do not ask, and the sheet says so under accepted risk 25.
+3. **Moves and the Trash count together:** 20 things in one act, 100 in the owner's day, all that lies in a folder counted.
+   A file that a bot takes into its workspace is a copy, and the original stays. Before a workspace is cleaned, a file in it
+   that is the owner's only copy goes to the Trash, with a notice; if that fails, the workspace stays.
+4. **What the bot read.** Text from the folders that the owner opened, and the output of its own command that had no
+   network and ran in its workspace, does not count as text from outside **for an act on files in those folders**
+   (`Labels.ownFiles`). It goes on counting as private and from outside for sending, the network, memory, settings,
+   other bots and money. A file that came from outside stays text from outside for everything: it bears
+   `com.apple.quarantine`, lies in Downloads, was an attachment, or a bot saved it out of the web or a mail.
+5. **After text from outside** a file that something or somebody runs asks. A plain document, a move and the Trash do not.
+
+Tests: `access.day_a`, `kept.*`, `tools/full-access`, `kinds.*`.
+
+**R-536. "Ask first" is a word that holds.** The same audit found a tap that did not reach every bot.
+
+1. A stored "Ask first", and a choice whose signature has ended, hold each bot at `ask` in every mode. No choice at all
+   leaves the mode as it is.
+2. **One tap means all.** "Ask first" for every bot writes "Ask first" for each bot with an own "on", in the same change.
+3. **Full access holds only when each run above has it as well.** A bot that asks first gets nothing by handing its work on.
+4. **It goes with the bot.** When a bot is removed, full access by its own choice becomes "Ask first" for its name, and an
+   own "Ask first" stays. The next bot of that name asks first until the owner chooses, whatever every bot has. Nobody can
+   choose for a bot that is not there.
+5. **One choice, one sheet.** `full_access` and `send.<kind>` stand in a change by themselves; the daemon refuses a change
+   that mixes them with other rules, and the app gives the title "Turn on full access" to a pure one alone.
+6. **Every setting that can be signed has a sentence of its own,** from code. One without is refused, and a test fails.
+7. "Ask first" and "show" need no signature, and Xinu Host hears of them as of every closing (CHANGES 575). An old signed
+   "on" that somebody puts back turns nothing on, and a word that is missing from the database still stands.
+8. Addresses are compared without regard to capitals.
+
+Tests: `access.held`, `.above`, `.one_tap`, `.one_choice`, `.words`, `.of_a_bot`, `policy_closed.access`, `last_word.table`.
