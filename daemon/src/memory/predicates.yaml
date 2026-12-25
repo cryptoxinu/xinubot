@@ -1,0 +1,79 @@
+# What a fact can say of its subject.
+# `synonyms`: other words for the very same thing: a fact under one of them is a fact under the predicate.
+# `one`: words that each name one thing of this kind; they become the second part of the key (doctor/dentist).
+# `written`: like a synonym in what is kept, but too common in a question to mean it.
+# `related`: words that only help to find it. `many`: values stand side by side, each under a key of its own.
+# `each`: of every thing that the second part names there is one value at a time: one dose, one size, one decision.
+# `sensitive`: its kind in sharing.yaml. `everywhere`: of the owner alone and the same in every space.
+- { slug: name, synonyms: [called, full name], everywhere: true }
+- { slug: nickname, synonyms: [goes by, short name], everywhere: true }
+- { slug: pronouns, synonyms: [addressed as], everywhere: true }
+- { slug: language, synonyms: [speaks, languages], one: [mother tongue], many: true, everywhere: true }
+- { slug: time_zone, synonyms: [timezone, local time], everywhere: true }
+- { slug: units, synonyms: [], related: [metric, imperial, celsius, fahrenheit], everywhere: true }
+- { slug: role, synonyms: [job, title, position, occupation, profession], written: [works as] }
+- { slug: works_at, synonyms: [employer, company, employed by, job at], written: [works for] }
+- { slug: reports_to, synonyms: [boss, manager, supervisor, line manager] }
+- { slug: works_with, synonyms: [colleague, coworker], related: [team], many: true }
+- { slug: birthday, synonyms: [born, date of birth, birth date] }
+- { slug: anniversary, synonyms: [wedding day, married since] }
+- { slug: lives_in, synonyms: [based in, moved to, residence], related: [city, hometown] }
+- { slug: place, synonyms: [address], one: [home, office], related: [street], sensitive: address }
+- { slug: phone, synonyms: [phone number], one: [mobile, cell], sensitive: other_people }
+- { slug: email, synonyms: [mail address, e-mail] }
+- { slug: preferred_contact, synonyms: [get hold of], related: [reach, contact, channel] }
+- { slug: relation, synonyms: [who is, related to], related: [friend, family] }
+- { slug: spouse, synonyms: [married to, wife, husband], related: [partner, better half] }
+- { slug: child, synonyms: [son, daughter, kid, children], many: true }
+- { slug: parent, synonyms: [], one: [mother, father, mum, dad], many: true, each: true }
+- { slug: sibling, synonyms: [brother, sister], many: true }
+- { slug: pet, synonyms: [dog, cat, animal], many: true }
+- { slug: vet, synonyms: [animal doctor] }
+- {
+    slug: allergic_to,
+    synonyms: [allergy, intolerant, cannot eat, reaction to],
+    many: true,
+    sensitive: health,
+  }
+- {
+    slug: condition,
+    synonyms: [illness, diagnosis, diagnosed with, suffers from, health],
+    many: true,
+    sensitive: health,
+  }
+- { slug: medication, synonyms: [medicine, takes, dose, pills, prescription], many: true, each: true, sensitive: health }
+- { slug: doctor, synonyms: [physician], one: [dentist, therapist, clinic], sensitive: health }
+- { slug: blood_type, synonyms: [blood group], sensitive: health }
+- { slug: salary, synonyms: [earns, pay, income, wage], sensitive: money }
+- { slug: debt, synonyms: [owes, loan], one: [mortgage], many: true, sensitive: money }
+- { slug: savings, synonyms: [balance, invested, portfolio], many: true, each: true, sensitive: money }
+- { slug: bank, synonyms: [account at, bank account], many: true, each: true, sensitive: money }
+- { slug: passport, synonyms: [travel document], sensitive: identity }
+- {
+    slug: identity_number,
+    synonyms: [],
+    one: [id number, tax number, social security, licence number],
+    many: true,
+    each: true,
+    sensitive: identity,
+  }
+- { slug: diet, synonyms: [eats], related: [vegetarian, vegan, food] }
+- { slug: favourite, synonyms: [favorite, prefers, likes best, loves], many: true, each: true }
+- { slug: dislikes, synonyms: [hates, cannot stand, avoids], many: true }
+- { slug: hobby, synonyms: [pastime, interest, enjoys], related: [free time, fun], many: true }
+- { slug: studied_at, synonyms: [university, college, school], related: [degree, graduated], many: true }
+- { slug: drives, synonyms: [car, vehicle], related: [driving] }
+- { slug: size, synonyms: [wears], one: [shirt size, shoe size, clothes size], many: true, each: true }
+- { slug: hourly_rate, synonyms: [charges, rate], related: [price, fee, cost] }
+- { slug: contract_end, synonyms: [expires, contract until, end date], related: [ends, renewal] }
+- { slug: deadline, synonyms: [due, due date, by when, deliver by] }
+- { slug: appointment, synonyms: [meeting, date with, scheduled, booked], many: true }
+- { slug: trip, synonyms: [travel, flight, visit, journey, holiday], many: true }
+- { slug: budget, synonyms: [ceiling, spending limit], related: [spend, limit] }
+- { slug: status, synonyms: [state, progress, stands at] }
+- { slug: owns, synonyms: [has, bought], many: true }
+- { slug: uses, synonyms: [works with tool, software, app], many: true }
+- { slug: decision, synonyms: [decided, agreed, settled, going with], many: true, each: true }
+- { slug: promise, synonyms: [promised, will, committed], many: true }
+- { slug: preference, synonyms: [], written: [likes, wants, rather], many: true }
+- { slug: said, synonyms: [told, mentioned], many: true }

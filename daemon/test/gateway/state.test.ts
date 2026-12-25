@@ -41,17 +41,14 @@ test('state.rules: only the same text with the same ranges is a repeat', async (
   await assert.rejects(phone.putState(key, quoted, 0), { code: 'conflict' });
   assert.equal((await mac.putState(key, unsent(text), 0))['rev'], 1, 'a true repeat');
 
-  // The redactor takes a key out and moves the range behind it. The same text once more is still a repeat.
+  // A text with a key stays on its device (SEC-322): the same text once more is still a repeat.
   const other = `unsent:${g.thread()}`;
-  const secret = `sk-ant-${'api03-'}${'aB3'.repeat(20)}`;
-  const words = `${secret} and [a quote]`;
-  const start = words.indexOf('[');
-  const sent = { text: words, ranges: [{ start, end: words.length, kind: 'quoted' }], attachments: [] };
-  const stored = await phone.putState(other, sent, 0);
-  assert.ok(!JSON.stringify(stored).includes(secret), 'it was redacted');
-  assert.deepEqual(await phone.putState(other, sent, 0), stored);
-  const moved = { ...sent, ranges: [{ start: start + 1, end: words.length, kind: 'quoted' }] };
-  await assert.rejects(phone.putState(other, moved, 0), { code: 'conflict' });
+  await phone.putState(other, unsent('a first half'), 0);
+  const secret = unsent(`sk-ant-${'api03-'}${'aB3'.repeat(20)}`);
+  const stored = await phone.putState(other, secret, 1);
+  assert.deepEqual([stored['rev'], stored['value'], stored['localOnly']], [2, null, true]);
+  assert.deepEqual(await phone.putState(other, secret, 1), stored);
+  await assert.rejects(phone.putState(other, unsent('a first half'), 1), { code: 'conflict' });
 });
 
 test('state.rules: a read mark only rises, and names nothing that is still to come', async (t) => {

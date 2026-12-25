@@ -1,10 +1,12 @@
 import type { Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { IdPrefix } from '../ids.ts';
-import type { Clock } from '../ports.ts';
+import { finderOf } from '../memory/purge/texts.ts';
+import type { Clock, PlaceItem, PurgePlace } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Reference } from './files.ts';
 import type { Entries } from './parse.ts';
+import { FILES_THAT_GO } from './purge.ts';
 
 /** What this module needs of the search of the memory (L12). An id without a file behind it is never given to it. */
 export interface EntryIndex {
@@ -12,6 +14,8 @@ export interface EntryIndex {
   add(version: string, entries: readonly { locator: string; title: string; text: string }[]): void;
   commit(version: string, o: { coverage: 'full' | 'partial' }): void;
   drop(t: Tx, sourceId: string): void;
+  /** Its entries are still there. The search lets go of those used longest ago when it has too many. */
+  has(sourceId: string): boolean;
 }
 const AT_ONCE = 100;
 
@@ -23,23 +27,6 @@ export interface Read {
   tag: string;
   labels: Labels;
 }
-export interface PlaceItem {
-  ref: string;
-  kind: string;
-  at: number;
-  preview: string;
-}
-
-/** What the purge of the memory (L12) needs of this module. */
-export interface FilesPlace {
-  name: string;
-  ids: readonly string[];
-  find: (text: string) => Promise<PlaceItem[]>;
-  read: (refs: string[]) => Promise<{ item: PlaceItem; text: string }[]>;
-  remove: (refs: string[], tombstoneId: string, digests: string[]) => Promise<void>;
-  derived: (refs: string[]) => Promise<{ items: PlaceItem[]; digests: string[] }>;
-}
-
 interface DocFilesParts {
   clock: Clock;
   store: () => Store;
@@ -99,9 +86,18 @@ export class DocFiles {
         t.prepare(
           'UPDATE doc_files SET kind = ?, name = coalesce(?, name), tag = ?, labels = ? WHERE id = ?',
         ).run([...[f.kind, f.name === f.tag ? null : name, f.tag, labels, id]]);
-      const isIndexed = there?.['indexed_tag'] === f.tag && there['labels'] === labels;
-      return { id, wantsEntries: !isIndexed && this.#p.search() !== null && mayIndex(t, f.reference) };
+      return {
+        id,
+        wantsEntries:
+          !this.#isIndexed(there, f.tag, labels) && this.#p.search() !== null && mayIndex(t, f.reference),
+      };
     });
+  }
+
+  /** The search still has the entries of these bytes, with these labels when they are given. */
+  #isIndexed(row: Record<string, unknown> | undefined, tag: string, labels?: string): boolean {
+    if (row?.['indexed_tag'] !== tag || (labels !== undefined && row['labels'] !== labels)) return false;
+    return this.#p.search()?.has(String(row['id'])) === true;
   }
 
   /** Whether entries of these bytes are missing, before they are read. */
@@ -110,10 +106,10 @@ export class DocFiles {
     return this.#p.store().readTx((r) => {
       const row = r
         .prepare(
-          `SELECT indexed_tag FROM doc_files WHERE space = ? AND ifnull(thread_id, '') = ? AND place = ?`,
+          `SELECT id, indexed_tag FROM doc_files WHERE space = ? AND ifnull(thread_id, '') = ? AND place = ?`,
         )
         .get([space, reference.thread ?? '', reference.place]);
-      return row?.['indexed_tag'] !== tag && isThere(r, reference) && mayIndex(r, reference);
+      return !this.#isIndexed(row, tag) && isThere(r, reference) && mayIndex(r, reference);
     });
   }
 
@@ -185,9 +181,11 @@ export class DocFiles {
   }
 
   /** As a place of the purge (L12, `PurgePlace`). The entries themselves are rows of the search and go with it. */
-  purgePlace(): FilesPlace {
+  purgePlace(): PurgePlace {
     const { store } = this.#p;
     const rows = (sql: string, ...args: string[]) => store().readTx((r) => r.prepare(sql).all(args));
+    const wordsOf = (row: Record<string, unknown>): string =>
+      `${String(row['name'])}\n${String(row['place'])}`;
     const itemOf = (row: Record<string, unknown>): PlaceItem => ({
       ...{ ref: String(row['id']), kind: 'document', at: Number(row['created_at']) },
       preview: String(row['name']).slice(0, 120),
@@ -195,18 +193,19 @@ export class DocFiles {
     const OF_IDS = 'SELECT * FROM doc_files WHERE id IN (SELECT value FROM json_each(?))';
     return {
       ...{ name: 'doc_files.place doc_files.name', ids: ['dfl_'] },
-      find: (text) =>
-        Promise.resolve(
+      // Whole words, and none that is too short to say what it means: as in the places of the memory.
+      find: (text) => {
+        const find = finderOf([text]);
+        return Promise.resolve(
           rows('SELECT * FROM doc_files')
-            .filter((row) =>
-              `${String(row['name'])}\n${String(row['place'])}`.toLowerCase().includes(text.toLowerCase()),
-            )
+            .filter((row) => find(wordsOf(row)) !== null)
             .map(itemOf),
-        ),
+        );
+      },
       read: (refs) =>
         Promise.resolve(
           rows(OF_IDS, JSON.stringify(refs)).map((row) => ({
-            ...{ item: itemOf(row), text: `${String(row['name'])}\n${String(row['place'])}` },
+            ...{ item: itemOf(row), text: wordsOf(row) },
           })),
         ),
       remove: (refs) => {
@@ -221,15 +220,11 @@ export class DocFiles {
         );
         return Promise.resolve();
       },
-      // The files that came with these messages.
       derived: (refs) =>
         Promise.resolve({
-          items: rows(
-            `SELECT d.* FROM doc_files d WHERE d.thread_id IN (SELECT value FROM json_each(?1)) OR d.place IN (
-               SELECT 'blob:' || (b.value ->> 'blob') FROM messages m, json_each(m.blocks) b
-               WHERE m.id IN (SELECT value FROM json_each(?1)) AND b.value ->> 'type' = 'attachment')`,
-            JSON.stringify(refs),
-          ).map(itemOf),
+          items: rows(`SELECT * FROM doc_files WHERE id IN (${FILES_THAT_GO})`, JSON.stringify(refs)).map(
+            itemOf,
+          ),
           digests: [],
         }),
     };

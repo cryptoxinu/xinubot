@@ -10,6 +10,7 @@ import type {
   DeviceRecord,
   HealthComponent,
   HealthResult,
+  HouseNow,
   Json,
   MissedEntry,
   OwnerBody,
@@ -119,6 +120,8 @@ export interface LedgerPort {
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void;
   /** L06, when `mac_approval_on_host` goes out of force. */
   hostApprovalOff(t: Tx, itemId: string): void;
+  /** The line of a purge, in its transaction. */
+  purged(t: Tx, tombstoneId: string, refs: string[]): { n: number; proof: Proof };
   apply(t: Tx, deviceId: string, entries: ClientEntry[]): { applied: string[]; open: string[] };
   /** The number of the newest line, 0 without one. It loads no line. */
   head(): number;
@@ -194,6 +197,8 @@ export interface HealthParts {
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
   push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
+  /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
+  house(key: string, make: () => HouseNow | null): void;
 }
 
 /** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat calls `present` alone. */

@@ -222,6 +222,18 @@
         "proof": { "$ref": "signing.json#/$defs/Proof" }
       }
     },
+    "MemoryKept": {
+      "description": "What was kept from a message of the owner: ids only. With undone, it is gone again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "messageId", "refs"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "refs": { "type": "array", "items": { "type": "string" } },
+        "undone": { "type": "boolean" }
+      }
+    },
     "LeaseChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -298,6 +310,39 @@
         "rev": { "type": "integer", "minimum": 0 }
       }
     },
+    "VaultSaved": {
+      "description": "An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chip", "version", "how"],
+      "properties": {
+        "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 },
+        "how": { "type": "string", "enum": ["new", "version", "same", "pending"] },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "blockIndex": { "type": "integer", "minimum": 0 },
+        "range": { "$ref": "entities.json#/$defs/TextRange" }
+      }
+    },
+    "VaultChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chip", "version"],
+      "properties": {
+        "chip": { "$ref": "entities.json#/$defs/VaultChip" },
+        "version": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "VaultRemoved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "why"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "why": { "type": "string", "enum": ["put_back", "forgotten"] }
+      }
+    },
     "ViewChanged": {
       "description": "Ids only: an open app reads the new revision and moves the blocks that are named here.",
       "type": "object",
@@ -326,6 +371,43 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {}
+    },
+    "HouseNow": {
+      "description": "What parts are now, whole: one without asked is asked nothing any more. line and on are those of GET /house. again: more than values is another; the client reads GET /house.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "line", "on"],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/HousePartNow" }, "maxItems": 2000 },
+        "line": { "type": "string", "maxLength": 300 },
+        "on": { "type": "integer", "minimum": 0 },
+        "again": { "type": "boolean" }
+      }
+    },
+    "HousePartNow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "reach", "since", "state"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/PartId" },
+        "reach": { "$ref": "entities.json#/$defs/HouseReach" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "state": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseState" }, "maxItems": 13 },
+        "asked": { "$ref": "entities.json#/$defs/HouseSetting" }
+      }
+    },
+    "HouseChanged": {
+      "description": "Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "rooms": { "type": "array", "items": { "$ref": "common.json#/$defs/RoomId" }, "maxItems": 200 },
+        "groups": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseGroupId" }, "maxItems": 500 },
+        "links": { "type": "array", "items": { "$ref": "common.json#/$defs/HouseLinkId" }, "maxItems": 200 },
+        "candidates": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 500 }
+      }
     }
   },
   "events": {
@@ -354,6 +436,7 @@
     "home.changed": { "payload": { "$ref": "#/$defs/HomeChanged" } },
     "proposal.created": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
     "proposal.resolved": { "payload": { "$ref": "#/$defs/ProposalChanged" } },
+    "memory.kept": { "payload": { "$ref": "#/$defs/MemoryKept" } },
     "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
@@ -365,6 +448,11 @@
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
-    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } }
+    "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
+    "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
+    "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
+    "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
+    "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
+    "vault.removed": { "payload": { "$ref": "#/$defs/VaultRemoved" } }
   }
 }

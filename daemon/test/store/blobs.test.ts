@@ -158,3 +158,25 @@ test('blob.put_in: the same bytes twice in one transaction leave one file, also 
     assert.deepEqual(readdirSync(s.dir.blobs), [name], next);
   }
 });
+
+test('blobs.erase: a purge takes the rows and the files, whoever holds them, and a file without a row', async (t) => {
+  const s = tempStore(t);
+  const [goes, stays] = [
+    await s.blobs.put(chunks('goes'), ABOUT),
+    await s.blobs.put(chunks('stays'), ABOUT),
+  ].map((b) => b.sha256);
+  s.store.tx((tx) => s.blobs.addRef(tx, goes ?? ''));
+  assert.throws(() =>
+    s.store.tx((tx) => {
+      s.blobs.erase(tx, (name) => name === goes);
+      throw new Error('stopped');
+    }),
+  );
+  assert.equal(readdirSync(s.dir.blobs).length, 2, 'nothing goes before the commit');
+  s.store.tx((tx) => s.blobs.erase(tx, (name) => name === goes));
+  writeFileSync(join(s.dir.blobs, sha('orphan')), 'orphan', { mode: 0o600 });
+  assert.equal(s.blobs.dropOrphans(), 1);
+  assert.deepEqual(readdirSync(s.dir.blobs), [stays]);
+  assert.equal(row(s, goes ?? ''), undefined);
+  await assert.rejects(Array.fromAsync(s.blobs.open('purged:tmb_1')), codeIs('not_found'));
+});
