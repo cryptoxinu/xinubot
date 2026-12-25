@@ -55,3 +55,35 @@ export async function* samplesOf(
     if (text !== '') yield { text, at: h.date, conversation: h.threadId, recipients, reply };
   }
 }
+
+/** The own messages of one group of people, as `importSamples` of L13a takes them. */
+export interface SampleGroup {
+  space: string;
+  channel: 'mail';
+  audience: string;
+  items: Omit<SampleItem, 'recipients'>[];
+}
+/**
+ * The same, grouped by the audience that the owner has confirmed (rule 19). A mail to somebody of whom that is not known,
+ * or to people of two audiences, teaches nothing about any of them and is left out. Only the owner starts this.
+ */
+export async function samplesByAudience(
+  mail: MailConnector,
+  a: Account,
+  o: {
+    since: number;
+    limit: number;
+    mask: MaskSecrets;
+    /** Null for whoever the owner has said nothing of. */
+    audienceOf: (handle: string) => string | null;
+  } & Under,
+): Promise<SampleGroup[]> {
+  const groups = new Map<string, SampleGroup>();
+  for await (const { recipients, ...item } of samplesOf(mail, a, o)) {
+    const [audience, ...others] = new Set(recipients.map((r) => o.audienceOf(r.value)));
+    if (audience == null || others.length > 0) continue;
+    const group = groups.get(audience) ?? { space: a.space, channel: 'mail', audience, items: [] };
+    groups.set(audience, { ...group, items: [...group.items, item] });
+  }
+  return [...groups.values()];
+}

@@ -2,6 +2,7 @@ import { domainToASCII, domainToUnicode } from 'node:url';
 import type { JsonObject, Labels, Origin } from '@xinu/proto';
 import type { NewId } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
+import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
 
 export { sourceRef } from '../../connections/registry.ts';
@@ -111,6 +112,34 @@ export function ensurePerson(
     ...[JSON.stringify(labels), ctx.clock.now()],
   ]);
   return id;
+}
+/** Whether this space knows an address from its owner or from something that was sent, and not only from a mail. */
+export function isKnown(r: Reader, space: string, handle: string): boolean {
+  const sent = r
+    .prepare(
+      `SELECT 1 FROM contacts_sent s JOIN accounts a ON a.id = s.account_id WHERE a.space = ? AND s.handle = ? LIMIT 1`,
+    )
+    .get([space, handle]);
+  if (sent !== undefined) return true;
+  return r
+    .prepare(
+      `SELECT h.value AS handle FROM entities e, json_each(e.handles) h
+       WHERE e.space = ? AND e.kind = 'person' AND e.origin <> 'untrusted' AND instr(h.value, ?) > 0`,
+    )
+    .all([space, handle])
+    .some((x) => valueIn(parsed(String(x['handle']))) === handle);
+}
+/** The audience of a person of this space, once the owner has confirmed it. */
+export function confirmedAudience(r: Reader, space: string, handle: string): string | null {
+  const row = r
+    .prepare(
+      `SELECT h.value AS handle, e.audience FROM entities e, json_each(e.handles) h
+       WHERE e.space = ? AND e.kind = 'person' AND e.audience_confirmed = 1 AND e.audience IS NOT NULL
+         AND instr(h.value, ?) > 0`,
+    )
+    .all([space, handle])
+    .find((x) => valueIn(parsed(String(x['handle']))) === handle);
+  return row === undefined ? null : String(row['audience']);
 }
 /** A handle that is an object comes out of the database as its text. */
 function parsed(s: string): unknown {
