@@ -9,8 +9,6 @@ const ENOUGH = { words: 40, confidence: 60, coverage: 15 } as const;
 const BARE = 3;
 /** Words of one picture among the messages. `look` gives the rest. */
 const NOTE_CHARS = 6_000;
-/** Of words that may be wrong. */
-export const HINT_CHARS = 1_000;
 
 const wordsIn = (text: string): number => text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0;
 
@@ -60,17 +58,15 @@ export function noteText(blob: string, n: PictureNote | null, ref: PictureRef | 
   const name = ref === null || ref.name === '' ? '' : ` ${oneLine(ref.name)}`;
   const taken = n?.takenAt === undefined ? '' : `, taken ${oneLine(n.takenAt)}`;
   const about = `Picture${name}${taken}, file ${blob}`;
-  if (n === null || (!n.careful && n.hides.length === 0)) {
-    const hint =
-      n === null || n.text === ''
-        ? ''
-        : ` A quick look found these words. They are unsure and others are missing, so do not rely on them:\n${headOf(n.text, HINT_CHARS)}\n`;
-    return `[${about}: not read yet, as this Mac was busy or could not do it. Say so, and do not guess what it shows. \`look\` with this file tries again.${hint}]`;
-  }
+  // What the quick reader took for words goes nowhere: a number that it got wrong looks like no secret.
+  if (n === null || (!n.careful && n.hides.length === 0))
+    return `[${about}: not read yet. This Mac is still at it, or was too busy. Say so, and do not guess what it shows. \`look\` with this file tries again.]`;
   if (n.fault !== undefined) return `[${about}: it cannot be read, as ${faultOf(n)}.]`;
+  if (n.hides.length > 0) {
+    const rest = n.careful ? `, and that part is left out below. ${VAULT}${wordsOf(n)}` : `. ${VAULT}`;
+    return `[${about}: it shows ${secretsOf(n)}, so no model gets to see it${rest}]`;
+  }
   const words = wordsOf(n);
-  if (n.hides.length > 0)
-    return `[${about}: it shows ${secretsOf(n)}, so no model gets to see it, and that part is left out below. ${VAULT}${words}]`;
   const { state, description, readBy } = ref ?? { state: 'new', description: null, readBy: null };
   if (state === 'described' && description !== null)
     return `[${about}: ${readBy} has looked at it. Say in your answer that it was read by ${readBy}. It said:\n${description}${words}]`;

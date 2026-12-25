@@ -154,6 +154,7 @@ test('pictures.index: a word on a whiteboard finds it from another conversation,
     ['picture'],
   );
   assert.equal((await d.place.find('meridian')).length, 1);
+  for (const inside of ['ok', 'an', 'idian']) assert.deepEqual(await d.place.find(inside), [], inside);
   await d.place.remove(
     items.map((i) => i.ref),
     'the-purge',
