@@ -66,9 +66,14 @@ final class HostModel {
         SMAppService.agent(plistName: HostConfig.agentFile).status
       }.value
       await show(view, login)
-      // A restore has changed things that the owner reads before Xinu Bot goes on, or before a signature counts again.
-      if view.state == .serving, isPaused || backup.owesLook { await backup.lookAtRestore() }
+      await lookAtRestore()
     }
+  }
+
+  /// A restore has changed things that the owner reads before Xinu Bot goes on, or before a signature counts again.
+  private func lookAtRestore() async {
+    guard state == .serving, isPaused || backup.owesLook else { return }
+    await backup.lookAtRestore()
   }
 
   private func show(_ view: HostView, _ login: SMAppService.Status) {
