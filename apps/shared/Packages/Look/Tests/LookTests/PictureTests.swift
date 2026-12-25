@@ -139,9 +139,29 @@ import Testing
     #expect(picture(Color.clear.frame(width: 40, height: 40)) == nil)
   }
 
-  /// The system gives an empty picture for it and says nothing.
-  @Test func whatIsTooLongIsDrawnSmaller() throws {
-    let image = try #require(picture(Color.red.frame(width: 40, height: 25_000)))
-    #expect((7_990...8_001).contains(image.height))
+  /// The system gives an empty picture for it and says nothing. The colours show that every part is in its place.
+  @Test func whatIsVeryLongIsDrawnInFull() throws {
+    let colours: [Color] = [.red, .green, .blue, .yellow, .black]
+    let image = try #require(
+      picture(
+        VStack(spacing: 0) {
+          ForEach(colours, id: \.self) { $0.frame(width: 40, height: 5_000) }
+        }))
+    #expect(image.width == 40 && image.height == 25_000)
+    let bytes = try #require(image.dataProvider?.data as Data?)
+    func pixel(_ y: Int) -> [UInt8] {
+      Array(bytes[(y * image.bytesPerRow)..<(y * image.bytesPerRow + 4)])
+    }
+    for part in 0..<5 {
+      let middle = pixel(part * 5_000 + 2_500)
+      #expect(pixel(part * 5_000 + 10) == middle && pixel(part * 5_000 + 4_990) == middle)
+      #expect(middle[3] == 255 && (part == 0 || middle != pixel(part * 5_000 - 10)))
+    }
+  }
+
+  /// A page has no ground of its own, so a part of it can be bare and is drawn all the same.
+  @Test func aLongPageWithABareEndIsLookedAt() {
+    let page = Text(verbatim: "Sage").frame(height: 5_000, alignment: .top)
+    #expect(AddedHyphens.look(at: page).texts == 1)
   }
 }
