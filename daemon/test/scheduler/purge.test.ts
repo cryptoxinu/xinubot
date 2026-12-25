@@ -40,12 +40,12 @@ async function forget(lab: SchedulerLab, refs: string[], also: boolean): Promise
 }
 
 test('purge.reminder: one that names what is forgotten never comes, and the others do', async (t) => {
-  const { lab, from, message } = await start(t, 'Remind me of the quokkatown ledger.');
+  const { lab, from, message } = await start(t, 'the quokkatown ledger');
   const make = (text: string) =>
     lab.b.tx((x) =>
       lab.b.port('reminders').make(x, { space: 'personal', text, when: { at: '2027-01-19T09:00' } }, from),
     );
-  const [gone, stays] = [make('The quokkatown ledger'), make('Water the plants')];
+  const [gone, stays] = [make('Look at the quokkatown ledger'), make('Water the plants')];
   await forget(lab, [message], true);
   assert.deepEqual([lab.stored(gone.slug).enabled, lab.stored(stays.slug).enabled], [false, true]);
   await lab.pass(2 * DAY, DAY / 4);

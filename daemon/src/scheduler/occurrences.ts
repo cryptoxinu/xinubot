@@ -20,7 +20,7 @@ import {
 
 FAULT: defineFaultPoints(
   'scheduler',
-  ['fire', 'start', 'answer', 'run', 'deliver', 'end'].flatMap((p) => [`before_occ_${p}`, `after_occ_${p}`]),
+  ['fire', 'start', 'answer', 'settle'].flatMap((p) => [`before_occ_${p}`, `after_occ_${p}`]),
 );
 
 /** What starts an automation once. The key is unique for each automation, so the same thing starts it once. */

@@ -95,6 +95,6 @@ test('run_log: a line for each firing that is over, without its text, and a new 
     lab.b.tx((x) => x.prepare('UPDATE automations SET unread_count = 0').run([]));
   }
   assert.equal(lab.all().length, 10);
-  assert.equal(lines().length, 7, 'the last week, and no line twice');
-  assert.equal(new Set(lines().map((x) => x['id'])).size, 7);
+  assert.equal(lines().length, 8, 'the week before the last night, this morning, and no line twice');
+  assert.equal(new Set(lines().map((x) => x['id'])).size, 8);
 });

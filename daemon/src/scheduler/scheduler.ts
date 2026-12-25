@@ -158,7 +158,9 @@ export class Scheduler {
     if (store.readTx(isPaused)) return this.#wakes.set('next', null, () => {});
     for (const e of store.readTx(endedRuns)) {
       const more = await this.#askedFor(e);
+      FAULT: fault('before_occ_settle');
       store.tx((t) => this.#outcomes.settled(t, e, more));
+      FAULT: fault('after_occ_settle');
     }
     this.#fireDue();
     const again = await this.#startDue();
@@ -206,7 +208,10 @@ export class Scheduler {
       );
       return [zone, rows];
     });
-    for (const { bot, slug } of late) store.tx((t) => this.#fireOne(t, { bot, slug }, owner));
+    for (const { bot, slug } of late) {
+      store.tx((t) => this.#fireOne(t, { bot, slug }, owner));
+      FAULT: fault('after_occ_fire');
+    }
   }
   #fireOne(t: Tx, id: AutomationId, owner: string): void {
     let s = findAutomation(t, id);

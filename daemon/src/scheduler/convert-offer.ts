@@ -150,7 +150,7 @@ export function convert(t: Tx, p: Proposal, deviceId: string): { taken: Taken; t
   const threadId = s.threadId ?? s.originThread;
   if (threadId === null) throw new XinuError('not_found', `${nameOf(s)} has no chat`);
   t.acceptOwnerMessage({
-    ...{ deviceId, clientOpId: `convert:${p.id}`, threadId },
+    ...{ deviceId, clientOpId: `convert-${p.id}`, threadId },
     blocks: [
       {
         ...{ type: 'text', inputKind: 'typed' },
