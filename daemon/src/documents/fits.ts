@@ -437,15 +437,24 @@ function besides(
   add: Add,
 ): number {
   let looked = 0;
-  const isFit = (row: number, sum: number, v: number, parts: number, size: number): boolean =>
-    v !== 0 && isSum(sum, v, parts, c.half, size, said[row] === 1);
+  const n = rows.length;
+  let hits: [row: number, from: number, to: number][] = [];
+  // Asked twice for every block of rows, so nothing is made here before a sum is near.
+  const look = (k: number, others: number, parts: number, size: number, from: number, to: number): void => {
+    if (k < 0 || k >= n) return;
+    const row = at32(rows, k);
+    const v = at(c.values, row);
+    // `others` without the row itself when it stands in the block.
+    const sum = k >= from && k < to ? others - v : others;
+    if (v === 0 || !isSum(sum, v, parts, c.half, size, true)) return;
+    if (said[row] === 1 || isSum(sum, v, parts, c.half, size)) hits.push([row, from, to]);
+  };
   for (const ids of keys)
     // An empty cell can say what the one above it says.
     for (const isFilled of [false, true]) {
       let isBlank = false;
-      const hits: [row: number, from: number, to: number][] = [];
+      hits = [];
       let blocks = 0;
-      const n = rows.length;
       for (let from = 0; from < n;) {
         const id = ids[at32(rows, from)] ?? -1;
         let [to, sum, size, parts] = [from, 0, 0, 0];
@@ -455,22 +464,19 @@ function besides(
           if (to > from && own !== id && !(isFilled && own < 0)) break;
           const v = at(c.values, at32(rows, to));
           if (Number.isNaN(v) || v === 0) continue;
-          [sum, size, parts] = [sum + v, size + Math.abs(v), parts + 1];
+          sum += v;
+          size += Math.abs(v);
+          parts++;
         }
         if (parts > 1 && (id >= 0 || isFilled)) {
           blocks++;
-          for (const k of [from - 1, to]) {
-            const v = k < 0 || k >= n ? NaN : at(c.values, at32(rows, k));
-            const row = at32(rows, k);
-            if (isFit(row, sum, v, parts, size)) hits.push([row, from, to]);
-          }
+          look(from - 1, sum, parts, size, from, to);
+          look(to, sum, parts, size, from, to);
           // The first or the last row of the block itself, as the name of a region over its parts.
-          if (parts > 2)
-            for (const k of [from, to - 1]) {
-              const row = at32(rows, k);
-              const v = at(c.values, row);
-              if (isFit(row, sum - v, v, parts - 1, size)) hits.push([row, from, to]);
-            }
+          if (parts > 2) {
+            look(from, sum, parts - 1, size, from, to);
+            look(to - 1, sum, parts - 1, size, from, to);
+          }
         }
         from = to;
       }
