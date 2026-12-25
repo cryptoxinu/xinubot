@@ -40,6 +40,8 @@ export interface FakeTransportOptions {
   account?: SdkAccount | null;
   /** Make `initializationResult()` reject, as a child that cannot even initialise (LN-2). */
   initFails?: boolean;
+  /** Make `initializationResult()` never settle, as a login that neither answers nor errors (LN-24). */
+  initHangs?: boolean;
   /** When set, write a transcript into the settings folder (unless persistSession:false) and a scratch file into the work folder (LN-10). */
   persistToDisk?: boolean;
 }
@@ -58,6 +60,7 @@ export class FakeSession implements SubscriptionSession {
   readonly #onTurn: TurnScript;
   readonly #account: SdkAccount | null;
   readonly #initFails: boolean;
+  readonly #initHangs: boolean;
   #waiting: ((m: SdkUserMessage | null) => void) | null = null;
   readonly #inbox: (SdkUserMessage | null)[] = [];
 
@@ -68,6 +71,7 @@ export class FakeSession implements SubscriptionSession {
       preInit?: SdkMessage[];
       account?: SdkAccount | null;
       initFails?: boolean;
+      initHangs?: boolean;
       options?: TransportOptions;
       persistToDisk?: boolean;
     } = {},
@@ -77,6 +81,7 @@ export class FakeSession implements SubscriptionSession {
     this.#preInit = o.preInit ?? [];
     this.#account = o.account === undefined ? DEFAULT_ACCOUNT : o.account;
     this.#initFails = o.initFails ?? false;
+    this.#initHangs = o.initHangs ?? false;
     if (o.persistToDisk === true && o.options !== undefined) this.#persist(o.options);
   }
 
@@ -121,6 +126,7 @@ export class FakeSession implements SubscriptionSession {
 
   initializationResult(): Promise<SdkInitResult> {
     if (this.#initFails) return Promise.reject(new Error('the runtime did not initialise'));
+    if (this.#initHangs) return new Promise<SdkInitResult>(() => undefined); // never settles (LN-24)
     return Promise.resolve({ account: this.#account });
   }
 
@@ -166,6 +172,7 @@ export class FakeTransport implements SubscriptionTransport {
   readonly #onTurn: TurnScript;
   readonly #account: SdkAccount | null;
   readonly #initFails: boolean;
+  readonly #initHangs: boolean;
   readonly #persistToDisk: boolean;
 
   constructor(o: FakeTransportOptions) {
@@ -174,6 +181,7 @@ export class FakeTransport implements SubscriptionTransport {
     this.#preInit = o.preInit ?? [];
     this.#account = o.account === undefined ? DEFAULT_ACCOUNT : o.account;
     this.#initFails = o.initFails ?? false;
+    this.#initHangs = o.initHangs ?? false;
     this.#persistToDisk = o.persistToDisk ?? false;
   }
 
@@ -183,6 +191,7 @@ export class FakeTransport implements SubscriptionTransport {
       preInit: this.#preInit,
       account: this.#account,
       initFails: this.#initFails,
+      initHangs: this.#initHangs,
       options: o,
       persistToDisk: this.#persistToDisk,
     });
@@ -191,10 +200,10 @@ export class FakeTransport implements SubscriptionTransport {
   }
 }
 
-/** A plan-login init message that exposes exactly the given Xinu tool names (already `mcp__xinu__*`). */
 /** The pinned Claude Code program version the fake init frames report; matches `programVersion` in sdk-pins.json. */
 export const FAKE_PROGRAM_VERSION = '2.1.358';
 
+/** A plan-login init message that exposes exactly the given Xinu tool names (already `mcp__xinu__*`). */
 export function defaultInit(tools: string[], model = 'claude-sonnet-5-6'): SdkInitMessage {
   return {
     type: 'system',

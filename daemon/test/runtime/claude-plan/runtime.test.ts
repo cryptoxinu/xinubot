@@ -93,10 +93,12 @@ function makeRuntime(o: {
   interruptGraceMs?: number;
   startupMs?: number;
   programVersion?: string;
+  initHangs?: boolean;
 }): Made {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
     ...(o.preInit === undefined ? {} : { preInit: o.preInit }),
+    ...(o.initHangs === undefined ? {} : { initHangs: o.initHangs }),
     onTurn: o.onTurn,
   });
   const executor = o.executor ?? new FakeExecutor();
@@ -845,6 +847,48 @@ test('§5.7: a session that never becomes ready is given up after the start-up d
   assert.equal(d.reason, 'error');
   assert.equal(d.error?.code, 'unsupported');
   assert.match(d.error?.message ?? '', /did not become ready/);
+});
+
+test('LN-24: an initializationResult that never settles is given up after the start-up deadline', async () => {
+  // The login neither answers nor errors: initializationResult() hangs. Without the race in #openSession the turn
+  // would block forever; the start-up deadline must end it `unsupported`, and the child must be closed.
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    initHangs: true,
+    startupMs: 10_000,
+  });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  const started = m.rt.start(spec);
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await m.clock.advance(10_000);
+  const events = (await ran) as RuntimeEvent[];
+  await started.catch(() => undefined);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'unsupported');
+  assert.match(d.error?.message ?? '', /did not become ready/);
+  assert.equal(m.transport.sessions[0]?.closed, true, 'the hanging child was closed');
+  assert.ok(!w.taken(), 'the owner message is not consumed, so it resurfaces next turn');
+});
+
+test('LN-24: an owner stop during initializationResult ends the turn at once', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()], initHangs: true, startupMs: 60_000 });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  const started = m.rt.start(spec);
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const events: RuntimeEvent[] = [];
+  const pump = (async () => {
+    for await (const e of m.rt.send(w.input)) events.push(e);
+  })();
+  await settle();
+  m.rt.interrupt();
+  await pump;
+  await started.catch(() => undefined);
+  assert.equal(done(events).reason, 'interrupted', 'the stop unblocks the init wait without the deadline');
+  assert.equal(m.transport.sessions[0]?.closed, true, 'the child was closed on the stop');
 });
 
 test('§5.8: words steered in while a turn is under way are carried to the child, not dropped', async () => {

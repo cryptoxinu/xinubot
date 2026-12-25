@@ -51,7 +51,7 @@ import { lockdown } from './lockdown.ts';
 import { buildUserMessage } from './message.ts';
 import { type PlanSpec, type SessionState, sameSession } from './plan.ts';
 import { type LimitInfo, type Terminal, EventQueue, bodyOf, errorCode, mapUsage } from './reader.ts';
-import { type InitExpectation, checkInit, readInit, verifyInit } from './session.ts';
+import { type InitExpectation, checkInit, readInit, startupDeadline, verifyInit } from './session.ts';
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
@@ -341,7 +341,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return;
     }
 
-    const { handover, fresh } = await this.#ensureSession(ctx);
+    const { handover, fresh } = await this.#ensureSession(ctx, signal);
 
     // One persisted model step for the whole turn (ruling 2): input blob kept before any prompt leaves.
     const turn = this.#begin(input, ctx, resumed);
@@ -455,7 +455,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
    * Reuse the live session when its identity still matches; otherwise open a fresh one (not yet verified) and return the
    * handover text. `fresh` says a new session was opened, so the turn must push the message and then become ready (LN-2).
    */
-  async #ensureSession(ctx: RunContext): Promise<{ handover: string | null; fresh: boolean }> {
+  async #ensureSession(
+    ctx: RunContext,
+    signal: AbortSignal,
+  ): Promise<{ handover: string | null; fresh: boolean }> {
     const { spec, plan } = this.#here();
     const want: SessionState = {
       threadId: spec.threadId,
@@ -475,7 +478,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
       return { handover: null, fresh: false }; // the live session already holds this history; send only the new input
     }
     await this.#closeSession();
-    await this.#openSession(ctx);
+    await this.#openSession(ctx, signal);
     this.#identity = want;
     return {
       handover: buildHandover(spec.history, {
@@ -521,7 +524,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
    * does NOT read the `init` frame — the real program emits it only after the first message, so `#becomeReady` reads it
    * once the turn has pushed (LN-2). On a login that will not even initialise, this throws before any prompt leaves.
    */
-  async #openSession(ctx: RunContext): Promise<void> {
+  async #openSession(ctx: RunContext, signal: AbortSignal): Promise<void> {
     const { spec, plan } = this.#here();
     // Before each child start, re-check the installed runtime tree is unchanged since the daemon's full check (LN-14):
     // a vendor file changed or planted since then must never be started. A failure ends the turn with a plain reason.
@@ -569,12 +572,26 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#verified = false;
     // The early check: confirm the child initialised, and note the account so a swap to another login lapses billing
     // (LN-4). The authoritative apiKeySource/tools/model are checked on the init frame, after the first message.
+    // `initializationResult()` can hang on a login that neither answers nor errors, so it is raced against the start-up
+    // deadline and an owner stop: a hang ends the turn `unsupported`, a stop ends it at once (LN-24).
+    const { promise: deadline, cancel: cancelDeadline } = startupDeadline(this.#deps.clock, this.#deps.startupMs);
+    let onAbort: (() => void) | null = null;
+    const onStop = new Promise<never>((_, reject) => {
+      onAbort = (): void => reject(new LeaseLost());
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+    });
     let result;
     try {
-      result = await session.initializationResult();
+      result = await Promise.race([session.initializationResult(), deadline, onStop]);
     } catch (e) {
       await this.#closeSession();
+      if (e instanceof LeaseLost || signal.aborted) throw e;
+      if (e instanceof XinuError) throw e; // the start-up deadline fired: keep its `unsupported` reason
       throw new XinuError('unsupported', `the Claude runtime did not initialise (${errorFields(e).error})`);
+    } finally {
+      cancelDeadline();
+      if (onAbort !== null) signal.removeEventListener('abort', onAbort);
     }
     const account = result.account;
     if (

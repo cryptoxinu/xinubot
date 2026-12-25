@@ -13,20 +13,33 @@ import type { SdkInitMessage, SdkMessage } from './transport.ts';
 
 const DEFAULT_STARTUP_MS = 60_000;
 
+/**
+ * A start-up deadline: a promise that rejects after `startupMs` with the same `unsupported` reason the init wait uses,
+ * plus a `cancel` to clear the timer once the awaited work settles first. Shared by the init-frame wait and the
+ * `initializationResult()` wait, so neither is ever awaited forever (A5, LN-24).
+ */
+export function startupDeadline(
+  clock: Clock,
+  startupMs: number | undefined,
+): { promise: Promise<never>; cancel: () => void } {
+  const ms = startupMs ?? DEFAULT_STARTUP_MS;
+  let cancel: () => void = () => undefined;
+  const promise = new Promise<never>((_, reject) => {
+    const timer = clock.setTimer(ms, () =>
+      reject(new XinuError('unsupported', 'the runtime did not become ready in time')),
+    );
+    cancel = (): void => timer.cancel();
+  });
+  return { promise, cancel };
+}
+
 /** Wait for the SDK's `init` frame, or give up after `startupMs` so a session that never becomes ready is not awaited forever (A5). */
 export async function readInit(
   iterator: AsyncIterator<SdkMessage>,
   clock: Clock,
   startupMs: number | undefined,
 ): Promise<SdkInitMessage> {
-  const ms = startupMs ?? DEFAULT_STARTUP_MS;
-  let cancelTimer: () => void = () => undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    const timer = clock.setTimer(ms, () =>
-      reject(new XinuError('unsupported', 'the runtime did not become ready in time')),
-    );
-    cancelTimer = (): void => timer.cancel();
-  });
+  const { promise: deadline, cancel: cancelTimer } = startupDeadline(clock, startupMs);
   try {
     for (;;) {
       const step = await Promise.race([iterator.next(), deadline]);
