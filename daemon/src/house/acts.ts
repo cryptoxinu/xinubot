@@ -20,7 +20,17 @@ import { type CutOff, type End, Results, putBack, recoverActs } from './results.
 import { type PartRow, readPart } from './rows.ts';
 import { Turns } from './turns.ts';
 import { changedPart, dropState, isNeverLeftOut, isUsable, newsOf, writeLog, writeState } from './values.ts';
-import { NOT_HOME, RECONNECTING, TOO_MANY, type Wish, didNot, isAsked, refusal, showsOnly } from './words.ts';
+import {
+  NOT_HOME,
+  RECONNECTING,
+  TOO_MANY,
+  type Wish,
+  didNot,
+  isAsked,
+  refusal,
+  replaced,
+  showsOnly,
+} from './words.ts';
 
 /** A tile waits this long for the device, and then goes back (rule 19). */
 export const CONFIRM_MS = 3_000;
@@ -32,10 +42,14 @@ const REST_MS = 300;
 const LATE_MS = 10 * 60_000;
 /** What one act moves besides comes within this: a lamp that is switched on tells its level too. */
 const FOLLOWS_MS = 3_000;
+/** What a part that cannot tell by itself last said is old after this. A screen that opens has it read (rule 21). */
+const OLD_MS = 60_000;
 /** The log of the house keeps the numbers of a part this often at most. */
 const NUMBERS_MS = 15 * 60_000;
 const STEADY: readonly Ability[] = ['power', 'lock', 'mode'];
 const MINUTE = 60_000;
+/** A tap that comes so much later than a newer one of the same finger is out of order. A clock that was set back is not. */
+const OVERTAKEN_MS = 60_000;
 /** For bots and rules (R-478, point 6). The owner's own finger is not counted. */
 const MOST = { part: 30, house: 120 } as const;
 
@@ -106,6 +120,10 @@ export class Acts {
   /** Written and not yet sent: the change that wrote them has only just committed. */
   readonly #unsent = new Set<number>();
   readonly #recent = new Map<string, Pick<Pending, 'cause' | 'ability' | 'value'> & { at: number }>();
+  /** When each device last touched a part, by its own clock. */
+  readonly #taps = new Map<string, number>();
+  /** When a thing last said each value, also one that it had before. A state keeps since when it is so. */
+  readonly #heard = new Map<string, number>();
   /** When a number of a part was last put in the log, and who moved it. */
   readonly #noted = new Map<string, { at: number; cause: Cause }>();
   readonly #turns: Turns;
@@ -142,7 +160,9 @@ export class Acts {
       if (part === null) throw new XinuError('invalid_argument', 'no such part in the house');
       if (!part.abilities.includes(ability) || !isAct(ability, value, part.limits))
         throw new XinuError('invalid_argument', `${part.kind} takes no such value for ${ability}`);
-      const why = this.#whyNot(part, target, o);
+      const why = this.#isOvertaken(id, o)
+        ? { result: 'replaced' as const, words: replaced(part.name) }
+        : this.#whyNot(part, target, o);
       if (why !== null) {
         const outcome = { part: part.id, at: now, ...why };
         started.outcomes.push(outcome);
@@ -182,6 +202,15 @@ export class Acts {
     return started;
   }
 
+  /** Of two taps the later one counts, also when the way to here turned them round. */
+  #isOvertaken(part: string, { cause, tTap }: { cause: Cause; tTap?: number }): boolean {
+    if (tTap === undefined) return false;
+    const last = this.#taps.get(key(cause, part)) ?? -Infinity;
+    if (tTap < last && last - tTap < OVERTAKEN_MS) return true;
+    this.#taps.set(key(cause, part), tTap);
+    return false;
+  }
+
   #whyNot(
     part: PartRow,
     { ability, value }: Target,
@@ -200,11 +229,21 @@ export class Acts {
     const seen = LIGHT.includes(ability) ? LIGHT.filter((a) => part.abilities.includes(a)) : [ability];
     for (const a of seen) {
       const state = this.#pending.get(key(part.id, a))?.before ?? stateOf(part.state, a);
-      if (state === undefined || state.source === 'assumed') continue;
+      // Nothing is set back to what was not known.
+      if (state === undefined || state.value === null || state.source === 'assumed') continue;
       if (started.before.some((b) => b.part === part.id && b.ability === a)) continue;
-      started.before.push({ part: part.id, ability: a, value: state.value });
+      started.before.push({
+        ...{ part: part.id, ability: a, value: state.value },
+        ...(this.isOld(part, state) ? { at: this.#heardAt(part, state) } : {}),
+      });
     }
   }
+
+  /** Whether a thing may be another by now: it cannot tell by itself, and has not been asked for a while. */
+  isOld = (part: Pick<PartRow, 'id' | 'tells'>, state: HouseState): boolean =>
+    !part.tells && this.#heardAt(part, state) <= this.#o.clock.now() - OLD_MS;
+  #heardAt = ({ id }: Pick<PartRow, 'id'>, { ability, at }: HouseState): number =>
+    Math.max(at, this.#heard.get(key(id, ability)) ?? 0);
 
   /** The same again, while it is under way and nothing else was asked of the part since: it is one act. */
   #isSame(was: Pending, { value, quiet }: Target): boolean {
@@ -285,7 +324,9 @@ export class Acts {
         if (result === 'confirmed') this.#write(t, p.part, { ability, value: to, at: now, source: 'set' });
         else if (!p.isSafer) putBack(t, p.part, ability, p.before);
       }
-      if (result === 'confirmed') setReach(t, part.device, 'ok', now);
+      if (result === 'confirmed') setReach(t, part.device, 'ok', now, true);
+      // Somebody relies on this one, and nobody knows whether it was done, whatever it answers from now on.
+      else if (result === 'no_answer' && p.isSafer) setReach(t, part.device, 'unconfirmed', now);
       else if (result === 'no_answer' && p.isHeard !== true && p.quiet !== true)
         setReach(t, part.device, 'no_answer', now);
       this.#changed(t, p.part);
@@ -343,8 +384,11 @@ export class Acts {
     if (!isUsable(s)) return;
     const part = readPart(t, s.part);
     if (part === null || !part.abilities.includes(s.ability)) return;
-    if (!isOld && setReach(t, part.device, 'ok', s.at)) this.#o.moved(s.part);
     const { ability, at } = s;
+    if (!isOld) this.#heard.set(key(s.part, ability), at);
+    const hasSaid = part.reach !== 'unconfirmed' || isAnswerTo(lastSilence(t, part.device), s);
+    if (!isOld && setReach(t, part.device, 'ok', at, hasSaid)) this.#o.moved(s.part);
+    if (s.value === null && part.unknown.includes(ability)) return;
     const before = stateOf(part.state, ability);
     const value =
       isPress(s) && before !== undefined ? { ...(before.value as object), ...(s.value as object) } : s.value;
@@ -387,6 +431,8 @@ export class Acts {
     const cause = pending !== undefined && ability === 'cover' ? pending.cause : this.#causeOf(s, value, by);
     this.#write(t, s.part, { ability, value, at, source: s.source });
     this.#o.moved(s.part);
+    // It has never said another word of this, so nothing has turned.
+    if (value === null && before === undefined) return;
     const row = { part: s.part, ability, from: before?.value ?? null, to: value, cause, at };
     if (news === 'turn')
       this.#turns.add(
@@ -436,6 +482,8 @@ export class Acts {
       if (parts.includes(p.part)) this.#settleIn(t, p, 'no_answer');
     for (const p of [...this.#late.values()])
       if (parts.includes(p.part)) this.#late.delete(key(p.part, p.ability));
+    for (const k of [...this.#heard.keys()])
+      if (parts.some((p) => k.startsWith(key(p, '')))) this.#heard.delete(k);
     for (const part of parts) {
       this.#recent.delete(part);
       this.#noted.delete(part);
@@ -444,6 +492,20 @@ export class Acts {
   }
   recover = (t: Tx): CutOff[] => recoverActs(t);
 }
+
+/** The newest act on a device that ended without its word. */
+function lastSilence(t: Tx, device: string): { part: string; ability: string } | undefined {
+  const row = t
+    .prepare(
+      `SELECT l.part_id, l.ability FROM house_log l JOIN house_parts p ON p.id = l.part_id
+       WHERE p.device_id = ? AND l.result = 'no_answer' ORDER BY l.id DESC LIMIT 1`,
+    )
+    .get([device]);
+  return row === undefined ? undefined : { part: String(row['part_id']), ability: String(row['ability']) };
+}
+/** The level of a battery is no word on whether a door is locked. */
+const isAnswerTo = (to: { part: string; ability: string } | undefined, s: State): boolean =>
+  to === undefined || (to.part === s.part && to.ability === s.ability);
 
 const isPress = (s: State): boolean =>
   s.ability === 'sensor' && typeof s.value === 'object' && s.value !== null && 'press' in s.value;

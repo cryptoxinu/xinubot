@@ -6,6 +6,8 @@ import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
 import { othersFirst } from '../../clock.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
+import { type TaughtBy, skillOf, taskIn, wordsOf } from '../../tasks/purge.ts';
+import type { TaskJson } from '../../tasks/schema/types.ts';
 import { filesBelow, isAway } from '../../store/datadir.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
@@ -30,13 +32,14 @@ export const blobRef = (digest: Digest, sha256: string): string => `blob:${diges
 
 /**
  * Which stored files hold the words. `session`: nobody asks for it, or a session
- * is made of it and is written again without them.
+ * is made of it and is written again without them. `inSessions`: looked for in those alone.
  */
 export async function searchBlobs(
   read: <T>(fn: (r: Reader) => T) => T,
   blobs: Pick<BlobStore, 'open'>,
   find: Finder,
   digest: Digest,
+  inSessions: Finder = () => null,
 ): Promise<{ item: PlaceItem; session: boolean }[]> {
   const rows = read((r) =>
     r
@@ -53,7 +56,8 @@ export async function searchBlobs(
   for (const row of rows) {
     const sha256 = String(row['sha256']);
     const bytes = await readBlob(blobs, sha256).catch(() => null);
-    const hit = bytes === null ? null : find(textOf(bytes));
+    const text = bytes === null ? null : textOf(bytes);
+    const hit = find(text) ?? (row['session'] === 1 ? inSessions(text) : null);
     if (hit !== null)
       found.push({
         item: {
@@ -202,7 +206,10 @@ type Kept = Parameters<typeof heldBy>[0];
 
 export const HOME = 'home/ home_paths.path';
 export interface HomeHit {
-  /** `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. */
+  /**
+   * `home:` with a digest of the path: lines of the file. `path:`: its name holds the words, so all of it. With the
+   * digest of a folder it is a task, which goes whole with every version of it: one with a hole is none.
+   */
   ref: string;
   path: string;
   preview: string;
@@ -213,22 +220,31 @@ export interface HomeHit {
 export const homeRef = (digest: Digest, path: string): string => `home:${digest(path)}`;
 export const pathRef = (digest: Digest, path: string): string => `path:${digest(path)}`;
 
+/** `tasks`: the owner's words in the tasks that are among the hits, which stand in other places too. `ids`, `folders`: those tasks. */
 export async function searchHome(
   home: Pick<HomeRepo, 'versions'>,
   texts: readonly string[],
   find: Finder,
   digest: Digest,
-): Promise<HomeHit[]> {
-  const old = texts.map(plain).filter((x) => x.length >= LEAST);
+  taught: TaughtBy = { tasks: new Set(), words: [] },
+): Promise<{ hits: HomeHit[]; tasks: string[]; ids: string[]; folders: string[] }> {
+  const old = [...texts, ...taught.words].map(plain).filter((x) => x.length >= LEAST);
   const hits = new Map<string, HomeHit>();
-  if (old.length === 0) return [];
+  const folders = new Map<string, { blobs: string[]; tasks: TaskJson[] }>();
+  if (old.length === 0 && taught.tasks.size === 0) return { hits: [], tasks: [], ids: [], folders: [] };
   for await (const { path, blobId, text } of home.versions()) {
+    const folder = skillOf(path);
+    if (folder !== null) {
+      const task = taskIn(path, text);
+      const { blobs, tasks } = folders.get(folder) ?? { blobs: [], tasks: [] };
+      folders.set(folder, { blobs: [...blobs, blobId], tasks: task === null ? tasks : [...tasks, task] });
+    }
     if (find(path) !== null) {
       const ref = pathRef(digest, path);
       const hit = hits.get(ref) ?? { ref, path, preview: path, versions: [], lines: [] };
       hits.set(ref, { ...hit, versions: [...hit.versions, blobId] });
     }
-    if (find(text) === null) continue;
+    if (find(text) === null && taught.words.length === 0) continue;
     const lines = text.split('\n').filter((line) => old.some((x) => holds(plain(line), x)));
     const [first] = lines;
     // Words that run over the end of a line stand in none.
@@ -241,7 +257,28 @@ export async function searchHome(
       lines: [...new Set([...hit.lines, ...lines.map(digest)])],
     });
   }
-  return [...hits.values()];
+  const words: string[] = [];
+  const ids: string[] = [];
+  const gone: string[] = [];
+  for (const [folder, { blobs, tasks }] of folders) {
+    const inside = [...hits.values()].filter((h) => h.path.startsWith(`${folder}/`));
+    const [first] = tasks;
+    if (first === undefined || (inside.length === 0 && !tasks.some((x) => taught.tasks.has(x.id)))) continue;
+    for (const h of inside) hits.delete(h.ref);
+    const ref = `path:${digest(folder)}`;
+    hits.set(ref, {
+      ref,
+      path: folder,
+      // A message that only gave it a new name takes all of it along, and the owner has to know that.
+      preview: preview(`The whole task ${first.title}: ${first.when}`),
+      versions: blobs,
+      lines: [],
+    });
+    words.push(...tasks.flatMap(wordsOf));
+    ids.push(...tasks.map((x) => x.id));
+    gone.push(folder);
+  }
+  return { hits: [...hits.values()], tasks: [...new Set(words)], ids: [...new Set(ids)], folders: gone };
 }
 
 /** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
@@ -254,7 +291,8 @@ export async function removeFromHome(
   const paths = new Set<string>();
   await home.rebuildHistory(
     (path, blobId, text) => {
-      if (refs.has(pathRef(o.digest, path))) {
+      const folder = skillOf(path);
+      if (refs.has(pathRef(o.digest, path)) || (folder !== null && refs.has(pathRef(o.digest, folder)))) {
         paths.add(path);
         return null;
       }
