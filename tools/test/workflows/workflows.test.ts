@@ -365,7 +365,7 @@ const MAC = readFileSync(join(ROOT, '.github/workflows/mac.yml'), 'utf8');
 test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for one', () => {
   assert.deepEqual(rulesOf('mac.yml', MAC), []);
   const condition = ' && github.event.pull_request.draft != true';
-  assert.equal(MAC.split(condition).length, 5, 'host, phone, shared and daemon');
+  assert.equal(MAC.split(condition).length, 6, 'host, phone, shared, the Mac app and daemon');
   const changes: [string, string][] = [
     [condition, ''],
     [condition, `${condition} || true`],
