@@ -231,7 +231,8 @@ async function readOne(
     }
   }
   // Asked for a secret, a person answers with it alone. What it is called stands in the question.
-  if (more.length === 0 && stay.length === 0 && asksForSecret(said.before ?? []) === true) {
+  const isAsked = asksForSecret(said.before ?? []) === true || mayBeTheSecret(text, said.before ?? []);
+  if (more.length === 0 && stay.length === 0 && isAsked) {
     const [whole] = marks(text, [text.trim().replace(LEADS_ON, '')], stay, before);
     if (whole !== undefined && (await isSure(whole, SURE_OF.answer, false))) more.push(whole);
   }

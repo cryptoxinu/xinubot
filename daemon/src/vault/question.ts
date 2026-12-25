@@ -1,5 +1,5 @@
 import type { Turn } from './reader/ask.ts';
-import { isNamed } from './suspect.ts';
+import { ASKED_TO_PROVE, isNamed, namesSecret, withoutCustomers } from './suspect.ts';
 import { bare, hasDigit, isOdd, tokens, wordSet } from './text.ts';
 
 /*
@@ -9,7 +9,7 @@ import { bare, hasDigit, isOdd, tokens, wordSet } from './text.ts';
 
 /** The words for a value that opens something, narrower than those that only name what it opens. */
 const SECRET =
-  /pass(?:word|wort|code|phrase|key|port)|contrase[ñn]a|mots? de passe|kennwort|wachtwoord|parola|senha|(?<!\p{L})(?:\p{L}*codes?|pins?|pin-?code|log-?ins?|credentials?|combination|combo|kombination|combinación|combinaison|combinazione|código|clave|codice|secret|zugangsdaten|safeword|losungswort|cvv|cvc|iban|(?:recovery|seed|backup|security|secret) \p{L}+|(?:card|account|licen[cs]e|serial|member(?:ship)?|insurance|social security|konto|karten|kunden|mitglieds)[- ]?(?:number|nummer|no|nr|key)|(?:api|access|set-?up|licen[cs]e|wi-?fi|network|product) key|(?:recovery|seed|wallet|twelve|12|24)[ -]?words|words (?:of|for|to) (?:the|your) \p{L}*(?:wallet|ledger|account)|schlüssel|token|digits|ziffern|dígitos|chiffres|cifre|número de (?:tarjeta|cuenta|socio)|numéro de (?:carte|compte))(?!\p{L})/iu;
+  /pass(?:word|wort|code|phrase|key|port)|contrase[ñn]a|mots? de passe|kennwort|wachtwoord|parola|senha|(?<!\p{L})(?:\p{L}*codes?|pins?|pin-?code|log-?ins?|credentials?|combination|combo|kombination|combinación|combinaison|combinazione|código|clave|codice|secret|zugangsdaten|safeword|losungswort|cvv|cvc|iban|(?:recovery|seed|backup|security|secret) \p{L}+|(?:card|bank account|licen[cs]e|serial|member(?:ship)?|insurance|social security|konto|karten|mitglieds)[- ]?(?:number|nummer|no|nr|key)|(?:api|access|set-?up|licen[cs]e|wi-?fi|network|product) key|(?:recovery|seed|wallet|twelve|12|24)[ -]?words|words (?:of|for|to) (?:the|your) \p{L}*(?:wallet|ledger|account)|schlüssel|token|digits|ziffern|dígitos|chiffres|cifre|(?:last|letzten|últim[oa]s|derniers|ultime) (?:three|four|six|3|4|6|drei|vier|sechs|tres|cuatro|seis|trois|quatre|quattro) (?:numbers|figures|of|der|de|von|du|della)|key (?:to|for|of) (?:the|your) (?:\p{L}+ )?(?:safe|vault|box|lock(?:er|box)?|door|gate|shed|garage|house|flat|cabin|office|room|alarm|network|wi-?fi|router|wallet|account|app)|número de (?:tarjeta|cuenta|socio)|numéro de (?:carte|compte))(?!\p{L})/iu;
 /** Codes that open nothing: "What is the postal code?", "Which country code?" */
 const OPENS_NOTHING =
   /(?<!\p{L})(?:zip|postal|post|area|country|colou?r|discount|promo|coupon|voucher|dress|error|order|tracking|booking|confirmation|reference|flight|bar|qr|source|swift|bic|ländervor|postleit|farb|fehler)[ -]?codes?(?!\p{L})/giu;
@@ -27,6 +27,9 @@ const WHICH_SECRET = new RegExp(
   'iu',
 );
 const MEANS = /(?<!\p{L})(?:mean|called|meinst)(?!\p{L})|(?<!\p{L})for\?\s*$/iu;
+/** "Netflix wants you to log in again. What should I enter?": what of stands in the words before. */
+const ENTERS =
+  /(?<!\p{L})(?:what|was|qué|que|cosa|che) .{0,24}(?:enter|type|dial|press|put in|eingeben|eintippen|marcar|teclear|poner|taper|saisir|entrer|digitare|inserire)(?: (?:in|there|here|now|then|next|exactly|for (?:it|that)|da|dort|hier|ahí|ahora|là|lì|qui))*\s*\?/iu;
 /** "What do you say when the alarm company calls?" */
 const SAYS =
   /(?<!\p{L})(?:what|was|qué|que) .{0,24}(?:say|says|sagen|sagt|decir|dice|dire|enter|type|dial|press|eingeben|marcar)(?!\p{L})/iu;
@@ -50,22 +53,35 @@ export function questionIn(text: string): string {
         .trim();
 }
 
-/** Whether the bot asked for a secret. Null: it asked nothing. */
-export function asksForSecret(said: readonly Turn[]): boolean | null {
+/**
+ * What the bot asked. `value`: for a secret. `whether`: yes or no about one, and "Do you have the PIN?" is answered with
+ * the PIN as well. `about`: something else about one, as where it is printed. `other`: no secret is named. Null: nothing.
+ */
+type Asked = 'value' | 'whether' | 'about' | 'other' | null;
+function whatIsAsked(said: readonly Turn[]): Asked {
   const last = said.at(-1);
   if (last?.isBot !== true) return null;
   const sentences = sentencesOf(last.text);
   const at = sentences.findLastIndex(isQuestion);
   const question = sentences[at];
   if (question === undefined) return null;
-  if (POINTS_BACK_ALONE(question)) {
-    const before = sentences.slice(0, at).join(' ');
-    return isNamed(before) || isNamed(said.at(-2)?.text ?? '');
-  }
-  if (SAYS.test(question) && isNamed(question)) return true;
-  if (!SECRET.test(question.replace(OPENS_NOTHING, ' '))) return false;
-  if (YES_OR_NO.test(question) && !GIVES.test(question)) return false;
-  return !ABOUT_IT.test(question) || (WHICH_SECRET.test(question) && !MEANS.test(question));
+  const before = [said.at(-2)?.text ?? '', ...sentences.slice(0, at)];
+  if (POINTS_BACK_ALONE(question)) return before.some(isNamed) ? 'value' : 'other';
+  if (SAYS.test(question) && isNamed(question)) return 'value';
+  if (ENTERS.test(question) && before.some(isNamed)) return 'value';
+  const isWhether = YES_OR_NO.test(question) && !GIVES.test(question);
+  if (ASKED_TO_PROVE.test(question)) return isWhether ? 'whether' : 'value';
+  const words = withoutCustomers(question.replace(OPENS_NOTHING, ' '));
+  // "What do you use for Netflix?" may be answered with it. "Should I cancel Netflix?" is about no secret.
+  if (!SECRET.test(words)) return (isWhether ? namesSecret(words) : isNamed(words)) ? 'about' : 'other';
+  if (isWhether) return 'whether';
+  const isAboutIt = ABOUT_IT.test(question) && !(WHICH_SECRET.test(question) && !MEANS.test(question));
+  return isAboutIt ? 'about' : 'value';
+}
+/** Whether the bot asked for a secret itself. Null: it asked nothing. */
+export function asksForSecret(said: readonly Turn[]): boolean | null {
+  const asked = whatIsAsked(said);
+  return asked === null ? null : asked === 'value';
 }
 const POINTS_BACK_ALONE = (question: string): boolean =>
   tokens(question).every((t) => bare(t.text) === '' || POINTS_BACK.test(bare(t.text)));
@@ -80,12 +96,29 @@ export function isBareAnswer(text: string): boolean {
     return text.replace(/\D/g, '').length <= 8;
   return list.every((t) => !isOdd(t.text) || (/^[\p{L}'’-]+[.,!?]?$/u.test(t.text) && !hasDigit(t.text)));
 }
-/** A bare answer to a question that asked for no secret is none. */
-export const isAnotherAnswer = (text: string, said: readonly Turn[]): boolean =>
-  asksForSecret(said) === false && isBareAnswer(text);
+/** A plain yes or no, which gives nothing. */
+const YES_AND_NO = wordSet(
+  "yes yeah yep yup no nope nah not ok okay sure please thanks thank you i do don't dont did didn't it is isn't",
+  'ja nein nö doch klar gerne bitte danke nicht sí si no claro vale gracias oui non merci certo grazie sim não nee',
+);
+const wordsOf = (text: string): string[] => tokens(text).map((t) => bare(t.text).replaceAll('’', "'"));
+const isMore = (word: string): boolean => word !== '' && !YES_AND_NO.has(word);
+const isYesOrNo = (text: string): boolean => !wordsOf(text).some(isMore);
+/**
+ * A bare answer to a question that asked for no secret: the message before it says nothing of it. `isNone`: nobody has to
+ * read it either, as the question names no secret, or as it is a plain yes or no.
+ */
+export function anotherAnswer(text: string, said: readonly Turn[]): { isNone: boolean } | null {
+  const asked = whatIsAsked(said);
+  if (asked === null || asked === 'value' || !isBareAnswer(text)) return null;
+  if (asked === 'whether') return isYesOrNo(text) ? { isNone: true } : null;
+  return { isNone: asked === 'other' || isYesOrNo(text) };
+}
 
 /** So many words an answer has that is the secret and little more. */
 const MOST_IN_ANSWER = 8;
+/** To "Do you have the PIN?", behind a yes or no. More words are an answer to that question. */
+const MOST_BEHIND_YES = 4;
 /** Words with which somebody gives nothing: "i don't know", "let me check, one moment", "weiß ich gerade nicht". */
 const GIVES_NOTHING = wordSet(
   "i i'm im i'll ill i've ive you we they it it's its that that's this the a an my your me one no nope not yes yeah yep ok okay",
@@ -99,6 +132,8 @@ const GIVES_NOTHING = wordSet(
   'sag dir dann bescheid vergessen ahnung erst mir danke bitte was welche welches wofür warum wie vorher selbe',
   'no sí si lo la el sé se recuerdo acuerdo tengo ahora luego más tarde mañana espera un una momento déjame mirar busco olvidado',
   'olvidé te digo después nada ni idea gracias por favor qué cuál',
+  'go ahead right away good great perfect fine alright absolutely definitely correct exactly mach passt gut genau stimmt',
+  "richtig hazlo adelante bien perfecto dale vas-y d'accord parfait va bene fallo perfetto certo",
   "je ne n'ai pas sais plus oui non attends attendez moment demain tard oublié j'ai cherche regarde rien merci quoi lequel",
   'non lo so ricordo dimenticato aspetta dopo domani adesso guardo niente grazie quale cosa',
 );
@@ -107,8 +142,12 @@ const GIVES_NOTHING = wordSet(
  * nobody has read it, all of it stays back.
  */
 export function mayBeTheSecret(text: string, said: readonly Turn[]): boolean {
-  if (asksForSecret(said) !== true) return false;
-  const words = tokens(text.replace(/\[(?:vault|removed): [^\][\n]{0,400}\]/g, ' ')).map((t) => bare(t.text));
+  const asked = whatIsAsked(said);
+  if (asked !== 'value' && asked !== 'whether') return false;
+  const words = wordsOf(text.replace(/\[(?:vault|removed): [^\][\n]{0,400}\]/g, ' '));
   if (words.length === 0 || words.length > MOST_IN_ANSWER) return false;
-  return !words.every((w) => w === '' || GIVES_NOTHING.has(w.replaceAll('’', "'")));
+  if (asked === 'whether' && words.slice(words.findIndex(isMore)).length > MOST_BEHIND_YES) return false;
+  // "The front or the back door code?", "front": it says which one, in the words of the question.
+  const own = new Set(asked === 'whether' ? wordsOf(said.at(-1)?.text ?? '') : []);
+  return !words.every((w) => w === '' || GIVES_NOTHING.has(w) || own.has(w));
 }

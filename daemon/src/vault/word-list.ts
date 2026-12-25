@@ -13,12 +13,17 @@ interface Place {
 
 const NAMES_ONE =
   /(?<!\p{L})(?:recovery|seed|backup|mnemonic|wallet|secret|twelve|fifteen|eighteen|twenty-?four|12|15|18|24|zwölf|vierundzwanzig|doce|veinticuatro|douze|vingt-quatre|dodici|doze|twaalf)[ -](?:words?|phrase|wörter|palabras|mots|parole|palavras|woorden)(?!\p{L})|(?<!\p{L})(?:seed|wiederherstellungs)(?:words|phrase|wörter)(?!\p{L})/giu;
-/** "The words for my wallet", "metamask:": what such a list opens. It says less, so the list has to be a whole one. */
+/**
+ * "The words for my wallet", "metamask:", "the seed is", "backup:": what such a list opens, or its short name. It says
+ * less, so the list has to be a whole one.
+ */
 const OPENS_WITH_ONE =
-  /(?<!\p{L})(?:wallets?|trezor|metamask|electrum|ledger (?:nano|wallet|backup))(?!\p{L})/giu;
+  /(?<!\p{L})(?:wallets?|trezor|metamask|electrum|ledger (?:nano|wallet|backup)|mnemonic|keystore|semilla|seed(?![ -](?:lists?|catalog(?:ue)?s?|packets?|orders?|mix|potato(?:es)?|oil|money|round|funding|trays?|swap))|(?:ledger|recovery|backup|phrase|words|frase|palabras|mots|parole|wörter|wiederherstellung|recuperación|récupération|recupero|12|15|18|21|24|twelve|twenty-?four|zwölf|vierundzwanzig|doce|veinticuatro|douze|vingt-quatre|dodici|ventiquattro)(?=\s*[:=]| (?:is|are|ist|sind|es|son|est|sont|è|sono)(?!\p{L})))(?!\p{L})/giu;
 const WHOLE: ReadonlySet<number> = new Set([12, 15, 18, 21, 24]);
 /** Fewer than these are no list, and nobody has more. */
 const [FEWEST, MOST] = [10, 24];
+/** As many as the shortest whole list has, whatever is said with them, and a part of one behind its name. */
+const [SHORTEST, PART] = [12, 4];
 /** In characters, with the numbers and the words between its rows. */
 const LONGEST = 600;
 /** Words of a sentence. No list of such words has them, and a sentence of ten words nearly always does. */
@@ -65,19 +70,28 @@ function runs(text: string, from: number): (Place & { count: number })[] {
 
 /** So far behind its name a list begins. */
 const NEAR = 60;
+const listsBehind = (text: string, names: RegExp, isEnough: (count: number) => boolean): Place[] =>
+  [...text.matchAll(names)].flatMap((m) => {
+    const from = m.index + m[0].length;
+    return runs(text.slice(0, from + NEAR + LONGEST), from).filter(
+      (r) => r.start - from <= NEAR && isEnough(r.count),
+    );
+  });
 /** The lists that the text itself calls one: "my recovery words are …", "wallet words: 1. … 2. …". */
 export function wordLists(text: string): Found[] {
-  const listsBehind = (names: RegExp, isEnough: (count: number) => boolean): Place[] =>
-    [...text.matchAll(names)].flatMap((m) => {
-      const from = m.index + m[0].length;
-      return runs(text.slice(0, from + NEAR + LONGEST), from).filter(
-        (r) => r.start - from <= NEAR && isEnough(r.count),
-      );
-    });
-  const named = listsBehind(NAMES_ONE, (n) => n >= FEWEST);
-  const own = named.length > 0 ? named : listsBehind(OPENS_WITH_ONE, (n) => WHOLE.has(n));
+  const named = listsBehind(text, NAMES_ONE, (n) => n >= FEWEST);
+  const own = named.length > 0 ? named : listsBehind(text, OPENS_WITH_ONE, (n) => WHOLE.has(n));
   return own.map(({ start, end }) => ({ start, end, kind: 'recovery', field: 'codes', by: 'form' }));
 }
+
+/**
+ * What a reader has to see, as code does not say that it is one: twelve plain words in a row or more, and a few of them
+ * behind the name of a list, which people give in parts as well.
+ */
+export const mayBeOfAList = (text: string): Place[] => [
+  ...runs(text, 0).filter((r) => r.count >= SHORTEST),
+  ...[NAMES_ONE, OPENS_WITH_ONE].flatMap((names) => listsBehind(text, names, (n) => n >= PART)),
+];
 
 /** "Four one one one, one one one one …": a number that is said, and no list of words. */
 const isFigures = (said: string): boolean => {

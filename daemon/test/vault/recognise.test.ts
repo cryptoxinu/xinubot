@@ -291,8 +291,6 @@ test('intake.members: the number of a member is found where the word for a numbe
   for (const [text, value] of [
     ['mi número de socio del club es 48213', '48213'],
     ["numéro d'adhérent 482135", '482135'],
-    ['numéro de client: 482135', '482135'],
-    ['il mio numero cliente è 482135', '482135'],
     ['o meu número de sócio é 48213', '48213'],
   ] as const) {
     const found = recognise(text);
@@ -304,6 +302,9 @@ test('intake.members: the number of a member is found where the word for a numbe
   }
   for (const text of [
     'el cliente pidió 482135 unidades',
+    // Of a customer, and no member (R-551).
+    'numéro de client: 482135',
+    'il mio numero cliente è 482135',
     'el número de socios subió a 48213',
     'le client a payé 482135',
   ])

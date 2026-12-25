@@ -3,7 +3,7 @@ import { type Token, bare, endsClause, hasDigit, tokens, wordSet } from './text.
 
 /*
  * The number of a parcel, an order, a claim. Many people know it and it opens nothing, so it is no secret whatever the
- * reader says of it, unless a word for a secret stands with it.
+ * reader says of it, unless a word for a secret stands with it. So is the number of a customer (R-551).
  */
 
 interface Place {
@@ -79,19 +79,33 @@ const OF_A_THING =
   /^(?:numbers?|no|nr|num|id|ref|reference|nummer|número|numero|numéro|referenz|referencia|référence)$/;
 /** These say what a number is for, and name no secret: "the code of the order", "card" on an order. */
 const SAYS_NOTHING = /^(?:codes?|id|customer|insurance|account|tax|claim|membership)$/;
+const isNumbered = (word: string): boolean => THING.has(word) || CUSTOMER.has(word);
 const isSecretWord = (word: string): boolean =>
   GIVES_MONEY.test(word) || (cueOf(word) !== undefined && !SAYS_NOTHING.test(word));
 const GIVES_MONEY = /^(?:gift|giftcard|voucher|gutschein\p{L}*|geschenkkarte|regalo|cadeau)$/u;
 /** Behind the word for the thing these have a number of their own: "the invoice is open, and my tax id is". */
 const HAS_ITS_OWN =
   /^(?:tax|account|customer|insurance|membership|member|loyalty|steuer\p{L}*|konto|kunden\p{L}*)$/u;
+/** Who has bought something has a number there. "Konto" and "cuenta" are of a bank. */
+const CUSTOMER = wordSet(
+  'customer client account acct subscriber subscription cliente suscriptor suscripción abonado abonné abonnement',
+  'abbonato abbonamento assinante assinatura klant abonnee',
+);
+/** The same in one word with its number. */
+const CUSTOMER_NUMBER = /^(?:kunden|abo|abonnement|klant)-?(?:nummer|nr)$/u;
+/** "Log in with my customer number", "access", a bank: then it says more, and is read like any other value. */
+const SAYS_MORE =
+  /^(?:access|zugang\p{L}*|acceso|accès|accesso|acesso|toegang|log|sign|user|username|benutzer\p{L}*|usuario|bank\p{L}*|banco|banque|banca|savings|checking|iban|bic)$/u;
 /** "Ikea family number" */
 const IS_A_CLUB = /^(?:family|club|bonus|rewards?|loyalty|member(?:ship)?|plus|prime|points)$/;
 const ID = /^(?:id|number|no|nr|nummer|card)$/;
 
 /** The words of the clause before a value: behind the last end, and behind an "and" or a comma that follows another number. */
 function clauseBefore(before: readonly Token[]): Token[] {
-  const clause = before.slice(before.findLastIndex((t) => endsClause(t)) + 1);
+  // "My account no. is" goes on.
+  const isNo = (t: Token, last: Token | undefined): boolean =>
+    /^(?:no|nr|num|núm)$/u.test(bare(t.text)) && last !== undefined && isNumbered(bare(last.text));
+  const clause = before.slice(before.findLastIndex((t, i) => endsClause(t) && !isNo(t, before[i - 1])) + 1);
   const and = clause.findLastIndex(
     (t, i) =>
       (AND.test(bare(t.text)) || t.text.endsWith(',')) &&
@@ -124,9 +138,30 @@ function isOfAThing(before: readonly Token[], after: readonly Token[]): boolean 
   return !isCode || (THING.has(words[at] ?? '') && words.slice(at + 1).every((w) => FILLS.has(w)));
 }
 
+/** "My customer number is 88213", and no word beside it that says what it opens. */
+function isOfACustomer(before: readonly Token[], after: readonly Token[]): boolean {
+  const words = clauseBefore(before).map((t) => bare(t.text));
+  const end = after.findIndex(endsClause);
+  const next = after.slice(0, end < 0 ? 8 : Math.min(end + 1, 8)).map((t) => bare(t.text));
+  if ([...words, ...next].some((w) => isSecretWord(w) || SAYS_MORE.test(w) || IS_A_CLUB.test(w)))
+    return false;
+  const isIn = (list: readonly string[]): boolean =>
+    list.some(
+      (w, i) =>
+        CUSTOMER_NUMBER.test(w) ||
+        (CUSTOMER.has(w) &&
+          (OF_A_THING.test(list[i + 1] ?? '') ||
+            // "Número de cliente", "numero cliente"
+            list.slice(Math.max(0, i - 2), i).some((x) => OF_A_THING.test(x)))),
+    );
+  if (isIn(words) || (IS.test(next[0] ?? '') && isIn(next))) return true;
+  // "My account is 88213". "Avios account 308…" is the card of a club.
+  return words.some((w) => CUSTOMER.has(w)) && words.every((w) => CUSTOMER.has(w) || FILLS.has(w));
+}
+
 /** "The confirmation number is XK4T9Q", "commit a0db6de". `after`: what follows the value, when it is known. */
 export function isReference(before: readonly Token[], after: readonly Token[] = []): boolean {
-  if (isOfAThing(before, after)) return true;
+  if (isKnownToMany(before, after)) return true;
   let [names, isNamed] = [0, false];
   for (const t of before.toReversed()) {
     if (endsClause(t)) return false;
@@ -147,6 +182,9 @@ export function isReference(before: readonly Token[], after: readonly Token[] = 
   return false;
 }
 
+const isKnownToMany = (before: readonly Token[], after: readonly Token[]): boolean =>
+  isOfAThing(before, after) || isOfACustomer(before, after);
+
 /** "The password is", right before it. "The wifi box is late, 1Z…" is not. */
 const isCalledSecret = (before: readonly Token[]): boolean => {
   const near = before.slice(-4);
@@ -158,9 +196,9 @@ const isCalledSecret = (before: readonly Token[]): boolean => {
 /** Whether what stands there is the number of a thing, by its own form or by the words with it. */
 export const isNumberOfAThing = (text: string, p: Place, list: readonly Token[] = tokens(text)): boolean =>
   isNumberWith(text, p, list, isReference);
-/** The same for what code found by a word for a secret: only a parcel, an order or a claim is stronger than that. */
+/** The same for what code found by a word for a secret: only the number of a thing or of a customer is stronger than that. */
 export const isNumberOfAParcel = (text: string, p: Place, list: readonly Token[]): boolean =>
-  isNumberWith(text, p, list, isOfAThing);
+  isNumberWith(text, p, list, isKnownToMany);
 
 function isNumberWith(text: string, p: Place, list: readonly Token[], isWith: typeof isOfAThing): boolean {
   const value = text.slice(p.start, p.end);

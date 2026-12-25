@@ -23,16 +23,17 @@ test('an answer on a card to a question for a secret: no model gets it, and the 
   assert.doesNotMatch(requests(d, 0), /marmalade/);
 });
 
-test('the same in the chat: it is held, and Undo gives it to the next run (LC-22)', async (t) => {
-  const d = await wholeDaemon(t, [says(QUESTION), says('Thanks.'), says('Then I use it.')]);
-  const threadId = await d.thread();
-  await d.ask(threadId, 'set up the new printer');
-  assert.equal(await d.ask(threadId, 'marmalade'), 'succeeded', d.lines.slice(-5).join(''));
-  assert.deepEqual(textsOf(d, threadId, 'owner'), ['set up the new printer', '[vault: Held back]']);
-  assert.doesNotMatch(requests(d, 0), /marmalade/);
-  const [take] = d.rows('SELECT source, item_id FROM vault_takes');
-  await d.phone.change('POST', `/vault/items/${String(items(d)[0]?.['id'])}/put-back`, {
-    messageId: String(take?.['source']),
+for (const question of [QUESTION, 'Do you have the PIN of the printer?'])
+  test(`the same in the chat: ${question} It is held, and Undo gives it to the next run (LC-22, LC-32)`, async (t) => {
+    const d = await wholeDaemon(t, [says(question), says('Thanks.'), says('Then I use it.')]);
+    const threadId = await d.thread();
+    await d.ask(threadId, 'set up the new printer');
+    assert.equal(await d.ask(threadId, 'marmalade'), 'succeeded', d.lines.slice(-5).join(''));
+    assert.deepEqual(textsOf(d, threadId, 'owner'), ['set up the new printer', '[vault: Held back]']);
+    assert.doesNotMatch(requests(d, 0), /marmalade/);
+    const [take] = d.rows('SELECT source, item_id FROM vault_takes');
+    await d.phone.change('POST', `/vault/items/${String(items(d)[0]?.['id'])}/put-back`, {
+      messageId: String(take?.['source']),
+    });
+    assert.equal(textsOf(d, threadId, 'owner')[1], 'marmalade');
   });
-  assert.equal(textsOf(d, threadId, 'owner')[1], 'marmalade');
-});

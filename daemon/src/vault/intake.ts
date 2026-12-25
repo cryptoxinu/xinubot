@@ -23,7 +23,7 @@ import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather
 import { type SealedItem, type Source, type Take, sourceId } from './items.ts';
 import { Holding, type Repeats } from './holding.ts';
 import { Late, type Pending } from './late.ts';
-import { isAnotherAnswer } from './question.ts';
+import { anotherAnswer } from './question.ts';
 import type { Turn } from './reader/ask.ts';
 import type { VaultReader } from './reader/child.ts';
 import { type Look, type LookInput, type Read, SecondLook } from './reader/look.ts';
@@ -206,10 +206,10 @@ export class Intake {
     // A message that gives something by itself is read with the one before it only when it puts that one right.
     const gives = alone.some((f) => f.length > 0);
     const said = file === undefined ? this.#said(input) : [];
-    // "Which size?", "44": only a question for a secret makes a bare answer one, whatever was said before it.
-    const isAnother = !gives && isAnotherAnswer(texts.join(' '), said);
+    // "Which size?", "44": only a question that names a secret makes a bare answer one, whatever was said before it.
+    const another = gives ? null : anotherAnswer(texts.join(' '), said);
     const last =
-      file === undefined && !isRest && !isAnother && (!gives || texts.some(isCorrection))
+      file === undefined && !isRest && another === null && (!gives || texts.some(isCorrection))
         ? this.#o.store().readTx((r) => earlier(r, input.thread, this.#o.clock.now()))
         : undefined;
     const before = gives ? undefined : last;
@@ -222,7 +222,7 @@ export class Intake {
     // Without a find by code the whole of it is kept, so there is nothing more to look for.
     const isWhole = how.whole === true && !byCode.some((f) => f.length > 0);
     const look =
-      file !== undefined || isWhole || isAnother
+      file !== undefined || isWhole || another?.isNone === true
         ? null
         : (how.look ?? (await this.#look(input, { texts, found: byCode, closed: codes, said }, before)));
     const [more, drop] = look?.how === 'read' ? [look.more, look.drop] : [[], []];

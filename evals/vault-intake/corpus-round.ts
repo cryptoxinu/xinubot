@@ -226,7 +226,6 @@ const KEPT_SECRET: Rows = {
     [[], 'das Zahlenschloss am Keller steht auf 3-1-9', '3-1-9'],
     [[], 'wenn die Schule anruft ist das Kennwort Leuchtturm', 'Leuchtturm'],
     [['Passwort vom Laptop ist Sommer'], 'und hinten noch 2019', '2019'],
-    [[], 'meine Kundennummer beim Strom ist 550 981 3', '550 981 3'],
     [[], 'Handy von Papa entsperrt man mit 1 9 4 8, sag das Lisa', '1 9 4 8'],
     [[], 'im Ferienhaus liegt der Schlüssel in der Box, 6 6 1 drehen und dann ziehen', '6 6 1'],
   ],
@@ -255,6 +254,8 @@ const KEPT_SECRET: Rows = {
 };
 const KEPT_CLEAN: Rows = {
   about_a_secret: [
+    // It counted as a secret until R-551.
+    [[], 'meine Kundennummer beim Strom ist 550 981 3'],
     [[], 'the password is too long for the form, what now'],
     [[], 'my pin is blocked after three tries, how do i get a new one'],
     [[], 'what makes a passphrase good, is four words enough'],

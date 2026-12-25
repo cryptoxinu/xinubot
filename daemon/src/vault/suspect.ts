@@ -2,6 +2,7 @@ import { reading } from '../redact/remembered.ts';
 import { cueOf } from './cues.ts';
 import type { Before } from './followup.ts';
 import { type Token, NUMBERS_ELSEWHERE, NUMBER_WORDS, bare, isNumber, isOdd, tokens } from './text.ts';
+import { mayBeOfAList } from './word-list.ts';
 
 /*
  * What a second reader should see before a provider does (R-312, step 4): a message with a word of the vault, or with
@@ -27,7 +28,10 @@ const TO_SAY =
   /(?<!\p{L})(?:(?:just|only|to|pickup|they ask|if asked),? say|is under|goes under|the word|(?:sag|sagt|sagen sie) (?:einfach|nur|bloß)|(?:nur|bloß|einfach) [\p{L}"„“ ]{2,30} sagen|(?:que|solo|sólo|basta(?: con)?) (?:decir|di)|(?:faut|suffit de|juste) dire|(?:devi|basta) dire)(?!\p{L})/iu;
 /** What people get into, without a word for the secret: "i need to log in to the pharmacy", "geht mit … auf". */
 const GETS_IN =
-  /(?<!\p{L})(?:(?:log|sign|logging|signing|get|gets|lets?) (?:\p{L}+ )?(?:in|into|on to|onto)|opens? (?:with|to)|unlocks?|locked|accounts?|an(?:zu)?melden|ein(?:zu)?loggen|(?:geht|gehen|geht's) (?:\p{L}+ )?mit|auf mit|gesperrt|konto|iniciar sesión|(?:se )?abren? con|cuenta|bloquead[oa]|(?:me |se )connecter|s['’]ouvre(?:nt)? avec|compte|accedere|si apr(?:e|ono) con|maiden name|mädchenname|(?:apellido|nombre) de soltera|jeune fille|(?:check|prove|verify|sure|know) (?:that )?(?:it['’]?s|its|i['’]?m|im) (?:really )?(?:me|who i say)|first (?:pet|car|school|street|teacher)|erste[srn]? (?:haustier|auto|schule)|primer[ao]? (?:mascota|coche|colegio))(?!\p{L})/iu;
+  /(?<!\p{L})(?:(?:log|sign|logging|signing|get|gets|lets?) (?:\p{L}+ )?(?:in|into|on to|onto)|opens? (?:with|to)|unlocks?|locked|accounts?|an(?:zu)?melden|ein(?:zu)?loggen|(?:geht|gehen|geht's) (?:\p{L}+ )?mit|auf mit|gesperrt|konto|iniciar sesión|(?:se )?abren? con|cuenta|bloquead[oa]|(?:me |se )connecter|s['’]ouvre(?:nt)? avec|compte|accedere|si apr(?:e|ono) con|(?:check|prove|verify|sure|know) (?:that )?(?:it['’]?s|its|i['’]?m|im) (?:really )?(?:me|who i say))(?!\p{L})/iu;
+/** What is asked to see that it is really the owner. The answer opens their account like a password. */
+export const ASKED_TO_PROVE =
+  /(?<!\p{L})(?:maiden name|mädchenname|(?:apellido|nombre) de soltera|jeune fille|cognome da nubile|first (?:pet|car|school|street|teacher)|erste[srn]? (?:haustier|auto|schule)|primer[ao]? (?:mascota|coche|colegio))(?!\p{L})/iu;
 /**
  * In a long message a value is told in passing, and only what it opens or how it is given says that there is one: "i let
  * him into the share, its still peppermint". In a short one these words are of every day.
@@ -52,7 +56,12 @@ export const namesSecret = (text: string): boolean =>
   FORMS.test(text) || MORE.test(text) || tokens(text).some((t) => cueOf(bare(t.text)) !== undefined);
 /** Words that name a secret, or what one opens. */
 export const isNamed = (text: string): boolean =>
-  namesSecret(text) || NAMES_A_SERVICE.test(text) || TO_SAY.test(text) || GETS_IN.test(text);
+  [NAMES_A_SERVICE, TO_SAY, GETS_IN, ASKED_TO_PROVE].some((r) => r.test(text)) || namesSecret(text);
+
+/** The number of a customer, which is no secret by itself (R-551). */
+const OF_A_CUSTOMER =
+  /(?<!(?:bank|savings|checking|current) )(?<!\p{L})(?:(?:customer|client|account|subscri(?:ber|ption)|kunden|abo|klant)[- ]?(?:numbers?|nummer|nr|no|id)|n[uú]m[eé]ro (?:(?:de|du|di) |d['’])?(?:cliente?|abonné|abonado|suscriptor))(?!\p{L})/giu;
+export const withoutCustomers = (text: string): string => text.replace(OF_A_CUSTOMER, ' ');
 
 /** So long is an answer to the message before it. */
 export const MOST_AFTER = 14;
@@ -68,6 +77,7 @@ function isSuspect(text: string, before?: Before): boolean {
     isNamed(text) ||
     ONE_BY_ONE.test(text) ||
     (list.length >= LONG && IN_PASSING.test(text)) ||
-    list.some((_, i) => isValueLike(list, i))
+    list.some((_, i) => isValueLike(list, i)) ||
+    mayBeOfAList(text).length > 0
   );
 }

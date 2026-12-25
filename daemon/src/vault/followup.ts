@@ -13,6 +13,7 @@ import {
   isRound,
 } from './ordinary.ts';
 import { CHANGED } from './phrases.ts';
+import { namesSecret, withoutCustomers } from './suspect.ts';
 import {
   type Token,
   bare,
@@ -67,6 +68,9 @@ export function contextOf(text: string, gave: readonly { kind: Kind; field: stri
   if (part !== undefined) return part;
   const last = gave.at(-1);
   if (last !== undefined) return { ...last, gave: true };
+  // "My customer number is", and nothing that it opens.
+  const others = withoutCustomers(text);
+  if (others !== text && !namesSecret(others)) return undefined;
   const list = tokens(text);
   const end = list.at(-1);
   if (end === undefined || list.length > MOST_BEFORE || isOfAClock(text)) return undefined;
@@ -117,7 +121,7 @@ function partOf(text: string): Before | undefined {
   }
   return undefined;
 }
-const MEMBER = /^(?:member|membership|loyalty|library|mitglieds\p{L}*|kunden\p{L}*|socio|tessera)$/u;
+const MEMBER = /^(?:member|membership|loyalty|library|mitglieds\p{L}*|socio|tessera)$/u;
 const MOST_BEFORE = 40;
 function ofKind(list: readonly Token[], i: number, kind: Kind, field: string): { kind: Kind; field: string } {
   const says = (form: RegExp): boolean => list.some((t) => form.test(bare(t.text)));

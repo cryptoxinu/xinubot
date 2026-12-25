@@ -145,6 +145,16 @@ for (const reads of ['nobody', 'never'] as const)
     const [item] = kept(x);
     await x.phone.change('POST', `/vault/items/${item?.id ?? ''}/put-back`, { cardId: wifi.card });
     assert.equal(wifi.answer(), 'tangerine');
+    // Asked as yes or no, and what of stands in the sentence before (LC-32).
+    for (const [prompt, text] of [
+      ['Do you have the PIN?', 'pomegranate'],
+      ['Do you know the alarm code?', '4471'],
+      ['Netflix wants you to log in again. What should I enter?', 'quince'],
+    ] as const) {
+      const q = await say(text, prompt);
+      assert.equal(q.answer(), '[vault: Held back]', prompt);
+    }
+    assert.doesNotMatch(x.database(), /pomegranate|quince/);
   });
 
 test('an answer that gives nothing, or to a question for no secret: it goes on as it is (LC-22)', async (t) => {
@@ -155,6 +165,8 @@ test('an answer that gives nothing, or to a question for no secret: it goes on a
     ['Wie lautet das Passwort?', 'weiß ich gerade nicht'],
     ['Which colour do you want?', 'tangerine'],
     ['Do you want me to save the password?', 'later please'],
+    ['Do you have the PIN?', 'yes'],
+    ['Do you have the PIN?', 'no, sorry'],
   ] as const) {
     const q = question(x, x.g.thread(), prompt);
     await x.phone.answer(q.card, { text });

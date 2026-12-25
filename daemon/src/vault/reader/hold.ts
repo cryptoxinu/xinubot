@@ -8,6 +8,7 @@ import { hasPhoneForm, isPhone } from '../phone.ts';
 import { isNumberOfAThing } from '../reference.ts';
 import { ONE_BY_ONE, isInWords, isNamed, isValueLike } from '../suspect.ts';
 import { type Token, bare, endsClause, hasDigit, isAddress, span, tokens } from '../text.ts';
+import { mayBeOfAList } from '../word-list.ts';
 
 /*
  * What is held back from the cloud model while nobody has read the message: the parts of it that could be a value. The
@@ -210,6 +211,7 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
     out.push(...behindName(blank, list, { from, to }, how, about).filter(isFree));
   }
   if (how === 'ask' && about.isKnown === true) out.push(...inAList(blank, list));
+  if (how === 'late') out.push(...mayBeOfAList(blank).filter(isFree));
   return together(blank, out.filter(isFree));
 }
 
