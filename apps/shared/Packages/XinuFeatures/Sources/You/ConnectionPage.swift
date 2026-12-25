@@ -19,7 +19,7 @@ struct ConnectionPage: View {
     SidePage("Connection", id: "connection") {
       if let view = connection.view {
         VStack(alignment: .leading, spacing: Space.l) {
-          let words = ConnectionWords(workspace, view)
+          let words = WayWords(workspace, view)
           Hero(
             .app, state: workspace.link.isLive ? .done : .waiting,
             title: Text(verbatim: words.title), line: Text(verbatim: words.line)
@@ -56,7 +56,7 @@ struct ConnectionPage: View {
         .accessibilityAddTraits(.isHeader)
       ForEach(view.choices, id: \.rawValue) { choice in
         AnswerRow(
-          Text(verbatim: choice.name), line: Text(verbatim: ConnectionWords.meaning(choice)),
+          Text(verbatim: choice.name), line: Text(verbatim: WayWords.meaning(choice)),
           isPicked: choice == (connection.trying ?? view.choice),
           id: "connection.\(choice.rawValue)"
         ) { choose(choice) }
@@ -83,7 +83,7 @@ struct ConnectionPage: View {
     Task {
       do { try await work() } catch {
         guard let view = connection.view else { return }
-        problem = ConnectionWords(workspace, view).words(for: error)
+        problem = WayWords(workspace, view).words(for: error)
       }
     }
   }

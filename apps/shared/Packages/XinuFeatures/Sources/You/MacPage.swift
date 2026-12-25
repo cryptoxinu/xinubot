@@ -29,7 +29,7 @@ struct MacPage: View {
           PageCards {
             PageCard(
               "point.topleft.down.to.point.bottomright.curvepath", "Connection",
-              line: ConnectionWords(workspace, view).card, id: "mac.connection"
+              line: WayWords(workspace, view).card, id: "mac.connection"
             ) { go(.connection) }
           }
         }

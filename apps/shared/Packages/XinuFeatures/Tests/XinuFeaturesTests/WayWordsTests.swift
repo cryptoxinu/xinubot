@@ -5,9 +5,9 @@ import XinuSync
 @testable import XinuFeatures
 
 /// Rules 17, 18 and 22 of the link, in words.
-@Suite("link.page") struct ConnectionWordsTests {
-  private func words(_ way: LinkWay?, isLive: Bool = true) -> ConnectionWords {
-    ConnectionWords(way: way, isLive: isLive, choice: .auto)
+@Suite("link.page") struct WayWordsTests {
+  private func words(_ way: LinkWay?, isLive: Bool = true) -> WayWords {
+    WayWords(way: way, isLive: isLive, choice: .auto)
   }
 
   @Test func theWayInUseIsNamedAsTheConnectionSaysIt() {
@@ -38,21 +38,21 @@ import XinuSync
     for good in [
       "relay.example", " https://relay.example ", "https://relay.example/", "HTTPS://Relay.Example",
     ] {
-      #expect(ConnectionWords.address(good) == "https://relay.example/", "\(good)")
+      #expect(WayWords.address(good) == "https://relay.example/", "\(good)")
     }
-    #expect(ConnectionWords.address("relay.example:8443") == "https://relay.example:8443/")
+    #expect(WayWords.address("relay.example:8443") == "https://relay.example:8443/")
     for bad in [
       "", "relay", "http://relay.example", "https://a@relay.example", "https://relay.example/x",
       "https://relay.example/?a", "https://relay.example#a", "relay .example", ".example",
       "wss://relay.example",
     ] {
-      #expect(ConnectionWords.address(bad) == nil, "\(bad)")
+      #expect(WayWords.address(bad) == nil, "\(bad)")
     }
   }
 
   @Test func theDayOfTheBillMayBeLeftOut() {
-    #expect(ConnectionWords.day(" ") == .some(nil))
-    #expect(ConnectionWords.day("12") == .some(12))
-    for bad in ["0", "32", "x", "-1"] { #expect(ConnectionWords.day(bad) == nil, "\(bad)") }
+    #expect(WayWords.day(" ") == .some(nil))
+    #expect(WayWords.day("12") == .some(12))
+    for bad in ["0", "32", "x", "-1"] { #expect(WayWords.day(bad) == nil, "\(bad)") }
   }
 }

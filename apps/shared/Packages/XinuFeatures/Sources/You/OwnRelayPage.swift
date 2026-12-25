@@ -124,9 +124,9 @@ struct OwnRelayPage: View {
         .font(Letters.second).foregroundStyle(Tint.text2)
       TextField("12", text: $day).entryLook()
         .accessibilityLabel("The day of its bill").accessibilityIdentifier("relay.day")
-      if !address.isEmpty, ConnectionWords.address(address) == nil {
+      if !address.isEmpty, WayWords.address(address) == nil {
         note("That is no address of a relay. It is https:// and a name.")
-      } else if ConnectionWords.day(day) == nil {
+      } else if WayWords.day(day) == nil {
         note("A day is a number from 1 to 31.")
       }
     }
@@ -138,7 +138,7 @@ struct OwnRelayPage: View {
   }
 
   private var isWrong: Bool {
-    guard let url = ConnectionWords.address(address), let day = ConnectionWords.day(day) else {
+    guard let url = WayWords.address(address), let day = WayWords.day(day) else {
       return true
     }
     return url == relay?.url && day == connection.view?.billDay
@@ -150,7 +150,7 @@ struct OwnRelayPage: View {
   }
 
   private func save() {
-    guard let url = ConnectionWords.address(address), let day = ConnectionWords.day(day) else {
+    guard let url = WayWords.address(address), let day = WayWords.day(day) else {
       return
     }
     sign(url, day)

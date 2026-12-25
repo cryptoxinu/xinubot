@@ -5,7 +5,7 @@ import XinuSync
 import XinuWords
 
 /// What the page "Connection" says: the way in use now, and what became of a change (R-353, R-354).
-struct ConnectionWords {
+struct WayWords {
   let way: LinkWay?
   let isLive: Bool
   let choice: LinkChoice
