@@ -49,7 +49,7 @@ public final class Pairing {
   @ObservationIgnored private let vault: any KeyVault
   /// The pairing that gets new keys. Nil for the first one.
   @ObservationIgnored private let current: Identity?
-  @ObservationIgnored private let transport: @Sendable (String) -> (any Transport)?
+  @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
   /// Writes down which keys are made next, or refuses.
@@ -62,17 +62,25 @@ public final class Pairing {
   @ObservationIgnored private var keys: KeyRef?
   /// The owner left. Whatever is still on its way ends without effect.
   @ObservationIgnored private var isOver = false
+  /// Ways that hear of another network. Nobody else listens before there is a workspace.
+  @ObservationIgnored private var listening: [Task<Void, Never>] = []
+  @ObservationIgnored private var ways: [any Transport] = []
+  /// Ends the question that is on its way, so that it is asked again over the new network.
+  @ObservationIgnored private var askAgain: (() -> Void)?
 
   private struct Claim {
+    /// Over the link this goes with the key of the code, which no longer counts once both sides have said yes.
     let daemon: Daemon
-    let host: String
+    /// The same host as the paired device reaches it, with its own key.
+    let paired: Daemon
+    let place: HostPlace
     let deviceId: DeviceId
     let keyHash: String
   }
 
   init(
     _ reason: PairingReason, current: Identity?, vault: any KeyVault,
-    transport: @escaping @Sendable (String) -> (any Transport)?, clock: any Clock<Duration>,
+    transport: @escaping Ways, clock: any Clock<Duration>,
     now: @escaping @Sendable () -> Date,
     onKeys: @escaping @MainActor (Pairing, KeyRef) throws -> Void,
     onFailed: @escaping @MainActor (KeyRef) -> Void,
@@ -94,7 +102,10 @@ public final class Pairing {
   /// Takes the text the camera read. No link, picture or clipboard leads here.
   public func scanned(_ text: String, deviceName: String, kind: DeviceKind = .phone) async {
     guard step == .scan else { return }
-    guard let code = PairingCode(scanned: text), let transport = transport(code.host) else {
+    guard let code = PairingCode(scanned: text), let place = code.place,
+      let transport = transport(
+        place, LinkKeys.secret(ofCode: bytes(ofBase64url: code.code) ?? Data()))
+    else {
       step = .failed(.notACode)
       return
     }
@@ -106,16 +117,63 @@ public final class Pairing {
       return
     }
     step = .claiming
+    listen(to: transport)
     do {
-      try await claim(code, transport, name: deviceName, kind: kind)
-    } catch { fail(error) }
+      try await claim(code, at: place, transport, name: deviceName, kind: kind)
+    } catch {
+      closeWays()
+      fail(error)
+    }
+  }
+
+  private func listen(to way: any Transport) {
+    ways.append(way)
+    let changes = way.pathChanges
+    listening.append(
+      Task { [weak self] in for await _ in changes { self?.askAgain?() } })
+  }
+
+  private func closeWays() {
+    for task in listening { task.cancel() }
+    for way in ways { way.close() }
+    (listening, ways) = ([], [])
+  }
+
+  /// The app is in front again. The connection from before may be dead without a word.
+  func woke() {
+    for way in ways { way.woke() }
+    askAgain?()
+  }
+
+  /// For what may be asked twice. A change of the network ends the wait for an answer that may never come.
+  private func ask<T: Sendable>(
+    twice: Bool = false, _ question: @escaping @Sendable () async throws -> T
+  ) async throws -> T {
+    let asked = Task { try await question() }
+    var isCut = false
+    askAgain = {
+      isCut = true
+      asked.cancel()
+    }
+    defer { askAgain = nil }
+    do {
+      return try await withTaskCancellationHandler {
+        try await asked.value
+      } onCancel: {
+        asked.cancel()
+      }
+    } catch  where isCut {
+      guard twice, !isOver else { throw TransportError.hostSilent }
+      return try await question()
+    }
   }
 
   private func claim(
-    _ code: PairingCode, _ transport: any Transport, name: String, kind: DeviceKind
+    _ code: PairingCode, at place: HostPlace, _ transport: any Transport, name: String,
+    kind: DeviceKind
   ) async throws {
     // The code is spent only at the host that owns the key in it.
-    let hello = try await Daemon.hello(transport)
+    let hello = try await ask(twice: true) { try await Daemon.hello(transport) }
     let daemonPub = hello.daemonPub
     guard code.names(daemonPub) else { throw PairingFailure.wrongKey }
     if let side = hello.tooOld { throw DaemonError.tooOld(side) }
@@ -125,15 +183,23 @@ public final class Pairing {
     self.keys = keys
     let signer = try vault.makeDeviceKey(keys)
     let approval = try vault.makeApprovalKey(keys)
+    // A host with a name has no use for a link key, and one from before the link refuses what it does not know.
+    var linkPub: String?
+    if case .link = place { linkPub = try vault.makeLinkKey(keys) }
     guard let kind = PairingBody.DeviceKind(rawValue: kind.rawValue) else {
       throw PairingFailure.refused
     }
     let body = PairingBody(
       code: code.code, daemonKeyHash: code.daemonKeyHash, name: name, deviceKind: kind,
       signPub: signer.publicKey, approvePub: approval.publicKey,
+      linkPub: linkPub,
       approveKeyKind: PairingBody.ApproveKeyKind(rawValue: vault.approvalKeyKind), rePair: nil)
-    let daemon = Daemon(
-      transport: transport, signer: signer, deviceId: signer.keyId, daemonPub: daemonPub, now: now)
+    let now = now
+    let speaks = { (way: any Transport) in
+      Daemon(
+        transport: way, signer: signer, deviceId: signer.keyId, daemonPub: daemonPub, now: now)
+    }
+    let daemon = speaks(transport)
     let answer: PairCompleteAnswer = try await daemon.call(
       "POST", "/pair/complete", try signed(body, by: signer))
     try checkOwnerIsHere()
@@ -142,8 +208,17 @@ public final class Pairing {
       let digits = Wire.sixDigits(daemonPub: daemonPub, signPub: signer.publicKey),
       answer.sixDigits == digits
     else { throw PairingFailure.wrongKey }
+    // Over a name there is one way, and it is the same.
+    var paired = daemon
+    if case .link = place {
+      guard let own = self.transport(place, try vault.linkSecret(keys)) else {
+        throw PairingFailure.refused
+      }
+      listen(to: own)
+      paired = speaks(own)
+    }
     claim = Claim(
-      daemon: daemon, host: code.host, deviceId: deviceId, keyHash: code.daemonKeyHash)
+      daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash)
     step = .match(digits: digits)
   }
 
@@ -162,14 +237,24 @@ public final class Pairing {
       try await tell(claim, signed(reply, by: claim.daemon.signer))
       guard match else { throw PairingFailure.declined }
       try await finish(claim, waitForTheMac(claim))
-    } catch { fail(error) }
+      closeWays()
+    } catch {
+      closeWays()
+      fail(error)
+    }
   }
 
   /// The Mac takes one answer. When the word that it did gets lost, the next try is refused, and that is as good.
   private func tell(_ claim: Claim, _ answer: SignedPairing) async throws {
     for isLast in [false, false, false, true] {
       do {
-        let _: PairCompleteAnswer = try await claim.daemon.call("POST", "/pair/complete", answer)
+        let daemon = claim.daemon
+        let _: PairCompleteAnswer = try await ask {
+          try await daemon.call("POST", "/pair/complete", answer)
+        }
+        return
+      } catch TransportError.notListed {
+        // The Mac has said yes or no already, and with that the code ended.
         return
       } catch  where !isLast && (error is TransportError || error as? DaemonError == .down) {
       } catch DaemonError.refused(let body) where body.code == .conflict { return }
@@ -179,14 +264,22 @@ public final class Pairing {
 
   private func waitForTheMac(_ claim: Claim) async throws -> PairStatus {
     let end = now().addingTimeInterval(300)
+    var daemon = claim.daemon
+    var isOwn = false
     while now() < end {
       try checkOwnerIsHere()
       do {
-        let status: PairStatus = try await claim.daemon.get("/pair/status")
+        let asked = daemon
+        let status: PairStatus = try await ask { try await asked.get("/pair/status") }
         guard status.daemonPub == claim.daemon.daemonPub else { throw PairingFailure.wrongKey }
         return status
       } catch DaemonError.refused(let body) where body.code == .pairingPending {
       } catch DaemonError.unsigned(let body) where body.code == .pairingPending {
+      } catch TransportError.notListed {
+        // The key of the code counts no longer. If the Mac said yes, the key of this device does.
+        guard !isOwn else { throw PairingFailure.declined }
+        (daemon, isOwn) = (claim.paired, true)
+        continue
       } catch  where error is TransportError || error as? DaemonError == .down {}
       try await clock.sleep(for: .seconds(1))
     }
@@ -197,7 +290,7 @@ public final class Pairing {
     try checkOwnerIsHere()
     guard let keys else { throw PairingFailure.declined }
     var identity = Identity(
-      host: claim.host, daemonPub: status.daemonPub, deviceId: status.deviceId,
+      place: claim.place, daemonPub: status.daemonPub, deviceId: status.deviceId,
       epoch: status.epoch, keys: keys)
     identity.auditN = current?.auditN
     identity.auditHash = current?.auditHash
@@ -223,6 +316,8 @@ public final class Pairing {
     case DaemonError.tooOld(let side): .tooOld(side)
     case DaemonError.refused(let body), DaemonError.unsigned(let body):
       body.code == .notFound ? .declined : .refused
+    // The code was used, or its time ran out.
+    case TransportError.notListed: .declined
     case is TransportError, DaemonError.down: .unreachable
     default: .refused
     }
@@ -235,5 +330,8 @@ public final class Pairing {
   }
 
   /// Ends it here without a word to anybody.
-  func abandon() { isOver = true }
+  func abandon() {
+    isOver = true
+    closeWays()
+  }
 }
