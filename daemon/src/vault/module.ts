@@ -30,6 +30,7 @@ import {
   openers,
   ownerKeyOf,
   paperLock,
+  wasSetUp,
 } from './setup.ts';
 
 FAULT: defineFaultPoints('vault_setup', ['vault.setup_noted', 'vault.setup_held']);
@@ -95,7 +96,7 @@ const notOpened = (n: number): string =>
 /** The part of the daemon that keeps the vault between messages. What takes a value in is the gateway's `Intake`. */
 export function vaultModule(): DaemonModule {
   let host: Host;
-  const health = new HealthReports();
+  let health = new HealthReports();
   let follows = false;
   let hasStopped = false;
 
@@ -311,14 +312,13 @@ export function vaultModule(): DaemonModule {
 
   /** A start looks which key Xinu Host has, as the daemon can have stopped before it wrote that down. */
   async function sameKey(): Promise<void> {
+    // Before the first signature nobody opens it, which is no fault.
+    host.store.tx((t) => (wasSetUp(t) ? sayWhoOpens(t) : undefined));
     if (host.optional('helper') === null) return;
     await inTurn(finishWaiting);
     const { ownerPub } = (await askKeys()) ?? {};
-    if (ownerPub === undefined) {
-      // A new Mac has no key of the owner until a device gives it, and the devices of before are paired again first.
-      host.store.tx((t) => (ownerKeyOf(t) === null ? undefined : sayWhoOpens(t)));
-      return;
-    }
+    // A new Mac has no key of the owner until a device gives it, and the devices of before are paired again first.
+    if (ownerPub === undefined) return;
     const how = host.store.tx((t) => inUse(t, ownerPub, { ...parts(), by: 'start' }));
     if (how === 'new') host.log.info('vault.key_found', {});
     else host.log.info('vault.same_key', { how });
@@ -333,20 +333,36 @@ export function vaultModule(): DaemonModule {
     else health.report(t, 'vault_key', 'degraded', NOBODY_OPENS);
   }
 
+  /**
+   * A device ends, in the step that ends it. It is also told again of one that has ended before, and after a restore for
+   * each line of the ledger, before this module has begun. An error here would keep the device, or stop the start, so it
+   * is logged. The device opens nothing all the same: whatever row is left, `lockOf` and `openers` ask if it approves.
+   */
+  function hasEnded(t: Tx, id: string, approvalOnly: boolean): void {
+    const tried = (work: () => void): void => {
+      try {
+        work();
+      } catch (e) {
+        host.log.error('vault.revoke_failed', e, { device: id });
+      }
+    };
+    if (!approvalOnly) tried(() => dropDevice(t, id, host.clock.now()));
+    // In this step and not at the next start: from here on nobody may open what is in the vault. Before `work` it is not
+    // known what was said already, and `sameKey` says it then, once.
+    tried(() => {
+      if (follows && wasSetUp(t)) sayWhoOpens(t);
+    });
+  }
+
   return {
     name: 'vault',
     core: true,
     requires: ['redactor'],
     wire(h) {
       host = h;
-      h.extend('devices', (d) =>
-        d.onRevoked((t, id, { approvalOnly }) => {
-          const isSetUp = ownerKeyOf(t) !== null;
-          if (!approvalOnly) dropDevice(t, id, h.clock.now());
-          // In this step and not at the next start: from here on nobody opens what is in the vault.
-          if (isSetUp) sayWhoOpens(t);
-        }),
-      );
+      // Wired anew it begins anew, as in a new process.
+      [health, follows, hasStopped] = [new HealthReports(), false, false];
+      h.extend('devices', (d) => d.onRevoked((t, id, { approvalOnly }) => hasEnded(t, id, approvalOnly)));
       h.provide('vault', {
         ...{ settle, setUp, keysFor, letIn },
         settleSoon: () => later(WAITS[0]),

@@ -23,6 +23,10 @@ export function ownerKeyOf(r: Reader): { pub: string; generation: number } | nul
   return row === undefined ? null : { pub: String(row['owner_pub']), generation: Number(row['generation']) };
 }
 
+/** Whether the vault was ever set up here, also once nobody opens it any more. */
+export const wasSetUp = (r: Reader): boolean =>
+  r.prepare("SELECT 1 FROM vault_keys WHERE state <> 'waiting' LIMIT 1").get() !== undefined;
+
 /** The name of the paper key among those who open the vault. */
 export const PAPER = 'recovery';
 
