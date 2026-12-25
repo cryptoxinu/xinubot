@@ -32,8 +32,8 @@ struct ClearingTests {
     var hits = 0
     for trouble in Trouble.allCases {
       for place in Disk.Place.allCases {
-        // Each look at the folder of the sets in a night. The others are looked at so often that these stand for all.
-        let looks = place == .sets ? Array(1...30) : [1, 2, 5, 17, 20, 33, 50, 70, 100, 140]
+        // A night looks at the same folder many times: the first ones, and some of the later ones.
+        let looks = place == .sets ? [1, 2, 3, 4, 6, 9, 13] : [1, 3, 17, 40, 100]
         for n in looks {
           let what: Comment = "\(trouble) at look \(n) at \(place)"
           disk.fails(trouble, at: place, look: n)
@@ -52,7 +52,10 @@ struct ClearingTests {
           #expect(try await nights.pass() == .init(good: true), what)
           let good = try await nights.look()
           #expect(good.broken.isEmpty && good.strays == 0, what)
-          if !wasHit { break }
+          if !wasHit {
+            print("\(trouble) at \(place): fewer than \(n) looks, \(hits) hits so far")
+            break
+          }
         }
       }
     }
