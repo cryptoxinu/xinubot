@@ -57,7 +57,7 @@ export class FakeExecutor implements ToolExecutor {
     const stepId = `tool-${(this.#n += 1)}`;
     return Promise.resolve(this.#onCall(c, stepId));
   }
-  resume(): Promise<Resumed[]> {
+  resume(_ctx?: RunContext, _o?: { ending: true }): Promise<Resumed[]> {
     return Promise.resolve([]);
   }
   describe(c: Pick<ToolCall, 'name' | 'args'>): string {

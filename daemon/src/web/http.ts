@@ -76,11 +76,11 @@ export class Http {
     const timer = this.#clock.setTimer(a.totalMs, () => over.abort());
     // The silence timeout, reset on every chunk: a connection that goes quiet for idleMs is given up even while the
     // whole-fetch cap has room (LN-25). Shares `over`, so either cap ends the same way (a `late()` timeout).
-    let idle: { cancel: () => void } | null = null;
+    const idle: { handle: { cancel: () => void } | null } = { handle: null };
     const armIdle = (): void => {
       if (a.idleMs === undefined) return;
-      idle?.cancel();
-      idle = this.#clock.setTimer(a.idleMs, () => over.abort());
+      idle.handle?.cancel();
+      idle.handle = this.#clock.setTimer(a.idleMs, () => over.abort());
     };
     armIdle();
     const signal = AbortSignal.any([a.signal, over.signal]);
@@ -99,7 +99,7 @@ export class Http {
       throw e instanceof XinuError ? e : broken();
     } finally {
       timer.cancel();
-      idle?.cancel();
+      idle.handle?.cancel();
       signal.removeEventListener('abort', stop);
       stop();
     }

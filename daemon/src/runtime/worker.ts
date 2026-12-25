@@ -161,7 +161,7 @@ export class Worker implements RunWorker {
   async #driveLane(
     ctx: RunContext,
     screen: Screen | null,
-    lane: string,
+    lane: 'native' | 'runtime',
     o: {
       session: Session;
       history: Entry[];
