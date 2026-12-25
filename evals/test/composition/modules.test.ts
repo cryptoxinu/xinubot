@@ -8,6 +8,9 @@ import { wiredBy } from '../../src/world/planted.ts';
 /** Off in a checkout, and why: what they need is no dependency of ours. */
 const OFF: Readonly<Record<string, RegExp>> = { 'claude-plan': /Claude Agent SDK is not installed/ };
 
+/** An extension of a port that a later lane provides, and the lane. Its row goes when the port is there. */
+const WAITS: Readonly<Record<string, string>> = { 'access.setupRows': 'L09b' };
+
 test('modules.real: the list that ships starts with no stand-in, every extension ran, and nothing is off that need not be', async (t) => {
   const wanted: { module: string; port: string; ran: boolean }[] = [];
   const names: string[] = [];
@@ -29,9 +32,9 @@ test('modules.real: the list that ships starts with no stand-in, every extension
   const states = await d.host.settled(names);
   assert.ok(wanted.length > 0);
   assert.deepEqual(
-    wanted.filter((w) => !w.ran),
-    [],
-    'an extension was dropped, because nobody provides its port',
+    wanted.filter((w) => !w.ran).map((w) => `${w.module}.${w.port}`),
+    Object.keys(WAITS),
+    'an extension was dropped, because nobody provides its port, or one of WAITS runs by now',
   );
   const off = d.host.health().filter((h) => states[h.module] === 'off');
   assert.deepEqual(
