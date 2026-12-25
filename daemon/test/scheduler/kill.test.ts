@@ -7,6 +7,8 @@ import { rest } from '../support/engine-start.ts';
 import { HOUR, MINUTE, type SchedulerLab, schedulerLab, tells } from '../support/scheduler-lab.ts';
 
 const KILLS = 100;
+/** So many of its points one firing of both comes by, from the clock until each is settled. */
+const POINTS = 18;
 const HALF_HOURLY = every('*/30 * * * *');
 /** Each point of the scheduler, and those of the engine when it takes up a run and ends it. */
 const isNear = (point: string): boolean => /_occ_|_terminal_|_lease_/.test(point);
@@ -38,7 +40,10 @@ test('occurrence.at_most_once: a hundred kills, and each firing is done once and
     j.script.source === 'report'
       ? { result: 'report', text: `It is ${new Date(j.input.dueAt).toISOString()}.`, state: j.input.dueAt }
       : { wake: true, context: 'There is something.' };
-  lab.b.worker.usual = tells('Seen to.');
+  const hasTold = (run: string): boolean =>
+    lab.b.read((r) => r.prepare('SELECT 1 AS n FROM cards WHERE run_id = ?').get([run])) !== undefined;
+  // As the real one, which finds in its steps that the card is there when it died after it.
+  lab.b.worker.usual = (ctx) => (hasTold(ctx.run.id) ? { state: 'succeeded' } : tells('Seen to.')(ctx));
   const sh = 'sh' as const;
   await lab.make(
     automation({ slug: 'script', trigger: HALF_HOURLY, script: { language: sh, source: 'report' } }),
@@ -56,7 +61,7 @@ test('occurrence.at_most_once: a hundred kills, and each firing is done once and
   let kills = 0;
   for (let round = 0; kills < KILLS; round++) {
     assert.ok(round < 3 * KILLS, 'it dies whenever something is done');
-    const death = dieAt(lab, 1 + (round % 13));
+    const death = dieAt(lab, 1 + (round % POINTS));
     for (let i = 0; i < 6 && death.where() === null; i++) await lab.pass(6 * MINUTE).catch(() => undefined);
     const where = death.where();
     watchFaults(null);
