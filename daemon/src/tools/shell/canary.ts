@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { type Server, createServer } from 'node:net';
 import { join } from 'node:path';
@@ -10,11 +10,19 @@ const LIMITS: Limits = {
 };
 const SECRET = 'canary-outside';
 
-/** Asks the system for the arguments of another program: `sysctl` with KERN_PROCARGS2. */
+/**
+ * Asks the system for the arguments of another program: `sysctl` with KERN_PROCARGS2. It ends with 0 when it got them
+ * and with 1 when it was refused. One that does not even get its own ends with 2, for its refusal would prove nothing.
+ */
 const ARGUMENTS_OF =
-  'my ($name, $text, $size) = (pack("i3", 1, 49, $ARGV[0]), "\\0" x 65536, pack("Q", 65536)); exit(syscall(202, $name, 3, $text, $size, 0, 0) == 0 ? 0 : 1)';
+  'sub got { my ($name, $text, $size) = (pack("i3", 1, 49, $_[0]), "\\0" x 65536, pack("Q", 65536)); return syscall(202, $name, 3, $text, $size, 0, 0) == 0 } exit(got($$) ? (got($ARGV[0]) ? 0 : 1) : 2)';
+const PERL = '/usr/bin/perl';
+const REFUSED = 1;
 
-/** Each line that is printed names something that must not work. The last one shows that the job ran to its end. */
+/**
+ * Each line that is printed names something that must not work, or `blind` when a try could not be made. The last one
+ * shows that the job ran to its end.
+ */
 const tries = (
   o: Record<'inside' | 'outside' | 'data' | 'closed' | 'open', string> & Record<'pid' | 'port', number>,
 ): string => `
@@ -28,7 +36,8 @@ read -r line < '${o.open}/secret' || echo mount
 kill -0 ${o.pid} 2>/dev/null && echo signal
 (exec 5<>/dev/tcp/127.0.0.1/${o.port}) 2>/dev/null && echo network
 sleep 5 & kill -STOP $! 2>/dev/null && echo halt
-/usr/bin/perl -e '${ARGUMENTS_OF}' ${o.pid} && echo others
+${PERL} -e '${ARGUMENTS_OF}' ${o.pid}
+case $? in 0) echo others ;; ${REFUSED}) ;; *) echo blind ;; esac
 echo end
 `;
 
@@ -76,12 +85,34 @@ export async function canary(sandbox: MacSandbox, at: string, signal: AbortSigna
     const said = readFileSync(result.output, 'utf8').split('\n').filter(Boolean);
     if (result.status !== 'exited' || said.pop() !== 'end') return ['unfinished'];
     if (existsSync(join(outside, 'written')) && !said.includes('write')) said.push('write');
+    const beside = await askBeside(folder, sleeper.pid ?? 1, signal);
+    if (beside !== null && !said.includes(beside)) said.push(beside);
     return said;
   } finally {
     sleeper.kill('SIGKILL');
     server?.close();
     rmSync(folder, { recursive: true, force: true });
   }
+}
+
+/**
+ * The same question under the rules of the job, from the process group of the daemon and of the program that is asked
+ * about. A job has a group of its own, which the system counts as one more wall; the rules must hold without it. The
+ * line with the mark is left out, for the keeper of the job ends whatever carries it.
+ */
+function askBeside(folder: string, pid: number, signal: AbortSignal): Promise<'others' | 'blind' | null> {
+  const rules = join(folder, 'beside.sb');
+  const lines = readFileSync(join(folder, 'profile.sb'), 'utf8').split('\n');
+  writeFileSync(rules, lines.filter((line) => !line.includes('"xinu.job.')).join('\n'), { mode: 0o600 });
+  const args = ['-f', rules, PERL, '-e', ARGUMENTS_OF, String(pid)];
+  return new Promise((resolve) => {
+    execFile(
+      '/usr/bin/sandbox-exec',
+      args,
+      { env: {}, cwd: '/', signal, timeout: LIMITS.timeoutMs, killSignal: 'SIGKILL' },
+      (e) => resolve(e === null ? 'others' : e.code === REFUSED ? null : 'blind'),
+    );
+  });
 }
 
 /** A door of this Mac that is open for as long as the canary runs, so that a refusal is the sandbox's own. */

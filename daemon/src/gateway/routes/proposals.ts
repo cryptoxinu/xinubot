@@ -8,6 +8,7 @@ import type {
 import * as valid from '@xinu/proto/validators';
 import type { ProposalQueue, Resolve } from '../../bots/proposals.ts';
 import { XinuError } from '../../errors.ts';
+import { countsLater } from '../../policy/host-rules.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Store, Tx } from '../../store/index.ts';
@@ -23,6 +24,8 @@ export function mountProposals(o: {
   store: () => Store;
   queue: ProposalQueue;
   words: () => FileWords | null;
+  /** Asks Xinu Host, which the rights that were signed with a proposal wait for. */
+  heard: () => Promise<void>;
 }): void {
   mount<RouteInput<unknown, ProposalsQuery>, ProposalsPage>('GET /proposals', {
     handle(t, { query }, c) {
@@ -61,6 +64,11 @@ export function mountProposals(o: {
       const file = prepared as SealedFile | undefined;
       return { ...ok(resolve(t, params['id'] ?? '', q, c, file)), blind: file?.holds === true };
     },
+    async after({ proposal }) {
+      if (o.store().readTx((r) => countsLater(r, proposal.id))) await o.heard();
+    },
+    present: (t, r) =>
+      ({ ...r, ...(countsLater(t, r.proposal.id) ? { countsLater: true } : {}) }) as unknown as Json,
   });
 
   // `{ decision, … }` as on the route. What needs a signature takes the route, which has a place for one.

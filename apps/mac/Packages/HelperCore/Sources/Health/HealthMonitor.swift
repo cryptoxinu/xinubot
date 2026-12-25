@@ -58,6 +58,7 @@ public final class HealthMonitor: Sendable {
     // A record that cannot be written is written at the next check.
     try? state.change { state in for name in good { state.lastGood[name] = version } }
     try? AuthorityVerifier(state: state).prune(now: clock.now())
+    try? PolicyRules(state: state).prune(now: clock.now())
     last.withLock { last in
       last.isChecked = true
       last.posture = reading.findings

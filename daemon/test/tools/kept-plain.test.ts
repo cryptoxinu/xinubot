@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gainsFormula } from '../../src/tools/files/formulas.ts';
@@ -83,6 +83,13 @@ test('plain.beside_build: a text beside a build asks once a stranger was read (F
   const file = join(root, 'project/src/deep/extra.txt');
   mkdirSync(join(root, 'project/src/deep'), { recursive: true });
   assert.equal(isBesideBuild(file), false);
+  // Where case makes no difference it has the name of a file that Bazel reads.
+  mkdirSync(join(root, 'project/build'));
+  mkdirSync(join(root, 'project/BUILD.bazel'));
+  assert.equal(isBesideBuild(file), false, 'a folder is no recipe of a build');
+  writeFileSync(join(root, 'project/src/BUILD'), '');
+  assert.equal(isBesideBuild(file), true);
+  rmSync(join(root, 'project/src/BUILD'));
   writeFileSync(join(root, 'project/CMakeLists.txt'), '');
   assert.equal(isBesideBuild(file), true);
 });
