@@ -24,8 +24,8 @@ export interface Program {
   pair(): Promise<string>;
 }
 
-/** The secrets of the Mac of each data folder, which outlive a daemon: it is the same one after a restart. */
-const macs = new Map<string, Map<string, string>>();
+/** What the Mac of each data folder holds, which outlives a daemon: it is the same one after a restart. */
+const macs = new Map<string, Pick<FakeHelper, 'secrets' | 'memory'>>();
 
 /** The daemon as a program of its own, from the source or from a bundle, as Xinu Host starts it. */
 export function program(
@@ -39,11 +39,13 @@ export function program(
   const args = [...(o.flags ?? []), o.main ?? MAIN, '--data', root, '--port', String(port)];
   const p = spawn(process.execPath, args, { env, stdio: ['ignore', 'pipe', 'pipe', 'pipe'] });
   killOnEnd(t, p);
+  const before = macs.get(root);
   const helper = new FakeHelper({
     ...{ fixtures: {}, stream: p.stdio[3] as Duplex },
-    secrets: Object.fromEntries(macs.get(root) ?? []),
+    secrets: Object.fromEntries(before?.secrets ?? []),
+    ...(before === undefined ? {} : { memory: before.memory }),
   });
-  macs.set(root, helper.secrets);
+  macs.set(root, helper);
   const lines: string[] = [];
   const waiting = new Set<{ words: string; found: (line: string) => void }>();
   for (const stream of [p.stdout, p.stderr] as Readable[]) {

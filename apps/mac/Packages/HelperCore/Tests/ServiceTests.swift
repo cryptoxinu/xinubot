@@ -91,6 +91,46 @@ private struct Spy: NamespaceHandling {
     }
     await wire.close()
   }
+
+  /// `make-rules-script.ts` makes the script, and the twin in the tests of the daemon goes through it too.
+  @Test func rulesAreRememberedAsTheTwinDoes() async throws {
+    let script = try JSONDecoder().decode(
+      JSONValue.self, from: repoFile("daemon/test/helper/rules.json")
+    ).fields
+    let cases = script["cases"]!.items!.map(\.fields)
+    #expect(cases.count > 15)
+    for one in cases {
+      let host = try TestHost()
+      #expect(script["start"] == .integer(Int64(host.clock.now().millis)))
+      func learn(_ key: [String: JSONValue]) throws {
+        try host.state.change { state in
+          let device = key["deviceId"]!.text!
+          state.devices[device] = .init(name: "a", kind: "phone", signPub: key["pub"]!.text!)
+          state.keys[key["keyId"]!.text!] = .init(
+            deviceId: device, pub: key["pub"]!.text!, state: .active, way: .host)
+        }
+      }
+      try host.state.change { $0.epoch = 7 }
+      for key in script["keys"]!.items!.map(\.fields) { try learn(key) }
+      #expect(script["epoch"] == .integer(7))
+      let wire = Wire(host.service)
+      try await wire.greet()
+      var passed: Int64 = 0
+      for (n, step) in one["steps"]!.items!.map(\.fields).enumerated() {
+        let at = Comment(rawValue: "\(one["name"]!.text!), step \(n)")
+        if case .integer(let millis)? = step["at"] {
+          host.clock.advance(Double(millis - passed) / 1000)
+          passed = millis
+        }
+        if step["learns"] != nil { try learn(script["late"]!.fields) }
+        let answer = try await wire.call(step["method"]!.text!, step["params"]!)
+        #expect(answer.object("result")["verdict"] == step["verdict"], at)
+        let known = try await wire.call("system.policy_known", .object([:]))
+        #expect(known["result"] == step["known"], at)
+      }
+      await wire.close()
+    }
+  }
 }
 
 @Suite("schema-fuzz") struct SchemaFuzzTests {

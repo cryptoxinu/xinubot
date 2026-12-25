@@ -184,6 +184,8 @@ export async function policyStart(
     bots?: (() => BotRecord[]) | 'real';
     /** The real tools: `wire` provides the labels, and these modules bring what it calls. */
     tools?: (dir: DataDir) => DaemonModule[];
+    /** Modules that need the folder and nothing of the tools. */
+    beside?: (dir: DataDir) => DaemonModule[];
     /** The data folder of an earlier one, with all that is in it. */
     dir?: DataDir;
   } = {},
@@ -216,6 +218,11 @@ export async function policyStart(
         if (o.tools === undefined) h.provide('toolRegistry', new Tools());
       } else h.provide('botList', { list: o.bots ?? (() => BOTS) });
     },
+    reconcile(h) {
+      // The stores of the tests begin as if there were none.
+      if (h.optional('policyHost') !== null) h.store.tx((t) => t.prepare('DELETE FROM host_heard').run());
+      return Promise.resolve();
+    },
   });
   const port = <K extends keyof PortMap>(k: K): PortMap[K] => {
     if (host === null) throw new Error('not started');
@@ -240,6 +247,7 @@ export async function policyStart(
       ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),
+      ...(o.beside?.(f.dir) ?? []),
     ]);
     await rest();
   };
