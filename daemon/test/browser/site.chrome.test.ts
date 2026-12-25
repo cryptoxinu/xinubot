@@ -15,7 +15,10 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
   let who: string | null = 'Alex@example.com';
   const ends = new Ends();
   after(() => ends.run());
-  afterEach(() => x.clear());
+  afterEach(async () => {
+    await x.clear();
+    x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
+  });
   before(async () => {
     x = await browserLab(ends);
     x.web.set(`${HOST}/me`, () => ({
@@ -122,7 +125,6 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
   test('signin.by_site: a site that the owner named is connected by naming it, and nothing else connects one', async () => {
     who = null;
     const site = `https://${HOST}`;
-    x.p.tx((t) => t.prepare("DELETE FROM accounts WHERE kind = 'site'").run([]));
     const rows = () =>
       x.p.read((r) => r.prepare("SELECT * FROM accounts WHERE kind = 'site' ORDER BY id").all([]));
     const signIn = (w: AtWork, args: JsonObject) => x.call(w, 'sign_in', { op: 'sign_in', ...args });
