@@ -16,6 +16,8 @@ export interface Failure {
   modelMissing?: true;
   /** There is nothing at the address that was asked. */
   nothingThere?: true;
+  /** The model is on a socket that others could answer at. */
+  misplaced?: true;
   /** Our words, with the status and the provider's short code. Never its message, which can quote the request. */
   detail: string;
 }

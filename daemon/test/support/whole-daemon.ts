@@ -1,7 +1,7 @@
 import type { BrowserOptions } from '../../src/browser/module.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
-import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
+import type { ApprovalBody, ApprovalCard, DeviceKind, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { systemClock } from '../../src/clock.ts';
 import { type HelperLink, connectHelper } from '../../src/helper/host-ports.ts';
@@ -95,8 +95,13 @@ export interface WholeDaemon {
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
-  /** The yes of the owner on the phone, for the one action that waits, or for the card shown. Gives the run of the first. */
-  approve(shown?: ApprovalCard): Promise<string>;
+  /**
+   * The yes of the owner on the phone, or on another device, for the one action that waits, or for the card shown. Gives
+   * the run of the first.
+   */
+  approve(shown?: ApprovalCard, by?: ScriptedDevice): Promise<string>;
+  /** Another device of the owner; it is not paired yet. */
+  device(kind: DeviceKind): ScriptedDevice;
   stop(): Promise<void>;
   /**
    * Ends what runs here, and starts the real program as a process of its own on the same folder, port, keys and model, so
@@ -332,7 +337,18 @@ export async function wholeDaemon(
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
-  if (o.again === undefined) await phone.pair(host.port('pairing').begin().qr);
+  if (o.again === undefined) {
+    // To the owner this is the first device. The one that signed the limits is a row of the test, and is asked nothing.
+    const ofTest = store.readTx((r) => r.prepare('SELECT id, kind FROM devices').all());
+    const be = (kind: (d: (typeof ofTest)[number]) => string): void =>
+      store.tx((tx) => {
+        for (const d of ofTest)
+          tx.prepare('UPDATE devices SET kind = ? WHERE id = ?').run([kind(d), String(d['id'])]);
+      });
+    be(() => 'node');
+    await phone.pair(host.port('pairing').begin().qr);
+    be((d) => String(d['kind']));
+  }
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
     if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));
     const db = new DatabaseSync(dir.database, { readOnly: true, timeout: 5_000 });
@@ -342,17 +358,17 @@ export async function wholeDaemon(
       db.close();
     }
   };
-  const yes = async (card: ApprovalCard, digest: string): Promise<void> => {
+  const yes = async (card: ApprovalCard, digest: string, by: ScriptedDevice): Promise<void> => {
     const { actionId, epoch, expiresAt, policyVersion } = card;
     const said: ApprovalBody = {
       ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
-      ...{ deviceId: phone.id, nonce: phone.nonce() },
+      ...{ deviceId: by.id, nonce: by.nonce() },
     };
     const body = canonicalJson(said as unknown as JsonObject);
-    if (phone.approve === null) throw new Error('this device cannot approve');
-    const { keyId } = phone.approve;
-    const authority = { kind: 'approval', body, keyId, signature: phone.approve.sign(body) };
-    await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
+    if (by.approve === null) throw new Error('this device cannot approve');
+    const { keyId } = by.approve;
+    const authority = { kind: 'approval', body, keyId, signature: by.approve.sign(body) };
+    await by.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
   };
   const x: WholeDaemon = {
     ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
@@ -394,9 +410,10 @@ export async function wholeDaemon(
     async ask(threadId, text) {
       return x.settled((await phone.send(threadId, text))['runId'] as string);
     },
-    async approve(shown) {
+    device: (kind) => clients.device(kind),
+    async approve(shown, by = phone) {
       if (shown !== undefined) {
-        await yes(shown, sha256Hex(shown.digestInput));
+        await yes(shown, sha256Hex(shown.digestInput), by);
         return '';
       }
       const [card] = rows(
@@ -404,7 +421,7 @@ export async function wholeDaemon(
          WHERE c.kind = 'approval' AND c.state = 'open'`,
       );
       if (card === undefined) throw new Error('nothing waits for a yes');
-      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']));
+      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']), by);
       return String(card['run_id']);
     },
     async asProcess(env = {}) {

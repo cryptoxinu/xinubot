@@ -5,7 +5,7 @@ import normalDay from '../../../evals/prices/normal-day.json' with { type: 'json
 import { epochOf } from '../../src/engine/rows.ts';
 import type { DaemonModule, Host, Running } from '../../src/host.ts';
 import { idMaker } from '../../src/ids.ts';
-import { modelsModule } from '../../src/models/module.ts';
+import { type ModelsOptions, modelsModule } from '../../src/models/module.ts';
 import { PriceBook, type PriceSet, NO_PRICE } from '../../src/models/prices.ts';
 import type {
   AttemptGate,
@@ -28,6 +28,7 @@ import { type Script, ScriptedProvider } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { putItem, signItem } from './signer.ts';
 import { fake } from './temp-store.ts';
+import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 export const WIRES: readonly Wire[] = ['anthropic', 'openai', 'google', 'openai_compatible'];
 const NO_VENDORS: VendorList = { vendors: [] };
@@ -106,6 +107,8 @@ interface Entry {
   trains: string;
   /** The day the owner read the terms. */
   checkedAt?: string;
+  /** The socket of a model on this Mac. */
+  socket?: string;
   signed: boolean;
   kind: string;
   /** When it was signed. */
@@ -139,6 +142,8 @@ export async function modelLab(
     wires?: readonly Wire[];
     load?: AdapterLoader;
     withoutAudit?: true;
+    /** Undefined: the server is what it is, a port of this Mac. Else it stands for one of a vendor. */
+    vendorHere?: ModelsOptions['vendorHere'];
     modules?: DaemonModule[];
   } = {},
 ): Promise<Lab> {
@@ -168,6 +173,7 @@ export async function modelLab(
   });
   const models = modelsModule({
     list: o.list ?? NO_VENDORS,
+    ...('vendorHere' in o ? {} : STANDS_FOR_VENDORS),
     ...(o.load === undefined ? {} : { load: o.load }),
     ...(o.wires === undefined ? {} : { wires: o.wires }),
   });
@@ -189,7 +195,8 @@ export async function modelLab(
       keyOf.set(id, value);
       slugOf.set(id, slug);
       if (config.auth !== 'none') secrets.set(`provider.${slug}.${id}`, value);
-      const provider = { slug, wire, baseUrl: server.baseUrl(wire), ...config };
+      const at = config.socket === undefined ? { baseUrl: server.baseUrl(wire) } : {};
+      const provider = { slug, wire, ...at, ...config };
       store.tx((tx) =>
         tx
           .prepare(
@@ -209,6 +216,7 @@ export async function modelLab(
         dataClasses = ['public', 'personal', 'work'],
         models = script.models.map((m) => m.model),
         checkedAt,
+        socket,
         profiles = Object.fromEntries([...slugOf].filter(([, s]) => s === slug).map(([id]) => [id, true])),
       } = e;
       store.tx((tx) => {
@@ -216,6 +224,7 @@ export async function modelLab(
           ...{ slug, kind, dataClasses, trains, profiles },
           models: models.map((model) => ({ model, role: 'primary' })),
           ...(checkedAt === undefined ? {} : { checkedAt }),
+          ...(socket === undefined ? {} : { socket }),
         };
         const item = { kind: 'provider_entry', key: `${space}/${slug}`, value, at };
         const signature = signed ? signItem(ownerOf(tx), { ...item, epoch: epochOf(tx) }) : null;

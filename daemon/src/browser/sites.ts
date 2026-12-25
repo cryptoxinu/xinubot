@@ -4,7 +4,7 @@ import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
-import { isFromCli } from '../policy/steps.ts';
+import { type Doubt, doubtOf } from '../policy/steps.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
@@ -299,7 +299,10 @@ export class Sites {
 
 const WHY_NOT = {
   ask: 'the owner has not said yet whether a run that begins by itself may use their login there',
-  cli: 'a command line had a word in this chat, so the owner’s login is not used in it: they can ask in a new chat, or put this bot on the list of the site in Settings',
+  cli_cap:
+    'a command line had a word in this chat, so the owner’s login is not used in it: they can ask in a new chat, or put this bot on the list of the site in Settings',
+  device_cap:
+    'a device that the owner has not called theirs yet had a word in this chat, so their login is not used in it: they answer the question about that device under “Needs you”, or ask in a new chat',
   no: 'this bot may not use the signed-in site; the owner can allow it in Settings',
 } as const;
 
@@ -327,7 +330,7 @@ export function namedTo(r: Reader, account: string): string[] {
  * use it, in what their own message began: they signed in there for that (R-498, R-531). `ask`: it is that bot, in an
  * automation, for which only a signed list is enough.
  */
-function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' | 'cli' {
+function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' | Doubt {
   const run = readRun(r, runId);
   const { bot, rootId } = run;
   const list = listOf(r, account);
@@ -336,7 +339,7 @@ function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask'
   const root = readRun(r, rootId);
   if (root.automation !== undefined) return 'ask';
   if (!isBegunByOwner(r, root)) return 'no';
-  return isFromCli(r, run) ? 'cli' : 'yes';
+  return doubtOf(r, run) ?? 'yes';
 }
 
 /**
@@ -350,9 +353,9 @@ function isBegunByOwner(r: Reader, root: Run): boolean {
     .get([root.id]);
   return first?.['source'] === 'owner';
 }
-/** The same, and no command line had a word in it (R-264). */
+/** The same, and nobody else had a word in it: no command line, and no device that is not theirs (R-264, R-541). */
 export const isFromOwner = (r: Reader, run: Run): boolean =>
-  isBegunByOwner(r, readRun(r, run.rootId)) && !isFromCli(r, run);
+  isBegunByOwner(r, readRun(r, run.rootId)) && doubtOf(r, run) === null;
 
 function siteOf(row: Record<string, unknown>): Site {
   const config = record(JSON.parse(text(row['config']) || '{}'));

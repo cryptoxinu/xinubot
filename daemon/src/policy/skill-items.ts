@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
+import { noteRule } from './rule-log.ts';
 import { type KeptSignature, noteSigned } from './signed-items.ts';
 
 /**
@@ -11,6 +12,10 @@ export function putSkillSetting(
   item: { key: string; value: Json },
   o: { id: string; at: number; deviceId: string; signed: KeptSignature },
 ): void {
+  noteRule(t, {
+    ...{ kind: 'thing_setting', key: item.key, after: item.value, deviceId: o.deviceId, at: o.at },
+    loosens: true,
+  });
   const kept = noteSigned(t, { kind: 'thing_setting', ...item }, o.signed);
   t.prepare("DELETE FROM policy_items WHERE kind = 'thing_setting' AND key = ? AND state = 'in_force'").run([
     item.key,

@@ -278,6 +278,8 @@ export type TrustChange =
   | ({ kind: 'device_enrol' } & KeyProof)
   | { kind: 'key_retired'; keyId: string; activates?: string }
   | { kind: 'device_revoked'; deviceId: string; keyIds: string[] }
+  /** `at`: when it was settled. A device that gets new keys is asked about anew, and vouched for anew. */
+  | { kind: 'device_vouched'; deviceId: string; at: number }
   | { kind: 'grant_revoked'; grantId: string };
 /** L19a: rule 34 names the automations that a change of a bot's tools or mode touches. */
 export interface AutomationDigests {
@@ -291,6 +293,8 @@ export interface TrustFeed {
   enrolled(p: KeyProof): void;
   /** Sends the whole list and resolves when the last item is answered. */
   attach(id: string, send: (c: TrustChange) => Promise<void>): Promise<void>;
+  /** After a commit that may have changed the list and that no event tells of. */
+  changed(): void;
 }
 
 /** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */

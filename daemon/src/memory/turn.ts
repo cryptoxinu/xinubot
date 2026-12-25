@@ -12,7 +12,7 @@ import { NONE } from '../tools/labels.ts';
 import type { Ledger } from './ledger.ts';
 import { isAcknowledgement, ownWords } from './pass/own-words.ts';
 import { phrasesIn } from './pass/phrases.ts';
-import { lastOfBot } from './pass/turns.ts';
+import { isAside, lastOfBot } from './pass/turns.ts';
 import type { Capture } from './pass/capture.ts';
 import type { Result } from './pass/apply.ts';
 import { UNAVAILABLE, blockOf, fitting, tokensOf } from './retrieve/block.ts';
@@ -148,7 +148,12 @@ export class TurnRecall {
         )
         .get([runId]),
     )?.['id'];
-    return typeof threadId === 'string' ? this.#waited(threadId, runId) : '';
+    if (typeof threadId !== 'string') return '';
+    const kept = await this.#waited(threadId, runId);
+    // Nothing of that is kept yet, and the bot must not say that it was (R-541).
+    if (!store().readTx((r) => isAside(r, threadId, runId))) return kept;
+    const aside = '<captured>not saved: the owner has first to say that this device is theirs</captured>';
+    return kept === '' ? aside : `${kept}\n${aside}`;
   }
   async #waited(threadId: string, runId: string): Promise<string> {
     const { capture, clock } = this.#p;
