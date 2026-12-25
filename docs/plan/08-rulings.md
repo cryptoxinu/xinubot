@@ -6852,7 +6852,8 @@ or have a new key shown, without a question and without a trace elsewhere (BR-4)
 1. Choosing or changing the backup folder, showing or making the recovery key, and turning the backups off each ask at the
    Mac for Touch ID or its password, as the other changes in Xinu Host do. The question names the folder.
 2. Each of them tells the owner's devices with a notice. It says what was done, and that somebody else did it when the owner
-   did not. The notice of a new folder also says when a new key goes with it.
+   did not. The notice of a new folder also says when a new key goes with it. What was changed while Xinu Bot was stopped
+   is told as soon as it runs again, whether a window of Xinu Host is open or not.
 3. No tool, no bot and no command has a way to any of the three.
 
 Tests: `backup.told` (L34), `BackupModelTests` and `HealthTests` (Swift).
