@@ -413,13 +413,17 @@ export function setPolicy(x: EngineTest, key: string, value: unknown): void {
   x.tx((t) => signed(t, { kind: 'thing_setting', key, value: value as Json, at: 0 }));
 }
 /** A policy item in force as the owner confirmed it: their signature on exactly this. A limit is signed by itself. */
-export function signed(t: Tx, item: { kind: string; key: string; value: Json; at: number }): void {
+export function signed(
+  t: Tx,
+  item: { kind: string; key: string; value: Json; at: number },
+  by: Signer = ownerOf(t),
+): void {
   const { kind, key, value, at } = item;
   const epoch = epochOf(t);
   const signature =
     kind === 'limit'
-      ? signLimit(ownerOf(t), { key, ...(value as { ceilingMicro: number }), epoch, at })
-      : signItem(ownerOf(t), { ...item, epoch });
+      ? signLimit(by, { key, ...(value as { ceilingMicro: number }), epoch, at })
+      : signItem(by, { ...item, epoch });
   putItem(t, { ...item, signature });
 }
 

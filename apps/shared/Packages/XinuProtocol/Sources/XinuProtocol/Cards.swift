@@ -529,11 +529,13 @@ public struct FileCard: Codable, Sendable, Equatable {
   public var blob: Sha256
   public var name: String
   public var preview: String?
+  public var lost: Bool?
 
-  public init(blob: Sha256, name: String, preview: String? = nil) {
+  public init(blob: Sha256, name: String, preview: String? = nil, lost: Bool? = nil) {
     self.blob = blob
     self.name = name
     self.preview = preview
+    self.lost = lost
   }
 }
 

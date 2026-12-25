@@ -56,6 +56,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}', git_objects: null },
   style_events: { channel: 'mail', kind: 'edited' },
   tasks: { state: 'open', mode: 'ask' },
+  occurrences: { state: 'done' },
   accounts: { kind: 'mail', state: 'ok', tier: 0 },
   folders: { opened_by: 'daemon', access: 'read' },
   cache: { kind: 'fetch' },
@@ -111,6 +112,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     style_events: 'sty',
     tasks: 'tsk',
     records: 'rec',
+    occurrences: 'occ',
     accounts: 'acc',
   },
   ...{
