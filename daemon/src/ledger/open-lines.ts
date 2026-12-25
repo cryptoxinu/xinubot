@@ -25,7 +25,10 @@ export function spacesOf(r: Reader, entry: LedgerEntry): ReadonlySet<string> | '
     if (sql === undefined || ref[3] !== '_') return 'all';
     // Of a row that is gone there is nothing to keep closed.
     const row = r.prepare(sql).get([ref]);
-    if (row !== undefined) spaces.add(String(row['space']));
+    if (row === undefined) continue;
+    // What is known of the owner themselves is read in every space.
+    if (row['space'] === null) return 'all';
+    spaces.add(String(row['space']));
   }
   return spaces;
 }

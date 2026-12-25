@@ -7,6 +7,7 @@ import { isClosedSpace } from '../../src/engine/registry.ts';
 import { proofHolds } from '../../src/gateway/identity.ts';
 import type { IdentityKey } from '../../src/gateway/ports.ts';
 import { idOf, proofBodyOf } from '../../src/ledger/entries.ts';
+import { spacesOf } from '../../src/ledger/open-lines.ts';
 import { identityOf } from '../support/fake-gateway.ts';
 import { rest } from '../support/engine-start.ts';
 import { type LedgerLab, LedgerPlace, ledgerLab } from '../support/ledger-lab.ts';
@@ -319,6 +320,20 @@ test('ledger.line_open: a line that the purger cannot do stops no start, its spa
   assert.equal(x.ledger.isClosed(space), false);
   assert.equal(x.shown(m1), true);
   assert.equal(x.meta('ledger_n'), '3');
+});
+
+test('ledger.line_open: a line about something that belongs to no space can be about all of them', () => {
+  const rows: Record<string, { space: string | null }> = {
+    fct_owner: { space: null },
+    fct_work: { space: 'work' },
+    msg_home: { space: 'personal' },
+  };
+  const r = { prepare: () => ({ get: ([id]: [string]) => rows[id] }) } as unknown as Parameters<
+    typeof spacesOf
+  >[0];
+  const of = (...refs: string[]) => spacesOf(r, { kind: 'purge', refs } as never);
+  assert.deepEqual(of('fct_work', 'msg_home', 'msg_gone'), new Set(['work', 'personal']));
+  assert.equal(of('fct_work', 'fct_owner'), 'all');
 });
 
 test('ledger.trust_lines: what ended stays ended in a copy from before, and a switch signed on again stands', async (t) => {

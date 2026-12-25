@@ -25,6 +25,8 @@ export function nameFor(kind: Kind, words: string): string {
 
 /** So the bot can ask where the password ends, before it tries it or after it failed: sooner, or behind it. */
 const DOUBTFUL = ', end in doubt';
+/** For the reader, to which the doubt says nothing: it has taken those words for the value. */
+export const withoutDoubt = (text: string): string => text.replaceAll(`${DOUBTFUL}]`, ']');
 /** What a model and a list may see in the place of a value: `[vault: Visa ending 1111]`. */
 export function standIn(kind: Kind, title: string, hint: VaultHint): string {
   const { user, ending, doubtful } = hint;

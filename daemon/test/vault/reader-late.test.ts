@@ -452,3 +452,13 @@ test('reader.late: a daemon that ended meanwhile settles both (LC-29)', async (t
   await until('it is settled', () => x.text(next.messageId) === 'did you get [vault: Hulu] right?');
   assert.equal(x.text(m.messageId), 'my hulu one is [vault: Hulu] and lunch was great');
 });
+
+test('reader: it is told what stood before without the doubt, whose words it would take for a value', async (t) => {
+  const reader = new FakeReader(() => 'salt and pepper');
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  await x.say(thread, 'my hulu one is salt and pepper');
+  reader.answer = () => 'NONE';
+  await x.say(thread, 'and the netflix one is new');
+  assert.deepEqual(reader.asked.at(-1)?.before, [{ text: 'my hulu one is [vault: Hulu]' }]);
+});

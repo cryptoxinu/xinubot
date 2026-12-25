@@ -1,5 +1,6 @@
 import type { MessageBlock } from '@xinu/proto';
 import type { SqlDriver } from '../store/index.ts';
+import { withoutDoubt } from './chip.ts';
 import { contextOf } from './followup.ts';
 import { gather } from './gather.ts';
 import { type Kind, KINDS } from './kinds.ts';
@@ -70,7 +71,7 @@ export function saidBefore(
   const texts = rows.map(({ role, blocks }) => ({
     isOwner: role === 'owner',
     text: (JSON.parse(String(blocks)) as MessageBlock[])
-      .flatMap((b) => (b.type === 'text' ? [b.text] : []))
+      .flatMap((b) => (b.type === 'text' ? [withoutDoubt(b.text)] : []))
       .join('\n')
       .slice(-MOST_OF_EACH)
       .toWellFormed()
