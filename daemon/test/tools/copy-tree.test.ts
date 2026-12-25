@@ -112,7 +112,6 @@ test('copy.sidecars: files whose names begin with "._" are copied as they are, w
     utimesSync(join(from, name), LONG_AGO, LONG_AGO);
 
   await copyTree(from, to);
-  chmodSync(closed, 0o500);
   assert.equal(await treeDigest(to), await treeDigest(from));
   assert.deepEqual(readFileSync(join(to, 'src/._a.txt')), sidecar('of a.txt'));
   for (const name of ['src/._program', 'src/._words.txt', '__MACOSX/src', 'src/._folder', 'closed'])

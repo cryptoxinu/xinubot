@@ -205,12 +205,17 @@ test('access.undo: what comes back carries all that belonged to it, a file, a fo
   lutimesSync(x.path('folder/link'), 1_500_000_000, 1_500_000_000);
   x.put('papers/My.app/Contents/MacOS/run', 'echo');
   chmodSync(x.path('My.app/Contents/MacOS/run'), 0o755);
+  // Such a file makes another program copy the folder.
+  for (const name of ['._b.txt', 'deep/b.txt']) x.put(`papers/unzipped/${name}`, name);
+  symlinkSync('deep/b.txt', x.path('unzipped/link'));
+  lutimesSync(x.path('unzipped/link'), 1_500_000_000, 1_500_000_000);
   for (const name of [
     ...['a.txt', 'folder/deep/b.sh', 'folder/deep', 'folder'],
     ...['My.app/Contents/MacOS/run', 'My.app/Contents/MacOS', 'My.app/Contents', 'My.app'],
+    ...['unzipped/._b.txt', 'unzipped/deep/b.txt', 'unzipped/deep', 'unzipped'],
   ])
     mark(x.path(name));
-  const all = ['a.txt', 'folder', 'My.app'];
+  const all = ['a.txt', 'folder', 'My.app', 'unzipped'];
   const before = all.map((name) => shown(x.path(name)));
   if (process.platform === 'darwin') assert.match(before.join(), /UserTags[^]*quarantine/);
   isFree(await alone(x, (w) => x.trashAll(w, ...all)));
