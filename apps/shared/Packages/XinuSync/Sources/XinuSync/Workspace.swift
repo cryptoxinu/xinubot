@@ -234,10 +234,19 @@ public final class Workspace {
   /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused. They lie on the
   /// disk, and the system reads in what is looked at.
   @concurrent nonisolated public func blob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: false)
+  }
+
+  /// The same for what a screen shows by itself. A large file waits for the tap of the owner: `AnswerTooLarge`.
+  @concurrent nonisolated public func unaskedBlob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: true)
+  }
+
+  private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
     if let data = store.file(sha) { return data }
     let file = try BodyFile(store.newFile())
     defer { try? FileManager.default.removeItem(at: file.url) }
-    guard try await engine.fetch("/blobs/\(sha)", to: file) == sha else {
+    guard try await engine.fetch("/blobs/\(sha)", to: file, isUnasked: isUnasked) == sha else {
       throw WorkspaceError.wrongBytes
     }
     let data = try Data(contentsOf: file.url, options: .mappedIfSafe)

@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
@@ -6,6 +7,7 @@ import XinuStore
 /// Words of a bot that belong on a card of their own.
 public enum TextModule: CardModule {
   public static let kind = CardKind.text
+  public static let look = CardLook.bubble
   private static let blocksInThread = 6
 
   public static func model(_ card: CardRecord) throws -> String {
@@ -15,8 +17,13 @@ public enum TextModule: CardModule {
 
   public static func actions(_ model: String, _ status: CardStatus) -> [CardAction] { [] }
 
+  @ViewBuilder
   public static func row(_ model: String, _ context: CardContext) -> some View {
-    MarkdownView(model, limit: blocksInThread)
+    if model.allSatisfy(\.isWhitespace) {
+      Text("Nothing in it").foregroundStyle(Tint.text2)
+    } else {
+      MarkdownView(model, limit: blocksInThread, more: context.open)
+    }
   }
 
   public static func detail(_ model: String, _ context: CardContext) -> some View {
@@ -35,21 +42,25 @@ public enum TableModule: CardModule {
   public static func actions(_ model: TableCard, _ status: CardStatus) -> [CardAction] { [] }
 
   public static func row(_ model: TableCard, _ context: CardContext) -> some View {
-    table(model, limit: Size.tableRowsInThread)
+    table(model, limit: Size.tableRowsInThread, context)
   }
 
   public static func detail(_ model: TableCard, _ context: CardContext) -> some View {
-    table(model, limit: nil)
+    table(model, limit: nil, context)
   }
 
   @MainActor
-  private static func table(_ model: TableCard, limit: Int?) -> some View {
-    VStack(alignment: .leading, spacing: Space.s) {
-      if let title = model.title, !title.isEmpty { Text(title).font(Letters.strong) }
+  private static func table(_ model: TableCard, limit: Int?, _ context: CardContext) -> some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      if let title = model.title, !title.isEmpty { Text(title).font(Letters.message.semibold) }
       if model.rows.isEmpty {
-        Text("No rows").font(Letters.text).foregroundStyle(Tint.quiet)
+        Text("No rows").font(Letters.second).foregroundStyle(Tint.text2)
       } else {
         TableGrid(rows: [model.columns] + model.rows, limit: limit)
+        if let limit, model.rows.count > limit {
+          QuietAction(
+            to: Text("All \(model.rows.count) rows"), id: "table.all", action: context.open)
+        }
       }
     }
   }
@@ -57,6 +68,7 @@ public enum TableModule: CardModule {
 
 public enum ProgressModule: CardModule {
   public static let kind = CardKind.progress
+  public static let look = CardLook.headed
 
   public struct Model: Sendable {
     let body: ProgressCard
@@ -82,10 +94,25 @@ public enum ProgressModule: CardModule {
   }
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
-    VStack(alignment: .leading, spacing: Space.m) {
-      if !model.body.title.isEmpty { Text(model.body.title).font(Letters.strong) }
-      ForEach(Array(model.body.steps.enumerated()), id: \.offset) { _, step in
-        StepLine(step: step, stage: context.stage)
+    let steps = model.body.steps
+    let done = steps.count(where: \.isOver)
+    // What runs now counts for a good half.
+    let now = steps.contains { $0.state == .doing || $0.state == .waiting } ? 0.6 : 0
+    return VStack(alignment: .leading, spacing: Space.card) {
+      CardHead(
+        Text(model.body.title.isEmpty ? Words.kind("progress") : model.body.title),
+        line: steps.isEmpty
+          ? nil
+          : done == steps.count
+            ? Text("Done") : Text("Step \(min(done + 1, steps.count)) of \(steps.count)")
+      )
+      // "Stop" stands beside it.
+      .padding(.trailing, Size.touch + Space.s)
+      if !steps.isEmpty { ProgressBar((Double(done) + now) / Double(steps.count)) }
+      VStack(alignment: .leading, spacing: Space.m) {
+        ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+          StepLine(step: step, context: context)
+        }
       }
     }
   }
@@ -93,48 +120,37 @@ public enum ProgressModule: CardModule {
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
     row(model, context)
   }
+
 }
 
 private struct StepLine: View {
   let step: ProgressStep
-  let stage: Stage
+  let context: CardContext
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
-      HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-        Image(systemName: look.symbol).foregroundStyle(look.tint)
-          .contentTransition(.symbolEffect(.replace))
-          .accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: Space.hair) {
-          Text(step.label).font(Letters.text)
-            .foregroundStyle(step.isAhead ? Tint.quiet : Color.primary)
-          if let note = step.shownNote {
-            Text(MarkedText.attributed(note)).font(Letters.note).foregroundStyle(Tint.quiet)
-          }
-        }
-      }
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(
-        Text("\(step.label), \(Text(look.word))\(step.shownNote.map { ", \($0)" } ?? "")"))
-      if let button = step.button(in: stage.catalog) {
-        QuietButton(button.title, .line, id: "step.\(button.id)") {
+    StepRow(
+      Text(verbatim: step.label), state,
+      note: step.shownNote.map { Text(MarkedText.attributed($0)) }, bot: context.bot
+    ) {
+      if let button = step.button(in: context.stage.catalog) {
+        WordButton(button.title, .ink, id: "step.\(button.id)") {
           switch button.effect {
-          case .follow(let url): stage.follow(url)
-          case .perform(let effect): Task { await stage.perform(effect, card: nil) }
+          case .follow(let url): context.stage.follow(url)
+          case .perform(let effect): Task { await context.stage.perform(effect, card: nil) }
           }
         }
       }
     }
   }
 
-  private var look: (symbol: String, tint: Color, word: LocalizedStringKey) {
+  private var state: StepState {
     switch step.state {
-    case .done: ("checkmark.circle.fill", Tint.good, "done")
-    case .doing: ("circle.dotted.circle", Tint.accent, "in progress")
-    case .failed: ("exclamationmark.circle.fill", Tint.bad, "failed")
-    case .waiting: ("clock", .secondary, "waiting")
-    case .skipped: ("minus.circle", .secondary, "left out")
-    default: ("circle", .secondary, "not started")
+    case .done: .done
+    case .doing: .now
+    case .waiting: .waiting
+    case .skipped: .leftOut
+    case .failed: .failed
+    default: .toCome
     }
   }
 }
@@ -152,9 +168,10 @@ struct StepButton {
 }
 
 extension ProgressStep {
-  private static let longestNote = 80
+  /// Nothing is left to do for it.
+  var isOver: Bool { state == .done || state == .skipped }
 
-  var isAhead: Bool { state == .todo || state == .skipped }
+  private static let longestNote = 80
 
   /// The daemon sends no longer one. A longer one is cut and not trusted.
   var shownNote: String? {

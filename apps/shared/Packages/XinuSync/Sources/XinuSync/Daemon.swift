@@ -115,8 +115,9 @@ struct Daemon: Sendable {
   }
 
   /// The bytes go to the file as they come. They count only when this returns, which gives their digest.
-  func fetch(_ path: String, to file: BodyFile) async throws -> Sha256 {
-    let (request, nonce) = try signed("GET", path, Data(), mutation: false)
+  func fetch(_ path: String, to file: BodyFile, atMost limit: Int?) async throws -> Sha256 {
+    var (request, nonce) = try signed("GET", path, Data(), mutation: false)
+    request.largestAnswer = limit
     let answer = try await transport.fetch(request, to: file)
     let digest = answer.isGood ? try file.finish() : sha256Hex(answer.body)
     try check(answer, digest: digest, nonce)

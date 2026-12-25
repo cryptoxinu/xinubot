@@ -1,7 +1,6 @@
 #if DEBUG
   import Foundation
   import Synchronization
-  import XinuCards
   import XinuFeatures
   import XinuPlatform
   import XinuProtocol
@@ -18,6 +17,8 @@
       case talks
       case empty
       case unpaired
+      /// A screen of the design with its own talk.
+      case scene(String)
       /// One thread with the first sample of a kind, or with all of them, the hostile ones included.
       case card(CardKind)
       case cards(CardKind)
@@ -28,6 +29,7 @@
         case "talks": self = .talks
         case "empty": self = .empty
         case "unpaired": self = .unpaired
+        case _ where name.hasPrefix("scene."): self = .scene(String(name.dropFirst(6)))
         case _ where name.hasPrefix("card."):
           self = .card(CardKind(rawValue: String(name.dropFirst(5))))
         case _ where name.hasPrefix("cards."):
@@ -58,11 +60,17 @@
       /// There is internet, and no way to the Mac.
       public static let noWay = Trouble(rawValue: 256)
 
+      /// The Mac was there, and then goes to sleep.
+      public static let goesAway = Trouble(rawValue: 512)
+      /// The first list never comes, as over a very slow line.
+      public static let slowList = Trouble(rawValue: 1024)
+
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
         "other-face": .otherFace,
-        "old-code": .oldCode, "stuck-data": .stuckData,
+        "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
+        "slow-list": .slowList,
       ]
 
       public init(_ text: String) {
@@ -112,6 +120,7 @@
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
+      case .scene(let name): await DemoScenes(daemon).fill(name)
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
@@ -125,9 +134,19 @@
         daemon.unreachable =
           trouble.contains(.noInternet)
           ? .noInternet : trouble.contains(.noWay) ? .unreachable : nil
+        daemon.holds = trouble.contains(.slowList) ? "/snapshot" : nil
         if trouble.contains(.oldCode) {
           daemon.refusals["/pair"] = ErrorBody(
             code: .notFound, message: "no such code", retryable: false)
+        }
+        if trouble.contains(.goesAway) {
+          Task {
+            while !daemon.isWatched { try? await Task.sleep(for: .milliseconds(20)) }
+            // Long enough for the first load.
+            try? await Task.sleep(for: .milliseconds(700))
+            daemon.unreachable = .hostSilent
+            daemon.cut()
+          }
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }

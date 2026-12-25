@@ -9,6 +9,8 @@ public struct WireRequest: Sendable {
   public let path: String
   public var headers: [String: String]
   public let body: WireBody
+  /// Of a larger answer nothing but its head is loaded, and the call throws `AnswerTooLarge`. Nil takes any.
+  public var largestAnswer: Int?
 
   public init(method: String, path: String, headers: [String: String], body: WireBody) {
     self.method = method
@@ -20,6 +22,13 @@ public struct WireRequest: Sendable {
   public init(method: String, path: String, headers: [String: String], body: Data) {
     self.init(method: method, path: path, headers: headers, body: .data(body))
   }
+}
+
+/// The answer has this many bytes, which is more than may be loaded here.
+public struct AnswerTooLarge: Error, Equatable {
+  public let size: Int
+
+  public init(size: Int) { self.size = size }
 }
 
 public struct WireAnswer: Sendable {
@@ -72,6 +81,8 @@ public enum PathState: Sendable, Equatable {
 /// What the system says about the network of this device.
 public protocol NetworkReport: Sendable {
   var path: PathState { get }
+  /// Whether each byte costs the owner something, as over mobile data.
+  var isCostly: Bool { get }
   /// A value each time the way out becomes another one, also when its state stays the same.
   var changes: AsyncStream<PathState> { get }
 }
@@ -86,6 +97,8 @@ public protocol Transport: Sendable {
   var path: PathState { get }
   /// A value each time the way becomes another one, as from Wi-Fi to cellular, also when its state stays the same.
   var pathChanges: AsyncStream<PathState> { get }
+  /// Whether each byte costs the owner something, as over mobile data.
+  var isCostly: Bool { get }
   func send(_ request: WireRequest) async throws -> WireAnswer
   /// As `send`, but the body of a good answer goes to the file piece by piece, and the answer comes without it.
   func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer
@@ -97,10 +110,15 @@ public protocol Transport: Sendable {
 }
 
 extension Transport {
+  public var isCostly: Bool { false }
   public func woke() {}
   public func close() {}
-  /// For a way that has the answer in memory anyhow.
   public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+    try await sendAndKeep(request, file)
+  }
+
+  /// For a way that has the answer in memory anyhow.
+  func sendAndKeep(_ request: WireRequest, _ file: BodyFile) async throws -> WireAnswer {
     let answer = try await send(request)
     guard answer.isGood else { return answer }
     try file.write(answer.body)
@@ -129,6 +147,7 @@ public struct URLSessionTransport: Transport {
 
   public var path: PathState { watch.path }
   public var pathChanges: AsyncStream<PathState> { watch.changes }
+  public var isCostly: Bool { watch.isCostly }
 
   public init?(host: String) {
     var scheme = "https"
@@ -175,7 +194,11 @@ public struct URLSessionTransport: Transport {
         (body, response) = try await session.upload(for: outgoing, fromFile: url)
       case .data(let data):
         if !data.isEmpty { outgoing.httpBody = data }
-        (body, response) = try await session.data(for: outgoing)
+        if let limit = request.largestAnswer {
+          (body, response) = try await Collector(limit: limit).load(outgoing, in: session)
+        } else {
+          (body, response) = try await session.data(for: outgoing)
+        }
       }
       return try Self.answer(response, body)
     } catch let error as URLError {
@@ -184,6 +207,8 @@ public struct URLSessionTransport: Transport {
   }
 
   public func fetch(_ request: WireRequest, to file: BodyFile) async throws -> WireAnswer {
+    // A download says its size too late to stop it. What may not be large can be in memory.
+    if request.largestAnswer != nil { return try await sendAndKeep(request, file) }
     do {
       let (place, response) = try await session.download(for: outgoing(request))
       defer { try? FileManager.default.removeItem(at: place) }
@@ -231,6 +256,7 @@ public struct URLSessionTransport: Transport {
 public final class NetworkWatch: NetworkReport {
   private struct State {
     var path = PathState.open
+    var isCostly = false
     /// Which interfaces lead out. The system often repeats what it said.
     var way: String?
     var watchers: [UUID: AsyncStream<PathState>.Continuation] = [:]
@@ -247,6 +273,7 @@ public final class NetworkWatch: NetworkReport {
   deinit { monitor.cancel() }
 
   public var path: PathState { state.withLock { $0.path } }
+  public var isCostly: Bool { state.withLock { $0.isCostly } }
 
   public var changes: AsyncStream<PathState> {
     let (stream, continuation) = AsyncStream.makeStream(
@@ -276,6 +303,7 @@ public final class NetworkWatch: NetworkReport {
       // The first word is the present state and no change.
       let isNew = state.way != nil && state.way != way
       (state.path, state.way) = (next, way)
+      state.isCostly = path.isExpensive || path.isConstrained
       return isNew ? Array(state.watchers.values) : []
     }
     for watcher in watchers { watcher.yield(next) }
@@ -283,11 +311,73 @@ public final class NetworkWatch: NetworkReport {
 }
 
 /// A signed request is for one address and never follows another.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+private class NoRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
   func urlSession(
     _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection: HTTPURLResponse,
     newRequest: URLRequest
   ) async -> URLRequest? { nil }
+}
+
+/// Loads one answer and stops as soon as that is larger than it may be: by what its head says, or by what came.
+private final class Collector: NoRedirects, URLSessionDataDelegate, @unchecked Sendable {
+  private struct State {
+    var body = Data()
+    var tooLarge: AnswerTooLarge?
+    var done: CheckedContinuation<(Data, URLResponse), any Error>?
+  }
+
+  private let limit: Int
+  private let state = Mutex(State())
+
+  init(limit: Int) { self.limit = limit }
+
+  func load(_ request: URLRequest, in session: URLSession) async throws -> (Data, URLResponse) {
+    let task = session.dataTask(with: request)
+    task.delegate = self
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        state.withLock { $0.done = continuation }
+        task.resume()
+      }
+    } onCancel: {
+      task.cancel()
+    }
+  }
+
+  func urlSession(
+    _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse
+  ) async -> URLSession.ResponseDisposition {
+    allows(Int(response.expectedContentLength)) ? .allow : .cancel
+  }
+
+  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+    let size = state.withLock {
+      $0.body.append(data)
+      return $0.body.count
+    }
+    if !allows(size) { dataTask.cancel() }
+  }
+
+  private func allows(_ size: Int) -> Bool {
+    if size > limit { state.withLock { $0.tooLarge = AnswerTooLarge(size: size) } }
+    return size <= limit
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
+  ) {
+    let end = state.withLock {
+      defer { $0.done = nil }
+      return $0
+    }
+    if let why = end.tooLarge ?? error {
+      end.done?.resume(throwing: why)
+    } else if let response = task.response {
+      end.done?.resume(returning: (end.body, response))
+    } else {
+      end.done?.resume(throwing: TransportError.hostSilent)
+    }
+  }
 }
 
 /// A URL session does not always answer a call on a socket that was closed meanwhile. So closing ends every call that

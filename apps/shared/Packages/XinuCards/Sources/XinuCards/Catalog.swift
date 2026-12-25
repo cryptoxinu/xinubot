@@ -54,14 +54,15 @@ struct ErasedModule {
     load = { card in
       guard let model = try? M.model(card) else { return nil }
       return LoadedCard(
-        actions: { M.actions(model, $0) }, row: { AnyView(M.row(model, $0)) },
+        look: M.look, actions: { M.actions(model, $0) }, row: { AnyView(M.row(model, $0)) },
         detail: { AnyView(M.detail(model, $0)) })
     }
   }
 }
 
 @MainActor
-struct LoadedCard {
+package struct LoadedCard {
+  let look: CardLook
   let actions: (CardStatus) -> [CardAction]
   let row: (CardContext) -> AnyView
   let detail: (CardContext) -> AnyView
@@ -149,7 +150,7 @@ public final class Catalog {
   public var lineEvents: Set<String> { Set(lineKinds.keys) }
 
   /// Nil for an unknown kind, a body that cannot be read and a card from the wrong creator. The fallback is shown then.
-  func load(_ card: CardRecord) -> LoadedCard? {
+  package func load(_ card: CardRecord) -> LoadedCard? {
     guard Self.creators(of: card.body).contains(card.createdBy) else { return nil }
     return modules[card.kind]?.load(card)
   }
@@ -171,7 +172,7 @@ public final class Catalog {
     if status.outbox == .held, status.state == .open, let held = status.held {
       return [
         CardAction(id: "send_again", title: "Send again", style: .main, effect: .sendAgain(held)),
-        CardAction(id: "discard", title: "Delete", style: .destructive, effect: .discard(held)),
+        CardAction(id: "discard", title: "Drop", effect: .discard(held)),
       ]
     }
     guard let loaded = load(card), !status.isWaiting,

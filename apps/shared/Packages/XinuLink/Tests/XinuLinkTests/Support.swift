@@ -37,6 +37,8 @@ func eventually(
 final class Network: NetworkReport {
   private let told = Told(PathState.open)
   private let pulse = Mutex<[AsyncStream<PathState>.Continuation]>([])
+  let isCostly: Bool
+  init(isCostly: Bool = false) { self.isCostly = isCostly }
   var path: PathState { told.value }
   var changes: AsyncStream<PathState> {
     let (stream, one) = AsyncStream.makeStream(of: PathState.self)
@@ -62,8 +64,8 @@ final class Server: Sendable {
   private let state = Mutex(Seen())
   var seen: Seen { state.withLock { $0 } }
 
-  init(_ folder: URL, _ name: String) throws {
-    path = folder.appending(path: name).path(percentEncoded: false)
+  init(_ path: String) throws {
+    self.path = path
     let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
     guard withUnixAddress(path, { bind(descriptor, $0, $1) == 0 }) == true else {
       throw LinkError.noDaemon
@@ -138,6 +140,10 @@ final class Server: Sendable {
     case "/half":
       try await caller.write(Data("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf".utf8))
       try await caller.finish()
+    case "/large":
+      // It says its size and holds the rest back.
+      try await caller.write(Data("HTTP/1.1 200 OK\r\nContent-Length: 60000000\r\n\r\n%".utf8))
+      while true { try await more() }
     case "/never": while true { try await more() }
     case "/refuse": try await answer("413 Too Large", Data("no".utf8))
     case let path where path.hasPrefix("/bytes/"):
@@ -218,16 +224,26 @@ final class Host: Sendable {
   let relay: LinkRelay
   private let folder: URL
   private let endpoint: any LinkEndpoint
+  /// The temporary folder of a simulator is too long for the path of a socket, so all of them are named from there.
+  private static let isInTemporary: Bool = {
+    #if targetEnvironment(simulator)
+      return FileManager.default.changeCurrentDirectoryPath(
+        FileManager.default.temporaryDirectory.path(percentEncoded: false))
+    #else
+      return false
+    #endif
+  }()
 
   init(
     on carrier: any LinkCarrier, relay: LinkRelay = Host.relay,
     clock: any Clock<Duration> = ContinuousClock()
   ) async throws {
     // The path of a socket has room for 103 bytes.
-    folder = FileManager.default.temporaryDirectory.appending(
-      path: "l\(UUID().uuidString.prefix(8))")
+    let name = "l\(UUID().uuidString.prefix(8))"
+    folder = FileManager.default.temporaryDirectory.appending(path: name)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let (gateway, pairing) = (try Server(folder, "g"), try Server(folder, "p"))
+    let short = Self.isInTemporary ? name : folder.path(percentEncoded: false)
+    let (gateway, pairing) = (try Server("\(short)/g"), try Server("\(short)/p"))
     (self.gateway, self.pairing) = (gateway, pairing)
     self.carrier = carrier
     self.relay = relay

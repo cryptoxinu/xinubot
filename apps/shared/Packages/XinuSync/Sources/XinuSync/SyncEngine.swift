@@ -636,10 +636,15 @@ public actor SyncEngine {
   }
 
   /// The same for a file, which goes to the disk as it comes. Gives the digest of its bytes.
-  func fetch(_ path: String, to file: BodyFile) async throws -> Sha256 {
+  func fetch(_ path: String, to file: BodyFile, isUnasked: Bool) async throws -> Sha256 {
     guard isLive else { throw TransportError.hostSilent }
-    return try await daemon.fetch(path, to: file)
+    let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
+    return try await daemon.fetch(path, to: file, atMost: isUnasked ? limit : nil)
   }
+
+  /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.
+  static let largestUnasked = 25_000_000
+  static let largestUnaskedCostly = 5_000_000
 
   static func split(_ route: String) -> (method: String, path: String) {
     let parts = route.split(separator: " ", maxSplits: 1).map(String.init)

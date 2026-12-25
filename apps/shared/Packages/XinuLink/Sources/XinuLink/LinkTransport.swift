@@ -37,6 +37,7 @@ public final class LinkTransport: Transport {
   deinit { line.close() }
 
   public var path: PathState { network.path }
+  public var isCostly: Bool { network.isCostly }
 
   public var pathChanges: AsyncStream<PathState> {
     let changes = network.changes
@@ -182,7 +183,9 @@ public final class LinkTransport: Transport {
 
   /// What the app is told. A connection that broke off may know more than the stream that broke with it.
   private func reason(_ error: any Error, _ way: LinkLine.Way?) async -> any Error {
-    if error is TransportError || error is CancellationError { return error }
+    if error is TransportError || error is AnswerTooLarge || error is CancellationError {
+      return error
+    }
     if let network = Self.reason(network.path) { return network }
     if case LinkError.noDaemon = error { return error }
     if let way, case LinkError.cut = error {

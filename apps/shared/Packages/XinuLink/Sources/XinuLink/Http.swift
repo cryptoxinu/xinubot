@@ -67,7 +67,15 @@ struct HttpStream: Sendable {
       if (100..<200).contains(head.status) { continue }
       var body = Data()
       let kept = (200..<300).contains(head.status) ? file : nil
+      let most = request.largestAnswer ?? .max
+      if let size = head.headers["content-length"].flatMap(Int.init), size > most {
+        throw AnswerTooLarge(size: size)
+      }
+      // One without its size in the head ends at the byte that is one too many.
+      var size = 0
       try await input.body(head, of: request.method, atMost: Self.longestBody) { piece in
+        size += piece.count
+        if size > most { throw AnswerTooLarge(size: size) }
         if let kept { try kept.write(piece) } else { body += piece }
       }
       return WireAnswer(status: head.status, headers: head.headers, body: body)

@@ -120,6 +120,32 @@ struct TransportTests {
     #expect(net.open == 1, "all of them went over one connection")
   }
 
+  @Test("what comes without a tap stays small: of a larger answer only the head is loaded")
+  func unasked() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let way = host.phone(phone, network: Network(isCostly: true))
+    #expect(way.isCostly && !host.phone(phone).isCostly)
+    func load(_ path: String, atMost limit: Int) async throws -> Data {
+      let file = try BodyFile(folder.appending(path: UUID().uuidString))
+      var request = request("GET", path)
+      request.largestAnswer = limit
+      _ = try await way.fetch(request, to: file)
+      return try Data(contentsOf: file.url)
+    }
+    await #expect(throws: AnswerTooLarge(size: 60_000_000)) {
+      try await load("/large", atMost: 5_000_000)
+    }
+    #expect(try await load("/bytes/5000", atMost: 5000) == Server.bytes(5000))
+    // Without its size in the head it ends with the piece that is too much.
+    await #expect(throws: AnswerTooLarge(size: 11)) { try await load("/chunks", atMost: 10) }
+    #expect(try await load("/chunks", atMost: 11) == Data("hello world".utf8))
+    #expect(net.open == 1, "the connection stays")
+  }
+
   @Test("a WebSocket is one stream, with frames of every size")
   func webSocket() async throws {
     let host = try await host()
