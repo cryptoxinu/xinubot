@@ -229,7 +229,16 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     }));
     const known: NewLine[] = [...(this.#p.purger()?.entries() ?? []), ...own]
       .sort((a, b) => a.at - b.at)
-      .map((entry) => this.#signed(entry));
+      .map((entry) => this.#signed(entry))
+      .filter((line) => {
+        // One row that says nothing usable keeps nothing gone, and must not keep the daemon down either.
+        if (LedgerFile.fits(line)) return true;
+        log.error('ledger.unusable', new Error('a row makes no line'), {
+          kind: line.entry.kind,
+          id: idOf(line.entry),
+        });
+        return false;
+      });
     this.#file.startAfter(noted);
     const found = this.#file.open();
     const isShort = this.#file.head() < noted;
@@ -245,10 +254,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
       // Before the file is whole again: killed in between, the next start would see nothing wrong with it.
       if (!isFirst) store().tx((t) => noteRemovesNothing(t, RUNS_AFTER_REBUILD, clock.now()));
       const kept = LedgerFile.salvage(this.#p.path).filter((l) => this.#isOurs(l));
-      // The purge of an item of the vault is known to the vault and to the purger. What the file still has comes first.
-      const whole = new Map([...known, ...kept].map((l) => [nameOf(l.entry), l]));
-      const lines = [...kept, ...known].filter((l) => whole.get(nameOf(l.entry)) === l);
-      if (lines.length > 0) this.#file.rewrite(lines);
+      if (kept.length + known.length > 0) this.#file.rewrite([...kept, ...known]);
     } else for (const line of known) if (this.#file.find(line.entry) === null) this.#file.add(line);
 
     const from = all || isDamaged || found === 'missing' ? 0 : noted;
