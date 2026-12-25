@@ -11,6 +11,7 @@ import type { HomeRepo } from './home-repo.ts';
 import { botModel } from './models.ts';
 import type { Roster } from './roster.ts';
 import { spaceIndex } from './space-index.ts';
+import { rulesText } from './rules-text.ts';
 import { isFromOutside, labelsOfText } from './text-origin.ts';
 
 export interface PromptParts {
@@ -63,7 +64,9 @@ export function promptParts(o: PromptParts): void {
       const model = o.models.of(slug, space);
       if (model === null) throw new XinuError('provider_not_allowed', 'no model is set up to talk with');
       const { texts, labels } = read([`bots/${slug}/SOUL.md`]);
-      return { soul: texts[0] ?? '', model, labels };
+      // What the owner told this bot since stands beside its character, and only what they said in this space.
+      const rules = o.store().readTx((r) => rulesText(o.home().view(r), slug, space));
+      return { soul: [texts[0] ?? '', rules].filter((x) => x.trim() !== '').join('\n\n'), model, labels };
     },
     ['soul', 'model', 'labels'],
   );

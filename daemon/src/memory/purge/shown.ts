@@ -20,6 +20,11 @@ const OF: Readonly<Record<string, readonly [Ref | 'threadId', string]>> = {
   lse_: ['runId', 'SELECT run_id AS id FROM leases WHERE id = ?'],
   sty_: ['runId', 'SELECT run_id AS id FROM style_events WHERE id = ?'],
   tsk_: ['runId', 'SELECT root_run_id AS id FROM tasks WHERE id = ?'],
+  'tgt:': [
+    'messageId',
+    "SELECT message_id AS id FROM taught WHERE 'tgt:' || message_id || ':' || from_at = ?",
+  ],
+  trn_: ['runId', 'SELECT run_id AS id FROM task_runs WHERE id = ?'],
   'kpt:': ['runId', "SELECT run_id AS id FROM kept_files WHERE 'kpt:' || id = ?"],
   vw_: ['threadId', 'SELECT thread_id AS id FROM views WHERE id = ?'],
   'vwr:': [

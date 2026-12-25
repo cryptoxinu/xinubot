@@ -20,6 +20,11 @@ export class XinuError extends Error {
   }
 }
 
+/** For what moves things at home: a request that was held up on its way is refused, and not done minutes later (R-537). */
+export function mustBeInTime(until: number | undefined, now: number): void {
+  if (until !== undefined && now > until) throw new XinuError('house_too_late', 'it came too late');
+}
+
 /** What may be logged about any thrown value: its code or kind, and a message only when we wrote it. */
 export function errorFields(e: unknown): { error: string; message?: string } {
   if (e instanceof XinuError) return { error: e.code, message: e.message };
