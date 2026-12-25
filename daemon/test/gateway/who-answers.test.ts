@@ -113,7 +113,7 @@ test('answers.new_key: two that gave each other a key hand the question to the o
 });
 
 const MOST = 5;
-const STEPS = 30;
+const STEPS = 60;
 /** What the daemon may refuse at a step. Then nothing has happened. */
 const REFUSALS = new Set(['policy_blocked', 'conflict', 'needs_approval', 'not_found', 'unsupported']);
 

@@ -157,22 +157,20 @@ test('whose.slow: what Xinu Host hears late of a device is still true when it is
 
 test('whose.under_way: nothing is said of a device while Xinu Host has its new key and the daemon has not', async (t) => {
   const answers = Promise.withResolvers<void>();
-  let isSlow = false;
-  let d!: WholeDaemon;
-  const parts = await withSecond(t, {
+  /** From then on, this one is slow. */
+  let slow: WholeDaemon | null = null;
+  const { d, second, attach } = await withSecond(t, {
     'system.device_enrol': async (params) => {
-      if (!isSlow) return undefined;
-      d.mac.memory.hear('system.device_enrol', params as JsonObject);
+      if (slow === null) return undefined;
+      slow.mac.memory.hear('system.device_enrol', params as JsonObject);
       await answers.promise;
       return { stored: true };
     },
   });
-  const { second, attach } = parts;
-  d = parts.d;
-  isSlow = true;
+  slow = d;
   const enrolled = newKey(d.phone, second);
   await until('Xinu Host has the new key', () => d.mac.memory.isAsked(second.id));
-  isSlow = false;
+  slow = null;
   await attach(() => Promise.resolve());
   const isAsked = d.mac.memory.isAsked(second.id);
   answers.resolve();

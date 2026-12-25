@@ -87,7 +87,7 @@ function rows() {
       });
       if (step === undefined) return;
       add('steps', {
-        ...{ id: id('stp', name), run_id: step, n: 1, kind: 'model', labels: LABELS, status: 'done' },
+        ...{ id: id('stp', name), run_id: step, n, kind: 'model', labels: LABELS, status: 'done' },
         ...{ started_at: at, created_at: at, session_id: name },
       });
     },
