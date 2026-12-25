@@ -223,6 +223,16 @@
   },
   {
     "rule": "private-ip",
+    "path": "daemon/test/mcp/remote.test.ts",
+    "reason": "Addresses that every private network has, which no connector may reach"
+  },
+  {
+    "rule": "home-path",
+    "path": "security/corpus/connectors/more.yaml",
+    "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "private-ip",
     "path": "daemon/src/house/local/address.ts",
     "reason": "An invented range in a comment, to show the notation, reworded since",
     "commits": ["e3ca332b54ecbd901bf5d664bbdf8f5b3ba2f10c"]

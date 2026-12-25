@@ -40,8 +40,6 @@ enum OwnerWords {
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Add device"
     case .release: "Release"
-    case .houseRemove: "Remove"
-    case .houseNoHeat: "Confirm"
     }
   }
 

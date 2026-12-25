@@ -57,11 +57,20 @@ export class Calls {
   }
 }
 
-/** Credentials for one call. Once its signal has ended they give nothing any more. */
-export const during = (signal: AbortSignal, c: Credentials): Credentials => ({
-  ...{ ...c, signal, token: () => unlessEnded(signal, c.token()) },
+/**
+ * Credentials for one call. Once its signal has ended they give nothing any more. `check` throws when they are not those
+ * of the account that the call is for; it comes after they were read and before anybody gets them.
+ */
+export const during = (signal: AbortSignal, c: Credentials, check: () => void = () => {}): Credentials => ({
+  ...{ ...c, signal },
+  async token() {
+    const token = await unlessEnded(signal, c.token());
+    check();
+    return token;
+  },
   entry(name) {
     if (signal.aborted) throw ended();
+    check();
     return c.entry(name);
   },
 });
