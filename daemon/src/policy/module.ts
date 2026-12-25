@@ -41,6 +41,8 @@ const isAnswered = (e: { type: string; payload: unknown }): boolean =>
   e.type === 'card.updated' && (e.payload as { card: CardRecord }).card.kind === 'notice';
 
 const MOST_NAMED = 5;
+/** When a Xinu Host that did not take the list of ended trust gets it again. */
+const HOST_AGAIN_MS = 30_000;
 /** Of a right of a bot the bot, as it has several and all of them end together. */
 const nameOf = (key: string): string => {
   const bot = /^([\w-]+)\.(?:spaces|primary|mode|tools\.\w+|peers_readable)$/.exec(key)?.[1];
@@ -80,6 +82,7 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
     stop() {
       parts?.trust.close();
       parts?.hostRules.stop();
+      parts?.leaveHost();
       return Promise.resolve();
     },
   };
@@ -109,6 +112,7 @@ function build(h: Host, dir: DataDir) {
     ledger: () => h.optional('ledgerPort'),
   });
   const health = new HealthReports();
+  let hostAgain: ReturnType<typeof clock.setTimer> | null = null;
   const authority = new SignedByOwner(() => h.optional('ownerSigned'));
   // A key that Xinu Host has learned of may be the one of a signature that it refused before.
   const trust = new StoredTrustFeed({ store, clock, log, onKeys: () => void hostRules.ask() });
@@ -228,9 +232,22 @@ function build(h: Host, dir: DataDir) {
     store().tx((t) => changes.offerAgain(t));
   }
 
+  /** A silent Xinu Host hears of it later: the owner's own answers do not wait for it. */
   async function attachHost(): Promise<void> {
     const send = h.optional('hostTrust');
-    if (send !== null && !trust.isAttached('host')) await trust.attach('host', send);
+    if (send === null || trust.isAttached('host')) return;
+    try {
+      await trust.attach('host', send);
+    } catch (e) {
+      log.error('policy.trust', e, { receiver: 'host' });
+      leaveHost();
+      hostAgain = clock.setTimer(HOST_AGAIN_MS, () => void attachHost());
+    }
+  }
+
+  function leaveHost(): void {
+    hostAgain?.cancel();
+    hostAgain = null;
   }
 
   /** Rule 22: a log that is not whole stops everything until the owner has seen it. */
@@ -298,5 +315,5 @@ function build(h: Host, dir: DataDir) {
     if (has((e) => e.type === 'device.changed')) safely('policy.offer_again', offerAgain);
   }
 
-  return { auditLog, approvals, grants, trust, hostRules, saw, upkeep, attachHost, whenBroken };
+  return { auditLog, approvals, grants, trust, hostRules, saw, upkeep, attachHost, leaveHost, whenBroken };
 }

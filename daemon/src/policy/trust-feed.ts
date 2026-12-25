@@ -151,7 +151,8 @@ export function trustList(r: Reader): TrustChange[] {
   // After its keys: each enrolment through another device begins with the question whose it is (R-541).
   const vouched = r
     .prepare(
-      `SELECT id, vouched_at FROM devices WHERE state = 'enrolled' AND is_owners = 1 AND vouched_at IS NOT NULL
+      `SELECT id, vouched_at FROM devices d WHERE state = 'enrolled' AND is_owners = 1 AND let_in_by IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM approval_keys k WHERE k.device_id = d.id AND k.state = 'pending')
        ORDER BY vouched_at, id`,
     )
     .all()

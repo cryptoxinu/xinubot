@@ -150,6 +150,21 @@ test('trust.feed', async (t) => {
     await rest();
     assert.deepEqual(said(helper.heard), [`grant ${id}`]);
   });
+
+  await t.test('a host that is silent at the start takes nothing from the owner', async (t) => {
+    const { p, helper } = await trustStart(t);
+    helper.broken = true;
+    const id = grant(p);
+    p.tx((t) => p.port('grants').revoke(t, id, 'owner'));
+    await rest();
+    await p.crash();
+    await rest();
+    assert.equal(p.health().find((h) => h.module === 'policy')?.state, 'ready');
+    helper.broken = false;
+    await p.clock.advance(30_000);
+    await rest();
+    assert.deepEqual(said(helper.heard), [`grant ${id}`]);
+  });
 });
 test('trust.chain', async (t) => {
   const { p, devices, helper } = await trustStart(t);
