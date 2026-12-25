@@ -2,8 +2,11 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 
 const TEXT = /^(licen[sc]e|copying|notice)/i;
-/** A package that brings no text of its own, and one of the same makers, repository and licence that does. */
-const SAME_AS: Readonly<Record<string, string>> = { '@ai-sdk/provider-utils': '@ai-sdk/provider' };
+/** A package that brings no text of its own, and one it needs, of the same repository and licence, that does. */
+const SAME_AS: Readonly<Record<string, string>> = {
+  '@ai-sdk/provider-utils': '@ai-sdk/provider',
+  '@sigstore/verify': '@sigstore/bundle',
+};
 
 /** The folder of the installed package that a file belongs to; null for a file of ours. */
 function packageOf(file: string): string | null {
