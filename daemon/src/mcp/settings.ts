@@ -183,6 +183,7 @@ function words(
     return [
       `For: ${whoGets(r, s, all, bots)}`,
       ...(s.definition.kind === 'local' ? localWords(r, s.definition) : remoteWords(s, s.definition)),
+      ...plainWordsOf(s),
       ...limitsOf(s.definition),
       ...(s.tools?.hasResources === true ? ['It publishes things that a bot can read'] : []),
       ...(s.tools?.leftOut ?? []).map((x) => `Left out: ${x.name}, because ${x.why}`),
@@ -210,6 +211,14 @@ function whoGets(
   if (names.length <= NAMED) return list(names, 'no bot yet');
   return `${names.slice(0, NAMED - 1).join(', ')} and ${String(names.length - NAMED + 1)} more`;
 }
+/** A bot may read it where the server says it, and where it is taken out it is missing in every sentence. */
+const plainWordsOf = ({ plain = [] }: Server): string[] =>
+  plain.length === 0
+    ? []
+    : [
+        `The value of ${plain.map((name) => name.replace(/^(?:env|headers|url)\./, '')).join(', ')} is a plain word: ` +
+          'a short one stays in what bots read, a long one is missing there wherever it stands',
+      ];
 /** As many bots are named. */
 const NAMED = 3;
 /** What the configuration says beside the rest, only when it says it. */

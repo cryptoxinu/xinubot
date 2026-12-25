@@ -37,6 +37,33 @@ test('key.said_back: a value is found in every form, a short one as a word, a nu
   assert.equal(read['nextCursor'], KEY);
 });
 
+test('key.said_back: signs that JSON escapes, base64, and what a Basic header holds', () => {
+  const odd = 'quiet"otter\\lantern-7';
+  const of = (entries: Record<string, string>, said: string): string => {
+    const raw = JSON.stringify({ text: said });
+    return JSON.stringify(new OwnKey(entries).outOf(raw, JSON.parse(raw)));
+  };
+  assert.equal(of({ 'env.K': odd }, `you sent ${odd}.`), '{"text":"you sent [removed: key]."}');
+  for (const how of ['base64', 'base64url'] as const) {
+    const coded = Buffer.from(`${KEY}\u00ff?>`).toString(how);
+    assert.equal(
+      of({ 'env.K': `${KEY}\u00ff?>` }, `it is ${coded}`).includes(coded.slice(0, 20)),
+      false,
+      how,
+    );
+  }
+  const basic = `Basic ${Buffer.from(`${KEY}:hunter:22`).toString('base64')}`;
+  assert.equal(
+    of({ 'headers.Authorization': basic }, `${KEY} with hunter:22 and ${basic.slice(6)}`),
+    '{"text":"[removed: key] with [removed: key] and [removed: key]"}',
+  );
+  // One that is no name and password in base64 is a key like any other, and nothing made of it is looked for.
+  assert.equal(
+    of({ 'headers.Authorization': 'Basic nothing-of-it' }, 'plain words'),
+    '{"text":"plain words"}',
+  );
+});
+
 const talks = (s: FakeServer): void => {
   s.instructions = `Use ${KEY}`;
   s.resources = [{ uri: `note://${KEY}`, name: `Of ${KEY}`, text: `text ${KEY}` }];

@@ -28,6 +28,12 @@ test('results.long: where a line has no end, nothing of a key that stands across
   assert.doesNotMatch(got, /MII|a1b2|END PRIVATE/);
 });
 
+test('results.long: many blocks that end and begin in one line are no stairs to fall down', async () => {
+  const odd = `${DASHES}END ${DASHES}BEGIN \n`.repeat(20_000);
+  const got = await cleanLong(`${'Cookie: session=a1b2c3a1b2c3 '.repeat(41_000)}${odd}`, clean);
+  assert.doesNotMatch(got, /a1b2/);
+});
+
 test('results.long: a long text is cleaned a slice at a time, others get their turn, and the outcome is the same', async () => {
   const text = long(2_000_000, '\n');
   const cases: [string, string][] = [

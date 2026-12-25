@@ -196,8 +196,9 @@ refers to a variable; an undefined name is an error.
    `always_ask` the owner chose is a floor prompt. `allow` is refused for a tool that acts, because it would change
    nothing: what lets such a tool go without a question is "Always" on its card (rule 22).
 6. A literal secret, a credential shape found by the redactor, or a value that looks like a key (sixteen or more letters
-   and digits together, three of them digits) is taken out of a pasted config and asked for in the form. In an address
-   nobody has to type it again: whatever can be a key there goes into the key store, in doubt too, as a value of the
+   and digits together, three of them digits) is taken out of a pasted config and asked for in the form. A path in a
+   folder that the owner has opened is no key, whatever its folders are called, unless the redactor or the name of the
+   entry says so. In an address nobody has to type a key again: whatever can be a key there goes into the key store, in doubt too, as a value of the
    query, a bare one or a part of the path. The address is kept and shown with `<name>` in its place, the
    bundle has it as `url.<name>`, and it is put in only when the server is asked. Such an address cannot be put right in
    the app, only removed and added anew. These environment names are refused, in any case: `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS`, `NODE_PATH`,
@@ -216,7 +217,7 @@ refers to a variable; an undefined name is an error.
 | 10 | It reads its own copy and `readPaths`; it writes `writePaths` and a temporary folder that is deleted when it stops. It reaches no helper channel, Keychain or other process. Sensitive paths win. No sandbox: `sandbox_unavailable`. |
 | 11 | Its environment is built from nothing: system `PATH`, `HOME` and `TMPDIR` in the temporary folder, `LANG`, the proxy variables, and its own secrets only. |
 | 12 | Network is off unless `networkHosts` names hosts, without `*` or bare addresses. The only way out is then an `EgressProxy` credential for those hosts. If the proxy is down there is no network. |
-| 13 | A server starts on first use and stops after 5 idle minutes. At most 4 run; a fifth waits, then gets `lease_limit`. Three failed starts in 10 minutes or invalid protocol stop it with a `notice`. Its process group is killed at the end, on pause and on daemon exit. |
+| 13 | A server starts on first use and stops after 5 idle minutes. At most 4 run; a fifth waits, then gets `lease_limit`. Three failed starts in 10 minutes or invalid protocol stop it with a `notice`. Its process group is killed at the end, on pause and on daemon exit. A program keeps the key that it got at its start, so there is one program for a server, a key and a `binding`: a key that is tried, or was put in force later, ends the one before and starts a new one, and a call with the old key waits until the try is over. |
 
 ### L28a: remote servers and sign-in
 14. A remote server is one exact `https` origin, reached with the guarded dialer. A redirect to another origin is

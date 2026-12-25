@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { join, normalize } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
 import { ConnectionError } from '../connections/oauth.ts';
 import type { Begun } from '../connections/types.ts';
@@ -9,6 +9,7 @@ import { settingKeysOf } from '../policy/index.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { Folders } from '../tools/paths/folders.ts';
+import { isIn } from '../tools/paths/guard.ts';
 import type { Http } from '../web/http.ts';
 import { type Place, checkPlace, definitionDigest, isOfAddress, readConfig, slugOf } from './config.ts';
 import { type SignInFacts, discover } from './discovery.ts';
@@ -94,8 +95,10 @@ export async function begin(
   if (!isObject(given)) throw new XinuError('invalid_argument', 'this is no configuration of a server');
   const { folder, ...config } = given;
   const place = folder === undefined ? undefined : checkPlace(folder);
+  const open = p.folders().list(q.space);
   const read = readConfig(config, {
     isSecret: p.isSecret,
+    isOpen: (value) => value === normalize(value) && open.some((f) => isIn(value, f.path)),
     ...(place === undefined ? {} : { folder: place }),
   });
   const [server] = read;

@@ -7,6 +7,7 @@ import type { McpHub } from '../../src/mcp/hub.ts';
 import { mcpModule } from '../../src/mcp/module.ts';
 import { type Server, allServers, serverById } from '../../src/mcp/rows.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import { coreShellModule } from '../../src/tools/shell/module.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { wireTools } from '../../src/tools/wire.ts';
 import type { FakeServer } from '../fakes/mcp-server.ts';
@@ -66,6 +67,18 @@ export interface McpTest extends ConnectionsTest {
 }
 export const words = (c: Pick<Called, 'content'>): string =>
   c.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
+/** Lets time pass in small steps until it is over, for a call that is made again after two seconds and for a program that has to end. */
+export async function inTime<T>(x: McpTest, call: Promise<T>): Promise<T> {
+  let isOver = false;
+  const mark = (): void => void (isOver = true);
+  call.then(mark, mark);
+  while (!isOver) {
+    await new Promise((r) => setTimeout(r, 20));
+    await x.clock.advance(100);
+  }
+  return call;
+}
+
 /** Sets one field of the item of one tool. */
 export const withTool =
   (tool: string, more: JsonObject) =>
@@ -73,7 +86,14 @@ export const withTool =
     i.key.endsWith(`:${tool}`) ? { ...i, value: { ...i.value, ...more } } : i;
 
 /** Servers as the daemon has them: real store, policy, signatures, Connections and executor. Only the web is ours. */
-export async function mcpStart(t: TestContext, o: { wire?: (h: Host) => void } = {}): Promise<McpTest> {
+export async function mcpStart(
+  t: TestContext,
+  o: {
+    wire?: (h: Host) => void;
+    /** With the real sandbox, so that servers on this Mac run. */
+    runs?: boolean;
+  } = {},
+): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
     more(h) {
@@ -83,6 +103,7 @@ export async function mcpStart(t: TestContext, o: { wire?: (h: Host) => void } =
     },
     beside: ({ root }, web) => [
       coreToolsModule({ folder: root, volumes: oneDisk(), helper: hostOfFiles() }),
+      ...(o.runs === true ? [coreShellModule({ folder: root, canary: () => Promise.resolve([]) })] : []),
       mcpModule({ folder: root, ca: web.ca }),
     ],
   });

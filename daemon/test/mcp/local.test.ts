@@ -10,7 +10,7 @@ import { systemClock } from '../../src/clock.ts';
 import { XinuError } from '../../src/errors.ts';
 import { NotSent } from '../../src/mcp/client.ts';
 import { type LocalServer, readConfig } from '../../src/mcp/config.ts';
-import { IDLE_MS, LocalServers, type LocalSpec, MOST_AT_ONCE } from '../../src/mcp/local.ts';
+import { IDLE_MS, LocalServers, type LocalSpec, MOST_AT_ONCE, type Whose } from '../../src/mcp/local.ts';
 import type { Clock } from '../../src/ports.ts';
 import { developerTools } from '../../src/tools/shell/developer.ts';
 import type { EgressProxy } from '../../src/web/egress/proxy.ts';
@@ -69,11 +69,17 @@ function lab(t: TestContext, more: { proxy?: EgressProxy; ready?: () => Promise<
       });
     };
   /** Runs these lines inside the server. */
-  const evaluate = (name: string, code: string, s = spec({})) =>
-    servers.use(name, s, t.signal, async (c) => {
-      const r = await c.call('eval', { code }, {}, o());
-      return ((r['content'] as JsonObject[])[0]?.['text'] ?? '') as string;
-    });
+  const evaluate = (name: string, code: string, s = spec({}), whose?: Whose) =>
+    servers.use(
+      name,
+      s,
+      t.signal,
+      async (c) => {
+        const r = await c.call('eval', { code }, {}, o());
+        return ((r['content'] as JsonObject[])[0]?.['text'] ?? '') as string;
+      },
+      whose,
+    );
   const idle = async (): Promise<void> => {
     const names = servers.running();
     for (const fn of [...long]) fn();
@@ -195,6 +201,54 @@ test('local.lifecycle: a server that changes its tools says so', ON_MAC, async (
   const { servers, spec, told } = lab(t);
   await servers.use('s', spec({}), t.signal, (c) => c.call('change', {}, {}, o()));
   assert.ok(told.includes('changed s'));
+});
+
+test('local.lifecycle: a program is used only by those whose key it has', ON_MAC, async (t) => {
+  const { servers, evaluate, spec, told, left } = lab(t);
+  const by = (key: string, binding: number, isTried = false): Whose => ({ binding, key: () => key, isTried });
+  const of = (key: string) => spec({ envSecretKeys: ['WHO'] }, { secrets: { WHO: key } });
+  const WHO = "return process.pid + ' ' + [...process.env.WHO].reverse().join('')";
+  const who = async (key: string, w: Whose) => {
+    const [pid = '', back = ''] = (await evaluate('s', WHO, of(key), w)).split(' ');
+    return [pid, turned(back)] as const;
+  };
+  const [one, two] = ['one-one-one-1', 'two-two-two-2'];
+  const hangs = (key: string, w: Whose, signal = t.signal) =>
+    servers.use('s', of(key), signal, (c) => c.call('hang', {}, {}, { signal, timeoutMs: 60_000 }), w);
+  const [first] = await who(one, by(one, 1));
+
+  // A key that is tried ends the work with the one before. Whoever has the old one waits until that is over.
+  const ended = assert.rejects(hangs(one, by(one, 1)), refusal('tool_failed'));
+  const stop = new AbortController();
+  const tried = assert.rejects(hangs(two, by(two, 1, true), stop.signal));
+  await ended;
+  let isOver = false;
+  const waits = who(one, by(one, 1)).finally(() => (isOver = true));
+  await new Promise((r) => setTimeout(r, 200));
+  assert.deepEqual([isOver, isRunning(first), left().length], [false, false, 1]);
+  stop.abort();
+  await tried;
+  const [again, key] = await waits;
+  assert.equal(key, one);
+  assert.notEqual(again, first);
+
+  // Whoever finds after the wait that the account is another one by now is refused, and nothing starts for them.
+  const starts = () => told.filter((w) => w === 'start s').length;
+  const [second] = await who(two, by(two, 1, true));
+  const n = starts();
+  const gone = new XinuError('superseded', 'somebody else');
+  await assert.rejects(
+    evaluate('s', WHO, of(one), {
+      binding: 1,
+      key: () => {
+        throw gone;
+      },
+    }),
+    (e) => e === gone,
+  );
+  // In force it goes on in the program that was tried, and the binding of before gets it no more.
+  assert.deepEqual(await who(two, by(two, 2)), [second, two]);
+  assert.equal(starts(), n);
 });
 
 test(

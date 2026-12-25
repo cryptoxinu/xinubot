@@ -29,6 +29,8 @@ export interface ServerConfig {
   signIn?: SignInFacts;
   /** The names of the values that the owner types into the secure form. */
   asks?: string[];
+  /** Those of them whose value is a plain word, so that the owner can be told. */
+  plain?: string[];
   tools?: ToolsNow;
   /** The binding under which the owner signed the tools. */
   toolsBinding?: number;

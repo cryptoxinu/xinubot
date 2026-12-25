@@ -128,6 +128,33 @@ test('config.shape: a secret in an address leaves it, and stands there by a name
   );
 });
 
+test('config.shape: a short part of the path that mixes letters and digits is measured like one of the query', () => {
+  for (const [url, shown] of [
+    ['/s/a1b2c3d4e5f6/mcp', '/s/<key>/mcp'],
+    ['/s/AbCdEfGhIjKl/mcp', '/s/<key>/mcp'],
+    ['/mcp/token=abc123/x', '/mcp/token=<token>/x'],
+  ] as const)
+    assert.equal(at(url).shown, shown);
+  for (const url of ['/v1beta1/mcp', '/myMcpServer/oauth2', '/eu-west-1/lang=en/mcp', '/teams/1234/tasks'])
+    assert.equal(at(url).shown, url);
+});
+
+test('config.shape: a path in a folder that the owner has opened is no key, whatever its folders are called', () => {
+  const root = '/private/var/folders/xx/a1b2c3a1b2c3a1b2c3/T/notes';
+  const isOpen = (value: string): boolean => value === root || value.startsWith(`${root}/`);
+  const read = (more: JsonObject, w = {}) => readConfig(local(more), { ...o, isOpen, ...w })[0];
+  const env = { NOTES: root, STORE: `${root}/a.db` };
+  assert.deepEqual([read({ env })?.asks, (read({ env })?.definition as LocalServer).env], [[], env]);
+  // Its name says secret, the redactor knows it, or it lies elsewhere: then it is asked for.
+  const others = { MY_KEY: root, KNOWN: `${root}/${SECRET}`, ELSEWHERE: root.replace('notes', 'more') };
+  assert.deepEqual(read({ env: others })?.asks, ['env.ELSEWHERE', 'env.KNOWN', 'env.MY_KEY']);
+  // A long path after a switch that speaks of a key names its file.
+  assert.ok(read({ args: ['server.js', '--key-file', `${root}/deep/down/in/it/a.pem`] }));
+  assert.throws(() =>
+    read({ args: ['server.js', '--key-file', root.replace('notes', 'more/deep/down/in/it/a.pem')] }),
+  );
+});
+
 test('config.shape: an address without its key says nothing that the redactor would take for one', () => {
   const names = ['api_key', 'apikey', 'apiKey', 'tavilyApiKey', 'access_token', 'secret', 'password'];
   const more = ['key', 'token', 'exaApiKey', 'auth', 'k', 'client_secret', 'X-Api-Key', 'jwt', 'session_id'];

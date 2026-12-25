@@ -20,6 +20,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import { type EventRow, type Tx, openOf } from '../store/index.ts';
 import type { DeferredSource, FoundTool, Tool, ToolContext } from '../tools/types.ts';
 import type { Http } from '../web/http.ts';
+import { isIdOnly, isPlainWord } from './address.ts';
 import { type Beginning, begin } from './begin.ts';
 import { LONGEST_MS, type McpCalls } from './calls.ts';
 import { type HubPart, addressDescriptor, listedDescriptor, listedId } from './descriptors.ts';
@@ -244,8 +245,12 @@ export class McpHub implements DeferredSource, HubPart {
     this.#p.locals.forgive(s.server);
     if (!hasWorked(s)) this.#noteTry(s.id, true);
     try {
-      return (await this.#refresh(s, c, this.#end.signal))?.tools?.list.length ?? 0;
+      const now = await this.#refresh(s, c, this.#end.signal, true);
+      this.#notePlain(s, c);
+      return now?.tools?.list.length ?? 0;
     } catch (e) {
+      if (isForbidden(e) && s.signIn === undefined && keysOf(s).length > 0)
+        throw new ConnectionError('key_rejected');
       if (e instanceof Challenge && s.signIn === undefined) {
         const wantsBoth = await this.#wantsSignIn(s, c, e.metadata);
         throw new ConnectionError(
@@ -256,6 +261,15 @@ export class McpHub implements DeferredSource, HubPart {
     } finally {
       if (!hasWorked(s)) this.#noteTry(s.id, undefined);
     }
+  }
+  /** Which of its keys, that work, are words of everybody: such a one cannot be kept out of answers well. */
+  #notePlain(s: Server, c: Credentials): void {
+    const names = keysOf(s).filter((name) => isPlainWord(c.entry(name) ?? ''));
+    this.#p.store().tx((t) => {
+      const now = serverById(t, s.id);
+      if (now === null || (now.plain ?? []).join() === names.join()) return;
+      changeServer(t, this.#p.clock, s.id, { plain: names.length === 0 ? undefined : names });
+    });
   }
   /** A server whose answer ends Xinu Bot would else end it again at each start, before the owner can remove it. */
   #noteTry(accountId: string, connecting: true | undefined): void {
@@ -359,11 +373,11 @@ export class McpHub implements DeferredSource, HubPart {
       .connections()
       .use(s.id, s.space, (c, signal) => this.#refresh(s, c, signal), this.#end.signal);
   }
-  async #refresh(s: Server, c: Credentials, signal: AbortSignal): Promise<Server | null> {
+  async #refresh(s: Server, c: Credentials, signal: AbortSignal, isTried = false): Promise<Server | null> {
     const { reach, lists } = this.#p;
     // The next use of a new account begins from nothing.
     reach.forget(s.server);
-    return reach.use(s, c, { signal }, (client) => lists.refresh(s, client, { signal }));
+    return reach.use(s, c, { signal, isTried }, (client) => lists.refresh(s, client, { signal }));
   }
 
   async stop(server: string, reason: string): Promise<void> {
@@ -614,6 +628,11 @@ export class McpHub implements DeferredSource, HubPart {
 }
 const isReady = (s: Server): boolean =>
   s.signIn === undefined && (s.asks ?? []).every(isOfAddress) && !hasWorked(s);
+/** What it gets of the owner, without the numbers of projects that stand in its address. */
+const keysOf = ({ asks = [] }: Server): string[] =>
+  asks.filter((name) => !(isOfAddress(name) && isIdOnly(name.slice(4))));
+/** Many services answer so to a key that they do not know. */
+const isForbidden = (e: unknown): boolean => e instanceof XinuError && e.details?.['status'] === 403;
 const isStopped = (e: XinuError): boolean => e.details?.['reason'] === STOPPED.reason;
 const cut = (text: string): string => {
   const line = text.slice(0, MAX_DESCRIPTION).replaceAll(/\s+/g, ' ').trim();

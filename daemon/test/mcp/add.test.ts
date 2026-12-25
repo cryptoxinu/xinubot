@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { nameOf } from '../../src/connections/words.ts';
 import { fakeServer, writeStdioServer } from '../fakes/mcp-server.ts';
-import { mcpStart, words } from '../support/mcp-start.ts';
-import { tempRoot } from '../support/temp-store.ts';
+import { ownerRoot } from '../support/folders.ts';
+import { mcpStart, withTool, words } from '../support/mcp-start.ts';
 
 test('add.two_signatures: nothing is asked before the first one, and no tool is there before the second', async (t) => {
   const x = await mcpStart(t);
@@ -84,7 +84,7 @@ test('add.who: the first sheet says which bots get the server, and all else that
 
 test('add.who: of a program that we cannot help to its key the sheet says how it gets it', async (t) => {
   const x = await mcpStart(t);
-  const program = tempRoot(t);
+  const program = ownerRoot(t);
   writeStdioServer(program);
   writeFileSync(join(program, 'run'), '#!/bin/sh\n', { mode: 0o755 });
   const folder = { folderId: await x.addFolder(program, 'read'), relPath: '' };
@@ -100,6 +100,48 @@ test('add.who: of a program that we cannot help to its key the sheet says how it
   assert.match(itself, /\n {2}Gets these secrets of its own: A_KEY, B_KEY$/m);
   assert.match(itself, /\n {2}Finds each only in a file: A_KEY_FILE, B_KEY_FILE\. .*key is missing$/m);
   assert.doesNotMatch(await sheetOf('script', 'node'), /only in a file/);
+});
+
+test('add.wrong_key: a key that never worked and is answered with 403 is refused, and another one is asked for', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web);
+  let status = 403;
+  s.instead = (_, a) => (a.headers['x-key'] === 'right-one-1a2b' ? null : { status });
+  const { id } = await x.put({ url: s.url, headers: { 'X-Key': '' }, headerSecretKeys: ['X-Key'] });
+  await x.sign(id);
+  const tries = async (value: string, reason: string): Promise<void> => {
+    await x.enter(id, { 'headers.X-Key': value });
+    await assert.rejects(x.check(id), { details: { reason } });
+  };
+  await tries('wrong-one-3c4d', 'key_rejected');
+  const row = await x.view(id);
+  assert.deepEqual([row.words, row.reason, row.next], ['not_finished', 'key_rejected', 'key']);
+  // That it is busy says nothing of the key.
+  status = 429;
+  await tries('wrong-one-3c4d', 'turned_away');
+  await x.enter(id, { 'headers.X-Key': 'right-one-1a2b' });
+  assert.equal((await x.check(id)).status, 'connected');
+  // Once it has worked, a refusal of the same key may be of today only.
+  await x.rest();
+  await x.sign(id, withTool('list_tasks', { effect: 'read' }));
+  status = 403;
+  s.instead = () => ({ status });
+  await assert.rejects(x.check(id), { details: { reason: 'turned_away' } });
+});
+
+test('add.plain_key: the sheet says when a key is a plain word, and never which', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web);
+  const headerSecretKeys = ['X-Name', 'X-Password'];
+  const { id } = await x.put({ url: s.url, headerSecretKeys });
+  await x.sign(id);
+  await x.enter(id, { 'headers.X-Name': 'harbour', 'headers.X-Password': 'quiet-otter-lantern-7' });
+  await x.check(id);
+  await x.rest();
+  const { diff = '' } = (await x.sheet(id)) ?? {};
+  assert.match(diff, /\n {2}The value of X-Name is a plain word: /);
+  assert.doesNotMatch(diff, /X-Password is a plain word|harbour/);
+  assert.equal(x.written().includes('harbour'), false);
 });
 
 test('add: the row of a server says itself what it wants of the owner, for it is in no list', async (t) => {

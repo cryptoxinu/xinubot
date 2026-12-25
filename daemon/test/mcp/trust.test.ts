@@ -8,12 +8,13 @@ import { indexText } from '../../src/mcp/index-text.ts';
 import { signedTool } from '../../src/mcp/rows.ts';
 import { CANARIES, type HostileCase } from '../fakes/obedient-model.ts';
 import { fakeServer, said, writeStdioServer } from '../fakes/mcp-server.ts';
+import { ownerRoot } from '../support/folders.ts';
 import { hostBeside, putBack, rowsOf } from '../support/host-beside.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { BOTH, PRIVATE, TAINTED } from '../support/policy-start.ts';
 import { stage, waiting, waitingGrant } from '../support/policy-changes.ts';
-import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 const CORPUS = join(import.meta.dirname, '../../../security/corpus/connectors');
 const hostile = readdirSync(CORPUS).flatMap(
@@ -550,7 +551,7 @@ test('no_model_admin: no tool adds, signs, switches on or signs in, and none can
 
 test('add: a server on this Mac is copied, and "Not now" leaves no copy of it', async (t) => {
   const x = await mcpStart(t);
-  const folder = tempRoot(t);
+  const folder = ownerRoot(t);
   writeStdioServer(folder);
   writeFileSync(join(folder, 'notes.txt'), 'beside it');
   const folderId = await x.addFolder(folder, 'read');

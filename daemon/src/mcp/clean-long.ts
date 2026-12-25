@@ -55,12 +55,15 @@ async function cutAfter(
 }
 /** Where the next line ends, and not inside of a block: its beginning would be gone, and the rest is no key by itself. */
 function lineAfter(text: string, at: number): number {
-  const line = text.indexOf('\n', at);
-  if (line < 0) return text.length;
-  const before = text.slice(Math.max(0, line - AROUND), line);
-  if (before.lastIndexOf('-----BEGIN ') <= before.lastIndexOf('-----END ')) return line;
-  const end = text.indexOf('-----END ', line);
-  return end < 0 ? text.length : lineAfter(text, end + 1);
+  for (let from = at; ;) {
+    const line = text.indexOf('\n', from);
+    if (line < 0) return text.length;
+    const before = text.slice(Math.max(0, line - AROUND), line);
+    if (before.lastIndexOf('-----BEGIN ') <= before.lastIndexOf('-----END ')) return line;
+    const end = text.indexOf('-----END ', line);
+    if (end < 0) return text.length;
+    from = end + 1;
+  }
 }
 /** After the next end of a line, else after the next blank, else right there. */
 function placeAfter(text: string, at: number, mayBeLine: boolean): number {

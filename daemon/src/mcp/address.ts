@@ -80,7 +80,8 @@ export function addressOf(given: string, isSecret: (value: string) => boolean): 
     .split('/')
     .map((piece) => {
       const [first = '', ...more] = piece.split(';');
-      return [part(first, null, isRandom), ...more.map(pair)].join(';');
+      const shown = first.includes('=') ? pair(first) : part(first, null, isOddPart);
+      return [shown, ...more.map(pair)].join(';');
     })
     .join('/');
   // Behind a semicolon stands another pair, or the rest of a value.
@@ -156,15 +157,26 @@ function isWords(run: string, longest: number): boolean {
   const words = run.split(/(?<=[a-z])(?=[A-Z])/);
   return words.every((w) => w.length <= longest) && (run.length < 8 || run.length / words.length >= 3);
 }
+/** The same of a part of the path, in which longer words and numbers stand than in a query. */
+const isOddPart = (text: string): boolean =>
+  mixedIn(text).length > MOST_MIXED || text.split(/[^A-Za-z]+/).some((run) => !isWords(run, 20));
+/** So many signs of pieces that mix letters and digits: a version or the name of a region, and no key. */
+const MOST_MIXED = 7;
+const mixedIn = (text: string): string =>
+  text
+    .split(/[^A-Za-z\d]+/)
+    .filter((p) => /\d/.test(p) && /[A-Za-z]/.test(p))
+    .join('');
+/** Letters alone that somebody can guess or meet anywhere. */
+export const isPlainWord = (value: string): boolean => /^[A-Za-z]+$/.test(value) && isWords(value, 15);
 /** Words, numbers, dates and versions, as somebody types them. Everything else in a query may be a key. */
 function isPlain(text: string): boolean {
   if (text.length > 64) return false;
   const pieces = text.split(/[^A-Za-z\d]+/);
-  const mixed = pieces.filter((p) => /\d/.test(p) && /[A-Za-z]/.test(p)).join('');
   const digits = pieces.filter((p) => /^\d+$/.test(p));
   const letters = pieces.filter((p) => /^[A-Za-z]+$/.test(p));
   return (
-    mixed.length <= 7 &&
+    mixedIn(text).length <= MOST_MIXED &&
     digits.every((p) => p.length <= 7) &&
     digits.join('').length <= 14 &&
     letters.every((p) => isWords(p, 15))

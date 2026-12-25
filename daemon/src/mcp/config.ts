@@ -69,6 +69,8 @@ export const isOfAddress = (entry: string): boolean => entry.startsWith('url.');
 export interface ReadOptions {
   /** Whether a value looks like a secret whatever its name is: the redactor. */
   isSecret: (value: string) => boolean;
+  /** Whether this is a path in a folder that the owner has opened, which is no key whatever its folders are called. */
+  isOpen?: (value: string) => boolean;
   folder?: Place;
   /** Values that the owner typed for `${NAME}`, and the names of those that are secret. */
   variables?: Record<string, string>;
@@ -241,7 +243,7 @@ function split(
       named.some((n) => o.secrets?.includes(n) === true) ||
       (isSecretName(name) && value !== '') ||
       o.isSecret(value) ||
-      looksLikeKey(value);
+      (looksLikeKey(value) && o.isOpen?.(value) !== true);
     if (isHidden) secret.add(name);
     else values[name] = plain(value, area, o);
   }
@@ -262,10 +264,11 @@ function plain(text: string, where: string, o: ReadOptions): string {
 
 function hidesSecret(arg: string, before: string | undefined, o: ReadOptions): boolean {
   if (o.isSecret(arg)) return true;
+  const isFile = (v: string): boolean => isPath(v) || o.isOpen?.(v) === true;
   const [, flag, value] = /^--?([\w-]+)=(.+)$/.exec(arg) ?? [];
-  if (flag !== undefined && value !== undefined) return isSecretName(flag) && !isPath(value);
+  if (flag !== undefined && value !== undefined) return isSecretName(flag) && !isFile(value);
   const [, of] = /^--?([\w-]+)$/.exec(before ?? '') ?? [];
-  return of !== undefined && isSecretName(of) && !arg.startsWith('-') && !isPath(arg);
+  return of !== undefined && isSecretName(of) && !arg.startsWith('-') && !isFile(arg);
 }
 /** `--key-file ./x` names a file and not the secret itself. */
 const isPath = (value: string): boolean => /[/.]/.test(value) && value.length < 64;

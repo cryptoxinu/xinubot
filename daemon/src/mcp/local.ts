@@ -45,7 +45,26 @@ export interface LocalParts {
   audit: (server: string, what: 'start' | 'stop', details?: Record<string, string>) => void;
 }
 
+/** For whom a program runs. It has got its key at its start and keeps it, so another key needs another start. */
+export interface Whose {
+  /** Of the account. A higher one is of whoever came later. */
+  binding: number;
+  /** The same text for the same secrets. It is asked again after each wait, and throws once they are of nobody here. */
+  key: () => string;
+  /** The key is being tried and is not in force yet. */
+  isTried?: boolean;
+}
+/** The one program of a server, from its start on. */
+interface Held {
+  key: string;
+  binding: number;
+  isTried: boolean;
+  up: Promise<Running>;
+  /** What is being asked of it. */
+  works: Set<Promise<void>>;
+}
 interface Running {
+  held: Held;
   client: McpClient;
   line: StdioLine;
   child: ServerChild;
@@ -61,7 +80,7 @@ interface Running {
 /** The servers that run on this Mac: started at the first use, a few at a time, and gone when nobody needs them. */
 export class LocalServers {
   readonly #p: LocalParts;
-  readonly #running = new Map<string, Promise<Running>>();
+  readonly #running = new Map<string, Held>();
   /** Everything that has a place, up or on its way up or down. */
   #places = 0;
   readonly #waiting = new Set<() => void>();
@@ -81,33 +100,36 @@ export class LocalServers {
     return [...this.#up.keys()];
   }
 
-  /** Works with the server, which is started if need be. `fresh` is true for whoever started it. */
+  /**
+   * Works with the server, which is started if need be. `isNew` is true for whoever started it. There is one program for
+   * a server at a time, and it is only used by those whose key it has.
+   */
   async use<T>(
     server: string,
     spec: () => Promise<LocalSpec>,
     signal: AbortSignal,
     fn: (c: McpClient, isNew: boolean) => Promise<T>,
+    whose: Whose = { binding: 0, key: () => '' },
   ): Promise<T> {
-    let isNew = false;
-    const known = this.#running.get(server);
-    const starting =
-      known ??
-      this.#start(server, spec).finally(() => {
-        this.#starting.delete(server);
-      });
-    if (known === undefined) {
-      isNew = true;
-      this.#running.set(server, starting);
-      starting.catch(() => {
-        if (this.#running.get(server) === starting) this.#running.delete(server);
-      });
+    const work = Promise.withResolvers<void>();
+    const { held, isNew } = await this.#held(server, spec, signal, whose, work.promise);
+    try {
+      return await this.#work(server, await untilAborted(held.up, signal), (c) => fn(c, isNew));
+    } catch (e) {
+      // A key that was refused gets no more work, and whoever waits goes on with the one in force.
+      if (held.isTried && this.#running.get(server) === held) await this.stop(server, 'other_key');
+      throw e;
+    } finally {
+      held.works.delete(work.promise);
+      work.resolve();
     }
-    const r = await untilAborted(starting, signal);
+  }
+  async #work<T>(server: string, r: Running, fn: (c: McpClient) => Promise<T>): Promise<T> {
     r.idle?.cancel();
     r.idle = null;
     r.uses += 1;
     try {
-      return await fn(r.client, isNew);
+      return await fn(r.client);
     } finally {
       r.uses -= 1;
       r.usedAt = this.#p.clock.elapsed();
@@ -117,12 +139,67 @@ export class LocalServers {
       }
     }
   }
+  /** The program that has this key. One with another key ends first. */
+  async #held(
+    server: string,
+    spec: () => Promise<LocalSpec>,
+    signal: AbortSignal,
+    { binding, key: keyNow, isTried = false }: Whose,
+    work: Promise<void>,
+  ): Promise<{ held: Held; isNew: boolean }> {
+    for (;;) {
+      const key = keyNow();
+      const known = this.#running.get(server);
+      if (known?.key === key) {
+        known.binding = Math.max(known.binding, binding);
+        known.isTried &&= isTried;
+        known.works.add(work);
+        return { held: known, isNew: false };
+      }
+      // A key that is tried or came later ends the work with the one before. The other way round the work ends first.
+      const mayBegin = known === undefined || isTried || binding > known.binding || known.works.size === 0;
+      if (!mayBegin) {
+        await untilAborted(Promise.all(known.works), signal);
+        continue;
+      }
+      const before = known === undefined ? undefined : this.stop(server, 'other_key');
+      // It has the place from now on, so that nobody starts another one meanwhile.
+      const up = Promise.withResolvers<Running>();
+      const held: Held = { ...{ key, binding, isTried, up: up.promise }, works: new Set([work]) };
+      this.#running.set(server, held);
+      up.resolve(this.#start(server, spec, held, before));
+      up.promise.catch(() => this.#drop(server, held));
+      return { held, isNew: true };
+    }
+  }
+  #drop(server: string, held: Held): void {
+    if (this.#running.get(server) === held) this.#running.delete(server);
+  }
 
-  async #start(server: string, spec: () => Promise<LocalSpec>): Promise<Running> {
-    const { clock, log } = this.#p;
-    this.#checkFailures(server);
+  /** `before`: the end of the one whose place it takes. */
+  async #start(
+    server: string,
+    spec: () => Promise<LocalSpec>,
+    held: Held,
+    before?: Promise<void>,
+  ): Promise<Running> {
     const end = new AbortController();
     this.#starting.set(server, end);
+    try {
+      await before;
+      return await this.#launch(server, spec, held, end);
+    } finally {
+      if (this.#starting.get(server) === end) this.#starting.delete(server);
+    }
+  }
+  async #launch(
+    server: string,
+    spec: () => Promise<LocalSpec>,
+    held: Held,
+    end: AbortController,
+  ): Promise<Running> {
+    const { clock, log } = this.#p;
+    this.#checkFailures(server);
     await this.#place(end.signal);
     let hasPlace = true;
     const leave = (): void => {
@@ -171,7 +248,7 @@ export class LocalServers {
       await client.connect({ signal: end.signal, timeoutMs: startupTimeoutSec * 1000 });
       const { exited } = child;
       const running: Running = {
-        ...{ client, line, child, uses: 0, idle: null, usedAt: clock.elapsed(), end },
+        ...{ held, client, line, child, uses: 0, idle: null, usedAt: clock.elapsed(), end },
         gone: exited.catch(() => undefined).then(clear),
       };
       this.#up.set(server, running);
@@ -263,7 +340,7 @@ export class LocalServers {
     r.idle?.cancel();
     if (this.#up.get(server) !== r) return;
     this.#up.delete(server);
-    this.#running.delete(server);
+    this.#drop(server, r.held);
     this.#leaving.set(r, server);
     r.end.abort();
     void r.gone.then(() => this.#leaving.delete(r));
@@ -272,7 +349,7 @@ export class LocalServers {
   /** Ends it with everything it has started. Whatever it was asked ends first. */
   async stop(server: string, reason: string): Promise<void> {
     this.#starting.get(server)?.abort();
-    await this.#running.get(server)?.catch(() => undefined);
+    await this.#running.get(server)?.up.catch(() => undefined);
     const r = this.#up.get(server);
     if (r !== undefined) {
       this.#gone(server, r);
@@ -303,6 +380,7 @@ const OURS = new Set([
   'invalid_argument',
   'not_found',
   'policy_blocked',
+  'superseded',
 ]);
 
 function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {

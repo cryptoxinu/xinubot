@@ -1,5 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { sha256Hex } from '@xinu/proto/signing';
 import { ConnectionError } from '../connections/oauth.ts';
 import type { Credentials } from '../connections/types.ts';
 import { XinuError } from '../errors.ts';
@@ -30,6 +31,8 @@ export interface ReachParts {
 export interface Use {
   signal: AbortSignal;
   runId?: string;
+  /** The key is being tried, and is not in force yet. */
+  isTried?: boolean;
 }
 
 /** The way to one server, whether it runs here or elsewhere, with its own secrets and nobody else's. */
@@ -50,7 +53,11 @@ export class Reach {
     fn: (client: McpClient, isNew: boolean) => Promise<T>,
   ): Promise<T> {
     const { definition: d } = s;
-    if (d.kind === 'local') return this.#p.locals.use(s.server, () => this.#spec(s, d, c), o.signal, fn);
+    if (d.kind === 'local')
+      return this.#p.locals.use(s.server, () => this.#spec(s, d, c), o.signal, fn, {
+        ...{ binding: s.account.binding, isTried: o.isTried === true },
+        key: () => sha256Hex(JSON.stringify([s.digest, secretsOf(d, c)])),
+      });
     try {
       return await this.#over(s, d, c, o, fn);
     } catch (e) {
@@ -115,7 +122,7 @@ export class Reach {
     };
     return {
       ...{ copy: copies.pathOf(s.server, s.digest), space: s.space, definition },
-      secrets: Object.fromEntries(definition.envSecretKeys.map((name) => [name, entry(c, `env.${name}`)])),
+      secrets: secretsOf(definition, c),
       readRoots: definition.readPaths.map((p) => at(p, 'read')),
       writeRoots: definition.writePaths.map((p) => at(p, 'write')),
       owner: { layers: folders().layers(s.space), data },
@@ -135,6 +142,8 @@ function entry(c: Credentials, name: string): string {
   if (value === undefined || value === '') throw new ConnectionError('key_missing');
   return value;
 }
+const secretsOf = (d: LocalServer, c: Credentials): Record<string, string> =>
+  Object.fromEntries(d.envSecretKeys.map((name) => [name, entry(c, `env.${name}`)]));
 function headersOf(d: RemoteServer, c: Credentials): Record<string, string> {
   return Object.fromEntries(
     d.headerSecretKeys.map((name) => {

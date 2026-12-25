@@ -7,10 +7,10 @@ import { cameFrom } from '../../src/memory/purge/accounts.ts';
 import { removeRows, rowPlaces } from '../../src/memory/purge/rows.ts';
 import { type FakeServer, fakeServer, writeStdioServer } from '../fakes/mcp-server.ts';
 import type { Answer } from '../support/fixture-web.ts';
+import { ownerRoot } from '../support/folders.ts';
 import { until } from '../support/model-lab.ts';
 import { confirm } from '../support/policy-changes.ts';
 import { mcpStart, withTool, words } from '../support/mcp-start.ts';
-import { tempRoot } from '../support/temp-store.ts';
 
 const reads = withTool('list_tasks', { effect: 'read' });
 
@@ -127,7 +127,7 @@ test('add.wrong_address: whatever stands at an address that is no server, the ro
 
 test('add.wrong_address: a server on this Mac says it too, when its folder is closed or its files are others', async (t) => {
   const x = await mcpStart(t);
-  const [program, notes] = [tempRoot(t), tempRoot(t)];
+  const [program, notes] = [ownerRoot(t), ownerRoot(t)];
   writeStdioServer(program);
   mkdirSync(notes, { recursive: true });
   const folderId = await x.addFolder(program, 'read');

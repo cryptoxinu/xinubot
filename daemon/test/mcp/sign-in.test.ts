@@ -5,22 +5,10 @@ import { fakeServer, said } from '../fakes/mcp-server.ts';
 import { refused } from '../support/connections-start.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { named, signInAt, tokensOf } from '../support/mcp-auth.ts';
-import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
+import { type McpTest, inTime, mcpStart, withTool, words } from '../support/mcp-start.ts';
 import { until } from '../support/model-lab.ts';
 
 const reads = withTool('list_tasks', { effect: 'read' });
-
-/** Lets time pass in small steps until it is over, for a call that is made a second time after two seconds. */
-async function inTime<T>(x: McpTest, call: Promise<T>): Promise<T> {
-  let isOver = false;
-  const mark = (): void => void (isOver = true);
-  call.then(mark, mark);
-  while (!isOver) {
-    await new Promise((r) => setTimeout(r, 20));
-    await x.clock.advance(100);
-  }
-  return call;
-}
 
 /** A server that wants a sign-in, up to its first signature. */
 async function lab(t: TestContext, o: Parameters<typeof signInAt>[2] = {}) {

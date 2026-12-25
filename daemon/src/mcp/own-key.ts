@@ -18,6 +18,17 @@ const decoded = (value: string): string => {
 };
 const escaped = (text: string): string => text.replaceAll(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
 
+/** In base64 as it may stand in a text, with the signs of an address or without them. */
+const codedOf = (value: string): string[] =>
+  value.length < LONG
+    ? []
+    : (['base64', 'base64url'] as const).map((how) => Buffer.from(value).toString(how).replace(/=+$/, ''));
+function pairOf(basic: string): string[] {
+  const text = Buffer.from(basic, 'base64').toString();
+  const at = text.indexOf(':');
+  return at < 0 || text.includes('\ufffd') ? [] : [text.slice(0, at), text.slice(at + 1)];
+}
+
 /**
  * What a server says back of its own key. The redactor knows a key by its form, and many have none; here each is known by
  * its value, so it is out before anything of an answer is stored, shown, or read by a bot.
@@ -36,7 +47,9 @@ export class OwnKey {
   /** One more, such as the token that goes with this request. */
   add(value: string): void {
     const bare = value.replace(/^(?:bearer|basic|token)\s+/i, '');
-    const all = [bare, decoded(bare), encodeURIComponent(decoded(bare).toWellFormed())];
+    const all = [bare, decoded(bare), encodeURIComponent(decoded(bare).toWellFormed()), ...codedOf(bare)];
+    // A header of this kind is a name and a password, and a server may say either by itself.
+    if (/^basic\s/i.test(value)) all.push(...pairOf(bare));
     // A short word of letters alone is a word of everybody.
     const news = all.filter(
       (v) => v.length >= (/^[a-z]*$/i.test(v) ? LONG : SHORTEST) && !this.#values.has(v),
@@ -61,7 +74,8 @@ export class OwnKey {
 
   /** `raw`: the text out of which `v` was read. Most answers hold nothing of it, and that shows without a walk. */
   outOf(raw: string, v: unknown): unknown {
-    if (this.#find === null || !(/\\[u/]|"(?:data|blob)"/.test(raw) || this.isIn(raw))) return v;
+    // Behind a backslash stands a sign in another form than in the key.
+    if (this.#find === null || !(/\\|"(?:data|blob)"/.test(raw) || this.isIn(raw))) return v;
     return this.#walk(v as Json);
   }
   #walk(v: Json): Json {
