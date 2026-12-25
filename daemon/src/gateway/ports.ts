@@ -48,8 +48,15 @@ export interface Listener {
   readonly port: number;
   /** Hands over each connection from now on. Resolves when it takes them, and throws when it cannot. */
   open(take: (c: Duplex, from?: Door) => void, failed: (e: Error) => void): Promise<void>;
-  /** Opens or closes the door for whoever holds nothing but a pairing code. A listener without one has no such door. */
-  pairing?(open: boolean): void;
+  /** Why no device can come in over the link now, in words for the owner, or null. A port stays open beside it. */
+  readonly fault?: string | null;
+  /** `fn` is called each time `fault` has changed. */
+  watch?(fn: () => void): void;
+  /**
+   * Opens or closes the door for whoever holds nothing but a pairing code. Resolves when that is done. A listener
+   * without one has no such door.
+   */
+  pairing?(open: boolean): Promise<void>;
   /** Takes no more. Those that were handed over stay with the gateway. */
   close(): void;
 }
@@ -70,11 +77,15 @@ export interface LinkAdmission {
   /** Called after each commit, or step of a pairing, that changed the list. */
   changed(fn: () => void): void;
 }
-/** L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. */
+/**
+ * L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. `off`: why nobody gets in
+ * now, whoever is on the list, in words for the owner.
+ */
 export interface LinkList {
   devices: string[];
   code?: string;
   gone?: { key: string; word: string }[];
+  off?: string;
 }
 /** L88a: who starts `xinu-link`, and so passes the list on to it. */
 export interface LinkHost {
@@ -104,6 +115,8 @@ export interface PairingService {
    * the link. Without it the code names the port, where there is one.
    */
   begin(link?: LinkPlace): { pairingId: string; code: string; qr: string; expiresAt: number };
+  /** Resolves once a device can come in with the code of this attempt. Otherwise the attempt ends and this says why. */
+  reachable(pairingId: string): Promise<void>;
   /** Ends the attempt with this id, begun or claimed or from an offer. Any other id changes nothing. */
   cancel(pairingId: string): void;
   /** A Mac that is known keeps its `deviceId`; each of its offers is an attempt of its own. */
