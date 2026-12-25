@@ -30,6 +30,13 @@ export interface Ask {
   whilePaused?: true;
   /** Called with the status and the headers before the body is read: false leaves the body. */
   wants?: (status: number, headers: IncomingHttpHeaders) => boolean;
+  /**
+   * Takes the body piece by piece as it comes, and `Got.body` stays empty. False when it has what it needs: a stream
+   * may stay open behind it, and is closed (L28a).
+   */
+  read?: (part: Buffer) => boolean;
+  /** Called when the line to the site stands. Before that, nothing of the question has gone out. */
+  onLine?: () => void;
 }
 export interface Got {
   status: number;
@@ -105,6 +112,7 @@ export class Http {
     });
     socket.on('error', reject);
     tls.on('error', reject);
+    tls.once('secureConnect', () => a.onLine?.());
     let answers = false;
     // Of an answer that has begun, its own end says whether it is whole.
     socket.on('close', () => answers || reject(broken()));
@@ -147,7 +155,7 @@ export class Http {
 /** `failed` hears of an answer that is too large before the end of the connection, which follows from it. */
 async function collect(
   res: IncomingMessage,
-  { maxBytes: most, into }: Pick<Ask, 'maxBytes' | 'into'>,
+  { maxBytes: most, into, read }: Pick<Ask, 'maxBytes' | 'into' | 'read'>,
   failed: (e: XinuError) => void,
 ): Promise<Buffer> {
   const parts: Buffer[] = [];
@@ -159,7 +167,9 @@ async function collect(
       failed(tooLarge());
       throw tooLarge();
     }
-    if (into === undefined) parts.push(part);
+    if (read !== undefined) {
+      if (!read(part)) return Buffer.alloc(0);
+    } else if (into === undefined) parts.push(part);
     else await into(part);
   }
   if (!res.complete) throw broken();

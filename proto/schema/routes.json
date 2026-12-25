@@ -881,13 +881,13 @@
       }
     },
     "PolicyPendingRequest": {
-      "description": "All items are of one kind and count as one change (R-143).",
+      "description": "All items are of one kind and count as one change (R-143), at most 20 of them. Only those of one connector with the lists of the bots that get it may be more, and of two kinds (L28a).",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "items"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "items": { "type": "array", "items": { "x-json": true, "x-maxSize": 100000 }, "maxItems": 20 }
+        "items": { "type": "array", "items": { "x-json": true, "x-maxSize": 100000 }, "maxItems": 250 }
       }
     },
     "PolicyPendingAnswer": {
@@ -1274,11 +1274,31 @@
         "rev": { "type": "integer", "minimum": 0 },
         "words": { "type": "string", "enum": ["working", "needs_you", "paused", "not_finished", "removing"] },
         "reason": { "type": "string" },
+        "leadsTo": {
+          "description": "With the reason `moved`: the host to which the address leads.",
+          "type": "string"
+        },
+        "address": {
+          "description": "Of a server that never worked: the address that the owner entered, so that they can change it.",
+          "type": "string"
+        },
         "paused": { "type": "boolean" },
         "step": { "$ref": "#/$defs/ConnectionStep" },
         "next": {
           "type": "string",
           "enum": ["guide", "sign_in", "key", "code", "mac", "live_view", "signature", "choose", "resume"]
+        },
+        "pendingId": {
+          "description": "The change in GET /policy that the owner signs before this connection goes on, or before all of it can be used.",
+          "$ref": "common.json#/$defs/ProposalId"
+        },
+        "own": {
+          "description": "What this row is, when no service in the list describes it, as a server that the owner added by its address.",
+          "$ref": "#/$defs/ServiceView"
+        },
+        "settings": {
+          "description": "The key in GET /policy under which everything stands that the owner has signed of it.",
+          "type": "string"
         },
         "deadlines": { "type": "array", "items": { "$ref": "#/$defs/ConnectionDeadline" } },
         "lastSync": { "$ref": "common.json#/$defs/Millis" },

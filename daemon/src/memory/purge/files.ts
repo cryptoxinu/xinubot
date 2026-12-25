@@ -323,10 +323,11 @@ const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
     enter: (folder) => openUp(p, folder, 0o500),
     cannot: (folder, e) => told.closed(relative(root, folder), e),
   }).flatMap((f) => (f.isFile ? [f.path] : []));
-/** The files of these runs, as `removeFiles` knows them. */
+/** The files of these runs, as `removeFiles` knows them. What is closed is told by the search of the folders. */
 export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+  const told = { closed: () => undefined };
   return runs.flatMap((run) =>
-    filesIn(root, { name: join('workspaces', run), jobs: true }, throws).map((path) =>
+    filesIn(root, { name: join('workspaces', run), jobs: true }, told).map((path) =>
       fileRef(digest, root, path),
     ),
   );

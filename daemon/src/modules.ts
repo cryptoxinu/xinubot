@@ -12,6 +12,7 @@ import { type HelperLink, helperModule } from './helper/host-ports.ts';
 import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
+import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
@@ -91,6 +92,8 @@ export const modules = (o: {
             }),
             whenPaused: true as const,
           },
+          // Servers of the Model Context Protocol. Each is an account, and its tools are found when they are needed.
+          { module: mcpModule({ folder: o.dir.root, ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }) }) },
         ]
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.

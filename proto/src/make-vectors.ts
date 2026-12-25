@@ -240,6 +240,16 @@ good(
     codeSource: id('acc', 1),
   }),
 );
+good(
+  'grant, for a tool of a server as it is now',
+  'GrantBody',
+  grant({
+    tool: 'mcp:tasks:make_task',
+    operation: 'call',
+    subject: { kind: 'account', account: id('acc') },
+    toolDigest: 'ab'.repeat(32),
+  }),
+);
 
 const owner = (kind: string, fields: JsonObject = {}): JsonObject => ({
   v: 1,

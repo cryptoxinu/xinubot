@@ -126,6 +126,81 @@ test('told.undo: from then on that bot is asked about from this thread, and othe
   assert.equal(await ask('post'), 0);
 });
 
+/** What an order or an earlier yes lets through, although nobody was asked. */
+const FACTS = [
+  ['epilepsy', 'condition/epilepsy'],
+  ['peanuts', 'allergic_to/peanuts'],
+] as const;
+async function withFacts(t: TestContext): Promise<DelegationTest> {
+  const x = await lab(t, { research: ['work'], post: ['work'] });
+  x.tx((tx) => {
+    for (const [value, predicate] of FACTS)
+      putFact(tx, {
+        ...{ id: `fct_${value.toUpperCase().padStart(26, '0')}`, scope: 'space:work', space: 'work' },
+        ...{ subject: 'owner', predicate, value, since: x.clock.now(), told: ['primary'] },
+      });
+  });
+  return x;
+}
+const ORDER = 'Have Research find a hotel for somebody with epilepsy and without peanuts.';
+const HOTEL = 'Find a hotel by the sea. One guest has epilepsy. The kitchen must do without peanuts.';
+
+test('told.passed: what an order of the owner lets through stands on one notice for each hand-off, the first time', async (t) => {
+  const x = await withFacts(t);
+  const thread = x.chat();
+  const give = async (chat: string, bot = 'research', said = 'Go on.'): Promise<Note[]> => {
+    const before = notes(x).length;
+    x.forget();
+    x.plays('primary', handoff(bot, { title: 'A hotel', body: HOTEL }), says('So.'), says('There it is.'));
+    x.plays(`${bot}/task`, says('The Blue Hotel.'));
+    await x.talk(chat, said);
+    await x.quiet();
+    return notes(x).slice(before);
+  };
+  const [note, ...more] = await give(thread, 'research', ORDER);
+  assert.equal(more.length, 0, 'one for both facts');
+  assert.equal(x.asks().length, 0);
+  assert.deepEqual([note?.threadId, note?.actions], [thread, ['undo', 'ack']]);
+  assert.match(note?.text ?? '', /Told Research something private, as you have ordered or allowed/);
+  for (const said of ['One guest has epilepsy.', 'The kitchen must do without peanuts.'])
+    assert.ok(note?.text.includes(said), said);
+  assert.ok(!note?.text.includes('by the sea'));
+  assert.equal((await give(thread)).length, 0, 'and not again in that chat');
+
+  x.press('told_bot', 'undo');
+  await x.quiet();
+  assert.doesNotMatch(heldOf(x, note?.runId ?? ''), /epilepsy/);
+  x.forget();
+  x.plays('primary', handoff('research', { title: 'A hotel', body: HOTEL }), says('So.'));
+  await x.talk(thread, 'Go on.');
+  assert.equal(x.asks().length, 1, 'the order lets it through no more');
+});
+
+test('told.passed: an earlier yes shows it once in each chat, and not in the one where the card stood', async (t) => {
+  const x = await withFacts(t);
+  const ask = async (chat: string): Promise<[number, number]> => {
+    const before = notes(x).length;
+    x.forget();
+    x.plays('primary', consult('research', 'Which hotels suit somebody with epilepsy?'), says('So.'));
+    x.plays('research/consult', says('The Blue Hotel.'));
+    await x.talk(chat, 'Go on.');
+    const asked = x.asks().length;
+    for (const a of x.asks()) x.decide(a.id, 'once');
+    await x.quiet();
+    return [asked, notes(x).length - before];
+  };
+  const [first, second] = [x.chat(), x.chat()];
+  assert.deepEqual(await ask(first), [1, 0]);
+  assert.deepEqual(await ask(first), [0, 0], 'they have read it on the card');
+  assert.deepEqual(await ask(second), [0, 1]);
+  assert.deepEqual(await ask(second), [0, 0]);
+  x.press('told_bot', 'undo');
+  await x.quiet();
+  // The yes is over everywhere, and a new one holds again.
+  assert.deepEqual(await ask(first), [1, 0]);
+  assert.deepEqual(await ask(second), [0, 1], 'shown anew, as it was taken back since');
+});
+
 test('told.message: what a running child is told stands on the same notice, and Undo ends it with what it began', async (t) => {
   const x = await lab(t);
   x.plays(

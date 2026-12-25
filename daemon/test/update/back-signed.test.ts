@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import { ACCOUNT, accountRow } from '../support/seed-rows.ts';
 import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
+/** The parts that reach the sign-ins of the owner or work with them, in the order they start. */
+const REACH = ['module.connections', 'module.mcp', 'module.delegation'];
 const PAUSED = "SELECT value FROM meta WHERE key = 'paused'";
 
 test('update.back_signed, journey.OJ17: after a schema change nothing switches by itself, two routes answer, and the signed way back brings the data of before', async (t) => {
@@ -81,13 +83,11 @@ test('update.back_signed: a build that waits has no part that reaches the sign-i
   // These parts begin within the first minute, so what they would do is not there to be seen at once.
   const parts = async (): Promise<string[]> => {
     const { components = [] } = await mac.daemon.helper.call('daemon.status', {});
-    return components
-      .map((c) => c.component)
-      .filter((c) => ['module.connections', 'module.delegation'].includes(c));
+    return components.map((c) => c.component).filter((c) => REACH.includes(c));
   };
   await mac.up();
   await mac.pair();
-  assert.deepEqual(await parts(), ['module.connections', 'module.delegation']);
+  assert.deepEqual(await parts(), REACH);
 
   await mac.down();
   const connection = { service: 'slack', inForce: 1, since: 0, deadlines: [] };
@@ -116,7 +116,7 @@ test('update.back_signed: a build that waits has no part that reaches the sign-i
   await mac.up();
   mac.phone.epoch = Number((await mac.daemon.helper.call('daemon.status', {})).epoch);
   await mac.rests('went_back');
-  assert.deepEqual(await parts(), ['module.connections', 'module.delegation']);
+  assert.deepEqual(await parts(), REACH);
   await mac.down();
   const inForce =
     "SELECT state, json_extract(config, '$.connection.inForce') FROM accounts WHERE kind = 'slack'";
