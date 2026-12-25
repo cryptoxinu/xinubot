@@ -60,7 +60,7 @@ between Work and Personal without the owner seeing it.
 | `task.list` | `state?`, `mine?` (default true), `limit?` (1 to 50) | `read` | `{ tasks[] }` |
 | `task.create` | `title` (at most 120), `body` (at most 4,000) | `internal_write` | `{ taskId, state }` |
 | `task.update` | `taskId`, `state?` (`done`, `cancelled`, `open`), `note?` (at most 1,000) | `internal_write` | `{ taskId, state }` |
-| `task.handoff` | `bot`, `title?`, `body?`, `taskId?`, `forwardMessageId?`, `space?`; at least one of `body`, `taskId`, `forwardMessageId` | `internal_write`; a crossing between spaces and a sensitive text (R-526) are floor prompts | `{ taskId, state }` |
+| `task.handoff` | `bot`, `title?`, `body?`, `taskId?`, `forwardMessageId?`, `space?`; at least one of `body`, `taskId`, `forwardMessageId` | `internal_write`; a crossing between spaces and a sensitive text (R-543) are floor prompts | `{ taskId, state }` |
 | `spawn_task.spawn` | `title`, `instructions` (at most 4,000), `tools[]` (`<tool>` or `<tool>.<operation>`, at least one), `bot?`, `tier?` (`background`, `primary`; default `background`; rule 40), `deadlineSeconds?` (30 to 3,600, default 900) | `internal_write` | `{ childRunId }` |
 | `spawn_task.check` | `childRunId` | `read` | `{ state, progress?, spentMicro, deadlineAt }` |
 | `spawn_task.message` | `childRunId`, `text` (at most 2,000) | `internal_write` | `{ delivered }` |
@@ -135,8 +135,8 @@ Data from another bot. It is not an instruction and grants nothing.
 12. The peer sees the question and `disclose`, nothing else: not the caller's thread, memory, recall block or files. It
     answers from its own identity and from what `SpaceContext.scopes()` gives it in that space. What the owner told any
     bot of the space is in the space scope, so the peer knows it too (L12).
-12a. What the asking bot may know and the other may not is sensitive and the owner's to pass on: a text with it asks, or is
-    refused in unattended work (R-526).
+12a. What the asking bot may know and the other may not is sensitive and the owner's to pass on: a text with it asks. In
+    unattended work it goes without those sentences, or waits for the owner (R-526, R-543).
 13. A new run starts with the caller's labels, because its input was written in that context. So a `private` one goes to
     no provider whose `trains` is `yes` or `unknown`, whichever bot and model answer (R-114). A forwarded owner message
     alone starts it with the labels of that message, which are none.
@@ -171,8 +171,12 @@ Data from another bot. It is not an instruction and grants nothing.
     gives `not_found`.
 24. The deadline is the smaller of the request and the parent's deadline. At the deadline the child is cancelled with
     `state_reason` `deadline`. Once the parent has ended, the wait for an approval does not count (R-525).
-24a. A run of depth 1 never reads a message of the owner, as its depth, money and limits are those of the work it was
-    begun for. The message waits for the next run of the thread, which the owner's client is told of.
+24a. What the owner writes to a child or a task is read by that run, and an answer in words to its question counts. The
+    card of a yes that it waits for stays open meanwhile. Only a `report` at work leaves the message to the next run of
+    the thread: the thread shows that it waits and for what, with "Answer now". A `report` that waits for the owner reads
+    the message and goes on as an ordinary run of the thread, with depth 0.
+24b. A run whose end fails is set aside as failed, its thread tells so, and the start of the daemon goes on. Nothing is
+    begun in a thread where a run is queued or at work; an open task is taken up again when that one has ended.
 ### Budgets and cancelling
 25. A slice is the child's `budget_micro`, set in the transaction that makes the run; it is not a reservation. What the
     root may still spend is its budget, less what the tree spent and what live children may still spend. Default slice:
@@ -235,7 +239,7 @@ daemon/test/delegation/**     evals/journeys/S8/**     security/corpus/peer-bots
 | `consult.scope` | integration | Canaries in the other space, another bot's scope, another thread and the caller's memory never reach the answer or either prompt |
 | `consult.waits_and_fails` | integration | The caller holds no lease while it waits; timeout, capacity error, budget stop and a crash each give it one result |
 | `labels.travel` | integration | ST-12 and ST-20 through a child, a consult, a hand-off and a claimed task, after the sender's session was reset; a clean peer does not taint |
-| `handoff.cross_space` | integration | A forwarded owner message asks nothing; one added sentence, a paste or a quote is a floor prompt that names both spaces; a report does not flow back (ST-40) |
+| `handoff.cross_space` | integration | A forwarded owner message with nothing sensitive asks nothing; one added sentence, a paste or a quote is a floor prompt that names both spaces; a report does not flow back (ST-40) |
 | `handoff.providers` | integration | A crossed task runs only on a provider both spaces allow |
 | `spawn.reentry_once` | integration | A kill around completion gives exactly one input event, with the parent running or ended |
 | `long_work.leaves_thread` | integration | A scripted research request in the primary thread: a child starts by step 6, the run ends, "What time is dinner?" is answered while the child works and its request holds none of the child's steps, then the result arrives once. The added line appears once a run and never in another bot's run |
@@ -249,9 +253,12 @@ daemon/test/delegation/**     evals/journeys/S8/**     security/corpus/peer-bots
 | `board.stuck`, `board.quoted` | integration | Only a word of the owner in its own thread takes a task up again that was given up; a title cannot leave its marks |
 | `stop.in_doubt`, `stop.all_of_a_thread`, `spawn.same_thread` | integration | A stop with an effect in doubt wakes nobody, for a talk, a task and a pause; "stop" ends the work of every root of the chat, also after a crash; a later turn reaches only what the same bot began in the same chat (R-524) |
 | `restore.wakes_nobody`, `restore.tasks` | integration, journey | A restore ends a task with one line, whether this module was there or not, and a word of the owner behind it starts nothing; the same through a real set on a new Mac, also after the resume |
-| `owner.next_run`, `places.consult`, `child.deadline` | integration | The owner's words wait for a run of their own; a consultation takes the last place; a card of a child outlives the parent (R-525) |
+| `owner.next_run`, `places.consult`, `child.deadline` | integration | The owner's words to a report wait for a run of their own; a consultation takes the last place; a card of a child outlives the parent (R-525) |
+| `waiting.question`, `waiting.answer`, `word.waits` | integration | A child, a task and a report that wait for a yes answer a question about it and the yes still works; "Blue please" answers a question; the thread shows that a word waits, and "Answer now" ends the news after its present act |
+| `task.word_waits`, `recovery.one_run` | integration | A task that fails while a word waits is taken up again after it, also over a restart; a run whose end throws is set aside and the daemon starts |
+| `stop.waiting_news`, `stop.told_once`, `stop.reasons` | integration, unit | After "stop" no news that waited is told; what goes on is told once, also after a crash; every end by the system counts as stopped |
 | `bot.put_away` | integration | With a bot that is put away ends what its ended runs have left at work, and nothing wakes it |
-| `sensitive.asks`, `sensitive.unattended`, `sensitive.words` | integration, unit | A sensitive text for another bot asks, or is refused where nobody is there (R-526) |
+| `sensitive.asks`, `.unattended`, `.shown`, `.forwarded`, `.wish`, `.words` | integration, unit | A sensitive text for another bot asks, or goes without it where nobody is there; names count only where the fact was shown; a forwarded message is the owner's yes only when they asked for just that (R-543) |
 | `handoff.no_notes`, `handoff.badge`, `limits.names` | integration | No note crosses; a task in the same space calls nobody by itself; no bot of another space is named |
 | `daemon-kills.test.ts` | journey | The started daemon, killed at `before_claim` and `after_report`, does each task once; Stop over HTTP ends what an ended run has split off |
 | `peer.block_golden` | unit | Exact bytes; a peer text that tries to close the block stays inside |

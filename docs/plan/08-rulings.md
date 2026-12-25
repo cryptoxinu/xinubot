@@ -6762,13 +6762,13 @@ Tests: `child.deadline`.
 it, and a question, `disclose` or a task could carry that to a bot which was not told. Code now compares the text with
 the sensitive facts that the asking bot may know and the receiving bot may not, in that space.
 
-1. A hit asks the owner with the whole text (signature reason `sensitive`), and is refused with `policy_blocked`, reason
-   `sensitive`, where nobody is there to ask. The descriptions of the tools say so.
-2. It holds for `consult_bot.consult`, `spawn_task.spawn` and `.message` to another bot, and `task.handoff`. A message
-   of the owner that is passed on as it is, with nothing added, is their own word and is not compared.
+1. A hit asks the owner with the whole text (signature reason `sensitive`). The descriptions of the tools say so. What
+   happens where nobody is there to ask: R-543.
+2. It holds for `consult_bot.consult`, `spawn_task.spawn` and `.message` to another bot, and `task.handoff`. For a message
+   of the owner that is passed on as it is, R-543 holds.
 3. A yes is for these words. It does not change who knows the fact.
-4. The comparison finds the words of a value in any form, a value whose topic is named beside a part of it, and its
-   number. It does not find a thing said in quite other words; the labels and rule 21a stay for that.
+4. The comparison finds the words of a value in any form, and its number. What of it counts by itself: R-543. It does
+   not find a thing said in quite other words; the labels and rule 21a stay for that.
 
 Tests: `sensitive.asks`, `sensitive.unattended`, `sensitive.words`.
 
@@ -6793,3 +6793,28 @@ the environment of another program with the rules of the shell (LK-10). Measured
    (`csops`), for which there is no rule.
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
+
+**R-543. Not every word of something sensitive tells it.** Changes R-526. Its comparison asked about "Ask Kim from sales"
+because of a therapist of that name, and let "a dentist for people with HIV" past. It now has two grades.
+
+1. **Always a hit:** a rare word of something about health or identity, or of a thing without a known kind; two words of it
+   that stand side by side ("back pain"), or all of it beside its topic; a number of six digits or more and the number of
+   a paper, however they are grouped; a part of three words or more of anything else, as "12 Elm Street". Rare is what is
+   neither in a short list of common English words nor a name.
+2. **A hit only when that fact was shown in this thread:** a common word, a name, a shorter number. Shown is what came
+   with a prompt there, what the tools `memory` and `session_search` found there, and what the owner told there. A year,
+   a date and a dose are never a number of this kind.
+3. **A message of the owner that is passed on counts like any other text**, unless they have asked for just that: "Tell
+   Post this", "Send it to Post", "Tell Post: …", typed or spoken on a device of theirs in the message that the run
+   answers, about that message or the one right before it, with nothing added. "Tell Post to find …" is no such wish.
+4. **Where nobody is there to ask**, a question, a part of the work and a word to it go without the sentences that tell
+   it, and the bot reads which (`leftOut`). Where nothing would be left, or the rest still tells it, and for every task
+   that is handed on, the card waits in "Needs you" as any other question does.
+
+What stays open: a thing said in quite other words; something that the owner says for the first time in this very message, as
+it is no fact yet; a name of a fact that was not shown, also beside its topic. What still asks for nothing: a long number
+that means something else, and a rare word in another sense ("the Great Depression"). In languages other than English more
+words count as rare, so more is asked.
+
+Tests: `sensitive.words` with 102 sentences, `sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`,
+`sensitive.unattended`.
