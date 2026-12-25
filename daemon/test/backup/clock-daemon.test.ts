@@ -31,9 +31,10 @@ for (const [what, off] of [
     await backups.idle();
     const first = (await rested(d)).lastGoodAt ?? 0;
     assert.ok(Math.abs(first - (Date.now() + off)) < HOUR);
+    // Those of a few minutes keep their due time in memory; `jobs.registry` puts the clock right for them.
     const jobs = (): { name: string; due: number }[] =>
       d
-        .rows('SELECT name, next_due_at FROM system_jobs')
+        .rows("SELECT name, next_due_at FROM system_jobs WHERE schedule NOT GLOB 'every@[0-9]m'")
         .map((r) => ({ name: String(r['name']), due: Number(r['next_due_at']) }));
     assert.ok(jobs().length > 5);
 

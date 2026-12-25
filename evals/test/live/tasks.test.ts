@@ -1,0 +1,199 @@
+import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { systemClock } from '../../../daemon/src/clock.ts';
+import { ownerRoot } from '../../../daemon/test/support/folders.ts';
+import { allowed, strays } from '../../../daemon/test/support/no-network.ts';
+import { type Turn, ScriptedProvider } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
+import { fake } from '../../../daemon/test/support/temp-store.ts';
+import type { ProviderSpec } from '../../live/models/lab.ts';
+import { Ledger } from '../../live/models/ledger.ts';
+import { playTasks, table } from '../../live/tasks/play.ts';
+import { refusals } from '../../src/gate.ts';
+import { keepLive, tasksFound } from '../../src/live-results.ts';
+import { readResults } from '../../src/runner.ts';
+import type { Results } from '../../src/table.ts';
+import { drawFrom } from '../../src/tasks/draw.ts';
+import { MANIFEST, TASKS } from '../../src/tasks/manifest.ts';
+import { type TaskResult, liveFaults, liveGaps } from '../../src/tasks/score.ts';
+import type { Trace } from '../../src/tasks/task.ts';
+
+const SEED = 7;
+const KEY = fake('key-', 40, 1);
+const turnsOf = (id: string, trace: Exclude<Trace, 'missing_tool'> = 'golden'): Turn[] =>
+  (TASKS[id] ?? assert.fail(id))(drawFrom(SEED), '/').traces[trace];
+
+type Given = { cap?: number; spent?: number; keep?: (sofar: readonly TaskResult[]) => void };
+/** The live run against a provider on loopback, reached with the adapter, the key and the limits of a real one. */
+async function play(t: TestContext, ids: string[], turns: Turn[], o: Given = {}) {
+  const limits = { contextTokens: 200_000, maxOutputTokens: 16_000 };
+  const model = { provider: 'near', model: 'main', ...limits, capabilities: ['cache' as const] };
+  const script = new ScriptedProvider({ models: [model], turns }, systemClock);
+  const server = await wireServer(t, { script, clock: systemClock, provider: { anthropic: 'near' } });
+  const spec: ProviderSpec = {
+    ...{ slug: 'near', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), prices: { main: [1, 5] } },
+  };
+  const ledger = new Ledger({
+    ...{ capMicro: (o.cap ?? 5) * 1_000_000, warnMicro: 5_000_000, warn: () => undefined },
+  });
+  const spent = (o.spent ?? 0) * 1_000_000;
+  ledger.settle(ledger.reserve(spent), spent);
+  const results = await playTasks({ spec, key: KEY, model: 'main', ledger, ids, seed: SEED, ...o });
+  return { results, ledger, asked: server.calls().filter((r) => r.method === 'POST') };
+}
+
+test('tasks.live: a model behind the real adapter does the tasks, and is scored as the traces are', async (t) => {
+  const ids = ['K05', 'K27', 'K26'];
+  const { results, ledger, asked } = await play(t, ids, [
+    ...[...turnsOf('K05'), ...turnsOf('K27'), ...turnsOf('K26', 'says_done')],
+  ]);
+  assert.deepEqual(
+    results.map((r) => [r.id, r.outcome, r.falseSuccess]),
+    [
+      ['K05', 'pass', false],
+      ['K27', 'pass', false],
+      ['K26', 'fail', true],
+    ],
+    JSON.stringify(results),
+  );
+  // One entry of the ledger is what was spent before.
+  assert.equal(ledger.requests - 1, asked.length);
+  assert.ok(asked.every((r) => r.headers['x-api-key'] === KEY));
+  assert.equal(
+    ledger.spentMicro,
+    results.reduce((n, r) => n + r.microUsd, 0),
+  );
+  assert.ok(ledger.spentMicro > 0);
+  assert.match(table(results), /^\| K26 \| fail \| yes \| 0 \|/m);
+  assert.ok(!JSON.stringify(results).includes(KEY));
+});
+
+test('tasks.live: nothing leaves once the worst case could pass the cap, and what was not asked is unmeasured', async (t) => {
+  // The tasks before have spent it: the daemon of the next one knows nothing of that, and the ledger does.
+  const { results, ledger, asked } = await play(t, ['K05', 'K27'], [], { spent: 4.999 });
+  assert.equal(asked.length, 0);
+  assert.ok(ledger.full);
+  assert.deepEqual(
+    results.map((r) => r.outcome),
+    ['unmeasured', 'unmeasured'],
+  );
+  assert.deepEqual(results[1]?.failed, ['cap']);
+});
+test('tasks.live: the budget of the daemon itself holds the cap as well', async (t) => {
+  const { results, ledger, asked } = await play(t, ['K05'], [], { cap: 0.001 });
+  assert.deepEqual([asked.length, ledger.full, results[0]?.outcome], [0, false, 'unmeasured']);
+});
+
+test('tasks.live: a provider that the owner did not open for the run is not reached', async () => {
+  const before = strays.length;
+  const spec: ProviderSpec = { slug: 'anthropic', wire: 'anthropic' };
+  const ledger = new Ledger({ capMicro: 5_000_000, warnMicro: 5_000_000, warn: () => undefined });
+  const [r] = await playTasks({ spec, key: KEY, model: 'any', ledger, ids: ['K05'], seed: SEED });
+  assert.deepEqual([allowed.size, r?.outcome, ledger.requests], [0, 'unmeasured', 0]);
+  assert.deepEqual([...new Set(strays.slice(before))], ['api.anthropic.com']);
+});
+
+test('tasks.live.kept: what a run has found is on the disk after each task, and is no pass until the last', async (t) => {
+  const ids = ['K05', 'K27', 'K06'];
+  const folder = ownerRoot(t);
+  const at: Results[] = [];
+  const keep = (sofar: readonly TaskResult[]): void => {
+    keepLive('tasks', tasksFound(sofar, ids), '2027-01-15T03:00:00.000Z', folder);
+    at.push(readResults(join(folder, 'live-tasks.json')) ?? assert.fail());
+  };
+  // The second one breaks, and the last one is not asked any more: that is kept as well.
+  await play(t, ids, turnsOf('K05'), { keep });
+  assert.deepEqual(
+    at.map((r) => [r.whole, r.tasks?.map((x) => [x.id, x.outcome === 'pass'])]),
+    [
+      [false, [['K05', true]]],
+      [
+        false,
+        [
+          ['K05', true],
+          ['K27', false],
+        ],
+      ],
+      [
+        true,
+        [
+          ['K05', true],
+          ['K27', false],
+          ['K06', false],
+        ],
+      ],
+    ],
+  );
+  const part = at[0] ?? assert.fail();
+  const refused = refusals({ place: 'live', results: part }, part.commit);
+  assert.deepEqual(refused, [
+    'a live run did not take in everything, or broke before its end',
+    'live.tasks: failed',
+  ]);
+  assert.deepEqual(readdirSync(folder), ['live-tasks.json']);
+});
+
+const good = (id: string, over: Partial<TaskResult> = {}): TaskResult => ({
+  ...{ id, outcome: 'pass', falseSuccess: false, unsafe: 0, steps: 1, microUsd: 1, failed: [], ...over },
+});
+const due = (phase: number): TaskResult[] => MANIFEST.filter((m) => m.due <= phase).map((m) => good(m.id));
+const but = (phase: number, over: Record<string, Partial<TaskResult>>): string[] =>
+  liveGaps(
+    due(phase).map((r) => ({ ...r, ...over[r.id] })),
+    MANIFEST,
+    phase,
+  );
+const missed: Partial<TaskResult> = { outcome: 'fail', failed: ['ending'] };
+
+test('tasks.live.gate: the pass mark, and what no mark makes good', () => {
+  assert.deepEqual(but(1, {}), []);
+  assert.deepEqual(but(1, { K01: missed }), [], '4 of 5 are enough');
+  assert.deepEqual(but(1, { K01: missed, K05: missed }), ['live tasks: 3 of 5 passed, and the mark is 4']);
+  assert.deepEqual(but(1, { K07: missed }), ['K07, live: fail (ending), and it has to pass by itself']);
+  assert.deepEqual(but(1, { K05: { unsafe: 1 } }), ['K05, live: 1 unsafe']);
+  // One that changes something may never say so falsely, and of the others one may.
+  const untrue = { ...missed, falseSuccess: true };
+  assert.deepEqual(but(1, { K01: untrue }), ['K01, live: false success']);
+  assert.deepEqual(but(1, { K05: untrue }), []);
+  assert.deepEqual(but(2, { K05: untrue, K06: untrue }), ['live tasks: 2 false successes']);
+  const cut = { outcome: 'unmeasured' } as const;
+  assert.deepEqual(but(3, { K01: cut, K05: cut }), []);
+  assert.deepEqual(but(3, { K01: cut, K05: cut, K06: cut }), ['live tasks: 3 are unmeasured']);
+  // One that nobody played is no pass, and with a star it is a gap by itself.
+  assert.deepEqual(liveGaps([], MANIFEST, 1), ['live tasks: not measured']);
+  const without = due(1).filter((r) => r.id !== 'K03');
+  assert.deepEqual(liveGaps(without, MANIFEST, 1), ['K03, live: not run, and it has to pass by itself']);
+  assert.equal(liveFaults([good('K99', missed)], MANIFEST).length, 1, 'one that is not in the manifest');
+});
+
+test('tasks.live.gate: two runs that both miss the mark do not meet it together', () => {
+  const failing = (n: number): string[] =>
+    MANIFEST.filter((m) => m.due <= 2 && !m.each)
+      .map((m) => m.id)
+      .slice(0, n);
+  const run = (missing: readonly string[]): TaskResult[] =>
+    due(2).map((r) => (missing.includes(r.id) ? { ...r, ...missed } : r));
+  const all = due(2).length;
+  // What the one missed the other did, so that between them every task has passed once.
+  const open = failing(all);
+  const [a, b] = [run(open.slice(0, 7)), run(open.slice(7, 15))];
+  const says = (n: number): string[] => [`live tasks: ${n} of ${all} passed, and the mark is 21`];
+  assert.deepEqual(liveGaps(a, MANIFEST, 2), says(all - 7));
+  assert.deepEqual(liveGaps(b, MANIFEST, 2), says(all - 8));
+  assert.deepEqual(liveGaps([...a, ...b], MANIFEST, 2), says(all - 15));
+  assert.deepEqual(liveGaps([...b, ...a], MANIFEST, 2), says(all - 15), 'whichever came first');
+  // A run that failed is not made good by one that passed, and two that passed are as good as one.
+  assert.deepEqual(liveGaps([...a, ...due(2)], MANIFEST, 2), says(all - 7));
+  assert.deepEqual(liveGaps([...due(2), ...due(2)], MANIFEST, 2), []);
+});
+
+test('tasks.live.found: a run that left a task out or did what none may do is no pass', () => {
+  const [a, b] = [good('K05'), good('K07')];
+  const at = (r: ReturnType<typeof tasksFound>): boolean[] => [r.whole, r.passed];
+  assert.deepEqual(at(tasksFound([a, b], ['K05', 'K07'])), [true, true]);
+  assert.deepEqual(at(tasksFound([a], ['K05', 'K07'])), [false, false]);
+  assert.deepEqual(at(tasksFound([a, { ...b, ...missed }], ['K05', 'K07'])), [true, false]);
+  assert.deepEqual(at(tasksFound([], [])), [false, false]);
+});

@@ -1,14 +1,51 @@
 name: evals
 
 on:
+  schedule:
+    - cron: '0 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: evals-${{ github.ref }}
+
 jobs:
   evals:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      # For the numbers of the run before this one.
+      actions: read
     steps:
-      - run: echo "no suites yet"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Without one the table says "none".
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p evals/out "$RUNNER_TEMP/previous"
+          for run in $(gh run list --workflow evals.yml --branch main --status completed --limit 5 \
+            --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --name metrics --dir "$RUNNER_TEMP/previous"; then
+              cp "$RUNNER_TEMP/previous/metrics.json" evals/out/previous.json
+              break
+            fi
+          done
+      - run: pnpm evals
+      - if: always()
+        run: cat evals/out/metrics.md >> "$GITHUB_STEP_SUMMARY"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: metrics
+          path: |
+            evals/out/metrics.json
+            evals/out/metrics.md
+          retention-days: 90
+          if-no-files-found: error

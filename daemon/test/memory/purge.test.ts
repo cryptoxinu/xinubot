@@ -115,6 +115,7 @@ test('purge.card: other places are listed, and only those go that were ticked', 
   assert.equal(x.file(NOTE), '---\nspace: work\n---\n\nIt has two boats.\n');
   assert.match(x.file(SOUL), /quokkatown/);
   assert.match(notice(x), /still stand in the places that you left/);
+  assert.doesNotMatch(notice(x), /Purged from this Mac/, 'not while something is left');
 });
 
 test('purge.long_diff: with a proposal goes the file that holds its whole text, unless another one still needs it', async (t) => {

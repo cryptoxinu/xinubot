@@ -11,8 +11,8 @@ const HOSTED = ['ubuntu-24.04', 'macos-26', 'xcode-27'];
  */
 const TRIGGERS = ['push', 'pull_request', 'workflow_dispatch', 'schedule', 'workflow_call'];
 /** Which environment each workflow with secrets belongs to, and what a job must require of the ref. */
-const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref?: string }>> = {
-  'live.yml': { environment: 'live' },
+const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: string }>> = {
+  'live.yml': { environment: 'live', ref: "github.ref == 'refs/heads/main'" },
   'testflight.yml': { environment: 'testflight', ref: "github.ref == 'refs/heads/main'" },
   'release-mac.yml': { environment: 'release', ref: "startsWith(github.ref, 'refs/tags/mac-v')" },
 };
@@ -208,7 +208,7 @@ export function checkWorkflow(file: string, source: string): Finding[] {
         secretRule !== undefined &&
         manualOnly &&
         environment === secretRule.environment &&
-        (secretRule.ref === undefined || job['if'] === secretRule.ref);
+        (job['if'] === secretRule.ref || waitsForOne(job, jobs, secretRule.ref));
       if (!right) add('secret-not-allowed', id);
     }
     if (secretRule !== undefined) {
@@ -223,6 +223,16 @@ export function checkWorkflow(file: string, source: string): Finding[] {
     }
   }
   return found;
+}
+
+/** A workflow as data, for a test that holds it against the code that it starts. */
+export const parsed = (source: string): unknown => parse(source);
+
+/** Whether it runs only after a job that has this condition. A condition with a status of its own would run in any case. */
+function waitsForOne(job: Record<string, unknown>, jobs: Record<string, unknown>, ref: string): boolean {
+  const condition = text(job['if']);
+  if (/\b(always|failure|cancelled)\s*\(/.test(condition)) return false;
+  return list(job['needs']).some((id) => map(jobs[text(id)])['if'] === ref);
 }
 
 export function checkAll(root: string): Finding[] {

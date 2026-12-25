@@ -8,6 +8,7 @@ import { PART_FIGURES, PREFIX_CAP, assemble } from '../../src/prompt/assemble.ts
 import { shippedTexts } from '../../src/prompt/built-in-sources.ts';
 import { PREFIX_PARTS } from '../../src/prompt/types.ts';
 import { TOOL_ORDER } from '../../src/tools/tool-order.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { botsStart } from '../support/bots-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { fakeTool } from '../support/tool-start.ts';
@@ -20,6 +21,7 @@ test('prefix.starters: each starter bot is under the cap of a prefix', async (t)
     });
   const index = b.read((r) => spaceIndex(r, b.port('homeRepo'), b.port('roster'), 'personal'));
   const core = TOOL_ORDER.map((name) => fakeTool(name, { do: {} }));
+  let most = 0;
   for (const slug of starters()) {
     const { prefix, over } = assemble({
       tools: { core, pinned: [] },
@@ -30,9 +32,11 @@ test('prefix.starters: each starter bot is under the cap of a prefix', async (t)
       },
     });
     const total = PREFIX_PARTS.reduce((n, k) => n + prefix.tokens[k], 0);
+    most = Math.max(most, total);
     assert.ok(total <= PREFIX_CAP, `${slug}: ${total}`);
     assert.deepEqual(over, [], `${slug}: ${JSON.stringify(PART_FIGURES)}`);
   }
+  sayMetric(t, 'prefix.tokens', most, starters().length);
 });
 
 test('idle.ten_bots: an hour in which nobody asks for anything starts no run and no process', async (t) => {
