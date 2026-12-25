@@ -12,8 +12,9 @@ import { createLogger } from '../../../daemon/src/log.ts';
 import { PatternRedactor } from '../../../daemon/src/redact/pattern-redactor.ts';
 import { openDataDir } from '../../../daemon/src/store/datadir.ts';
 import type { OpenedStore } from '../../../daemon/src/store/index.ts';
-import { signed } from '../../../daemon/test/support/engine-start.ts';
+import { owner, signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeHelper } from '../../../daemon/test/support/fake-helper.ts';
+import { HostMemory } from '../../../daemon/test/support/host-memory.ts';
 import { killOnEnd } from '../../../daemon/test/support/on-end.ts';
 import { freePort } from '../../../daemon/test/support/program.ts';
 import { quickStore } from '../../../daemon/test/support/quick-store.ts';
@@ -74,7 +75,7 @@ export class DaemonRun {
     t: TestContext,
     main: string,
     o: WorldOptions,
-    secrets: Record<string, string>,
+    mac: { secrets: Record<string, string>; memory: HostMemory },
     s: StartOptions,
   ) {
     const env = {
@@ -86,7 +87,7 @@ export class DaemonRun {
       ...{ env, detached: s.leads === true, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'ipc'] },
     });
     killOnEnd(t, this.child);
-    this.helper = new FakeHelper({ fixtures: {}, secrets, stream: this.child.stdio[3] as Duplex });
+    this.helper = new FakeHelper({ fixtures: {}, ...mac, stream: this.child.stdio[3] as Duplex });
     for (const stream of [this.child.stdout, this.child.stderr] as Readable[])
       createInterface(stream).on('line', (l) => this.lines.push(l));
     this.ended = once(this.child, 'close').then(() => ({
@@ -174,6 +175,8 @@ export class World {
   readonly #t: TestContext;
   readonly #main: string;
   readonly #lines: string[] = [];
+  /** What Xinu Host knows of the owner's keys and rules, whichever daemon runs. */
+  readonly #knows = new HostMemory();
 
   constructor(o: {
     t: TestContext;
@@ -196,6 +199,8 @@ export class World {
     this.server = o.server;
     this.outside = o.outside;
     this.mail = o.mail;
+    this.#knows.now = () => o.clock.now();
+    this.#knows.trust(owner);
   }
 
   /** One more device, which the owner confirms on the phone. */
@@ -228,7 +233,7 @@ export class World {
         ...{ mail: this.mail, ...(hangs === undefined ? {} : { hangs }) },
         ...(plant === undefined ? {} : { plant }),
       },
-      Object.fromEntries(secrets),
+      { secrets: Object.fromEntries(secrets), memory: this.#knows },
       rest,
     );
     await this.daemon.ready;

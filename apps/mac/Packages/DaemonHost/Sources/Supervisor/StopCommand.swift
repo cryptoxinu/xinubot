@@ -20,10 +20,22 @@ public struct StopCommand: Sendable {
   private let table: any ProcessTable
   private let clock: any HostClock
   private let name: @Sendable (UInt32) -> String
+  private let label: @Sendable (String) -> String?
 
   public init(
     run: RunFolder, labels: [String], app: String, launchd: any Launchd, table: any ProcessTable,
     clock: any HostClock, name: @escaping @Sendable (UInt32) -> String = accountName
+  ) {
+    self.init(
+      run: run, labels: labels, app: app, launchd: launchd, table: table, clock: clock, name: name,
+      label: HostCopy.label)
+  }
+
+  /// `label` gives the job of the copy of Xinu Host in a folder.
+  init(
+    run: RunFolder, labels: [String], app: String, launchd: any Launchd, table: any ProcessTable,
+    clock: any HostClock, name: @escaping @Sendable (UInt32) -> String,
+    label: @escaping @Sendable (String) -> String?
   ) {
     self.run = run
     self.labels = labels
@@ -32,15 +44,17 @@ public struct StopCommand: Sendable {
     self.table = table
     self.clock = clock
     self.name = name
+    self.label = label
   }
 
   public func callAsFunction(after orderlyEnd: (@Sendable () async -> Void)? = nil) async -> Answer
   {
     // Nil when the list of processes could not be read. The Stop then goes on, and its outcome says so.
-    let programs = table.programs(under: app)?.filter { !$0.isStopTool }
+    let programs = table.programs(ofHostAt: app)?.filter { !$0.isStopTool }
     let others = Set((programs ?? []).map(\.account)).subtracting([getuid()]).sorted().map(name)
     let elsewhere = others.formatted(.list(type: .and).locale(.init(identifier: "en_GB")))
-    if let programs, !others.isEmpty, await !isHere(programs) {
+    let labels = labels + jobs(of: programs ?? [])
+    if let programs, !others.isEmpty, await !isHere(programs, labels) {
       return Answer(
         code: 1,
         warning:
@@ -62,8 +76,19 @@ public struct StopCommand: Sendable {
         + "Xinu Host there and start it.", warning: goesOn)
   }
 
+  /// The jobs that would start the copies again that run from another folder. Only a copy that was written down as ours
+  /// can name one.
+  private func jobs(of programs: [RunningProgram]) -> [String] {
+    let recorded = Set(run.records().all.flatMap { table.remains(of: $0).ours })
+    let folders = programs.filter { recorded.contains($0.pid) }.compactMap {
+      HostCopy.folder(of: $0.path)
+    }
+    let theirs = Set(folders).subtracting([app]).compactMap(label)
+    return Set(theirs).subtracting(labels).sorted()
+  }
+
   /// Something of this account is alive, or that could not be ruled out. An old data folder alone says nothing.
-  private func isHere(_ programs: [RunningProgram]) async -> Bool {
+  private func isHere(_ programs: [RunningProgram], _ labels: [String]) async -> Bool {
     if programs.contains(where: { $0.account == getuid() }) { return true }
     let records = run.records()
     if !records.isWhole || records.all.contains(where: { table.remains(of: $0).state != .gone }) {
