@@ -12,7 +12,7 @@ const WHILE =
   /^(?:an? |one |ein(?:e|en)? |una? |une? )?(?:year|month|week|day|hour|while|jahr|monat|woche|tag|stunde|weile|año|mes|semana|día|hora|rato|an|mois|semaine|jour|heure|anno|mese|settimana|giorno|ora)$/iu;
 const CLOCK = /^(?:[01]?\d|2[0-3])[ .:h][0-5]\d$/;
 const OF_A_DAY =
-  /(?<!\p{L})(?:today|tomorrow|tonight|morning|afternoon|evening|wake|goes off|(?:mon|tues|wednes|thurs|fri|satur|sun)day|heute|morgen|weck\p{L}*|klingelt|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|hoy|mañana|despiérta\p{L}*|suena|lunes|martes|miércoles|jueves|viernes|sábado|domingo|demain|réveill\p{L}*|domani|svegli\p{L}*)(?!\p{L})/iu;
+  /(?<!\p{L})(?:(?:at|for|what|which) time|um wie viel uhr|a qué hora|à quelle heure|a che ora|today|tomorrow|tonight|morning|afternoon|evening|wake|goes off|(?:mon|tues|wednes|thurs|fri|satur|sun)day|heute|morgen|weck\p{L}*|klingelt|(?:mon|diens|donners|frei|sams|sonn)tag|mittwoch|hoy|mañana|despiérta\p{L}*|suena|lunes|martes|miércoles|jueves|viernes|sábado|domingo|demain|réveill\p{L}*|domani|svegli\p{L}*)(?!\p{L})/iu;
 /** "Set the alarm to 5 45", "pon la alarma a las 7 15" */
 const SETS_A_CLOCK =
   /(?<!\p{L})(?:set|put|move|change|pon|ponme|stell\p{L}*|mets|mett\p{L}*|imposta)\s(?:\p{L}+\s){0,3}(?:alarms?|alarma|wecker|réveil|sveglia)(?!\p{L})/iu;

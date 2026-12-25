@@ -4,20 +4,20 @@ import { isSecretField } from '../kinds.ts';
 import type { Before, Found } from '../recognise.ts';
 import { MOST_AFTER, isNamed, suspect } from '../suspect.ts';
 import { isMoment } from '../moment.ts';
-import { tokens } from '../text.ts';
+import { hasDigit, tokens } from '../text.ts';
 import { type Said, type Turn, valuesIn } from './ask.ts';
 import type { Asks, VaultReader } from './child.ts';
 import { held } from './hold.ts';
-import { marks, placesNamed } from './marks.ts';
+import { isReference, marks, placesNamed } from './marks.ts';
 import { MOST_PIECES, moved, pieces } from './pieces.ts';
 
 /** So long a message waits for the reader (rule 27). */
 export const WAIT_MS = 2_000;
 /**
- * So sure of a place the reader must be: one that it has named, one that code asks about, one that code took for a word
+ * So sure of a place the reader must be: one that it has named and said what it opens, one that it only named, one that code asks about, one that code took for a word
  * beside it, and a whole answer to a question. Measured on the sets of `evals/vault-intake`.
  */
-const SURE_OF = { own: 0.1, asked: 0.15, word: 0.05, answer: 0.5 };
+const SURE_OF = { named: 0.015, own: 0.1, asked: 0.15, word: 0.05, answer: 0.5 };
 /** So many parts of one message are looked at once more. */
 const MOST_CHECKS = 12;
 
@@ -171,15 +171,21 @@ async function readOne(
     const words = text.slice(f.start, f.end);
     // "What is the wifi?", "otterpoint": the whole answer. Looking at the word alone it doubts, as a word can be anything.
     const isWhole = words === text.trim() && answer.some((v) => v.isSecret && v.value === words);
-    if (isWhole || (await isSure(f, SURE_OF.own, true))) more.push(isPart(f) ? { ...f, isPart: true } : f);
+    // Alone, a word of every day looks like no password. "Password of the boat: saltwater" has seen the sentence.
+    const isShort = words.length < 3 && said.before === undefined;
+    const isNamedSo = !isShort && answer.some((v) => v.isSecret && v.value.includes(words));
+    if (isWhole || (await isSure(f, isNamedSo ? SURE_OF.named : SURE_OF.own, true)))
+      more.push(isPart(f) ? { ...f, isPart: true } : f);
   }
   // A form is a proof. A word beside a value is a guess, and the reader knows what the sentence says of it.
   const named = values.flatMap((v) => placesNamed(text, v));
   const isGuess = (f: Found): boolean => f.by === 'word' || f.by === 'pair';
   const no: Found[] = [];
+  const words = tokens(text);
   for (const f of o.found.filter((f) => isGuess(f) && isSecretField(f.kind, f.field)))
     if (
       isMoment(text.slice(f.start, f.end), `${before}\n${text}`) ||
+      (hasDigit(text.slice(f.start, f.end)) && isReference(words.filter((t) => t.end <= f.start))) ||
       (!named.some((p) => overlaps(p, f)) && !(await isSure(f, SURE_OF.word, true)))
     )
       no.push(f);

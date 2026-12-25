@@ -75,7 +75,11 @@ export function saidBefore(
       .toWellFormed()
       .trim(),
   }));
-  const asked = texts[0]?.isOwner === false ? (/[^.!?\n]*\?\s*$/.exec(texts[0].text)?.[0].trim() ?? '') : '';
+  // "It asks for a passphrase. Which one is it?": what is asked for can stand in the sentence before.
+  const asked =
+    texts[0]?.isOwner === false
+      ? (/(?:[^.!?\n]*[.!]\s+)?[^.!?\n]*\?\s*$/.exec(texts[0].text)?.[0].trim() ?? '')
+      : '';
   const own = texts
     .flatMap((x) => (x.isOwner && x.text !== '' ? [{ text: x.text }] : []))
     .slice(0, MOST_SAID);

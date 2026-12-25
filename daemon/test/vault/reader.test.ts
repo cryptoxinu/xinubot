@@ -87,7 +87,7 @@ test('reader: it is told what was said just before, with stand-ins, and only of 
       before: [
         { text: 'the wifi password at the cabin is [vault: Cabin]' },
         { text: 'whats my locker at the gym?' },
-        { isBot: true, text: 'What is the code?' },
+        { isBot: true, text: 'I do not have it. What is the code?' },
       ],
     },
   ]);

@@ -1,3 +1,4 @@
+import { isColumn } from '../clauses.ts';
 import { cueOf } from '../cues.ts';
 import type { Found, Kind } from '../kinds.ts';
 import { isMoment } from '../moment.ts';
@@ -61,15 +62,27 @@ const FILLS = wordSet(
   'code codes number numbers no nr num id ids is was are says reads starts begins ends ending with in on the a my our for',
   'of it its nummer número numéro numero ist es est',
 );
+/** "The case number at the insurance is", "order number for the wifi box": it says itself what it is, whatever follows. */
+function isNumberOfAThing(before: readonly Token[]): boolean {
+  const clause = before.slice(before.findLastIndex(endsClause) + 1).map((t) => bare(t.text));
+  const at = clause.findLastIndex((w, i) => REFERENCE.has(w) && OF_A_THING.test(clause[i + 1] ?? ''));
+  return at >= 0 && !clause.slice(at + 2).some((w) => /^(?:and|und|y|et|e)$/.test(w) || hasDigit(w));
+}
+const OF_A_THING = /^(?:numbers?|no|nr|num|id|nummer|número|numero|numéro)$/;
 const OF = /^(?:for|of|at|in|on|from)$/;
 /** "The confirmation number is XK4T9Q", "commit a0db6de". */
 export function isReference(before: readonly Token[]): boolean {
+  if (isNumberOfAThing(before)) return true;
   let [names, isNamed] = [0, false];
   for (const t of before.toReversed()) {
     if (endsClause(t)) return false;
     const word = bare(t.text);
+    // "In case: danaRocks1990"
+    if (word === 'case' && bare(before[before.indexOf(t) - 1]?.text ?? '') === 'in') return false;
     // "Ends in 40TR" by itself is the rest of a value, and "the card ending 4242" one that is known.
-    if (t === before[0] && /^end(?:s|ing)$/.test(word)) return false;
+    const isFirst =
+      t === before[0] || (t === before[1] && /^(?:and|then|it|und|y|et|e)$/.test(bare(before[0]!.text)));
+    if (isFirst && /^end(?:s|ing)$/.test(word)) return false;
     if (isNamed && OF.test(word)) isNamed = false;
     if (REFERENCE.has(word)) return !isNamed;
     if (word === '' || FILLS.has(word)) continue;
@@ -92,9 +105,10 @@ const NAMES_IT =
   /pass(?:word|wort|code|phrase)|contrase[ñn]a|mots? de passe|kennwort|wachtwoord|(?<!\p{L})(?:log-?in|zugangsdaten|credentials)(?!\p{L})/iu;
 /** "The one with dads email", "i know i know", "ask me again tonight": somebody speaks, and these are no value. */
 const SPEAKS =
-  /^(?:(?:the|same|das|der|die|la|el|le) (?:one|same|other|usual|gleiche|selbe|misma|mismo|même)|i|we|you|he|she|they|it|what|whatever|ask|found|ich|wir|er|sie|es|was|frag|yo|lo|que|je|il|elle|on) \S/iu;
+  /^(?:(?:the|same|das|der|die|la|el|le) (?:one|same|other|usual|gleiche|selbe|misma|mismo|même)|i|we|you|he|she|they|it|what|whatever|ask|found|ich|wir|er|sie|es|was|frag|yo|lo|que|je|il|elle|on|under|behind|beneath|unter|hinter|debajo|detrás|sous|derrière|sotto|dietro) \S/iu;
 /** Several words that say something of a secret or ask for one. */
 const isTalk = (value: string): boolean => {
+  if (isColumn(value)) return true;
   const words = tokens(value);
   if (words.length < 2) return false;
   if (REFERENCE.has(bare(words[0]!.text))) return true;
@@ -173,7 +187,8 @@ export function marks(
     for (const p of placesOf(text, value)) {
       if (own.some((x) => x.start <= p.start && p.end <= x.end) || holds(closed, p)) continue;
       if (taken.some((x) => x.start <= p.start && p.end <= x.end)) continue;
-      if (isReference(list.filter((t) => t.end <= p.start))) continue;
+      // "Everybody gets into the room with walnut tree": a reference is a number.
+      if (hasDigit(value) && isReference(list.filter((t) => t.end <= p.start))) continue;
       own.push(p);
     }
   }

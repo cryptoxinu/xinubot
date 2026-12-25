@@ -192,7 +192,27 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
       continue;
     out.push(...behindName(blank, list, { from, to }, how, about).filter(isFree));
   }
+  if (how === 'ask' && about.isKnown === true) out.push(...inAList(blank, list));
   return together(blank, out.filter(isFree));
+}
+
+/** "Bank app: 448812. Email: tuliptree": where one line of a list has a value, the others have one too. */
+const IN_A_LIST = /(?<=^|[\n.,;]\s*)\p{L}[\p{L}' -]{1,30}:\s+(?=\S)/gu;
+function inAList(text: string, list: readonly Token[]): Token[] {
+  const labels = [...text.matchAll(IN_A_LIST)].map((m) => m.index + m[0].length);
+  if (labels.length < 2) return [];
+  return labels.flatMap((start) => {
+    const from = list.findIndex((t) => t.start >= start);
+    if (from < 0 || isOpen(text, list, from, 'ask') || isRemark(list, from)) return [];
+    let to = from;
+    while (
+      to + 1 < list.length &&
+      !endsClause(list[to]!) &&
+      !text.slice(list[to]!.end, list[to + 1]!.start).includes('\n')
+    )
+      to++;
+    return to - from < MOST_WORDS ? [span(list, from, to)] : [];
+  });
 }
 
 /** Places side by side are one. */

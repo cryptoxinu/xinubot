@@ -62,10 +62,15 @@ function sentences(text: string, list: readonly Token[]): Found[] {
 }
 /** "Kept in the red folder", "one of the usual ones", "whatever the kids picked", "way too long", "one word". */
 const REMARKS =
-  /^(?:(?:one|some|all|part|kept|written|hidden|stuck|\p{L}{2,}ed|notiert|gespeichert|\p{L}*geschrieben|escrit[oa]|guardad[oa]|noté|écrit) (?:in|on|at|under|behind|near|next|of|inside|to|by|as|auf|im|unter|hinter|bei|en|debajo|sur|sous|dans)(?!\p{L})|(?:what|who|which|where|when)ever(?!\p{L})|(?:aus|von|from|de|desde) (?:dem|der|meinem|the|my|la|el|mi) |(?:saved|stored|gespeichert\p{L}*|guardad[oa]|enregistré)(?![\p{L}\d])|(?:way|far|much|so|de la|la de) (?:too|more|less|siempre)(?!\p{L})|(?:one|two|three|a single|ein|una?) (?:words?|wort|palabra)$)/iu;
+  /^(?:(?:one|some|all|part|kept|written|hidden|stuck|\p{L}{2,}ed|notiert|gespeichert|\p{L}*geschrieben|escrit[oa]|guardad[oa]|noté|écrit) (?:in|on|at|under|behind|near|next|of|inside|to|by|as|auf|im|unter|hinter|bei|en|debajo|sur|sous|dans)(?!\p{L})|(?:what|who|which|where|when)ever(?!\p{L})|(?:bei|chez) \p{L}|(?:aus|von|from|de|desde) (?:dem|der|meinem|the|my|la|el|mi) |(?:saved|stored|gespeichert\p{L}*|guardad[oa]|enregistré)(?![\p{L}\d])|(?:way|far|much|so|de la|la de) (?:too|more|less|siempre)(?!\p{L})|(?:one|two|three|a single|ein|una?) (?:words?|wort|palabra)$)/iu;
+/** "password_hash", "login_id": the name of a field in a program. */
+export const isColumn = (value: string): boolean =>
+  /^[a-z]+(?:_[a-z]+)*_(?:hash|digest|salt|id|at|min|max|count|len|length|type|field|column|name|reset|policy)$/i.test(
+    value,
+  );
 /** What somebody says of a password in the place where it could stand. */
 export const isRemark = (value: string): boolean =>
-  REMARKS.test(value) || tokens(value).every((t) => NAMES_THEM.has(bare(t.text)));
+  REMARKS.test(value) || isColumn(value) || tokens(value).every((t) => NAMES_THEM.has(bare(t.text)));
 const FIRST =
   /^(?:always|never|still|now|just|only|also|immer|nie|noch|siempre|nunca|toujours|jamais|sempre|mai)$/;
 const isJudged = (w: string): boolean =>
