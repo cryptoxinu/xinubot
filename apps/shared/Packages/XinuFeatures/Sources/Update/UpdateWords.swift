@@ -105,12 +105,15 @@ struct UpdateLook: Equatable {
 
   /// Nothing but this page answers.
   private static func rescue(_ status: UpdateStatus) -> UpdateLook {
-    let why = status.state?.reason.map(reason) ?? ""
+    let code = status.state?.reason
+    let why =
+      code == "disk_low"
+      ? "The disk of your Mac is full, so make room on it." : code.map(reason) ?? ""
     return UpdateLook(
       title: "Xinu Bot does not come up",
       text: [
         why,
-        "Your bots are stopped and nothing of yours was changed. Your Mac tries again by itself, with longer and longer pauses.",
+        "Your bots are stopped, and your data stays as it is. Your Mac tries again by itself, with longer and longer pauses.",
       ].filter { !$0.isEmpty }.joined(separator: " "),
       tone: .warn, symbol: "exclamationmark.triangle")
   }

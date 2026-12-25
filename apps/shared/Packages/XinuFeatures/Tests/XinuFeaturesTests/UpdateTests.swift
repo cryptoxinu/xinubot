@@ -158,7 +158,7 @@ import XinuSync
     status.state = UpdateState(state: .rescue, at: 1, version: "1.1.0", reason: "disk_low")
     for link in [LinkState.live, .updateWaits] {
       #expect(look(link).title == "Xinu Bot does not come up" && look(link).step == nil)
-      #expect(look(link).text?.hasPrefix("There was no room") == true)
+      #expect(look(link).text?.hasPrefix("The disk of your Mac is full") == true)
       #expect(look(link).tone == .warn)
     }
     status.state = UpdateState(state: .wentBack, at: 1, version: "1.1.0", reason: "not_good")
