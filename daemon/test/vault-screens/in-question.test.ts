@@ -86,7 +86,7 @@ test('question.not_me: "This was not me" throws the password away, and the card 
   assert.notEqual(item?.state, 'pending_same');
   const lines = told(x);
   const thrown =
-    'Thrown away: another value that it gave for one thing in your vault. Yours was in use all the time.';
+    'Thrown away: what it gave as another value for one thing in your vault. Yours stayed in use.';
   assert.ok(lines.includes(thrown), lines.join('\n'));
   // What is new came from it as well, and the owner looks at it.
   assert.equal(shed?.kind, 'code');
@@ -99,4 +99,67 @@ test('question.undo: undoing a later password of the owner never brings one of t
   const { messageId } = await x.say(thread, login(LATER));
   await x.phone.change('POST', `/vault/items/${only(x).id}/put-back`, { messageId });
   assert.deepEqual([only(x).version, only(x).versions, password(x)], [1, [1, 2], OWN]);
+});
+
+/** The bot gives the login the name that this device said for it, in the talk that the login was given in. */
+async function named(x: VaultLab, thread: string, by: ScriptedDevice, title: string, person?: string) {
+  const { messageId } = await x.say(thread, `call it ${title}, it belongs to ${person ?? 'us'}`, by);
+  const it = { item: only(x).id, threadId: thread, messageId, title };
+  return x.g.host.store.tx((tx) =>
+    x.g.host.port('vault').rename(tx, { ...it, ...(person === undefined ? {} : { person }) }),
+  );
+}
+const name = (x: VaultLab): unknown[] => [only(x).title, only(x).person];
+const waiting = (x: VaultLab): unknown => x.g.rows('SELECT held_names FROM vault_items')[0]?.['held_names'];
+
+test('question.name: a name from a device in question waits, and "It was me" gives it to the item', async (t) => {
+  const { x, mac, thread } = await given(t);
+  const before = name(x);
+  const shown = await named(x, thread, mac, 'Heron films', 'Dana');
+  assert.deepEqual([name(x), shown.title], [before, before[0]]);
+  await isTheirs(x, mac);
+  assert.deepEqual([name(x), waiting(x)], [['Heron films', 'Dana'], null]);
+  // Its password was put in force as well, and it is a device like any other now.
+  assert.equal(password(x), THEIRS);
+  await named(x, thread, mac, 'Films');
+  assert.deepEqual(name(x), ['Films', 'Dana']);
+});
+
+test('question.name_later: a name that the owner gave after it stays, and one of the owner alone is never changed', async (t) => {
+  const { x, mac, thread } = await given(t);
+  await named(x, thread, mac, 'Heron films', 'Dana');
+  await named(x, thread, x.phone, 'Our films');
+  await isTheirs(x, mac);
+  assert.deepEqual([name(x), waiting(x)], [['Our films', 'Dana'], null]);
+
+  const two = await given(t);
+  await named(two.x, two.thread, two.mac, 'Heron films');
+  two.x.g.host.store.tx((tx) => tx.prepare("UPDATE vault_items SET title_by = 'owner'").run([]));
+  const before = name(two.x);
+  await isTheirs(two.x, two.mac);
+  assert.deepEqual([name(two.x), waiting(two.x)], [before, null]);
+});
+
+test('question.name_not_me: "This was not me" throws the name away, and its words name nothing afterwards', async (t) => {
+  const { x, mac, thread } = await given(t);
+  const before = name(x);
+  await named(x, thread, mac, 'Heron films', 'Dana');
+  const { messageId } = await x.say(thread, 'call it Pike films', mac);
+  await x.phone.answer(cardOf(x, mac), NOT_ME);
+  assert.deepEqual([name(x), waiting(x)], [before, null]);
+  const lines = told(x);
+  const thrown = 'Thrown away: what it gave as another name for one thing in your vault. Yours stayed.';
+  assert.ok(lines.includes(thrown), lines.join('\n'));
+  const late = { item: only(x).id, threadId: thread, messageId, title: 'Pike films' };
+  assert.throws(() => x.g.host.store.tx((tx) => x.g.host.port('vault').rename(tx, late)), {
+    code: 'not_found',
+  });
+});
+
+test('question.forget: with the item goes the name that waited for it', async (t) => {
+  const { x, mac, thread } = await given(t);
+  await named(x, thread, mac, 'Heron films');
+  assert.notEqual(waiting(x), null);
+  await x.phone.change('POST', `/vault/items/${only(x).id}/forget`);
+  assert.equal(waiting(x), null);
 });

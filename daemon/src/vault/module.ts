@@ -103,15 +103,20 @@ const NOBODY_OPENS =
 const notOpened = (n: number): string =>
   `${n === 1 ? '1 item' : `${n} items`} of the vault cannot be opened on this Mac, so I left ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'it is' : 'they are'}. This happens after a backup of another Mac was read back.`;
 
-/** For the owner, of values that a device gave which was never theirs. */
-const saidOf = (n: number): string[] =>
-  n === 0
-    ? []
-    : [
-        n === 1
-          ? 'Thrown away: another value that it gave for one thing in your vault. Yours was in use all the time.'
-          : `Thrown away: other values that it gave for ${n} things in your vault. Yours were in use all the time.`,
-      ];
+/** For the owner, of what a device gave which was never theirs. */
+const saidOf = ({ values, names }: ReturnType<typeof throwAway>): string[] => {
+  const things = (n: number): string => (n === 1 ? 'one thing' : `${n} things`);
+  return [
+    ...(values === 0
+      ? []
+      : [
+          `Thrown away: what it gave as another value for ${things(values)} in your vault. Yours stayed in use.`,
+        ]),
+    ...(names === 0
+      ? []
+      : [`Thrown away: what it gave as another name for ${things(names)} in your vault. Yours stayed.`]),
+  ];
+};
 
 /** The part of the daemon that keeps the vault between messages. What takes a value in is the gateway's `Intake`. */
 export function vaultModule(): DaemonModule {

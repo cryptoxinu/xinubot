@@ -136,7 +136,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   },
   {
     name: `vault_items.title vault_items.person vault_items.places vault_items.hint vault_items.plain
-           vault_items.choice_body vault_items.signed_scope`.replace(/\s+/g, ' '),
+           vault_items.choice_body vault_items.signed_scope vault_items.held_names`.replace(/\s+/g, ' '),
     ...{ table: 'vault_items', kind: 'vault', ids: 'itm_', key: 'x.id', at: 'x.created_at' },
     goes: `SELECT item_id AS ref FROM vault_versions WHERE 'vlv:' || item_id || ':' || version IN ${REFS}
              UNION SELECT item_id FROM vault_takes WHERE 'vlt:' || source || ':' || item_id IN ${REFS}

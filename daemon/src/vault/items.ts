@@ -331,27 +331,91 @@ export function countsNow(t: Tx, device: string, o: { audit: AuditSink; clock: C
       body: { item, kind: String(x['kind']), by: 'owner', what: 'version', version },
     });
   }
+  for (const its of withNames(t, [device])) {
+    const [item, { [device]: name = {}, ...others }] = [String(its['id']), namesOf(its)];
+    keepNames(t, item, others);
+    // A name that the owner gave is nobody's to change.
+    const title = its['title_by'] === 'owner' ? undefined : name.title;
+    if (title === undefined && name.person === undefined) continue;
+    nameIt(t, its, { title, person: name.person }, o.clock);
+    o.audit.append(t, {
+      kind: 'vault',
+      body: { item, kind: String(its['kind']), by: 'owner', what: 'renamed' },
+    });
+  }
 }
 
-/** The owner has said that these devices were never theirs: what they gave beside a value is gone. For how many items? */
-export function throwAway(t: Tx, devices: readonly string[], o: { audit: AuditSink; clock: Clock }): number {
+/** The owner has said that these devices were never theirs: the values and names that waited are gone. For how many? */
+export function throwAway(
+  t: Tx,
+  devices: readonly string[],
+  o: { audit: AuditSink; clock: Clock },
+): { values: number; names: number } {
   const held = 'held_by IN (SELECT value FROM json_each(?))';
-  const its = t
+  const given = t
     .prepare(
       `SELECT id, kind, version FROM vault_items WHERE id IN (SELECT item_id FROM vault_versions WHERE ${held}) ORDER BY id`,
     )
     .all([JSON.stringify(devices)]);
   t.prepare(`DELETE FROM vault_versions WHERE ${held}`).run([JSON.stringify(devices)]);
-  for (const x of its) {
-    const [item, version] = [String(x['id']), Number(x['version'])];
-    // The same one as before. Only what waited beside it is no more.
-    inForce(t, item, version);
-    o.audit.append(t, {
-      kind: 'vault',
-      body: { item, kind: String(x['kind']), by: 'owner', what: 'thrown_away', version },
-    });
+  // The same one as before. Only what waited beside it is no more.
+  for (const x of given) inForce(t, String(x['id']), Number(x['version']));
+  const named = withNames(t, devices);
+  for (const x of named)
+    keepNames(
+      t,
+      String(x['id']),
+      Object.fromEntries(Object.entries(namesOf(x)).filter(([device]) => !devices.includes(device))),
+    );
+  for (const x of new Map([...given, ...named].map((x) => [x['id'], x])).values()) {
+    const [item, kind, version] = [String(x['id']), String(x['kind']), Number(x['version'])];
+    o.audit.append(t, { kind: 'vault', body: { item, kind, by: 'owner', what: 'thrown_away', version } });
   }
-  return its.length;
+  return { values: given.length, names: named.length };
+}
+
+/** The names that devices gave while the owner was still asked about them, by the device (R-541). */
+type HeldNames = Record<string, Pick<Rename, 'title' | 'person'>>;
+const namesOf = (its: Row): HeldNames =>
+  its['held_names'] === null ? {} : parsed<HeldNames>(its['held_names']);
+const withNames = (r: Reader, devices: readonly string[]): Row[] =>
+  r
+    .prepare(
+      `SELECT * FROM vault_items i WHERE EXISTS (SELECT 1 FROM json_each(i.held_names)
+         WHERE key IN (SELECT value FROM json_each(?))) ORDER BY id`,
+    )
+    .all([JSON.stringify(devices)]);
+function keepNames(t: Tx, item: string, names: HeldNames): void {
+  const left = Object.entries(names).filter(([, n]) => n.title !== undefined || n.person !== undefined);
+  t.prepare('UPDATE vault_items SET held_names = ? WHERE id = ?').run([
+    ...[left.length === 0 ? null : JSON.stringify(Object.fromEntries(left)), item],
+  ]);
+}
+
+/** Names an item, and tells the clients. What waited in the place of these names has been overtaken. */
+function nameIt(
+  t: Tx,
+  its: Row,
+  { title, person }: { title?: string | undefined; person?: string | undefined },
+  clock: Clock,
+): VaultChip {
+  const item = String(its['id']);
+  t.prepare(
+    `UPDATE vault_items SET title_by = iif(?1 IS NULL, title_by, 'model'), title = ifnull(?1, title),
+       person = ifnull(?2, person), updated_at = ?3 WHERE id = ?4`,
+  ).run([title ?? null, person ?? null, clock.now(), item]);
+  const waiting = Object.entries(namesOf(row(t, item) ?? its)).map(([device, n]) => [
+    device,
+    {
+      ...(title !== undefined || n.title === undefined ? {} : { title: n.title }),
+      ...(person !== undefined || n.person === undefined ? {} : { person: n.person }),
+    },
+  ]);
+  keepNames(t, item, Object.fromEntries(waiting) as HeldNames);
+  const shown = chip(t, item) ?? moved();
+  const version = Number(row(t, item)?.['version']);
+  t.append({ type: 'vault.changed', payload: { chip: shown, version } });
+  return shown;
 }
 
 /** Ten are kept, whatever their age the one in force, and each that a message or a card still names. */
@@ -477,7 +541,7 @@ function drop(t: Tx, item: string): void {
   t.prepare(
     `UPDATE vault_items SET title = '', person = NULL, places = '[]', hint = '{}', plain = '{}', choice = 'ask',
        choice_body = NULL, choice_key_id = NULL, choice_signature = NULL, card_limit = NULL, seen_by = NULL,
-       readable = NULL, signed_scope = NULL, state = 'removed',
+       readable = NULL, signed_scope = NULL, held_names = NULL, state = 'removed',
        -- Until Xinu Host has its mark that nothing is chosen for this id any more.
        choice_state = 'closing' WHERE id = ?`,
   ).run([item]);
@@ -664,14 +728,16 @@ const stoodIn = (r: Reader, item: string, threadId: string): boolean =>
 /**
  * A better name for an item, as the owner said it in a message: "that's my wife's card" (rule 16). Every word of it
  * stands in that message, which is the owner's own. Nothing else of an item is a model's to change, no item of another
- * thread, and no name that the owner gave it.
+ * thread, and no name that the owner gave it. A name from a device that the owner is still asked about waits like a value
+ * from it (R-541): the chip that comes back shows the one in force.
  */
 export function rename(t: Tx, o: Rename & { clock: Clock; audit: AuditSink }): VaultChip {
   const its = row(t, o.item);
   const said = t
     .prepare(
-      `SELECT m.blocks FROM messages m JOIN threads th ON th.id = m.thread_id
-       WHERE m.id = ? AND m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND th.space = ?`,
+      `SELECT m.blocks, d.id AS held_by FROM messages m JOIN threads th ON th.id = m.thread_id
+         LEFT JOIN devices d ON d.id = m.device_id AND d.is_owners = 0
+       WHERE d.disowned_at IS NULL AND m.id = ? AND m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND th.space = ?`,
     )
     .get([o.messageId, o.threadId, String(its?.['space'])]);
   if (its === undefined || said === undefined || !stoodIn(t, o.item, o.threadId))
@@ -681,24 +747,26 @@ export function rename(t: Tx, o: Rename & { clock: Clock; audit: AuditSink }): V
   for (const name of [o.title, o.person])
     for (const word of (name ?? '').toLowerCase().match(/[\p{L}\d]+/gu) ?? [])
       if (!words.has(word)) throw new XinuError('invalid_argument', 'the owner did not say this name');
-  const title = o.title === undefined ? null : t.clean(atMost(o.title.trim(), 200));
-  if (title === '') throw new XinuError('invalid_argument', 'an item has a name');
-  const person = o.person === undefined ? null : t.clean(atMost(o.person.trim(), 200));
-  t.prepare(
-    `UPDATE vault_items SET title_by = iif(?1 IS NULL, title_by, 'model'), title = ifnull(?1, title),
-       person = ifnull(?2, person), updated_at = ?3 WHERE id = ?4`,
-  ).run([title, person, o.clock.now(), o.item]);
+  const cleaned = (name: string): string => t.clean(atMost(name.trim(), 200));
+  const name = {
+    ...(o.title === undefined ? {} : { title: cleaned(o.title) }),
+    ...(o.person === undefined ? {} : { person: cleaned(o.person) }),
+  };
+  if (name.title === '') throw new XinuError('invalid_argument', 'an item has a name');
+  const heldBy = said['held_by'];
   const body = {
     item: o.item,
     kind: String(its['kind']),
     by: 'model',
     what: 'renamed',
     message: o.messageId,
+    ...(heldBy === null ? {} : { waits: true }),
   };
   o.audit.append(t, { kind: 'vault', body });
-  const shown = chip(t, o.item) ?? moved();
-  t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(its['version']) } });
-  return shown;
+  if (heldBy === null) return nameIt(t, its, name, o.clock);
+  const names = namesOf(its);
+  keepNames(t, o.item, { ...names, [String(heldBy)]: { ...names[String(heldBy)], ...name } });
+  return chip(t, o.item) ?? moved();
 }
 /** The words that the owner wrote or said, without what they copied. */
 function ownWords(blocks: readonly MessageBlock[]): Set<string> {

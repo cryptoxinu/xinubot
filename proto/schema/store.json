@@ -1475,6 +1475,7 @@
         "choice_state": { "type": "text", "values": ["held", "closing", "asked"], "mark": "metadata" },
         "choice_asked": { "type": "integer", "mark": "metadata" },
         "signed_scope": { "type": "json", "optional": true, "mark": "content" },
+        "held_names": { "type": "json", "optional": true, "mark": "content" },
         "card_limit": { "type": "json", "optional": true, "mark": "metadata" },
         "state": {
           "type": "text",
