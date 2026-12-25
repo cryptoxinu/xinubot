@@ -15,7 +15,13 @@ const [OLD, NEW, THEIRS] = ['marmaladejar7', 'plumcustard9', 'kettledrum55'];
 async function fares(t: Parameters<typeof teachDay>[0]) {
   const d = await teachDay(t, {
     writes: () => FARES,
-    chat: decidesBy((words) => ({ as: /undo|back/iu.test(words) ? 'undo' : 'task' })),
+    chat: decidesBy((words) =>
+      /undo|back/iu.test(words)
+        ? { as: 'undo' }
+        : /also/iu.test(words)
+          ? { as: 'task_rule', task: 'award-fares' }
+          : { as: 'task' },
+    ),
   });
   const thread = await d.thread();
   const send = async (words: string, blocks?: Json): Promise<string[]> => {
@@ -102,6 +108,19 @@ test('vault.replaced: a password that takes the place of another is always said,
   assert.match(back.join(), /What you had in the vault before holds again/);
   assert.equal(items()[0]?.version, item.version);
   assert.ok(d.task('award-fares') !== null);
+});
+
+test('undo.together: one message changed a password and a task, and one undo takes back both and says so (TK-29)', async (t) => {
+  const { d, send, items, item } = await fares(t);
+  const before = d.task('award-fares');
+  await send(`Change Award fares: the password is now ${NEW} and also look at Kestrel.`);
+  assert.equal(items()[0]?.version, item.version + 1);
+  assert.match(JSON.stringify(d.task('award-fares')), /Kestrel/);
+  const back = (await send('Undo that.')).join();
+  assert.deepEqual(items(), [item]);
+  assert.deepEqual(d.task('award-fares'), before);
+  assert.match(back, /\*\*Award fares\*\* is as it was before\./);
+  assert.match(back, /What you had in the vault before holds again\./);
 });
 
 test('vault.replaced: only the newest value is taken back', async (t) => {

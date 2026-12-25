@@ -5,6 +5,7 @@ import { type Act, readAct, spelled } from './acts.ts';
 import * as cue from './cues.ts';
 import { STAND_IN, spokenPlainly } from './spoken.ts';
 import { dictatedIn } from './dictated.ts';
+import { mayTakeBack } from './taking-back.ts';
 import { bare, certain, goesOn, isDoubtful, isSmallTalk } from './sure.ts';
 import { read as aboutModels } from '../../model-control/words.ts';
 
@@ -29,6 +30,8 @@ export interface Around {
   rules?: readonly KnownRule[];
   /** Something stands beside these words that they can speak of: what was pasted, quoted or attached with them. */
   hasMore?: boolean;
+  /** The message before announced a text for somebody else, and this can be it. */
+  isAnnounced?: boolean;
 }
 export interface KnownRule {
   home: Extract<Home, 'task_rule' | 'bot_rule' | 'all_bots_rule'>;
@@ -438,6 +441,8 @@ export interface ReadStatement extends Reading {
   start: number;
   end: number;
   home: Home;
+  /** It may be a part of a text for somebody else. */
+  mayBeText?: true;
 }
 /** A sentence that the model that answers has to read, since code does not know whether it is meant for good. */
 export interface Doubt {
@@ -447,6 +452,8 @@ export interface Doubt {
   end: number;
   /** What code would take it for, if anything. */
   guess?: ReadStatement;
+  /** It may be a part of a text for somebody else, and the model is told so. */
+  mayBeText?: true;
 }
 /** The first words of a sentence that go on with the task before it. */
 const GOES_ON =
@@ -470,7 +477,7 @@ export function readMessage(
   const doubts: Doubt[] = [];
   const to = addressedTo(words, around.tasks ?? []);
   let recent = around.recent ?? null;
-  let isClouded = around.hasMore === true;
+  let isClouded = around.hasMore === true || around.isAnnounced === true;
   const dictated = to === null ? dictatedIn(words) : [];
   const sentences = sentencesIn(words);
   const isAlone = sentences.filter((s) => !isSmallTalk(words.slice(s.start, s.end))).length < 2;
@@ -479,11 +486,11 @@ export function readMessage(
     if (isOpening) continue;
     const start = to === null ? s.start : Math.max(s.start, to.start);
     const text = words.slice(start, s.end);
-    const at = { start, end: s.end };
-    if (dictated.some((d) => d.start < s.end && s.start < d.end)) {
-      isClouded = true;
-      continue;
-    }
+    const inText = dictated.filter((d) => d.start < s.end && s.start < d.end);
+    if (inText.length > 0) isClouded = true;
+    if (inText.some((d) => d.isSure)) continue;
+    const mayBeText = inText.length > 0 || around.isAnnounced === true ? { mayBeText: true as const } : {};
+    const at = { start, end: s.end, ...mayBeText };
     const reading = to === null ? readSentence(text, { ...around, recent }) : changeOf(text, around, to.task);
     const last = statements.at(-1);
     const joins = to === null && last?.home === 'task' && words.slice(last.end, start).trim() === '';
@@ -542,6 +549,8 @@ function maySayMore(sentence: string, around: Around): boolean {
   const said = bare(sentence);
   if (said === '') return false;
   if (LASTING.test(said)) return true;
+  // "I misspoke, no German.": it can only be of what was answered just now.
+  if (around.fresh === true && mayTakeBack(said)) return true;
   const tasks = around.tasks ?? [];
   const isOfTask =
     around.recent != null || namedTask(said, tasks) !== null || tasksAt(said, tasks).length > 0;

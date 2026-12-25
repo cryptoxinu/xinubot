@@ -26,6 +26,8 @@ export interface Said {
   masked: { start: number; end: number }[];
   /** With them came something that was pasted, quoted or attached, which they can speak of. */
   hasMore?: true;
+  /** The message before it announced a text for somebody else: this one is that text, or may be. */
+  announced?: 'sure' | 'maybe';
 }
 const MASK = '•';
 type TextBlock = Extract<MessageBlock, { type: 'text' }>;
@@ -93,7 +95,7 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   if (ids.length === 0) return NOT_THEIRS();
   const rows = r
     .prepare(
-      `SELECT m.id, m.n, m.blocks FROM messages m
+      `SELECT m.id, m.n, m.created_at, m.blocks FROM messages m
          JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac')
          LEFT JOIN runs x ON x.id = m.run_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
@@ -105,19 +107,21 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   if (rows.length < ids.length) return NOT_THEIRS();
   return rows.map((m) => {
     const said = saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]);
-    // "Translate my next message into French.": then this one is that text, and no word of it is for the bot.
-    return isAnnounced(r, threadId, Number(m['n']))
-      ? { ...said, words: said.words.replace(/\S/g, ' '), items: [], masked: [] }
-      : said;
+    const announced = announcedBefore(r, threadId, { n: Number(m['n']), at: Number(m['created_at']) });
+    return announced === null ? said : { ...said, announced };
   });
 }
-function isAnnounced(r: Reader, threadId: string, n: number): boolean {
+/** So long after it, a message is no longer the text that the one before it spoke of. */
+const NEXT_MS = 60 * 60_000;
+/** "Translate my next message into French.": then this one is that text. Nothing of it is taken away for that. */
+function announcedBefore(r: Reader, threadId: string, m: { n: number; at: number }): 'sure' | 'maybe' | null {
   const before = r
     .prepare(
-      "SELECT id, blocks FROM messages WHERE thread_id = ? AND n < ? AND role = 'owner' ORDER BY n DESC LIMIT 1",
+      `SELECT id, blocks FROM messages WHERE thread_id = ? AND n < ? AND role = 'owner' AND created_at > ?
+       ORDER BY n DESC LIMIT 1`,
     )
-    .get([threadId, n]);
-  if (before === undefined) return false;
+    .get([threadId, m.n, m.at - NEXT_MS]);
+  if (before === undefined) return null;
   const said = saidIn(String(before['id']), JSON.parse(String(before['blocks'])) as MessageBlock[]);
-  return said.hasMore !== true && announcesText(said.words);
+  return said.hasMore === true ? null : announcesText(said.words);
 }

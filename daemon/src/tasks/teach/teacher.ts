@@ -80,7 +80,7 @@ export class Teacher {
       tasks: tasks.map(known),
       recent: last.task,
       last: last.receipt === null ? (last.task === null ? null : ('task' as const)) : last.home,
-      fresh: last.receipt !== null && last.isFresh,
+      fresh: last.isFresh,
       rules: [
         ...tasks.flatMap((t) =>
           t.rules.map((x): KnownRule => ({ home: 'task_rule', task: t.name, words: x.words })),
@@ -90,7 +90,10 @@ export class Teacher {
     };
     const doubts: Doubted[] = [];
     const statements = said.flatMap((s) => {
-      const read = readMessage(s.words, { ...around, hasMore: s.hasMore === true });
+      const read = readMessage(s.words, {
+        ...around,
+        ...{ hasMore: s.hasMore === true, isAnnounced: s.announced !== undefined },
+      });
       const { messageId } = s;
       doubts.push(...read.doubts.map((d) => ({ ...d, messageId, words: s.words.slice(d.start, d.end) })));
       return withKept(s, read.statements).flatMap((x): Placed[] => {
@@ -109,8 +112,9 @@ export class Teacher {
         // the sentence says nothing beside that.
         const takers = tasks.filter((t) => to.includes(t.name));
         const sure =
-          (isOnlyGiven && x.sure) ||
-          (!isDoubtful(words, bare(words)) && leftOver(words, takers, items) === 0);
+          x.mayBeText !== true &&
+          ((isOnlyGiven && x.sure) ||
+            (!isDoubtful(words, bare(words)) && leftOver(words, takers, items) === 0));
         const [only] = to;
         const guess: ReadStatement = {
           ...{ home: 'task_rule', sure, start: x.start, end: x.end },
@@ -253,6 +257,7 @@ export class Teacher {
     const blocks = replies.flatMap((r): MessageBlock[] => [
       ...(r.text === '' ? [] : [{ type: 'text' as const, text: r.text }]),
       ...(r.receipt === undefined ? [] : [r.receipt]),
+      ...(r.more ?? []),
     ]);
     if (blocks.length === 0) return;
     t.putMessage({
@@ -260,7 +265,8 @@ export class Teacher {
     });
   }
   #tell(t: Tx, w: Pick<Where, 'bot' | 'threadId'>, replies: readonly Reply[], messageId?: string): void {
-    for (const { receipt } of replies) saved(t, w, receipt, messageId);
+    for (const { receipt, more = [] } of replies)
+      for (const x of [receipt, ...more]) saved(t, w, x, messageId);
   }
 
   // Before the first request of a run.
@@ -299,7 +305,11 @@ export class Teacher {
           throw new XinuError('not_found', 'this bot has no task of that name');
         const isFromOutside = isTainted(r, w.threadId);
         const known = taughtOf(r, ask.messageIds).filter((x) => x.state === 'done' || x.state === 'asked');
-        const todo = read.said.flatMap((s) => meantIn(s, read.statements, known, ask, isFromOutside));
+        const todo = read.said.flatMap((s) =>
+          meantIn(s, read.statements, known, ask, isFromOutside).map((x): Placed =>
+            s.announced === 'sure' ? { ...x, asks: true } : x,
+          ),
+        );
         return { said: read.said, todo, device: deviceOf(r, ask.messageIds.at(-1) ?? '') };
       });
       const at = { ...w, deviceId: seen.device ?? w.deviceId };
@@ -341,7 +351,7 @@ export class Teacher {
       if (done.some((d) => d.start < s.end && s.start < d.end)) continue;
       // What code doubts counts when the reading of the memory pass says so too: it has read the same words. It never
       // takes anything away so, and where text from outside was read the owner says it or taps it (R-529).
-      const mayAgree = s.act === undefined && !isFromOutside;
+      const mayAgree = s.act === undefined && !isFromOutside && s.mayBeText !== true;
       const agreed =
         mayAgree &&
         !pointsAtWork(wordsAt(said, s)) &&
@@ -518,8 +528,11 @@ function meantIn(
   const all = sentencesIn(s.words);
   if (sentence !== undefined && all[sentence - 1] === undefined)
     throw new XinuError('invalid_argument', `that message has ${all.length} sentences`);
-  // A text for somebody else teaches nothing, whoever says that it does.
-  const taken = [...known.filter((k) => k.messageId === s.messageId), ...dictatedIn(s.words)];
+  // A text for somebody else teaches nothing, whoever says that it does. What only may be one, the model decides.
+  const taken = [
+    ...known.filter((k) => k.messageId === s.messageId),
+    ...dictatedIn(s.words).filter((d) => d.isSure),
+  ];
   const isNew = (x: { start: number; end: number }): boolean =>
     !taken.some((k) => k.start < x.end && x.start < k.end);
   const wanted = (sentence === undefined ? all : all.slice(sentence - 1, sentence)).filter(isNew);
@@ -533,7 +546,8 @@ function meantIn(
     as === undefined ||
     (x.home === HOME_OF[as].home && x.act === HOME_OF[as].act) ||
     (x.act !== undefined && x.act === HOME_OF[as].act);
-  if (isFromOutside) {
+  // What an undo is of is held against the owner's words where it is done, whatever form they have.
+  if (isFromOutside && as !== 'undo') {
     // A page can talk a model into it. Then the owner's own words have to say it (SEC-362), and they tap (R-529).
     const own = ours.filter(isAs);
     if (own.length > 0) return own;
@@ -565,7 +579,7 @@ function meantIn(
   };
   if (ours.length > 0) return ours.map(read);
   // Nothing in the words speaks for a home, and the model says that they teach: then it is all of them that do.
-  const free = wanted.filter((x) => !s.words.slice(x.start, x.end).trimEnd().endsWith('?'));
+  const free = wanted.filter((x) => as === 'undo' || !s.words.slice(x.start, x.end).trimEnd().endsWith('?'));
   const [first, last] = [free[0], free.at(-1)];
   if (first === undefined || last === undefined) return [];
   return [

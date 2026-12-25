@@ -53,7 +53,7 @@ import {
   titlesIn,
   withoutTitles,
 } from './keep-parts.ts';
-import { type Last, type Receipt, lastOf } from './last.ts';
+import { type Last, type LastChange, type Receipt, lastOf } from './last.ts';
 import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
 import { type Places, type Proposal, madeOf } from './proposal.ts';
 import { learntLine, listed } from './receipt.ts';
@@ -90,11 +90,15 @@ export interface Placed extends ReadStatement {
   messageId: string;
   /** Items of the vault that a task gets a reference to, and the tasks that can be meant. */
   gives?: { items: KeptItem[]; tasks: string[] };
+  /** Whoever wants it, the owner taps for it first: they had said that these words are for somebody else. */
+  asks?: true;
 }
 /** What the bot says, what stands under it, and what it asks. */
 export interface Reply {
   text: string;
   receipt?: Receipt;
+  /** Of an answer to more than one change. */
+  more?: Receipt[];
   ask?: Ask;
   home: Home;
   /** The id of the task. */
@@ -176,20 +180,21 @@ export class Keep {
 
   /**
    * Does what was planned, in the transaction that answers the owner. Where this chat has read text from outside, what
-   * code is not sure of, and all that takes something away, is a question first (R-529).
+   * code is not sure of, and all that takes something away, is a question first (R-529). So is what the owner had
+   * announced as a text for somebody else.
    */
   carryOut(
     t: Tx,
     w: Where,
     said: readonly Said[],
-    s: Pick<Placed, 'sure'>,
+    s: Pick<Placed, 'sure' | 'asks'>,
     doing: Doing,
     proposal: Proposal | null,
   ): Reply | null {
     if ('reply' in doing) return doing.reply;
     const { wish } = doing;
-    if (w.tapped !== true && (doing.asks === true || (!s.sure && isTainted(t, w.threadId))))
-      return this.#confirm(t, w, said, wish);
+    const asks = doing.asks === true || s.asks === true || (!s.sure && isTainted(t, w.threadId));
+    if (w.tapped !== true && asks) return this.#confirm(t, w, said, wish);
     try {
       return t.savepoint(() => this.#do(t, w, said, wish, proposal));
     } catch (e) {
@@ -248,6 +253,8 @@ export class Keep {
         if (id === undefined) return this.#said(t, () => this.undoRule(t, w, version), 'That rule');
         return this.#said(t, () => this.undo(t, w, id, version), task?.title ?? 'That');
       }
+      case 'undo_all':
+        return inOne(wish.of.flatMap((x) => this.#do(t, w, said, x, null) ?? []));
       case 'undo_value':
         return this.#said(
           t,
@@ -480,18 +487,30 @@ export class Keep {
       };
     return reply(whichRule(like, s.home));
   }
-  /** The same look at the words as before a removal, whoever says that they take something back (R-529). */
+  /**
+   * The same look at the words as before a removal, whoever says that they take something back (R-529). Right after the
+   * answer that changed something, words that take back in any way are of that change, and of all that it changed.
+   */
   #undo(
     r: Reader,
     w: Where,
     s: Pick<Placed, 'sure'>,
     words: string,
     task: TaskJson | null,
-    last: Pick<Last, 'receipt' | 'replaced'>,
+    last: Last,
   ): Doing | null {
     const isNamed = task !== null && namesIt([task], words, task.name);
-    const says = s.sure ? 'yes' : saysUndo(words, task === null ? [] : titlesIn([task]));
+    const { isFresh, together } = last;
+    const names = task === null ? [] : titlesIn([task]);
+    const says = s.sure ? 'yes' : saysUndo(words, { names, about: this.#aboutLast(r, w, together), isFresh });
     if (says === 'no') return null;
+    const isOfAll = !isNamed && (s.sure || isFresh);
+    if (isOfAll && together.length > 0) {
+      const of = together.map(undoOf);
+      const [first] = of;
+      const wish: Wish = of.length === 1 && first !== undefined ? first : { do: 'undo_all', of };
+      return says === 'ask' ? { wish, asks: true } : { wish };
+    }
     if (last.replaced !== null && !isNamed) {
       const wish: Wish = { do: 'undo_value', ...last.replaced };
       return says === 'ask' ? { wish, asks: true } : { wish };
@@ -500,8 +519,29 @@ export class Keep {
     if (doing === null || !('wish' in doing) || s.sure) return doing;
     const plain = spokenPlainly(words);
     const isOther = task !== null && !isNamed && task.id !== last.receipt?.task;
-    const isEnough = !this.#endsTask(r, w, doing.wish) || OF_A_TASK.test(plain) || UNLEARNS.test(plain);
+    const isOfLast = isFresh && task?.id === last.receipt?.task;
+    const isEnough =
+      isOfLast || !this.#endsTask(r, w, doing.wish) || OF_A_TASK.test(plain) || UNLEARNS.test(plain);
     return says === 'ask' || isOther || !isEnough ? { ...doing, asks: true } : doing;
+  }
+  /** What the last answer was about, in the owner's words: the lines of rules that came or went, a task, a value. */
+  #aboutLast(r: Reader, w: Pick<Where, 'bot' | 'space'>, together: readonly LastChange[]): string {
+    return together
+      .flatMap((x): string[] => {
+        if ('replaced' in x) {
+          const item = r.prepare('SELECT title FROM vault_items WHERE id = ?').get([x.replaced.item]);
+          return ['password code number login key', String(item?.['title'] ?? '')];
+        }
+        const { before, after } = this.#p.home().sides(r, x.receipt.version);
+        const [was, is] = [before, after].map((v) => rulesOf(v, w.bot, w.space).map((l) => l.words));
+        const lines = [...(was ?? []), ...(is ?? [])].filter((l) => was?.includes(l) !== is?.includes(l));
+        const tasks = [before, after].flatMap((v) => {
+          const task = x.receipt.task === undefined ? null : taskOf(v, w.bot, x.receipt.task);
+          return task === null ? [] : [task.title, ...task.sources.map((p) => p.label)];
+        });
+        return [...lines, ...tasks];
+      })
+      .join(' ');
   }
   /** Whether nothing is left of a task once this is taken back. */
   #endsTask(r: Reader, w: Pick<Where, 'bot'>, wish: Wish): boolean {
@@ -738,6 +778,29 @@ export class Keep {
 /** A task that is gone is looked for among so many changes when nobody says which one took it away. */
 const GONE_AMONG = 50;
 const WHICH_WORK = 'Which one do you mean? Say in a few words what I should do, and when.';
+const undoOf = (x: LastChange): Wish =>
+  'replaced' in x
+    ? { do: 'undo_value', ...x.replaced }
+    : {
+        ...{ do: 'undo', version: x.receipt.version },
+        ...(x.receipt.task === undefined ? {} : { task: x.receipt.task }),
+      };
+/** "Done. **Award fares** is as it was before. What you had in the vault before holds again." */
+function inOne(replies: readonly Reply[]): Reply | null {
+  const [first, ...others] = replies;
+  if (first === undefined) return null;
+  const receipts = replies.flatMap((x) => (x.receipt === undefined ? [] : [x.receipt]));
+  const [receipt, ...more] = receipts;
+  return {
+    ...replies.find((x) => x.task !== undefined),
+    ...{
+      home: first.home,
+      text: [first.text, ...others.map((x) => x.text.replace(/^Done\. /u, ''))].join(' '),
+    },
+    ...(receipt === undefined ? {} : { receipt }),
+    ...(more.length === 0 ? {} : { more }),
+  };
+}
 const holdsNoMore = (l: RuleLine): string =>
   `This holds no more: "${bare(voiced(l.home === 'all_bots_rule' ? forAll(l.words) : l.words))}".`;
 const placeOf = ({ messageId, start, end }: Span): Span => ({ messageId, start, end });

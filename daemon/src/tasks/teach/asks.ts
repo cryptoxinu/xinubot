@@ -16,7 +16,9 @@ export type Wish =
   | { do: 'drop_rule'; task?: string; rule: string }
   | { do: 'rename'; task: string; to: string }
   | { do: 'undo'; task?: string; version: string }
-  | { do: 'undo_value'; item: string; source: Source };
+  | { do: 'undo_value'; item: string; source: Source }
+  /** All that one answer changed. */
+  | { do: 'undo_all'; of: Wish[] };
 export interface Ask {
   prompt: string;
   options: Record<string, Wish>;
@@ -122,6 +124,8 @@ export function confirmed(
       );
     case 'undo_value':
       return ask('vault', 'Shall what you had in the vault before hold again?', 'Take the new one back');
+    case 'undo_all':
+      return ask('task', `Take all of the last changes back?${goes}`, 'Take them back');
     case 'rename':
       return ask('task', `Call ${title} "${wish.to}" from now on?`, 'Call it that');
     case 'learn':

@@ -16,7 +16,10 @@ export interface Last {
   task: string | null;
   /** The last thing that was said to have changed is a value of the vault: "undo that" is of it, and of no task. */
   replaced: Replaced | null;
+  /** All that the last answer changed, the newest first: one message can change a password and a task (TK-29). */
+  together: LastChange[];
 }
+export type LastChange = { receipt: Receipt & { version: string } } | { replaced: Replaced };
 /** After so many messages of the owner "that" means something else. */
 const NEAR = 6;
 
@@ -40,6 +43,15 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
     // A value that was put back already is no longer there to be taken back.
     .map((x) => ({ ...x, value: replacedIn(r, x.receipt) }))
     .filter((x) => x.value !== null || x.receipt.change !== 'replaced');
+  // One answer is all that was said between two messages of the owner.
+  const from = r
+    .prepare("SELECT max(n) AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND n < ?")
+    .get([threadId, Number(told[0]?.row['n'] ?? 0)])?.['n'];
+  const together = told
+    .filter((x) => Number(x.row['n']) > Number(from ?? 0))
+    .map((x): LastChange =>
+      x.value === null ? { receipt: x.receipt as Receipt & { version: string } } : { replaced: x.value },
+    );
   const replaced = told[0]?.value ?? null;
   const newest = replaced === null ? told[0] : undefined;
   const ran = r
@@ -49,26 +61,33 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
     )
     .get([threadId, bot]);
   const ranTask = ran !== undefined && Number(ran['n'] ?? 0) >= since ? String(ran['task']) : null;
+  /** Whether another run has answered since, or asked. */
+  const isFresh = (said: (typeof told)[number]['row']): boolean =>
+    r
+      .prepare(
+        `SELECT 1 AS n FROM messages WHERE thread_id = ?1 AND role = 'bot' AND n > ?2 AND run_id IS NOT ?3
+           AND NOT (?3 IS NULL AND n < (SELECT ifnull(min(n), 9e15) FROM messages
+             WHERE thread_id = ?1 AND role = 'owner' AND n > ?2))
+         UNION ALL SELECT 1 FROM cards WHERE thread_id = ?1 AND created_at >= ?4 AND run_id IS NOT ?3 LIMIT 1`,
+      )
+      // A card answers as well: "This talk uses second from now on" is what "take it back" speaks of then.
+      .get([threadId, Number(said['n']), said['run_id'] ?? null, Number(said['created_at'])]) === undefined;
   if (newest === undefined)
-    return { receipt: null, isFresh: false, home: ranTask === null ? null : 'task', task: ranTask, replaced };
+    return {
+      ...{ receipt: null, isFresh: told[0] !== undefined && isFresh(told[0].row) },
+      ...{ home: ranTask === null ? null : 'task', task: ranTask, replaced, together },
+    };
   const said = newest.row;
   const receipt = newest.receipt as Receipt & { version: string };
   const paths = findChange(r, receipt.version)?.paths ?? [];
   const home: Home =
     receipt.task !== undefined ? 'task' : paths.includes(STANDING) ? 'all_bots_rule' : 'bot_rule';
   const later = ranTask !== null && Number(ran?.['n']) > Number(said['n']);
-  const answered = r
-    .prepare(
-      `SELECT 1 AS n FROM messages WHERE thread_id = ?1 AND role = 'bot' AND n > ?2 AND run_id IS NOT ?3
-       UNION ALL SELECT 1 FROM cards WHERE thread_id = ?1 AND created_at >= ?4 AND run_id IS NOT ?3 LIMIT 1`,
-    )
-    // A card answers as well: "This talk uses second from now on" is what "take it back" speaks of then.
-    .get([threadId, Number(said['n']), said['run_id'] ?? null, Number(said['created_at'])]);
   return {
     receipt,
-    isFresh: answered === undefined,
+    isFresh: isFresh(said),
     home,
     task: later ? ranTask : (receipt.task ?? ranTask),
-    replaced: null,
+    ...{ replaced: null, together },
   };
 }

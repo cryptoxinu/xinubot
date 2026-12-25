@@ -99,11 +99,17 @@ export function doubtLines(
         : ` Perhaps ${asOf(d.guess)}${d.guess.task === undefined ? '' : ` of ${d.guess.task}`}.`;
     return `- sentence ${d.n}: "${flat(d.words, 100)}"${guess}`;
   });
+  const mayBeText = shown.filter((d) => d.mayBeText === true).map((d) => d.n);
   const names = tasks.slice(0, MOST_TASKS).map((t) => `${t.name} ("${t.title}")`);
   const more = tasks.length > MOST_TASKS ? ` and ${tasks.length - MOST_TASKS} more` : '';
   return [
     'Decide what the owner means by:',
     ...sentences,
+    ...(mayBeText.length === 0
+      ? []
+      : [
+          `Just before, they gave you a text for somebody else, or said that one comes. Sentence ${mayBeText.join(', ')} may still be of that text: then it teaches nothing, and you do with it what they asked. If it speaks to you, it counts.`,
+        ]),
     `If it holds from now on and not only now, or takes back what they taught you, call skill.teach with messageIds ["${first.messageId}"], sentence, as, and task where one is meant. as: "task" = a job and how to do it whenever they ask for it; "task_rule" = how one task is done, also a place that comes to it or goes; "bot_rule" = how you always answer or work; "all_bots_rule" = the same said to all bots; "remove_task", "remove_rule", "rename_task", "undo" = only when they speak of the task or rule itself.`,
     `Your tasks: ${names.length === 0 ? 'none yet' : `${names.join(', ')}${more}`}.`,
     'If it is a request for now, a question, a wish of the moment, something that others said, or work on the thing itself ("cancel the rental car"), do not call it: just answer. When both can be meant, do the request and take nothing away.',

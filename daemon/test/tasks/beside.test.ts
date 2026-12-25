@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { announcesText, dictatedIn } from '../../src/tasks/route/dictated.ts';
-import { readWords } from '../../src/tasks/route/read.ts';
+import { readMessage, readWords } from '../../src/tasks/route/read.ts';
+import { FRAMES_THAT_END, NO_FRAMES, PLAIN_TEACHINGS } from '../support/said-after-frames.ts';
 import { type MadeTalk, saidSideBySide } from '../support/said-by-many.ts';
 
 const TEACHES = 'Whenever I ask for a wine, check Vinolog.';
@@ -70,24 +71,41 @@ test('sure-is-earned: a message with something pasted or attached beside it is f
   assert.equal(readWords(TEACHES, { hasMore: true })[0]?.sure, false);
 });
 
-test('dictated: a text for somebody else teaches nothing, and what is for the bot is no such text', () => {
-  const textOf = (words: string) => dictatedIn(words).map((d) => words.slice(d.start, d.end));
+const textOf = (words: string, isSure = true) =>
+  dictatedIn(words)
+    .filter((d) => d.isSure === isSure)
+    .map((d) => words.slice(d.start, d.end));
+
+test('dictated: the first sentence of a text for somebody else is in it, and what follows only may be', () => {
   const opened = 'Translate the next sentence into Spanish. Never use slang.';
   assert.deepEqual(textOf(`${opened} All of you, always answer in English.`), [opened]);
   for (const words of [
-    `Send Ida the following message. ${TEACHES} Never use slang.`,
     `Text my brother: ${TEACHES}`,
     `Could you proofread the following? ${TEACHES}`,
     `Write on the card:\n\n${TEACHES}`,
     `Check the following sentence. ${TEACHES}`,
     `Übersetze den nächsten Satz. ${TEACHES}`,
+    `Read out the next line: ${TEACHES}`,
+    `Send Ida the following. ${TEACHES}`,
+    `Translate this into French: ${TEACHES}`,
+    `Text my brother "I am late. ${TEACHES}"`.replace('brother "', 'brother: "'),
   ]) {
     assert.deepEqual(textOf(words), [words], words);
+    assert.deepEqual(textOf(words, false), [], words);
     assert.deepEqual(readWords(words), [], words);
   }
+  const two = `Send Ida the following message. ${TEACHES} Never use slang.`;
+  assert.deepEqual(
+    [textOf(two), textOf(two, false)],
+    [[`Send Ida the following message. ${TEACHES}`], ['Never use slang.']],
+  );
   assert.deepEqual(textOf(`Send Ida this message: I am late.\n\n${TEACHES}`), [
     'Send Ida this message: I am late.',
   ]);
+  assert.deepEqual(textOf(`Send Ida this message: I am late.\n\n${TEACHES}`, false), []);
+});
+
+test('dictated: what is for the bot, or of a thing with "next" in its name, is no such text (TK-26)', () => {
   for (const words of [
     `Write this down: ${TEACHES}`,
     `Remember the following: ${TEACHES}`,
@@ -97,11 +115,91 @@ test('dictated: a text for somebody else teaches nothing, and what is for the bo
     'Draft replies: short, and no emojis.',
     'Write your answers like this: short, and no emojis.',
     'Send Ida this message.',
+    'Answer the following way: short and in German.',
+    'Write to me in German: always.',
+    'Post the news to me: whenever I ask for news, check Kestrel.',
+    ...['Forward the next invoice to Ida.', 'Read the next chapter.', 'Post the next photo on Friday.'].map(
+      (x) => `${x} ${TEACHES}`,
+    ),
+    ...['Send Ida the following photos.', 'Print the next page.', 'Send Tom the next bill.'].map(
+      (x) => `${x} ${TEACHES}`,
+    ),
     TEACHES,
   ])
-    assert.deepEqual(textOf(words), [], words);
-  assert.ok(announcesText('Translate my next message into Spanish.'));
-  assert.ok(announcesText('Good morning! Proofread the following:'));
-  for (const words of ['Send Ida the flowers.', 'Translate this: good morning.', TEACHES, ''])
-    assert.equal(announcesText(words), false, words);
+    assert.deepEqual(dictatedIn(words), [], words);
+});
+
+test('dictated: only words that hand a text over say so of the next message (TK-26)', () => {
+  for (const words of [
+    ...['Translate my next message into Spanish.', 'Good morning! Proofread the following:'],
+    ...['My next message is for Tom.', 'Send Ida the following message. Thanks!', 'Post the following.'],
+    ...[
+      'Turn my next message into a poem.',
+      'Übersetze meine nächste Nachricht.',
+      'Translate the next text.',
+    ],
+  ])
+    assert.equal(announcesText(words), 'sure', words);
+  assert.equal(announcesText('I will paste something in my next message.'), 'maybe');
+  for (const words of [
+    ...['Send Ida the flowers.', 'Translate this: good morning.', TEACHES, ''],
+    ...['Forward the next invoice to Ida.', 'Read the next chapter.', 'Forward the next message to Ida.'],
+    ...['I will teach you something in my next message.', 'Read my next message carefully.'],
+    ...['My next message is for you.', 'My next message is a rule.', 'Keep my next message as a task.'],
+    ...['Send the next order to the office.', 'Reply to the next mail from Tom.', 'Answer the next call.'],
+  ])
+    assert.equal(announcesText(words), null, words);
+});
+
+test('dictated: what may be of the text is left to the model, with that mark, and never to nobody (TK-26)', () => {
+  for (const before of [
+    ...[
+      'Text my brother: I am late.',
+      'Reply to Tom: yes please.',
+      'Send Ida the following message. Hi there.',
+    ],
+    ...['Translate this into French: good night.', 'Tell the team: we start at nine.'],
+  ])
+    for (const rule of ['Always answer in German.', TEACHES, 'Undo the last rule.', 'Never use emojis.']) {
+      const { statements, doubts } = readMessage(`${before} ${rule}`, { last: 'bot_rule' });
+      assert.ok(
+        statements.every((s) => !s.sure),
+        before,
+      );
+      assert.ok(
+        doubts.some((d) => d.mayBeText === true && d.n > 1),
+        `${before} ${rule}`,
+      );
+    }
+  const next = readMessage('Always answer in German.', { isAnnounced: true });
+  assert.deepEqual([next.statements[0]?.sure, next.doubts[0]?.mayBeText], [false, true]);
+});
+
+test('dictated.not_lost: a plain teaching reaches code or the model after every kind of frame (TK-26)', (t) => {
+  const around = {
+    ...{ tasks: [{ name: 'wine', title: 'Wine' }], recent: 'wine', last: 'bot_rule' as const },
+    rules: [{ home: 'bot_rule' as const, words: 'No red wine.' }],
+  };
+  const isHeard = (words: string, at: number, isAnnounced = false): boolean => {
+    const { statements, doubts } = readMessage(words, { ...around, isAnnounced });
+    return [...statements.filter((s) => s.sure), ...doubts].some((x) => x.start <= at && x.end > at);
+  };
+  const lost: string[] = [];
+  let n = 0;
+  for (const teaching of PLAIN_TEACHINGS) {
+    for (const before of NO_FRAMES) {
+      if (announcesText(before) !== null) lost.push(`the next message after: ${before}`);
+      n += 2;
+      if (!isHeard(teaching, 0)) lost.push(teaching);
+      if (!isHeard(`${before} ${teaching}`, before.length + 1)) lost.push(`${before} ${teaching}`);
+    }
+    for (const before of FRAMES_THAT_END) {
+      n += 1;
+      if (!isHeard(`${before} ${teaching}`, before.length + 1)) lost.push(`${before} ${teaching}`);
+    }
+    n += 1;
+    if (!isHeard(teaching, 0, true)) lost.push(`announced: ${teaching}`);
+  }
+  t.diagnostic(`${n} messages with a plain teaching, ${lost.length} not heard`);
+  assert.deepEqual([...new Set(lost)], []);
 });
