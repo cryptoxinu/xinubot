@@ -75,6 +75,104 @@ import Testing
     let far = await tries("/usr/bin/nc", ["-u", "-w", "1", "192.0.2.1", "9"])
     #expect(far.inside == far.outside)
   }
+
+  /// The program that is asked about is outside the sandbox and in the same process group, which the system treats as
+  /// nearer than any other. Of what it answers only the names of the ways are printed.
+  @Test("link.other_processes: what other programs were started with stays unknown")
+  func otherProcesses() async throws {
+    try scratch.write("probe.c", Self.probe)
+    let source = scratch.url.appending(path: "probe.c").path(percentEncoded: false)
+    let probe = path("probe")
+    let built = await SystemCommands(patience: 90).run("/usr/bin/cc", ["-o", probe, source])
+    try #require(built?.status == 0, "\(built?.output ?? "no answer")")
+
+    let planted = try Neighbour(probe, ["wait", "planted-argument"], ["PLANTED": "planted-value"])
+    try #require(planted.firstByte() && getpgid(planted.pid) == getpgrp())
+    func ask(_ pid: Int32, inside: Bool) throws -> String {
+      let words = ["look", String(pid)]
+      let plan = LinkSandbox.plan(program: probe, sockets: [], data: scratch.url)
+      return try inside
+        ? Neighbour(plan.program, plan.arguments + words).output()
+        : Neighbour(probe, words).output()
+    }
+    let outside = try ask(planted.pid, inside: false).split(separator: "\n")
+    for way in ["49 argument", "49 environment", "38 argument", "38 environment", "info", "path"] {
+      #expect(outside.contains(Substring(way)), "the control: \(way)")
+    }
+    #expect(try ask(planted.pid, inside: true) == "end\n")
+    // It may still ask about itself.
+    #expect(try ask(0, inside: true) == "self\nend\n")
+  }
+
+  private static let probe = """
+    #include <libproc.h>
+    #include <stdio.h>
+    #include <stdlib.h>
+    #include <string.h>
+    #include <sys/sysctl.h>
+    #include <unistd.h>
+    static char room[1 << 18];
+    int main(int count, char **words) {
+      if (count < 3) return 64;
+      if (!strcmp(words[1], "wait")) { puts("on"); fflush(stdout); sleep(600); return 0; }
+      int pid = atoi(words[2]);
+      if (pid == 0) {
+        if (proc_pidpath(getpid(), room, 4096) > 0) puts("self");
+        puts("end");
+        return 0;
+      }
+      int ways[] = {KERN_PROCARGS2, KERN_PROCARGS};
+      for (int i = 0; i < 2; i++) {
+        int name[] = {CTL_KERN, ways[i], pid};
+        size_t size = sizeof room;
+        if (sysctl(name, 3, room, &size, NULL, 0)) continue;
+        if (memmem(room, size, "planted-argument", 16)) printf("%d argument\\n", ways[i]);
+        if (memmem(room, size, "planted-value", 13)) printf("%d environment\\n", ways[i]);
+      }
+      struct proc_bsdinfo info;
+      if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof info) > 0) puts("info");
+      if (proc_pidpath(pid, room, 4096) > 0) puts("path");
+      if (proc_listpids(PROC_ALL_PIDS, 0, room, sizeof room) > 0) puts("list");
+      puts("end");
+      return 0;
+    }
+    """
+}
+
+/// A program in the process group of the test. `Process` and our launcher give each one a group of its own.
+private final class Neighbour {
+  let pid: Int32
+  private let answers: FileHandle
+
+  init(_ program: String, _ arguments: [String], _ environment: [String: String] = [:]) throws {
+    let pipe = Pipe()
+    var actions: posix_spawn_file_actions_t?
+    posix_spawn_file_actions_init(&actions)
+    defer { posix_spawn_file_actions_destroy(&actions) }
+    posix_spawn_file_actions_adddup2(&actions, pipe.fileHandleForWriting.fileDescriptor, 1)
+    posix_spawn_file_actions_addclose(&actions, pipe.fileHandleForReading.fileDescriptor)
+    var words = ([program] + arguments).map { strdup($0) } + [nil]
+    var given = environment.map { strdup("\($0)=\($1)") } + [nil]
+    defer { for word in words + given { free(word) } }
+    var child: pid_t = 0
+    let error = posix_spawn(&child, program, &actions, nil, &words, &given)
+    guard error == 0 else { throw LaunchFault.system("posix_spawn", error) }
+    try pipe.fileHandleForWriting.close()
+    pid = child
+    answers = pipe.fileHandleForReading
+  }
+
+  /// It runs once it has said something.
+  func firstByte() -> Bool { (try? answers.read(upToCount: 1))?.count == 1 }
+  func output() throws -> String {
+    String(decoding: try answers.readToEnd() ?? Data(), as: UTF8.self)
+  }
+
+  deinit {
+    kill(pid, SIGKILL)
+    var status: Int32 = 0
+    waitpid(pid, &status, 0)
+  }
 }
 
 /// Takes connections in the kernel and never looks at them.

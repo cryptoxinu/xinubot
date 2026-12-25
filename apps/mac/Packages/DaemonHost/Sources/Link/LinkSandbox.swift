@@ -38,8 +38,11 @@ enum LinkSandbox {
       "(deny default)",
       "(allow process-exec \(each("literal", [program])))",
       "(allow sysctl-read)",
-      // The arguments of the owner's other programs, and which of them speaks with whom.
+      // What other programs were started with: arguments and environments can hold keys. The system hands them out when
+      // either of the two rules lets it. `(deny default)` says nothing of `process-info`, and `(target others)` would
+      // leave out whoever shares the process group (R-534).
       "(deny sysctl-read (sysctl-name-prefix \"kern.proc\"))",
+      "(deny process-info*)",
       "(allow process-info* (target self))",
       "(allow signal (target self))",
       "(allow file-read* \(each("literal", ["/", program] + settings)) \(each("subpath", system)))",

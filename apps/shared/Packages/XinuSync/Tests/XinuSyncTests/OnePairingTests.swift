@@ -202,8 +202,7 @@ import XinuVerify
     try await phone.pair(.first, mac).pauseSync()
     #expect(
       phone.end.log == [
-        "unpaired", "device key", "approval key", "link key", "paired", "other keys go",
-        "store",
+        "unpaired", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()
     phone.vault.state.withLock { $0.changeFaces() }
@@ -211,8 +210,7 @@ import XinuVerify
     try await phone.pair(.newKeys, mac).pauseSync()
     #expect(
       phone.end.log == [
-        "refreshing", "device key", "approval key", "link key", "paired", "other keys go",
-        "store",
+        "refreshing", "device key", "approval key", "paired", "other keys go", "store",
       ])
     phone.end.forget()
     await phone.client.wipe()
