@@ -14,7 +14,7 @@ import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
 import { type KeptWords } from '../../redact/kept.ts';
-import { type TextRange, chip, without } from '../../vault/chip.ts';
+import { type TextRange, chip, placesOf, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
 import {
   type Source,
@@ -27,6 +27,7 @@ import {
   putBack,
   readTake,
   sourceId,
+  sourceOf,
 } from '../../vault/items.ts';
 import {
   inFile,
@@ -59,7 +60,7 @@ function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage {
     blocks: JSON.parse(String(row['blocks'])) as MessageBlock[],
   };
 }
-const threadIn = (r: Reader, s: Source, deviceId: string): string =>
+export const threadIn = (r: Reader, s: Source, deviceId: string): string =>
   'messageId' in s
     ? ownMessage(r, s.messageId, deviceId).threadId
     : visibleCard(r, s.cardId, deviceId).threadId;
@@ -74,6 +75,19 @@ function answerWith(
   const { answer = '', answerRanges = [] } = card.body;
   const { text, ranges } = without(answer, answerRanges, item, (n) => words[n] ?? '');
   return { body: { ...card.body, answer: text, answerRanges: ranges }, answer: text, answerRanges: ranges };
+}
+/** Whether a device brings words for each place where the item stands. A file has its own way to count them. */
+function fits(r: Reader, words: readonly string[], source: Source, item: string, deviceId: string): boolean {
+  if (inFile(r, sourceId(source), item) !== undefined) return words.length > 0;
+  const ranges = (): TextRange[] => {
+    if ('messageId' in source)
+      return ownMessage(r, source.messageId, deviceId).blocks.flatMap((b) =>
+        b.type === 'text' ? (b.ranges ?? []) : [],
+      );
+    const card = visibleCard(r, source.cardId, deviceId);
+    return card.kind === 'question' ? (card.body.answerRanges ?? []) : [];
+  };
+  return words.length > 0 && words.length === placesOf(ranges(), item).length;
 }
 /** The words that are put back, in the sentences they come to stand in. */
 function backIn(
@@ -119,11 +133,14 @@ export function mountVault(p: Parts): void {
     async prepare({ params, body }, c): Promise<Words> {
       const item = params['id'] ?? '';
       const source = sourceOf(body);
+      const { words } = body;
       const take = h().store.readTx((r) => {
         threadIn(r, source, c.deviceId);
-        return readTake(r, item, source, h().clock.now());
+        if (words !== undefined && !fits(r, words, source, item, c.deviceId))
+          throw new XinuError('invalid_argument', 'There must be words for each place where it stands.');
+        return readTake(r, item, source, words === undefined ? h().clock.now() : null);
       });
-      const said = await intake.putBack(body.clientOpId, take);
+      const said = words ?? (await intake.putBack(body.clientOpId, take));
       const back = h().store.readTx((r) => {
         const there = inFile(r, sourceId(source), item);
         return there === undefined
@@ -267,8 +284,6 @@ function withoutChip(t: Tx, card: CardRecord, item: string, deviceId: string): v
   t.updateCard(card.id, chips.length > 0 ? { body } : { body, state: 'resolved', resolvedBy: deviceId });
 }
 
-const sourceOf = ({ messageId, cardId }: VaultPutBackRequest): Source =>
-  messageId === undefined ? { cardId: cardId ?? '' } : { messageId };
 const spaceIn = (r: Reader, threadId: string): string =>
   String(r.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']);
 

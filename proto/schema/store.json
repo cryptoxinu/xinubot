@@ -1398,9 +1398,12 @@
         "plain": { "type": "json", "mark": "content" },
         "version": { "type": "integer", "mark": "metadata" },
         "choice": { "type": "text", "values": ["always", "ask", "never"], "mark": "metadata" },
-        "choice_body": { "type": "text", "optional": true, "mark": "metadata" },
+        "choice_body": { "type": "text", "optional": true, "mark": "content" },
         "choice_key_id": { "type": "text", "optional": true, "mark": "metadata" },
         "choice_signature": { "type": "text", "optional": true, "mark": "metadata" },
+        "choice_count": { "type": "integer", "mark": "metadata" },
+        "choice_state": { "type": "text", "values": ["held", "closing", "asked"], "mark": "metadata" },
+        "signed_scope": { "type": "json", "optional": true, "mark": "content" },
         "card_limit": { "type": "json", "optional": true, "mark": "metadata" },
         "state": {
           "type": "text",

@@ -1,4 +1,4 @@
-import type { NoticeAction } from '@xinu/proto';
+import type { NoticeAction, VaultChip } from '@xinu/proto';
 import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { actionsWhere } from './rows.ts';
@@ -62,13 +62,18 @@ export function putNotice(
     actionId?: string;
     /** Of a text with something of one space in it. */
     labels?: Labels;
+    /** The things in the vault that it is about. */
+    chips?: VaultChip[];
   },
 ): string | null {
   const threadId = n.threadId ?? noticeThread(t);
   if (threadId === null) return null;
   return t.putCard({
     ...{ kind: 'notice', threadId, createdBy: 'engine', labels: n.labels ?? NO_LABELS },
-    body: { code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
+    body: {
+      ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
+      ...(n.chips === undefined ? {} : { chips: n.chips }),
+    },
     ...(n.runId === undefined ? {} : { runId: n.runId }),
     ...(n.actionId === undefined ? {} : { actionId: n.actionId }),
   });

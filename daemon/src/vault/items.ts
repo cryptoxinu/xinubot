@@ -19,12 +19,15 @@ import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
+import { isOpened } from './setup.ts';
 import { atMost } from './text.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 export type How = 'new' | 'version' | 'same' | 'pending';
 /** Where the owner gave it: a message, or the answer to a card. */
 export type Source = { messageId: string } | { cardId: string };
+export const sourceOf = ({ messageId, cardId }: { messageId?: string; cardId?: string }): Source =>
+  messageId === undefined ? { cardId: cardId ?? '' } : { messageId };
 export const sourceId = (s: Source): string => ('messageId' in s ? s.messageId : s.cardId);
 
 const KEPT_VERSIONS = 10;
@@ -318,25 +321,27 @@ export function noteTakes(
 
 const nothingThere = (): XinuError =>
   new XinuError('not_found', 'There is nothing left to undo here. It was undone or removed before.');
-/** Until L81 lets a device open an item, the words can only be typed again: in the chat, or in the file they stood in. */
-export const tooLate = (isInFile: boolean): XinuError =>
-  new XinuError(
-    'needs_device',
-    isInFile
-      ? 'The 10 minutes to undo this are over, and it stays in the vault. Open the file, write the words there again, and tap Undo on the new line within 10 minutes.'
-      : 'The 10 minutes to undo this are over, and it stays in the vault. Send the words again and undo that.',
-  );
+/** What the owner can still do after the 10 minutes. */
+function lateFor(r: Reader, isInFile: boolean): string {
+  const over = 'The 10 minutes to undo this are over';
+  if (isOpened(r))
+    return `${over}. From here on it takes your Face ID or Touch ID, on a device that opens the vault.`;
+  return isInFile
+    ? `${over}, and it stays in the vault. Open the file, write the words there again, and tap Undo on the new line within 10 minutes.`
+    : `${over}, and it stays in the vault. Send the words again and undo that.`;
+}
 
 /** What the helper needs to put a take back. */
 export interface Take {
   item: string;
   version: number;
   said: string;
-  /** It was taken out of a file, and not out of a message or an answer. */
-  isInFile: boolean;
   envelope: VaultEnvelope;
+  /** What to say once it is too late for Xinu Host. */
+  late: string;
 }
-export function readTake(r: Reader, item: string, source: Source, now: number): Take {
+/** `now` is null when a device brings the words, which it opened itself: then it is never too late. */
+export function readTake(r: Reader, item: string, source: Source, now: number | null): Take {
   const take = r
     .prepare(
       `SELECT t.*, v.envelope,
@@ -346,10 +351,11 @@ export function readTake(r: Reader, item: string, source: Source, now: number): 
     )
     .get([sourceId(source), item]);
   if (take === undefined) throw nothingThere();
-  const isInFile = take['in_file'] === 1;
-  if (Number(take['created_at']) + PUT_BACK_MS <= now) throw tooLate(isInFile);
+  const late = lateFor(r, take['in_file'] === 1);
+  if (now !== null && Number(take['created_at']) + PUT_BACK_MS <= now)
+    throw new XinuError('needs_device', late);
   return {
-    ...{ item, version: Number(take['version']), said: String(take['said']), isInFile },
+    ...{ item, version: Number(take['version']), said: String(take['said']), late },
     envelope: parsed<VaultEnvelope>(take['envelope']),
   };
 }

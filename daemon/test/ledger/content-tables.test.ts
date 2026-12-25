@@ -37,8 +37,8 @@ const GOES: Record<string, Record<string, string>> = {
   },
   // "Don't keep that" empties an item and its versions in its own transaction, and a line of the ledger does it again.
   'the vault, by its own purge (L80, `forget`)': {
-    ...{ vault_items: 'title person places hint plain', vault_takes: 'said' },
-    ...{ vault_versions: 'envelope host_wrap blob hint plain', vault_files: 'path stand_in kept' },
+    ...{ vault_items: 'title person places hint plain choice_body signed_scope', vault_takes: 'said' },
+    ...{ vault_versions: 'envelope host_wrap blob hint plain next_owner', vault_files: 'path stand_in kept' },
   },
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {

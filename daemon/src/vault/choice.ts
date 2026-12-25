@@ -21,6 +21,7 @@ import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
 import { type Open, noItem, openVersions, writeSettled } from './items.ts';
 import { sealsFor } from './rekey.ts';
+import { chosenSince } from './restore.ts';
 
 FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
 
@@ -189,6 +190,7 @@ function write(t: Tx, w: Wanted, state: 'held' | 'closing', o: Parts): void {
   ]);
   const body = { item: w.item, kind: String(row['kind']), by: o.by, what: 'choice', choice: w.choice };
   o.audit.append(t, { kind: 'vault', body: { ...body, signed: w.signed !== undefined } });
+  chosenSince(t, w.item, o.by);
   tell(t, w.item);
 }
 function tell(t: Tx, item: string): void {

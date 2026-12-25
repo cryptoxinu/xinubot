@@ -162,7 +162,10 @@ export function vaultModule(): DaemonModule {
     if (ownerPub !== body.ownerPub) throw away();
     noteHost(ownerPub);
     FAULT: fault('vault.setup_held');
-    host.store.tx((t) => inUse(t, body.ownerPub, { ...parts(), by: body.deviceId }));
+    host.store.tx((t) => {
+      inUse(t, body.ownerPub, { ...parts(), by: body.deviceId });
+      sayWhoOpens(t);
+    });
   }
 
   /** The public halves that Xinu Host has. Which key of the owner it holds is noted for the list. */
@@ -191,11 +194,17 @@ export function vaultModule(): DaemonModule {
     if (ask === undefined || helper === null) return;
     try {
       const { ownerPub, let: wrap } = await helper.call('vault.let_in', { ask });
-      host.store.tx((t) => letInByPaper(t, ownerPub, wrap, parts()));
+      host.store.tx((t) => {
+        letInByPaper(t, ownerPub, wrap, parts());
+        sayWhoOpens(t);
+      });
     } catch (e) {
       // Nobody has typed the paper key, so the question waits for another device.
       if (!(e instanceof XinuError && e.code === 'needs_device')) throw e;
+      return;
     }
+    // What came in while nobody opened the vault is sealed for its owner now.
+    await settle();
   }
 
   async function rekey(body: Rekey, signed: OwnerSigned): Promise<void> {
@@ -221,7 +230,10 @@ export function vaultModule(): DaemonModule {
     if (ownerPub !== body.ownerPub) throw away();
     noteHost(ownerPub);
     FAULT: fault('vault.rekey_held');
-    host.store.tx((t) => finishRekey(t, body, parts()));
+    host.store.tx((t) => {
+      finishRekey(t, body, parts());
+      sayWhoOpens(t);
+    });
   }
 
   /** Whether a new key waits, which a stop has left so. It ends with one of the two in force. */
@@ -242,7 +254,11 @@ export function vaultModule(): DaemonModule {
     if (keys === null) return;
     await finishWaiting(keys.ownerPub);
     const { ownerPub } = (await askKeys()) ?? {};
-    if (ownerPub === undefined) return;
+    if (ownerPub === undefined) {
+      // A new Mac has no key of the owner until a device gives it, and the devices of before are paired again first.
+      host.store.tx((t) => (ownerKeyOf(t) === null ? undefined : sayWhoOpens(t)));
+      return;
+    }
     const how = host.store.tx((t) => inUse(t, ownerPub, { ...parts(), by: 'start' }));
     if (how === 'new') host.log.info('vault.key_found', {});
     else host.log.info('vault.same_key', { how });

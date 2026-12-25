@@ -6,6 +6,7 @@ import type {
   VaultAskAnswer,
   VaultAskRequest,
   VaultChoiceRequest,
+  VaultEnvelope,
   VaultEnvelopeAnswer,
   VaultGivenItem,
   VaultItemAnswer,
@@ -16,6 +17,8 @@ import type {
   VaultLocksQuery,
   VaultLocksRequest,
   VaultWord,
+  VaultWordsAnswer,
+  VaultWordsQuery,
 } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { originOf } from '@xinu/proto/origin';
@@ -23,23 +26,25 @@ import { XinuError } from '../../errors.ts';
 import { SPACES } from '../../bots/names.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
-import type { SqlDriver } from '../../store/index.ts';
+import type { SqlDriver, Tx } from '../../store/index.ts';
 import { asksIn, hostHas } from '../../vault/asks.ts';
 import { noAddress, wanted, writeChoice } from '../../vault/choice.ts';
 import type { Chosen } from '../../vault/choices.ts';
 import { chip } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
-import { mustShow } from '../../vault/items.ts';
+import { mustShow, readTake, sourceOf } from '../../vault/items.ts';
 import { KINDS } from '../../vault/kinds.ts';
 import { withoutSecrets } from '../../vault/left-out.ts';
 import { envelopeOf, listItems, readItem } from '../../vault/list.ts';
 import { locksAfter, stage } from '../../vault/rekey.ts';
+import { wereAlways } from '../../vault/restore.ts';
 import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
 import { Visibility } from '../private.ts';
 import { onCardAnswer } from '../mount.ts';
 import { visibleCard } from './cards.ts';
+import { threadIn } from './vault.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -91,6 +96,7 @@ export function mountVaultItems(p: Parts): void {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
       const items = listItems(t, (id) => seen.thread(id));
+      const were = wereAlways(t, (id) => seen.thread(id));
       const [owner, lock] = [ownerKeyOf(t), lockOf(t, c.deviceId)];
       const host = hostHas(t, owner?.pub);
       const asks = asksIn(t).map((x) => x.deviceId);
@@ -102,6 +108,7 @@ export function mountVaultItems(p: Parts): void {
           ...(lock === null ? {} : { key: lock.key }),
           ...(host === null ? {} : { host }),
           ...(asks.length === 0 ? {} : { asks }),
+          ...(were.length === 0 ? {} : { wereAlways: were }),
         },
       };
     },
@@ -115,6 +122,25 @@ export function mountVaultItems(p: Parts): void {
     },
   });
 
+  /** A version with what this device opens it with. */
+  function openFor(t: Tx, c: CallContext, envelope: VaultEnvelope): VaultEnvelopeAnswer {
+    const owner = ownerKeyOf(t);
+    const ownerWrap = c.kind === 'phone' || c.kind === 'mac' ? wrapFor(t, c.deviceId) : null;
+    if (owner === null || ownerWrap === null) throw cannotOpen();
+    if (envelope.owner === undefined)
+      throw new XinuError('vault_unavailable', 'Your Mac is still closing this item for you. Try again.');
+    if (envelope.owner.key !== keyIdOf(owner.pub))
+      throw new XinuError(
+        'vault_unavailable',
+        'Only a device that you no longer have could open this. Remove it and give the value again.',
+      );
+    const { item, kind } = envelope;
+    h()
+      .port('audit')
+      .append(t, { kind: 'vault', body: { item, kind, by: c.deviceId, what: 'opened' } });
+    return { envelope, ownerPub: owner.pub, ownerWrap };
+  }
+
   mount<RouteInput, VaultEnvelopeAnswer>('GET /vault/items/{id}/envelope', {
     /** The device needs the key of the Mac only for "Always", so showing works while Xinu Host does not answer. */
     async prepare(): Promise<string | undefined> {
@@ -127,25 +153,21 @@ export function mountVaultItems(p: Parts): void {
     handle(t, { params }, c, prepared) {
       const item = params['id'] ?? '';
       shown(t, item, c);
-      const owner = ownerKeyOf(t);
-      const ownerWrap = c.kind === 'phone' || c.kind === 'mac' ? wrapFor(t, c.deviceId) : null;
-      if (owner === null || ownerWrap === null) throw cannotOpen();
-      const envelope = envelopeOf(t, item);
-      if (envelope.owner === undefined)
-        throw new XinuError('vault_unavailable', 'Your Mac is still closing this item for you. Try again.');
-      if (envelope.owner.key !== keyIdOf(owner.pub))
-        throw new XinuError(
-          'vault_unavailable',
-          'Only a device that you no longer have could open this. Remove it and give the value again.',
-        );
-      h()
-        .port('audit')
-        .append(t, { kind: 'vault', body: { item, kind: envelope.kind, by: c.deviceId, what: 'opened' } });
       const hostPub = prepared as string | undefined;
-      return {
-        status: 200,
-        response: { envelope, ownerPub: owner.pub, ownerWrap, ...(hostPub === undefined ? {} : { hostPub }) },
-      };
+      const open = openFor(t, c, envelopeOf(t, item));
+      return { status: 200, response: { ...open, ...(hostPub === undefined ? {} : { hostPub }) } };
+    },
+  });
+
+  /** What the owner had written, for "Put back" once Xinu Host has let go of the key: the device opens it itself. */
+  mount<RouteInput<unknown, VaultWordsQuery>, VaultWordsAnswer>('GET /vault/items/{id}/words', {
+    handle(t, { params, query }, c) {
+      const item = params['id'] ?? '';
+      shown(t, item, c);
+      const source = sourceOf(query);
+      threadIn(t, source, c.deviceId);
+      const { envelope, said } = readTake(t, item, source, null);
+      return { status: 200, response: { open: openFor(t, c, envelope), said } };
     },
   });
 

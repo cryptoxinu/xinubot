@@ -148,8 +148,12 @@ export function addDevice(t: Tx, body: Further, o: Parts): void {
 /** Xinu Host has opened the owner's key with the paper key, for this one device. */
 export function letInByPaper(t: Tx, ownerPub: string, wrap: OwnerKeyWrap, o: Parts): void {
   const now = ownerKeyOf(t);
-  if (now?.pub !== ownerPub) throw new XinuError('conflict', 'The key of the vault changed. Try again.');
-  addWrap(t, wrap, { ...now, state: 'in_force', clock: o.clock });
+  if (now !== null && now.pub !== ownerPub)
+    throw new XinuError('conflict', 'The key of the vault changed. Try again.');
+  // When the last device went, no row in force says which key it is.
+  const known = t.prepare('SELECT max(generation) AS n FROM vault_keys').get()?.['n'];
+  const generation = now?.generation ?? Math.max(1, Number(known ?? 0));
+  addWrap(t, wrap, { pub: ownerPub, generation, state: 'in_force', clock: o.clock });
   t.prepare('DELETE FROM vault_asks WHERE device_id = ?').run([wrap.deviceId]);
   o.audit.append(t, { kind: 'vault', body: { what: 'device_added', by: PAPER, device: wrap.deviceId } });
 }

@@ -15,7 +15,14 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const TABLES = ['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files', 'vault_keys'];
 const vaultOf = (d: WholeDaemon): Record<string, unknown>[][] =>
-  TABLES.map((table) => d.rows(`SELECT * FROM ${table} ORDER BY 1, 2`));
+  TABLES.map((table) =>
+    d.rows(`SELECT * FROM ${table} ORDER BY 1, 2`).map((row) => {
+      // A restore tells Xinu Host each choice again, and counts that beside the row.
+      const { choice_state, choice_count, ...rest } = row;
+      void [choice_state, choice_count];
+      return rest;
+    }),
+  );
 const SOUL = 'bots/primary/SOUL.md';
 const names = (home: string): string =>
   gitIn(home, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/xinu');

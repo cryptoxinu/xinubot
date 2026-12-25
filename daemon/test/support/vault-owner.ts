@@ -9,6 +9,7 @@ import type {
   VaultLocksAnswer,
   VaultNewLock,
   VaultSaid,
+  VaultWordsAnswer,
 } from '@xinu/proto';
 import {
   canonicalJson,
@@ -20,7 +21,7 @@ import {
 import { locksText } from '../../src/vault/rekey.ts';
 import { type FakeVault, VaultRefusal, textOf, wrapOf } from './fake-vault.ts';
 import type { ScriptedDevice } from './scripted-client.ts';
-import { PairOfKeys, sealFor } from './vault-keys.ts';
+import { PairOfKeys, sealFor, unlock } from './vault-keys.ts';
 
 /** A key that the owner makes in the place of the one in force, and what is needed to post it. */
 export interface NewKey {
@@ -54,11 +55,17 @@ export interface VaultOwner {
   rekey(change?: JsonObject): Promise<PairOfKeys>;
   /** An item as the phone opens it: with its own chip, from what the route answers. */
   open(item: string): Promise<Record<string, string>>;
+  /** "Put back" after the 10 minutes: the phone opens what the owner had written, and hands it in. */
+  putBackLate(item: string, source: Record<string, string>): Promise<JsonObject>;
 }
 
 /** The owner with this phone, whose approval key Xinu Host knows. */
-export function vaultOwner(phone: ScriptedDevice, vault: FakeVault): VaultOwner {
-  const [owner, chip] = [new PairOfKeys(), new PairOfKeys()];
+export function vaultOwner(
+  phone: ScriptedDevice,
+  vault: FakeVault,
+  /** Of a phone that was paired before. */
+  { owner, chip }: Pick<VaultOwner, 'owner' | 'chip'> = { owner: new PairOfKeys(), chip: new PairOfKeys() },
+): VaultOwner {
   vault.verify = (s) => {
     if (!verifySignature(s.body, s.signature, phone.approve?.publicKey ?? ''))
       throw new VaultRefusal('not signed', 'bad_signature');
@@ -135,6 +142,16 @@ export function vaultOwner(phone: ScriptedDevice, vault: FakeVault): VaultOwner 
     async open(item) {
       const { envelope, ownerWrap } = await envelopeFor(item);
       return vault.read(envelope, PairOfKeys.of(chip.open(ownerWrap)));
+    },
+    async putBackLate(item, source) {
+      const query = new URLSearchParams(source).toString();
+      const { open, said } = (await phone.call(
+        'GET',
+        `/vault/items/${item}/words?${query}`,
+      )) as unknown as VaultWordsAnswer;
+      const key = PairOfKeys.of(chip.open(open.ownerWrap)).open(textOf(open.envelope.owner));
+      const words = JSON.parse(unlock(Buffer.from(key, 'base64url'), said)) as string[];
+      return phone.change('POST', `/vault/items/${item}/put-back`, { ...source, words });
     },
   };
   return x;

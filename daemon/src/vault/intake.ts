@@ -21,7 +21,7 @@ import { type Earlier, earlier } from './earlier.ts';
 import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
-import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
+import { type Outline, type SealedItem, type Take, knownFor, shownAs } from './items.ts';
 import { KINDS, isSecretField } from './kinds.ts';
 import type { Typed } from './left-out.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
@@ -364,7 +364,7 @@ export class Intake {
       return helper.call('vault.put_back', { op, envelope, said });
     };
     const answer = await ask().catch((e: unknown) => {
-      if (e instanceof XinuError && e.code === 'needs_device') throw tooLate(take.isInFile);
+      if (e instanceof XinuError && e.code === 'needs_device') throw new XinuError('needs_device', take.late);
       this.#o.log().error('vault.put_back_failed', e);
       throw new XinuError(
         'vault_unavailable',

@@ -3219,6 +3219,22 @@ the stored message and makes no second item. No state exists in which the messag
    gesture cannot cover both, the fallback is the helper's own check of the signature alone, with the host wrap
    kept for every item, and "Ask me" is then a rule of the helper and no longer arithmetic; the owner is told which
    of the two their installation has.
+5. **A device wraps for no key that the daemon alone names** (2026-12-25). The daemon carries the public halves of the
+   Mac, of the paper key and of the devices, and a daemon that somebody took over could hand in one of its own and be
+   let in. So Xinu Host has a signing key of its own whose public half stands in the QR code of the pairing. It signs
+   `VaultSaid`: the public halves that it holds, and those of the devices that ask, each only after it has checked the
+   device's own signature with the key it knows from the pairing. A device sends a nonce, checks the answer, and wraps
+   the owner's key and an item's key only for what stands there. A phone paired without that key wraps for nobody but
+   itself until it is paired once more.
+6. **Who holds the owner's key leaves a proof** (2026-12-25): a keyed hash over the recipient and its public key, with
+   a key that is derived from the owner's private half. A device that changes the owner's key wraps the new one only
+   for recipients whose proof holds, so that no row of the database smuggles one in.
+7. **The owner's key changes in one step** (2026-12-25). The device makes a new lock for each version, and these wait
+   beside the old ones. Then it signs `vault_rekey` over all of them, Xinu Host takes the new key, and one transaction
+   puts every lock in force and deletes the old wraps. At each moment each version has exactly one lock that counts, and
+   it is for the key that the devices hold; a stop at any point is finished or undone at the next start.
+8. **Nothing is sealed for a key that nobody opens** (2026-12-25). When no device that approves and no paper key opens
+   the vault, a new value stays open for the Mac, as before the set-up, and the owner is told in the same step.
 
 **R-315. What lies where.**
 
@@ -3245,7 +3261,8 @@ the stored message and makes no second item. No state exists in which the messag
 4. **Restore on another Mac.** Every item comes back, and none is on "Always": the old host's wraps open nothing.
    One card lists the items that were on "Always", and one Face ID turns them on again for the new Mac. With no
    device left, the recovery key typed at Xinu Host opens the owner key for the pairing of the first new device and
-   is then dropped.
+   is then dropped. After any restore the daemon tells Xinu Host each choice again with its number; Xinu Host keeps its
+   own numbers and its marks of removed items, so that no older "Always" ever wins (2026-12-25).
 5. **A lost device** is revoked from another one: its wrap is deleted, and the host stops giving it envelopes. What
    it may still hold opens only with the owner's own face or finger. "Change the vault's key" on the loss page makes
    a new owner key and wraps every item's key again, with one Face ID.
@@ -3283,7 +3300,10 @@ the main mail account, an Apple Account, a card. No kind is barred from "Always"
    has no wrap and needs the device (R-314). No bot, routine, child run, other bot, outside text or command line
    reaches a value another way, because no other operation gives one out.
 5. **Taken back with one tap, at once.** The helper drops its wrap and seals the item anew before it answers; a
-   release that had not yet left the helper is refused, also in the middle of a run.
+   release that had not yet left the helper is refused, also in the middle of a run. While Xinu Host does not answer the
+   tap goes through all the same: the row says "Closing…" until it has, which is as soon as it is back (2026-12-25).
+   **The last word of the owner wins:** each choice has a number, one more than the one before, in the signed body too;
+   the helper and the daemon take nothing that is not newer, and of two with the same number the narrower one.
 6. **No count refuses.** More than 10 releases of one item within an hour give the owner one notice, at most one a
    day for an item, and refuse nothing.
 7. **From the command line** a run has the mode `ask` at most and uses no standing permission (R-264): there

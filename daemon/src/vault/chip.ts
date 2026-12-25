@@ -59,7 +59,7 @@ export function put<R extends { start: number; end: number }>(
 }
 
 /** The stand-ins of an item in a text, in their order. */
-const placesOf = (ranges: readonly TextRange[], item: string): TextRange[] =>
+export const placesOf = (ranges: readonly TextRange[], item: string): TextRange[] =>
   ranges.filter((r) => r.kind === 'vault' && r.item === item).sort((a, b) => a.start - b.start);
 
 /** Text with the item's stand-ins replaced: by the owner's own words, or by the marker that the item is gone. */

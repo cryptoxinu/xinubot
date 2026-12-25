@@ -161,6 +161,12 @@ export function dropRekey(t: Tx, body: Rekey, now: number): void {
   dropStaged(t, now);
 }
 
+/** A restore: the key in force stays, and the owner begins again. */
+export function stopRekey(t: Tx, now: number): void {
+  t.prepare("DELETE FROM vault_keys WHERE state = 'waiting'").run([]);
+  dropStaged(t, now);
+}
+
 function dropStaged(t: Tx, now: number): void {
   t.prepare('UPDATE vault_versions SET next_owner = NULL WHERE next_owner IS NOT NULL').run([]);
   putMeta(t, WAITING, null, now);

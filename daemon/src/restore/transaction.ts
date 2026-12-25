@@ -11,6 +11,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import { newInstallId } from '../backup/claim.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { emptyCache } from '../store/restore.ts';
+import { restoreVault } from '../vault/restore.ts';
 import { endUndo } from '../tools/files/kept.ts';
 import type { AccountNote, Found, Journal } from './journal.ts';
 import { type Did, noteRestored, restoresIn, waitFor } from './restored.ts';
@@ -51,6 +52,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null),
     };
     closeCards(t);
+    restoreVault(t, j.kind, at);
     t.prepare('DELETE FROM cursors').run();
     t.prepare('DELETE FROM breakers').run();
     emptyCache(t);
@@ -109,7 +111,7 @@ function closeCards(t: Tx): void {
   const open = t
     .prepare(
       `SELECT id, kind FROM cards WHERE state = 'open'
-         AND kind IN ('approval', 'question', 'draft', 'sign_in', 'challenge') ORDER BY id`,
+         AND kind IN ('approval', 'question', 'draft', 'sign_in', 'challenge', 'secret_form') ORDER BY id`,
     )
     .all();
   for (const { id, kind } of open)
