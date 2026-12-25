@@ -4,7 +4,7 @@ import { signedAheadCovers } from './floor.data.ts';
 import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
 import type { Outward } from './composed.ts';
-import { type Fired, blockOf, doubtOf, startOf } from './steps.ts';
+import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
 
@@ -39,7 +39,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   if (blocked !== null) return blockedBy(blocked);
 
   // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
-  const doubt = c.external ? doubtOf(c.t, c.run) : null;
+  const doubt = c.external ? doubtOf(c.t, c.run) : carriesOn(c) ? 'device_cap' : null;
   const tight = tightenersOf(c);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')

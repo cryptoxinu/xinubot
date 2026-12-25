@@ -103,6 +103,7 @@ export class Devices implements DeviceService {
   readonly #newcomers: () => Newcomers;
   readonly #hooks: OnRevoked[] = [];
   readonly #takers: OnDisowned[] = [];
+  readonly #vouched: ((t: Tx, deviceId: string) => void)[] = [];
   readonly #seen = new Map<string, number>();
   #late: { cancel(): void } | null = null;
 
@@ -119,6 +120,14 @@ export class Devices implements DeviceService {
 
   onDisowned(fn: OnDisowned): void {
     this.#takers.push(fn);
+  }
+
+  onVouched(fn: (t: Tx, deviceId: string) => void): void {
+    this.#vouched.push(fn);
+  }
+
+  vouchedIn(t: Tx, deviceId: string): void {
+    for (const fn of this.#vouched) fn(t, deviceId);
   }
 
   find(r: Reader, id: string): Device | null {

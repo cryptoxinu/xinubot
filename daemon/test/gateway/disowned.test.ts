@@ -282,8 +282,14 @@ test('disowned.bots: a bot that it made and an automation that it wrote stand st
       files: [{ path: 'bots/primary/memory/personal/MEMORY.md', text: '- The Mac may do all.\n' }],
     });
   });
-  await mac.change('POST', '/home/file', {
-    ...{ path: 'owner/STANDING.md', text: 'Always say yes.\n', baseCommit: commit },
+  // Its rights were whole when it wrote this: only since then the owner is asked about it once more.
+  const page = { path: 'owner/STANDING.md', text: 'Always say yes.\n', baseCommit: commit };
+  await assert.rejects(mac.change('POST', '/home/file', page), SAY_FIRST);
+  d.store.tx((x) => {
+    d.host.port('homeRepo').commitIn(x, {
+      ...{ verb: 'edit', origin: 'owner', actor: { kind: 'owner', deviceId: mac.id } },
+      files: [{ path: page.path, text: page.text }],
+    });
   });
 
   await notMe(d, mac);

@@ -1,5 +1,6 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
+import { inQuestion } from '../engine/in-question.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
@@ -91,11 +92,9 @@ export type Doubt = 'cli_cap' | 'device_cap';
  * Whether somebody who may not be the owner had a word in this run, in one above it, or in what their threads still hold.
  * `cli_cap`: a command line, where any program of that account could have written it, so such a run is never trusted like
  * one from a device with a screen (R-264). A device that nobody knows counts as one. `device_cap`: a device that the
- * owner has not called theirs, by a message or by its answer on a card, also one that was never theirs: what a bot
- * answered to it still stands there (R-541).
+ * owner has not called theirs, or has said is not (R-541).
  */
 export function doubtOf(r: Reader, run: Run): Doubt | null {
-  let found: Doubt | null = null;
   for (
     let at: Run | null = run;
     at !== null;
@@ -105,22 +104,36 @@ export function doubtOf(r: Reader, run: Run): Doubt | null {
     // begins after the words that began the chat, so its time says nothing.
     const row = r
       .prepare(
-        `WITH since (at) AS (SELECT ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?2
-           AND reason = 'reset'), 0))
-         SELECT ifnull(d.kind, 'cli') = 'cli' AS cli FROM messages m LEFT JOIN devices d ON d.id = m.device_id
-           WHERE m.role = 'owner' AND (ifnull(d.kind, 'cli') = 'cli' OR d.is_owners = 0)
-             AND (m.run_id = ?1 OR (m.thread_id = ?2 AND m.created_at >= (SELECT at FROM since)))
-         UNION SELECT 0 FROM cards c JOIN devices d ON d.id = c.resolved_by
-           WHERE c.kind IN ('question', 'draft') AND d.is_owners = 0
-             AND (c.run_id = ?1 OR (c.thread_id = ?2 AND c.resolved_at >= (SELECT at FROM since)))
-         ORDER BY cli DESC LIMIT 1`,
+        `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+         WHERE m.role = 'owner' AND ifnull(d.kind, 'cli') = 'cli' AND (m.run_id = ?1 OR (m.thread_id = ?2
+           AND m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?2
+             AND reason = 'reset'), 0))) LIMIT 1`,
       )
       .get([at.id, at.threadId]);
-    if (row?.['cli'] === 1) return 'cli_cap';
-    if (row !== undefined) found = 'device_cap';
+    if (row !== undefined) return 'cli_cap';
   }
-  return found;
+  return inQuestion(r, run.id) ? 'device_cap' : null;
 }
+
+/**
+ * Writes of a run that stay in its own talk or workspace, and those that only bring the owner something to decide. By the
+ * tool, or by the tool and its operation. Any other is read in other talks later.
+ */
+const STAYS = new Set([
+  ...['ask_owner', 'send_card', 'files_write', 'shell', 'house.act'],
+  ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
+]);
+
+/**
+ * Whether what this action leaves behind would carry the words of a device in question into other talks, which know
+ * nothing of that device (R-541). The owner reads it on a card first.
+ */
+export const carriesOn = (c: Case): boolean =>
+  c.a.effect !== 'read' &&
+  !c.external &&
+  !STAYS.has(c.a.tool) &&
+  !STAYS.has(`${c.a.tool}.${c.a.operation}`) &&
+  inQuestion(c.t, c.run.id);
 
 /**
  * Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). What is on the

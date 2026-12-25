@@ -213,6 +213,11 @@ export interface DeviceService {
    */
   onDisowned(fn: OnDisowned): void;
   /**
+   * In `wire`, through `Host.extend`: runs in the transaction in which the owner calls a device theirs that was in
+   * question. What it said meanwhile is their word from now on.
+   */
+  onVouched(fn: (t: Tx, deviceId: string) => void): void;
+  /**
    * The kinds of the devices that sent what the owner said to this run or to one of its family, as far as the runs have
    * taken it. A run that holds `cli` asks before each effect (SH-5); L06 does that.
    */

@@ -71,7 +71,9 @@ export class Newcomers {
 
   /** From this time on what the device says and signs is the owner's word. Null: from now on it is not. */
   #vouch(t: Tx, id: string, at: number | null): void {
+    const waited = at !== null && isHeld(t, id);
     t.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([at, id]);
+    if (waited) this.#devices.vouchedIn(t, id);
   }
 
   /**
@@ -148,7 +150,7 @@ export class Newcomers {
 
   /** Throws when this route waits until the owner has said that the device is theirs (R-530). */
   mayCall(r: Reader, route: RouteId, d: { id: string; kind: DeviceKind }): void {
-    if (wayOf(route) === 'refused') requireTheirs(r, d);
+    if (['refused', 'kept'].includes(wayOf(route) ?? '')) requireTheirs(r, d);
   }
 
   /** Notes what a device does while it is asked about, in the transaction in which it does it. */

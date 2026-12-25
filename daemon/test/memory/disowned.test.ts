@@ -5,7 +5,7 @@ import { item, namedIn, row } from '../support/capture-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { letIn, notMe, says, told } from '../support/strangers.ts';
+import { letIn, notMe, pairAtHost, says, told } from '../support/strangers.ts';
 import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const PLACE = { subject: 'the umbrella', predicate: 'place' };
@@ -39,7 +39,8 @@ test('disowned.memory: what a stranger said is known to nobody, and what it had 
   const where = 'Where is the umbrella?';
   const saving = 'What am I saving for?';
   await say(d, d.phone, 'By the way, the umbrella is behind the door.');
-  const mac = await letIn(d, d.phone);
+  // One that was paired at Xinu Host is not in question to memory: nothing that it says waits.
+  const mac = await pairAtHost(d);
   await say(d, mac, 'The umbrella is in the car now.');
   await say(d, mac, 'No, the umbrella is on the roof now.');
   await say(d, mac, 'I am saving for a boat.');
@@ -97,7 +98,7 @@ test('disowned.files: words that a stranger said too stay in the files of the ow
   await d.host.need('memory');
   await d.thread();
   await edits(d, PROFILE, PAGE);
-  const mac = await letIn(d, d.phone);
+  const mac = await pairAtHost(d);
   // Two words that three lines of the owner hold as well.
   await fact(mac, 'The garden');
   await notMe(d, mac);
