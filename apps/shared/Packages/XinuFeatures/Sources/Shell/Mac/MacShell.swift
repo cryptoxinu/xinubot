@@ -21,6 +21,8 @@ struct MacShell: View {
       }
       middle
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // By itself the system may draw a hard edge, which is taller than our header and cuts what stands below it.
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
         .overlay(alignment: .topLeading) { lead(isDocked: plan.isDocked) }
       if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
