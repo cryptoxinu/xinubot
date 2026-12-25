@@ -89,12 +89,15 @@ public final class HostCore: Sendable {
         self.beforeStart = beforeStart
       }
     }
+    /// The way in for the owner's devices.
+    public var link: LinkKeeper?
 
     public init(
       service: HelperService, monitor: HealthMonitor, state: StateBox, clock: any HostClock,
       run: RunFolder, table: any ProcessTable, launchd: any Launchd,
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
-      notices: any Notifying, labels: [String], restore: Restoring = .init()
+      notices: any Notifying, labels: [String], restore: Restoring = .init(),
+      link: LinkKeeper? = nil
     ) {
       self.service = service
       self.monitor = monitor
@@ -108,6 +111,7 @@ public final class HostCore: Sendable {
       self.notices = notices
       self.labels = labels
       self.restore = restore
+      self.link = link
     }
   }
 
@@ -176,11 +180,13 @@ public final class HostCore: Sendable {
     _ = Self.writeDown(parts)
     // Before the daemon can ask for a credential, every protection was looked at.
     await parts.monitor.check()
+    await parts.link?.look()
     await supervisor.start()
   }
 
   /// The orderly end of the app: the daemon ends first.
   public func end() async {
+    await parts.link?.stop()
     await supervisor.stop()
     parts.run.remove(pid: getpid())
   }
@@ -198,10 +204,12 @@ public final class HostCore: Sendable {
     guard let tool = try? start() else {
       line.stopFailed.withLock { $0 = true }
       try? parts.run.markStopped(.incomplete)
+      await parts.link?.stop()
       return await supervisor.stop()
     }
     await tool.noted()
     let ending = Task {
+      await parts.link?.stop()
       await supervisor.stop()
       tool.goOn()
     }
@@ -228,6 +236,19 @@ public final class HostCore: Sendable {
   /// a restore goes says nothing about a version (L86).
   public var mayChangeBuild: Bool { !parts.restore.isUnderWay() }
 
+  /// Does this while no daemon runs. `xinu-link` ends after it and comes back with the daemon's list: a restore takes away
+  /// the key that it runs with, and a code for a phone must name the new one.
+  public func whileStopped(_ work: @Sendable () throws -> Void) async throws -> Bool {
+    do {
+      guard try await supervisor.whileStopped(work) else { return false }
+    } catch {
+      await parts.link?.stop()
+      throw error
+    }
+    await parts.link?.stop()
+    return true
+  }
+
   /// Why the daemon does not run and will not by itself. Nil while it runs or is about to.
   public func standsStill() async -> String? {
     if isStopped { return "You stopped Xinu Bot. Start it from the menu." }
@@ -238,6 +259,10 @@ public final class HostCore: Sendable {
     case .stopped, .starting, .greeted, .retrying: nil
     }
   }
+
+  /// Cuts this Mac off from every device, and keeps it so until `rejoin` (SEC-129). What runs goes on.
+  public func isolate() async throws { try await parts.link?.isolate() }
+  public func rejoin() async throws { try await parts.link?.rejoin() }
 
   /// The daemon, while it can be asked.
   public func daemon() throws -> any DaemonCalling {
@@ -318,6 +343,7 @@ public final class HostCore: Sendable {
       case .notOurs: .down("Xinu Bot was not started.")
       }
     inputs.signatureFault = state == .notOurs
+    inputs.link = parts.link?.health
     return HostView(
       state: state, status: status, inputs: inputs,
       pendingRevocations: service.enrolment.pendingRevocations)

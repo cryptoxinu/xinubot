@@ -62,16 +62,25 @@ struct Assembly {
       "vault": VaultSealer(
         host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock),
     ]
+    let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
+    let link = LinkKeeper(
+      .init(
+        program: path(bundle.bundleURL.appending(path: "Contents/MacOS/xinu-link")), data: data,
+        isOurs: { code.isSigned(path(bundle.bundleURL), by: config.host) }, state: state,
+        secrets: secrets, commands: commands, run: run, table: SystemProcesses(), clock: clock))
     let service = HelperService(
       .init(
-        state: state, secrets: Secrets(vault: outside.vault), mac: mac, sleep: SystemSleepBlock(),
+        state: state, secrets: secrets, mac: mac, sleep: SystemSleepBlock(),
         notices: notices, prompts: OwnerWindow(), permissions: permissions, clock: clock,
         appVersion: config.version, posture: { monitor.postureRows() },
-        dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers))
+        dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
+        admit: { await link.admit($0) }, place: { try link.place() }))
     let log = DaemonLog(folder: data.appending(path: "logs"))
     let plan = { @Sendable in
       LaunchPlan(
-        files: files, data: data, address: monitor.addressForStart())
+        files: files, data: data,
+        // With the link in the build no port of this Mac is open any more (R-351).
+        address: link.isBuilt ? nil : monitor.addressForStart())
     }
     let restore = RestoreFiles(data: data)
     let aside = Aside(data: data, service: service, memory: outside.place)
@@ -79,7 +88,7 @@ struct Assembly {
     try? service.tidyKeys()
     let core = HostCore(
       .init(
-        service: service, monitor: monitor, state: state, clock: clock, run: RunFolder(data: data),
+        service: service, monitor: monitor, state: state, clock: clock, run: run,
         table: SystemProcesses(), launchd: outside.launchd,
         launcher: Launcher(plan: plan, log: { log.write($0) }),
         isOurs: {
@@ -88,7 +97,7 @@ struct Assembly {
         }, notices: notices, labels: [config.agentLabel],
         restore: .init(
           isUnderWay: { restore.isUnderWay }, staysDown: { restore.reasonToStay() },
-          beforeStart: { aside.reasonNotToStart() })))
+          beforeStart: { aside.reasonNotToStart() }), link: link))
     let backup = BackupModel(
       .init(
         service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
@@ -109,7 +118,7 @@ struct CoreControl: DaemonControl {
   let core: HostCore
 
   func whileStopped(_ work: @escaping @Sendable () throws -> Void) async throws -> Bool {
-    try await core.supervisor.whileStopped(work)
+    try await core.whileStopped(work)
   }
   func standsStill() async -> String? { await core.standsStill() }
   func start() async { await core.supervisor.start() }

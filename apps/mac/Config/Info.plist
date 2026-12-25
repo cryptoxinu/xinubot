@@ -30,6 +30,8 @@
 	<string>Xinu Bot looks up the people you name.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
 	<string>Xinu Bot keeps your backups in the folder you chose, also when it is on another computer.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Your devices reach this Mac directly when they are in the same network. Without this they go through a relay.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Xinu Bot reads your reminders and adds the ones you ask for.</string>
 	<key>NSRemovableVolumesUsageDescription</key>

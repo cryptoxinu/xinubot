@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import Synchronization
 import XinuProtocol
+import XinuSigning
 
 public struct StoredSecret: Sendable, Equatable, Identifiable {
   public let name: String
@@ -99,7 +100,9 @@ public final class Secrets: Sendable {
   }
 
   public func list() throws -> [StoredSecret] {
-    try vault.list().filter { SecretName($0.name) != nil && $0.name != "daemon.identity" }
+    try vault.list().filter {
+      SecretName($0.name) != nil && !["daemon.identity", "link.host"].contains($0.name)
+    }
   }
 
   /// The daemon's own key. It is made here, once, and no operation replaces it.
@@ -114,6 +117,23 @@ public final class Secrets: Sendable {
       }
       let key = P256.Signing.PrivateKey()
       try vault.write(name, key.derRepresentation)
+      return key
+    }
+  }
+
+  /// The key under which phones find this Mac. It is made here, once, and only `xinu-link` gets it. Another one would
+  /// mean that every phone has to be paired again, so one that cannot be read is no reason to make it anew.
+  public func linkKey() throws -> Data {
+    try turn.withLock { _ in
+      let name = "link.host"
+      if let key = try vault.read(name) {
+        guard LinkKeys.publicKey(of: key) != nil else {
+          throw HelperFailure(.toolFailed, "the key of the link cannot be read")
+        }
+        return key
+      }
+      let key = LinkKeys.newSecret()
+      try vault.write(name, key)
       return key
     }
   }

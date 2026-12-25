@@ -19,7 +19,7 @@ import Testing
     try host.add(phone)
     try host.state.change { $0.pendingRevocations = [phone.id] }
     let old = try host.ownPub
-    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b"] {
+    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b", "link.host"] {
       try host.vault.write(name, Data("x".utf8))
     }
     #expect(host.service.knowsDevices)
@@ -94,7 +94,7 @@ import Testing
       HelperState.Aside(devices: [:], keys: [:], switches: [], pendingRevocations: nil))
     let stays: Set = [
       "epoch", "used", "grantUses", "revokedGrants", "membershipEnds", "administrators", "lastGood",
-      "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside",
+      "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside", "isolated", "freeRelay",
     ]
     #expect(parts(HelperState()) == aside.union(stays))
     #expect(aside.isDisjoint(with: stays))

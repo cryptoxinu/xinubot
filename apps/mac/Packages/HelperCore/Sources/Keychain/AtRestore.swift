@@ -11,6 +11,8 @@ enum AtRestore {
   init?(_ name: String) {
     switch SecretName(name) {
     case .identity, .connector, .mcp, .hook: self = .ends
+    // The restored host makes its own (R-352), as the one before may be in other hands. Every device pairs again anyway.
+    case .link: self = .ends
     case .backup: self = .mayChange
     case .push, .provider, .site: self = .stays
     case nil:

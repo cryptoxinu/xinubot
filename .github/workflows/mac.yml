@@ -61,6 +61,12 @@ jobs:
         run: >-
           swift test --package-path apps/mac/Packages/Backup --scratch-path "$RUNNER_TEMP/clearing"
           --filter ClearingTests
+      # A phone, `xinu-link` in its sandbox and the daemon, with a port of this machine as the network.
+      - env:
+          XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
+        run: >-
+          swift test --package-path apps/mac/Tools/xinu-link --scratch-path "$RUNNER_TEMP/link"
+          --filter WholeChainTests
 
   phone:
     needs: changes
