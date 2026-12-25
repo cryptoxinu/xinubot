@@ -58,10 +58,12 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
     async ran(done, why) {
       if (!steps.owesSet()) return;
       const report = files.report<RestoreReport>();
-      if (report === null) return;
-      const checks = report.checks.filter((c) => c.name !== 'first_set');
-      const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
-      files.writeReport({ ...report, checks: [...checks, first] });
+      // Without a report that can be read the restore ends all the same.
+      if (report !== null) {
+        const checks = report.checks.filter((c) => c.name !== 'first_set');
+        const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
+        files.writeReport({ ...report, checks: [...checks, first] });
+      }
       if (done === null || files.journal() === null) return;
       FAULT: await faultAt('before_restore_claimed');
       files.moved('claimed');

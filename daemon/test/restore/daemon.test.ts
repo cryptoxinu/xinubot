@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import { readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { plainFiles, setsIn } from '../support/backup-lab.ts';
 import { startDaemon } from '../support/daemon-process.ts';
 import { until } from '../support/model-lab.ts';
-import { newMac } from '../support/new-mac.ts';
+import { type NewMac, newMac } from '../support/new-mac.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { onNewMac, postTool, rested, says, usedDaemon } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
@@ -87,7 +87,8 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
   assert.deepEqual(d.host.port('auditLog').verify(), { ok: true });
 });
 
-test('restore.first_set: without its journal, which was damaged, a restore still makes its first set at once, and just one', async (t) => {
+/** Everything of the set is in place and gone through, and the first set of what was restored is still to be made. */
+async function killedBeforeItsFirstSet(t: TestContext): Promise<{ mac: NewMac; disk: string }> {
   const { key, disk, set } = await usedDaemon(t);
   const mac = newMac(t, { disk, key, set });
   const killed = await startDaemon(t, {
@@ -96,6 +97,11 @@ test('restore.first_set: without its journal, which was damaged, a restore still
   });
   assert.equal((await killed.ended).signal, 'SIGKILL', killed.lines().slice(-20).join('\n'));
   assert.equal(mac.files.journal()?.step, 'replayed');
+  return { mac, disk };
+}
+
+test('restore.first_set: without its journal, which was damaged, a restore still makes its first set at once, and just one', async (t) => {
+  const { mac, disk } = await killedBeforeItsFirstSet(t);
   // As Xinu Host does it with a journal that nobody can read, once the owner has accepted the report.
   for (const name of ['journal.json', 'found.json']) rmSync(join(mac.root, 'restore', name));
 
@@ -112,4 +118,25 @@ test('restore.first_set: without its journal, which was damaged, a restore still
   assert.equal(next.host.port('restoreSteps').owesSet(), false);
   await next.host.port('backupService').idle();
   assert.equal(ofThis().length, 1);
+});
+
+test('restore.report_damaged: the restore ends without a report that can be read, and the daemon starts', async (t) => {
+  const { mac, disk } = await killedBeforeItsFirstSet(t);
+  const before = setsIn(disk);
+  const damaged = (text: string): void => writeFileSync(join(mac.root, 'restore', 'report.json'), text);
+  const none = { state: 'none', journal: null, report: null };
+
+  damaged('{"kind":"resto');
+  const first = await onNewMac(t, mac, []);
+  await until('the end of the restore', () => mac.files.journal() === null);
+  assert.equal(setsIn(disk).filter((x) => !before.includes(x)).length, 1);
+  assert.deepEqual(await first.mac.call('daemon.restore_status', {}), none);
+  await first.stop();
+
+  for (const text of ['{"kind":"resto', '', 'null', '[]', '{}']) {
+    damaged(text);
+    const next = await onNewMac(t, mac, []);
+    assert.deepEqual(await next.mac.call('daemon.restore_status', {}), none, text);
+    await next.stop();
+  }
 });

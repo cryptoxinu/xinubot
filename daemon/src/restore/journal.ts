@@ -164,8 +164,15 @@ export class RestoreFiles {
     this.#put('found', f);
   }
 
+  /** Null too when it is damaged: it is there to be read out, and no start and no backup may fail because of it. */
   report<T>(): T | null {
-    return this.#read('report') as T | null;
+    let r: unknown;
+    try {
+      r = this.#read('report');
+    } catch {
+      return null;
+    }
+    return isObject(r) && isCount(r['epoch']) && Array.isArray(r['checks']) ? (r as T) : null;
   }
   writeReport(r: object): void {
     this.#put('report', r);
