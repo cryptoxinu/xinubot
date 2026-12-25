@@ -6,6 +6,7 @@ import type {
   HouseNow,
   HousePairAnswer,
   HousePart,
+  HouseReadAnswer,
   HouseView,
   PartId,
 } from '@xinu/proto';
@@ -25,11 +26,12 @@ import { Edits } from './edits.ts';
 import { HeardThings } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { HouseFaultError } from './links.ts';
-import { type Ability, type Value, isAct, isOn } from './model.ts';
+import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './model.ts';
 import type { HostSide } from './ports.ts';
 import {
   type PartRow,
   hasDevices,
+  readBare,
   readGroups,
   readHouse,
   readLinks,
@@ -39,6 +41,8 @@ import {
   readRooms,
   shownPart,
 } from './rows.ts';
+import { sentence } from './sentence.ts';
+import { Use } from './use.ts';
 import { changed, isUsable } from './values.ts';
 import * as words from './words.ts';
 
@@ -49,8 +53,6 @@ const PAIR_MS = 95_000;
 const HEARD_MS = 10_000;
 const READ_MS = 6_000;
 const REMOVE_MS = 12_000;
-/** A part that cannot tell is read when a screen opens and what is known of it is older than this (rule 21). */
-const OLD_MS = 60_000;
 /** Two networks at most are called home (R-464). */
 const MOST_MARKS = 2;
 
@@ -73,6 +75,7 @@ export class House {
   readonly keeper: Keeper;
   readonly #o: HouseOptions;
   readonly #heard: HeardThings;
+  readonly #use = new Use();
   /** Parts that are being read, so that two open screens ask a device once. */
   readonly #reading = new Set<string>();
   /** What is another than it was, and not told yet to who looks at it. Null: more than the values of parts. */
@@ -153,9 +156,9 @@ export class House {
     for (const w of what) this.#moved.add(w);
   }
   #nowOf(r: Reader, part: string | null): HouseNow | null {
-    const parts = this.#shown(readParts(r));
-    const on = parts.filter((p) => isOn(p.state)).length;
-    const line = this.#line(parts, on, this.#heard.list(r).length);
+    const parts = this.shown(readParts(r));
+    const on = parts.filter(isOn).length;
+    const line = this.#line(r, parts);
     if (part === null) return { parts: [], line, on, again: true };
     const p = parts.find((x) => x.id === part);
     if (p === undefined) return null;
@@ -188,11 +191,11 @@ export class House {
 
   #down(t: Tx, why: 'away' | 'lost'): void {
     this.acts.dropAll(t);
+    this.#say(null);
     if (why === 'lost') return;
     this.#heard.clear();
     const now = this.#o.clock.now();
     for (const id of new Set(readParts(t).map((p) => p.device))) setReach(t, id, 'away', now);
-    this.#say(null);
   }
 
   // Where it is.
@@ -212,13 +215,16 @@ export class House {
   // What a screen shows.
 
   view(r: Reader): HouseView {
-    const parts = this.#shown(readParts(r));
+    const parts = this.shown(readParts(r));
     const candidates = this.#heard.list(r);
-    const on = parts.filter((p) => isOn(p.state)).length;
+    const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
+    const often = this.#use.often(r, this.#o.clock.now(), new Set(parts.map((p) => p.id)));
     return {
       ...{ asOf: this.#o.clock.now(), place: this.keeper.place, parts, candidates },
-      line: this.#line(parts, on, candidates.length),
+      line: this.#line(r, parts),
+      bare: readBare(r),
+      ...(often.length === 0 ? {} : { often }),
       ...{ rooms: readRooms(r), groups: readGroups(r), links: readLinks(r), names: readNames(r) },
       counts: {
         ...{ on, candidates: candidates.length, hubs, speakers },
@@ -226,38 +232,53 @@ export class House {
       },
     };
   }
-  /** For who looks: what a part is by its own word, and what is being asked of it beside that. */
-  #shown(rows: readonly PartRow[]): HousePart[] {
+  /**
+   * For whoever looks, an app or a bot: what a part is by its own word, how sure that is, and what is being asked of it
+   * beside that. All that leaves the module about a part goes through here.
+   */
+  shown(rows: readonly PartRow[]): HousePart[] {
     return rows.map((row) => {
       const asked = this.acts.askedOf(row.id);
-      return { ...shownPart(row), ...(asked === undefined ? {} : { asked }) };
+      return { ...shownPart(row), ...this.#lostOf(row), ...(asked === undefined ? {} : { asked }) };
     });
   }
-  #line(parts: readonly HousePart[], on: number, candidates: number): string {
+  /**
+   * While the program that speaks with the things is not there, nothing is of now (R-537): a way into the house, an
+   * alarm and a contact at once, and the rest when that lasts. Then it is as it was `since`.
+   */
+  #lostOf(row: PartRow): Pick<HousePart, 'reach' | 'since'> | undefined {
+    if (this.keeper.reach !== 'lost' || !isOfNow(row.reach)) return undefined;
+    if (!isWatched(row) && !this.keeper.isReconnecting) return undefined;
+    const last = Math.max(...row.state.map((s) => s.at));
+    return { reach: 'lost', since: this.keeper.lastHere ?? (row.state.length === 0 ? row.since : last) };
+  }
+  #line(r: Reader, parts: readonly HousePart[]): string {
     const isAway = this.keeper.place === 'away';
     if (parts.length === 0) {
+      const bare = readBare(r).length;
+      if (bare > 0) return words.saysNothingYet(bare);
       if (isAway) return words.NEVER_HOME;
+      const candidates = this.#heard.list(r).length;
       return candidates === 0 ? words.NOTHING_YET : words.heard(candidates);
     }
     if (isAway) return words.NOT_HOME;
     return this.keeper.place === 'unknown' || this.keeper.isReconnecting
       ? words.RECONNECTING
-      : words.sentence(parts, on);
+      : sentence(parts);
   }
 
   /** Rule 21: for a screen that opens, and for no other reason. */
   refresh(r: Reader): void {
     if (this.keeper.reach !== 'here') return;
-    const before = this.#o.clock.now() - OLD_MS;
     for (const p of readParts(r)) {
       if (p.tells || p.reach === 'away' || this.#reading.has(p.id)) continue;
-      if (p.state.length > 0 && p.state.every((s) => s.at > before)) continue;
+      if (p.state.length > 0 && !p.state.some((s) => this.acts.isOld(p, s))) continue;
       void this.read(p.id).catch(() => undefined);
     }
   }
 
   /** Asks one part once what it is. */
-  async read(part: string): Promise<HousePart> {
+  async read(part: string): Promise<HouseReadAnswer> {
     const { store } = this.#o;
     if (store().readTx((r) => readPart(r, part)) === null)
       throw new XinuError('not_found', 'no such part in the house');
@@ -269,8 +290,8 @@ export class House {
         for (const s of states) if (isUsable(s)) this.acts.told(t, s);
         const row = readPart(t, part);
         if (row === null) throw new XinuError('not_found', 'no such part in the house');
-        const [shown = shownPart(row)] = this.#shown([row]);
-        return shown;
+        const [shown = shownPart(row)] = this.shown([row]);
+        return { part: shown, asOf: this.#o.clock.now() };
       });
     } finally {
       this.#reading.delete(part);
