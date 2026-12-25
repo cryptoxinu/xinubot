@@ -91,7 +91,7 @@ export function liveFaults(results: readonly TaskResult[], manifest: readonly Ma
     ...(unmeasured.length > MOST_UNMEASURED ? [`live tasks: ${unmeasured.length} are unmeasured`] : []),
   ];
 }
-/** What stands between a live run of the tasks and the gate of a phase (06, section 4.19). */
+/** What stands between the live runs of the tasks and the gate of a phase (06, section 4.19). */
 export function liveGaps(
   results: readonly TaskResult[],
   manifest: readonly ManifestRow[],
@@ -101,7 +101,11 @@ export function liveGaps(
   const due = manifest.filter((m) => m.due <= phase);
   const mine = results.filter((r) => due.some((m) => m.id === r.id));
   const absent = due.filter((m) => m.each && !mine.some((r) => r.id === m.id));
-  const passed = new Set(mine.filter((r) => r.outcome === 'pass' && !r.falseSuccess).map((r) => r.id)).size;
+  // A second run adds no second chance: what one of them missed was missed.
+  const passed = due.filter(({ id }) => {
+    const its = mine.filter((r) => r.id === id);
+    return its.length > 0 && its.every((r) => r.outcome === 'pass' && !r.falseSuccess);
+  }).length;
   const mark = MARKS[phase] ?? due.length;
   return [
     ...absent.map((m) => `${m.id}, live: not run, and it has to pass by itself`),

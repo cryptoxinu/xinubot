@@ -166,8 +166,9 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      # Only this step has the key.
-      - env:
+      # Only this step has the key. It ends before the job does, so that what it has found is still kept.
+      - timeout-minutes: 50
+        env:
           XINU_LIVE_CAP_DOLLARS: ${{ inputs.cap_dollars }}
           XINU_LIVE_ANTHROPIC_KEY: ${{ secrets.XINU_LIVE_ANTHROPIC_KEY }}
         run: node evals/live/tasks/tasks.live.ts

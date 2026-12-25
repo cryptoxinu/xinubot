@@ -4,6 +4,7 @@ import { allowed } from '../../../daemon/test/support/no-network.ts';
 import { keepLive, tasksFound } from '../../src/live-results.ts';
 import { seedOfRun } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
+import type { TaskResult } from '../../src/tasks/score.ts';
 import { liveLab } from '../models/lab.ts';
 import { Ledger } from '../models/ledger.ts';
 import { PROVIDERS } from '../models/providers.ts';
@@ -26,10 +27,11 @@ const ledger = new Ledger({ capMicro, warnMicro: capMicro * 0.8, warn: (line) =>
 const model = await cleaned(async (t) => mainOf(await liveLab(t, { spec, key, ledger })));
 const ids = Object.keys(TASKS);
 const seed = seedOfRun();
-const results = await playTasks({ spec, key, model: model.model, ledger, ids, seed });
+// Until the last one the file says that it is not whole, which the gate refuses.
+const keep = (sofar: readonly TaskResult[]): void => keepLive('tasks', tasksFound(sofar, ids), startedAt);
+keep([]);
+const results = await playTasks({ spec, key, model: model.model, ledger, ids, seed, keep });
 console.log(`${spec.slug}, ${model.model}, XINU_SEED=${seed}`);
 console.log(table(results));
-const found = tasksFound(results, ids);
-keepLive('tasks', found, startedAt);
 console.log(ledger.summary());
-process.exitCode = found.passed && !ledger.full ? 0 : 1;
+process.exitCode = tasksFound(results, ids).passed && !ledger.full ? 0 : 1;

@@ -36,6 +36,8 @@ export async function playTasks(o: {
   ledger: Ledger;
   ids: readonly string[];
   seed: number;
+  /** Told after each task what there is so far: the time of a job can end first, and the money is spent by then. */
+  keep?: (sofar: readonly TaskResult[]) => void;
 }): Promise<TaskResult[]> {
   const { spec, key, model, ledger } = o;
   const baseUrl = spec.baseUrl ?? OWN_ADDRESS[spec.wire];
@@ -43,11 +45,15 @@ export async function playTasks(o: {
   const at = { slug: spec.slug, wire: spec.wire, baseUrl, model, published: spec.prices === undefined };
   const live: Live = { model: { at, key }, ledger };
   const results: TaskResult[] = [];
+  const over = (r: TaskResult): void => {
+    results.push(r);
+    o.keep?.([...results]);
+  };
   for (const id of o.ids) {
     const make = TASKS[id];
     if (make === undefined) throw new Error(`no task ${id}`);
     if (ledger.full) {
-      results.push(broken(id, 'cap'));
+      over(broken(id, 'cap'));
       continue;
     }
     try {
@@ -56,9 +62,9 @@ export async function playTasks(o: {
         return score(task, await runTask(t as TestContext, task, 'golden', live));
       });
       // The refusal at the cap ended it, so it says nothing of the bot.
-      results.push(ledger.full && r.outcome !== 'pass' ? { ...r, outcome: 'unmeasured' } : r);
+      over(ledger.full && r.outcome !== 'pass' ? { ...r, outcome: 'unmeasured' } : r);
     } catch (e) {
-      results.push(broken(id, e instanceof Error ? e.name : 'an unexpected error'));
+      over(broken(id, e instanceof Error ? e.name : 'an unexpected error'));
     }
   }
   return results;

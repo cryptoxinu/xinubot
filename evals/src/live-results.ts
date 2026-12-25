@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { PrefixReport } from '../live/prefix/count.ts';
 import { passed } from '../live/prefix/count.ts';
@@ -63,9 +63,14 @@ export function liveResults(
     ...(found.tasks === undefined ? {} : { tasks: found.tasks }),
   };
 }
-/** Ids, numbers and the commit alone, for `pnpm evals:gate --live <folder>`. */
-export function keepLive(suite: string, found: Found, startedAt: string): void {
-  mkdirSync(OUT, { recursive: true });
+/**
+ * Ids, numbers and the commit alone, for `pnpm evals:gate --live <folder>`. In one move, so that a job which ends in the
+ * middle of it leaves what was there before.
+ */
+export function keepLive(suite: string, found: Found, startedAt: string, folder = OUT): void {
+  mkdirSync(folder, { recursive: true });
   const results = liveResults(suite, found, { commit: commitNow(), startedAt, fixtures: fixturesDigest() });
-  writeFileSync(join(OUT, `live-${suite}.json`), `${JSON.stringify(results, null, 2)}\n`);
+  const file = join(folder, `live-${suite}.json`);
+  writeFileSync(`${file}.new`, `${JSON.stringify(results, null, 2)}\n`);
+  renameSync(`${file}.new`, file);
 }
