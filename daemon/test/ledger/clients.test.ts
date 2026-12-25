@@ -140,13 +140,13 @@ test('ledger_port.clients: one whose end the ledger has already ends for the lis
   const old = identityOf(newKey());
   const x = await ledgerLab(t, { identity: old });
   const phone = x.p.device('phone', { kind: 'phone' });
-  const devices = x.p.port('devices');
-  devices.revoke(phone.deviceId, 'owner');
+  x.p.port('devices').revoke(phone.deviceId, 'owner');
   // An older backup brings it back, and the restore revokes it like every other device.
   await restored(x, old);
   assert.equal(x.ledger.revoked(phone.deviceId, ''), true);
   const lines = x.ledger.head();
   const told: string[][] = [];
+  const devices = x.p.port('devices');
   devices.onRevoked((_, id, { approvalOnly, keyIds }) => told.push([id, String(approvalOnly), ...keyIds]));
   devices.revoke(phone.deviceId, 'owner');
   assert.deepEqual(told, [[phone.deviceId, 'false', phone.keyId]]);
