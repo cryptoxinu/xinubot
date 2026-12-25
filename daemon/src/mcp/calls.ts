@@ -1,6 +1,6 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { ConnectionError } from '../connections/oauth.ts';
-import type { Connections } from '../connections/service.ts';
+import { type Connections, OTHER_ACCOUNT } from '../connections/service.ts';
 import type { Credentials } from '../connections/types.ts';
 import type { Action } from '../engine/types.ts';
 import type { Workspace } from '../engine/workspace.ts';
@@ -9,7 +9,7 @@ import type { ServerWords } from '../policy/registries.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { argsText } from '../tools/schema.ts';
-import type { Tool, ToolContext, ToolResult } from '../tools/types.ts';
+import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { CODES, type McpClient, NotSent, type Published, RpcError, STOPPED } from './client.ts';
 import type { Lists } from './lists.ts';
 import { type Reach, connectionReason } from './reach.ts';
@@ -75,7 +75,8 @@ export const targetOf = (s: Server, tool: string, toolDigest: string): McpTarget
 /** The calls to tools of servers. The executor and the policy engine have looked at each before it comes here. */
 export class McpCalls {
   readonly #p: CallParts;
-  readonly #published = new Map<string, { at: number; list: Published[] }>();
+  /** By server, and only for the account that it was told to. */
+  readonly #published = new Map<string, { at: number; binding: number; list: Published[] }>();
 
   constructor(p: CallParts) {
     this.#p = p;
@@ -134,9 +135,7 @@ export class McpCalls {
       summary: () => `Asking ${s.label}`,
       resume: (_, args, ctx, end) =>
         // Nothing of an effect went out, and whether it still should is for the model to say.
-        end.by === 'answer' && effect === 'read'
-          ? run(args, ctx)
-          : Promise.resolve(this.#afterSignIn(s, end.by)),
+        effect === 'read' && isSame(s, end) ? run(args, ctx) : Promise.resolve(this.#afterSignIn(s, end.by)),
     };
   }
   #afterSignIn(s: Server, by: string): ToolResult {
@@ -178,6 +177,7 @@ export class McpCalls {
       } catch (e) {
         this.#report(s, e);
         if (isSignIn(e)) return { ...this.#waits(s), applied: false };
+        if (isOther(e)) return { ...this.#afterSignIn(s, 'answer'), isError: true, applied: false };
         if (!isSent || isNothingDone(e)) return { ...ours(whyNot(e, s), s), isError: true, applied: false };
         throw unknownEnd(e);
       }
@@ -194,12 +194,13 @@ export class McpCalls {
     const operation = { effect: 'read', labels: 'per_result', waits: true, timeoutMs: 90_000 } as const;
     const list = async (ctx: ToolContext): Promise<Published[]> => {
       const now = this.#p.clock.elapsed();
+      const { binding } = s.account;
       const known = this.#published.get(s.server);
-      if (known !== undefined && now - known.at < PUBLISHED_MS) return known.list;
+      if (known?.binding === binding && now - known.at < PUBLISHED_MS) return known.list;
       const found = await this.#read(s, ctx, () =>
         this.#at(s, ctx, (client, signal) => client.resources({ signal, timeoutMs: 30_000 })),
       );
-      this.#published.set(s.server, { at: now, list: found });
+      this.#published.set(s.server, { at: now, binding, list: found });
       return found;
     };
     const run = (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> =>
@@ -251,7 +252,7 @@ export class McpCalls {
         }),
       summary: () => `Reading from ${s.label}`,
       resume: (op, args, ctx, end) =>
-        end.by === 'answer' ? run(op, args, ctx) : Promise.resolve(this.#afterSignIn(s, end.by)),
+        isSame(s, end) ? run(op, args, ctx) : Promise.resolve(this.#afterSignIn(s, end.by)),
     };
   }
 
@@ -278,7 +279,8 @@ export class McpCalls {
         throw e;
       }
     };
-    return connections().use(s.id, s.space, work, ctx.signal);
+    // Whoever signs in meanwhile gets nothing that was meant for the one before (R-539).
+    return connections().use(s.id, s.space, work, ctx.signal, s.account.binding);
   }
   /** What the server offers under this name now is what the owner has signed, and what this call was looked at for. */
   #sameTool(s: Server, tool: string, digest: string): void {
@@ -346,7 +348,10 @@ export class McpCalls {
     return {
       ...ours(`${s.label} wants the owner to sign in again. The owner has been asked.`, s),
       isError: true,
-      wait: { needs: 'sign_in', accountId: s.id, expiresAt: this.#p.clock.now() + SIGN_IN_MS },
+      wait: {
+        ...{ needs: 'sign_in', accountId: s.id, binding: s.account.binding },
+        expiresAt: this.#p.clock.now() + SIGN_IN_MS,
+      },
     };
   }
 
@@ -370,6 +375,7 @@ export class McpCalls {
     } catch (e) {
       note(e instanceof XinuError ? e.code : 'tool_failed');
       if (e instanceof NeedsSignIn) return this.#waits(s);
+      if (isOther(e)) return this.#afterSignIn(s, 'answer');
       if (e instanceof SaidNo) {
         const text = `The server said no: ${oneLine(this.#p.clean(e.words), 500)}`;
         return { ...this.#theirs(s, [{ type: 'text', text }]), isError: true };
@@ -462,6 +468,12 @@ const isSignIn = (e: unknown): boolean => {
     (e instanceof XinuError && e.code === 'needs_sign_in')
   );
 };
+/** The account may be the one of somebody else since this call was looked at. */
+const isOther = (e: unknown): boolean =>
+  e instanceof XinuError && e.details?.['reason'] === OTHER_ACCOUNT.reason;
+/** The owner has signed in, and it is proved to be the account that the call was looked at for. */
+const isSame = (s: Server, { by, wait }: WaitEnd): boolean =>
+  by === 'answer' && wait.needs === 'sign_in' && wait.binding === s.account.binding;
 const isWorthAnother = (e: unknown): boolean => {
   const reason = connectionReason(e)?.reason;
   return reason === 'server_unreachable' || (e instanceof Challenge && reason === 'expired');

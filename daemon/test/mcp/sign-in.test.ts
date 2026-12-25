@@ -6,6 +6,7 @@ import { refused } from '../support/connections-start.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { named, signInAt, tokensOf } from '../support/mcp-auth.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
+import { until } from '../support/model-lab.ts';
 
 const reads = withTool('list_tasks', { effect: 'read' });
 
@@ -244,4 +245,89 @@ test('identity.unknown: whoever signs in again unnamed may be somebody else, so 
   assert.equal(s.calls.length, 2);
   // The owner confirms that it still may, and then it does.
   assert.match((await x.sheet(id))?.diff ?? '', /list_tasks/);
+});
+
+const q = { type: 'object', properties: { q: { type: 'string' } } };
+
+/** Whoever signs in now, at a server that never says who it was. */
+async function signInAgain(x: McpTest, id: string, desk: ReturnType<typeof signInAt>, as: typeof sam) {
+  const { url } = await x.transient<{ url: string }>('POST /accounts/{id}/reauth', id, {
+    ...{ mode: 'oauth', redirect: { kind: 'loopback', port: 49391 } },
+  });
+  await x.finish(id, desk.auth.consent(url, { as }));
+  await x.rest();
+}
+
+test('identity.binding: a call that waits or is made again goes to the account that it was looked at for, or to none', async (t) => {
+  const { x, desk, id, s } = await lab(t);
+  s.tools = [{ name: 'list_tasks', inputSchema: q }];
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  await x.sign(id, reads);
+  const w = await x.atWork();
+  const list = () => x.call(w, 'mcp:tasks:list_tasks', { q: 'told by sam' });
+
+  // While it waits for the sign-in.
+  desk.auth.end(sam);
+  const waits = await inTime(x, list());
+  assert.equal(waits.wait?.needs, 'sign_in', words(waits));
+  const tries = s.calls.length;
+  await signInAgain(x, id, desk, alex);
+  assert.match(words(await x.goOn(w, waits)), /connected again. The call was not made/);
+  assert.equal(s.calls.length, tries);
+
+  // In the two seconds before the second try.
+  const answers = s.instead;
+  let isAway = true;
+  s.instead = (m, a) =>
+    isAway && m['method'] === 'tools/call' ? { status: 503 } : (answers?.(m, a) ?? null);
+  const again = list();
+  await until('the first try has failed', () => s.calls.length === tries + 1);
+  await new Promise((r) => setTimeout(r, 20));
+  isAway = false;
+  await signInAgain(x, id, desk, sam);
+  assert.match(words(await inTime(x, again)), /connected again. The call was not made/);
+  assert.equal(s.calls.length, tries + 1);
+
+  // Whoever asks anew is looked at anew.
+  assert.match(words(await list()), /is done/);
+});
+
+test('identity.binding: another key while a call is under way ends it as well', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks', inputSchema: q }] });
+  const { id } = await x.put({ url: s.url, headers: { 'X-Api-Key': '' }, headerSecretKeys: ['X-Api-Key'] });
+  await x.sign(id);
+  await x.enter(id, { 'headers.X-Api-Key': 'a1b2c3a1b2c3a1b2c3' });
+  await x.check(id);
+  await x.rest();
+  await x.sign(id, reads);
+  let isAway = true;
+  s.instead = (m) => (isAway && m['method'] === 'tools/call' ? { status: 503 } : null);
+  const w = await x.atWork();
+  const call = x.call(w, 'mcp:tasks:list_tasks', { q: 'told by sam' });
+  await until('the first try has failed', () => s.calls.length === 1);
+  await new Promise((r) => setTimeout(r, 20));
+  isAway = false;
+  await x.enter(id, { 'headers.X-Api-Key': 'd4e5f6d4e5f6d4e5f6' });
+  await x.check(id);
+  await x.rest();
+  assert.match(words(await inTime(x, call)), /The call was not made/);
+  assert.equal(s.calls.length, 1);
+});
+
+test('identity.binding: what a server published for one account is not told to the next', async (t) => {
+  const { x, desk, id, s } = await lab(t);
+  s.resources = [{ uri: 'note://one', name: 'Letter to sam', text: 'x' }];
+  await x.signIn(id, desk.auth, sam);
+  await x.rest();
+  await x.sign(id, reads);
+  const list = async () =>
+    words(await x.call(await x.atWork({ thread: x.thread() }), 'mcp:tasks:resources', {}, 'list'));
+  assert.match(await list(), /Letter to sam/);
+  s.resources = [{ uri: 'note://two', name: 'Letter to alex', text: 'x' }];
+  await signInAgain(x, id, desk, alex);
+  const now = await list();
+  assert.match(now, /Letter to alex/);
+  assert.doesNotMatch(now, /sam/);
 });

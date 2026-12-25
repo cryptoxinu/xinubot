@@ -627,7 +627,7 @@ export class Executor implements ToolExecutor {
     if (!('tool' in found)) return this.#settle(at, null, found);
     const waiter = found.tool;
     if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(at, wait, by));
-    const end = { stepId: at.stepId, by };
+    const end = { stepId: at.stepId, by, wait };
     const goOn: Tool['run'] = (op, args, ctx) =>
       waiter.resume?.(op, args, ctx, end) ?? Promise.reject(new XinuError('unsupported', 'it cannot go on'));
     const ready = { ...found, tool: { ...waiter, run: goOn }, effect: this.#effectOf(at, found.op) };
