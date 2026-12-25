@@ -61,7 +61,8 @@ import type {
 const HOUR_MS = 60 * 60_000;
 const CREDENTIAL_MS = 5 * 60_000;
 const MAX_LINE = 200;
-const SAFE_NAME = /^[\w.:-]{1,64}$/;
+/** Long enough for `mcp:<server>:<tool>`. */
+const SAFE_NAME = /^[\w.:-]{1,200}$/;
 
 /** What the executor needs of the policy engine. */
 export type Judge = Pick<Policy, 'evaluate' | 'refusalCode' | 'refusalText' | 'requestApproval'>;
@@ -664,7 +665,7 @@ export class Executor implements ToolExecutor {
     if (!('tool' in found)) return this.#settle(at, null, found);
     const waiter = found.tool;
     if (waiter.resume === undefined) return this.#settle(at, null, this.#howItEnded(at, wait, by));
-    const end = { stepId: at.stepId, by };
+    const end = { stepId: at.stepId, by, wait };
     const goOn: Tool['run'] = (op, args, ctx) =>
       waiter.resume?.(op, args, ctx, end) ?? Promise.reject(new XinuError('unsupported', 'it cannot go on'));
     const ready = { ...found, tool: { ...waiter, run: goOn }, effect: this.#effectOf(at, found.op) };

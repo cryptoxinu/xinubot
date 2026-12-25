@@ -14,6 +14,7 @@ export interface Link {
 }
 /** A tool step as it was stored. */
 export interface ReadStep {
+  tool: string;
   operation: string;
   args: Json;
   result: StoredResult;
@@ -25,10 +26,15 @@ const readers = new Registry<string, { linksOf: LinksOf; opens: boolean }>('read
  * In `wire`: how the addresses in the results of a tool are found again. Code that read the source says where they
  * stood, never the page or the model. A tool of which nobody says so gives none: what a shell prints or a file of the
  * bot holds can be text that the model wrote itself. With `opens: false` its addresses may stand in a document, and no
- * page is opened for them.
+ * page is opened for them. `tool` may end in `*`, for tools that are looked up when they are asked for.
  */
 export const registerLinks = (tool: string, linksOf: LinksOf, { opens = true } = {}): void =>
   readers.add(tool, { linksOf, opens });
+const readerOf = (tool: string): { linksOf: LinksOf; opens: boolean } | undefined =>
+  readers.get(tool) ??
+  readers
+    .keys()
+    .flatMap((k) => (k.endsWith('*') && tool.startsWith(k.slice(0, -1)) ? (readers.get(k) ?? []) : []))[0];
 
 export interface AddressRecord {
   /** What the policy must know of an address in this thread (rules 25 to 27). */
@@ -173,7 +179,7 @@ export class StoredAddresses implements AddressRecord {
     });
     const said = await Promise.all(messages.map(async (m) => this.#inMessage(m)));
     const read: Link[][] = [];
-    for (const s of steps) if (all || readers.get(s.tool)?.opens === true) read.push(await this.#inStep(s));
+    for (const s of steps) if (all || readerOf(s.tool)?.opens === true) read.push(await this.#inStep(s));
     return [...said, ...read].flat();
   }
 
@@ -203,12 +209,12 @@ export class StoredAddresses implements AddressRecord {
   }
 
   async #inStep(s: { id: string; tool: string; blob: string }): Promise<Link[]> {
-    const linksOf = readers.get(s.tool)?.linksOf;
+    const linksOf = readerOf(s.tool)?.linksOf;
     if (linksOf === undefined) return [];
     return this.#once(`${s.id} ${s.blob}`, async () => {
       const { call, result } = await readJson<StoredCall>(this.#blobs(), s.blob);
       if (result === undefined || result.isError) return [];
-      return linksOf({ operation: call.operation, args: call.args, result });
+      return linksOf({ tool: s.tool, operation: call.operation, args: call.args, result });
     });
   }
 

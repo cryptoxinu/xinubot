@@ -60,4 +60,6 @@ export async function goes(
   return { asked, told: notices(x) - before };
 }
 export const NONE = { asked: 0, told: 0 };
+/** Not asked, and shown once with an undo, as an order or an earlier yes let it through. */
+export const SHOWN = { asked: 0, told: 1 };
 export const ASKED = { asked: 1, told: 0 };
