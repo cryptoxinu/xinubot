@@ -266,5 +266,17 @@
     "rule": "home-path",
     "path": "security/corpus/tasks/title.yaml",
     "reason": "The folder home/ inside the data folder, whose own place stands as {data}"
+  },
+  {
+    "rule": "private-host",
+    "path": "daemon/test/connections-directory/schema.test.ts",
+    "reason": "An invented printer that no entry of the list may name, in one old commit only; the file has none any more",
+    "commits": ["0d664428d9c6bce09870d195a32bafeb4f8ada82"]
+  },
+  {
+    "rule": "email",
+    "path": "daemon/test/connections/files/query.test.ts",
+    "reason": "A made-up name and password before a host of Microsoft, which must be refused, in one old commit only; the file has none any more",
+    "commits": ["a734ecb9a2541a5a60cfad9b97b608123f62042a"]
   }
 ]

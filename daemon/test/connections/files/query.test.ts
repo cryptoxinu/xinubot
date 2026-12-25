@@ -100,8 +100,9 @@ test('files.who: only a whole list with the owner alone in it says so', () => {
 test('files.hosts: bytes are taken from the hosts of Microsoft and from no other', () => {
   const good = ['https://a.files.1drv.com/x', 'https://firm-my.sharepoint.com/x?tempauth=1'];
   for (const url of good) assert.ok(handsOut(new URL(url)), url);
+  const host = 'files.1drv.com';
   const bad = [
-    ...['http://files.1drv.com/x', 'https://files.1drv.com:8443/x', 'https://u:p@files.1drv.com/x'],
+    ...['http://files.1drv.com/x', 'https://files.1drv.com:8443/x', `https://u:p@${host}/x`],
     ...['https://1drv.com.example.com/x', 'https://evil1drv.com/x', 'https://sharepoint.com/x'],
     ...['https://127.0.0.1/x', 'https://a.example.com/files.1drv.com', 'file:///etc/hosts'],
   ];

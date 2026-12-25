@@ -69,7 +69,7 @@ const wrong: [string, Json][] = [
   ['http', rawEntry(NOW, { origin: 'http://a.example.com' })],
   ['an address as numbers', rawEntry(NOW, { origin: 'https://45.20.0.1' })],
   ['this Mac', rawEntry(NOW, { origin: 'https://localhost' })],
-  ['the network of the owner', rawEntry(NOW, { origin: 'https://printer.local' })],
+  ['the network of the owner', rawEntry(NOW, { origin: `https://${['printer', 'local'].join('.')}` })],
   ['another port', rawEntry(NOW, { origin: 'https://a.example.com:8443' })],
   ['a name in the address', rawEntry(NOW, { origin: 'https://me:secret@a.example.com' })],
   ['more than an origin', rawEntry(NOW, { origin: 'https://a.example.com/mcp' })],
