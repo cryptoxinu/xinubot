@@ -8,7 +8,7 @@ import type { Book } from '../xlsx/workbook.ts';
 import { doubtsOf } from './conditions.ts';
 import { Fields, comparedOf } from './fields.ts';
 import { type Join, joinDoubts, joinOf } from './join.ts';
-import { asked, choiceOf } from './choice.ts';
+import { asked, choiceOf, withSums } from './choice.ts';
 import { Reader, isPutTogether } from './readings.ts';
 import { sayColumns } from './say.ts';
 import type { Output } from './shapes.ts';
@@ -40,7 +40,7 @@ function comparedUnits(q: SheetQuery, fields: Fields): string[] {
  */
 export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<QueryResult> {
   const check = new SumCheck(book);
-  const table = await tableBy(book, q.table, check, q.read);
+  const table = await tableBy(book, q.table, check, { readings: q.read ?? [], isKept: q.totals === 'keep' });
   const [telling, fields] = [new Telling(OF_TABLES), new Fields(table)];
   const { grid } = table;
   const isGrouped = q.measures !== undefined || q.groupBy !== undefined;
@@ -57,12 +57,24 @@ export async function runQuery(book: Book, tag: string, q: SheetQuery): Promise<
     join = joinOf({ lookup, fields, other, isUsed });
   }
   const reader = new Reader(q, fields, join);
-  const choice = choiceOf(
+  let choice = choiceOf(
     table,
     q,
     asked(table, q, fields, (rows) => reader.meeting(rows)),
   );
-  const main = reader.read(choice.rows);
+  let main = reader.read(choice.rows);
+  if (isGrouped && q.totals !== 'keep') {
+    // A total that the conditions kept beside its parts, whatever the rest of the table looks like.
+    const own = (q.measures ?? []).map((m) => {
+      const f = m.column === undefined ? null : fields.get(m.column);
+      return f === null || f.isTaken ? null : f.column.column - table.range.left;
+    });
+    const groups = main.out.groups.map((g) => g.map((r) => r.at));
+    const sums = table.among(groups, own.includes(null) ? undefined : own.flatMap((c) => c ?? []));
+    const before = choice;
+    if (sums.size > 0) choice = withSums(table, q, choice, sums);
+    if (choice.rows !== before.rows) main = reader.read(choice.rows);
+  }
   const { kept, out, skipped } = main;
   if (kept.length === 0 && choice.leftOut.length > 0 && (q.where ?? []).length > 0) {
     // Whoever asks for the total by its name hears where it is, also when the totals were to be left out.

@@ -228,6 +228,8 @@ function memoryOf(blobs: BlobStore): () => number {
   setFlagsFromString('--expose-gc');
   const collect = runInNewContext('gc') as () => void;
   const held = (): number => {
+    // What the first one finds is swept beside the program, and the second one waits for that.
+    collect();
     collect();
     return process.memoryUsage().arrayBuffers;
   };

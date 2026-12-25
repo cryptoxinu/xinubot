@@ -94,7 +94,7 @@ export class Reader {
         : choice.rows.filter((at) => !own.has(at));
       const said = this.#difference(main.out, () => this.read(flipped).out);
       if (said === null) continue;
-      (u.kind === 'total' ? o.totals : o.rows).push(lineOf(t, { ...u, rows }, said));
+      (u.kind === 'total' ? o.totals : o.rows).push(lineOf(t, { ...u, rows }, said, q.totals));
       for (const at of rows) o.told.add(at);
     }
     const names = [
@@ -131,9 +131,16 @@ export class Reader {
   /** Several totals that were asked for: one can hold the others. */
   #sayAsked(main: Worked, { isAsked }: Choice, o: Others): void {
     const isSum = (this.#q.measures ?? []).some((m) => m.fn === 'sum' || m.fn === 'avg');
-    if (isSum && isAsked.length > 1 && main.kept.length > 1)
+    if (!isSum || isAsked.length < 2) return;
+    // Two in one figure: one for each year stands alone in its group.
+    const asked = new Set(isAsked);
+    const together = main.out.groups
+      .map((g) => [...new Set(g.map((r) => r.at).filter((at) => asked.has(at)))])
+      .filter((own) => own.length > 1)
+      .flat();
+    if (together.length > 0)
       o.totals.push(
-        `${plural(isAsked.length, 'total')} ${isAsked.length === 1 ? 'was' : 'were'} put together, and one of them can hold the others: ${rowsText(this.#fields.table, isAsked)}.`,
+        `${plural(together.length, 'total')} were put together, and one of them can hold the others: ${rowsText(this.#fields.table, together)}.`,
       );
   }
   /** Rows that stand in the answer once for each partner. */
@@ -207,11 +214,13 @@ function figuresIn(q: SheetQuery, main: Output, other: Output): string {
 }
 
 /** One sentence on rows that can be meant otherwise: what was done, what else comes out, and how to settle it. */
-function lineOf(t: Table, u: Unsure, said: string): string {
+function lineOf(t: Table, u: Unsure, said: string, totals: SheetQuery['totals']): string {
   const isOne = u.rows.length === 1;
   const other = `${unsureText(t, u)} ${u.isOut ? 'With' : 'Without'} ${isOne ? 'it' : 'them'}, ${said}.`;
   switch (u.kind) {
     case 'total':
+      if (totals === 'leave_out')
+        return `${other} Only ${isOne ? 'its numbers say' : 'their numbers say'} so. A condition on ${isOne ? 'its name' : 'their names'} settles it.`;
       return u.isOut
         ? `${other} Say totals: "leave_out" if that is right, or "keep" to count every total.`
         : `${other} Say totals: "leave_out" if ${isOne ? 'it is one' : 'they are'}.`;

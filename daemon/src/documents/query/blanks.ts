@@ -1,3 +1,4 @@
+import { numberText } from '../numbers.ts';
 import type { Table } from '../tables.ts';
 
 /** Empty cells of a column that say what a cell above them says: below a merged cell, or below a name written once. */
@@ -49,7 +50,8 @@ export function blanksOf(t: Table, index: number): Blanks | null {
       continue;
     }
     const text = grid.shown(cell).trim();
-    if (grid.textOf(cell) === null) isWord = false;
+    // An amount names no rows, and a text can hold one: `1,250.00 EUR`.
+    if (grid.textOf(cell) === null || numberText(text) !== null) isWord = false;
     if (!isAfterBlank && text === last) isTwice = true;
     if (seen.has(text)) isAgain = true;
     seen.add(text);

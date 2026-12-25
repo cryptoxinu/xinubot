@@ -88,6 +88,9 @@ export function comparedOf(f: Field): Compared {
           seen.set(v.text, refOf(f.table.grid.rowNumber(at), f.column.column));
       return seen;
     },
+    values: function* () {
+      for (const [, v] of known([...f.table.rows, ...f.table.totalRows])) yield v;
+    },
   };
 }
 

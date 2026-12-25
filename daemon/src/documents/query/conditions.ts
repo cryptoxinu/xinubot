@@ -43,6 +43,8 @@ export interface Compared {
   example(): string;
   /** Its different texts, each with one cell that holds it. */
   texts(): ReadonlyMap<string, string>;
+  /** What its cells hold, without those that hold nothing. */
+  values(): Iterable<Value>;
 }
 
 const isMoment = (v: Value): boolean => v.kind === 'date' || v.kind === 'datetime';
@@ -326,6 +328,7 @@ const squeezed = (text: string): string => folded(text).replaceAll(/[^\p{L}\p{N}
  * and months whose year is a guess. For the operators that ask for a value and not for an order.
  */
 export function doubtsOf(op: Op, value: Plain | Plain[] | undefined, c: Compared): string[] {
+  if (c.part === null && c.info.type === 'percent') return bareOnes(op, value, c);
   if (c.part !== null || value === undefined || (c.info.type !== 'text' && c.info.type !== 'mixed'))
     return [];
   if (op !== 'eq' && op !== 'in' && op !== 'ne' && op !== 'contains') return isGuessed(c) ?? [];
@@ -381,6 +384,23 @@ export function doubtsOf(op: Op, value: Plain | Plain[] | undefined, c: Compared
       lines.push(...(isGuessed(c) ?? []));
   }
   return lines;
+}
+/** Among shares a bare 1 is all of it, and whoever thinks in percent means one hundredth. */
+function bareOnes(op: Op, value: Plain | Plain[] | undefined, c: Compared): string[] {
+  const all = value === undefined || op === 'contains' ? [] : Array.isArray(value) ? value : [value];
+  const isBare = (v: Plain): boolean => /^-?1(?:\.0*)?$/.test(String(v).trim());
+  if (!all.some(isBare)) return [];
+  const as = (one: string): Test => {
+    const said = all.map((v) => (isBare(v) ? String(v).trim().replace(/1.*$/, one) : v));
+    return testOf(op, Array.isArray(value) ? said : said[0], c);
+  };
+  const [whole, hundredth] = [as('100%'), as('1%')];
+  for (const v of c.values())
+    if (whole(v) !== hundredth(v))
+      return [
+        `"${c.label}" holds shares, so 1 was read as 100%. Say "1%" if one percent is meant, or "100%" if that is right.`,
+      ];
+  return [];
 }
 const isAlike = (a: string, b: string): boolean =>
   a !== '' &&

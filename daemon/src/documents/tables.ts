@@ -16,7 +16,7 @@ import {
   rangeText,
 } from './refs.ts';
 import { plural } from './telling.ts';
-import { totalsOf } from './totals.ts';
+import { type Totals, totalsOf } from './totals.ts';
 import type { Reading, TableInfo, TableRef } from './types.ts';
 import type { SumCheck } from './xlsx/check.ts';
 import type { Book, NamedTable, Sheet } from './xlsx/workbook.ts';
@@ -43,6 +43,10 @@ export interface Table {
   kinds: ReadonlySet<number>;
   /** The columns, from 0, in which a total says what it is, by its row. */
   signs: ReadonlyMap<number, readonly number[]>;
+  /** Whether a row looks like a total by its words or by a name that is missing, and not by its numbers alone. */
+  isSaid: Totals['isSaid'];
+  /** The rows that can be the sum of others of their group in an answer, and whether that is likely. */
+  among: Totals['among'];
   /** Rows among those of the table that are surely no data, as units below the names. They are not among `rows`. */
   asides: ReadonlyMap<AsideKind, readonly number[]>;
   /** Rows that go on below a blank row, or below the end of a named table. Their data is among `rows`. */
@@ -220,6 +224,7 @@ type Made = Pick<Table, 'id' | 'grid' | 'range' | 'kind' | 'headerRows'> & {
   below?: readonly Range[];
   /** The question itself says which rows are those of the table. */
   isStated?: boolean;
+  isKept?: boolean;
 };
 function build(book: Book, o: Made): Table {
   const { grid, range, headerRows, marked = 0 } = o;
@@ -268,12 +273,13 @@ function build(book: Book, o: Made): Table {
     unsure.flatMap((u) => (u.isOut ? u.rows : [])),
   );
   const first = over(records);
-  const { proven, likely, maybe, named, kinds, signs } = totalsOf({
+  const { proven, likely, maybe, named, kinds, signs, isSaid, among } = totalsOf({
     grid,
     range,
     rows: records,
     names,
     column: first,
+    isKept: o.isKept === true,
   });
   const rows = [...without(body, proven)];
   const totalRows = [...proven, ...rowsIn(grid, range.bottom - marked + 1, range.bottom, range)];
@@ -285,7 +291,18 @@ function build(book: Book, o: Made): Table {
   if (maybe.length > 0) unsure.push({ kind: 'total', rows: maybe, isOut: false });
   if (more.length > 0) unsure.push({ kind: 'below', rows: [...more], isOut: false });
   return {
-    ...{ ...table, rows, totalRows, maybeRows, unsure, signs, asides: asides.out, below: [...below] },
+    ...{
+      ...table,
+      rows,
+      totalRows,
+      maybeRows,
+      unsure,
+      signs,
+      isSaid,
+      among,
+      asides: asides.out,
+      below: [...below],
+    },
     kinds: new Set(kinds),
     totals: maybeRows.length > 0 ? 'maybe' : totalRows.length > 0 ? 'marked' : 'none',
     column: sure === records ? first : over(sure),
@@ -337,12 +354,17 @@ function isHeaderless(
   });
 }
 
+/** How a question wants the table read: `isKept`, that every total counts. */
+interface How {
+  readings?: readonly Reading[];
+  isKept?: boolean;
+}
 const named = (
   book: Book,
   grid: Grid,
   t: NamedTable,
   below: readonly Range[],
-  readings: readonly Reading[] = [],
+  { readings = [], isKept = false }: How = {},
 ): Table =>
   build(book, {
     ...{
@@ -354,6 +376,7 @@ const named = (
       headerRows: t.headerRows,
       marked: t.totalsRows,
       readings,
+      isKept,
     },
   });
 
@@ -495,12 +518,7 @@ export function tablesOf(book: Book, sheet: Sheet): Found {
  * The table that a question names: by its id from the map, or by a range of its own. Its sums are checked first, because
  * a total is known by what it adds up.
  */
-export async function tableBy(
-  book: Book,
-  ref: TableRef,
-  check: SumCheck,
-  readings: readonly Reading[] = [],
-): Promise<Table> {
+export async function tableBy(book: Book, ref: TableRef, check: SumCheck, how: How = {}): Promise<Table> {
   const missing = (id: string): Error =>
     wrong(`there is no table "${id}". Use an id from sheet.describe, or give {sheet, range, headerRows}`);
   if (typeof ref !== 'string') {
@@ -523,7 +541,7 @@ export async function tableBy(
       range,
       kind: 'found',
       headerRows,
-      readings,
+      ...how,
       isStated: true,
     });
   }
@@ -533,7 +551,7 @@ export async function tableBy(
     if (sheet !== null) {
       const below = foundIn(book, sheet.grid).belowNamed.get(own.name) ?? [];
       await check.check(sheet.grid, spanOf(own.range, below));
-      return named(book, sheet.grid, own, below, readings);
+      return named(book, sheet.grid, own, below, how);
     }
   }
   const place = parsePlace(ref);
@@ -543,7 +561,7 @@ export async function tableBy(
   const f = foundIn(book, grid).ranges.find((x) => idOf(grid, x.range) === ref);
   if (f === undefined) throw missing(ref);
   await check.check(grid, spanOf(f.range, f.below));
-  return build(book, { ...f, id: ref, grid, kind: 'found', readings });
+  return build(book, { ...f, id: ref, grid, kind: 'found', ...how });
 }
 
 /** A table with what goes on below it. */

@@ -41,4 +41,8 @@ test('links.words: only what stood in the file counts, and no word that the mode
   const stood = short(`${long}${TWO}/more/of/it`, long.length + TWO.length - 4);
   assert.match(stood, /https:\/\/two\.e\S*… \(\d+ more characters\)$/);
   assert.deepEqual(linksIn({ path, rows: [[stood]] }), [ONE]);
+  // So is one that the writer of the file has shortened, wherever the dots stand.
+  const shortened = `${TWO}/a…/z ${TWO}/ab… (${TWO}/abc...), https://…/abc and ${ONE}.`;
+  assert.deepEqual(linksIn({ path }, shortened), [ONE]);
+  assert.deepEqual(linksIn({ path }, `${TWO}/compare/one...two`), [`${TWO}/compare/one...two`]);
 });

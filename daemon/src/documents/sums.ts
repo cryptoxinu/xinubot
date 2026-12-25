@@ -23,10 +23,21 @@ export interface Figures {
   places: number;
 }
 
+/** Whether these are 1, 2, 3, …: the numbers of the rows. */
+export function isIndex(values: Float64Array): boolean {
+  let last = NaN;
+  for (const v of values) {
+    if (Number.isNaN(v)) continue;
+    if (!Number.isNaN(last) && v !== last + 1) return false;
+    last = v;
+  }
+  return true;
+}
+
 /** The same in steps of the last decimal place. */
 class Numbers {
   readonly values: Float64Array;
-  readonly isSigned: boolean = false;
+  readonly isSigned: boolean;
   /** 1, 2, 3, …: the numbers of the rows, of which the third is the sum of the others. */
   readonly isIndex: boolean;
   readonly #isWhole: boolean;
@@ -40,16 +51,8 @@ class Numbers {
   constructor({ values, places }: Figures) {
     this.values = values.slice();
     const n = values.length;
-    let last = NaN;
-    let isIndex = true;
-    for (let i = 0; i < n; i++) {
-      const v = values[i] ?? NaN;
-      if (Number.isNaN(v)) continue;
-      if (v < 0) this.isSigned = true;
-      if (!Number.isNaN(last) && v !== last + 1) isIndex = false;
-      last = v;
-    }
-    this.isIndex = isIndex;
+    this.isSigned = values.some((v) => v < 0);
+    this.isIndex = isIndex(values);
     this.#isWhole = places <= MOST_PLACES;
     if (this.#isWhole) this.#one = 10 ** places;
     let [size, count] = [0, 0];
@@ -175,6 +178,8 @@ export interface Found {
    * `likely` a total, or `maybe` one and more likely a row like any other.
    */
   rows: Row[];
+  /** 1 for each row that a proven total adds up. It is none itself, whatever its number. */
+  parts: Uint8Array;
 }
 
 const DATA = 0;
@@ -204,7 +209,8 @@ export function sumsIn(o: {
     // A name with the word in it is a row like others until its numbers say something else.
     if (!isOnlyName(s)) [state[i], rows[i]] = [SIGNED, 'open'];
   });
-  if (columns.length === 0) return { rows };
+  const isSettled = new Uint8Array(count);
+  if (columns.length === 0) return { rows, parts: isSettled };
   let steps = 0;
 
   /** The second column says something new only when it is no multiple of the first. */
@@ -353,8 +359,6 @@ export function sumsIn(o: {
       null,
     );
 
-  /** Rows that a proven total adds up. They are none themselves. */
-  const isSettled = new Uint8Array(count);
   const runs: { at: number; from: number; to: number; way: number }[] = [];
 
   /**
@@ -489,7 +493,7 @@ export function sumsIn(o: {
     }
     if (!judgeSingles()) break;
   }
-  return { rows };
+  return { rows, parts: isSettled };
 }
 
 /** Whether so many are more than chance gives, when it gives `expected` in the middle. */

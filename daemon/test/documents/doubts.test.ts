@@ -292,6 +292,45 @@ test('doubts.rows: what goes on below a table counts with it, and an empty cell 
     ['15', true],
     'nobody asked for the groups',
   );
+  // An amount that was written as a text names no rows, so an empty cell below it is empty.
+  const texts = oneSheet([
+    ['Item', 'Paid', 'Qty'],
+    ['a', '1,250.00 EUR', 1],
+    ['b', null, 2],
+    ['c', '980.50 EUR', 4],
+    ['d', 'open', 8],
+    ['e', null, 16],
+  ]);
+  const paid = await answer(texts, { of: 'Qty', by: 'Paid' });
+  assert.deepEqual([paid.rows.length, paid.exact], [4, true], paid.notes);
+});
+
+test('doubts.shares: a bare 1 among shares is told as 100% where one percent would give another answer', async () => {
+  const bytes = oneSheet([
+    ['Item', 'Share'],
+    ...[0.004, 0.01, 0.25, 0.6, 1].map((v, i): Content[] => [`k${i}`, { v, z: '0.0%' }]),
+  ]);
+  const share = (value: string | number, op: 'lt' | 'gte' | 'eq' = 'lt') => ({
+    ...count,
+    ...when('Share', value, op),
+  });
+  const [all, isExact, notes] = await figure(bytes, share(1));
+  assert.deepEqual([all, isExact], ['4', false]);
+  assert.match(
+    notes,
+    /"Share" holds shares, so 1 was read as 100%\. Say "1%" if one percent is meant, or "100%"/,
+  );
+  assert.deepEqual((await figure(bytes, share('1', 'gte'))).slice(0, 2), ['1', false]);
+  assert.deepEqual((await figure(bytes, share(1, 'eq'))).slice(0, 2), ['1', false]);
+  assert.deepEqual((await figure(bytes, share('100%'))).slice(0, 2), ['4', true]);
+  assert.deepEqual((await figure(bytes, share('1%'))).slice(0, 2), ['1', true]);
+  assert.deepEqual((await figure(bytes, share(0.25))).slice(0, 2), ['2', true]);
+  const small = oneSheet([
+    ['Item', 'Share'],
+    ['a', { v: 0.002, z: '0.0%' }],
+    ['b', { v: 0.004, z: '0.0%' }],
+  ]);
+  assert.deepEqual((await figure(small, share(1))).slice(0, 2), ['2', true], 'both readings give the same');
 });
 
 test('doubts.units: two currencies or units in one figure are told, by the rows that were kept', async () => {
