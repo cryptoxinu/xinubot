@@ -10,6 +10,7 @@ import { inheritedTransport } from './helper/transport.ts';
 import { type Running, start } from './host.ts';
 import { createLogger } from './log.ts';
 import { modules } from './modules.ts';
+import { placeRestore } from './restore/place.ts';
 import { PatternRedactor } from './redact/pattern-redactor.ts';
 import { checkRuntime } from './runtime-check.ts';
 import { dataDir, openDataDir } from './store/datadir.ts';
@@ -46,6 +47,10 @@ async function run(data: string | undefined, address: Address | null): Promise<v
   const dir = dataDir(dataFolder(data));
   const transport = inheritedTransport();
   let link: HelperLink | null = null;
+  const opened = (): HelperLink => {
+    if (link === null) throw new XinuError('conflict', 'the channel to Xinu Host is not open yet');
+    return link;
+  };
   let daemon: Running | null = null;
   let stopping = false;
   const stop = (code: number): void => {
@@ -68,10 +73,7 @@ async function run(data: string | undefined, address: Address | null): Promise<v
       dir,
       redactor,
       address,
-      link: () => {
-        if (link === null) throw new XinuError('conflict', 'the channel to Xinu Host is not open yet');
-        return link;
-      },
+      link: opened,
       shutdown: () => stop(0),
       parts: () => daemon?.health() ?? [],
     }),
@@ -88,8 +90,14 @@ async function run(data: string | undefined, address: Address | null): Promise<v
           link?.client.close();
         };
       },
-      restore: () => {
-        const lock = takeWriterLock(dir); // L34 puts the files of a restore in place after it
+      restore: async () => {
+        const lock = takeWriterLock(dir);
+        try {
+          await placeRestore(opened().client, dir.root, { log });
+        } catch (e) {
+          lock.release();
+          throw e;
+        }
         return () => lock.release();
       },
       store: () => openStore({ dir, clock: systemClock, redactor, log }),

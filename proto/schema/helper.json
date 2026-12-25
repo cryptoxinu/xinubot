@@ -1244,6 +1244,19 @@
         "fingerprint": { "type": "string", "maxLength": 64 }
       }
     },
+    "BackupLetGoParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "files": { "type": "integer", "minimum": 1, "description": "How many lost files the owner has read of. With another number now nothing is done." }
+      }
+    },
+    "RestoreDrillParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "set": { "type": "string", "maxLength": 200 } }
+    },
     "BackupKeepParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1691,6 +1704,24 @@
       "from": "helper",
       "changes": true,
       "params": { "$ref": "#/$defs/BackupKeepParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.backup_put_back": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.backup_let_go": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/BackupLetGoParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.restore_drill": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/RestoreDrillParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.restore_status": { "from": "helper", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },

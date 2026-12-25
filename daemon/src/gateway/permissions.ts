@@ -18,8 +18,9 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /state': 'read',
   'PUT /state/{key}': 'write',
   'GET /backup': 'read',
-  'POST /backup/run': 'write',
-  'POST /backup/test': 'write',
+  // A command line may start a backup or a test too: neither gives or changes anything (L34).
+  'POST /backup/run': 'less',
+  'POST /backup/test': 'less',
   'WS /stream': 'read',
   'WS /node': 'node',
   'POST /threads': 'talk',

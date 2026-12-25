@@ -161,9 +161,9 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
   assert.equal(values(s).length, 2);
   const [card, ...more] = s.cards();
   assert.equal(more.length, 0);
-  assert.deepEqual(card?.body['options'], ['medication ramipril, 5 mg', 'Something new']);
+  assert.deepEqual(card?.body['options'], ['Yes, 10 mg instead of 5 mg', 'Keep both']);
   // It was the same medicine: the new amount stands alone, and the other two are history.
-  await s.tap(card?.id ?? '', 'medication ramipril, 5 mg');
+  await s.tap(card?.id ?? '', 'Yes, 10 mg instead of 5 mg');
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => [f.predicate, f.value]),
     [['medication/ramipril', '10 mg']],
@@ -175,8 +175,8 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
   const plain = await two(t, nuts, ['I am allergic to eggs', eggs]);
   assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'no word of a change');
   for (const [answer, left] of [
-    ['Something new', ['nuts', 'eggs']],
-    ['allergic to, nuts', ['eggs']],
+    ['Keep both', ['nuts', 'eggs']],
+    ['Yes, the allergy to nuts is over', ['eggs']],
   ] as const) {
     const r = await two(t, nuts, ['I am allergic to eggs now', eggs]);
     assert.deepEqual([r.values, r.cards], [['nuts', 'eggs'], 1]);
@@ -218,7 +218,8 @@ test('beside.instead: one thing in the place of another ends the old one once th
   const [card, ...more] = s.cards();
   assert.deepEqual([values(s), more], [['5 mg', '500 mg'], []]);
   assert.equal(card?.body['prompt'], '"metformin, 500 mg": is that instead of "medication ramipril, 5 mg"?');
-  await s.tap(card.id, 'medication ramipril, 5 mg');
+  assert.deepEqual(card.body['options'], ['Yes, ramipril is over', 'Keep both']);
+  await s.tap(card.id, 'Yes, ramipril is over');
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => [f.predicate, f.value]),
     [['medication/metformin', '500 mg']],

@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { fault } from '../../engine/fault.ts';
+import { defineFaultPoints, fault } from '../../engine/fault.ts';
 import { staged } from './beside.ts';
 import { readCommit, writeCommit } from './commits.ts';
-import { FRESH, OID, Objects, flushFolder, putFile } from './objects.ts';
+import { FRESH, OID, Objects, damaged, flushFolder, putFile } from './objects.ts';
 import { type RefLock, lockFile } from './ref-lock.ts';
 import { changedTree, filesUnder } from './trees.ts';
 
-const BRANCH = 'refs/heads/main';
+FAULT: defineFaultPoints('home-branch', ['home_locked']);
+
+export const BRANCH = 'refs/heads/main';
 /** Commits made by hand that nobody has been asked about yet, each under its own name. */
 const KEPT = 'refs/xinu/kept';
 /**
@@ -153,6 +155,20 @@ export class Repository {
   #name(folder: string, name: string, commit: string): void {
     mkdirSync(join(this.dir, folder), { recursive: true, mode: 0o700 });
     putFile(join(this.dir, folder, name), `${commit}\n`);
+  }
+  /** What the owner made by hand, with the whole name of each. */
+  byHand(): Map<string, string> {
+    const under = (folder: string, names: Map<string, string>): [string, string][] =>
+      [...names].map(([name, commit]) => [`${folder}/${name}`, commit]);
+    return new Map([...under(KEPT, this.kept()), ...under(DONE, this.done())]);
+  }
+  /** One of these names, as another copy of this folder gave it. */
+  takeByHand(ref: string, commit: string): void {
+    const [folder, name = ''] = [KEPT, DONE].flatMap((f) =>
+      ref.startsWith(`${f}/`) ? [f, ref.slice(f.length + 1)] : [],
+    );
+    if (folder === undefined || !OID.test(name)) throw damaged('a name of the pack');
+    this.#name(folder, name, commit);
   }
   /** Each by the id that the commit had when it was found. */
   kept(): Map<string, string> {

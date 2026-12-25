@@ -50,7 +50,8 @@ jobs:
           # A changed contract alone is tried in the shared packages; the pull request builds both apps with it.
           others=(apps/shared ':(exclude)apps/shared/Packages/XinuProtocol')
           look host apps/mac "${others[@]}"
-          look shared apps/shared proto
+          # The gateway too: `shared` tries the client against the real daemon.
+          look shared apps/shared proto daemon/src/gateway
           look phone apps/ios "${others[@]}"
           if [ -e apps/mac-client/project.yml ]; then
             look mac_client apps/mac-client "${others[@]}"
@@ -136,6 +137,12 @@ jobs:
             (cd "$folder" && xcodebuild test -scheme "$(basename "$folder")" -destination 'platform=macOS' \
               -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO)
           done
+      # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes.
+      - env:
+          XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
+        run: >-
+          swift test --package-path apps/shared/Packages/XinuSync --scratch-path "$RUNNER_TEMP/server"
+          --filter AgainstAServer
 
   phone:
     needs: [changes, static, test]

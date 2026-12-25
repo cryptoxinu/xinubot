@@ -33,18 +33,20 @@ struct AttachmentView: View {
   let stage: Stage
   @State private var image: Image?
 
+  private var shown: ShownFile { ShownFile(file) }
+
   var body: some View {
     Group {
-      if let image {
+      if let image, !shown.isLost {
         image.resizable().scaledToFit().frame(maxHeight: Size.picture)
           .clipped(to: .block)
           .accessibilityLabel(Text("Picture: \(file.name)"))
       } else {
-        FileRow(file: ShownFile(file), stage: stage).padding(Space.m).ground(.block)
+        FileRow(file: shown, stage: stage).padding(Space.m).ground(.block)
       }
     }
-    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
-      guard ShownFile(file).symbol == "photo", image == nil,
+    .task(id: "\(file.blob) \(stage.host.link.isLive) \(shown.isLost)") {
+      guard shown.symbol == "photo", !shown.isLost, image == nil,
         let data = try? await stage.host.blob(file.blob)
       else { return }
       image = await Compat.picture(data, longest: Int(Size.reading) * 3)
