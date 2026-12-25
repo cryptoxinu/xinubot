@@ -229,7 +229,8 @@ export class Acts {
     const seen = LIGHT.includes(ability) ? LIGHT.filter((a) => part.abilities.includes(a)) : [ability];
     for (const a of seen) {
       const state = this.#pending.get(key(part.id, a))?.before ?? stateOf(part.state, a);
-      if (state === undefined || state.source === 'assumed') continue;
+      // Nothing is set back to what was not known.
+      if (state === undefined || state.value === null || state.source === 'assumed') continue;
       if (started.before.some((b) => b.part === part.id && b.ability === a)) continue;
       started.before.push({
         ...{ part: part.id, ability: a, value: state.value },
@@ -387,7 +388,7 @@ export class Acts {
     if (!isOld) this.#heard.set(key(s.part, ability), at);
     const hasSaid = part.reach !== 'unconfirmed' || isAnswerTo(lastSilence(t, part.device), s);
     if (!isOld && setReach(t, part.device, 'ok', at, hasSaid)) this.#o.moved(s.part);
-    if (s.value === null && part.isBlank) return;
+    if (s.value === null && part.unknown.includes(ability)) return;
     const before = stateOf(part.state, ability);
     const value =
       isPress(s) && before !== undefined ? { ...(before.value as object), ...(s.value as object) } : s.value;
@@ -430,6 +431,8 @@ export class Acts {
     const cause = pending !== undefined && ability === 'cover' ? pending.cause : this.#causeOf(s, value, by);
     this.#write(t, s.part, { ability, value, at, source: s.source });
     this.#o.moved(s.part);
+    // It has never said another word of this, so nothing has turned.
+    if (value === null && before === undefined) return;
     const row = { part: s.part, ability, from: before?.value ?? null, to: value, cause, at };
     if (news === 'turn')
       this.#turns.add(

@@ -1,11 +1,11 @@
 import type { HousePart } from '@xinu/proto';
-import { contactOf, isOfNow, isOn, isWatched, stateOf, wayOf } from './model.ts';
+import { canBeOn, contactOf, isOfNow, isOn, isWatched, isWordless, stateOf, wayOf } from './model.ts';
 import { RECONNECTING, degrees, isAsked, listed, thing } from './words.ts';
 
 // The one sentence above the rooms. `HouseSum` of the apps says the same in the same order, for the time in which it
 // knows less than the house: `proto/fixtures/house-table.json` holds the two against each other (R-537, point 5).
 
-type Said = Pick<HousePart, 'name' | 'nameBy' | 'kind' | 'state' | 'reach' | 'asked'>;
+type Said = Pick<HousePart, 'name' | 'nameBy' | 'kind' | 'abilities' | 'state' | 'reach' | 'asked'>;
 
 /** So many things are named. The others are counted. */
 const NAMED = 3;
@@ -14,6 +14,12 @@ interface Worry {
   is: 'unsure' | 'blank' | 'jammed' | 'silent' | 'open' | 'unlocked';
   parts: Said[];
 }
+
+/** It answers and has no word on how it is. */
+const isBlank = (p: Said): boolean => p.reach === 'unconfirmed' && isWordless(p);
+/** Something that may stand open. A sensor that says nothing may be the one on a window. */
+const isEntry = (p: Said): boolean =>
+  wayOf(p.kind) !== undefined || contactOf(p.state) !== undefined || (p.kind === 'sensor' && isBlank(p));
 
 /**
  * What is not in order with the ways into the house, the gravest first: a lock that nobody knows about, then what
@@ -26,22 +32,19 @@ export function worriesOf(parts: readonly Said[]): Worry[] {
   ];
   const answers = (p: Said): boolean => isOfNow(p.reach);
   const lockOf = (p: Said) => stateOf(p.state, 'lock')?.value;
-  const isBlank = (p: Said): boolean => {
-    const way = wayOf(p.kind);
-    return p.reach === 'unconfirmed' && way !== undefined && stateOf(p.state, way) === undefined;
-  };
+  const isEntryBlank = (p: Said): boolean => isEntry(p) && isBlank(p);
   const isUnsure = (p: Said): boolean => p.reach === 'unconfirmed' && !isBlank(p);
-  const isSilent = (p: Said): boolean => p.reach === 'no_answer' && isWatched(p) && p.kind !== 'alarm';
+  const isSilent = (p: Said): boolean => p.reach === 'no_answer' && isEntry(p);
   const silent = parts.filter(isSilent);
-  const isLockSilent = locks.some(isSilent);
+  const [isLockSilent, isLockBlank] = [locks.some(isSilent), locks.some(isBlank)];
   const worries: Worry[] = [
     { is: 'unsure', parts: [...locks, ...others].filter(isUnsure) },
-    { is: 'blank', parts: locks.some(isBlank) ? [...locks, ...others].filter(isBlank) : [] },
+    { is: 'blank', parts: isLockBlank ? [...locks, ...others].filter(isEntryBlank) : [] },
     { is: 'jammed', parts: locks.filter((p) => answers(p) && lockOf(p) === 'jammed') },
     { is: 'silent', parts: isLockSilent ? silent : [] },
     { is: 'open', parts: others.filter((p) => answers(p) && isOpen(p)) },
     { is: 'unlocked', parts: locks.filter((p) => answers(p) && lockOf(p) === 'unlocked') },
-    { is: 'blank', parts: locks.some(isBlank) ? [] : others.filter(isBlank) },
+    { is: 'blank', parts: isLockBlank ? [] : others.filter(isEntryBlank) },
     { is: 'silent', parts: isLockSilent ? [] : silent },
   ];
   return worries.filter((w) => w.parts.length > 0);
@@ -54,11 +57,13 @@ const isOpen = (p: Said): boolean =>
     ? coverOf(p).position !== 0 || coverOf(p).moving === true
     : contactOf(p.state) === false;
 
-/** "Locked" is said of locks that say so themselves, while all that somebody goes to bed on is known and shut. */
+/** "Locked" is said of locks that say that word themselves, while every way into the house is known and shut. */
 function lockedOf(parts: readonly Said[]): Said[] {
   const locks = parts.filter((p) => p.kind === 'lock');
-  const isKnown = parts.every((p) => !isWatched(p) || p.kind === 'alarm' || isOfNow(p.reach));
-  return isKnown && worriesOf(parts).length === 0 ? locks : [];
+  const isShut =
+    locks.every((p) => stateOf(p.state, 'lock')?.value === 'locked') &&
+    parts.every((p) => !isEntry(p) || isOfNow(p.reach));
+  return isShut && worriesOf(parts).length === 0 ? locks : [];
 }
 
 export function sentence(parts: readonly Said[]): string {
@@ -67,11 +72,13 @@ export function sentence(parts: readonly Said[]): string {
   if (isGone && !parts.some((p) => isOfNow(p.reach))) return RECONNECTING;
   const worries = worriesOf(parts);
   const silent = parts.filter((p) => p.reach === 'no_answer');
+  const asked = parts.find((p) => p.asked !== undefined);
+  // A lamp, a valve or a blind that has no word on how it is. What may stand open is a worry.
+  const blank = parts.filter((p) => isBlank(p) && !isEntry(p) && p !== asked);
   const said: string[] = [];
   // A door that nobody knows about stands alone: no lamp and no temperature matters beside it.
   const isAlone = worries[0]?.is === 'unsure' || worries[0]?.is === 'blank';
   if (!isAlone) said.push(...countOf(parts));
-  const asked = parts.find((p) => p.asked !== undefined);
   const onItsWay = asked?.asked === undefined ? [] : [isAsked({ ...asked, ...asked.asked })];
   for (const w of worries) {
     // What is on its way is said as that, in the place of what it is until then.
@@ -82,9 +89,10 @@ export function sentence(parts: readonly Said[]): string {
   said.push(...onItsWay);
   const locked = asked === undefined ? lockedOf(parts) : [];
   if (locked.length > 0) said.push(`${named(locked)} ${areOf(locked)} locked.`);
+  if (!isAlone && blank.length > 0) said.push(doNotSay(blank));
   if (!isAlone && silent.length > 0 && !worries.some((w) => w.is === 'silent'))
     said.push(doNotAnswer(silent));
-  if (!isAlone && silent.length === 0 && worries.length < 2) said.push(...insideOf(parts));
+  if (!isAlone && silent.length + blank.length === 0 && worries.length < 2) said.push(...insideOf(parts));
   if (said.length > 0) return said.join(' ');
   return parts.every((p) => isOfNow(p.reach)) ? 'Everything answers.' : RECONNECTING;
 }
@@ -130,12 +138,20 @@ function countOf(parts: readonly Said[]): string[] {
   const hasOne = parts.some((p) => isOn(p) || (isOfNow(p.reach) && stateOf(p.state, 'power') !== undefined));
   if (!hasOne) return [];
   const on = parts.filter(isOn).length;
+  // Nobody knows whether something is on that has no word on it.
+  if (on === 0 && parts.some((p) => isBlank(p) && canBeOn(p))) return [];
   return [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
 }
 
+const name = (p: Said): string => (p.nameBy === 'device' ? `“${p.name}”` : p.name);
+function doNotSay(blank: readonly Said[]): string {
+  const [first] = blank;
+  return blank.length === 1 && first !== undefined
+    ? `${name(first)} does not say how it is.`
+    : `${blank.length} things do not say how they are.`;
+}
 /** Each way that is silent by its name, and the rest by their number. */
 function doNotAnswer(silent: readonly Said[]): string {
-  const name = (p: Said): string => (p.nameBy === 'device' ? `“${p.name}”` : p.name);
   const [first] = silent;
   if (silent.length === 1 && first !== undefined) return `${name(first)} does not answer.`;
   const ways = silent.filter((p) => isWatched(p)).slice(0, NAMED);

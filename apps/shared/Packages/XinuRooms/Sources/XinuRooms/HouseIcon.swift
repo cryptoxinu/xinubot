@@ -10,8 +10,9 @@ enum HouseIcon {
     case .lock, .garage, .gate:
       way(
         part.kind, lock: part.answers ? part.told(.lock)?.word : nil,
-        position: part.answers ? part.position : nil)
-    case .blind: part.position != 0 ? "blinds.horizontal.open" : "blinds.horizontal.closed"
+        position: part.answers ? part.position : nil, isMoving: part.isMoving)
+    case .blind:
+      part.position == 0 && !part.isMoving ? "blinds.horizontal.closed" : "blinds.horizontal.open"
     default: symbol(kind: part.kind, icon: part.icon, name: part.name)
     }
   }
@@ -22,17 +23,21 @@ enum HouseIcon {
       return symbol(kind: part.kind, icon: part.icon, name: part.name)
     }
     let value = part.source == .assumed ? nil : part.state?.value
-    return way(part.kind, lock: value?.word, position: value?.fields["position"]?.whole)
+    return way(
+      part.kind, lock: value?.word, position: value?.fields["position"]?.whole,
+      isMoving: value?.fields["moving"]?.isTrue == true)
   }
 
-  /// Closed is drawn for what has said that it is closed, and for nothing else.
-  private static func way(_ kind: HouseKind, lock: String?, position: Int?) -> String {
+  /// Closed is drawn for what has said that it is closed and stands still, and for nothing else.
+  private static func way(
+    _ kind: HouseKind, lock: String?, position: Int?, isMoving: Bool
+  ) -> String {
     if kind == .lock {
       return lock == "locked" ? "lock" : lock == "unlocked" ? "lock.open" : unknown
     }
     guard let position else { return unknown }
     let door = kind == .garage ? "door.garage" : "door.sliding.left.hand"
-    return position == 0 ? "\(door).closed" : "\(door).open"
+    return position == 0 && !isMoving ? "\(door).closed" : "\(door).open"
   }
 
   static func symbol(kind: HouseKind, icon: String, name: String = "") -> String {

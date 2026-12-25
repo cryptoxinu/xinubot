@@ -8,8 +8,8 @@ public struct TileLook: Identifiable, Equatable, Sendable {
   let name: String
   let room: String?
   let symbol: String
-  /// `silent`: it does not answer, or what it said is old. `unknown`: a lock, a garage door or an alarm that did not
-  /// confirm or does not say how it is.
+  /// `silent`: it does not answer, or what it said is old. `unknown`: it did not confirm what makes it
+  /// safer, or does not say how it is.
   let look: KindDisc.Look
   /// Something is on its way: the ring.
   let isWaiting: Bool
@@ -35,9 +35,13 @@ extension TileLook {
   init(
     _ part: HousePart, room: String?, doing: HouseSetting?, note: RoomsModel.Note?, time: HouseTime
   ) {
+    // What is asked of a lamp that has no word on how it is, is on its way like any other wish.
+    let isAsked = doing != nil && part.isBlank && !part.isWatched
+    let isUnknown = part.reach == .unconfirmed || (part.answers && part.isBlank)
     look =
-      part.reach == .unconfirmed || (part.answers && part.isBlank)
-      ? .unknown : !part.answers ? .silent : HouseSum.isOn(part) ? .on : .off
+      isUnknown
+      ? (isAsked ? .off : .unknown)
+      : !part.answers ? .silent : HouseSum.isOn(part) ? .on : .off
     // What is not known has no ring: nothing is on its way there that anybody waits for.
     isWaiting = doing != nil && look != .unknown
     line =

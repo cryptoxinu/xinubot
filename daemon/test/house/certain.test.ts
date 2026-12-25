@@ -327,15 +327,19 @@ test('house.certain: from one home to the other no door is of now, before the pr
   assert.doesNotMatch(h.view().line, /is locked/);
 });
 
-test('house.certain: a way in, an alarm or a contact that cannot tell by itself is not taken in (R-537, point 8)', async (t) => {
+test('house.certain: a way in, an alarm or a contact that cannot tell by itself is not taken in (R-537, point 9)', async (t) => {
   for (const thing of THINGS)
     await t.test(thing.kind, async (own) => {
-      const h = await fakeHouse(own, { has: (d) => d.has(1, { ...thing, tells: false }) });
-      const isWatched = ['lock', 'garage', 'gate', 'alarm', 'sensor'].includes(thing.kind);
-      assert.equal(h.part(1) === undefined, isWatched);
+      const h = await fakeHouse(own, { has: (d) => d.has(2, lamp) });
+      h.driver.has(1, { ...thing, tells: false });
+      h.host.dies();
+      await h.clock.advance(2_000);
+      await h.house.keeper.settle();
+      const isRefused = ['lock', 'garage', 'gate', 'alarm', 'sensor'].includes(thing.kind);
+      assert.equal(h.part(1) === undefined, isRefused);
       assert.equal(
         h.log.said.some((l) => /cannot tell/.test(l)),
-        isWatched,
+        isRefused,
       );
     });
 });

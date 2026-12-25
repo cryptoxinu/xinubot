@@ -101,12 +101,13 @@ extension CertaintyTests {
     }
     let gravest =
       switch (all.lock, all.garage) {
-      case ("doesnt_know", _), ("never_heard", _): "check the lock"
+      // What is known to be open, and then what nobody knows.
       case ("jammed", _): "door jammed"
-      case ("silent", _): "Front door is silent"
       case (_, "open"): "Garage door is open"
       case (_, "moving"): "Garage door is moving"
       case ("unlocked", _): "door unlocked"
+      case ("doesnt_know", _), ("never_heard", _): "check the lock"
+      case ("silent", _): "Front door is silent"
       case (_, "not_known"): "check Garage door"
       default: "door locked"
       }

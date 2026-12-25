@@ -7,11 +7,27 @@ extension JSONValue {
   var whole: Int? { if case .integer(let whole) = self { Int(whole) } else { nil } }
   var fields: JSONObject { if case .object(let fields) = self { fields } else { [:] } }
   var isTrue: Bool? { if case .bool(let isTrue) = self { isTrue } else { nil } }
+
+  /// Whether this app knows what it says of a thing. Where the words are a closed list, one that a later server adds is as
+  /// little known here as no word at all.
+  func isKnown(as ability: HouseAbility) -> Bool {
+    let words: [String]? =
+      switch ability {
+      case .power: ["on", "off"]
+      case .lock: ["locked", "unlocked", "jammed"]
+      case .vacuum: ["docked", "cleaning", "paused", "returning", "stuck"]
+      default: nil
+      }
+    guard let words else { return true }
+    return word.map(words.contains) ?? false
+  }
 }
 
 extension HousePart {
   /// What the part has told, or what is asked of it: the caller hands over the states it means.
-  func told(_ ability: HouseAbility) -> JSONValue? { state.first { $0.ability == ability }?.value }
+  func told(_ ability: HouseAbility) -> JSONValue? {
+    state.first { $0.ability == ability && $0.value.isKnown(as: ability) }?.value
+  }
 
   var isPowered: Bool? { told(.power)?.word.map { $0 == "on" } }
   var level: Int? { told(.level)?.whole }
@@ -30,17 +46,29 @@ extension HousePart {
   var isWay: Bool { [.lock, .garage, .gate].contains(kind) }
   /// Whether the door or the window that a sensor sits on is closed.
   private var contact: Bool? { told(.sensor)?.fields["contact"]?.isTrue }
-  /// A way, or a sensor on a door or a window.
-  var isEntry: Bool { isWay || contact != nil }
+  /// Something that may stand open: a way, or a sensor on a door or a window. One that says nothing may be such a sensor.
+  var isEntry: Bool { isWay || contact != nil || (kind == .sensor && isBlank) }
   /// What somebody goes to bed on: an entry, or an alarm.
   var isWatched: Bool { isEntry || kind == .alarm }
-  /// A way whose last word is not that it is locked, open or anything else: it does not know, or never said it.
+  /// What it is asked about: whether it is on, open or at work. Without a word on this nobody knows how it is, whatever
+  /// else it tells. A sensor has none.
+  private var lead: HouseAbility? {
+    if kind == .lock { return .lock }
+    if kind == .alarm, abilities.contains(.mode) { return .mode }
+    return [HouseAbility.lock, .cover, .power, .media, .vacuum].first { abilities.contains($0) }
+  }
+  /// It has no word on how it is: it does not know, or never said it. One without a lead has nothing to say before it
+  /// says something, so there the server's word counts.
   var isBlank: Bool {
-    switch kind {
-    case .lock: told(.lock)?.word == nil
-    case .garage, .gate: abilities.contains(.cover) && position == nil
-    default: false
+    switch lead {
+    case .cover?: position == nil
+    case let lead?: told(lead) == nil
+    case nil: reach == .unconfirmed && state.isEmpty
     }
+  }
+  /// It can be on, by what it can do.
+  var canBeOn: Bool {
+    [HouseAbility.power, .media, .vacuum].contains { abilities.contains($0) }
   }
   /// Not all the way shut by its own word, or on its way.
   var isOpen: Bool {

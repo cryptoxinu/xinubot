@@ -14,7 +14,7 @@ import type {
 } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { classOfPart } from './classes.ts';
-import { iconOf, isOfNow, wayOf } from './model.ts';
+import { iconOf, isOfNow, isWordless, leadOf } from './model.ts';
 
 type Row = Record<string, unknown>;
 const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
@@ -26,8 +26,8 @@ const all = (r: Reader, sql: string, args: (string | number | null)[] = []): Row
 export interface PartRow extends HousePart {
   driver: string;
   tells: boolean;
-  /** Its last word is that it does not know how it is. */
-  isBlank: boolean;
+  /** Of these its last word is that it does not know them. */
+  unknown: readonly HouseAbility[];
 }
 
 const PARTS = `SELECT p.*, d.driver, d.link_id, d.room_id, d.reach, d.reach_since
@@ -37,14 +37,14 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
   const kind = text(row['kind']) as HouseKind;
   const abilities = parsed<HouseAbility[]>(row['abilities']);
   const state = states.filter((s) => s.value !== null);
-  const blank = states.find((s) => s.value === null);
+  const unknown = states.filter((s) => s.value === null);
   const limits = parsed<HouseLimits>(row['limits']);
   const runs = row['runs'] === null ? undefined : text(row['runs']);
   return {
     ...{ id: text(row['id']), device: text(row['device_id']) },
     ...{ name: text(row['name']), nameBy: row['name_by'] as HousePart['nameBy'], kind },
-    ...{ icon: iconOf(kind, runs), abilities, state, isBlank: blank !== undefined },
-    ...certaintyOf(row, { kind, abilities, state, blankSince: blank?.at }),
+    ...{ icon: iconOf(kind, runs), abilities, state, unknown: unknown.map((s) => s.ability) },
+    ...certaintyOf(row, { kind, abilities, state }, unknown),
     ...{ class: row['class_floor'] === 'guarded' ? 'guarded' : classOfPart(kind, limits) },
     ...{ choice: row['choice'] as HousePart['choice'], limits, leaveAlone: row['leave_alone'] === 1 },
     ...{ order: Number(row['ord']), driver: text(row['driver']), tells: row['tells'] === 1 },
@@ -53,21 +53,21 @@ function partOf(row: Row, states: readonly HouseState[]): PartRow {
     ...(runs === undefined ? {} : { runs }),
   };
 }
-/** A way that answers and has no word on whether it is shut, or not one any more, is as little known as one that is silent. */
+/**
+ * A thing that answers and has no word on how it is, or not one any more, is as little known as one that is silent. One
+ * without a lead is not known only when it says so: a button has nothing to tell before it is pressed.
+ */
 function certaintyOf(
   row: Row,
-  {
-    kind,
-    abilities,
-    state,
-    blankSince,
-  }: Pick<HousePart, 'kind' | 'abilities' | 'state'> & { blankSince: number | undefined },
+  p: Pick<HousePart, 'kind' | 'abilities' | 'state'>,
+  unknown: readonly HouseState[],
 ): Pick<HousePart, 'reach' | 'since'> {
   const [reach, since] = [row['reach'] as HouseReach, Number(row['reach_since'])];
-  const way = wayOf(kind);
-  const hasWord =
-    way === undefined || !abilities.includes(way) || state.some(({ ability }) => ability === way);
-  return hasWord || !isOfNow(reach) ? { reach, since } : { reach: 'unconfirmed', since: blankSince ?? since };
+  const lead = leadOf(p);
+  const isBlank = isWordless(p) && (lead !== undefined || unknown.length > 0);
+  if (!isBlank || !isOfNow(reach)) return { reach, since };
+  const said = lead === undefined ? unknown[0] : unknown.find((s) => s.ability === lead);
+  return { reach: 'unconfirmed', since: said?.at ?? since };
 }
 const stateOfRow = (row: Row): HouseState => ({
   ...{ ability: row['ability'] as HouseAbility, value: parsed<Json>(row['value']) },
@@ -93,7 +93,7 @@ export function shownPart(row: PartRow): HousePart {
   const part: HousePart & Partial<PartRow> = { ...row };
   delete part.driver;
   delete part.tells;
-  delete part.isBlank;
+  delete part.unknown;
   return part;
 }
 

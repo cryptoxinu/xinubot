@@ -62,7 +62,8 @@ export class FakeDriver implements HouseDriver {
 
   /** Puts a device of one part into the house, or as many as are given. */
   has(n: number, part: FakePart, link: Paired['link'] = MATTER): this {
-    this.parts.set(prt(n), { ...part, device: dev(n) });
+    // Its own copy: what it tells later is not told of the next house.
+    this.parts.set(prt(n), { ...part, told: { ...part.told }, device: dev(n) });
     const at = this.links.get(link.id) ?? { link, devices: new Set() };
     at.devices.add(dev(n));
     this.links.set(link.id, at);

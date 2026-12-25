@@ -131,6 +131,78 @@ import XinuProtocol
     #expect(sum(house).unknown.map(\.name) == ["Back door"])
   }
 
+  /// The strip has room for one thing: a lock with an empty battery hides no garage door that stands open.
+  @Test func whatIsKnownToBeOpenGoesBeforeWhatNobodyKnows() {
+    var house = SampleHouse.design()
+    house.change("Garage door") {
+      $0.state[0].value = .object(["position": .integer(100), "moving": .bool(false)])
+    }
+    for (reach, page) in [
+      (HouseReach.noAnswer, "Front door and 1 other thing do not answer."),
+      (.unconfirmed, "The lock did not confirm. Check the door."),
+    ] {
+      house.change("Front door") { $0.reach = reach }
+      #expect(sum(house).short == "5 on · Garage door is open")
+      #expect(sum(house).sentence.contains(page), "\(sum(house).sentence)")
+    }
+    house.change("Garage door") {
+      $0.state[0].value = .object(["position": .integer(0), "moving": .bool(false)])
+    }
+    #expect(sum(house).short == "5 on · check the lock")
+  }
+
+  /// "Locked" is the word of the lock. One that this app has not learned yet says nothing here, and is no "off" either.
+  @Test func aWordOfALaterServerIsNotKnown() {
+    var house = SampleHouse.design()
+    house.change("Front door") { $0.state[0].value = .string("unlatched") }
+    #expect(sum(house).short == "5 on · check the lock")
+    #expect(sum(house).sentence == "The front door does not say how it is. Check it.")
+    house = SampleHouse.design()
+    house.change("Porch light") { $0.state[0].value = .string("dimming") }
+    for name in ["Front door", "Porch light"] {
+      house.change("Front door") { $0.state[0].value = .string("unlatched") }
+      let part = house.view.parts.first { $0.name == name }!
+      let look = TileLook(part, room: nil, doing: nil, note: nil, time: evening)
+      #expect(look.look == .unknown && look.symbol == HouseIcon.unknown, "\(name)")
+      #expect(look.line == "Not known yet", "\(name)")
+      #expect(HouseWords.since(part, evening)?.contains("nlatched") != true)
+    }
+    let card = TileLook(
+      HouseCardPart(
+        id: "prt_01JZ0000000000000000000001", name: "Front door", room: "Hall", kind: .lock,
+        icon: "lock", state: HouseSetting(ability: .lock, value: .string("unlatched")),
+        at: SampleHouse.evening, source: .told), time: evening)
+    #expect(card.line == "Hall" && card.symbol == HouseIcon.unknown)
+  }
+
+  /// A valve, a lamp or a blind that does not know how it is, is not "off" or "closed", and nothing is said to be off
+  /// beside it.
+  @Test func whatHasNoWordIsNotOff() {
+    var house = SampleHouse()
+    house.room("Hall") {
+      $0.part("Lamp", .light, [(.power, .string("off"))])
+      $0.part("Water", .valve, [(.power, .string("off"))])
+      $0.part("Front door", .lock, [(.lock, .string("locked"))])
+    }
+    #expect(sum(house).sentence == "Nothing is on. The front door is locked.")
+    house.change("Water") { ($0.state, $0.reach) = ([], .unconfirmed) }
+    #expect(sum(house).sentence == "The front door is locked. Water does not say how it is.")
+    #expect(sum(house).short == "1 is not known · door locked")
+    let water = house.view.parts.first { $0.name == "Water" }!
+    let look = TileLook(water, room: nil, doing: nil, note: nil, time: evening)
+    #expect(look.look == .unknown && look.line.hasPrefix("Not known since"))
+    let asked = TileLook(
+      water, room: nil, doing: HouseSetting(ability: .power, value: .string("off")), note: nil,
+      time: evening)
+    #expect(asked.isWaiting && asked.line == "Turning off")
+    house.change("Lamp") { $0.state[0].value = .string("on") }
+    #expect(sum(house).short == "1 on · door locked")
+    house.change("Front door") { $0.reach = .noAnswer }
+    #expect(
+      sum(house).sentence
+        == "1 thing is on. Front door does not answer. Water does not say how it is.")
+  }
+
   /// What stands open is said before a lock that is locked, and before one that is not.
   @Test func whatIsOpenIsSaidFirst() {
     func cover(_ position: Int64, isMoving: Bool = false) -> [HouseState] {
@@ -199,6 +271,16 @@ import XinuProtocol
     let closed = JSONValue.object(["position": .integer(0)])
     #expect(symbol("Garage door", .cover, closed) == "door.garage.closed")
     #expect(symbol("Garage door", .cover, nil) == HouseIcon.unknown)
+    // At its end and still on its way: nobody calls that shut.
+    let arrives = JSONValue.object(["position": .integer(0), "moving": .bool(true)])
+    #expect(symbol("Garage door", .cover, arrives) == "door.garage.open")
+    house.part("Blind", .blind, [(.cover, closed)])
+    #expect(symbol("Blind", .cover, closed) == "blinds.horizontal.closed")
+    #expect(symbol("Blind", .cover, arrives) == "blinds.horizontal.open")
+    let card = HouseCardPart(
+      id: "prt_01JZ0000000000000000000001", name: "Gate", kind: .gate, icon: "gate",
+      state: HouseSetting(ability: .cover, value: arrives), at: 0, source: .told)
+    #expect(HouseIcon.symbol(card) == "door.sliding.left.hand.open")
   }
 
   /// A card is a record. What it names is drawn as it is now, or with the time of the card when it is gone.

@@ -133,7 +133,9 @@ enum HouseWords {
   /// "On since 18:42", for what turns from one word to another. What is only measured has no such moment.
   static func since(_ part: HousePart, _ time: HouseTime) -> String? {
     for ability in [HouseAbility.lock, .cover, .target, .power, .mode, .media, .vacuum] {
-      guard let state = part.state.first(where: { $0.ability == ability }) else { continue }
+      guard let state = part.state.first(where: { $0.ability == ability }),
+        state.value.isKnown(as: ability)
+      else { continue }
       let words = time.words(state.at)
       switch ability {
       case .target: return "Set to \(degrees(state.value.whole ?? 0)) \(time.at(state.at))"
@@ -181,6 +183,13 @@ enum HouseWords {
     return "\(list(ways.map(called) + rest)) do not answer."
   }
 
+  /// Things that have no word on how they are and that nobody has to look at for it.
+  static func doNotSay(_ blank: [HousePart]) -> String {
+    blank.count == 1
+      ? "\(called(blank[0])) does not say how it is."
+      : "\(blank.count) things do not say how they are."
+  }
+
   /// "The front door" for a lock or a gate, whose name is a thing. A name of the owner's own stays as it is.
   static func thing(_ part: HousePart) -> String {
     if part.nameBy == .device { return called(part) }
@@ -194,7 +203,7 @@ enum HouseWords {
 extension HouseWords {
   /// What a thing was when a card was written: "Was locked at 19:02", or what it was asked for.
   static func was(_ part: HouseCardPart, _ time: HouseTime) -> String? {
-    guard let state = part.state else { return nil }
+    guard let state = part.state, state.value.isKnown(as: state.ability) else { return nil }
     if part.source == .assumed { return doing(state) }
     let words = done(state)
     return part.at.map { "Was \(words.prefix(1).lowercased())\(words.dropFirst()) \(time.at($0))" }

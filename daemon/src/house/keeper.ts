@@ -219,6 +219,8 @@ export class Keeper {
     const client = this.#client;
     if (client !== null) this.#lastHere = this.#o.clock.now();
     this.#client = null;
+    // It goes to come back, in another home of the owner. Until then nothing here is of now (R-537, point 3).
+    if (this.#isWanted) this.#o.onDown('lost');
     // It gets the time to write what it holds. Whatever it does with it, the host ends it then.
     await client?.ask('stop', {}, STOP_MS).catch(() => undefined);
     client?.end();

@@ -74,9 +74,9 @@ struct PartView: View {
   @ViewBuilder private func controls(_ look: TileLook) -> some View {
     if !part.answers || part.isGuarded {
       KindDisc(look.symbol, look.look, isWaiting: look.isWaiting, place: .sheet)
-    } else if part.moves(.level) || hasPlace || part.target != nil {
+    } else if hasLevel || hasPlace || part.target != nil {
       VStack(spacing: Space.m) {
-        if part.moves(.level) { level }
+        if hasLevel { level }
         if hasPlace { cover }
         if part.moves(.target), let target = part.target {
           DegreesPicker(model: model, part: part, told: target)
@@ -99,6 +99,10 @@ struct PartView: View {
 
   /// A bar at its end says "Closed", and that is said of nothing whose position is not known.
   private var hasPlace: Bool { part.moves(.cover) && part.position != nil }
+  /// Nor is one shown at "Off" for a lamp that is on and does not say how bright.
+  private var hasLevel: Bool {
+    part.moves(.level) && (part.level != nil || part.isPowered == false)
+  }
   private var volume: Int? { part.told(.media)?.fields["volume"]?.whole }
 
   // MARK: A level

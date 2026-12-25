@@ -337,7 +337,7 @@ test('house.matter.conformance: the keys are with the helper, and nothing is ask
   assert.equal(out.mock.callCount(), 0);
 });
 
-test('house.matter.conformance: what a bridge cannot reach is not asked with success, and its memory is told by nobody (R-537)', async (t) => {
+test('house.matter.conformance: what a bridge cannot reach is not asked with success, and its memory is told by nobody (R-537, point 8)', async (t) => {
   const r = await runningHouse(t);
   const bridge = await r.house.bridge('Bridge', 1);
   await r.house.addLock(bridge, 'Front door');
