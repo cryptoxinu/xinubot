@@ -89,18 +89,27 @@ export function redirectAddress(q: OAuthRequest, r: Redirect): string {
   return q.appCallback;
 }
 
+const OWN = [
+  ...['response_type', 'client_id', 'redirect_uri', 'state', 'scope', 'resource'],
+  ...['code_challenge', 'code_challenge_method'],
+];
+/** What `extra` of a descriptor would say in the place of the sign-in itself. */
+export const takenOver = ({ extra = {}, scopeParam }: OAuthRequest): string[] =>
+  Object.keys(extra).filter((k) => OWN.includes(k) || k === scopeParam);
+
 export function consentAddress(
   c: Client,
   q: OAuthRequest,
   o: { redirect: string; state: string; verifier: string },
 ): string {
   const url = new URL(c.endpoints.authorize);
+  const own = takenOver(q);
   const asked = {
+    ...Object.fromEntries(Object.entries(q.extra ?? {}).filter(([k]) => !own.includes(k))),
     ...{ response_type: 'code', client_id: c.id, redirect_uri: o.redirect, state: o.state },
     ...{ code_challenge: challengeOf(o.verifier), code_challenge_method: 'S256' },
     ...((q.scopes ?? []).length === 0 ? {} : { [q.scopeParam ?? 'scope']: (q.scopes ?? []).join(' ') }),
     ...(q.resource === undefined ? {} : { resource: q.resource }),
-    ...q.extra,
   };
   for (const [k, v] of Object.entries(asked)) url.searchParams.set(k, v);
   return url.href;

@@ -1,10 +1,12 @@
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
+import { takenOver } from './oauth.ts';
 import type {
   Account,
   ConnectGuard,
   ConnectionDescriptor,
   ConnectionSource,
+  OAuthRequest,
   SetupGuide,
   Suite,
 } from './types.ts';
@@ -34,6 +36,23 @@ export function registerSuite(s: Suite): void {
     throw new XinuError('conflict', `the suite ${s.id} has the id of a connection`);
   suites.add(named('suite', s.id), s);
 }
+/**
+ * What a source offers, and what is wrong with the rest, which nobody sees. An id of a source is `<kind>.<name>`, and no
+ * built-in one has a dot: so an entry from outside never leads to a service of ours, today or after an update.
+ */
+function ofSource(kind: string): { good: ConnectionDescriptor[]; faults: string[] } {
+  const good = new Map<string, ConnectionDescriptor>();
+  const faults: string[] = [];
+  for (const d of sources.get(kind)?.list() ?? []) {
+    if (!d.id.startsWith(`${kind}.`) || !ID.test(d.id.slice(kind.length + 1)))
+      faults.push(`${kind} offers ${d.id}, which is not ${kind}.<name>`);
+    // The guards let every maker of models pass (rule 4).
+    else if (d.group === 'models') faults.push(`${kind} offers ${d.id} as a maker of models`);
+    else if (good.has(d.id)) faults.push(`${kind} offers ${d.id} twice`);
+    else good.set(d.id, d);
+  }
+  return { good: [...good.values()], faults };
+}
 /** For rows of one kind whose descriptors are read when they are asked for, and never at registration (R-137). */
 export const registerConnectionSource = (kind: string, s: ConnectionSource): void => sources.add(kind, s);
 export const registerGuide = (g: SetupGuide): void => guides.add(named('guide', g.id), g);
@@ -58,7 +77,7 @@ export const offered = (): ConnectionDescriptor[] => [
     .keys()
     .flatMap((k) => descriptors.get(k) ?? [])
     .filter((d) => d.suite === undefined),
-  ...sources.keys().flatMap((k) => sources.get(k)?.list() ?? []),
+  ...sources.keys().flatMap((k) => ofSource(k).good),
 ];
 /** By the id under which the owner chose it. */
 export const descriptorNamed = (id: string): ConnectionDescriptor | undefined =>
@@ -71,47 +90,72 @@ export async function descriptorOf(a: Account): Promise<ConnectionDescriptor | n
   return (await sources.get(a.kind)?.get(a)) ?? null;
 }
 
+const builtIn = (): ConnectionDescriptor[] => descriptors.keys().flatMap((k) => descriptors.get(k) ?? []);
+function orphans(): string[] {
+  return [
+    ...builtIn()
+      .filter((d) => d.suite !== undefined && suites.get(d.suite) === undefined)
+      .map((d) => `${d.id} is a part of ${d.suite ?? ''}, which nobody has registered`),
+    ...allSuites()
+      .filter((s) => partsOf(s.id).length === 0)
+      .map((s) => `the suite ${s.id} has no part`),
+  ];
+}
+/** A row as it is before anything is known of it, for what a descriptor says of every one. */
+const blank = (id: string, kind: string, config: Account['config'] = {}): Account => ({
+  ...{ id: 'acc_new', space: 'personal', kind, label: '', state: 'needs_sign_in', paused: false },
+  ...{ identityKey: null, binding: 1, generation: 1, rev: 1, config },
+  connection: { service: id, inForce: 0, since: 0, deadlines: [] },
+});
+
 /**
  * What is wrong with what is registered, one sentence each. `kinds`: the kinds of account that a connector works on.
  * `pnpm check` fails on any of them; the start stops only for the ones about suites, which no owner could repair.
  */
 export function faultsOf(kinds: readonly string[] = []): { orphans: string[]; faults: string[] } {
-  const orphans: string[] = [];
   const faults: string[] = [];
-  const all = descriptors.keys().flatMap((k) => descriptors.get(k) ?? []);
-  for (const d of all) {
-    if (d.suite !== undefined && suites.get(d.suite) === undefined)
-      orphans.push(`${d.id} is a part of ${d.suite}, which nobody has registered`);
-  }
+  const replaces = (id: string, qs: readonly OAuthRequest[]): void => {
+    const names = [...new Set(qs.flatMap(takenOver))];
+    if (names.length > 0) faults.push(`${id} takes over ${names.join(', ')} in the address of the consent`);
+  };
   for (const s of allSuites()) {
-    if (partsOf(s.id).length === 0) orphans.push(`the suite ${s.id} has no part`);
     if (s.registration !== undefined && guides.get(s.registration) === undefined)
       faults.push(`the suite ${s.id} has no guide ${s.registration}`);
+    replaces(s.id, [s.oauth(blank(s.id, 'suite'))]);
   }
-  for (const d of [...all, ...sources.keys().flatMap((k) => sources.get(k)?.list() ?? [])]) {
+  const all = builtIn();
+  const fromOutside = sources.keys().map(ofSource);
+  for (const d of [...all, ...fromOutside.flatMap((x) => x.good)]) {
     const lacks = (what: string): void => void faults.push(`${d.id} has no ${what}`);
     const given = d as Partial<ConnectionDescriptor>;
     if (typeof given.proof !== 'function') lacks('proof');
     if (typeof given.health !== 'function') lacks('health');
     if (d.can.reads.length + d.can.asks.length === 0) lacks('words for what it can do');
     if (d.signIn === 'oauth' && d.oauth === undefined) lacks('oauth');
+    if ((d.signIn === 'oauth' || d.suite !== undefined) && d.granted === undefined) lacks('granted');
     if (d.suite === undefined) {
       if (d.identity === undefined) lacks('identity');
       if (d.removeBy === undefined) lacks('removeBy');
       if (d.signIn === 'oauth' && d.redirect === undefined) lacks('redirect');
       if (d.registration !== undefined && guides.get(d.registration) === undefined)
         faults.push(`${d.id} has no guide ${d.registration}`);
-    } else if (d.granted === undefined) lacks('granted');
+    }
+    const row = blank(d.id, d.accountKind, d.config?.('acc_new'));
+    replaces(
+      d.id,
+      (['read', 'read_write'] as const).map((use) => d.oauth?.(row, use) ?? {}),
+    );
   }
+  faults.push(...fromOutside.flatMap((x) => x.faults));
   const known = new Set([...all.map((d) => d.accountKind), ...sources.keys()]);
   for (const kind of kinds)
     if (kind !== 'suite' && !known.has(kind)) faults.push(`accounts of the kind ${kind} have no descriptor`);
-  return { orphans, faults };
+  return { orphans: orphans(), faults };
 }
 
 /** At the end of `wire`: a part without its suite stops the start and is named. */
 export function refuseOrphans(): void {
-  const [first] = faultsOf().orphans;
+  const [first] = orphans();
   if (first !== undefined) throw new XinuError('conflict', first);
 }
 

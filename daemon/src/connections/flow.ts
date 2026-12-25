@@ -336,8 +336,11 @@ export class Flow {
       const scopes = scopesIn(slot.tokens);
       const isWanted = (row: Account): boolean => attempt.use === 'read_write' && row.id === attempt.asked;
       for (const { row, d } of asked) {
+        // Without an answer of its own: that a service alone can be read, the proof shows. Writing is never guessed.
+        const ifSilent = (use: Use): Allowed =>
+          suite === undefined && (use === 'read' || d.signIn !== 'oauth') ? 'yes' : 'unknown';
         const said = async (use: Use): Promise<Allowed> =>
-          (await d.granted?.(row, c, scopes, use)) ?? (suite === undefined ? 'yes' : 'unknown');
+          (await d.granted?.(row, c, scopes, use)) ?? ifSilent(use);
         let use = useOf(row, attempt);
         let is = await said(use);
         // Writing was taken back at a sign-in that brings back what was lost: the part goes on reading.
