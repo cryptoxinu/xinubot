@@ -77,7 +77,7 @@ private final class Bench: Sendable {
     for lasts in [600.0, 1200, 2400, 3600, 3600] {
       await fallsFiveTimes(b, DaemonExit(code: 1, failure: failure))
       count += 6
-      await until { launcher.count == count }
+      await until { [count] in launcher.count == count }
       #expect(launcher.rescues.withLock { $0.filter { $0 }.count } == count / 6)
       #expect(launcher.rescues.withLock { $0.last } == true)
       await b.reaches(.down(why))
@@ -85,7 +85,7 @@ private final class Bench: Sendable {
       clock.advance(lasts - 1)
       #expect(launcher.count == count)
       clock.advance(1)
-      await until { launcher.count == count + 1 }
+      await until { [count] in launcher.count == count + 1 }
       #expect(launcher.rescues.withLock { $0.last } == false)
     }
     // The Mac says it once.

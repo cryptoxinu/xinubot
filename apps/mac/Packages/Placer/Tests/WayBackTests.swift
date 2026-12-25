@@ -20,13 +20,14 @@ import XinuProtocol
 
   // MARK: It is tried until it is done (UP-4)
 
-  @Test(arguments: ["before_returning", "returning", "swapped_back"])
-  func aWayBackThatFailsIsTriedAgainUntilItIsDone(step: String) async throws {
+  /// Once it is written down that it goes back, that is not written again.
+  @Test(arguments: [("before_returning", 3), ("returning", 1), ("swapped_back", 3)])
+  func aWayBackThatFailsIsTriedAgainUntilItIsDone(step: String, times: Int) async throws {
     let site = try Site()
     let placer = site.placer()
     try await site.update(placer)
     try await site.pass { site.starter.count == 1 }
-    site.breaks.withLock { $0 = [step: 3] }
+    site.breaks.withLock { $0 = [step: times] }
     try await at(.returned, site, placer)
     #expect(site.breaks.withLock { $0[step] } == 0)
     #expect(program(site.app) == "1.0.0")
@@ -177,7 +178,7 @@ import XinuProtocol
     let placer = site.placer()
     try await site.update(placer)
     site.breaks.withLock { $0 = ["returning": 1] }
-    #expect(await fault { try await placer.failed("1.1.0", .notGood) } != nil)
+    await #expect(throws: POSIXError.self) { try await placer.failed("1.1.0", .notGood) }
     try site.byHand("1.3.0")
     try await at(.none, site, placer)
     #expect(program(site.app) == "1.3.0")
