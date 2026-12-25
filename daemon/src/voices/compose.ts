@@ -68,6 +68,8 @@ export interface Wish {
   labels: Labels;
   /** The owner has asked for another text in the place of one, which may take one call more. */
   isAskedAgain?: boolean;
+  /** Of what they said then, the words about the writing. */
+  remark?: string | null;
   /** Nobody waits for it: it counts as work behind an answer. */
   quiet?: true;
 }
@@ -118,6 +120,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const lessons = lessonsFrom(
     await p.styles.corrections(q.space, voice.slug),
     recipients.map((r) => r.handle),
+    q.remark,
   );
 
   const shape = shapeOf(q.channel);

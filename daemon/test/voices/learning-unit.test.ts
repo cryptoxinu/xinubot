@@ -75,9 +75,11 @@ test('drafts.taught: how the owner greets one person and signs to them goes to n
   const love = fix('Hi Ann,\n\nThe plan is ready!\n\nThanks', 'Hey love,\n\nThe plan is ready.\n\nLove you', [
     'ann',
   ]);
-  const others = lessonsFrom([love, love], ['ben']).features(card);
+  const one = lessonsFrom([love, love], ['ben']);
+  assert.deepEqual([one.features(card), one.length, one.teaches], [card, 1, null], 'one person is no habit');
+  const others = lessonsFrom([love, { ...love, handles: ['cy'] }], ['ben']).features(card);
   assert.deepEqual([others.greeting, others.signOff], [card.greeting, card.signOff]);
-  assert.equal(others.exclamations, 0, 'the other habits are the same for all');
+  assert.equal(others.exclamations, 0, 'the other habits are the same for all once two people have them');
   assert.deepEqual(lessonsFrom([love], ['ann']).features(card).signOff, ['Love you']);
 });
 
@@ -128,6 +130,51 @@ test('corrections.tainted: what was made with a stranger in reach is shown to no
   );
   const theirs = lessonsFrom(bank, ['a']);
   assert.deepEqual([theirs.shown, theirs.features(card).exclamations, theirs.teaches], [[], 1, 'these']);
+});
+
+test('corrections.two_people: edits to two people that agree reach a third one, until a newer one says otherwise', () => {
+  const card = { ...voice('personal-friend').features, exclamations: 1 };
+  const loud = (to: string): Correction => fix('The plan is ready.', 'The plan is ready!!!', [to]);
+  const calm = (to: string): Correction => fix('The plan is ready!', 'The plan is ready.', [to]);
+  const marks = (list: Correction[], to = 'ben'): number =>
+    lessonsFrom(list, [to]).features(card).exclamations;
+  assert.equal(marks([loud('ann'), loud('ann'), loud('ann')]), 1);
+  assert.equal(marks([loud('ann')], 'ann'), 3, 'whom it was for gets it at once');
+  assert.equal(marks([loud('ann'), loud('cy')]), 3);
+  assert.equal(marks([loud('ann'), { ...loud('cy'), handles: [] }]), 1, 'nobody knows whom that was for');
+  assert.equal(marks([calm('cy'), loud('ann'), loud('cy')]), 1);
+  // The same for a word, and for the length.
+  const out = (to: string): Correction =>
+    fix('The list is here, as ever, for you.', 'The list is here.', [to]);
+  const of = (...list: Correction[]): unknown[] => {
+    const l = lessonsFrom(list, ['ben']);
+    return [l.taken, l.length, l.teaches];
+  };
+  assert.deepEqual(of(out('ann'), out('ann')), [[], 1, null]);
+  assert.deepEqual(of(out('ann'), out('cy')), [['as ever'], 0.8, 'others']);
+});
+
+test('corrections.always: what the owner says of every message holds for everybody at once', () => {
+  const card = voice('work-partner').features;
+  const says = (said: string, more: Partial<Correction> = {}): Correction[] => [
+    { draft: 'The plan is ready.', said, handles: ['ann'], tainted: false, labels: NONE, ...more },
+  ];
+  for (const [said, asked] of [
+    ['always write in small letters', { capitals: 'lower' }],
+    ['From now on no emoji and no exclamation marks', { emoji: 'none', exclamations: 0 }],
+    ['Never use semicolons', { semicolons: false }],
+    ['Always use contractions', { contractions: 'always' }],
+  ] as const) {
+    const ben = lessonsFrom(says(said), ['ben']);
+    assert.deepEqual(ben.features(card), { ...card, ...asked }, said);
+    assert.deepEqual([ben.shown, ben.teaches], [[`Of every message the owner said: "${said}"`], 'others']);
+  }
+  // Of one message, for somebody else, or with a stranger in reach.
+  for (const said of ['small letters please', 'warmer', "don't always write in small letters"])
+    assert.deepEqual(lessonsFrom(says(said), ['ben']).features(card), card, said);
+  assert.equal(lessonsFrom(says('small letters please'), ['ann']).features(card).capitals, 'lower');
+  const tainted = lessonsFrom(says('always write in small letters', { tainted: true }), ['ben']);
+  assert.deepEqual([tainted.features(card), tainted.shown], [card, []]);
 });
 
 test('drafts.taught: a name, a day or a figure that was struck out is no habit of words', () => {

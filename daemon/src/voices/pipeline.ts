@@ -21,6 +21,7 @@ import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
 import { isBuilt, targetBuilder, threadSource } from './ports.ts';
 import { ownerWords } from './relations.ts';
+import { aboutStyle } from './remarks.ts';
 import { readAgain } from './thread-flags.ts';
 import type { Account, Attachment, Draft, DraftContext, Excerpt, ThreadRef } from './types.ts';
 import type { Named } from './who.ts';
@@ -104,8 +105,13 @@ export class Pipeline {
       const to = a.recipients.map((x): Named => ({ ...x, kind: x.kind ?? 'to' }));
       const chosen = (old === null ? null : chosenFor(old)) ?? chosenBefore(r, account.id, conversation);
       // They said something since they saw it, and this is the answer.
-      const isAskedAgain = old !== null && ownerWords(r, by.runId, old.editedAt).trim() !== '';
-      return { old, isAskedAgain, ...placing.find(r, at, to, by.runId, chosen) };
+      const words = old === null ? '' : ownerWords(r, by.runId, old.editedAt).trim();
+      return {
+        old,
+        isAskedAgain: words !== '',
+        remark: aboutStyle(words),
+        ...placing.find(r, at, to, by.runId, chosen),
+      };
     });
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
@@ -129,7 +135,7 @@ export class Pipeline {
             recipients: place.recipients,
             resolved: place.resolved,
             ownLast: ownLast.slice(0, MOST_OWN_LAST),
-            isAskedAgain: place.isAskedAgain,
+            ...{ isAskedAgain: place.isAskedAgain, remark: place.remark },
           },
         },
         by.signal,

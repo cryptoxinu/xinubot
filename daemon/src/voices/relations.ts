@@ -274,6 +274,13 @@ export function peopleOf(r: Reader, space: string): Person[] {
 }
 /** Capitals before the @ make another address, and the way in which a number is written makes none (R-024). */
 export const sameHandle = (a: string, b: string): boolean => handleForm(a) === handleForm(b);
+/** Whether one of these went to somebody who did not get another one. Nobody can tell it of one without its people. */
+export function areApart(texts: readonly { handles: readonly string[] }[]): boolean {
+  const known = texts.filter((x) => x.handles.length > 0);
+  return known.some((a) =>
+    known.some((b) => !a.handles.some((h) => b.handles.some((x) => sameHandle(x, h)))),
+  );
+}
 const handleForm = (h: string): string =>
   /^[+\d][\d\s()./-]+$/.test(h) ? h.replace(/[^\d+]/g, '') : handleOf(h);
 /**

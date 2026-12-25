@@ -10,7 +10,7 @@ import { ownOf } from './exemplars.ts';
 import { changesOf, inCard, measured } from './habits.ts';
 import { habitsOf, takenOut } from './lessons.ts';
 import { cardPath } from './load.ts';
-import { sameHandle } from './relations.ts';
+import { areApart } from './relations.ts';
 import type { StoredStyleEvents } from './style-events.ts';
 import type { Features, Voice } from './types.ts';
 
@@ -82,14 +82,9 @@ export function agreed(voice: Voice, edits: readonly Edit[]): { change: VoiceRul
   }
   // How the owner writes to one person is no habit of a voice, however often. So the edits must have gone to people of
   // whom one got the first and not the second. Nobody can tell that of a draft that has moved.
-  const areApart = (ids: readonly string[]): boolean => {
-    const known = edits.filter((e) => ids.includes(e.id) && e.handles.length > 0);
-    return known.some((a) =>
-      known.some((b) => !a.handles.some((h) => b.handles.some((x) => sameHandle(x, h)))),
-    );
-  };
+  const toTwo = (ids: readonly string[]): boolean => areApart(edits.filter((e) => ids.includes(e.id)));
   const banned = [...phrases].flatMap(([phrase, ids]) => {
-    if (ids.length < AGREE || voice.banned.includes(phrase) || !areApart(ids)) return [];
+    if (ids.length < AGREE || voice.banned.includes(phrase) || !toTwo(ids)) return [];
     ids.forEach((id) => events.add(id));
     return [phrase];
   });
@@ -100,7 +95,7 @@ export function agreed(voice: Voice, edits: readonly Edit[]): { change: VoiceRul
       // Edits that go two ways are no habit.
       if (only === undefined || others.length > 0 || only[1].length < AGREE) return [];
       if (JSON.stringify(before[name]) === only[0]) return [];
-      if (!areApart(only[1])) return [];
+      if (!toTwo(only[1])) return [];
       only[1].forEach((id) => events.add(id));
       return [[name, JSON.parse(only[0]) as Json]];
     }),

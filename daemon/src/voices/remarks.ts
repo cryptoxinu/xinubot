@@ -1,4 +1,5 @@
 import { plain } from './normalise.ts';
+import type { Features } from './types.ts';
 
 const listed = (words: string): Set<string> => new Set(words.split(/\s+/).filter((w) => w !== ''));
 
@@ -13,7 +14,7 @@ const SMALL = listed(`
   reads feel feels look looks seem seems start starts begin begins open opens close closes end ends finish change
   replace avoid stop skip lose right wrong good better best bad worse fine nice great okay ok thanks yes how what where
   here there now then really actually maybe kind sort such something anything nothing if when time times own normally
-  usually ever
+  usually ever everyone everybody
   bitte es das ist den die der ein eine einen nicht kein keine zu so etwas mehr weniger viel sehr mach schreib schreibe
   klingt ohne mit als wie ich mir mich du nur noch mal immer nie
   más menos muy es no tan el la un una sin con que lo hazlo escríbelo quiero por favor demasiado siempre nunca`);
@@ -28,7 +29,7 @@ const STYLE = listed(`
   words phrase phrases sentence sentences paragraph paragraphs line lines text greeting greetings opening closing
   signoff sign-off signature hello hi hey dear regards cheers sincerely exclamation mark marks question questions emoji
   emojis dash dashes comma commas semicolon semicolons bullet bullets list lists capital capitals lowercase uppercase
-  contractions slang jargon buzzwords filler fluff cliché clichés adjectives adverbs small-talk intro everyday english
+  contractions letter letters small case slang jargon buzzwords filler fluff cliché clichés adjectives adverbs small-talk intro everyday english
   german spanish
   kurz kürzer lang länger locker lockerer förmlich förmlicher formell formeller warm wärmer freundlicher persönlicher
   einfach einfacher direkter sachlicher höflicher ton stil satz sätze wort wörter anrede gruß steif
@@ -91,4 +92,44 @@ export function aboutStyle(said: string): string | null {
     start = null;
   }
   return kept.length === 0 ? null : kept.join(', ');
+}
+
+/** "Always", "from now on": it is about every message, and not about this one. */
+const LASTING =
+  /(?<!(?:n't|\bnot|\bnicht|\bno) )(?<![\p{L}'’-])(?:always|never|from now on|(?:in )?every (?:time|message|text)|(?:to|for) (?:everyone|everybody)|immer|nie|siempre|nunca)(?![\p{L}'’-])/iu;
+/** Of what is kept of the owner's words, the sentences that are a rule for all that is written. */
+export function lastingIn(about: string): string | null {
+  const all = about.split(/(?<=[.!?;\n])\s+/).filter((s) => LASTING.test(s.replaceAll('’', "'")));
+  return all.length === 0 ? null : all.join(' ');
+}
+
+const NOT =
+  /(?<![\p{L}'’-])(?:no|never|not|without|avoid|skip|drop|stop|lose|cut|remove|\p{L}+n't|kein|keine|nie|ohne|sin|nunca)(?![\p{L}'’-])/iu;
+const SMALL_LETTERS = /\b(?:small letters?|lower ?case)\b/i;
+const CAPITALS = /\b(?:capitals?|capital letters?|upper ?case)\b/i;
+/** The habits that these words name, for what code itself holds a text to. The rest of them is for the model to read. */
+export function askedFor(about: string): Partial<Features> {
+  return about
+    .replaceAll('’', "'")
+    .split(/[.!?;:,\n]+|\s(?:but|aber|pero)\s/iu)
+    .reduce<Partial<Features>>((all, part) => {
+      const isNot = NOT.test(part);
+      const has = (what: RegExp): boolean => what.test(part);
+      return {
+        ...all,
+        ...(has(SMALL_LETTERS)
+          ? { capitals: isNot ? ('standard' as const) : ('lower' as const) }
+          : has(CAPITALS)
+            ? { capitals: isNot ? ('lower' as const) : ('standard' as const) }
+            : {}),
+        ...(has(/\bcontractions?\b/i)
+          ? { contractions: isNot ? ('never' as const) : ('always' as const) }
+          : {}),
+        ...(isNot && has(/\bexclamation/i) ? { exclamations: 0 } : {}),
+        ...(isNot && has(/\bemojis?\b/i) ? { emoji: 'none' as const } : {}),
+        ...(isNot && has(/\bsemicolons?\b/i) ? { semicolons: false } : {}),
+        ...(isNot && has(/\bdash(?:es)?\b/i) ? { dashes: false } : {}),
+        ...(isNot && has(/\b(?:bullets?|lists?)\b/i) ? { lists: false } : {}),
+      };
+    }, {});
 }

@@ -6,9 +6,10 @@ import type { Draft } from '../../src/voices/types.ts';
 import { type VoicesTest, voicesStart } from '../support/voices-start.ts';
 import { calls } from '../support/loop-lab.ts';
 
-const [ANN, BEN] = [
+const [ANN, BEN, CY] = [
   { name: 'Ann Lee', handle: 'ann@lee.example' },
   { name: 'Ben Hale', handle: 'ben@hale.example' },
+  { name: 'Cy Park', handle: 'cy@park.example' },
 ];
 const to = (...people: { handle: string }[]) => ({
   ...{ channel: 'mail', brief: 'the plan comes tomorrow', subject: 'plan' },
@@ -20,7 +21,7 @@ const MINE = `Hi Ann,\n\nThe plan comes tomorrow. ${RATE}\n\nCheers,\nSam`;
 
 async function begin(t: Parameters<typeof voicesStart>[0]): Promise<VoicesTest> {
   const x = await voicesStart(t);
-  for (const { name, handle } of [ANN, BEN]) x.person({ name, handles: [handle], audience: 'customer' });
+  for (const { name, handle } of [ANN, BEN, CY]) x.person({ name, handles: [handle], audience: 'customer' });
   x.writes(TEXT);
   return x;
 }
@@ -31,7 +32,7 @@ const labelsOf = (x: VoicesTest, d: Draft): Labels =>
     ),
   ) as Labels;
 
-test('corrections.others: of what one person was told the next one gets the habits, and not a word', async (t) => {
+test('corrections.others: of what one person was told the next one gets nothing, and not a word', async (t) => {
   const x = await begin(t);
   const d = await x.draft(to(ANN));
   await x.tap(d, { action: 'edit', rev: 1, text: MINE });
@@ -44,13 +45,49 @@ test('corrections.others: of what one person was told the next one gets the habi
     /^Hi Ben,[\s\S]*\n\nThanks$/,
     'how the owner signs to one is not for all',
   );
-  assert.match(e.voiceReason, /with what you changed lately/);
+  assert.doesNotMatch(e.voiceReason, /with what you changed lately/);
   // Whoever got that message sees nothing new in it.
   await x.draft(to(ANN));
   assert.match(x.wrote().user, /The owner made it: "[^"]*lower rate/);
   // One reader more, and somebody would read what was promised to another.
   await x.draft(to(ANN, BEN));
   assert.doesNotMatch(x.wrote().user, /lower rate/);
+});
+
+test('corrections.others: a habit reaches others when a second person was written to like that', async (t) => {
+  const x = await begin(t);
+  const loud = 'the plan comes tomorrow!!! and i will send it to you then 🎉';
+  const edit = async (who: { handle: string }): Promise<void> => {
+    await x.tap(await x.draft(to(who)), { action: 'edit', rev: 1, text: loud });
+  };
+  const usual = await x.draft(to(BEN));
+  const prompt = x.wrote().user;
+  await edit(ANN);
+  const same = await x.draft(to(BEN));
+  assert.equal(x.card(same).body.text, x.card(usual).body.text);
+  assert.doesNotMatch(x.wrote().user, /small letter|Emoji are fine/);
+  assert.equal(x.wrote().user.includes('<corrected>'), prompt.includes('<corrected>'));
+  await x.draft(to(ANN));
+  assert.match(x.wrote().user, /small letter/, 'the one it was for has it at once');
+  await edit(CY);
+  const taught = await x.draft(to(BEN));
+  assert.match(x.wrote().user, /small letter/);
+  assert.match(taught.voiceReason, /with what you changed lately/);
+});
+
+test('corrections.others: what the owner says of every message holds for the next person at once', async (t) => {
+  const x = await begin(t);
+  const thread = x.chat();
+  const d = await x.draft(to(ANN), { thread });
+  const again = await x.draft(
+    { ...to(ANN), replaces: { draftId: d.id, rev: 1 } },
+    { thread, said: 'Always write in small letters, their mother is ill.' },
+  );
+  assert.match(x.card(again).body.text, /^Hi Ann,\s+the plan/);
+  const e = await x.draft(to(BEN));
+  assert.match(x.card(e).body.text, /^Hi Ben,\s+the plan/);
+  assert.match(x.wrote().user, /Of every message the owner said: "Always write in small letters"/);
+  assert.doesNotMatch(x.wrote().user, /mother/);
 });
 
 test('corrections.others: what the owner said about a draft is for the same people alone', async (t) => {
