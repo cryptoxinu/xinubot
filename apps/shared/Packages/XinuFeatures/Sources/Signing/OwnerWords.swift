@@ -1,5 +1,4 @@
 import Foundation
-import XinuCards
 import XinuProtocol
 
 /// What the owner's own signed requests do, in full sentences.
@@ -22,6 +21,26 @@ enum OwnerWords {
     case .device: "Add a device"
     case .release(let release): "Release version \(release.version)"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
+    }
+  }
+
+  /// What stands on the button that signs it.
+  static func act(_ body: OwnerBody) -> String {
+    switch body {
+    case .policy: "Confirm change"
+    case .limit(let limit): "Raise to \(money(limit.ceilingMicro))"
+    case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
+    case .automation(let automation):
+      automation.purpose == .enable ? "Switch on" : "Bring back"
+    case .purge: "Delete for good"
+    case .resume: "Let it work"
+    case .houseRemove: "Remove the house"
+    case .houseNoHeat: "Let it go on"
+    case .folder: "Give access"
+    case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
+    case .device: "Add device"
+    case .release: "Release"
+    case .mandate: "Let it do this"
     }
   }
 

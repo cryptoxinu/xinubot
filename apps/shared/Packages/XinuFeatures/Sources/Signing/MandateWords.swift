@@ -22,6 +22,22 @@ enum MandateWords {
     }
   }
 
+  /// What stands on the button. One gesture may sign several sheets.
+  static func act(_ offers: [MandateOffer]) -> String {
+    let goesOn = offers.allSatisfy { [.renewal, .signer, .restore, .adoption].contains($0.why) }
+    return goesOn ? "Let it go on" : offers.count > 1 ? "Sign all \(offers.count)" : "Let it do this"
+  }
+
+  /// What a term counts for that is signed beside an act.
+  static func place(_ sheet: VerifiedOffer, bot: String) -> String {
+    switch (sheet.offer.why, sheet.sheet.everyday) {
+    case (.number, true): "It changes the number on the list of what \(bot) may do without asking"
+    case (.number, false): "It changes the number on the sheet of this work, and of no other"
+    case (_, true): "It goes on the list of what \(bot) may do without asking"
+    case (_, false): "It goes on the sheet of this work, and counts for no other"
+    }
+  }
+
   /// The sheet that counted until now is past its end.
   private static func isOver(_ offer: MandateOffer, now: Date) -> Bool {
     offer.changes.contains { change in
@@ -30,13 +46,15 @@ enum MandateWords {
     }
   }
 
-  /// What rests until the owner signs, and what "Not now" does to it.
+  /// What rests until the owner signs. "Not now" on its card then ends it, and the card says so.
   static func rests(_ offer: MandateOffer, now: Date) -> String? {
     guard offer.why == .signer || (offer.why == .renewal && isOver(offer, now: now)) else {
       return nil
     }
-    return "Nothing is done under it until you sign. “Not now” ends it for good."
+    return "Nothing is done under it until you sign."
   }
+
+  static let endsForGood = "“Not now” ends it for good."
 
   /// Who signed it, where that device was removed since.
   static func signer(_ offer: MandateOffer, now: Date) -> String? {

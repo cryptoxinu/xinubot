@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuProtocol
 import XinuStore
@@ -15,10 +16,26 @@ public protocol CardModule {
   static func model(_ card: CardRecord) throws -> Model
   /// Pure. The framework draws them.
   static func actions(_ model: Model, _ status: CardStatus) -> [CardAction]
+  /// What the framework draws around the row in a thread.
+  static var look: CardLook { get }
   /// In a thread and in the inbox.
   @MainActor static func row(_ model: Model, _ context: CardContext) -> Row
   /// The full screen, which a deep link opens too.
   @MainActor static func detail(_ model: Model, _ context: CardContext) -> Detail
+}
+
+public enum CardLook: Sendable {
+  case card
+  /// A card whose one action stands in the corner beside its title.
+  case headed
+  /// Words that read like any other words of the bot.
+  case bubble
+  /// The module brings its own shape, or needs none.
+  case bare
+}
+
+extension CardModule {
+  public static var look: CardLook { .card }
 }
 
 /// More actions for a kind that another lane built. Never for a kind that is signed.
@@ -171,14 +188,18 @@ public struct CardContext {
   public let status: CardStatus
   public let bot: BotFace
   public let stage: Stage
-  /// How wide the box is that the module draws in. Nothing it draws is seen or tapped outside of that box.
+  /// A row between messages, and not the full screen.
+  public let isInTalk: Bool
+  /// How wide the box is that the module draws in. Nothing it draws is seen or tapped outside of that box. A bubble is
+  /// only as wide as its content, so there it is the width that the content took.
   public let width: CGFloat
   public let textSize: DynamicTypeSize
 
   public init(
-    card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, width: CGFloat = Size.reading,
-    textSize: DynamicTypeSize = .large
+    card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, isInTalk: Bool = true,
+    width: CGFloat = Size.column, textSize: DynamicTypeSize = .large
   ) {
+    self.isInTalk = isInTalk
     self.card = card
     self.status = status
     self.bot = bot
@@ -189,6 +210,9 @@ public struct CardContext {
 
   /// The card takes an answer now. A field or a switch that a module draws itself asks this.
   public var isOpen: Bool { status.state == .open && !status.isWaiting }
+
+  /// The card on a screen of its own, where all of it is shown.
+  public func open() { stage.opened = card.id }
 
   public func perform(_ effect: ActionEffect) {
     let stage = stage

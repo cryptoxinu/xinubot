@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Testing
+import XinuCardsTesting
 import XinuProtocol
 import XinuSync
 
@@ -113,6 +114,20 @@ import XinuSync
     }
   }
 
+  /// Nothing that waited through a new pairing goes by itself, and nothing gets stuck.
+  @Test func aHeldAnswerIsSentAgainOrDropped() async {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    let status = CardStatus(outbox: .held, held: "one")
+    let card = samples.card(samples.approval())
+    let actions = catalog.actions(card, status)
+    #expect(actions.map(\.id) == ["send_again", "discard"])
+    #expect(actions.allSatisfy { Words.disabled($0.effect, status) == nil })
+    #expect(Words.status(card, status, thisDevice: nil) != nil)
+    for action in actions { await stage.perform(action.effect, card: card) }
+    #expect(host.sentAgain == ["one"] && host.discarded == ["one"])
+  }
+
   /// A step says why it waits and has at most one button, made here and not by a bot.
   @Test func aStepHasItsNoteAndOneButton() {
     guard case .progress(let card) = Samples.waitingProgress else { return }
@@ -139,6 +154,19 @@ import XinuSync
     }
   }
 
+  /// Beside another device or a refusal nobody can say that it was done.
+  @Test func anApprovalWasAnswered() {
+    #expect(Words.done(Samples().card(Samples().approval(), state: .resolved)) == "Answered")
+    #expect(Words.done(Samples().card(Samples.draft(state: .discarded))) == "Discarded")
+  }
+
+  /// A file that is too large to be loaded unasked still says what it is.
+  @Test func aFileThatWaitsSaysItsSize() {
+    let file = ShownFile(FileCard(blob: "aa", name: "Harbour plans.pdf", preview: "3 pages"))
+    #expect(file.facts == "PDF · 3 pages")
+    #expect(file.waiting(31_000_000).facts == "PDF · 31 MB")
+  }
+
   @Test func timesOfATripAreThoseOfThePlace() {
     #expect(
       LocalTime.range(.string("2027-05-03T14:05+02:00"), .string("2027-05-03T16:25Z"))
@@ -157,8 +185,8 @@ import XinuSync
       actions.map(\.id) == ["done", "snooze_10m", "snooze_1h", "snooze_tomorrow", "edit"])
     for action in actions.dropLast() {
       guard case .queue(let mutation) = action.effect else { return #expect(Bool(false)) }
-      #expect(mutation.route == "POST /reminders/sage/remind-1/state")
-      #expect(mutation.body["firingId"] == .string("sage/remind-1:t:1"))
+      #expect(mutation.route == "POST /reminders/poppy/remind-1/state")
+      #expect(mutation.body["firingId"] == .string("poppy/remind-1:t:1"))
     }
   }
 

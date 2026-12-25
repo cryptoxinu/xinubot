@@ -91,23 +91,26 @@ import XinuVerify
   /// Everything on a term and a sheet that the owner can judge is said (rule 20).
   @Test func theSheetSaysAllThatItAllows() throws {
     let term = samples.mailTerm
-    let lines = GrantWords.lines(term, bot: "Sage", now: samples.now, saysCovers: true)
-    #expect(lines[0] == "Send a message to whoever wrote to you first, from me@example.com")
-    for line in [
-      "At most 10 a day", "The same text to at most 5 people a day",
-      GrantWords.sentence(.firstContact), GrantWords.sentence(.invitation),
-    ] { #expect(lines.contains(line), "\(line)") }
+    let fields = GrantWords.fields(term, bot: "Poppy", now: samples.now, saysCovers: true)
+    let said = Dictionary(uniqueKeysWithValues: fields.map { ($0.name, $0.value) })
+    #expect(said["What"] == "Send a message")
+    #expect(said["Where"] == "To whoever wrote to you first, from me@example.com")
+    #expect(said["How often"] == "At most 10 a day")
+    #expect(said["Same text"] == "The same text to at most 5 people a day")
+    for condition in [Condition.firstContact, .invitation] {
+      #expect(said["Also"]?.contains(GrantWords.sentence(condition)) == true)
+    }
     let subjects: [(Subject, String)] = [
       (.people(PeopleClass(account: "a", handles: ["m", "t"])), "to any of m, t, from a"),
       (
         .recipients(RecipientsSubject(account: "a", handles: ["m", "t"])), "to exactly m, t, from a"
       ),
       (.domain(DomainClass(account: "a", domain: "d.example")), "to anyone at d.example, from a"),
-      (.job(JobSubject(bot: "sage", name: "n")), "for the job “n” of sage"),
+      (.job(JobSubject(bot: "poppy", name: "n")), "for the job “n” of poppy"),
     ]
     for (subject, words) in subjects { #expect(GrantWords.subject(subject) == words) }
     for condition in Condition.allCases {
-      #expect(GrantWords.sentence(condition).hasPrefix("Also "))
+      #expect(GrantWords.sentence(condition).first?.isUppercase == true)
     }
     let use = Use(
       name: "orders", origin: "https://shop.example",
@@ -221,13 +224,13 @@ import XinuVerify
       try verify(mandates: samples.card(samples.mandates[index]))[0].offer
     }
     let (gone, ended) = (try offer(7), try offer(8))
-    #expect(MandateWords.title(gone, bot: "Sage", now: now) == "Sign again what Sage may do alone")
+    #expect(MandateWords.title(gone, bot: "Poppy", now: now) == "Sign again what Poppy may do alone")
     #expect(MandateWords.signer(gone, now: now)?.hasPrefix("“Old iPhone” signed this") == true)
-    #expect(MandateWords.title(ended, bot: "Sage", now: now) == "What Sage did alone has ended")
+    #expect(MandateWords.title(ended, bot: "Poppy", now: now) == "What Poppy did alone has ended")
     let early = now.addingTimeInterval(-60 * 60)
-    #expect(MandateWords.title(ended, bot: "Sage", now: early) == "Go on with what Sage does alone")
+    #expect(MandateWords.title(ended, bot: "Poppy", now: early) == "Go on with what Poppy does alone")
     for offer in [gone, ended] {
-      #expect(MandateWords.rests(offer, now: now)?.contains("ends it for good") == true)
+      #expect(MandateWords.rests(offer, now: now) == "Nothing is done under it until you sign.")
     }
     #expect(MandateWords.rests(ended, now: early) == nil)
 
@@ -237,7 +240,7 @@ import XinuVerify
     sheet.sheet.everyday = false
     #expect(MandateWords.balance(sheet.sheet).hasPrefix("At most $2.00 a day"))
     sheet.bounds = [
-      MandateBound(field: "balance.modelDayMicro", value: 1_000_000, limit: "bot_day:sage"),
+      MandateBound(field: "balance.modelDayMicro", value: 1_000_000, limit: "bot_day:poppy"),
       MandateBound(field: "balance.modelMonthMicro", value: 9_000_000, limit: "month"),
     ]
     #expect(
@@ -249,8 +252,45 @@ import XinuVerify
     // A term without a number says so (MA-11).
     var term = samples.mailTerm
     (term.perDay, term.mandateId) = (nil, "man_1")
-    let lines = GrantWords.lines(term, bot: "Sage", now: now, saysCovers: true)
-    #expect(lines.contains("Any number a day"))
+    let fields = GrantWords.fields(term, bot: "Poppy", now: now, saysCovers: true)
+    #expect(fields.first { $0.id == GrantWords.often }?.value == "Any number a day")
+  }
+
+  /// The button names what happens, and the list of what waits says it without the name that stands above it.
+  @Test func theButtonAndTheInboxSayWhatItIs() {
+    func offers(_ index: Int) -> [MandateOffer] {
+      guard case .mandate(let body) = samples.mandates[index] else { return [] }
+      return body.offers
+    }
+    #expect(MandateWords.act(offers(0)) == "Let it do this")
+    #expect(MandateWords.act(offers(1)) == "Let it go on")
+    #expect(MandateWords.act(offers(0) + offers(0)) == "Sign all 2")
+    let card = samples.card(samples.mandates[1])
+    #expect(NeedWords.question(card) == "Go on with what it does alone")
+    #expect(NeedWords.line(card) == "Answer mails about bookings, and 1 more")
+    #expect(NeedWords.question(samples.card(samples.mandates[5])) == "A sheet that cannot be signed")
+    // Where "Not now" is more than later, that is said before it is tapped.
+    let ended = NeedWords.line(samples.card(samples.mandates[8]))
+    #expect(ended == "“Not now” ends it for good. Answer mails about bookings")
+    let reminder = samples.card(Samples.reminder("Call the dentist"))
+    #expect(NeedWords.question(reminder) == "Call the dentist")
+  }
+
+  /// What waits for a signature or is due counts in "Needs you", on every screen.
+  @Test func bothKindsWaitForTheOwner() async throws {
+    let (demo, workspace) = try await open()
+    let roster = RosterModel(workspace: workspace)
+    let task = Task { await roster.follow() }
+    defer { task.cancel() }
+    try await eventually("the list is here") { roster.pinned.first?.toOpen != nil }
+    let thread = try #require(roster.pinned.first?.toOpen?.id)
+    let new: Set<CardId> = ["crd_01JZ0000000000000000000071", "crd_01JZ0000000000000000000072"]
+    for (id, body) in zip(new.sorted(), [samples.mandates[0], Samples.reminder("Call")]) {
+      var card = samples.card(body, id: id)
+      card.threadId = thread
+      await demo.daemon.add(card: card)
+    }
+    try await eventually("both count") { new.isSubset(of: roster.needs.map(\.id)) }
   }
 
   @Test func whatEndedStaysInTheListUntilItIsSignedAgain() {

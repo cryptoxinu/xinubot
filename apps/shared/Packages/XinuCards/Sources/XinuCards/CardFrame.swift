@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuProtocol
 import XinuSync
@@ -13,7 +14,7 @@ public struct CardFrame: View {
   private let thisDevice: DeviceId?
   private let fullScreen: Bool
   /// Only the harness lets a module draw past its box, to find one that does.
-  var isBounded = true
+  package var isBounded = true
 
   public init(
     card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, labels: Labels? = nil,
@@ -30,25 +31,36 @@ public struct CardFrame: View {
 
   public var body: some View {
     let loaded = stage.catalog.load(card)
-    VStack(alignment: .leading, spacing: Space.m) {
-      header(canOpen: loaded != nil && !fullScreen && !isSigned)
-      if let loaded {
-        ContentBox(isBounded: isBounded) { width, textSize in
-          let context = CardContext(
-            card: card, status: status, bot: bot, stage: stage, width: width, textSize: textSize)
-          if fullScreen { loaded.detail(context) } else { loaded.row(context) }
+    let look = fullScreen ? .bare : loaded?.look ?? .card
+    let bar = ActionBar(
+      actions: actions, status: status, place: look == .headed ? .corner : .foot,
+      busy: stage.busy.contains(card.id)
+    ) { action in Task { await stage.perform(action.effect, card: card) } }
+    VStack(alignment: .leading, spacing: Space.card) {
+      Group {
+        if let loaded {
+          ContentBox(
+            isBounded: isBounded, fills: fullScreen || look.fills,
+            room: loaded.look == .bare ? Shadow.cardReach : 0
+          ) { width, textSize in
+            let context = CardContext(
+              card: card, status: status, bot: bot, stage: stage, isInTalk: !fullScreen,
+              width: width, textSize: textSize)
+            if fullScreen { loaded.detail(context) } else { loaded.row(context) }
+          }
+        } else {
+          FallbackCard(text: card.fallback)
         }
-      } else {
-        FallbackCard(text: card.fallback)
+      }
+      .overlay(alignment: .topTrailing) {
+        // Beside the middle of the two lines.
+        if look == .headed { bar.padding(.top, Space.tight) }
       }
       footer
-      ActionBar(
-        actions: actions, status: status,
-        busy: stage.busy.contains(card.id)
-      ) { effect in Task { await stage.perform(effect, card: card) } }
+      if look != .headed { bar }
     }
-    .padding(fullScreen ? 0 : Space.l)
-    .modifier(CardShape(isDrawn: !fullScreen))
+    .font(Letters.message).foregroundStyle(Tint.ink)
+    .modifier(CardShape(look: look))
     .accessibilityElement(children: .contain)
     .accessibilityIdentifier("card.\(card.kind)")
   }
@@ -60,44 +72,28 @@ public struct CardFrame: View {
     }
   }
 
-  /// Its content belongs on the signing sheet, never on a second full screen that looks like one.
-  private var isSigned: Bool { ["approval", "grant_renewal", "mandate"].contains(card.kind) }
-
-  private func header(canOpen: Bool) -> some View {
-    HStack(spacing: Space.s) {
-      BotTitle(bot, line: Words.kind(card.kind))
-      Spacer(minLength: 0)
-      if canOpen {
-        Button {
-          stage.opened = card.id
-        } label: {
-          IconLabel(
-            "Open full screen", "arrow.up.left.and.arrow.down.right", font: Letters.lineButton)
-        }
-        .buttonStyle(.plain).foregroundStyle(Tint.quiet)
-        .padding(-Space.m)
-      }
-    }
-  }
-
   @ViewBuilder private var footer: some View {
     let state = Words.status(card, status, thisDevice: thisDevice)
+    // A decision to sign says its time in its own head.
     let left =
-      status.state == .open
-      ? expiry.flatMap { Words.timeLeft(until: $0, now: status.now) } : nil
+      status.state == .open && card.kind != "approval"
+      ? card.endsAt.flatMap { Words.timeLeft(until: Date(millis: $0), now: status.now) } : nil
     let words = ([state, left].compactMap(\.self) + (fullScreen ? Words.labels(labels) : []))
     if !words.isEmpty {
-      Text(words.joined(separator: " · ")).font(Letters.note).foregroundStyle(Tint.quiet)
+      Text(words.joined(separator: " · ")).font(Letters.small).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
     }
   }
+}
 
-  private var expiry: Date? {
-    switch card.body {
-    case .approval(let body): Date(millis: body.expiresAt)
-    case .challenge(let body): Date(millis: body.pinnedUntil)
-    case .grantRenewal(let body): Date(millis: body.dueAt)
-    case .mandate(let body): body.dueAt.map { Date(millis: $0) }
+extension CardRecord {
+  /// When it stops waiting for the owner. Nil when it waits as long as it takes.
+  public var endsAt: Millis? {
+    switch body {
+    case .approval(let body): body.expiresAt
+    case .challenge(let body): body.pinnedUntil
+    case .grantRenewal(let body): body.dueAt
+    case .mandate(let body): body.dueAt
     default: nil
     }
   }
@@ -107,15 +103,19 @@ public struct CardFrame: View {
 /// over the state and the actions, not over the composer, a header or a sheet.
 private struct ContentBox<Content: View>: View {
   let isBounded: Bool
+  /// As wide as the card, and not only as wide as its content.
+  let fills: Bool
+  /// Around the box, for the line and the shadow of a module that draws its own shape.
+  let room: CGFloat
   @ViewBuilder let content: (CGFloat, DynamicTypeSize) -> Content
-  @State private var width = Size.reading
+  @State private var width = Size.column
   @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     let drawn = content(width, textSize)
     if isBounded {
-      drawn.frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-        .clipped().contentShape(.rect)
+      drawn.frame(minWidth: 0, maxWidth: fills ? .infinity : nil, alignment: .leading)
+        .clipShape(.rect.inset(by: -room)).contentShape(.rect)
         .onGeometryChange(for: CGFloat.self) {
           $0.size.width
         } action: {
@@ -127,12 +127,31 @@ private struct ContentBox<Content: View>: View {
   }
 }
 
+extension CardLook {
+  fileprivate var fills: Bool {
+    switch self {
+    case .card, .headed: true
+    case .bubble, .bare: false
+    }
+  }
+}
+
 /// Nothing that a module draws leaves its card, so it cannot lie over a neighbour.
 private struct CardShape: ViewModifier {
-  let isDrawn: Bool
+  let look: CardLook
 
   func body(content: Content) -> some View {
-    if isDrawn { content.ground(.card).clipped(to: .card) } else { content }
+    switch look {
+    case .card, .headed:
+      content.padding(.horizontal, Space.l).padding(.vertical, Space.l + 1).frame(
+        maxWidth: .infinity, alignment: .leading
+      )
+      .clipped(to: .card).ground(.card)
+    case .bubble:
+      content.padding(.horizontal, Space.bubbleSide).padding(.vertical, Space.bubbleEdge)
+        .clipped(to: .bubble).ground(.bubble)
+    case .bare: content
+    }
   }
 }
 
@@ -140,26 +159,73 @@ private struct CardShape: ViewModifier {
 struct FallbackCard: View {
   let text: String?
 
+  private var said: String? { text.flatMap { $0.isEmpty ? nil : $0 } }
+
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
-      if let text, !text.isEmpty {
-        Text(MarkedText.attributed(text)).font(Letters.text)
-        Text("Update the app to see all of it.").font(Letters.note).foregroundStyle(Tint.quiet)
+    HStack(alignment: said == nil ? .center : .top, spacing: Space.m) {
+      Tile("exclamationmark.triangle")
+      VStack(alignment: .leading, spacing: Space.hair) {
+        if let said {
+          Text(MarkedText.attributed(said))
+          Text("Update the app to see all of it.").font(Letters.small).foregroundStyle(Tint.text2)
+        } else {
+          Text("This needs a newer app").font(Letters.message.medium)
+          Text("Update Xinu Bot to see it.").font(Letters.second).foregroundStyle(Tint.text2)
+        }
+      }
+    }
+    .accessibilityElement(children: .combine)
+  }
+}
+
+/// The actions of a card where the card itself is not drawn, in the list of what needs the owner.
+public struct CardActs: View {
+  private let card: CardRecord
+  private let status: CardStatus
+  private let stage: Stage
+  private let later: () -> Void
+
+  /// `later` is what "Not now" does here, so that it can be taken back.
+  public init(
+    _ card: CardRecord, status: CardStatus, stage: Stage, later: @escaping () -> Void
+  ) {
+    self.card = card
+    self.status = status
+    self.stage = stage
+    self.later = later
+  }
+
+  public var body: some View {
+    ActionBar(
+      actions: stage.catalog.actions(card, status), status: status, place: .list,
+      busy: stage.busy.contains(card.id)
+    ) { action in
+      if action.isNotNow {
+        later()
       } else {
-        Text("Update the app").font(Letters.lead)
-        Text("This version cannot show this card.").font(Letters.text).foregroundStyle(Tint.quiet)
+        Task { await stage.perform(action.effect, card: card) }
       }
     }
   }
 }
 
-/// The actions of a card, side by side while they fit and below each other when they do not.
+/// The actions of a card: one pill, and words left of it. Answers to choose from are rows with a key.
 struct ActionBar: View {
   let actions: [CardAction]
   let status: CardStatus
+  let place: Place
   let busy: Bool
-  let perform: (ActionEffect) -> Void
+  let perform: (CardAction) -> Void
   @State private var asking: CardAction?
+
+  enum Place {
+    /// Under what the card says.
+    case foot
+    /// In the corner of the card, beside its title.
+    case corner
+    /// Under a question in the list of what needs the owner, where short answers stand side by side.
+    case list
+  }
 
   /// More than three side by side cannot be told apart at a glance.
   private static let shown = 3
@@ -168,12 +234,31 @@ struct ActionBar: View {
     if !actions.isEmpty {
       VStack(alignment: .leading, spacing: Space.s) {
         if actions.contains(where: { $0.style == .choice }) {
-          VStack(spacing: Space.s) { ForEach(actions) { choice($0) } }
+          if place == .list {
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: Space.l) {
+                // An own answer is written in the talk itself.
+                ForEach(actions.filter { $0.answers }) { action in
+                  Pill(.pale, id: "action.\(action.id)") {
+                    tap(action)
+                  } words: {
+                    Text(exactly: action.title).fixedSize()
+                  }
+                }
+              }
+              .frame(maxWidth: .infinity, alignment: .trailing)
+              choices
+            }
+          } else {
+            choices
+          }
+        } else if place == .corner {
+          HStack(spacing: Space.l) { ForEach(actions) { button($0) } }
         } else {
-          ButtonRow { buttons }
+          row
         }
         if let reason = actions.compactMap({ Words.disabled($0.effect, status) }).first {
-          Text(reason).font(Letters.note).foregroundStyle(Tint.quiet)
+          Text(reason).font(Letters.small).foregroundStyle(Tint.text2)
         }
       }
       .disabled(busy)
@@ -183,7 +268,7 @@ struct ActionBar: View {
         titleVisibility: .visible, presenting: asking
       ) { action in
         Button(role: action.style == .destructive ? .destructive : nil) {
-          perform(action.effect)
+          perform(action)
         } label: {
           Text(action.title)
         }
@@ -191,54 +276,79 @@ struct ActionBar: View {
     }
   }
 
-  @ViewBuilder private var buttons: some View {
-    let first = actions.count > Self.shown ? Array(actions.prefix(Self.shown - 1)) : actions
-    ForEach(first) { button($0) }
-    if first.count < actions.count {
-      QuietMenu(.card, id: "action.more") {
-        ForEach(actions.dropFirst(first.count)) { action in
-          Button(role: action.style == .destructive ? .destructive : nil) {
-            tap(action)
-          } label: {
-            Text(action.title)
-          }
-          .disabled(Words.disabled(action.effect, status) != nil)
-        }
-      } words: {
-        Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
+  private var choices: some View {
+    ChoiceList {
+      ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+        ChoiceRow(
+          key: ChoiceRow.key(index), text: Text(exactly: action.title), id: "action.\(action.id)"
+        ) { tap(action) }
       }
     }
   }
 
-  private func choice(_ action: CardAction) -> some View {
-    ChoiceRow(Text(action.title), id: "action.\(action.id)") { tap(action) }
+  private var row: some View {
+    let main = actions.first { $0.style == .main }
+    let others = actions.filter { $0.id != main?.id }
+    let room = main == nil ? Self.shown : Self.shown - 1
+    let words = others.count > room ? Array(others.prefix(room - 1)) : others
+    let hidden = others.dropFirst(words.count)
+    // The first of two words stands apart from the pill, so that the row reads as a side step and a decision.
+    let far = main != nil && words.count > 1 ? words.first : nil
+    return Acts {
+      if let far { button(far) }
+    } words: {
+      ForEach(words.filter { $0.id != far?.id }) { button($0) }
+      if !hidden.isEmpty { more(Array(hidden)) }
+    } main: {
+      if let main { button(main) }
+    }
   }
 
-  private func button(_ action: CardAction) -> some View {
+  private func more(_ actions: [CardAction]) -> some View {
+    WordMenu(id: "action.more") {
+      ForEach(actions) { action in
+        Button(role: action.style == .destructive ? .destructive : nil) {
+          tap(action)
+        } label: {
+          Text(action.title)
+        }
+        .disabled(Words.disabled(action.effect, status) != nil)
+      }
+    } words: {
+      Label("More", systemImage: "ellipsis").labelStyle(.iconOnly)
+    }
+  }
+
+  @ViewBuilder private func button(_ action: CardAction) -> some View {
     let id = "action.\(action.id)"
-    return Group {
+    Group {
       if action.style == .main {
-        MainButton(.card, id: id) {
+        Pill(id: id) {
           tap(action)
         } words: {
-          Text(action.title)
+          Text(exactly: action.title)
         }
       } else {
-        QuietButton(.card, role: action.style == .destructive ? .destructive : nil, id: id) {
+        WordButton(action.style == .destructive ? .danger : .quiet, id: id) {
           tap(action)
         } words: {
-          Text(action.title)
+          Text(exactly: action.title)
         }
       }
     }
-    .lineLimit(1)
-    .tint(action.style == .destructive ? Tint.bad : Tint.accent)
     .disabled(Words.disabled(action.effect, status) != nil)
   }
 
   private func tap(_ action: CardAction) {
-    if action.confirm == nil { perform(action.effect) } else { asking = action }
+    if action.confirm == nil { perform(action) } else { asking = action }
   }
+}
+
+extension CardAction {
+  /// It puts the card away and does nothing. A question or a draft simply goes on waiting, so it has none.
+  public var isNotNow: Bool { ["deny", "dismiss"].contains(id) }
+
+  fileprivate var answers: Bool { if case .answer = effect { true } else { false } }
 }
 
 /// A card on its own screen.
@@ -253,8 +363,8 @@ public struct CardScreen: View {
 
   public var body: some View {
     ScrollView {
-      frame.padding(Space.l).frame(maxWidth: Size.reading).frame(maxWidth: .infinity)
+      frame.padding(Space.page).frame(maxWidth: Size.column).frame(maxWidth: .infinity)
     }
-    .navigationTitle(title)
+    .background(Tint.canvas).navigationTitle(title)
   }
 }

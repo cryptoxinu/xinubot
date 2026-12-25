@@ -43,7 +43,7 @@ Section numbers such as "D7" point into `DESIGN.md`.
 | `Tint.sealPage`, `sealPaper` | go | The sheet is `raised` |
 | `Tint.onFace`, `camera`, `idle`, `aside` | `Tint.eye` white; `camera` stays; `idle` becomes `fill`; `aside` goes | |
 | `Motion.quick` snappy 0.22, `settle` smooth 0.35 | `press`, `quick`, `move`, `settle`, `sheet`, `pop` as timing curves of D6; `Motion.unless(_:_:)` stays | |
-| `Fade.waiting` 0.6 | stays | A message not yet sent |
+| `Fade.waiting` 0.6 | 0.62 | A message not yet sent. Its words keep a contrast of 4.5 |
 | `Fade.changedLine`, `Fade.seal` | `changedLine` stays; `seal` goes with the band | |
 | `Mark.seal` = `checkmark.seal.fill` | goes; `SealMark` is drawn (D8) | No SF Symbol stands for the app |
 | none | `Shadow.float`, `card`, `pop`, `sheet` as view modifiers (line plus shadow, D2) | |
@@ -145,7 +145,8 @@ Each is a `Surface` or a pushed view, built once in `XinuFeatures` for both apps
 | Routines, Ideas | `Routines/` | Rows with `EmojiTile` |
 | Memory | `Memory/` | Sentences with their source; correct by saying it; "Forget" |
 | Models | `Models/` | `Sentence` three times, bars by bot |
-| You | `You/` | A sheet of eight `PageCard`s |
+| Without asking | `Mandates/`, `Signing/MandateContent` | One block for each piece of work: avatar, what it is for, its permissions on a `fillSoft` ground, each with a way to take it off, and "Stop". On the signing sheet each permission is such a ground of facts, and the number of the day is a pill |
+| You | `You/` | A sheet of `PageCard`s |
 | Connections; This Mac; This phone | `You/` | Rows with faces; `Hero` with the state and three choices in words |
 | The computer: card, full screen, take over | `Computer/` (L17) | The live picture, `StepRow`s, dark glass controls; on the Mac the panel of 452 |
 | The panel beside the chat (Mac) | `Shell/Panel.swift` | One at a time: computer or comparison |

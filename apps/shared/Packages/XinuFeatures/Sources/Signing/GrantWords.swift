@@ -42,61 +42,116 @@ enum GrantWords {
     }
   }
 
-  /// Everything that is signed and that the owner can judge. With `saysCovers` also what the permission covers and what
-  /// not, for a sheet without switches for it.
-  static func lines(
+  /// "Always do this at shop.example?"
+  static func question(_ content: ActionContent, _ subject: Subject) -> String {
+    if case .site = subject {
+      return always(subject).replacing("Always", with: "Always do this", maxReplacements: 1) + "?"
+    }
+    return "Always \(ActionWords.inSentence(ActionWords.title(content)))?"
+  }
+
+  /// The line on the sheet that leads to the whole permission.
+  static func always(_ subject: Subject) -> String {
+    switch subject {
+    case .contact(let contact): "Always to \(contact.handle)"
+    case .conversation: "Always in this conversation"
+    case .site(let site): "Always at \(URL(string: site.origin)?.host() ?? site.origin)"
+    case .folder: "Always in this folder"
+    case .command(let command): "Always for “\(command.prefix.joined(separator: " "))”"
+    case .account(let account): "Always with \(account.account)"
+    case .app(let app): "Always in \(app.bundleId)"
+    case .job(let job): "Always for “\(job.name)”"
+    case .packages: "Always for these packages"
+    case .recipients, .people: "Always to these people"
+    case .errand: "Always for this errand"
+    case .domain(let domain): "Always to anyone at \(domain.domain)"
+    case .contactsGroup(let group): "Always to your group “\(group.group)”"
+    case .wroteFirst: "Always to whoever wrote to you first"
+    }
+  }
+
+  /// Everything that is signed and that the owner can judge, each with its name. With `saysCovers` also what the
+  /// permission covers and what not, for a sheet without switches for it.
+  static func fields(
     _ grant: GrantBody, bot: String?, now: Date, saysCovers: Bool
-  ) -> [String] {
+  ) -> [ActionWords.Field] {
+    let place = subject(grant.subject)
     let end = Words.moment(Date(millis: grant.notAfter), now: now)
-    var lines = [
-      "\(what(grant)) \(subject(grant.subject))",
-      "Only \(bot ?? grant.bot), in \(Words.space(grant.space))",
-      grant.scope == .task ? "For this task only, and no longer than until \(end)" : "Until \(end)",
+    var pairs: [(String, String?)] = [
+      ("Who", "\(bot ?? grant.bot), and no other bot, in \(Words.space(grant.space))"),
+      ("What", what(grant)), ("Where", place.prefix(1).uppercased() + place.dropFirst()),
+      (
+        "Until",
+        grant.scope == .task ? "For this task only, and no longer than until \(end)" : end
+      ), ("At most", grant.maxUses.map { $0 == 1 ? "Once" : "\($0) times" }),
+      (often, often(grant)),
+      (
+        "Same text",
+        grant.sameText.map {
+          "The same text to at most \($0) \($0 == 1 ? "person" : "people") a day"
+        }
+      ),
+      (
+        "Errand",
+        grant.errand.map {
+          let end = Words.moment(Date(millis: $0.notAfter), now: now)
+          return "\($0.digest), at most \($0.submits) last steps, until \(end)"
+        }
+      ),
+      // `sameText` says its number above.
+      (
+        "Also",
+        lines((grant.covers ?? []).filter { $0 != .sameText || grant.sameText == nil }.map(sentence))
+      ), ("Code from", grant.codeSource),
     ]
-    if let uses = grant.maxUses { lines.append(uses == 1 ? "Once" : "At most \(uses) times") }
-    if let most = grant.perDay {
-      lines.append("At most \(most) a day")
-    } else if grant.mandateId != nil, grant.maxUses == nil {
-      lines.append("Any number a day")
-    }
-    if let most = grant.sameText {
-      lines.append("The same text to at most \(most) \(most == 1 ? "person" : "people") a day")
-    }
-    if let errand = grant.errand {
-      let end = Words.moment(Date(millis: errand.notAfter), now: now)
-      lines.append(
-        "For the errand \(errand.digest), at most \(errand.submits) last steps, until \(end)")
-    }
-    // `sameText` says its number above.
-    lines += (grant.covers ?? []).filter { $0 != .sameText || grant.sameText == nil }.map(sentence)
-    if let source = grant.codeSource { lines.append("Code from \(source)") }
     if saysCovers {
-      lines.append(
-        grant.coversTainted
-          ? sentence(.tainted)
-          : "Not when the bot has read text from outside, such as a mail or a website")
-      lines.append(
-        grant.coversDisclosure
-          ? sentence(.disclosure) : "Not when private information would leave with it")
+      pairs.append(
+        (
+          "Text from outside",
+          grant.coversTainted
+            ? sentence(.tainted)
+            : "Not when the bot has read text from outside, such as a mail or a website"
+        ))
+      pairs.append(
+        (
+          "Private",
+          grant.coversDisclosure
+            ? sentence(.disclosure) : "Not when private information would leave with it"
+        ))
     }
-    return lines
+    return pairs.compactMap { name, value in
+      value.map { ActionWords.Field(id: name, name: name, value: $0) }
+    }
+  }
+
+  /// The name of the number of the day, which the owner can change where it is drawn anew.
+  static let often = "How often"
+
+  /// A term of a sheet without a number says so, for nothing else would.
+  private static func often(_ grant: GrantBody) -> String? {
+    if let most = grant.perDay { return "At most \(most) a day" }
+    return grant.mandateId != nil && grant.maxUses == nil ? "Any number a day" : nil
+  }
+
+  private static func lines(_ all: [String]) -> String? {
+    all.isEmpty ? nil : all.joined(separator: "\n")
   }
 
   /// What would be asked each time without this permission.
   static func sentence(_ condition: Condition) -> String {
     switch condition {
-    case .automation: "Also to make or change an automation"
-    case .package: "Also with packages that were not used before"
-    case .firstContact: "Also to somebody nothing was ever sent to"
-    case .severalPeople: "Also to more than one person at once"
-    case .group: "Also to a group"
-    case .invitation: "Also to answer an invitation or change who is invited"
-    case .text: "Also as a text message"
-    case .sameText: "Also the same text to many people"
-    case .desktopCommit: "Also the step in an app that sends, deletes or confirms"
-    case .bulkTrash: "Also to move many things to the Trash at once"
-    case .errand: "Also the last step of an errand on a site"
-    case .newBot: "Also to make a new bot"
+    case .automation: "To make or change an automation"
+    case .package: "With packages that were not used before"
+    case .firstContact: "To somebody nothing was ever sent to"
+    case .severalPeople: "To more than one person at once"
+    case .group: "To a group"
+    case .invitation: "To answer an invitation or change who is invited"
+    case .text: "As a text message"
+    case .sameText: "The same text to many people"
+    case .desktopCommit: "The step in an app that sends, deletes or confirms"
+    case .bulkTrash: "To move many things to the Trash at once"
+    case .errand: "The last step of an errand on a site"
+    case .newBot: "To make a new bot"
     }
   }
 

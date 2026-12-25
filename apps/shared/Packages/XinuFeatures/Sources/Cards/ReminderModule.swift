@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
@@ -47,14 +48,14 @@ public enum ReminderModule: CardModule {
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text(verbatim: model.body.text).font(Letters.strong).exactly()
-      Text(verbatim: line(model.body, now: context.status.now)).font(Letters.note)
-        .foregroundStyle(Tint.quiet)
+      TileRow(
+        "bell", title: Text(MarkedText.attributed(model.body.text)).exactly(),
+        line: Text(verbatim: line(model.body, now: context.status.now)))
       if let source = model.body.source, !source.isEmpty {
         NoteLine(
           symbol: "doc.text.magnifyingglass",
-          text: Text("Your bot made this while it read \(MarkedText.attributed(source))"),
-          tint: Tint.quiet)
+          text: Text(
+            "Your bot made this while it read \(Text(MarkedText.attributed(source)).exactly())"))
       }
     }
   }
@@ -94,30 +95,25 @@ struct ReminderScreen: View {
   @State private var newTime = false
 
   var body: some View {
-    NavigationStack {
-      List {
-        TextField("What to remind you of", text: $text, axis: .vertical).font(Letters.text)
-          .accessibilityIdentifier("reminder.text")
-        Toggle("Another time", isOn: $newTime).accessibilityIdentifier("reminder.other_time")
-        if newTime {
-          DatePicker("When", selection: $date, in: Date()...)
-            .accessibilityIdentifier("reminder.time")
-        }
+    AskSheet(alignment: .leading) {
+      Text("Change the reminder").titleLetters().accessibilityAddTraits(.isHeader)
+      TextField("What to remind you of", text: $text, axis: .vertical).entryLook()
+        .accessibilityIdentifier("reminder.text")
+      if newTime {
+        DatePicker("When", selection: $date, in: Date()...).font(Letters.message)
+          .accessibilityIdentifier("reminder.time")
+      } else {
+        QuietAction(to: Text("Another time"), id: "reminder.other_time") { newTime = true }
+          .frame(minHeight: Size.touch)
       }
-      .navigationTitle("Reminder")
-      .toolbar {
-        ToolbarItem(placement: .cancellationAction) {
-          Button("Cancel") { stage.surface = nil }.accessibilityIdentifier("reminder.cancel")
-        }
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Save") {
-            let effect = ActionEffect.queue(change)
-            stage.surface = nil
-            Task { await stage.perform(effect, card: nil) }
-          }
-          .disabled(!canSave).accessibilityIdentifier("reminder.save")
-        }
+    } buttons: {
+      Pill("Save", size: .large, id: "reminder.save") {
+        let effect = ActionEffect.queue(change)
+        stage.surface = nil
+        Task { await stage.perform(effect, card: nil) }
       }
+      .disabled(!canSave)
+      SheetWord("Not now", id: "reminder.cancel") { stage.surface = nil }
     }
   }
 

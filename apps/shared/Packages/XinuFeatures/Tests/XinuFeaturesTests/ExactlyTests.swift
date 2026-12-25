@@ -1,0 +1,134 @@
+#if os(iOS)
+  import Look
+  import SwiftUI
+  import Testing
+  import XinuCardsTesting
+  import XinuProtocol
+  import XinuSync
+  import XinuVerify
+
+  @testable import XinuCards
+  @testable import XinuFeatures
+
+  /// A hyphen that the system adds at the end of a line reads as a letter of the address. At the largest letters every
+  /// long word is broken, so each text that names an address, an amount or a person has to say that it is `exactly()`
+  /// this.
+  @MainActor @Suite struct ExactlyTests {
+    private static let host = "internationalrestaurantreservations.example"
+    private static let account = "conversationpartner@\(host)"
+    private let samples = Samples()
+    private let bot = BotFace(
+      slug: "poppy", name: "Internationalisation Representative", shape: .egg, colour: .tomato)
+
+    private func expectNone(_ view: some View, _ what: String) {
+      let found = AddedHyphens.look(at: view.padding(.horizontal, 20))
+      #expect(found.texts > 0, "\(what): nothing was drawn")
+      #expect(found.hyphens == 0, "\(what)")
+    }
+
+    /// Without this the test could look at nothing.
+    @Test func anAddedHyphenIsFound() {
+      let address = Self.account
+      #expect(AddedHyphens.look(at: Text(verbatim: address)).hyphens == 1)
+      #expect(AddedHyphens.look(at: Text(verbatim: address).exactly()).hyphens == 0)
+      // A localized text brings its own language, whatever is said to it.
+      #expect(AddedHyphens.look(at: Text("Sign in to \(address)").exactly()).hyphens == 1)
+      #expect(AddedHyphens.look(at: Text(exactly: "Sign in to \(address)")).hyphens == 0)
+    }
+
+    private var signIn: CardRecord.Body {
+      let content = samples.action(
+        tool: "sign_in", operation: "use",
+        target: ["origin": .string("https://\(Self.host)"), "account": .string(Self.account)],
+        payload: Self.account)
+      return samples.approval(
+        "act_01JZ0000000000000000000003", content, payload: Self.account,
+        rule: "Ask before Internationalisation Representative signs in", floor: false,
+        choices: [.once, .task, .always, .never, .deny],
+        grant: samples.grant(content, .site(SiteSubject(origin: "https://\(Self.host)"))),
+        covers: [.tainted], taint: Self.host, disclosure: Self.account,
+        earlier: [EarlierCopy(id: "act_0", state: "unknown", at: samples.at(minutes: -9))],
+        expiresIn: 42)
+    }
+
+    private var addOn: CardRecord.Body {
+      let content = samples.action(
+        tool: "mcp:internationalreservations:confirmreservationsautomatically", operation: "call",
+        target: ["representative": .string(Self.account)], payload: Self.account)
+      return samples.approval(
+        "act_01JZ0000000000000000000004", content, payload: Self.account, rule: "Ask", floor: true,
+        choices: [.once, .deny], expiresIn: 42)
+    }
+
+    private func expectNone(_ request: SigningRequest, _ card: CardRecord?, _ what: String)
+      async throws
+    {
+      let (_, workspace) = try await open(.empty)
+      let model = SigningModel(SigningItem(request: request, card: card), workspace: workspace) {}
+      await model.load()
+      let stage = Stage(host: workspace, catalog: Catalog(registrations))
+      for choice in model.approval == nil ? [.once] : model.standingChoices {
+        model.choice = choice
+        expectNone(
+          VStack(alignment: .leading) {
+            SigningPage(model: model, stage: stage, workspace: workspace, bots: [bot])
+          }, "\(what), \(choice.rawValue)")
+        model.end(of: model.reading, isVisible: true)
+        expectNone(
+          SigningFoot(model: model, isLive: true, turn: { _ in }, toEnd: {}),
+          "the foot of \(what), \(choice.rawValue)")
+      }
+    }
+
+    @Test func theSigningSheetAddsNone() async throws {
+      for (body, what) in [(signIn, "a sign-in"), (addOn, "an add-on")] {
+        let card = samples.card(body)
+        try await expectNone(.decision(try verify(card), .once), card, what)
+      }
+      let renewal = samples.card(samples.renewal())
+      try await expectNone(.renewal(renewal), renewal, "a renewal")
+      let term = samples.grant(
+        samples.action(), .wroteFirst(WroteFirstClass(account: Self.account)))
+      let alone = samples.card(
+        samples.mandate([
+          samples.sheet([term], switches: [.tainted], source: Self.account),
+          samples.sheet([term, term], staying: 1, number: 3, why: .renewal),
+        ]))
+      try await expectNone(.mandate(try verify(mandates: alone)), alone, "what is done alone")
+      let items = [
+        AutomationRef(
+          bot: "internationalisation-representative", slug: "confirmreservationsautomatically",
+          version: 4, digest: String(repeating: "ab", count: 32))
+      ]
+      try await expectNone(
+        .owner(
+          .automation(
+            OwnerAutomation(
+              expiresAt: 0, epoch: 1, deviceId: "", nonce: "", purpose: .enable, items: items))),
+        nil, "an automation")
+      expectNone(SheetWarning("“\(Self.account)” is not what you saw in the draft."), "a warning")
+    }
+
+    @Test func whatNeedsTheOwnerAddsNone() {
+      let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+      let question = CardRecord.Body.question(
+        QuestionCard(
+          prompt: "Shall I write to \(Self.account)?", options: [Self.account, Self.host],
+          allowFreeText: true))
+      let account = CardRecord.Body.signIn(SignInCard(accountId: Self.account, reason: "expired"))
+      let reminder = Samples.reminder("Write to \(Self.account)", source: Self.host)
+      let alone = samples.mandate([
+        samples.sheet([samples.mailTerm], purpose: "Write to \(Self.account)")
+      ])
+      for body in [signIn, addOn, question, account, reminder, alone] {
+        let card = samples.card(body)
+        let status = CardStatus(state: .open, now: samples.now)
+        expectNone(NeedText(card: card), "the question of \(card.kind)")
+        expectNone(CardActs(card, status: status, stage: stage) {}, "the acts of \(card.kind)")
+        expectNone(PassedNeed(card: card, bot: bot) {}, "\(card.kind), put off")
+        expectNone(EarlierNeed(card: card, bot: bot, now: samples.now) {}, "\(card.kind), earlier")
+        expectNone(CardFrame(card: card, status: status, bot: bot, stage: stage), card.kind)
+      }
+    }
+  }
+#endif
