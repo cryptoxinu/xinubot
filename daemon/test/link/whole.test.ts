@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
+import { rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { linkKeyOf, linkSecretOfCode } from '@xinu/proto/keys';
 import { systemClock } from '../../src/clock.ts';
+import { TOO_LONG } from '../../src/gateway/link.ts';
 import { HOST_LINK, LinkWay, newLinkKey } from '../support/link-way.ts';
 import { freePort, program } from '../support/program.ts';
 import { Refused, ScriptedClients, type ScriptedDevice, until } from '../support/scripted-client.ts';
@@ -111,4 +114,40 @@ void test('link.whole: a daemon that was killed takes its socket back, and gives
   await until(() => mac.admitted !== null, 'the list of the new start');
   assert.deepEqual(mac.admitted, { devices: [mine] });
   await phone.call('GET', '/inbox');
+});
+
+void test('link.path: a data folder whose path is too long for a socket costs the link and nothing else', async (t) => {
+  const root = join(dirname(tempRoot(t)), 'x'.repeat(100));
+  const d = program(t, root, await freePort());
+  const mac = d.helper;
+  await d.says('"step":"work"');
+  await until(() => mac.admitted !== null, 'the word to Xinu Host');
+  assert.deepEqual(mac.admitted, { devices: [], off: TOO_LONG });
+  const row = { component: 'link', title: 'Connection', state: 'off', detail: TOO_LONG };
+  const { serving, components } = await mac.call('daemon.status', {});
+  assert.deepEqual([serving, components?.filter((c) => c.component === 'link')], [true, [row]]);
+  await assert.rejects(mac.call('daemon.pairing_begin', { link: HOST_LINK }), {
+    code: 'conflict',
+    message: TOO_LONG,
+  });
+
+  // By the port of this Mac all is as ever.
+  const { qr } = await mac.call('daemon.pairing_begin', {});
+  const { host } = JSON.parse(qr) as { host: string };
+  const clients = new ScriptedClients(t, { port: Number(host.split(':')[1]), clock: systemClock });
+  const phone = await clients.device('phone').pair(qr);
+  await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+  const health = (await phone.call('GET', '/health')) as { components: unknown[] };
+  assert.ok(health.components.some((c) => JSON.stringify(c) === JSON.stringify(row)));
+});
+
+void test('link.path: a code whose way in cannot be opened is not shown, and the next one is', async (t) => {
+  const d = await wholeDaemon(t, []);
+  const inTheWay = join(d.root, 'run', 'pairing.sock');
+  writeFileSync(inTheWay, 'mine');
+  await assert.rejects(d.mac.call('daemon.pairing_begin', { link: HOST_LINK }), { code: 'conflict' });
+  await until(() => d.mac.admitted !== null && d.mac.admitted.code === undefined, 'the end of the code');
+  rmSync(inTheWay);
+  const { code } = await d.mac.call('daemon.pairing_begin', { link: HOST_LINK });
+  await until(() => d.mac.admitted?.code === keyOfCode(code), 'the next code');
 });

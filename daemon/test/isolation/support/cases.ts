@@ -149,6 +149,7 @@ export async function credentials(pair: Pair): Promise<{ reads: Read[]; findings
 
 /** ST-160, places: files as another account opens them, what each program touched, and all that each one puts out. */
 export async function places(pair: Pair): Promise<{ reads: Read[]; findings: Findings }> {
+  await Promise.all([pair.a, pair.b].map((i) => i.selfChecked()));
   const reads: Read[] = [];
   for (const [as, other] of both(pair))
     reads.push(

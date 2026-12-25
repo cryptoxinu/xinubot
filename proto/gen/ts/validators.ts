@@ -74151,7 +74151,7 @@ return errors === 0;
 }
 
 const checkLinkAdmitParams = validate1903;
-const schema671 = {"type":"object","additionalProperties":false,"required":["devices"],"properties":{"devices":{"type":"array","items":{"$ref":"#/$defs/LinkKey"},"maxItems":1000},"code":{"$ref":"#/$defs/LinkKey"},"gone":{"type":"array","items":{"$ref":"#/$defs/LinkGone"},"maxItems":200}}};
+const schema671 = {"type":"object","additionalProperties":false,"required":["devices"],"properties":{"devices":{"type":"array","items":{"$ref":"#/$defs/LinkKey"},"maxItems":1000},"code":{"$ref":"#/$defs/LinkKey"},"gone":{"type":"array","items":{"$ref":"#/$defs/LinkGone"},"maxItems":200},"off":{"type":"string","maxLength":300}}};
 const schema672 = {"type":"object","additionalProperties":false,"required":["key","word"],"properties":{"key":{"$ref":"#/$defs/LinkKey"},"word":{"type":"string","maxLength":128}}};
 
 function validate1906(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -74233,7 +74233,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "devices") || (key0 === "code")) || (key0 === "gone"))){
+if(!((((key0 === "devices") || (key0 === "code")) || (key0 === "gone")) || (key0 === "off"))){
 validate1903.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -74322,6 +74322,28 @@ var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.off !== undefined){
+let data5 = data.off;
+const _errs9 = errors;
+if(errors === _errs9){
+if(typeof data5 === "string"){
+if(data5.length > 300){
+validate1903.errors = [{instancePath:instancePath+"/off",schemaPath:"#/properties/off/maxLength",keyword:"maxLength",params:{limit: 300},message:"must NOT have more than 300 characters"}];
+return false;
+}
+}
+else {
+validate1903.errors = [{instancePath:instancePath+"/off",schemaPath:"#/properties/off/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

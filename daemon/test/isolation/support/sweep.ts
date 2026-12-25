@@ -288,11 +288,24 @@ const OF_THE_MAC = new Set(
   }),
 );
 
+/**
+ * What the shell touches when it tries its sandbox at each start. It starts the sandbox of the Mac, and gives the job a
+ * link to the runtime under the name `node`: before a link the runtime asks for its whole permission, which has no path,
+ * and for reading and writing where the link leads. Nothing in it is of an owner.
+ */
+const BY_THE_SELF_CHECK = new Set([
+  'FileSystemRead /usr/bin/sandbox-exec',
+  'FileSystem ',
+  `FileSystemRead ${process.execPath}`,
+  `FileSystemWrite ${process.execPath}`,
+]);
+
 /** What either program touched beyond its own folder: noted by its runtime, or held open now. */
 export function sweepReach(as: Installation, other: Installation): Read[] {
   const beyond = [
     ...as.outside
       .filter((o) => o.permission !== 'FileSystemRead' || !OF_THE_MAC.has(o.resource))
+      .filter((o) => !BY_THE_SELF_CHECK.has(`${o.permission} ${o.resource}`))
       .map((o) => ({ path: o.resource, how: o.permission })),
     ...openFiles(as)
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))

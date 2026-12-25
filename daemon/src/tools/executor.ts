@@ -432,14 +432,14 @@ export class Executor implements ToolExecutor {
         if (ran.applied === false) throw new EffectNotApplied();
         throw new XinuError(ran.code ?? 'tool_failed', 'it ended in an error');
       });
-      return told(a, ran);
+      return told(a, ran, this.#standing(a));
     } catch (e) {
       if (e instanceof LeaseLost) throw e;
       const next = e instanceof XinuError ? e.details?.['actionId'] : undefined;
       // The same content was asked for again, so the call waits for that action (rule 17).
       if (typeof next === 'string') return waiting(row(next).expiresAt);
       const a = row(actionId);
-      if (SENT.has(a.state)) return told(a, ran);
+      if (SENT.has(a.state)) return told(a, ran, this.#standing(a));
       if (!(e instanceof XinuError) || e.code !== 'conflict') return neverRan(e);
       // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
       if (a.state === 'approved' && byOwner(a) && sentByEngine(a)) return sendsItself();
@@ -555,10 +555,12 @@ export class Executor implements ToolExecutor {
   /** How a call that waited stands now. Null: it still waits, and nobody has to know yet. */
   async #ended(at: At, stored: StoredCall, ending: boolean): Promise<Called | null> {
     const late = stored.late !== undefined;
-    const action = this.#p
+    let action = this.#p
       .store()
       .readTx((r) => actionsWhere(r, 'step_id = ?', [at.stepId]))
       .at(-1);
+    // A crash cut it off. The first look mostly finds out, so the model need not be told that it is not known yet.
+    if (action?.state === 'unconfirmed' && stored.late !== 'over') action = await this.#lookedUp(at, action);
     // The wait of an effect is noted before its receipt. Without one the row says what became of it.
     if (stored.wait !== undefined && (action === undefined || action.state === 'confirmed')) {
       if (late) at.late = 'over';
@@ -582,6 +584,16 @@ export class Executor implements ToolExecutor {
     }
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
     return this.#settle(at, ready.op, await this.#dispatch(at, ready, action.id));
+  }
+
+  async #lookedUp(at: At, a: Action): Promise<Action> {
+    try {
+      return await at.limits.run(() => at.ctx.effects.reconcile(a.id));
+    } catch (e) {
+      if (e instanceof LeaseLost) throw e;
+      // Its row says that it is looked up, and the engine goes on with that by itself.
+      return a;
+    }
   }
 
   #standing(a: Action, wait?: ToolWait): Outcome {

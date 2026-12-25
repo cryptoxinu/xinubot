@@ -47,6 +47,8 @@ export function gatewayModule(o: {
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
+  const linkFault = (): string | null => o.listener.fault ?? null;
+
   /** Who watches the listener cannot keep it from opening or closing. */
   function tellStatus(port: number | null): void {
     try {
@@ -83,6 +85,7 @@ export function gatewayModule(o: {
     };
     const unwatch = admission.open();
     await made.listen();
+    o.listener.watch?.(() => feed.send());
     try {
       // Now that something answers behind the link, whoever starts it learns who may call.
       feed.send();
@@ -123,14 +126,15 @@ export function gatewayModule(o: {
       newcomers = new Newcomers({ host: h, devices });
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string | null => o.listener.address;
-      admission = new Admission(h);
+      admission = new Admission(h, linkFault);
       feed = new AdmissionFeed(h, admission);
-      const codeKey = (key: string | null): void => {
-        o.listener.pairing?.(key !== null);
+      const codeKey = (key: string | null): Promise<void> => {
+        const door = o.listener.pairing?.(key !== null);
         admission.setCode(key);
+        return door ?? Promise.resolve();
       };
       pairing = new Pairing({
-        ...{ host: h, devices, offers, owners, newDeviceId, address, codeKey, release: o.release },
+        ...{ host: h, devices, offers, owners, newDeviceId, address, codeKey, linkFault, release: o.release },
       });
       const intake = new Intake({
         ...{ helper: () => host.optional('helper'), store: () => host.store, clock: host.clock },
@@ -170,6 +174,12 @@ export function gatewayModule(o: {
       host.provide('gateway', { listen });
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
       acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
+      host.extend('healthParts', (health) =>
+        health.also(() => {
+          const detail = linkFault();
+          return detail === null ? [] : [{ component: 'link', title: 'Connection', state: 'off', detail }];
+        }),
+      );
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);
