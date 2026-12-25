@@ -88,6 +88,10 @@ enum ConnectionWords {
   // MARK: How it is
 
   static let notFinished = "Not finished. Nothing is connected yet."
+  static let unreadable =
+    "What your Mac wants you to sign does not match its own description. Nothing was signed."
+  static func noTools(_ s: String) -> String { "\(s) has no tools that a bot could use." }
+  static let toolsWait = "Its new tools stay off until you have looked at them."
   static let tooLong = "That took too long, so Xinu Bot did not use it."
   static let notHeard =
     "Your bot’s computer did not answer. Xinu Bot cannot tell yet whether this worked."
@@ -127,6 +131,10 @@ enum ConnectionWords {
     var wants: [String] = []
     /// A key from before goes on working.
     var keeps = false
+    /// It never worked, so nobody tries it again but the owner.
+    var isNew = false
+    /// The host to which an address leads.
+    var leadsTo: String?
   }
 
   /// Why a connection does not work, or did not come to be.
@@ -152,9 +160,14 @@ enum ConnectionWords {
     case "not_supported": "\(s) cannot be connected from here yet."
     case "issuer_changed":
       "\(s) changed where it signs people in. Xinu Bot stopped until you have looked."
+    case "server_unreachable" where x.isNew: "\(s) does not answer. Try it again later."
     case "server_unreachable":
       x.since.map { "\(s) has not answered since \($0). Xinu Bot keeps trying." }
         ?? "\(s) does not answer. Xinu Bot keeps trying."
+    case "turned_away" where x.isNew: "\(s) lets nobody in for now. Try it again later."
+    case "turned_away":
+      x.since.map { "\(s) has let nobody in since \($0). Xinu Bot keeps trying." }
+        ?? "\(s) lets nobody in for now. Xinu Bot keeps trying."
     case "key_missing": x.wants.isEmpty ? "\(s) needs a key." : "\(s) needs your \(list(x.wants))."
     case "key_rejected":
       (x.hasEntries ? "\(s) did not accept these." : "\(s) did not accept that key.")
@@ -164,6 +177,16 @@ enum ConnectionWords {
       "Test your backup once, then add more accounts. Nothing on your Mac is replaced by the test."
     case "host_permission": "Click Grant once in Xinu Host, at the Mac."
     case "access_unknown": "Xinu Bot could not tell what \(s) allows."
+    case "no_server": "There is no MCP server at this address. Look at the address again."
+    case "moved":
+      "This address leads to \(x.leadsTo ?? "another one"). Add that one if you trust it."
+    case "bad_answer": "\(s) answers in a way that Xinu Bot cannot read."
+    case "interrupted":
+      "Xinu Bot stopped while it was connecting \(s), so it did not try again by itself."
+    case "folder_closed":
+      "\(s) needs a folder that Xinu Bot may not open any more. Allow the folder, then try again."
+    case "files_changed":
+      "The files of \(s) on your Mac are not those that you signed, so it is off. Remove it and add it again."
     default: "\(s) needs a new sign-in."
     }
   }
@@ -195,11 +218,19 @@ extension ConnectionWords {
     date.formatted(.dateTime.weekday(.wide).day().month(.wide))
   }
 
+  /// Why a server that the owner has added never worked.
+  static let ofServers: Set<String> = [
+    "server_unreachable", "no_server", "moved", "bad_answer", "interrupted", "folder_closed",
+    "files_changed", "turned_away",
+  ]
+
   /// What stands on the one button that helps, on the row and on the card.
   static func repair(_ reason: String?) -> LocalizedStringResource {
     switch reason {
     case "issuer_changed": "Review"
-    case "server_unreachable": "Try now"
+    case "server_unreachable", "turned_away", "bad_answer", "interrupted", "folder_closed":
+      "Try now"
+    case "no_server", "moved", "files_changed": "Look"
     case "key_missing", "key_rejected": "Paste key"
     case "more_access_needed": "Allow"
     case "admin_must_approve": "Look"

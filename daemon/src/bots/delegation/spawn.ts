@@ -124,7 +124,7 @@ export class Spawn {
       say(p, t, { threadId, runId, text: instructions, origin });
       const who = bot === run.bot ? '' : ` with ${nameOfBot(p, t, bot)}`;
       say(p, t, { threadId: run.threadId, runId, text: `Started${who}: ${title}`, origin });
-      this.#told.note(t, { from: run, runId, bot, doubts: said.doubts, labels });
+      this.#told.note(t, { from: run, runId, bot, space: run.space, said, labels });
       return {
         content: facts({ childRunId: runId, deadlineAt, ...leftOutOf(said, nameOfBot(p, t, bot)) }),
         ...{ origin: 'system', labels: labelsOfRun(t, { threadId, space: run.space }) },
@@ -204,7 +204,7 @@ export class Spawn {
         const origin = originOf(labels);
         const messageId = say(p, t, { threadId: child.threadId, runId: child.id, text, origin });
         p.linked().tell(t, child.id, { kind: 'peer', messageId });
-        this.#told.note(t, { from: run, runId: child.id, bot: child.bot, doubts: said.doubts, labels });
+        this.#told.note(t, { from: run, runId: child.id, bot: child.bot, space: child.space, said, labels });
       }
       return {
         content: facts({ delivered, ...more }),

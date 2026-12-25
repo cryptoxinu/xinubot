@@ -2,13 +2,14 @@ import { isPaused } from '../engine/rows.ts';
 import type { OwnerStateRow, Tx } from '../store/index.ts';
 import { named } from './card-lines.ts';
 import type { Disowned } from './ports.ts';
-import { ASIDE, type Changing } from './under-question.ts';
+import { ASIDE, type Changing, connectionOf } from './under-question.ts';
 
 const count = (n: number, one: string, more: string): string => (n === 1 ? `one ${one}` : `${n} ${more}`);
 
 /**
  * What stays of a device that was never the owner's and no code takes back, one line for each thing (R-530). What a part
- * of the daemon keeps itself, that part names: files, memory, models and the house. `states`: what the owner's apps share.
+ * of the daemon keeps itself, that part names: files, memory, models, connections and the house. `states`: what the
+ * owner's apps share.
  */
 export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]): string[] {
   const all = JSON.stringify(d.devices);
@@ -17,7 +18,7 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
   const said = (n: number, line: () => string): string[] => (n === 0 ? [] : [line()]);
 
   const given = how('POST /secrets/{name}');
-  const keys = given.filter((name) => !name.startsWith(ASIDE));
+  const keys = given.filter((name) => !name.startsWith(ASIDE) && connectionOf(name) === null);
   const aside = given.filter((name) => name.startsWith(ASIDE)).map((name) => name.slice(ASIDE.length));
   // One that is private to it is seen by nobody any more.
   const talks = many(

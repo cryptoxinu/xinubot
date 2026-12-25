@@ -404,6 +404,7 @@ test('shell: a stop before the command starts keeps it from starting', async (t)
       started += 1;
       return Promise.reject(new Error('it started'));
     },
+    serve: () => Promise.reject(new Error('no server is started here')),
     isAlive: () => false,
   };
   const tool = shellTool({
