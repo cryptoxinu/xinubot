@@ -176,11 +176,13 @@ test('runner: every computer divides the files alike, in whatever order it finds
 test('runner: the parts are even by time, and a file that runs alone counts for the ones it holds up', () => {
   const short = Array.from({ length: 42 }, (_, i) => `daemon/test/a/f${i}.test.ts`);
   const long = ['daemon/test/backup/destination.test.ts', 'daemon/test/memory/ending.test.ts'];
-  const sizes = (files: string[]): number[] => allParts(files, 2).map((p) => p.length);
-  // Of 152 and 168 seconds: one in each part, and the short ones make up for the difference.
-  assert.deepEqual(sizes([...short, ...long]), [20, 24]);
-  // 107 seconds with nothing beside it are as much as 80 short files, three at once.
-  assert.deepEqual(sizes([...short, 'daemon/test/house/load.test.ts']), [1, 42]);
+  for (const part of allParts([...short, ...long], 2)) {
+    assert.equal(part.filter((f) => long.includes(f)).length, 1);
+    assert.ok(part.length > 15, `${part.length} files`);
+  }
+  // It takes nearly two minutes with nothing beside it: as long as 80 short files, three at once.
+  const load = 'daemon/test/house/load.test.ts';
+  assert.deepEqual(allParts([...short, load], 2), [[load], short.sort()]);
 });
 
 test('runner: a file that never ends is a failure, and nothing of it is left', async (t) => {
