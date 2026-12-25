@@ -97,6 +97,8 @@ done
 [ -f "$1" ] || fail "there is no such image"
 
 # Everything below works on a copy, so that the image cannot change between the check and the install.
+# Without a name of its own mktemp takes the folder of this account on the disk of macOS, whatever TMPDIR says. It has
+# to: an outside disk that ignores ownership keeps nobody out, and macOS opens no image in a folder there.
 work=$(mktemp -d)
 new=
 trap 'hdiutil detach -quiet "$work/mount" 2>/dev/null || true; rm -rf "$work"; [ -z "$new" ] || "$SUDO" /bin/rm -rf "$new"' EXIT

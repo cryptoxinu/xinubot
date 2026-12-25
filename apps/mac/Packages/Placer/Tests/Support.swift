@@ -3,6 +3,7 @@ import Foundation
 import HelperCore
 import HelperTestSupport
 import Synchronization
+import Testing
 import XinuProtocol
 
 @testable import Placer
@@ -10,8 +11,16 @@ import XinuProtocol
 /// A folder that is gone when the test ends.
 final class Scratch: Sendable {
   let url: URL
-  init() throws {
-    let made = FileManager.default.temporaryDirectory.appending(path: "xinu-\(UUID().uuidString)")
+  /// With `owners` it lies on the disk of macOS, wherever TMPDIR lies. Only a test that opens a real image needs it:
+  /// macOS gives an account no mount point on a volume that ignores ownership, and outside disks do so by default.
+  init(owners: Bool = false) throws {
+    var folder = FileManager.default.temporaryDirectory
+    if owners {
+      var name = [CChar](repeating: 0, count: Int(PATH_MAX))
+      try #require(confstr(_CS_DARWIN_USER_TEMP_DIR, &name, name.count) > 0)
+      folder = URL(filePath: String(cString: name))
+    }
+    let made = folder.appending(path: "xinu-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
     url = made.resolvingSymlinksInPath()
   }

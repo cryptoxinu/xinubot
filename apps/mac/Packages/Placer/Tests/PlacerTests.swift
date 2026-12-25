@@ -220,7 +220,7 @@ import XinuProtocol
   }
 
   @Test func aRealImageIsOpenedAndAnAppOfNobodyIsRefused() async throws {
-    let site = try Site()
+    let site = try Site(in: Scratch(owners: true))
     let commands = SystemCommands(patience: 120)
     let from = site.commands.inside.deletingLastPathComponent()
     let image = site.work.appending(path: "image.dmg")

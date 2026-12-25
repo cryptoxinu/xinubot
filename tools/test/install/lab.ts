@@ -1,5 +1,14 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext } from 'node:test';
 import { sha256 } from '../../src/host-app.ts';
@@ -15,11 +24,23 @@ type Kind = keyof typeof APPS;
 const COMMIT = 'a'.repeat(40);
 
 /**
+ * A folder on the disk of macOS, wherever TMPDIR lies. Only the folder that an image is opened in needs it: macOS gives
+ * an account no mount point on a volume that ignores ownership, and outside disks do so by default.
+ */
+function folderWithOwners(t: TestContext): string {
+  const own = execFileSync('/usr/bin/getconf', ['DARWIN_USER_TEMP_DIR'], { encoding: 'utf8' }).trim();
+  const folder = mkdtempSync(join(own, 'xinu-tools-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  return folder;
+}
+
+/**
  * The real scripts in a folder of the test. No machine of a test has a Developer ID, so `codesign` and the look-up of
  * the provenance are stand-ins that answer what a file beside them says, and the apps go to a folder of the test.
  */
 export function lab(t: TestContext) {
   const root = scratchDir(t);
+  const works = folderWithOwners(t);
   const at = (...p: string[]) => join(root, ...p);
   for (const d of [
     'scripts',
@@ -92,7 +113,7 @@ exec "$@"`,
       .replace(/^SUDO=.*$/m, `SUDO='${at('bin/sudo')}'`)
       // Nothing here belongs to root, so the account of the test stands for it.
       .replace(/^ROOT=.*$/m, `ROOT=${String(process.getuid?.())}`)
-      .replace(/^work=.*$/m, `work=$(mktemp -d '${at('work')}.XXXXXX')`)
+      .replace(/^work=.*$/m, `work=$(mktemp -d '${join(works, 'work')}.XXXXXX')`)
       .replace(/^APPLICATIONS=.*$/m, `APPLICATIONS='${at('Applications')}'`);
     writeFileSync(at('scripts', name), text);
     chmodSync(at('scripts', name), 0o755);
@@ -134,9 +155,9 @@ exec "$@"`,
     run(script: string, ...args: string[]) {
       const r = spawnSync(at('scripts', script), args, { encoding: 'utf8' });
       // What was cut off could not tidy up.
-      for (const d of readdirSync(root).filter((name) => name.startsWith('work.'))) {
-        spawnSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', at(d, 'mount')]);
-        rmSync(at(d), { recursive: true });
+      for (const d of readdirSync(works)) {
+        spawnSync('/usr/bin/hdiutil', ['detach', '-quiet', '-force', join(works, d, 'mount')]);
+        rmSync(join(works, d), { recursive: true });
       }
       return { status: r.status, text: r.stdout + r.stderr };
     },
