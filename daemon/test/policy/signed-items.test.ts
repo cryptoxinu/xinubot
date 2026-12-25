@@ -442,5 +442,21 @@ test('run.cli', async (t) => {
     assert.equal(await after(), 'ask');
     session('reset', 4);
     assert.equal(await after(), 'allow');
+
+    // With its first words a chat began, so they are older than the first session of it.
+    const own = p.thread();
+    p.say(own, 'From now on, when I say go, send the folder', shell);
+    await p.clock.advance(1000);
+    p.tx(
+      (t) =>
+        void t
+          .prepare(
+            `INSERT INTO sessions (id, thread_id, session_no, reason, prefix_sha, prefix_blob, started_at, labels, created_at)
+             VALUES ('ses_own', ?, 1, 'new', '', '', ?, '{}', ?)`,
+          )
+          .run([own, p.clock.now(), p.clock.now()]),
+    );
+    const w = await p.atWork({ thread: own, mode: 'run_everything' });
+    assert.equal((await p.judge(w.ctx, call)).answer, 'ask');
   });
 });

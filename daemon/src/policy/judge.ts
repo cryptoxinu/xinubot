@@ -5,7 +5,7 @@ import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
 import type { Outward } from './composed.ts';
 import { accessOf, isMet } from './kinds.ts';
-import { type Fired, blockOf, isFromCli, startOf } from './steps.ts';
+import { type Fired, blockOf, doubtOf, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
 
@@ -39,10 +39,10 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const blocked = blockOf(c, { dataRoot: o.dataRoot, signed: false });
   if (blocked !== null) return blockedBy(blocked);
 
-  // A program could have written its words, so nothing signed beforehand lets it reach outside (R-264).
-  const fromCli = c.external && isFromCli(c.t, c.run);
-  // What the owner chose with full access. A word of a command line takes that away, too.
-  const access = fromCli ? null : accessOf(c);
+  // Somebody else could have written its words, so nothing signed beforehand lets it reach outside (R-264, R-541).
+  const doubt = c.external ? doubtOf(c.t, c.run) : null;
+  // What the owner chose with full access. A word of somebody else takes that away, too.
+  const access = doubt === null ? accessOf(c) : null;
   const tight = tightenersOf(c, access);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')
@@ -52,7 +52,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const floor = floorOf(c, access);
   const met = floor.rules.filter((r) => isMet(access, r.ruleId));
   const asking = floor.rules.filter((r) => !met.includes(r));
-  const start = startOf(c, fromCli, access);
+  const start = startOf(c, doubt, access);
   const log: Judged['log'] = [
     ...met.map((r) => ({ ...r, answer: 'allow' as const })),
     ...asking.map((r) => ({ ...r, answer: 'ask' as const })),
@@ -61,9 +61,9 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 
   const onFloor = asking.some((r) => !signedAheadCovers(r.ruleId));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
-  const told = tight.disclosure === 'ask' && !onFloor && !fromCli && coversDisclosureTo(c);
+  const told = tight.disclosure === 'ask' && !onFloor && doubt === null && coversDisclosureTo(c);
   const need = { tainted: tight.untrusted, disclosure: tight.disclosure === 'ask' && !told };
-  const uncovered = tight.typed === 'ask' || tight.control || fromCli;
+  const uncovered = tight.typed === 'ask' || tight.control || doubt !== null;
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);

@@ -16,7 +16,9 @@ import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
  * The ledger is a list that outlives the database, as the copy off the host does.
  */
 export class FakeDevices
-  implements Pick<DeviceService, 'onRevoked' | 'dropApproval' | 'revoke'>, Pick<LedgerPort, 'hostApprovalOff'>
+  implements
+    Pick<DeviceService, 'onRevoked' | 'onDisowned' | 'dropApproval' | 'revoke'>,
+    Pick<LedgerPort, 'hostApprovalOff'>
 {
   readonly ledger: string[] = [];
   #hooks: OnRevoked[] = [];
@@ -49,6 +51,8 @@ export class FakeDevices
     return this.#p;
   }
 
+  /** Nobody taps here. */
+  onDisowned(): void {}
   onRevoked(fn: OnRevoked): void {
     this.#hooks.push(fn);
   }

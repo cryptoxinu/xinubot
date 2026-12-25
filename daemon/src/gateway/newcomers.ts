@@ -1,0 +1,340 @@
+import type { CardRecord, DeviceKind, Json, NoticeCard, RouteId } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
+import { noticeThread } from '../engine/health.ts';
+import type { Host } from '../host.ts';
+import type { CallContext } from '../ports.ts';
+import type { SqlDriver, Tx } from '../store/index.ts';
+import { type Device, type Devices, ENDED_BEFORE, LEDGER } from './devices.ts';
+import { isHeld, requireTheirs, sayFirst } from './held.ts';
+import { readMeta, writeMeta } from './meta.ts';
+import { whatItDid } from './named.ts';
+import { openFirst } from './open-thread.ts';
+import { type Changing, type Deed, wayOf } from './under-question.ts';
+
+type Reader = Pick<SqlDriver, 'prepare'>;
+/** A notice of this module: it always names its device. */
+type Notice = NoticeCard & Required<Pick<NoticeCard, 'device'>>;
+
+export const ENROLLED = 'device_enrolled';
+/** What was taken back when the owner said "This was not me". */
+export const ENDED = 'device_ended';
+/** As much of a name as a sentence on a card can take. */
+const NAME_LENGTH = 60;
+/** What a device says of itself stands on one line, and cannot end the quotation it stands in. */
+export const quoted = (name: string): string =>
+  `“${Array.from(name.replace(/[\s\p{C}]+/gu, ' ').replace(/[“”]/gu, '"'))
+    .slice(0, NAME_LENGTH)
+    .join('')
+    .trim()}”`;
+
+/**
+ * Shows each new device to the owner: a notice for the devices that were there before it, with "This was not me" (R-333).
+ * The notice names them, and nobody else gets it or answers it, least of all the new device about itself.
+ */
+export class Newcomers {
+  readonly #h: () => Host;
+  readonly #devices: Devices;
+
+  constructor(o: { host: () => Host; devices: Devices }) {
+    this.#h = o.host;
+    this.#devices = o.devices;
+  }
+
+  /** In the transaction that lets the device in. `by`: the device that signed for it, or `host`. */
+  arrived(t: Tx, { id, by, isNew }: { id: string; by: string; isNew: boolean }): void {
+    this.#askAbout(t, { id, by, isNew });
+    // Of one that is not asked about, or that was paired at Xinu Host, nobody has to say anything first.
+    const isHeldUp = this.#isAsked(t, id) && this.#devices.find(t, id)?.letInBy != null;
+    this.#vouch(t, id, isHeldUp ? null : this.#h().clock.now());
+    if (by === 'host') this.#pass(t);
+  }
+
+  #askAbout(t: Tx, { id, by, isNew }: { id: string; by: string; isNew: boolean }): void {
+    const d = this.#devices.find(t, id);
+    // An open question about this device stands, with those it was put to. A device that is let in once more by a
+    // stranger's own helper would otherwise choose who is asked.
+    if (d === null || this.#isAsked(t, id)) return;
+    const others = t
+      .prepare(
+        "SELECT id, kind, is_owners FROM devices WHERE state = 'enrolled' AND id <> ? ORDER BY created_at, id",
+      )
+      .all([id]);
+    // Only an app shows a card. One that the owner has still to answer for cannot answer for a device from Xinu Host.
+    const apps = others.filter((o) => o['kind'] === 'phone' || o['kind'] === 'mac');
+    if (!apps.some((o) => by !== 'host' || o['is_owners'] === 1)) return;
+    forgetDeeds(t, id);
+    this.#ask(t, {
+      ...{ code: ENROLLED, text: wordsOf(d, this.#devices.find(t, by), isNew), actions: ['ack', 'not_me'] },
+      device: { id, shownTo: others.map((o) => String(o['id'])), ...(by === 'host' ? {} : { letInBy: by }) },
+    });
+  }
+
+  /** From this time on what the device says and signs is the owner's word. Null: from now on it is not. */
+  #vouch(t: Tx, id: string, at: number | null): void {
+    t.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([at, id]);
+  }
+
+  /**
+   * In the transaction that ends a device: nobody is asked about it any more. The question stays when the device ended
+   * itself, or one did that is asked about too: a stranger could else go before the owner looks, and leave behind what it
+   * had begun and let in. Where nobody is left to ask, the question about a device that is held up waits for the one that
+   * comes next, and of any other nobody is asked.
+   */
+  left(t: Tx, { id, by }: { id: string; by: string }): void {
+    // In an older copy neither the ledger nor Xinu Host says whose removal it was, so there the question stays as well.
+    const isOver = ![id, LEDGER, ENDED_BEFORE].includes(by) && !this.#isAsked(t, by);
+    this.#drop(
+      t,
+      (n) => (isOver && n.device.id === id) || (!this.#hasAsker(t, n) && !isHeld(t, n.device.id)),
+    );
+    this.#pass(t);
+  }
+
+  /** Whether one of those that are asked is still there. */
+  #hasAsker(r: Reader, n: Notice): boolean {
+    return n.device.shownTo.some((id) => this.#devices.find(r, id)?.revoked === false);
+  }
+
+  /** What nobody is left to answer goes to the owner's other devices, or later to the one that comes next (R-541). */
+  #pass(t: Tx): void {
+    const able = t
+      .prepare(
+        `SELECT id, sign_pub FROM devices
+         WHERE state = 'enrolled' AND is_owners = 1 AND kind IN ('phone', 'mac') ORDER BY created_at, id`,
+      )
+      .all();
+    const passed = (n: Notice): Notice | null => {
+      if (this.#hasAsker(t, n)) return null;
+      // One that has paired again with its key is still the one that the owner is asked about.
+      const about = this.#devices.find(t, n.device.id)?.signPub;
+      const more = able.filter((d) => d['sign_pub'] !== about).map((d) => String(d['id']));
+      return more.length === 0
+        ? null
+        : { ...n, device: { ...n.device, shownTo: [...n.device.shownTo, ...more] } };
+    };
+    for (const { id, notice } of openNotices(t, [ENROLLED, ENDED])) {
+      const body = passed(notice);
+      if (body !== null) t.updateCard(id, { body });
+    }
+    const owed = this.#owed(t);
+    if (owed.some((n) => passed(n) !== null))
+      this.#owe(
+        t,
+        owed.map((n) => passed(n) ?? n),
+      );
+  }
+
+  #drop(t: Tx, isOver: (n: Notice) => boolean): void {
+    const owed = this.#owed(t);
+    for (const n of [...openNotices(t).map((c) => c.notice), ...owed])
+      if (isOver(n)) forgetDeeds(t, n.device.id);
+    for (const { id, notice } of openNotices(t))
+      if (isOver(notice)) t.updateCard(id, { state: 'superseded' });
+    if (owed.some(isOver))
+      this.#owe(
+        t,
+        owed.filter((n) => !isOver(n)),
+      );
+  }
+
+  /** Whether the owner has not answered yet whether this device is theirs. */
+  #isAsked(r: Reader, id: string): boolean {
+    return this.#asked(r).some((n) => n.code === ENROLLED && n.device.id === id);
+  }
+
+  /** Throws when this route waits until the owner has said that the device is theirs (R-530). */
+  mayCall(r: Reader, route: RouteId, d: { id: string; kind: DeviceKind }): void {
+    if (wayOf(route) === 'refused') requireTheirs(r, d);
+  }
+
+  /** Notes what a device does while it is asked about, in the transaction in which it does it. */
+  did(t: Tx, deviceId: string, { route, what }: Deed): void {
+    // Also one that was paired at Xinu Host: nothing holds it up, but "This was not me" says what it did as well.
+    if (!this.#isAsked(t, deviceId)) return;
+    t.prepare(
+      `INSERT INTO device_deeds (device_id, route, what, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (device_id, route, what) DO NOTHING`,
+    ).run([deviceId, route, what, this.#h().clock.now()]);
+  }
+
+  /** The owner has said that this device is theirs: its word counts, and nobody has to know what it did before. */
+  isTheirs(t: Tx, card: CardRecord): void {
+    if (card.kind !== 'notice' || card.body.device === undefined) return;
+    const { id } = card.body.device;
+    forgetDeeds(t, id);
+    this.#vouch(t, id, this.#h().clock.now());
+    this.#pass(t);
+  }
+
+  /** Throws unless an OK of this device settles the notice for all the others that are asked. */
+  vouches(r: Reader, about: Notice['device'], c: Pick<CallContext, 'deviceId' | 'kind'>): void {
+    const no = (why: string): never => {
+      throw new XinuError('policy_blocked', why);
+    };
+    // A command line can take a device's rights away. That it was the owner is said on an app.
+    if (c.kind === 'cli') no('Say on a phone or a Mac that this was you');
+    if (this.#isAsked(r, c.deviceId)) no(sayFirst(r, { id: c.deviceId, kind: c.kind }));
+    const isOther = (id: string): boolean => {
+      const d = id === c.deviceId ? null : this.#devices.find(r, id);
+      return d?.revoked === false && ['phone', 'mac'].includes(d.kind) && !this.#isAsked(r, id);
+    };
+    // Whoever holds this device could let in another one with it, and answer for everybody.
+    if (about.letInBy === c.deviceId && about.shownTo.some(isOther))
+      no('It came in through this device, so say on another one that this was you');
+  }
+
+  /**
+   * Throws when a device that the owner is still asked about would end another one than itself and those that came in
+   * through it, or an approval key of one: a program is quicker than a person.
+   */
+  mayEnd(r: Reader, by: Pick<CallContext, 'deviceId' | 'kind'>, id: string): void {
+    if (id === by.deviceId || !isHeld(r, by.deviceId)) return;
+    const about = this.#asked(r).find((n) => n.code === ENROLLED && n.device.id === by.deviceId);
+    if (!cameThrough(r, by.deviceId, about?.device.shownTo ?? []).includes(id))
+      requireTheirs(r, { id: by.deviceId, kind: by.kind });
+  }
+
+  /**
+   * "This was not me": in the transaction of the tap the device ends, with every one that came in through it since. A
+   * stranger could else let in a second device before the owner looks, and stay. What they began ends with them, and a
+   * card says what that was.
+   */
+  notMe(t: Tx, card: CardRecord, c: Pick<CallContext, 'deviceId' | 'kind'>): 'stays' {
+    const device = card.kind === 'notice' ? card.body.device : undefined;
+    if (device === undefined) throw new XinuError('invalid_argument', 'the card is about no device');
+    this.mayEnd(t, c, device.id);
+    // First, so that the card says who answered it, and not only that its device is gone.
+    t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
+    this.#takeBack(t, {
+      strangers: cameThrough(t, device.id, device.shownTo),
+      shownTo: device.shownTo,
+      by: c.deviceId,
+    });
+    return 'stays';
+  }
+
+  /**
+   * The same tap in a copy of the database that is older than it, from its line in the ledger (R-541): `devices` are all
+   * that ended by it, the one it was about first. A repeat changes nothing.
+   */
+  notMeAgain(t: Tx, devices: readonly string[]): void {
+    const strangers = devices.filter((id) => this.#devices.find(t, id)?.disowned === false);
+    const [first] = strangers;
+    if (first === undefined) return;
+    const about = this.#asked(t).find((n) => n.code === ENROLLED && n.device.id === first);
+    this.#takeBack(t, { strangers, shownTo: about?.device.shownTo ?? [], by: LEDGER });
+    this.#pass(t);
+  }
+
+  #takeBack(
+    t: Tx,
+    { strangers, shownTo, by }: { strangers: readonly string[]; shownTo: readonly string[]; by: string },
+  ): void {
+    const [id = ''] = strangers;
+    const deeds = deedsOf(t, strangers);
+    const name = this.#devices.find(t, id)?.name ?? '';
+    const gone = this.#devices.disownIn(t, strangers, by, deeds);
+    const taken = [...gone.lines, ...whatItDid(t, gone, this.#h().store.ownerState({ after: 0 }))];
+    strangers.forEach((s) => forgetDeeds(t, s));
+    // Of one that had gone before, the question still stood.
+    this.#drop(t, (n) => n.code === ENROLLED && strangers.includes(n.device.id));
+    const others =
+      strangers.length === 1
+        ? ''
+        : ` So ${strangers.length === 2 ? 'is one device' : `are ${strangers.length - 1} devices`} that came in through it.`;
+    // After a restore none of them is there, and the next one that is paired reads it.
+    const readers = shownTo.filter((s) => by === LEDGER || this.#devices.find(t, s)?.revoked === false);
+    if (taken.length > 0 && (by === LEDGER || readers.length > 0))
+      this.#ask(t, {
+        ...{ code: ENDED, text: [`${quoted(name)} is out.${others}`, ...taken].join('\n'), actions: ['ack'] },
+        device: { id, shownTo: readers },
+      });
+  }
+
+  /** While the daemon serves: what could not be shown before there was a thread is shown in the first one. */
+  open(): () => void {
+    const { store, log } = this.#h();
+    const show = (): void => {
+      try {
+        if (store.readTx((r) => this.#owed(r).length > 0)) store.tx((t) => this.#show(t));
+      } catch (e) {
+        log.error('gateway.newcomers', e);
+      }
+    };
+    show();
+    return store.onCommit((events) => {
+      if (events.some((e) => e.type === 'thread.created')) show();
+    });
+  }
+
+  /** The owner has to find it, so where there is no talk yet the first one opens with it. */
+  #ask(t: Tx, body: Notice): void {
+    if (!put(t, body) && !(openFirst(t, this.#h()) && put(t, body))) this.#owe(t, [...this.#owed(t), body]);
+  }
+
+  #show(t: Tx): void {
+    this.#owe(
+      t,
+      this.#owed(t).filter((n) => !put(t, n)),
+    );
+  }
+
+  /** What is on a card that waits for its answer, and what is still to be put on one. */
+  #asked(r: Reader): Notice[] {
+    return [...openNotices(r).map((c) => c.notice), ...this.#owed(r)];
+  }
+
+  #owed(r: Reader): Notice[] {
+    return readMeta<Json[]>(r, 'device_notices', []) as unknown as Notice[];
+  }
+  #owe(t: Tx, notices: Notice[]): void {
+    writeMeta(t, 'device_notices', notices as unknown as Json, this.#h().clock.now());
+  }
+}
+
+function wordsOf(d: Device, by: Device | null, isNew: boolean): string {
+  const what = isNew ? 'can now use Xinu Bot' : 'was let in once more, with new keys';
+  const where = by === null ? 'It was paired at Xinu Host.' : `${quoted(by.name)} let it in.`;
+  return `${quoted(d.name)} ${what}. ${where} If that was not you, say so here, and it is out at once.`;
+}
+
+/** False when there is no thread that every device sees. */
+function put(t: Tx, body: Notice): boolean {
+  const threadId = noticeThread(t);
+  if (threadId === null) return false;
+  const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
+  t.putCard({ kind: 'notice', threadId, createdBy: 'engine', labels, body });
+  return true;
+}
+
+const openNotices = (r: Reader, codes = [ENROLLED]): { id: string; notice: Notice }[] =>
+  r
+    .prepare(
+      `SELECT id, body FROM cards WHERE state = 'open' AND kind = 'notice'
+         AND json_extract(body, '$.code') IN (SELECT value FROM json_each(?)) ORDER BY id`,
+    )
+    .all([JSON.stringify(codes)])
+    .map((row) => ({ id: String(row['id']), notice: JSON.parse(String(row['body'])) as Notice }));
+
+/** A device and all that came in through it, but for those that were there before it. */
+const cameThrough = (r: Reader, id: string, before: readonly string[]): string[] =>
+  r
+    .prepare(
+      `WITH RECURSIVE strangers (id) AS (
+         SELECT ?1 UNION
+         SELECT d.id FROM devices d JOIN strangers s ON d.let_in_by = s.id
+         WHERE d.id NOT IN (SELECT value FROM json_each(?2)))
+       SELECT id FROM strangers`,
+    )
+    .all([id, JSON.stringify(before)])
+    .map((s) => String(s['id']));
+
+const deedsOf = (r: Reader, devices: readonly string[]): Deed[] =>
+  r
+    .prepare(
+      'SELECT route, what FROM device_deeds WHERE device_id IN (SELECT value FROM json_each(?)) ORDER BY n',
+    )
+    .all([JSON.stringify(devices)])
+    .map((d) => ({ route: String(d['route']) as Changing, what: String(d['what']) }));
+const forgetDeeds = (t: Tx, deviceId: string): void =>
+  void t.prepare('DELETE FROM device_deeds WHERE device_id = ?').run([deviceId]);

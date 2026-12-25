@@ -97,7 +97,9 @@ export class StoredTrustFeed implements TrustFeed {
         const late = (): Error => new XinuError('timeout', 'the receiver did not answer');
         await withDeadline(this.#clock, ANSWER_MS, r.send(c), late);
         r.told.add(keyOf(c));
-        hasKeys ||= c.kind === 'device_enrol' || (c.kind === 'key_retired' && c.activates !== undefined);
+        hasKeys ||=
+          ['device_enrol', 'device_vouched'].includes(c.kind) ||
+          (c.kind === 'key_retired' && c.activates !== undefined);
       }
     }
   }
@@ -105,7 +107,7 @@ export class StoredTrustFeed implements TrustFeed {
 
 const keyOf = (c: TrustChange): string => canonicalJson(c as unknown as Json);
 
-/** First whatever takes trust away, then the keys that another key enrolled, oldest first. */
+/** First whatever takes trust away, then the keys that another key enrolled, oldest first, and whose they are. */
 export function trustList(r: Reader): TrustChange[] {
   const retired = r
     .prepare(
@@ -146,5 +148,18 @@ export function trustList(r: Reader): TrustChange[] {
       owner: JSON.parse(String(k['owner'])) as OwnerSigned,
       offer: JSON.parse(String(k['offer'])) as PairingOffer,
     }));
-  return [...retired, ...devices, ...grants, ...enrolled];
+  // After its keys: each enrolment through another device begins with the question whose it is (R-541).
+  const vouched = r
+    .prepare(
+      `SELECT id, vouched_at FROM devices d WHERE state = 'enrolled' AND is_owners = 1 AND let_in_by IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM approval_keys k WHERE k.device_id = d.id AND k.state = 'pending')
+       ORDER BY vouched_at, id`,
+    )
+    .all()
+    .map(({ id, vouched_at: at }): TrustChange => ({
+      kind: 'device_vouched',
+      deviceId: String(id),
+      at: Number(at),
+    }));
+  return [...retired, ...devices, ...grants, ...enrolled, ...vouched];
 }

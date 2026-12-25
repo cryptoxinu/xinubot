@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { DeviceChanged, DeviceEnrolled } from '@xinu/proto';
+import type { DeviceEnrolled } from '@xinu/proto';
 import { keyHashOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson } from '@xinu/proto/signing';
 import { buildBundles } from '../../../tools/src/build.ts';
@@ -524,7 +524,7 @@ test('revoke.open_socket: closed at once, the next request refused with a signed
   await cli.call('POST', `/devices/${phone.id}/revoke`, op);
   await until(() => phone.closed !== null);
   assert.equal(phone.closed?.code, 4401);
-  const last = phone.applied().at(-1)?.payload as DeviceChanged | undefined;
+  const last = phone.applied().findLast((e) => e.type === 'device.changed')?.payload;
   assert.equal(last?.change, 'revoked');
   assert.deepEqual(last?.device.canApprove, false);
   const next = await phone.raw('GET', '/inbox');
@@ -575,7 +575,10 @@ test('revoke.repeat: the host sends it again after a restart, and the list says 
 test('revoke.open_socket: a change that waits for its work is refused when the device is revoked meanwhile', async (t) => {
   let go = (): void => undefined;
   const { phone, add, g } = await paired(t, {
-    wire: (h) => h.provide('secretCarrier', { put: () => new Promise<void>((resolve) => (go = resolve)) }),
+    wire(h) {
+      const waits = (): Promise<void> => new Promise((resolve) => (go = resolve));
+      h.provide('secretCarrier', { put: waits, aside: waits });
+    },
   });
   const cli = await add('cli');
   const slow = phone.raw('POST', '/secrets/a-key', { clientOpId: 'slow', value: 'x' });

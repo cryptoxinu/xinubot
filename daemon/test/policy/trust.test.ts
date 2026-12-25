@@ -38,6 +38,7 @@ const said = (list: readonly TrustChange[]): string[] =>
     if (c.kind === 'grant_revoked') return `grant ${c.grantId}`;
     if (c.kind === 'device_revoked') return `device ${c.deviceId} ${c.keyIds.join()}`;
     if (c.kind === 'device_enrol') return `enrol ${c.keyId}`;
+    if (c.kind === 'device_vouched') return `vouched ${c.deviceId}`;
     return `retired ${c.keyId}${c.activates === undefined ? '' : ` -> ${c.activates}`}`;
   });
 const grant = (p: PolicyTest, by = p.phone): string => {
@@ -146,6 +147,21 @@ test('trust.feed', async (t) => {
     await rest();
     helper.broken = false;
     await p.clock.advance(10 * 60_000);
+    await rest();
+    assert.deepEqual(said(helper.heard), [`grant ${id}`]);
+  });
+
+  await t.test('a host that is silent at the start takes nothing from the owner', async (t) => {
+    const { p, helper } = await trustStart(t);
+    helper.broken = true;
+    const id = grant(p);
+    p.tx((t) => p.port('grants').revoke(t, id, 'owner'));
+    await rest();
+    await p.crash();
+    await rest();
+    assert.equal(p.health().find((h) => h.module === 'policy')?.state, 'ready');
+    helper.broken = false;
+    await p.clock.advance(30_000);
     await rest();
     assert.deepEqual(said(helper.heard), [`grant ${id}`]);
   });

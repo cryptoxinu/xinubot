@@ -314,6 +314,8 @@ export type TrustChange =
   | ({ kind: 'device_enrol' } & KeyProof)
   | { kind: 'key_retired'; keyId: string; activates?: string }
   | { kind: 'device_revoked'; deviceId: string; keyIds: string[] }
+  /** `at`: when it was settled. A device that gets new keys is asked about anew, and vouched for anew. */
+  | { kind: 'device_vouched'; deviceId: string; at: number }
   | { kind: 'grant_revoked'; grantId: string };
 /** L19a: rule 34 names the automations that a change of a bot's tools or mode touches. */
 export interface AutomationDigests {

@@ -28,17 +28,19 @@ import {
 } from './access-items.ts';
 import { botsWithOwn, olderChoices } from './access.ts';
 import { type RulesFile, settleEntries } from './file-state.ts';
-import type { LedgerPort } from '../gateway/ports.ts';
+import type { Disowned, LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
 import { loosenedBy } from './loosens.ts';
 import { checkMinted, putGrant } from './minting.ts';
-import { type ChangeRule, accessManifest, applierOf, changeRulesOf } from './registries.ts';
+import { type ChangeRule, type RuleItem, accessManifest, applierOf, changeRulesOf } from './registries.ts';
+import { noteRule } from './rule-log.ts';
 import {
   HOST_APPROVAL,
   type KeptSignature,
+  effective,
   endedRights,
   hostMayApprove,
   noteSigned,
@@ -108,18 +110,22 @@ export class PolicyChanges {
       const { bots, clock, newId } = this.#o;
       const { item, body } = mintFrom(t, given, { grantId: newId('grt'), now: clock.now(), bots });
       const switches = { tainted: item.coversTainted === true, disclosure: item.coversDisclosure === true };
-      return this.#keep(t, { of: 'grant', body, switches }, textOf([grantText(body, switches)]));
+      return this.#keep(
+        t,
+        { of: 'grant', body, switches, device: deviceId },
+        textOf([grantText(body, switches)]),
+      );
     }
     if (kind === 'folder') {
       const item = folderItem(given, () => this.#o.newId('fld'), found);
-      return this.#keep(t, { of: 'folder', item }, folderDiff(item));
+      return this.#keep(t, { of: 'folder', item, device: deviceId }, folderDiff(item));
     }
     const items = withOwn(
       t,
       settingItems(given).map((i) => wholeEntry(t, i)),
     );
     this.#check(t, items);
-    const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t) };
+    const waiting = { of: 'items' as const, items, policyVersion: policyVersion(t), device: deviceId };
     if (items.every(keepsHere)) return this.#keepHere(t, waiting, items, deviceId);
     const automations = this.#affected(t, items);
     return {
@@ -173,7 +179,7 @@ export class PolicyChanges {
     deviceId: string,
   ): PolicyPendingAnswer {
     const { pendingId, diff, diffDigest } = this.#keep(t, waiting, itemsText(t, waiting));
-    for (const item of items) this.#apply(t, item, deviceId, null);
+    for (const item of items) this.#apply(t, item, deviceId, { signed: null, loosens: false });
     const version = policyVersion(t) + 1;
     this.#bump(t, version);
     this.#settle(t, pendingId, 'accepted', deviceId);
@@ -185,10 +191,26 @@ export class PolicyChanges {
     return { pendingId, diff, diffDigest, policyVersion: version, inForce: true };
   }
 
-  /** What else waits was shown over the rules of before. */
-  #lapseShown(t: Tx): void {
-    for (const { id, w } of this.#waitingRows(t))
-      if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
+  /** What else waits was shown over the rules of before. What a stranger had changed is asked for anew. */
+  #lapseShown(t: Tx, more: readonly SettingItem[] = []): void {
+    const shut = [...more];
+    for (const { id, w } of this.#waitingRows(t)) {
+      if (!('policyVersion' in w)) continue;
+      this.#settle(t, id, 'lapsed', null);
+      if (w.of === 'items' && w.takenBack === true) shut.push(...w.items);
+    }
+    const items = shut
+      .filter((i) => !sameJson(effective(t, i.kind, i.key) ?? null, i.value))
+      .flatMap((i) => stillFit(t, i, shut));
+    if (items.length > 0) {
+      const waiting = {
+        of: 'items' as const,
+        items,
+        policyVersion: policyVersion(t),
+        takenBack: true as const,
+      };
+      this.#keep(t, waiting, itemsText(t, waiting));
+    }
     this.offerAgain(t);
   }
 
@@ -297,7 +319,10 @@ export class PolicyChanges {
     const [origin, tainted] =
       waiting.of === 'file'
         ? ['untrusted', 1]
-        : ['again' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner', 0];
+        : [
+            'again' in waiting || 'takenBack' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner',
+            0,
+          ];
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
        VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,
@@ -341,11 +366,13 @@ export class PolicyChanges {
     if (waiting.of === 'file') settleEntries(t, waiting.file, lines, this.#o.clock.now());
 
     const hostCounted = hostMayApprove(t);
-    for (const item of items) this.#apply(t, item, body.deviceId, { ...signed, diff });
-    const under = new Map<ChangeRule, SettingItem[]>();
-    for (const i of items)
-      for (const rule of changeRulesOf(i.kind, i.key)) under.set(rule, [...(under.get(rule) ?? []), i]);
-    for (const [rule, its] of under) rule.after?.(t, its, body.deviceId);
+    const loose = loosenedBy(t, items);
+    for (const item of items)
+      this.#apply(t, item, body.deviceId, {
+        signed: { ...signed, diff },
+        loosens: item.kind === 'denial' || loose.has(item.key),
+      });
+    tellRules(t, items, body.deviceId);
     if (automations.length > 0) this.#o.digests()?.approve(t, automations);
     if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
     this.#bump(t, version + 1);
@@ -369,7 +396,9 @@ export class PolicyChanges {
   /** Of the ledger (L34): approving at the host was switched off after this copy of the database was made. */
   endHostApproval(t: Tx): void {
     if (!hostMayApprove(t)) return;
-    this.#apply(t, { kind: 'thing_setting', key: HOST_APPROVAL, value: null }, 'ledger', null);
+    this.#apply(t, { kind: 'thing_setting', key: HOST_APPROVAL, value: null }, 'ledger', {
+      ...{ signed: null, loosens: false },
+    });
     this.#bump(t, policyVersion(t) + 1);
     this.#lapseShown(t);
     const body = { policyVersion: policyVersion(t), by: 'ledger', items: [HOST_APPROVAL] };
@@ -489,7 +518,8 @@ export class PolicyChanges {
   sweep(t: Tx): void {
     const old = this.#o.clock.now() - KEEP_MS;
     for (const { id, w, createdAt } of this.#waitingRows(t))
-      if (w.of !== 'file' && !('again' in w) && createdAt <= old) this.#settle(t, id, 'lapsed', null);
+      if (w.of !== 'file' && !('again' in w) && !('takenBack' in w) && createdAt <= old)
+        this.#settle(t, id, 'lapsed', null);
   }
 
   #waitingRows(r: Reader): { id: string; w: Waiting; diff: string; createdAt: number }[] {
@@ -512,8 +542,37 @@ export class PolicyChanges {
     return { row, waiting: JSON.parse(String(row['source'])) as Waiting };
   }
 
-  #apply(t: Tx, item: SettingItem, deviceId: string, signed: KeptSignature | null): void {
+  /**
+   * Devices that were never the owner's have ended. What they asked for and what their runs asked for waits no more, and
+   * `back` are the rules whose rows are again as they were before them, or are not there. The owner is asked to sign
+   * those anew that Xinu Host knows by another signature.
+   */
+  takeBack(t: Tx, back: readonly RuleItem[], { devices, runs, by }: Disowned): number {
+    let lapsed = 0;
+    for (const { id, w } of this.#waitingRows(t)) {
+      if (w.of === 'file') continue;
+      const isTheirs = w.device !== undefined && devices.includes(w.device);
+      const isOfRun = w.of === 'items' && w.runId !== undefined && runs.includes(w.runId);
+      if (!isTheirs && !isOfRun) continue;
+      this.#settle(t, id, 'lapsed', null);
+      lapsed += 1;
+    }
+    if (back.length === 0) return lapsed;
+    for (const item of back) applierOf(item.kind, item.key)?.fn(t, { ...item });
+    tellRules(t, back, by);
+    this.#bump(t, policyVersion(t) + 1);
+    this.#lapseShown(t, back.flatMap(asSetting));
+    return lapsed;
+  }
+
+  #apply(
+    t: Tx,
+    item: SettingItem,
+    deviceId: string,
+    { signed, loosens }: { signed: KeptSignature | null; loosens: boolean },
+  ): void {
     const { kind, key, value } = item;
+    noteRule(t, { kind, key, after: value, deviceId, loosens, at: this.#o.clock.now() });
     if (kind === 'denial') {
       if (signed !== null) liftDenial(t, key, signed);
       return;
@@ -596,6 +655,10 @@ export class PolicyChanges {
   }
 }
 
+/** What is asked for as a line of a change. A limit is signed by itself, and a "Never" needs no signature. */
+const asSetting = ({ kind, key, value }: RuleItem): SettingItem[] =>
+  kind === 'limit' || kind === 'denial' ? [] : [{ kind, key, value } as SettingItem];
+
 /** What only takes away from what bots may do holds from the device alone: "This Mac only", and "Ask first" (R-163). */
 const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' &&
@@ -618,6 +681,13 @@ function withOwn(t: Tx, items: readonly SettingItem[]): SettingItem[] {
       .filter((key) => !said.has(key))
       .map((key): SettingItem => ({ kind: 'thing_setting', key, value: ASK_FIRST })),
   ];
+}
+/** Each part that has a rule for some of these hears of them once, together. */
+function tellRules(t: Tx, items: readonly RuleItem[], deviceId: string): void {
+  const under = new Map<ChangeRule, RuleItem[]>();
+  for (const i of items)
+    for (const rule of changeRulesOf(i.kind, i.key)) under.set(rule, [...(under.get(rule) ?? []), i]);
+  for (const [rule, its] of under) rule.after?.(t, its, deviceId);
 }
 /** The item as it can be asked for now: a list without what is gone meanwhile, and nothing when nothing is left. */
 function stillFit(t: Tx, item: SettingItem, all: readonly SettingItem[]): SettingItem[] {

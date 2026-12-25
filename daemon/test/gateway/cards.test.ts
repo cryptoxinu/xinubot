@@ -101,9 +101,9 @@ test('cards.answer: each item of a digest is settled once, and the card with the
   await phone.answer(card, { item: 'one', action: 'dismiss' });
   const [second] = await Promise.allSettled([mac.answer(card, { item: 'one', action: 'draft' })]);
   assert.equal(details(second)?.['resolvedBy'], phone.id);
-  assert.equal(g.rows('SELECT state FROM cards')[0]?.['state'], 'open');
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'open');
   await mac.answer(card, { item: 'two', action: 'dismiss' });
-  assert.equal(g.rows('SELECT state FROM cards')[0]?.['state'], 'resolved');
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'resolved');
 });
 
 test('cards.answer: one that hands content back keeps the reference alone', async (t) => {

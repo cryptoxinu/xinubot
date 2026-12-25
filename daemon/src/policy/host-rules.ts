@@ -11,6 +11,7 @@ import { withDeadline } from '../clock.ts';
 import { putNotice } from '../engine/health.ts';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import { ENDED_BEFORE } from '../gateway/devices.ts';
 import type { DeviceService } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -206,15 +207,15 @@ export class HostRules {
       enrolled: idsOf(r, "SELECT id FROM devices WHERE state = 'enrolled'"),
       keys: r.prepare("SELECT key_id, device_id FROM approval_keys WHERE state <> 'retired'").all(),
     }));
-    for (const id of known.devices) if (enrolled.has(id)) devices.revoke(id, 'host');
+    for (const id of known.devices) if (enrolled.has(id)) devices.revoke(id, ENDED_BEFORE);
     const [ended, gone] = [new Set(known.keys), new Set(known.devices)];
     for (const { key_id: keyId, device_id: deviceId } of keys)
       if (ended.has(String(keyId)) && !gone.has(String(deviceId)))
-        devices.dropApproval(String(deviceId), String(keyId), 'host');
+        devices.dropApproval(String(deviceId), String(keyId), ENDED_BEFORE);
   }
   #endGrants(t: Tx, known: PolicyKnown): void {
     const grants = idsOf(t, "SELECT id FROM grants WHERE state = 'in_force'");
-    for (const id of known.grants) if (grants.has(id)) this.#o.grants().revoke(t, id, 'ended_before');
+    for (const id of known.grants) if (grants.has(id)) this.#o.grants().revoke(t, id, ENDED_BEFORE);
   }
   #endFolders(t: Tx, { closed }: PolicyKnown): void {
     const open = idsOf(t, 'SELECT id FROM folders WHERE revoked_at IS NULL');
