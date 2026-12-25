@@ -12,6 +12,7 @@ import type { ActionFacts, ToolContext, ToolResult } from '../../tools/types.ts'
 import { cycle, modeBelow, requireBot, requireTaskRoom, requireTop } from './limits.ts';
 import { callerOf, labelsOfCaller, nameOfBot, openThread, originOf, requireModel, say } from './links.ts';
 import type { DelegationParts } from './parts.ts';
+import type { Passed } from './sensitive.ts';
 import { asksToSendOn } from './sent-on.ts';
 import type { Told } from './told.ts';
 import { type Task, findTask, isHandedOn, writeTask } from './tasks.ts';
@@ -54,6 +55,8 @@ interface Parcel {
   about: string[];
   /** What may as well mean something else: told, with an undo. */
   doubts: string[];
+  /** What it surely tells by an order or an earlier yes: shown once, with an undo. */
+  passed: Passed[];
 }
 
 /** Work goes on with another bot, in a run and a thread of its own (rules 7, 13, 15, 27, 42). */
@@ -124,8 +127,9 @@ export class Handoff {
       say(p, t, { threadId, runId, text: wordsOf(parcel), origin });
       const to = `${nameOfBot(p, t, a.bot)}${parcel.space === run.space ? '' : ` in ${parcel.space}`}`;
       say(p, t, { threadId: run.threadId, runId, text: `Gave to ${to}: ${title}`, origin: 'agent' });
-      const doubts = ctx.approved === undefined ? parcel.doubts : [];
-      this.#told.note(t, { from: run, runId, bot: a.bot, doubts, labels: parcel.labels });
+      // On the card stood the whole text.
+      const said = { doubts: parcel.doubts, passed: parcel.passed, isSeen: ctx.approved !== undefined };
+      this.#told.note(t, { from: run, runId, bot: a.bot, space: parcel.space, said, labels: parcel.labels });
       return {
         content: facts({ taskId: task.id, state: 'open' }),
         ...{ origin: 'system', labels: unionLabels(labelsOfCaller(t, run), NONE) },
@@ -161,7 +165,7 @@ export class Handoff {
       origin: isPure ? 'owner' : originOf(labels),
       crosses: crossing && !isPure,
       ...(isPure && this.#isWished(r, run, { bot: a.bot, space }, forwarded)
-        ? { tells: false, about: [], doubts: [] }
+        ? this.#p.telling.asWished(r, { from: run, to: { bot: a.bot, space }, parts: wholeOf(what) })
         : this.#p.telling.whole(r, {
             ...{ from: run, to: { bot: a.bot, space }, attended: ctx.attended, parts: wholeOf(what) },
           })),

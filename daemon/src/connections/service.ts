@@ -13,7 +13,7 @@ import type { FinishRequest, Flow } from './flow.ts';
 import { ConnectionError } from './oauth.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
-import { descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
+import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
 import {
@@ -32,6 +32,7 @@ import {
 import type {
   Account,
   AskService,
+  Begun,
   ConnectionDescriptor,
   ConnectionReason,
   ConnectionState,
@@ -51,6 +52,9 @@ const MINUTE = 60_000;
 const UNFINISHED_MS = 7 * 24 * 60 * MINUTE;
 const MOST_CHOICES = 200;
 const CHOICE_TEXT = 200;
+
+/** Why `use` refuses a binding that is not in force any more. */
+export const OTHER_ACCOUNT = { reason: 'other_account' } as const;
 
 /** What a model may know of an account (rule 30). */
 export interface KnownAccount {
@@ -91,29 +95,43 @@ export class Connections {
 
   /**
    * One piece of work of a connector at a service. `space`: that of the bot, and an account of another one is not there
-   * for it. A pause or a removal ends the signal, and nothing begins after it.
+   * for it. A pause or a removal ends the signal, and nothing begins after it. `binding`: the one of the
+   * account, or of its suite, when the work was looked at. Once somebody else may have signed in, the work gets no token
+   * and no key any more, so nothing of the one before goes out to them.
    */
   async use<T>(
     accountId: string,
     space: string,
     fn: (c: Credentials, signal: AbortSignal) => Promise<T>,
     signal?: AbortSignal,
+    binding?: number,
   ): Promise<T> {
-    const ids = this.#p.store().readTx((r) => {
-      const a = findRow(r, accountId);
-      if (a === null || a.space !== space) throw new XinuError('not_found', 'there is no such account');
-      return [...new Set([a.id, rootOf(r, a).id])];
-    });
-    const work = async (s: AbortSignal): Promise<T> =>
-      fn(during(s, await this.#o.access.credentials(accountId)), s);
+    const look = (): string[] =>
+      this.#p.store().readTx((r) => {
+        const a = findRow(r, accountId);
+        if (a === null || a.space !== space) throw new XinuError('not_found', 'there is no such account');
+        const root = rootOf(r, a);
+        if (binding !== undefined && root.binding !== binding)
+          throw new XinuError('superseded', 'somebody else may have signed in since', OTHER_ACCOUNT);
+        return [...new Set([a.id, root.id])];
+      });
+    const ids = look();
+    const work = async (s: AbortSignal): Promise<T> => {
+      const c = await this.#o.access.credentials(accountId);
+      return fn(during(s, c, binding === undefined ? undefined : look), s);
+    };
     return this.#o.calls.run(ids, work, signal);
   }
-  /** A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person. */
-  reportFailure(accountId: string, reason: ConnectionReason, detail?: string): void {
+  /**
+   * A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person.
+   * `slot`: `inForce` of the root when the work began, so that a late "no" to an old key says nothing of the new one.
+   * Without it the service is asked once where nothing can be renewed.
+   */
+  reportFailure(accountId: string, reason: ConnectionReason, detail?: string, slot?: number): void {
     this.#p
       .log()
       .info('connections.met', { account: accountId, reason, ...(detail === undefined ? {} : { detail }) });
-    this.#o.health.report(accountId, reason);
+    this.#o.health.report(accountId, reason, slot);
   }
   /** After a poll that worked. It is written at most once a minute. */
   noteSync(accountId: string): void {
@@ -161,13 +179,37 @@ export class Connections {
     return { ...read, choices };
   }
 
+  /** Before the transaction of the route: what has to be looked at is looked at, and nothing is stored. */
+  async prepare(q: AccountRequest): Promise<Begun | null> {
+    const { definition = null, service, space, label, parts, suite } = q;
+    checkSpace(space);
+    if (definition === null) {
+      if (suite !== undefined || suiteOf(service) !== undefined) return null;
+    } else if (parts !== undefined || suite !== undefined)
+      throw new XinuError('invalid_argument', 'what is described by hand has no parts', {
+        field: 'definition',
+      });
+    this.#o.flow.taking.guard(space, service);
+    return beginWith(definition, { service, space, ...(label === undefined ? {} : { label }) });
+  }
+  #beginWith(t: Tx, b: Begun, q: AccountRequest): string {
+    const { clock, newId } = this.#p;
+    const kind = descriptorNamed(b.service)?.accountKind;
+    if (kind === undefined) throw new XinuError('not_found', 'there is no such service');
+    this.#o.flow.taking.guard(q.space, b.service);
+    const a = insertRow(t, clock, {
+      ...{ id: newId('acc'), space: q.space, kind, label: b.label, config: b.config },
+      connection: { service: b.service, inForce: 0, since: clock.now(), deadlines: [], named: true },
+    });
+    b.made(t, a);
+    return a.id;
+  }
+
   /** The rows of a new connection, in the transaction of the route. `label`: a name that the owner gave. */
-  create(t: Tx, q: AccountRequest): string[] {
+  create(t: Tx, q: AccountRequest, begun: Begun | null = null): string[] {
     const { service, space, parts, suite } = q;
-    if (!SPACES.some((s) => s === space))
-      throw new XinuError('invalid_argument', 'there is no such space', { field: 'space' });
-    if (q.definition !== undefined)
-      throw new XinuError('unsupported', 'servers cannot be added by their address yet');
+    if (begun !== null) return [this.#beginWith(t, begun, q)];
+    checkSpace(space);
     if (suite !== undefined) return this.#addPart(t, rowOf(t, suite), service, space);
     this.#o.flow.taking.guard(space, service);
     const whole = suiteOf(service);
@@ -344,6 +386,19 @@ export class Connections {
     });
   }
 
+  /** Values that came with the configuration of a new row. They wait like those that the owner types. */
+  async keep(id: string, values: Readonly<Record<string, string>>): Promise<void> {
+    const isThere = (): boolean =>
+      this.#p.store().readTx((r) => {
+        const a = findRow(r, id);
+        return a !== null && a.state !== 'removing';
+      });
+    for (const [name, value] of Object.entries(values))
+      if (isThere()) await this.#o.bundles.enter(id, name, value);
+    // It may have been taken away meanwhile, and nothing of it stays.
+    if (!isThere()) await this.#o.bundles.delete(id);
+  }
+
   // At a start, and every hour.
 
   /**
@@ -407,3 +462,7 @@ export class Connections {
   }
 }
 const KEY = { name: 'key' };
+function checkSpace(space: string): void {
+  if (!SPACES.some((s) => s === space))
+    throw new XinuError('invalid_argument', 'there is no such space', { field: 'space' });
+}

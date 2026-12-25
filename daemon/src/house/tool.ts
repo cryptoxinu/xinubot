@@ -139,7 +139,8 @@ export function houseTool(p: HouseToolParts): Tool {
   async function act(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> {
     const { labels, sources } = p.labels().read(ctx.threadId);
     // The same sentence as on the card of an approval: a yes is worth what he knows of the wish.
-    const at = { threadId: ctx.threadId, runId: ctx.runId, ...taintIn(labels, sources) };
+    const taint = p.store().readTx((r) => taintIn(r, labels, sources));
+    const at = { threadId: ctx.threadId, runId: ctx.runId, ...taint };
     if (ctx.approved === undefined) {
       return p.store().tx((t) => {
         talk.askFirst(t, at, targetsOf(t, op, args));
