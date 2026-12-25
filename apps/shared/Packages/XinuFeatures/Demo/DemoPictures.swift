@@ -4,6 +4,7 @@
   import ImageIO
   import Look
   import SwiftUI
+  import Synchronization
   import UniformTypeIdentifiers
   import XinuFeatures
 
@@ -152,9 +153,11 @@
 
   extension Demo {
     /// Stand in for the photo picker, the camera and the scanner, which no test reaches. `count` photos are picked at
-    /// once, the first of them a live one that was taken on its side.
-    public static func sources(picking count: Int) -> AttachmentSources {
-      AttachmentSources(
+    /// once, the first of them a live one that was taken on its side. With `trouble` the last one lies in iCloud, and
+    /// nothing comes of it at the first try.
+    public static func sources(picking count: Int, trouble: Trouble = []) -> AttachmentSources {
+      let isStuck = Mutex(trouble.contains(.stuckPhoto))
+      return AttachmentSources(
         camera: .init { hand in
           DemoCapture(name: "camera") {
             hand([
@@ -178,8 +181,16 @@
         },
         photos: {
           (0..<count).map { number in
-            PickedItem {
-              PickedFile(
+            PickedItem(isPhoto: true) {
+              if number == count - 1,
+                isStuck.withLock({ now in
+                  defer { now = false }
+                  return now
+                })
+              {
+                try await Task.sleep(for: .seconds(3600))
+              }
+              return PickedFile(
                 data: DemoPictures.photo(
                   number, notes: .init(orientation: number == 0 ? 6 : 1)),
                 name: "IMG_\(1001 + number).jpeg", type: .jpeg, isLive: number == 0, isPhoto: true)

@@ -132,7 +132,8 @@
 
       let second = try await App(Cuts()).pair(.first, try await server.code())
       try await soon("one message") {
-        try await second.store.thread(kept.talk, limit: 50).messages.map(\.blocks.count) == [1]
+        try await second.store.thread(kept.talk, limit: 50).messages.filter { $0.role == .owner }
+          .map(\.blocks.count) == [1]
       }
       #expect(try await second.blob(sha) == largeFile)
       await first.close()

@@ -64,13 +64,18 @@
       public static let goesAway = Trouble(rawValue: 512)
       /// The first list never comes, as over a very slow line.
       public static let slowList = Trouble(rawValue: 1024)
+      /// Xinu Host does not answer, so what the owner signs counts later.
+      public static let countsLater = Trouble(rawValue: 2048)
+      /// A picked photo lies in iCloud and does not come.
+      public static let stuckPhoto = Trouble(rawValue: 4096)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
-        "slow-list": .slowList,
+        "slow-list": .slowList, "counts-later": .countsLater,
+        "stuck-photo": .stuckPhoto,
       ]
 
       public init(_ text: String) {
@@ -131,6 +136,7 @@
         daemon.macSaysYes =
           trouble.contains(.macSaysNo) ? false : trouble.contains(.macIsSilent) ? nil : true
         daemon.impostor = trouble.contains(.impostor)
+        daemon.countsLater = trouble.contains(.countsLater)
         daemon.unreachable =
           trouble.contains(.noInternet)
           ? .noInternet : trouble.contains(.noWay) ? .unreachable : nil

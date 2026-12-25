@@ -45,6 +45,21 @@ final class AttachUITests: DemoCase {
     XCTAssertFalse(element("composer.file.0").exists)
   }
 
+  func testAPhotoThatDoesNotComeHoldsUpNothing() {
+    start("talks", trouble: "stuck-photo", ["XINU_PICKS": "2"])
+    open("post")
+    add("Photos")
+    see("composer.file.0")
+    see("composer.late")
+    picture("a photo that does not come")
+    tap("composer.late")
+    see("composer.file.1")
+    isGone("composer.late")
+    tap("composer.send")
+    seeText("Noted")
+    stays("messages", 1)
+  }
+
   func testOneIsRemovedAndOneGoesAsItIs() {
     start("talks", ["XINU_PICKS": "2"])
     open("post")

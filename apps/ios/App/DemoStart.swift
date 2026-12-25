@@ -52,7 +52,9 @@
         AppView(client: demo.client, scanner: demo.scanner)
           .preferredColorScheme(start.isDark ? .dark : .light)
           .environment(\.opensAtStart, start.opens)
-          .environment(\.attachmentSources, Demo.sources(picking: start.picks))
+          .environment(
+            \.attachmentSources, Demo.sources(picking: start.picks, trouble: start.trouble)
+          )
           .environment(\.avatarsHoldStill, start.isStill)
           .task { await demo.pair(upTo: start.opens) }
           .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }

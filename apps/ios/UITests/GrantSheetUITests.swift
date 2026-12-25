@@ -59,6 +59,20 @@ final class GrantSheetUITests: DemoCase {
     XCTAssertEqual(fact("faces"), 0)
   }
 
+  /// The sheet stays with one line, for the owner would think that the change holds now.
+  func testWhatCountsLaterSaysSo() {
+    start("empty", trouble: "counts-later", ["XINU_OPEN": "sign.rules"])
+    let button = see("signing.approve")
+    if !button.isEnabled { tap("signing.scroll") }
+    XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: Self.patience))
+    button.tap()
+    XCTAssertEqual(see("signing.note").label, "This counts as soon as Xinu Host answers.")
+    XCTAssertFalse(element("signing.approve").exists)
+    picture("counts later")
+    tap("signing.done")
+    isGone("signing.sheet")
+  }
+
   func testClosingSignsNothing() {
     sheet("card.approval")
     pullDown("signing.sheet")
