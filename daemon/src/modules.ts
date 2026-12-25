@@ -70,11 +70,13 @@ export const modules = (o: {
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule(o), whenPaused: true },
     { module: modelsModule(o.models) },
-    // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
-    { module: modelControlModule() },
+    // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04. Nothing is
+    // chosen while a daemon waits, and no sign-in of a plan is used then.
+    ...(o.waits === undefined ? [{ module: modelControlModule() }] : []),
     { module: agentLoopModule() },
     // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
-    { module: claudePlanModule() },
+    // The login and per-thread work folders live under the data folder, by absolute path (R-147, audit N1).
+    ...(o.waits === undefined ? [{ module: claudePlanModule({ dataDir: o.dir.root }) }] : []),
     { module: botsModule({ dir: o.dir }), whenPaused: true },
     { module: coreToolsModule({ folder: o.dir.root }) },
     { module: coreShellModule({ folder: o.dir.root }) },

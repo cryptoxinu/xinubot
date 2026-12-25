@@ -94,6 +94,14 @@ export class StoredTrustFeed implements TrustFeed {
       }
       for (const c of fresh) {
         if (this.#receivers.get(r.id) !== r) throw new XinuError('tool_failed', 'the receiver is gone');
+        // While the one before it was on its way, the owner can have been asked about the device once more.
+        if (
+          c.kind === 'device_vouched' &&
+          !this.#store()
+            .readTx(vouched)
+            .some((v) => keyOf(v) === keyOf(c))
+        )
+          continue;
         const late = (): Error => new XinuError('timeout', 'the receiver did not answer');
         await withDeadline(this.#clock, ANSWER_MS, r.send(c), late);
         r.told.set(keyOf(c), c);
@@ -155,14 +163,21 @@ export function trustList(r: Reader): TrustChange[] {
       owner: JSON.parse(String(k['owner'])) as OwnerSigned,
       offer: JSON.parse(String(k['offer'])) as PairingOffer,
     }));
-  // After its keys: at Xinu Host each enrolment through another device begins with the question whose it is, also of one
-  // that was paired there or before anybody noted who let it in. So this is said of all that count here (R-541).
-  const vouched = r
+  return [...retired, ...devices, ...grants, ...enrolled, ...vouched(r)];
+}
+
+/**
+ * After its keys: at Xinu Host each enrolment through another device begins with the question whose it is, also of one
+ * that was paired there or before anybody noted who let it in. So this is said of all that count here (R-541). Of one that
+ * is being let in once more it waits: Xinu Host can have the new key, and ask, before it stands here.
+ */
+const vouched = (r: Reader): TrustChange[] =>
+  r
     .prepare(
       `SELECT id, ifnull(vouched_at, 0) AS at FROM devices WHERE state = 'enrolled' AND is_owners = 1
+         AND id NOT IN (SELECT json_extract(n.value, '$.deviceId') FROM meta m, json_each(m.value) n
+           WHERE m.key = 'enrol_notes')
        ORDER BY vouched_at, id`,
     )
     .all()
     .map(({ id, at }): TrustChange => ({ kind: 'device_vouched', deviceId: String(id), at: Number(at) }));
-  return [...retired, ...devices, ...grants, ...enrolled, ...vouched];
-}

@@ -4,7 +4,13 @@ import { ACCOUNT, accountRow } from '../support/seed-rows.ts';
 import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 
 /** The parts that reach the sign-ins of the owner or work with them, in the order they start. */
-const REACH = ['module.connections', 'module.mcp', 'module.delegation'];
+const REACH = [
+  'module.model-control',
+  'module.claude-plan',
+  'module.connections',
+  'module.mcp',
+  'module.delegation',
+];
 const PAUSED = "SELECT value FROM meta WHERE key = 'paused'";
 
 test('update.back_signed, journey.OJ17: after a schema change nothing switches by itself, two routes answer, and the signed way back brings the data of before', async (t) => {
