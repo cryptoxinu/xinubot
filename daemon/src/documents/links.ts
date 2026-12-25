@@ -1,5 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { type Link, type ReadStep, addressesIn } from '../web/address-record.ts';
+import { CUT } from './answer.ts';
 
 /** What of an answer stood in the file. The rest is of code or of the model, such as the name that it gave a sum. */
 const FROM_FILE = ['sheets', 'rows', 'hits', 'outline'] as const;
@@ -14,6 +15,17 @@ function* textsIn(value: Json | undefined): Generator<string> {
 const withoutCut = (text: string): string => text.slice(0, text.search(/\s\S*$/) + 1);
 
 /**
+ * An address that the writer of a file has shortened, as `https://example.com/a…/b`, `https://example.com/a...` or
+ * `https://example.com/a [...]`.
+ */
+const SHORTENED = /[…⋯]|\.{3}[)\],;:!?*_]*$/;
+/** Without those: what is left of one is the address of another page, or of none. */
+const withoutShortened = (text: string): string =>
+  text.replace(/https?:\/\/[^\s<>"'`{}|\\^]+(?:\s{1,3}[[(](?:…|⋯|\.{3})[\])])?/gi, (url) =>
+    SHORTENED.test(url) ? ' ' : url,
+  );
+
+/**
  * The addresses in the documents that `sheet` and `doc` have read. A file counts that the owner sent, or that lies
  * outside the workspace; in the workspace a bot writes what it likes.
  */
@@ -23,7 +35,9 @@ export function documentLinks({ result }: ReadStep): Link[] {
   const { path, nextOffset } = said;
   if (result.origin !== 'owner' && !(typeof path === 'string' && path.startsWith('/'))) return [];
   const texts = FROM_FILE.flatMap((name) => [...textsIn(said[name])]);
-  return [...texts, nextOffset === undefined ? text : withoutCut(text)]
+  // The word at a cut is half an address at most.
+  return [...texts.map((t) => t.replace(CUT, '')), nextOffset === undefined ? text : withoutCut(text)]
+    .map(withoutShortened)
     .flatMap(addressesIn)
     .map((url) => ({ url, from: 'file' }));
 }

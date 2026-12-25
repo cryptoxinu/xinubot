@@ -107,26 +107,27 @@ test(
   ON_MAC,
   (t) => measured(t, { op: 'describe' }, 3000),
 );
+const grouped = (totals?: 'keep'): JsonObject => ({
+  op: 'query',
+  query: {
+    table: `Data!A1:F${ROWS + 1}`,
+    ...(totals === undefined ? {} : { totals }),
+    groupBy: ['City', 'Date.year'],
+    measures: [
+      { fn: 'sum', column: 'Amount', as: 'sum' },
+      { fn: 'avg', column: 'Amount', as: 'mean' },
+    ],
+  },
+});
 test(
   'speed: a grouped question about it is answered within 2 seconds, and the daemon answers meanwhile',
   ON_MAC,
-  (t) =>
-    measured(
-      t,
-      {
-        op: 'query',
-        query: {
-          table: `Data!A1:F${ROWS + 1}`,
-          totals: 'keep',
-          groupBy: ['City', 'Date.year'],
-          measures: [
-            { fn: 'sum', column: 'Amount', as: 'sum' },
-            { fn: 'avg', column: 'Amount', as: 'mean' },
-          ],
-        },
-      },
-      2000,
-    ),
+  (t) => measured(t, grouped('keep'), 2000),
+);
+test(
+  'speed: one that says nothing of totals has every row looked at as one, and is answered within 3 seconds',
+  ON_MAC,
+  (t) => measured(t, grouped(), 3000),
 );
 
 test(

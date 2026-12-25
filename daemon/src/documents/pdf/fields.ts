@@ -45,6 +45,23 @@ export interface PageFields {
   names: string[];
 }
 
+/** What a box has as its value when nobody gave it a name: that it is on. */
+const ONLY_ON = /^(?:yes|on|off|true|x|ja|oui|\d{0,3}|choice ?\d+)$/i;
+const MOST_LABEL = 60;
+/** Which of several boxes in a line one is: its own value where that says something, else its name. */
+function labelOf(a: Annotation): string {
+  const own = a.checkBox === true ? a.exportValue : a.buttonValue;
+  const value = typeof own === 'string' ? own.trim() : '';
+  const name = [a.alternativeText, a.fieldName].find((n) => n != null && n.trim() !== '')?.trim() ?? '';
+  const label =
+    value !== '' && (!ONLY_ON.test(value) || (a.radioButton === true && !/^\d*$/.test(value)))
+      ? value
+      : a.radioButton === true
+        ? `${name} ${value}`.trim()
+        : name;
+  return label.replaceAll(/["\s]+/g, ' ').slice(0, MOST_LABEL);
+}
+
 /** The text for one field. Null: it is empty. Undefined: it cannot be read. */
 export function valueOf(a: Annotation): string | null | undefined {
   const { fieldValue: value, fieldType = '' } = a;
@@ -65,51 +82,72 @@ export function valueOf(a: Annotation): string | null | undefined {
     case 'Btn': {
       const own = a.checkBox === true ? a.exportValue : a.buttonValue;
       if (value !== null && typeof value !== 'string') return undefined;
-      return `[box: ${value !== null && value !== 'Off' && value === own ? 'yes' : 'no'}]`;
+      const label = labelOf(a);
+      return `[box${label === '' ? '' : ` "${label}"`}: ${value !== null && value !== 'Off' && value === own ? 'yes' : 'no'}]`;
     }
     default:
       return undefined;
   }
 }
 
-/** Puts the text beside what stands to its left in the same line, else between the lines above and below it. */
+/** Parts a text in which a field lies, as the gap in `Yes     No`, at the blank that is nearest to the field. */
+function split(item: Item, left: number): [Item, Item] | null {
+  const [a = 1, b = 0, c = 0, d = 1, x = 0, y = 0] = item.transform;
+  const want = ((left - x) / item.width) * item.str.length;
+  const gaps = [...item.str.matchAll(/\s+/g)].map((m) => ({ from: m.index, to: m.index + m[0].length }));
+  const gap = gaps
+    .filter((g) => g.from > 0 && g.to < item.str.length)
+    .sort((g, h) => Math.abs((g.from + g.to) / 2 - want) - Math.abs((h.from + h.to) / 2 - want))[0];
+  if (gap === undefined) return null;
+  const at = (n: number): number => (n / item.str.length) * item.width;
+  return [
+    { ...item, str: item.str.slice(0, gap.from), width: Math.min(at(gap.from), left - x), hasEOL: false },
+    {
+      ...{ ...item, str: item.str.slice(gap.to), width: item.width - at(gap.to) },
+      transform: [a, b, c, d, x + at(gap.to), y],
+    },
+  ];
+}
+
+/** Puts the text of a field at its own place in its line, else between the lines above and below it. */
 function placed(items: Any[], str: string, rect: readonly number[]): void {
   const [left = 0, bottom = 0, right = 0, top = 0] = rect;
   const middle = (bottom + top) / 2;
-  const at = (item: Any): { x: number; y: number; isIn: boolean } | null => {
-    if (!('str' in item) || item.str.trim() === '') return null;
+  const [width, all] = [
+    Math.max(0, right - left),
+    [] as { i: number; x: number; y: number; height: number }[],
+  ];
+  let below = -1;
+  items.forEach((item, i) => {
+    if (!('str' in item) || item.str.trim() === '') return;
     const [, , , , x = 0, y = 0] = item.transform;
     const height = item.height || 10;
-    return { x, y, isIn: middle > y - height * 0.8 && middle < y + height * 1.6 };
-  };
-  let [beside, below, last] = [-1, -1, -1];
-  items.forEach((item, i) => {
-    const p = at(item);
-    if (p === null) return;
-    last = i;
-    if (p.isIn && p.x <= left + 1) beside = i;
-    if (below < 0 && !p.isIn && p.y < middle) below = i;
+    if (middle > y - height * 0.8 && middle < y + height * 1.6) all.push({ i, x, y, height });
+    else if (below < 0 && y < middle) below = i;
   });
-  const width = Math.max(0, right - left);
-  if (beside >= 0) {
-    const before = items[beside] as Item;
-    const [, , , , , y = 0] = before.transform;
-    const made = {
-      str,
-      width,
-      height: before.height,
-      transform: [1, 0, 0, 1, left, y],
-      hasEOL: before.hasEOL,
-    };
-    items.splice(beside, 1, { ...before, hasEOL: false }, made);
+  if (all.length === 0) {
+    const alone = { str, width, height: 10, transform: [1, 0, 0, 1, left, bottom], hasEOL: true };
+    items.splice(below < 0 ? items.length : below, 0, alone);
     return;
   }
-  const alone = { str, width, height: 10, transform: [1, 0, 0, 1, left, bottom], hasEOL: true };
-  // Several fields in one line stay in it.
-  items.splice(below < 0 ? last + 1 : below, 0, alone);
+  // Lines can stand close together, so the one counts whose letters lie on the height of the field.
+  const off = (l: (typeof all)[number]): number => Math.abs(middle - l.y - l.height * 0.35);
+  const own = all.reduce((a, b) => (off(b) < off(a) ? b : a));
+  const line = all.filter((l) => Math.abs(l.y - own.y) < own.height * 0.5);
+  const made = { str, width, height: own.height, transform: [1, 0, 0, 1, left, own.y], hasEOL: false };
+  const before = line.filter((l) => l.x <= left + 1).sort((a, b) => b.x - a.x)[0];
+  if (before === undefined) {
+    items.splice(line.reduce((a, b) => (b.x < a.x ? b : a)).i, 0, made);
+    return;
+  }
+  const beside = items[before.i] as Item;
+  const parts = before.x + beside.width > right ? split(beside, left) : null;
+  if (parts === null)
+    items.splice(before.i, 1, { ...beside, hasEOL: false }, { ...made, hasEOL: beside.hasEOL });
+  else items.splice(before.i, 1, parts[0], made, parts[1]);
 }
 
-/** Adds what is filled in to the texts of a page, each at its place and marked as such. */
+/** Adds the fields to the texts of a page, each at its place and marked as such, also those that are empty. */
 export function withFields(
   items: readonly Any[],
   annotations: readonly Annotation[],
@@ -135,6 +173,8 @@ export function withFields(
       fields.empty++;
       const name = [a.alternativeText, a.fieldName].find((n) => n != null && n !== '') ?? '';
       if (name !== '') fields.names.push(name);
+      // Else the next value in the line would seem to belong to the words before the gap.
+      if (a.hidden !== true && a.noView !== true) placed(out, '[empty]', a.rect);
     } else {
       fields.filled++;
       placed(

@@ -4,7 +4,7 @@ import { type Ask, parse } from '../../src/documents/parse.ts';
 import type { ReadArgs } from '../../src/documents/text.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { makeWord, para, run } from '../fixtures/workbooks/docs.ts';
-import { tagOf } from './support/books.ts';
+import { TODAY, tagOf } from './support/books.ts';
 import { asks, draws, over, placeOf, scrawl } from './support/hands.ts';
 import { certificate, signedBy } from './support/signed-office.ts';
 import { officeForm, signedForm, signer } from './support/signed.ts';
@@ -12,7 +12,7 @@ import { officeForm, signedForm, signer } from './support/signed.ts';
 /** What the reader's process answers. */
 const said = async (bytes: Buffer, name: string, ask: Ask): Promise<string> => {
   const files = { input: { name, tag: tagOf(bytes) } };
-  const { answer } = await parse({ files, ask, withEntries: false }, () => bytes);
+  const { answer } = await parse({ files, today: TODAY, ask, withEntries: false }, () => bytes);
   return ((answer['notes'] ?? answer['warnings'] ?? []) as string[]).join('\n');
 };
 const notes = (bytes: Buffer, o: ReadArgs = {}, name = 'a.pdf'): Promise<string> =>

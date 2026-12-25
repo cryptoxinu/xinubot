@@ -3,8 +3,8 @@ import type { Grid } from './grid.ts';
 import { MAP_TOKENS } from './limits.ts';
 import { cellsOf, placeText, rangeText } from './refs.ts';
 import { isOpen } from './query/conditions.ts';
-import { type Found, type Table, infoOf, rowsText, tablesOf } from './tables.ts';
-import { Telling, listed, plural } from './telling.ts';
+import { type Found, type Table, infoOf, spanOf, tablesOf, unsureText } from './tables.ts';
+import { type Claim, Telling, listed, plural } from './telling.ts';
 import type { ColumnInfo, FileFacts, Kept, SheetInfo, TableInfo, WorkbookMap } from './types.ts';
 import { SumCheck } from './xlsx/check.ts';
 import type { Book } from './xlsx/workbook.ts';
@@ -39,64 +39,86 @@ function notOk(grid: Grid): number {
   return n;
 }
 
+/** What a map has to show. The rest depends on a question. */
+const OF_MAPS = ['file', 'rows', 'totals', 'read', 'cells'] as const satisfies readonly Claim[];
+type Doubts = Record<(typeof OF_MAPS)[number], string[]>;
+
 /** What a reader has to know before a question about this sheet. */
-function tell(grid: Grid, { tables, loose }: Found, notOkCells: number, telling: Telling): void {
+function tell(
+  grid: Grid,
+  { tables, loose }: Found,
+  notOkCells: number,
+  doubts: Doubts,
+  telling: Telling,
+): void {
   if (loose.length > 0)
-    telling.doubt(
+    doubts.rows.push(
       `${plural(loose.length, 'block')} of numbers without a row of names: ${listed(loose.map((r) => placeText(grid.name, rangeText(r))))}. They are in no table; give a range to read them.`,
     );
   for (const t of tables) {
-    for (const d of t.doubts) telling.doubt(`${t.id}: ${d}`);
-    for (const n of t.notes) telling.note(`${t.id}: ${n}`);
-    if (t.maybeRows.length > 0)
-      telling.doubt(
-        `${t.id}: ${plural(t.maybeRows.length, 'row')} may be a total and no data: ${rowsText(t, t.maybeRows)}. A sum has to say totals: "leave_out" or "keep".`,
-      );
+    doubts.rows.push(...t.doubts.map((d) => `${t.id}: ${d}`));
+    telling.note(...t.notes.map((n) => `${t.id}: ${n}`));
+    for (const u of t.unsure)
+      (u.kind === 'total' ? doubts.totals : doubts.rows).push(`${t.id}: ${unsureText(t, u)}`);
     if (t.totalRows.length > 0)
       telling.note(
         `${t.id}: ${plural(t.totalRows.length, 'row')} ${t.totalRows.length === 1 ? 'is a total' : 'are totals'}, left out unless a question says totals: "keep".`,
       );
     const open = t.names.flatMap((name, i) => (isOpen(t.column(i).info) ? [`"${name}"`] : []));
     if (open.length > 0)
-      telling.doubt(
+      doubts.read.push(
         `${t.id}: ${plural(open.length, 'column')} can be read two ways: ${listed(open)}. Say how with read in a query.`,
+      );
+    const guessed = t.names.flatMap((name, i) => {
+      const { guessed } = t.column(i);
+      return guessed === null ? [] : [`"${name}" (${guessed.count} as ${guessed.years})`];
+    });
+    if (guessed.length > 0)
+      doubts.read.push(
+        `${t.id}: ${plural(guessed.length, 'column')} with years of two digits that were read as years to come: ${listed(guessed)}. Meant can be a hundred years before.`,
       );
     const mixed = t.names.flatMap((name, i) => {
       const { others, info } = t.column(i);
       return others > 0 && info.type !== 'text' ? [{ others, name: `"${name}" (${others})` }] : [];
     });
     if (mixed.length > 0)
-      telling.doubt(
+      doubts.cells.push(
         `${t.id}: ${plural(
           mixed.reduce((n, m) => n + m.others, 0),
           'cell is',
           'cells are',
         )} of another kind than the rest of the column: ${listed(mixed.map((m) => m.name))}.`,
       );
-    const down = grid.merges.filter(
+    const span = spanOf(t.range, t.below);
+    const asides = new Set([...t.asides.values()].flat().map((at) => grid.rowNumber(at)));
+    const merged = grid.merges.filter(
       (m) =>
-        m.bottom > m.top &&
         m.top >= t.range.top + t.headerRows &&
-        m.bottom <= t.range.bottom &&
+        m.bottom <= span.bottom &&
         m.left >= t.range.left &&
-        m.left <= t.range.right,
+        m.left <= t.range.right &&
+        !(m.top === m.bottom && asides.has(m.top)),
     );
-    if (down.length > 0)
-      telling.doubt(
-        `${t.id}: ${plural(down.length, 'merged range')} over several rows. Only the first row of each has the value.`,
+    if (merged.length > 0)
+      doubts.read.push(
+        `${t.id}: ${plural(merged.length, 'merged range')} among the rows. Only the first cell of each has the value.`,
       );
   }
   const { size } = grid.differs;
   if (size > 0)
-    telling.doubt(
+    doubts.cells.push(
       `${grid.name}: the stored result of ${plural(size, 'sum')} is not what ${size === 1 ? 'its' : 'their'} cells add up to: ${listed(
         [...grid.differs.keys()].slice(0, 6).map((cell) => grid.refOf(cell)),
         5,
       )}. Shown is what the app stored.`,
     );
   if (notOkCells > size)
-    telling.doubt(
+    doubts.cells.push(
       `${grid.name}: ${plural(notOkCells - size, 'cell')} with an error or without a sure value.`,
+    );
+  if (grid.uneven.size > 0)
+    doubts.rows.push(
+      `${grid.name}: ${plural(grid.uneven.size, 'line')} ${grid.uneven.size === 1 ? 'has' : 'have'} more or fewer fields than the others.`,
     );
   if (grid.hidesRows) telling.note(`${grid.name}: the sheet hides every row that it does not list.`);
 }
@@ -104,8 +126,9 @@ function tell(grid: Grid, { tables, loose }: Found, notOkCells: number, telling:
 export async function readWhole(book: Book): Promise<Whole> {
   const check = new SumCheck(book);
   const keeps = new Set(book.keeps);
-  const telling = new Telling();
-  telling.add(book);
+  const telling = new Telling(OF_MAPS);
+  telling.note(...book.notes);
+  const doubts: Doubts = { file: [...book.doubts], rows: [], totals: [], read: [], cells: [] };
   const sheets: Described[] = [];
   for (const entry of book.entries) {
     const sheet = await book.sheet(entry.name);
@@ -115,7 +138,7 @@ export async function readWhole(book: Book): Promise<Whole> {
     const found = tablesOf(book, sheet);
     for (const k of facts.keeps) keeps.add(k);
     const bad = notOk(grid);
-    tell(grid, found, bad, telling);
+    tell(grid, found, bad, doubts, telling);
     sheets.push({
       tables: found.tables,
       info: {
@@ -131,9 +154,10 @@ export async function readWhole(book: Book): Promise<Whole> {
     });
   }
   if (!check.isWhole)
-    telling.doubt(
+    doubts.cells.push(
       '1 check was not finished: there are more sums than one call works out again. The rest is as the app stored it.',
     );
+  for (const claim of OF_MAPS) telling.settle(claim, doubts[claim]);
   return { sheets, keeps: [...keeps].sort(), telling };
 }
 

@@ -43,6 +43,10 @@ export class IndexDouble implements EntryIndex {
     for (const [version, { source }] of this.#open) if (source.id === sourceId) this.#open.delete(version);
   }
 
+  has(sourceId: string): boolean {
+    return this.whole.has(sourceId);
+  }
+
   /** What a thread finds, as the real one filters it: by the space, and by the thread of a private source. */
   find(word: string, at: { space: string; thread: string }): { id: string; labels: Labels; text: string }[] {
     return [...this.whole.values()]

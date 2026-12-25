@@ -107,7 +107,11 @@ export function coreToolsModule(o: {
       h.provide('fileParts', parts);
       h.extend('devices', (d) => d.onDisowned((t, { devices }) => folders.close(t, devices)));
 
-      const tools = [askOwnerTool({ store: () => h.store }), filesTool(parts), filesWriteTool(parts)];
+      const tools = [
+        askOwnerTool({ store: () => h.store, tasks: () => h.optional('tasks') }),
+        filesTool(parts),
+        filesWriteTool(parts),
+      ];
       registerOwnKinds(parts);
       // An address in a file of the owner may stand in another one. It opens no page.
       registerLinks('files', fileLinks, { opens: false });

@@ -28,12 +28,14 @@ const CURRENCIES: Record<string, string> = {
   ...{ 'Fr.': 'CHF', SFr: 'CHF', 'SFr.': 'CHF', '₹': 'INR', '₽': 'RUB', '₺': 'TRY', '₴': 'UAH', '₩': 'KRW' },
   ...{ '₪': 'ILS', '₫': 'VND', '₦': 'NGN', '₱': 'PHP', '฿': 'THB', '₸': 'KZT', '₾': 'GEL', '₼': 'AZN' },
   ...{ '₲': 'PYG', '₡': 'CRC', '₵': 'GHS', '₮': 'MNT', '֏': 'AMD', '₭': 'LAK', '৳': 'BDT' },
+  ...{ Euro: 'EUR', euro: 'EUR', EURO: 'EUR', Euros: 'EUR', euros: 'EUR' },
 };
 const SIGNS = '$¥';
 const CODES = new Set(
   (
-    'AED AMD ARS AUD AZN BDT BGN BRL CAD CHF CLP CNY COP CRC CZK DKK EGP EUR GBP GEL GHS HKD HUF IDR ILS INR ISK ' +
-    'JPY KRW KZT LAK MNT MXN MYR NGN NOK NZD PHP PKR PLN PYG QAR RON RSD RUB SAR SEK SGD THB TRY TWD UAH USD VND ZAR'
+    'AED AMD ARS AUD AZN BDT BGN BHD BRL BTC BYN CAD CHF CLP CNY COP CRC CZK DKK DZD EGP ETB ETH EUR GBP GEL GHS HKD ' +
+    'HUF IDR ILS INR IQD IRR ISK JOD JPY KES KRW KWD KZT LAK LBP LKR MDL MKD MNT MXN MYR NGN NOK NPR NZD OMR PHP PKR ' +
+    'PLN PYG QAR RON RSD RUB SAR SEK SGD THB TND TRY TWD TZS UAH UGX USD UYU VND XAF XOF ZAR ZMW'
   ).split(' '),
 );
 const DOLLARS: Record<string, string> = { '1009': 'CAD', c0c: 'CAD', c09: 'AUD', '1409': 'NZD' };

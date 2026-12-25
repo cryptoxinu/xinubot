@@ -5,6 +5,7 @@ import { momentOf } from '../../src/documents/dates.ts';
 import { formatOf, shown } from '../../src/documents/formats.ts';
 import { Grid, HOLDS, Room, plain } from '../../src/documents/grid.ts';
 import type { ColumnInfo, Reading } from '../../src/documents/types.ts';
+import { TODAY } from './support/books.ts';
 
 /** A column of a CSV with these texts. */
 function column(texts: readonly string[], o: { name?: string; stated?: Reading } = {}) {
@@ -18,7 +19,7 @@ function column(texts: readonly string[], o: { name?: string; stated?: Reading }
     for (let i = 0; i < grid.cells; i++) call(i);
   };
   const c = inspect({
-    ...{ grid, column: 1, name: o.name ?? 'X', rows: texts.length, cells, isText: true },
+    ...{ grid, column: 1, name: o.name ?? 'X', rows: texts.length, cells, isText: true, today: TODAY },
     ...(o.stated === undefined ? {} : { stated: o.stated }),
   });
   return { info: c.info, values: texts.map((_, i) => plain(c.value(grid.find(i + 2, 1)))) };

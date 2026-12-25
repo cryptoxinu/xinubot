@@ -135,10 +135,23 @@ export function forget(t: Tx, ref: string): { devices: string[]; parts: string[]
   return { devices, parts };
 }
 
-export function setReach(t: Tx, device: string, reach: HouseReach, since: number): boolean {
+/**
+ * How a device can be reached. That it can be reached again, or that the server is somewhere else for a while, is no
+ * word of what was asked of it, so `unconfirmed` ends with its own word alone (`hasSaid`).
+ */
+export function setReach(
+  t: Tx,
+  device: string,
+  reach: Exclude<HouseReach, 'lost'>,
+  since: number,
+  hasSaid = false,
+): boolean {
   const { changes } = t
-    .prepare('UPDATE house_devices SET reach = ?1, reach_since = ?2 WHERE id = ?3 AND reach <> ?1')
-    .run([reach, since, device]);
+    .prepare(
+      `UPDATE house_devices SET reach = ?1, reach_since = ?2
+       WHERE id = ?3 AND reach <> ?1 AND (reach <> 'unconfirmed' OR ?4 = 1)`,
+    )
+    .run([reach, since, device, hasSaid ? 1 : 0]);
   if (changes === 0) return false;
   // A bridge or the fabric is as reachable as the best of what hangs on it.
   t.prepare(

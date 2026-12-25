@@ -20,23 +20,45 @@ const KNOWN = 50_000;
 export interface PlainText {
   bytes: Buffer;
   doubts: string[];
+  notes: string[];
+}
+/** Bytes that the Western table of Windows does not have. */
+const NOT_WESTERN = /[\x81\x8d\x8f\x90\x9d]/u;
+/** A sign that stands in no word: `Wis³a` and `ma³y` come from the table of another alphabet. */
+const IN_WORD = /\p{L}[¡-©«-´¶¸¹»-¿×÷]\p{L}/u;
+/** Whether a text that was read by the Western table was surely written by another one. */
+function isOtherAlphabet(text: string): boolean {
+  if (NOT_WESTERN.test(text) || IN_WORD.test(text)) return true;
+  let [strange, all] = [0, 0];
+  for (const [word] of text.matchAll(/\p{L}*[^\P{L}\p{ASCII}]\p{L}*/gu)) {
+    all++;
+    // `Ïðèâåò`: in a Western language most letters of a word are plain.
+    if (word.length > 2 && (word.match(/[^\p{ASCII}]/gu)?.length ?? 0) * 2 > word.length) strange++;
+  }
+  return strange * 4 > all;
 }
 /** UTF-8 or UTF-16 by its mark or by its bytes, else the old Western table of Windows. */
 export function decoded(file: Buffer): PlainText {
   const mark = file.subarray(0, 3).toString('hex');
   const wide = mark.startsWith('fffe') ? 'utf-16le' : mark.startsWith('feff') ? 'utf-16be' : null;
-  const made = (bytes: Buffer, doubts: string[] = []): PlainText => {
+  const made = (bytes: Buffer, doubts: string[] = [], notes: string[] = []): PlainText => {
     if (bytes.includes(0)) throw broken('it is no text');
-    return { bytes: bytes.subarray(0, 3).toString('hex') === 'efbbbf' ? bytes.subarray(3) : bytes, doubts };
+    return {
+      bytes: bytes.subarray(0, 3).toString('hex') === 'efbbbf' ? bytes.subarray(3) : bytes,
+      doubts,
+      notes,
+    };
   };
   if (wide !== null) return made(Buffer.from(new TextDecoder(wide).decode(file)));
   if (isUtf8(file)) return made(file);
   if (file.includes(0)) throw broken('it is no text');
   const text = new TextDecoder('windows-1252').decode(file);
   const special = text.match(/[^\p{ASCII}]/gu)?.length ?? 0;
-  return made(Buffer.from(text), [
-    `The file is no UTF-8. It was read as Windows-1252, which decides ${plural(special, 'special letter')}; look at them.`,
-  ]);
+  const line = `The file is no UTF-8. It was read as Windows-1252, which decides ${plural(special, 'special letter')}`;
+  // Nearly every program of the West writes this table when it does not write UTF-8.
+  return isOtherAlphabet(text)
+    ? made(Buffer.from(text), [`${line}, and they do not look right. Save the file as UTF-8.`])
+    : made(Buffer.from(text), [], [`${line}.`]);
 }
 const headOf = (bytes: Buffer): string =>
   new TextDecoder('utf-8').decode(bytes.subarray(0, SAMPLE_BYTES), { stream: true });
@@ -89,7 +111,7 @@ export function shapeOf(bytes: Buffer): Shape {
 const nameOf = (mark: string): string => (mark === '\t' ? 'a tab' : `"${mark}"`);
 
 /** A text file with values. Every value is a text here; what a column holds is decided for all of it together. */
-export function readCsv(file: PlainText, isTabs: boolean, stated?: Separator): Book {
+export function readCsv(file: PlainText, isTabs: boolean, today: string, stated?: Separator): Book {
   // Excel writes the mark in a first line of its own.
   const said = /^sep=(.)\r?\n/i.exec(file.bytes.subarray(0, 10).toString('latin1'));
   const bytes = said === null ? file.bytes : file.bytes.subarray(said[0].length);
@@ -147,9 +169,9 @@ export function readCsv(file: PlainText, isTabs: boolean, stated?: Separator): B
   const [width] = [...often].sort((a, b) => b[1] - a[1])[0] ?? [];
   counts.forEach((n, i) => n !== 0 && n !== width && grid.uneven.add(i + 1));
   return {
-    ...{ kind: isTabs ? 'tsv' : 'csv', dates: '1900', calc: 'auto', signed: false },
+    ...{ kind: isTabs ? 'tsv' : 'csv', dates: '1900', calc: 'auto', signed: false, today },
     entries: [{ name: CSV_SHEET, hidden: false, part: null }],
-    ...{ tables: [], keeps: new Set(), doubts, notes: [] },
+    ...{ tables: [], keeps: new Set(), doubts, notes: file.notes },
     fields: { mark, skip: said?.[0].length ?? 0 },
     sheet: (name) =>
       Promise.resolve(

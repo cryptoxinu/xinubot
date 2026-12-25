@@ -6,7 +6,10 @@ import { PREFIX_CAP } from '../../daemon/src/prompt/assemble.ts';
 import trace from '../../daemon/test/scripts/ten-turns.json' with { type: 'json' };
 import { isMain } from '../../tools/src/lib.ts';
 import { PROVIDERS } from '../live/models/providers.ts';
-import { tokensOf } from '../live/skills/find.ts';
+import { SENTENCES, tokensOf } from '../live/skills/find.ts';
+import { runsFor } from '../live/skills/share.ts';
+import { REQUESTS, taskSkills } from '../live/tasks/pick.ts';
+import { type Routed, ownSentences } from '../live/tasks/route.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { TASKS } from './tasks/manifest.ts';
 
@@ -45,20 +48,37 @@ export function traceLoad(): Load {
 }
 /** Each task with as many turns as the trace that finishes it. The first of a run fills the cache, and the others read it. */
 export function tasksLoad(): Load {
-  const turns = Object.values(TASKS).map((make) => make(drawFrom(1), '/').traces.golden.length);
+  const turns = Object.values(TASKS).map((make) => {
+    const { traces, taught } = make(drawFrom(1), '/');
+    // A lesson is one request of the bot and one of the writer.
+    return traces.golden.length + (taught?.say === undefined ? 0 : 2);
+  });
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - turns.length) * PREFIX_CAP },
     ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
   };
 }
+/** One request for each sentence, with nothing kept from the one before. */
+const oneEach = (requests: number, input: number): Load => ({
+  ...{ requests, input, cachedRead: 0, cacheWrite: 0, output: requests * SHORT_ANSWER },
+});
+export const skillsLoad = async (): Promise<Load> => oneEach(SENTENCES.length, await tokensOf());
+export const picksLoad = async (): Promise<Load> =>
+  oneEach(REQUESTS.length, await tokensOf(REQUESTS, taskSkills()));
+/** At most: code answers some of the sentences by itself. */
+export const routesLoad = async (sentences: readonly Routed[] = ownSentences()): Promise<Load> =>
+  oneEach(sentences.length, await tokensOf(sentences, []));
+
+/** Those that take `only`, one provider, and those of them that take `part`, one part of the sentences. */
+const ONE_PROVIDER: ReadonlySet<string> = new Set(['skills', 'task-picks', 'task-routes']);
+const IN_PARTS: ReadonlySet<string> = new Set(['task-routes']);
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
   prefix: () => ({ requests: 1, input: PREFIX_CAP, cachedRead: 0, cacheWrite: 0, output: SHORT_ANSWER }),
   'cache-share': traceLoad,
-  skills: async () => {
-    const input = await tokensOf();
-    return { requests: 64, input, cachedRead: 0, cacheWrite: 0, output: 64 * SHORT_ANSWER };
-  },
+  skills: skillsLoad,
+  'task-picks': picksLoad,
+  'task-routes': () => routesLoad(),
   // What it sends depends on what each model can do, or on what it says.
   tasks: tasksLoad,
   models: () => null,
@@ -106,6 +126,22 @@ export function capOf(text: string): number {
   return cap;
 }
 
+/** The runs of a suite, what each costs about, and its command. */
+export function planOf(suite: string, cap: number, all: readonly Estimate[]): string[] {
+  const start = `gh workflow run live.yml --ref main -f suite=${suite} -f cap_dollars=${cap}`;
+  if (!ONE_PROVIDER.has(suite)) return [`  ${start}`];
+  const runs = runsFor(cap, all, IN_PARTS.has(suite));
+  if (runs === null) return ['  No run of it can end under this cap.'];
+  return runs.flatMap(({ only, part, dollars }) => {
+    const cost = dollars === null ? 'price not known here' : `about ${dollars.toFixed(2)} dollars`;
+    const which = `${only === 'all' ? '' : ` -f only=${only}`}${part === '1/1' ? '' : ` -f part=${part}`}`;
+    return [
+      `  ${only === 'all' ? 'all providers' : `${only}, part ${part}`}: ${cost}`,
+      `    ${start}${which}`,
+    ];
+  });
+}
+
 async function main(): Promise<void> {
   const { values } = parseArgs({ options: { suite: { type: 'string' }, cap: { type: 'string' } } });
   const { suite = '', cap: text = '2' } = values;
@@ -113,6 +149,7 @@ async function main(): Promise<void> {
   const sizes = Object.hasOwn(LIVE, suite) ? LIVE[suite] : undefined;
   if (sizes === undefined) throw new Error(`give --suite, one of ${Object.keys(LIVE).join(', ')}`);
   const load = await sizes();
+  let plan = planOf(suite, cap, []);
   if (load === null) console.log(`${suite}: no estimate; it ends at the cap of ${cap} dollars at the latest`);
   else {
     const all = estimate(load);
@@ -125,11 +162,17 @@ async function main(): Promise<void> {
         `  ${e.provider}, ${e.model}: ${e.dollars === null ? 'price not known here' : `about ${e.dollars.toFixed(2)} dollars`}`,
       );
     const sum = all.reduce((n, e) => n + (e.dollars ?? 0), 0);
-    console.log(`  together about ${sum.toFixed(2)} dollars; it stops before ${cap}`);
-    if (sum > cap) console.log('  That is more than the cap, so it would stop early, and that is no pass.');
+    console.log(`  together about ${sum.toFixed(2)} dollars, and one run may spend ${cap}`);
+    plan = planOf(suite, cap, all);
   }
   console.log('Nothing was sent. The owner starts it with');
-  console.log(`  gh workflow run live.yml --ref main -f suite=${suite} -f cap_dollars=${cap}`);
+  for (const line of plan) console.log(line);
+  if (plan.filter((l) => l.includes('gh workflow run')).length > 1)
+    console.log('One after the other: a run that waits is dropped when another one is started.');
+  if (IN_PARTS.has(suite))
+    console.log(
+      'Then `gh run download <run> --dir <folder>/<run>` for each, and `node evals/live/tasks/route.sum.ts <folder>` adds them up.',
+    );
 }
 
 if (isMain(import.meta.url)) {

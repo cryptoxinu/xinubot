@@ -1556,8 +1556,8 @@
     },
     "canonical": "{\"access\":\"write\",\"copiedBy\":\"iCloud\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"editsCopied\":true,\"epoch\":1800000000,\"expiresAt\":1800000600,\"folderId\":\"folder-2\",\"index\":false,\"kind\":\"folder\",\"nonce\":\"nonce-for-tests-only\",\"path\":\"/work/plans\",\"space\":\"work\",\"v\":1}",
     "sha256": "060b51ca3ac105b496e216e6d63359b854999540e3eefe7f3bb634cdfb1820b5",
-    "publicKey": "BPkD6_TIRHplSMyd--qXVP5MoEXDwKNMWJ-JGKYlX98MVkKR9ihLYX97-b9QbadZ-eSYyyywR1h1vNS1cQr_oDg",
-    "signature": "_zSMTJOs8ZSYmZ3Ujtu7D9FAPsb1RG2WhOveuqxPTspJ4aXTP2z8lILZDMRKpv95t5s7zdXM-FXSMOv-f__39Q",
+    "publicKey": "BNKtWQZmeI01R7FGcmK_llMydopINZI6RGXG8abSex32bpuUyTtA6DKjI9-RSYxdFLlDCAMJkiAOnOeX2VAGy40",
+    "signature": "MktQ33M5MkphbSQul5m2TvltSqSOgVbYJWLrhPlsYMm4iroSGYGbstM8O_jiX_2n-jeH7QV3OCVw05VPw8EB1Q",
     "valid": true
   },
   {
@@ -1578,8 +1578,8 @@
     },
     "canonical": "{\"access\":\"read\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":1800000000,\"expiresAt\":1800000600,\"folderId\":\"folder-1\",\"index\":\"no\",\"kind\":\"folder\",\"nonce\":\"nonce-for-tests-only\",\"path\":\"/work\",\"space\":\"work\",\"v\":1}",
     "sha256": "7f477216af9df73e00541fa8dddd3bd3f05098d5422309e18965a21abad9f4de",
-    "publicKey": "BPkD6_TIRHplSMyd--qXVP5MoEXDwKNMWJ-JGKYlX98MVkKR9ihLYX97-b9QbadZ-eSYyyywR1h1vNS1cQr_oDg",
-    "signature": "D59OLvkwCSUU6TCOkX9WeMxLO7gW5eAAs-tcwYUiHIH3SWAsuBwnPEtZg3PLf8r8___tC2UDs2AeXLjnHny2AA",
+    "publicKey": "BNKtWQZmeI01R7FGcmK_llMydopINZI6RGXG8abSex32bpuUyTtA6DKjI9-RSYxdFLlDCAMJkiAOnOeX2VAGy40",
+    "signature": "EqSQBOqcIKp-GehuUUPhGjkmtdsYmv-7o6D5zkNjtFgPLjXaE0RecrkKdEFQcK81xLuKwPw1ZVF0pL_jAyJq5g",
     "valid": false,
     "why": "index is not true or false"
   }

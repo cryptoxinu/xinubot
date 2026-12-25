@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { open } from '../../src/documents/parse.ts';
-import { ask, csv, describe, openBook, readFile, refuses, tablesIn } from './support/books.ts';
+import { TODAY, ask, csv, describe, openBook, readFile, refuses, tablesIn } from './support/books.ts';
 
 test('open: a web page is read as a document, whatever its name says, and is never a table', async () => {
   const page = Buffer.from(
@@ -39,8 +39,8 @@ test('open: a letter is a text and no table; a table keeps its reader without a 
   assert.equal((await openBook(csv('Item,Sum\na,1\nb,2\n'), 'export')).kind, 'csv');
   assert.equal((await openBook(csv('Item\na\nb\n'), 'one.csv')).kind, 'csv');
   await refuses(
-    open(Buffer.from('<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook/>'), {
-      name: 'a.xls',
+    open(Buffer.from('<?xml version="1.0"?><?mso-application progid="Excel.Sheet"?><Workbook/>'), 'a.xls', {
+      today: TODAY,
     }),
     /old XML kind.*saved as/,
     'unsupported',
@@ -60,7 +60,7 @@ test('open.csv: a mark in the names or numbers does not part the fields; a guess
   const sum = { table: t?.id ?? '', measures: [{ fn: 'sum' as const, column: 'Betrag, EUR', as: 's' }] };
   const got = await ask(bytes, sum);
   assert.deepEqual([got.rows, got.exact], [[[{ n: '4' }]], false]);
-  const stated = await open(bytes, { name: 'a.csv' }, ',');
+  const stated = await open(bytes, 'a.csv', { today: TODAY, separator: ',' });
   assert.ok('book' in stated);
   assert.deepEqual(stated.book.doubts, [], 'what is stated is no guess');
   assert.equal((await describe(csv('Item,Sum\na,1\nb,2\n'))).exact, true);

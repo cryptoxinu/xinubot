@@ -58,12 +58,13 @@ const locked = (): DocFault =>
   new DocFault('unsupported', 'the file is protected with a password. Ask for a copy saved without one');
 
 export type Opened = { book: Book } | { doc: Doc };
+/** How a file is opened: the day on which that is, and the mark between the fields of a CSV when somebody states it. */
+export interface Opening extends Pick<Given, 'hasOwnFlag'> {
+  today: string;
+  separator?: Separator | undefined;
+}
 /** Decides by the bytes what a file is. A name can say anything. */
-export async function open(
-  bytes: Buffer,
-  { name, hasOwnFlag }: Pick<Given, 'name' | 'hasOwnFlag'>,
-  separator?: Separator,
-): Promise<Opened> {
+export async function open(bytes: Buffer, name: string, o: Opening): Promise<Opened> {
   const head = bytes.subarray(0, 8).toString('hex');
   const suffix = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase() ?? '';
   if (head.startsWith(START.ole)) {
@@ -74,7 +75,7 @@ export async function open(
   if (bytes.subarray(0, 1024).includes(Buffer.from(START.pdf, 'hex'))) return { doc: await openPdf(bytes) };
   if (!head.startsWith(START.zip)) {
     if (suffix === 'rtf' || bytes.subarray(0, 5).toString('latin1') === '{\\rtf') throw saveAs('an RTF file');
-    return openPlain(bytes, suffix, separator);
+    return openPlain(bytes, suffix, o);
   }
   const closed = CLOSED[suffix];
   if (closed !== undefined) throw saveAs(`a file of ${closed}`);
@@ -88,7 +89,7 @@ export async function open(
   if (main.endsWith('.bin')) throw saveAs('a binary workbook (.xlsb)');
   switch (await rootOf(p, main)) {
     case 'workbook':
-      return { book: await openWorkbook(p, main, { hasOwnFlag: hasOwnFlag === true }) };
+      return { book: await openWorkbook(p, main, { today: o.today, hasOwnFlag: o.hasOwnFlag === true }) };
     case 'document':
       return { doc: await openWord(p, main) };
     case 'presentation':
@@ -100,20 +101,20 @@ export async function open(
 /** Names of files that hold a table as text. */
 const TABLES = new Set(['csv', 'tsv', 'tab', 'psv']);
 /** A web page, a table or another text. A letter with some commas is no table, whatever asks for it. */
-function openPlain(bytes: Buffer, suffix: string, separator: Separator | undefined): Opened {
+function openPlain(bytes: Buffer, suffix: string, { today, separator }: Opening): Opened {
   const text = decoded(bytes);
-  if (separator !== undefined) return { book: readCsv(text, separator === 'tab', separator) };
+  if (separator !== undefined) return { book: readCsv(text, separator === 'tab', today, separator) };
   const head = text.bytes.subarray(0, 4096).toString('utf8');
   if (/^\s*<\?xml[^]*(?:schemas-microsoft-com:office|<\?mso-application)/i.test(head))
     throw saveAs('an Office file of the old XML kind');
-  if (isHtml(head)) return { doc: openHtml(text.bytes.toString('utf8'), text.doubts) };
+  if (isHtml(head)) return { doc: openHtml(text.bytes.toString('utf8'), text) };
   const { mark, share, lines } = shapeOf(text.bytes);
   const isNamed = TABLES.has(suffix);
   const isMarkup = /^\s*(?:<\?xml|[{[]\s*["{[\]}])/.test(head);
   const isTable = isNamed ? mark === null || share >= 0.5 : mark !== null && share >= 0.8 && lines > 1;
   return isTable && !isMarkup
-    ? { book: readCsv(text, suffix === 'tsv' || suffix === 'tab') }
-    : { doc: openText(text.bytes.toString('utf8'), text.doubts) };
+    ? { book: readCsv(text, suffix === 'tsv' || suffix === 'tab', today) }
+    : { doc: openText(text.bytes.toString('utf8'), text) };
 }
 async function rootOf(p: Package, part: string): Promise<string> {
   let root = '';
@@ -126,13 +127,13 @@ export async function parse(
   request: Extract<Request, { ask: Ask }>,
   bytesOf: (name: InputName) => Buffer,
 ): Promise<Parsed> {
-  const { ask, files, withEntries } = request;
+  const { ask, files, today, withEntries } = request;
   const read = (name: InputName, separator?: Separator): Promise<Opened> => {
     const [given, bytes] = [files[name], bytesOf(name)];
     if (given === undefined || bytes.length === 0) throw broken('it is empty');
     if (bytes.length > LIMITS.placeBytes)
       throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
-    return open(bytes, given, separator);
+    return open(bytes, given.name, { ...given, today, separator });
   };
   const opened = await read('input', 'separator' in ask ? ask.separator : undefined);
   let other: Book | undefined;

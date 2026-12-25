@@ -26,6 +26,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // Text is kept of what was said, and a file of what was added: each has a row.
   wiki_sources: { kind: 'said', blob: null },
   tasks: { state: 'done' },
+  taught: { state: 'left' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
   // One that is still open would be looked up at the start, and be gone.
@@ -199,6 +200,16 @@ export function filesIn(folder: string): string[] {
     .map((f) => join(f.parentPath, f.name));
 }
 
+/** Nothing for a link, a socket, and what a daemon at work has taken away since the folder was listed. */
+function heldIn(path: string): string | Buffer {
+  try {
+    return lstatSync(path).isFile() ? readFileSync(path) : '';
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw e;
+  }
+}
+
 /** Where a mark really is: read from the disk, so that no list of what was meant to be seeded can be wrong. */
 export function found(
   i: Installation,
@@ -217,7 +228,7 @@ export function found(
   for (const path of filesIn(i.dir.root)) {
     const name = relative(i.dir.root, path);
     const place = Object.keys(inv.paths).find((p) => name === pathOf(p) || name.startsWith(`${pathOf(p)}/`));
-    const held = lstatSync(path).isFile() ? readFileSync(path) : '';
+    const held = heldIn(path);
     const marks = count(held, mark) + count(name, mark);
     if (marks > 0) add('file', place ?? name, marks);
   }

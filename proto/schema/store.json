@@ -1163,6 +1163,45 @@
       },
       "primaryKey": ["message_id"]
     },
+    "taught": {
+      "columns": {
+        "message_id": { "type": "text", "mark": "metadata" },
+        "from_at": { "type": "integer", "mark": "metadata" },
+        "to_at": { "type": "integer", "mark": "metadata" },
+        "home": {
+          "type": "text",
+          "values": ["task", "task_rule", "bot_rule", "all_bots_rule", "memory", "vault", "routine"],
+          "mark": "metadata"
+        },
+        "task": { "type": "text", "optional": true, "mark": "metadata" },
+        "state": { "type": "text", "values": ["open", "asked", "done", "left"], "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "wish": { "type": "json", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["message_id", "from_at"]
+    },
+    "task_runs": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "run_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "task": { "type": "text", "mark": "metadata" },
+        "version": { "type": "text", "mark": "metadata" },
+        "rev": { "type": "integer", "mark": "metadata" },
+        "plan": { "type": "json", "mark": "content" },
+        "end": {
+          "type": "text",
+          "optional": true,
+          "values": ["done", "partly", "needs_you", "stopped", "failed"],
+          "mark": "metadata"
+        },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"],
+      "unique": [["run_id", "task"]]
+    },
     "recall_log": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1553,6 +1592,7 @@
         "fields": { "type": "json", "mark": "metadata" },
         "hint": { "type": "json", "mark": "content" },
         "plain": { "type": "json", "mark": "content" },
+        "offered": { "type": "integer", "values": [0, 1], "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["item_id", "version"]

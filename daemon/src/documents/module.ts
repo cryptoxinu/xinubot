@@ -4,6 +4,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import { registerFacts, registerStoreAccess, registerSubjectRule } from '../policy/index.ts';
+import type { PurgePlace } from '../ports.ts';
 import type { EventRow } from '../store/index.ts';
 import { folderSubjects } from '../tools/files/files-write.ts';
 import { accessIn } from '../tools/files/place.ts';
@@ -16,7 +17,7 @@ import type { SandboxRunner } from '../tools/shell/runner.ts';
 import { DocumentEditor, type Formats } from './editor.ts';
 import { EditJournal } from './journal.ts';
 import { registerLinks } from '../web/address-record.ts';
-import { DocFiles, type EntryIndex, type FilesPlace } from './index.ts';
+import { DocFiles, type EntryIndex } from './index.ts';
 import { documentLinks } from './links.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
@@ -42,10 +43,10 @@ const MOST_LATER = 100;
 export interface DocumentsOptions {
   /** The data folder. */
   folder: string;
-  /** The search that the entries go to. It comes with L12; without it files are read and nothing is indexed. */
-  search?: (h: Host) => EntryIndex | null;
-  /** For tests: who else takes the place where a purge finds the files that this module has read. */
-  places?: (h: Host, place: FilesPlace) => void;
+  /** For tests: another search than that of the memory, which the entries go to. */
+  search?: () => EntryIndex | null;
+  /** For tests: who else takes the place where a purge finds what this module keeps. */
+  places?: (h: Host, place: PurgePlace) => void;
   /** For tests on machines that have no sandbox. */
   sandbox?: SandboxRunner;
   /** For tests: `WORKBOOKS_CHECKED` otherwise. */
@@ -119,7 +120,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       const parts = (): FileParts => files ?? h.port('fileParts');
       const references = new DocFiles({
         ...{ clock: h.clock, store: () => h.store, newId: idMaker(h.clock) },
-        search: () => o.search?.(h) ?? null,
+        search: () => (o.search === undefined ? h.optional('indexer') : o.search()),
       });
       const place = references.purgePlace();
       h.extend('purger', (p) => p.place(place));
@@ -128,7 +129,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         ...{ clock: h.clock, store: () => h.store, blobs: () => h.port('blobs'), newId: idMaker(h.clock) },
       });
       const parser = new ParserProcess({
-        ...{ folder: o.folder, sandbox: () => o.sandbox ?? proven(h) },
+        ...{ folder: o.folder, clock: h.clock, sandbox: () => o.sandbox ?? proven(h) },
         isOurFlag: (tag) => journal.isOurFlag(tag),
       });
       const made = new DocumentReader({

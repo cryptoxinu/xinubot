@@ -38,12 +38,16 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'kept_back',
   'told_facts',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
+  // Which sentences have taught something: without it a restore would teach or ask them again.
+  ...['taught', 'task_runs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
   // The entries of the search that belong to them are in `chunks`.
   'doc_files',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
+  // The entries for the search among `chunks` carry the id of their file, so the two stay together.
+  'doc_files',
   // The envelopes go as they are: neither a set nor its test can open one.
   ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);

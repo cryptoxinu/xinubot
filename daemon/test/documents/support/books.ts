@@ -14,8 +14,11 @@ import type {
   WorkbookMap,
 } from '../../../src/documents/types.ts';
 
+/** A day that stays, so that no test turns out otherwise in another year. */
+export const TODAY = '2026-12-24';
+
 export async function openBook(bytes: Buffer, name = 'book.xlsx'): Promise<Book> {
-  const opened = await open(bytes, { name });
+  const opened = await open(bytes, name, { today: TODAY });
   return 'book' in opened ? opened.book : assert.fail('it is a workbook');
 }
 export const tagOf = (bytes: Buffer): string => createHash('sha256').update(bytes).digest('hex');
@@ -43,7 +46,7 @@ export const ask = async (bytes: Buffer, q: SheetQuery): Promise<QueryResult> =>
 
 /** What `doc.read` answers, and that it is never more than a model may get at once. */
 export async function readFile(bytes: Buffer, o: ReadArgs = {}, name = 'file'): Promise<DocResult> {
-  const opened = await open(bytes, { name });
+  const opened = await open(bytes, name, { today: TODAY });
   assert.ok('doc' in opened, 'it is a text and no table');
   const answer = await readDoc(opened.doc, tagOf(bytes), o);
   assert.ok(Buffer.byteLength(JSON.stringify(answer)) / 3.5 <= 4000, 'at most 4,000 tokens');

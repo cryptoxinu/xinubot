@@ -38,6 +38,8 @@ export interface Book {
   dates: '1900' | '1904';
   calc: 'auto' | 'manual';
   signed: boolean;
+  /** The day on which the file is read, by which a year of two digits lies ahead or not. */
+  today: string;
   entries: readonly SheetEntry[];
   tables: readonly NamedTable[];
   keeps: ReadonlySet<Kept>;
@@ -163,9 +165,13 @@ async function readTable(p: Package, part: string, sheet: string): Promise<Named
 }
 
 /** `hasOwnFlag`: an edit of ours asked for the full calculation, so what the app stored before it holds still (rule 9). */
-export async function openWorkbook(p: Package, main: string, o: { hasOwnFlag: boolean }): Promise<Book> {
+export async function openWorkbook(
+  p: Package,
+  main: string,
+  { today, hasOwnFlag }: { today: string; hasOwnFlag: boolean },
+): Promise<Book> {
   const said = await readMain(p, main);
-  const facts = { ...said, recalculate: said.recalculate && !o.hasOwnFlag };
+  const facts = { ...said, recalculate: said.recalculate && !hasOwnFlag };
   if (facts.sheets.length === 0) throw broken('it has no sheet');
   const parts = new Map(p.relations(main).map((r) => [r.id, r]));
   const entries = facts.sheets.map(({ name, state, rel }): SheetEntry => {
@@ -194,6 +200,7 @@ export async function openWorkbook(p: Package, main: string, o: { hasOwnFlag: bo
   const read = new Map<string, Promise<Sheet>>();
   return {
     kind: keeps.has('macros') ? 'xlsm' : 'xlsx',
+    today,
     dates: facts.from1904 ? '1904' : '1900',
     calc: facts.manual ? 'manual' : 'auto',
     signed: names.some((n) => n.startsWith('_xmlsignatures/')),

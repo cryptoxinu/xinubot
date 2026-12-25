@@ -110,6 +110,12 @@
       "maxLength": 30,
       "examples": ["tsk_01JZ0000000000000000000000"]
     },
+    "TaskRunId": {
+      "type": "string",
+      "pattern": "^trn_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["trn_01JZ0000000000000000000000"]
+    },
     "RecordId": {
       "type": "string",
       "pattern": "^rec_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -325,6 +331,7 @@
         "house_no_answer",
         "house_refused",
         "house_not_home",
+        "house_too_late",
         "vault_unavailable",
         "intake_missed",
         "needs_device"

@@ -67,15 +67,15 @@ export async function carryOut(
   request: Extract<Request, { work: Work }>,
   bytesOf: (name: InputName) => Buffer,
 ): Promise<Done> {
-  const { work, files } = request;
-  const read = (name: InputName): { bytes: Buffer; given: Given } => {
+  const { work, files, today } = request;
+  const read = (name: InputName): ReturnType<Read> => {
     const given = files[name];
     if (given === undefined) throw new DocFault('invalid_argument', `the ${name} file is missing`);
     const bytes = bytesOf(name);
     if (bytes.length === 0) throw broken('it is empty');
     if (bytes.length > LIMITS.placeBytes)
       throw new DocFault('too_large', `the file is larger than ${LIMITS.placeBytes / 1024 / 1024} MB`);
-    return { bytes, given };
+    return { bytes, given, today };
   };
   if (work.is === 'check') return check(work.change, request.stated ?? { manifest: [] }, read);
   const done = await write(work.change, read);
@@ -87,9 +87,9 @@ export async function carryOut(
   return done;
 }
 
-type Read = (name: InputName) => { bytes: Buffer; given: Given };
-const opened = async ({ bytes, given }: ReturnType<Read>, separator?: Separator): Promise<Opened> =>
-  open(bytes, given, separator);
+type Read = (name: InputName) => { bytes: Buffer; given: Given; today: string };
+const opened = ({ bytes, given, today }: ReturnType<Read>, separator?: Separator): Promise<Opened> =>
+  open(bytes, given.name, { ...given, today, separator });
 const TO_SIGN = 'Nothing was signed. The signature and its date are for the owner to fill in.';
 const json = (value: object): JsonObject => value as JsonObject;
 

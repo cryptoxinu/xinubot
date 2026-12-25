@@ -1,8 +1,8 @@
+import { type AsideKind, asidesOf, isPlaceholder, lookOf, type Look } from './asides.ts';
 import { type Column, inspect } from './columns.ts';
 import { dateText } from './dates.ts';
-import type { Grid, Value } from './grid.ts';
+import type { Grid } from './grid.ts';
 import { LIMITS, tooLarge, wrong } from './limits.ts';
-import { numberText } from './numbers.ts';
 import {
   type Range,
   cellsOf,
@@ -15,8 +15,8 @@ import {
   placeText,
   rangeText,
 } from './refs.ts';
-import { listed, plural } from './telling.ts';
-import { signOf, totalsOf } from './totals.ts';
+import { plural } from './telling.ts';
+import { type Totals, totalsOf } from './totals.ts';
 import type { Reading, TableInfo, TableRef } from './types.ts';
 import type { SumCheck } from './xlsx/check.ts';
 import type { Book, NamedTable, Sheet } from './xlsx/workbook.ts';
@@ -30,18 +30,45 @@ export interface Table {
   headerRows: number;
   /** Its columns from left to right. A name that comes twice has a number behind it. */
   names: string[];
-  /** The rows of data by their place in the grid. */
+  /** The rows of data by their place in the grid, with those of which that is not sure (`unsure`). */
   rows: number[];
   totals: 'none' | 'marked' | 'maybe';
   /** The places of the rows that are totals, by the file or by their numbers. They are not among `rows`. */
   totalRows: number[];
   /** Rows of `rows` that look like a total without a proof. */
   maybeRows: number[];
-  /** What was guessed or left out when the table was found, and what is known beside it. */
+  /** Rows of `rows` that may be no data, and what is more likely of them. */
+  unsure: Unsure[];
+  /** Totals of a kind that comes again and again. Who asks for one kind, or for each apart, counts nothing twice. */
+  kinds: ReadonlySet<number>;
+  /** The columns, from 0, in which a total says what it is, by its row. */
+  signs: ReadonlyMap<number, readonly number[]>;
+  /** Whether a row looks like a total by its words or by a name that is missing, and not by its numbers alone. */
+  isSaid: Totals['isSaid'];
+  /** The rows that can be the sum of others of their group in an answer, and whether that is likely. */
+  among: Totals['among'];
+  /** Rows of an answer that equal some rows beside them, by any name, and what a row is called. */
+  beside: Totals['beside'];
+  wide: Totals['wide'];
+  nameOf: Totals['nameOf'];
+  /** Rows among those of the table that are surely no data, as units below the names. They are not among `rows`. */
+  asides: ReadonlyMap<AsideKind, readonly number[]>;
+  /** Rows that go on below a blank row, or below the end of a named table. Their data is among `rows`. */
+  below: Range[];
+  /** What was guessed when the table was found and can change every answer. */
   doubts: string[];
   notes: string[];
   /** What the column at this place holds. All of its cells are read when it is asked for first. */
   column(i: number): Column;
+}
+
+/** Rows of one kind that may be no data. */
+export interface Unsure {
+  kind: AsideKind | 'total' | 'below';
+  /** Places in the grid, from the top to the bottom. */
+  rows: number[];
+  /** It is more likely that they are none, so an answer goes without them unless the question says otherwise. */
+  isOut: boolean;
 }
 
 /** Rows at the top that are looked at for a header. */
@@ -85,15 +112,6 @@ export function blocksOf(grid: Grid, skip: readonly Range[]): Range[] {
   return out.sort((a, b) => a.top - b.top || a.left - b.left);
 }
 
-type Look = 'none' | 'word' | 'value';
-/** A word can stand in a header. A text that is a number or a day, as in a CSV, cannot. */
-const lookOf = (v: Value): Look =>
-  v.kind === 'empty'
-    ? 'none'
-    : v.kind !== 'text' || numberText(v.text) !== null || dateText(v.text) !== null
-      ? 'value'
-      : 'word';
-
 interface TopRow {
   row: number;
   looks: Look[];
@@ -133,8 +151,6 @@ function isSteps(grid: Grid, block: Range, r: TopRow): boolean {
 interface Header {
   top: number;
   rows: number;
-  /** The row below may be a second one with names. */
-  isUnsure: boolean;
 }
 /** The rows with the names of the columns, below a title if there is one. Null when nothing looks like it. */
 function headerOf(grid: Grid, block: Range): Header | null {
@@ -156,7 +172,6 @@ function headerOf(grid: Grid, block: Range): Header | null {
   const isOver = grid.merges.some(
     (m) => m.top === first.row && m.bottom === first.row && m.right > m.left && isIn(block, m.top, m.left),
   );
-  let isUnsure = false;
   if (
     second !== undefined &&
     third !== undefined &&
@@ -168,13 +183,12 @@ function headerOf(grid: Grid, block: Range): Header | null {
     // Else a record of words below a name that is missing looks the same.
     const gaps = first.looks.some((l, i) => l === 'none' && second.looks[i] !== 'none');
     if (first.words > 0 && first.values === 0 && (isOver || (gaps && !isHeader(first))))
-      return { top: first.row, rows: 2, isUnsure };
-    isUnsure = gaps;
+      return { top: first.row, rows: 2 };
   }
   if (!isHeader(first)) return null;
   // One column of texts over nothing but texts is a list and has no name.
   const body = rows.slice(at + 1);
-  return width === 1 && body.every((r) => r.values === 0) ? null : { top: first.row, rows: 1, isUnsure };
+  return width === 1 && body.every((r) => r.values === 0) ? null : { top: first.row, rows: 1 };
 }
 
 /** The names of the columns. A merged cell above names each column under it, two rows are joined. */
@@ -211,7 +225,10 @@ const rowsIn = (grid: Grid, top: number, bottom: number, range: Range): number[]
 type Made = Pick<Table, 'id' | 'grid' | 'range' | 'kind' | 'headerRows'> & {
   marked?: number;
   readings?: readonly Reading[];
-  doubts?: readonly string[];
+  below?: readonly Range[];
+  /** The question itself says which rows are those of the table. */
+  isStated?: boolean;
+  isKept?: boolean;
 };
 function build(book: Book, o: Made): Table {
   const { grid, range, headerRows, marked = 0 } = o;
@@ -221,7 +238,14 @@ function build(book: Book, o: Made): Table {
     const known: Column[] = [];
     return (i) =>
       (known[i] ??= inspect({
-        ...{ grid, column: range.left + i, name: names[i] ?? '', rows: rows.length, isText },
+        ...{
+          grid,
+          column: range.left + i,
+          name: names[i] ?? '',
+          rows: rows.length,
+          isText,
+          today: book.today,
+        },
         cells: (call) => {
           for (const at of rows) {
             const cell = grid.findIn(at, range.left + i);
@@ -231,40 +255,123 @@ function build(book: Book, o: Made): Table {
         stated: o.readings?.find((r) => indexOf({ names, range }, r.column) === i),
       }));
   };
-  const body = rowsIn(grid, range.top + headerRows, range.bottom - marked, range);
-  const all = over(body);
+  const { below = [] } = o;
+  const isBelow = (at: number): boolean => grid.rowNumber(at) > range.bottom;
+  const all = [
+    ...rowsIn(grid, range.top + headerRows, range.bottom - marked, range),
+    ...below.flatMap((b) => rowsIn(grid, b.top, b.bottom, range)),
+  ];
+  const asides = asidesOf(grid, range, headerRows, all);
+  const unsure: Unsure[] = o.isStated === true ? [] : asides.unsure;
+  const aside = new Set([...asides.out.values()].flat());
+  const body = aside.size === 0 ? all : all.filter((at) => !aside.has(at));
   const table = { id: o.id, grid, range, kind: o.kind, headerRows, names };
   for (const r of o.readings ?? []) if (indexOf(table, r.column) < 0) throw unknown(table, r.column);
-  const { proven, maybe, named } = totalsOf({ grid, range, rows: body, names, column: all });
-  const without = new Set(proven);
-  const rows = proven.length === 0 ? body : body.filter((at) => !without.has(at));
+  const without = (rows: readonly number[], of: readonly number[]): readonly number[] => {
+    const set = new Set(of);
+    return set.size === 0 ? rows : rows.filter((at) => !set.has(at));
+  };
+  // Whatever is no record is no part of a sum either.
+  const records = without(
+    body,
+    unsure.flatMap((u) => (u.isOut ? u.rows : [])),
+  );
+  const first = over(records);
+  const { proven, likely, maybe, named, kinds, signs, ...of } = totalsOf({
+    grid,
+    range,
+    rows: records,
+    names,
+    column: first,
+    isKept: o.isKept === true,
+  });
+  const rows = [...without(body, proven)];
   const totalRows = [...proven, ...rowsIn(grid, range.bottom - marked + 1, range.bottom, range)];
-  const uneven = body.filter((at) => grid.uneven.has(grid.rowNumber(at))).length;
+  const maybeRows = [...likely, ...maybe].sort((a, b) => a - b);
+  // What a total says in a column of days is no part of what the column holds.
+  const sure = proven.length + likely.length === 0 ? records : without(records, [...proven, ...likely]);
+  const more = without(sure.filter(isBelow), maybe);
+  if (likely.length > 0) unsure.push({ kind: 'total', rows: likely, isOut: true });
+  if (maybe.length > 0) unsure.push({ kind: 'total', rows: maybe, isOut: false });
+  if (more.length > 0) unsure.push({ kind: 'below', rows: [...more], isOut: false });
   return {
-    ...{ ...table, rows, totalRows, maybeRows: maybe },
-    totals: maybe.length > 0 ? 'maybe' : totalRows.length > 0 ? 'marked' : 'none',
-    // What a total says in a column of days is no part of what the column holds.
-    column: proven.length === 0 ? all : over(rows),
-    doubts: [
-      ...(o.doubts ?? []),
-      ...(uneven === 0
-        ? []
-        : [
-            `${plural(uneven, 'line has', 'lines have')} more or fewer fields than the others, so a value there can stand under a wrong name.`,
-          ]),
-    ],
-    notes:
-      named.length === 0
+    ...{
+      ...table,
+      rows,
+      totalRows,
+      maybeRows,
+      unsure,
+      signs,
+      ...{ isSaid: of.isSaid, among: of.among, beside: of.beside, wide: of.wide, nameOf: of.nameOf },
+      asides: asides.out,
+      below: [...below],
+    },
+    kinds: new Set(kinds),
+    totals: maybeRows.length > 0 ? 'maybe' : totalRows.length > 0 ? 'marked' : 'none',
+    column: sure === records ? first : over(sure),
+    doubts: isHeaderless(grid, table, records, first)
+      ? [
+          `1 row, ${rowText({ grid, range }, grid.placeOf(range.top))}, was taken for the names of the columns, and its words come again below. If it is a record, give {sheet, range, headerRows: 0}.`,
+        ]
+      : [],
+    notes: [
+      ...[...asides.out].map(
+        ([kind, rows]) =>
+          `${plural(rows.length, 'row')} left out: ${rowsText({ grid, range }, rows)}. ${IS[kind](rows.length)}.`,
+      ),
+      ...(named.length === 0
         ? []
         : [
             `${plural(named.length, 'row')} with "total" in a longer name ${named.length === 1 ? 'is' : 'are'} the sum of nothing here and count${named.length === 1 ? 's' : ''} as data: ${rowsText({ grid, range }, named)}.`,
-          ],
+          ]),
+    ],
   };
 }
+const is = (one: string, many: string) => (n: number) => (n === 1 ? `It ${one}` : `They ${many}`);
+/** What rows that are no data are, as a sentence. */
+export const IS: Record<AsideKind, (n: number) => string> = {
+  units: is('says what the columns count', 'say what the columns count'),
+  names: is('repeats the names of the columns', 'repeat the names of the columns'),
+  remark: is('is a remark below the table', 'are remarks below the table'),
+  heading: is('is a heading over a part of the rows', 'are headings over parts of the rows'),
+  line: is('is a line of signs', 'are lines of signs'),
+};
+/** With texts alone nothing tells names from a first record, but that its words come again. */
+function isHeaderless(
+  grid: Grid,
+  t: { names: readonly string[]; range: Range; headerRows: number },
+  rows: readonly number[],
+  column: (i: number) => Column,
+): boolean {
+  if (t.headerRows !== 1 || rows.length < 2 || t.names.some((_, i) => column(i).info.type !== 'text'))
+    return false;
+  return t.names.some((name, i) => {
+    const own = name.trim().toLowerCase();
+    return rows.some(
+      (at) =>
+        grid
+          .textOf(grid.findIn(at, t.range.left + i))
+          ?.trim()
+          .toLowerCase() === own,
+    );
+  });
+}
 
-const named = (book: Book, grid: Grid, t: NamedTable, readings: readonly Reading[] = []): Table =>
+/** How a question wants the table read: `isKept`, that every total counts. */
+interface How {
+  readings?: readonly Reading[];
+  isKept?: boolean;
+}
+const named = (
+  book: Book,
+  grid: Grid,
+  t: NamedTable,
+  below: readonly Range[],
+  { readings = [], isKept = false }: How = {},
+): Table =>
   build(book, {
     ...{
+      below,
       id: t.name,
       grid,
       range: t.range,
@@ -272,6 +379,7 @@ const named = (book: Book, grid: Grid, t: NamedTable, readings: readonly Reading
       headerRows: t.headerRows,
       marked: t.totalsRows,
       readings,
+      isKept,
     },
   });
 
@@ -285,37 +393,38 @@ export interface Found {
 interface Place {
   range: Range;
   headerRows: number;
-  doubts: string[];
+  below: Range[];
 }
 
-/** The blocks of a sheet that are tables, by their place and header. */
-function foundIn(book: Book, grid: Grid): { ranges: Place[]; loose: Range[] } {
-  const own = book.tables.filter((t) => t.sheet === grid.name).map((t) => t.range);
-  const blocks = blocksOf(grid, own).map((block) => ({ block, header: headerOf(grid, block) }));
+/** The blocks of a sheet that are tables, by their place and header, and what lies below each named table. */
+function foundIn(
+  book: Book,
+  grid: Grid,
+): { ranges: Place[]; loose: Range[]; belowNamed: Map<string, Range[]> } {
+  const own = book.tables.filter((t) => t.sheet === grid.name);
+  const blocks = blocksOf(
+    grid,
+    own.map((t) => t.range),
+  ).map((block) => ({ block, header: headerOf(grid, block) }));
   const ranges: Place[] = [];
   const isMore = new Set<Range>();
+  /** The rows that go on below, without names that come again. */
+  const goesOn = (range: Range, headerRow: number, all: typeof blocks): Range[] => {
+    const { more, seen } = continued(grid, range, headerRow, all);
+    for (const b of seen) isMore.add(b);
+    return more;
+  };
+  const belowNamed = new Map(
+    own.map((t) => [
+      t.name,
+      t.headerRows === 0 ? [] : goesOn(t.range, t.range.top + t.headerRows - 1, blocks),
+    ]),
+  );
   blocks.forEach(({ block, header }, i) => {
     if (header === null || isMore.has(block)) return;
     const range = { ...block, top: header.top };
-    const names = rowTexts(grid, range, header.top + header.rows - 1);
-    const below = continued(grid, range, names, blocks.slice(i + 1));
-    for (const b of below) isMore.add(b);
-    const rows = below.reduce((n, b) => n + rowsIn(grid, b.top, b.bottom, b).length, 0);
-    ranges.push({
-      ...{ range, headerRows: header.rows },
-      doubts: [
-        ...(header.isUnsure
-          ? [
-              `1 row, ${rowsText({ grid, range }, [grid.placeOf(header.top + 1)])}, may be a second row of names. It counts as data; give {sheet, range, headerRows: 2} if it is one.`,
-            ]
-          : []),
-        ...(below.length === 0
-          ? []
-          : [
-              `${plural(rows, 'row')} below a blank row ${rows === 1 ? 'goes' : 'go'} on in the same columns and ${rows === 1 ? 'is' : 'are'} not in this table: ${listed(below.map(rangeText))}. Give {sheet, range, headerRows} to take all.`,
-            ]),
-      ],
-    });
+    const below = goesOn(range, header.top + header.rows - 1, blocks.slice(i + 1));
+    ranges.push({ range, headerRows: header.rows, below });
   });
   const loose = blocks.flatMap(({ block, header }) => {
     if (header !== null || isMore.has(block)) return [];
@@ -325,19 +434,21 @@ function foundIn(book: Book, grid: Grid): { ranges: Place[]; loose: Range[] } {
     });
     return hasNumber ? [block] : [];
   });
-  return { ranges, loose };
+  return { ranges, loose, belowNamed };
 }
-const rowTexts = (grid: Grid, range: Range, row: number): string =>
-  topRow(grid, range, row).texts.join('\u0000').toLowerCase();
 
-/** The blocks below a table that go on with it: in its columns, and without names that are surely names. */
+/**
+ * The blocks below a table that go on with it: in its columns, and without names that are surely names. `seen`: those
+ * that belong to it in any way, a remark too.
+ */
 function continued(
   grid: Grid,
   range: Range,
-  names: string,
+  headerRow: number,
   below: readonly { block: Range; header: Header | null }[],
-): Range[] {
-  const out: Range[] = [];
+): { more: Range[]; seen: Range[] } {
+  const [more, seen]: [Range[], Range[]] = [[], []];
+  const names = topRow(grid, range, headerRow).texts.map((t) => t.toLowerCase());
   for (const { block, header } of below) {
     if (block.top <= range.bottom || block.left > range.right || block.right < range.left) continue;
     if (block.left < range.left || block.right > range.right) break;
@@ -345,17 +456,50 @@ function continued(
       topRow(grid, block, block.top + i),
     );
     const hasValues = rows.some((r) => r.values > 0);
-    const isAgain = header !== null && rowTexts(grid, { ...range, top: header.top }, header.top) === names;
-    // Names over values are the names of another table.
-    if (header !== null && hasValues && !isAgain) break;
-    const isTotal =
-      block.top === block.bottom && rows[0]?.texts.some((text) => signOf(text)?.isSure === true) === true;
-    const isNarrow = (block.right - block.left + 1) * 2 < range.right - range.left + 1;
-    // A total or a remark under a table is no row of it.
-    if (isTotal || (isNarrow && !hasValues)) continue;
-    out.push(block);
+    // One text alone under a table of several columns is a remark and no row of it.
+    if (!hasValues && block.left === block.right && range.right > range.left) {
+      seen.push(block);
+      continue;
+    }
+    const top = header === null ? null : topRow(grid, { ...range, top: header.top }, header.top);
+    const isAgain = top !== null && top.texts.every((t, i) => t.toLowerCase() === names[i]);
+    // Names over values are the names of another table, unless they look like a record.
+    if (
+      header !== null &&
+      top !== null &&
+      hasValues &&
+      !isAgain &&
+      !isRecord(grid, range, headerRow, header, top, names)
+    )
+      break;
+    seen.push(block);
+    const from = isAgain && header !== null ? header.top + header.rows : block.top;
+    if (from <= block.bottom) more.push({ ...block, top: from });
   }
-  return out;
+  return { more, seen };
+}
+/** Whether the words at the top of a block are rather a record of the table above it than names of their own. */
+function isRecord(
+  grid: Grid,
+  range: Range,
+  headerRow: number,
+  header: Header,
+  top: TopRow,
+  names: readonly string[],
+): boolean {
+  const words = top.texts.map((t) => t.toLowerCase());
+  if (header.rows > 1 || words.some((w, i) => w !== '' && w === names[i])) return false;
+  if (top.texts.some((t) => isPlaceholder(t))) return true;
+  // A word that stands in the same column of the table, as the name of a region.
+  for (let row = headerRow + 1; row <= Math.min(range.bottom, headerRow + 1000); row++)
+    for (let i = 0; i < words.length; i++) {
+      const cell = words[i] === '' ? -1 : grid.find(row, range.left + i);
+      if (cell >= 0 && grid.textOf(cell)?.trim().toLowerCase() === words[i]) return true;
+    }
+  // Names are written as the names above are.
+  const isBig = (t: string): boolean => /^\P{L}*\p{Lu}/u.test(t);
+  const own = topRow(grid, range, headerRow).texts.filter((t) => /\p{L}/u.test(t));
+  return own.every(isBig) && !top.texts.filter((t) => t !== '').every((t) => isBig(t) && t.length > 1);
 }
 const idOf = (grid: Grid, range: Range): string => placeText(grid.name, rangeText(range));
 
@@ -364,7 +508,9 @@ export function tablesOf(book: Book, sheet: Sheet): Found {
   const found = foundIn(book, grid);
   return {
     tables: [
-      ...book.tables.filter((t) => t.sheet === grid.name).map((t) => named(book, grid, t)),
+      ...book.tables
+        .filter((t) => t.sheet === grid.name)
+        .map((t) => named(book, grid, t, found.belowNamed.get(t.name) ?? [])),
       ...found.ranges.map((f) => build(book, { ...f, id: idOf(grid, f.range), grid, kind: 'found' })),
     ],
     loose: found.loose,
@@ -375,12 +521,7 @@ export function tablesOf(book: Book, sheet: Sheet): Found {
  * The table that a question names: by its id from the map, or by a range of its own. Its sums are checked first, because
  * a total is known by what it adds up.
  */
-export async function tableBy(
-  book: Book,
-  ref: TableRef,
-  check: SumCheck,
-  readings: readonly Reading[] = [],
-): Promise<Table> {
+export async function tableBy(book: Book, ref: TableRef, check: SumCheck, how: How = {}): Promise<Table> {
   const missing = (id: string): Error =>
     wrong(`there is no table "${id}". Use an id from sheet.describe, or give {sheet, range, headerRows}`);
   if (typeof ref !== 'string') {
@@ -397,14 +538,23 @@ export async function tableBy(
       throw tooLarge(`the range has more than ${LIMITS.rangeCells} cells. Give a smaller one`);
     await check.check(grid, range);
     const { headerRows } = ref;
-    return build(book, { id: idOf(grid, range), grid, range, kind: 'found', headerRows, readings });
+    return build(book, {
+      id: idOf(grid, range),
+      grid,
+      range,
+      kind: 'found',
+      headerRows,
+      ...how,
+      isStated: true,
+    });
   }
   const own = book.tables.find((t) => t.name.toLowerCase() === ref.toLowerCase());
   if (own !== undefined) {
     const sheet = await book.sheet(own.sheet);
     if (sheet !== null) {
-      await check.check(sheet.grid, own.range);
-      return named(book, sheet.grid, own, readings);
+      const below = foundIn(book, sheet.grid).belowNamed.get(own.name) ?? [];
+      await check.check(sheet.grid, spanOf(own.range, below));
+      return named(book, sheet.grid, own, below, how);
     }
   }
   const place = parsePlace(ref);
@@ -413,10 +563,15 @@ export async function tableBy(
   const { grid } = sheet;
   const f = foundIn(book, grid).ranges.find((x) => idOf(grid, x.range) === ref);
   if (f === undefined) throw missing(ref);
-  await check.check(grid, f.range);
-  return build(book, { ...f, id: ref, grid, kind: 'found', readings });
+  await check.check(grid, spanOf(f.range, f.below));
+  return build(book, { ...f, id: ref, grid, kind: 'found', ...how });
 }
 
+/** A table with what goes on below it. */
+export const spanOf = (range: Range, below: readonly Range[]): Range => ({
+  ...range,
+  bottom: Math.max(range.bottom, ...below.map((b) => b.bottom)),
+});
 const sheetsText = (book: Book): string =>
   `The sheets are ${book.entries
     .slice(0, 20)
@@ -466,4 +621,32 @@ export function rowsText(
   const more = rows.length - most;
   const first = rows.slice(0, most).map((at) => rowText(t, at));
   return `${first.join(mark)}${more > 0 ? ` and ${more} more` : ''}`;
+}
+
+const WHAT: Record<AsideKind, [one: string, many: string]> = {
+  units: ['a row of units', 'rows of units'],
+  names: ['a second row of names', 'more rows of names'],
+  remark: ['a remark below the table', 'remarks below the table'],
+  heading: ['a heading over a part of the rows', 'headings over parts of the rows'],
+  line: ['a line', 'lines'],
+};
+/** What rows can be that are not surely data, and what was done with them. */
+export function unsureText(t: Pick<Table, 'grid' | 'range' | 'kind'>, u: Unsure): string {
+  const isOne = u.rows.length === 1;
+  const [n, was] = [plural(u.rows.length, 'row'), isOne ? 'was' : 'were'];
+  const done = `${was} ${u.isOut ? 'left out' : 'counted'}: ${rowsText(t, u.rows)}.`;
+  switch (u.kind) {
+    case 'total':
+      return u.isOut
+        ? `${n} ${isOne ? 'looks like a total' : 'look like totals'} of other rows and ${done}`
+        : `${n} can be a sum of others and ${done}`;
+    case 'below':
+      return `${n} below ${t.kind === 'named' ? 'the end of the named table' : 'a blank row'} ${done}`;
+    case 'units':
+    case 'names':
+    case 'remark':
+    case 'heading':
+    case 'line':
+      return `${n} can be ${WHAT[u.kind][isOne ? 0 : 1]} and no data, and ${done}`;
+  }
 }

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import type { Host } from '../../src/host.ts';
-import type { FilesPlace } from '../../src/documents/index.ts';
+import type { PurgePlace } from '../../src/ports.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
@@ -22,7 +22,7 @@ const GUESTS = oneSheet([
 
 async function lab(t: TestContext) {
   const index = new IndexDouble();
-  const places: [Host, FilesPlace][] = [];
+  const places: [Host, PurgePlace][] = [];
   const x = await documentTools(t, { search: () => index, places: (...at) => void places.push(at) });
   const [given] = places;
   const [host, place] = given ?? assert.fail();
@@ -88,6 +88,17 @@ test('index.entries: the file with its heads comes first, then its rows, once fo
   assert.equal(rows().length, 1);
   const here = { space: SPACE, thread: w.run.threadId };
   assert.deepEqual([index.find('Ada', here).length, index.find('Cleo', here).length], [0, 1]);
+});
+
+test('index.entries: when the search has let go of them, they are given again to who uses the file', async (t) => {
+  const { x, index, describes } = await lab(t);
+  const w = await x.p.atWork();
+  await x.placed(w, 'guests.xlsx', GUESTS);
+  await describes(w, 'guests.xlsx');
+  assert.equal(index.whole.size, 1);
+  index.whole.clear();
+  await describes(w, 'guests.xlsx');
+  assert.equal(index.whole.size, 1);
 });
 
 test('index.entries: what does not fit is said, in batches of 100, and a long table is found by its heads only', async (t) => {
@@ -249,10 +260,12 @@ test('index.scope: a purge while a file is read or its entries are given leaves 
   await used();
   const [hit = assert.fail()] = await place.find('GUESTS');
   assert.deepEqual([[hit.ref], hit.preview], [ids(), 'guests.xlsx']);
-  assert.match((await place.read([hit.ref]))[0]?.text ?? '', /files\/guests\.xlsx/);
+  assert.match((await place.read?.([hit.ref]))?.[0]?.text ?? '', /files\/guests\.xlsx/);
   assert.deepEqual(await place.find('nobody'), []);
+  // Part of a word is no hit, and a word that is too short to mean one thing is not looked for.
+  assert.deepEqual([await place.find('guest'), await place.find('in')], [[], []]);
   const thread = String(rows()[0]?.['thread_id']);
-  assert.deepEqual((await place.derived([thread])).items, [hit]);
+  assert.deepEqual((await place.derived?.([thread]))?.items, [hit]);
   await purge();
   assert.deepEqual([rows(), index.whole.size], [[], 0]);
 });

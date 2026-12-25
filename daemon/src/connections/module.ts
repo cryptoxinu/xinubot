@@ -2,7 +2,7 @@ import { registerSystemJob } from '../engine/module.ts';
 import { mountAccounts } from '../gateway/routes/accounts.ts';
 import type { DaemonModule } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import type { Store, Tx } from '../store/index.ts';
+import type { Store } from '../store/index.ts';
 import { Bundles } from './bundle.ts';
 import { Calls } from './calls.ts';
 import { namedOfConnections } from './disowned.ts';
@@ -67,7 +67,7 @@ export function connectionsModule(o: {
       const views = new Views({
         ...{ attempts: flow.attempts, health, clock },
         bots: (r) =>
-          (h.optional('botList')?.list(r as Tx) ?? [])
+          (h.optional('botList')?.list(r) ?? [])
             .filter((b) => b.state === 'active')
             .map(({ slug, spaces }) => ({ slug, spaces })),
         device(r, id) {

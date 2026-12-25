@@ -35,25 +35,28 @@ test('real: the failed banks are counted, sorted and grouped by their days, whic
     ask(bytes, { table, where: [{ field: 'Closing Date', op: 'gte', value: '1-Jan-12' }] }),
     /holds days/,
   );
-  // Its letters are a guess, and each answer says so.
-  assert.equal(since.exact, false);
+  // Its letters are those of nearly every old file of the West: said, and no doubt.
+  assert.equal(since.exact, true);
   assert.match(since.notes.join(), /Windows-1252, which decides 7 special letters/);
 });
 
-test('real: receipts with totals at five levels: those that the numbers prove are left out, the others are asked about', async () => {
+test('real: receipts with totals at five levels: those that the numbers prove are left out, the others too with a word', async () => {
   const bytes = real('treasury-receipts-2024-09.csv');
   const [t] = await tablesIn(bytes);
   const table = t?.id ?? '';
   const measures = [{ fn: 'sum' as const, column: 'current_fytd_net_rcpt_amt', as: 's' }];
   // The parts of the income taxes are not in the file, so neither they nor the whole can be proved. The two last rows
   // part the whole in another way.
-  await refuses(
-    ask(bytes, { table, measures }),
-    /A6:F6, A56:F56, A57:F57, A58:F58 of .* look like totals of other rows, and the numbers do not prove it/,
+  const plain = await ask(bytes, { table, measures });
+  assert.equal(plain.exact, false);
+  assert.match(
+    plain.notes.join(),
+    /4 rows look like totals of other rows and were left out: A6:F6, A56:F56, A57:F57, A58:F58\. With them, "s" is/,
   );
   const r = await ask(bytes, { table, measures, totals: 'leave_out' });
   // The total of the file, less the income taxes, of which only the total is there.
   assert.deepEqual(r.rows, [[{ n: '2492668656412.36' }]]);
+  assert.deepEqual(plain.rows, r.rows);
   assert.match(r.notes.join(), /13 total rows left out/);
   assert.deepEqual([r.exact, r.leftOut.count], [false, 14], 'a cell with the word "null" is no number');
 });

@@ -10,10 +10,10 @@ import { verifyText } from '../../src/documents/verify-text.ts';
 import { packageSide } from '../../src/documents/verify.ts';
 import { makeDeck, makeWord, para, run, table } from '../fixtures/workbooks/docs.ts';
 import { writeZip } from '../fixtures/workbooks/zip.ts';
-import { readFile } from './support/books.ts';
+import { TODAY, readFile } from './support/books.ts';
 
 const docOf = async (bytes: Buffer): Promise<Doc> => {
-  const opened = await open(bytes, { name: 'a.docx' });
+  const opened = await open(bytes, 'a.docx', { today: TODAY });
   return 'doc' in opened ? opened.doc : assert.fail('it is a text');
 };
 /** Changes a file and has the change checked. Gives the file with what was told of it. */

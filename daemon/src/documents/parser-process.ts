@@ -18,6 +18,7 @@ import {
 import { dirname, join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
 import type { JobResult, SandboxRunner, Used } from '../tools/shell/runner.ts';
 import { DocFault, ENTRY_CAPS, FAULT_CODES, type FaultCode, KINDS, LIMITS, PARSER_LIMITS } from './limits.ts';
 import type { EntryDraft } from './entries.ts';
@@ -109,6 +110,7 @@ export type ParserLimits = { [K in keyof typeof PARSER_LIMITS]: number };
 export interface ParserParts {
   /** The data folder. */
   folder: string;
+  clock: Clock;
   sandbox: () => SandboxRunner | Promise<SandboxRunner>;
   /** Whether an edit of ours set the flag for a full calculation in the file with this digest. */
   isOurFlag?: (tag: string) => boolean;
@@ -218,7 +220,8 @@ export class ParserProcess {
         given[name] = { name: source.name, tag: copy.tag, ...(isOurs ? { hasOwnFlag: true } : {}) };
       }
       if (signal.aborted) throw stopped();
-      const request: Request = { files: given, ...asked };
+      const today = new Date(this.#p.clock.now()).toISOString().slice(0, 10);
+      const request: Request = { files: given, today, ...asked };
       writeFileSync(join(folder, REQUEST), JSON.stringify(request), { mode: 0o600 });
       const result = await this.#run(sandbox, folder, Object.keys(files) as InputName[], signal);
       try {

@@ -8,6 +8,8 @@ export const tokensOf = (value: unknown): number => textTokens(JSON.stringify(va
 const MAX_CELL = 600;
 export const short = (text: string, most = MAX_CELL): string =>
   text.length <= most ? text : `${text.slice(0, most)}… (${text.length - most} more characters)`;
+/** The end of a text that `short` has cut, with the word at the cut. */
+export const CUT = /\S*… \(\d+ more characters\)$/;
 
 /**
  * Where a long answer goes on. It names the file by its bytes, so that nobody reads the second half of another file.

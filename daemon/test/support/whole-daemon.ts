@@ -140,7 +140,11 @@ export function knowsModel(
 ): void {
   const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
     ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
-    ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
+    ...{
+      model: 'main',
+      role: 'primary',
+      ...(o.background === true && o.real === undefined ? { background: BACKGROUND } : {}),
+    },
   }));
   store.tx((tx) => {
     for (const s of [...first, ...(o.signIns ?? [])]) {

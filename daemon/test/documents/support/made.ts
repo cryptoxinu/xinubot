@@ -8,6 +8,7 @@ import { makePdf } from '../../../src/documents/make/pdf.ts';
 import type { NewFile } from '../../../src/documents/make/spec.ts';
 import { makeWord } from '../../../src/documents/make/word.ts';
 import { open } from '../../../src/documents/parse.ts';
+import { TODAY } from './books.ts';
 
 /** A new file of a kind, read back by the check that stands between it and the disk. */
 export async function madeFile(file: NewFile, isUntrusted = false): Promise<Buffer> {
@@ -25,7 +26,7 @@ export async function madeFile(file: NewFile, isUntrusted = false): Promise<Buff
         return makePdf(file.markdown);
     }
   })();
-  await checkMade(bytes, file, await open(bytes, { name: `new.${file.kind}` }));
+  await checkMade(bytes, file, await open(bytes, `new.${file.kind}`, { today: TODAY }));
   return bytes;
 }
 

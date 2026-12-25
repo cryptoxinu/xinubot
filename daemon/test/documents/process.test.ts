@@ -13,6 +13,7 @@ import {
   Unread,
 } from '../../src/documents/parser-process.ts';
 import type { SandboxRunner } from '../../src/tools/shell/runner.ts';
+import { FakeClock } from '../support/fake-clock.ts';
 import { ON_MAC, sandboxLab } from '../support/sandbox-lab.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { bookParts, oneSheet } from '../fixtures/workbooks/book.ts';
@@ -37,7 +38,7 @@ const BOOK = oneSheet([
 
 function lab(t: TestContext, sandbox: SandboxRunner, more: Partial<ParserParts> = {}) {
   const folder = tempRoot(t);
-  const parser = new ParserProcess({ folder, sandbox: () => sandbox, ...more });
+  const parser = new ParserProcess({ folder, clock: new FakeClock(), sandbox: () => sandbox, ...more });
   return {
     parser,
     ask: (
@@ -86,6 +87,18 @@ test('process: a file is read in a child that is given this file, its scratch an
     ask: { op: 'read', part: 'text' },
   });
   assert.equal(pdf.answer['text'], '[page 1] Hello');
+});
+
+test('process: whether a year of two digits lies ahead is judged by the clock of the daemon', async (t) => {
+  const bytes = csv('Item,Due\na,2-Nov-30\nb,3-Nov-30\n');
+  for (const [day, isExact] of [
+    ['2027-01-15', false],
+    ['2031-01-15', true],
+  ] as const) {
+    const clock = new FakeClock(Date.parse(day));
+    const { answer } = await lab(t, new PlainRunner(), { clock }).ask(bytes, { name: 'a.csv' });
+    assert.equal(answer['exact'], isExact, day);
+  }
 });
 
 test('process: a fault keeps its code and the digest, and what a parser cannot have said is not believed', async (t) => {

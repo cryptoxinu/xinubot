@@ -44,7 +44,7 @@ export function labOf(o: {
     placeOf: () => Promise.resolve({ state: 'own' }),
   } as unknown as FileParts;
   const journal = new EditJournal({ clock, store, blobs: () => blobs, newId: idMaker(clock) });
-  const parser = new ParserProcess({ folder: o.root, sandbox: () => new PlainRunner() });
+  const parser = new ParserProcess({ folder: o.root, clock, sandbox: () => new PlainRunner() });
   const editor = new DocumentEditor({
     ...{ files: () => parts, store, parser, journal, clock, workbooksChecked: true },
   });
