@@ -174,6 +174,10 @@ import XinuVerify
     #expect(door.callers == [next.key])
     #expect(await (restored.rePair != nil) == isProven)
     let answer = Task { await pairing.answer(match: true) }
+    // The key of the code stays on the list until the phone has given its answer.
+    try await eventually("it asks") {
+      await restored.seen.contains { $0.path == "/pair/status" }
+    }
     door.list([own])
     await restored.turn { $0.macSaysYes = true }
     await answer.value
