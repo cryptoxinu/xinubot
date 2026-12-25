@@ -55,7 +55,7 @@ const NOWHERE: PicturePlace = {
 };
 
 /** What a request holds of pictures, whatever the wire: base64 of each. */
-const imagesIn = (s: Seen): string[] =>
+export const imagesIn = (s: Seen): string[] =>
   s.blocks.flatMap((b) =>
     [...b.body.matchAll(/(?:"data":"|base64,)([A-Za-z0-9+/=]+)/g)].map((m) => m[1] ?? ''),
   );

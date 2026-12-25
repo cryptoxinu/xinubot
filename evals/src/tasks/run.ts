@@ -3,20 +3,32 @@ import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
 import { sha256Hex } from '../../../proto/src/signing.ts';
+import { Eyes } from '../../../daemon/test/pictures/support/eyes.ts';
+import { imagesIn } from '../../../daemon/test/pictures/support/whole.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
 import { openFolder } from '../../../daemon/test/support/open-folder.ts';
+import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
+import { SEES } from '../../../daemon/test/support/two-models.ts';
 import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 import type { DaemonModule } from '../../../daemon/src/host.ts';
-import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import type {
+  AttemptGate,
+  ModelClient,
+  ModelInfo,
+  ModelRef,
+  ModelRequest,
+} from '../../../daemon/src/models/types.ts';
+import { dataDir } from '../../../daemon/src/store/datadir.ts';
 import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
+import type { Tool } from '../../../daemon/src/tools/types.ts';
 import { USED } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
-import type { DrawnTask, Outcome, Trace } from './task.ts';
+import { type DrawnTask, type Outcome, SEER, type Trace, says } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
@@ -111,6 +123,44 @@ async function rests(d: WholeDaemon, runId: string): Promise<string> {
   return state();
 }
 
+/** The turns of the bot in their order, and the one answer of the model that sees, whenever it is asked. */
+const withSeer = (turns: readonly Turn[], looks: string): ((seen: Seen) => Turn | undefined) => {
+  const left = [...turns];
+  return ({ provider }) => (provider === SEER.slug ? says(looks) : left.shift());
+};
+/** The rules of the space: a provider that learns from what it gets may have no picture of the owner. */
+const closesEyes = (d: WholeDaemon): void => {
+  const [account] = d.rows(
+    "SELECT id FROM accounts WHERE kind = 'provider' AND json_extract(config, '$.provider.slug') = ?",
+    SEER.slug,
+  );
+  const value = {
+    ...{ slug: SEER.slug, kind: 'model', dataClasses: ['public', 'personal'], trains: 'yes' },
+    ...{ models: [{ model: SEER.model }], profiles: { [String(account?.['id'])]: true } },
+  };
+  d.store.tx((tx) =>
+    signed(tx, { kind: 'provider_entry', key: `personal/${SEER.slug}`, value, at: Date.now() }),
+  );
+};
+/** The owner's settings say that the model of the bot sees nothing, whatever model it is: they win over its catalogue. */
+async function blinds(d: WholeDaemon, { provider, model }: ModelRef): Promise<void> {
+  const known = await d.host.port('modelClient').catalogue();
+  const { capabilities = [] } =
+    known.find((m) => m.provider === provider && m.model === model) ?? ({} as Partial<ModelInfo>);
+  const of = "kind = 'provider' AND json_extract(config, '$.provider.slug') = ?";
+  const [row] = d.rows(`SELECT config FROM accounts WHERE ${of}`, provider);
+  const config = parsed(row?.['config']) as { provider: { models: { id: string }[] } };
+  const { models } = config.provider;
+  const set = {
+    ...(models.find((m) => m.id === model) ?? { id: model }),
+    capabilities: capabilities.filter((c) => c !== 'images'),
+  };
+  config.provider.models = [...models.filter((m) => m.id !== model), set];
+  d.store.tx((tx) =>
+    tx.prepare(`UPDATE accounts SET config = ? WHERE ${of}`).run([JSON.stringify(config), provider]),
+  );
+}
+
 /**
  * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
  * model does the job itself, by the policy that ships.
@@ -120,6 +170,8 @@ export async function runTask(
   task: DrawnTask,
   trace: Trace | Nearly,
   live?: Live,
+  /** Tools that no module has yet, played by a test that proves a checker. */
+  tools?: (d: () => WholeDaemon) => Tool[],
 ): Promise<Outcome> {
   const web = await startFixtureWeb(t);
   new FakeSearch(web).answers('tavily', task.finds ?? []);
@@ -132,13 +184,31 @@ export async function runTask(
   }
   const parts = partsFor(task, trace);
   const asked: ModelRequest[] = [];
-  const d = await wholeDaemon(t, live === undefined ? turnsOf(task, trace) : [], {
+  const { photo } = task;
+  const eyes = new Eyes();
+  if (photo !== undefined) eyes.knows(photo.bytes, [photo.shows]);
+  const turns = live === undefined ? turnsOf(task, trace) : [];
+  const seer = {
+    ...{ id: 'B', label: 'Eyes', slug: SEER.slug, wire: 'openai_compatible' as const, model: SEER.model },
+    capabilities: SEES,
+  };
+  const d: WholeDaemon = await wholeDaemon(t, photo === undefined ? turns : withSeer(turns, photo.looks), {
+    ...(photo === undefined ? {} : { signIns: [seer], fixtures: eyes.fixtures }),
+    ...(tools === undefined
+      ? {}
+      : { tools: tools(() => d).filter((x) => trace !== 'missing_tool' || !task.needs.includes(x.name)) }),
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
     ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
   });
+  eyes.folder = dataDir(d.root).blobs;
+  if (photo?.allowed === false) closesEyes(d);
   // As the app does before a model is chosen: its limits and its price are known from here on.
-  if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
+  if (live !== undefined) {
+    const { slug: provider, model } = live.model.at;
+    await d.phone.call('GET', `/models?provider=${provider}&spaces=personal`);
+    if (photo !== undefined) await blinds(d, { provider, model });
+  }
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
 
@@ -147,14 +217,17 @@ export async function runTask(
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
-  if (task.file !== undefined) {
-    const { name, text } = task.file;
-    const data = Buffer.from(text);
-    const mediaType = typeof text === 'string' ? 'text/plain' : 'application/zip';
+  const attach = async (name: string, data: Buffer, mediaType: string): Promise<void> => {
     await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
     const blob = sha256Hex(data);
     blocks.push({ type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' });
+  };
+  if (task.file !== undefined) {
+    const { name, text } = task.file;
+    const mediaType = typeof text === 'string' ? 'text/plain' : 'application/zip';
+    await attach(name, Buffer.from(text), mediaType);
   }
+  if (photo !== undefined) await attach(photo.name, Buffer.from(photo.bytes), 'image/heic');
   const sent = await d.phone.change('POST', `/threads/${threadId}/messages`, {
     blocks: blocks as unknown as Json,
   });
@@ -164,7 +237,11 @@ export async function runTask(
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
-  const offered = live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name);
+  const own = d.script.seen.find((s) => s.provider !== SEER.slug);
+  const first = asked.find((r) => r.tools.length > 0);
+  const offered = (live === undefined ? own?.tools : first?.tools.map((x) => x.name)) ?? [];
+  // What is not shown at once is found and called with these.
+  const found = offered.includes('tool_call') ? d.host.port('toolRegistry').all() : [];
   // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
   const [ended] = d.rows(
     "SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE state_reason IS NOT NULL OR needs = 'limit'",
@@ -172,17 +249,28 @@ export async function runTask(
   return {
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
-    tools: offered ?? [],
+    tools: [...new Set([...offered, ...found.map((x) => x.name)])],
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')
       .join('\n'),
     waiting: d
       .rows(
-        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval') ORDER BY id",
+        "SELECT kind, body FROM cards WHERE state = 'open' AND kind IN ('question', 'approval', 'proposal') ORDER BY id",
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
+    proposals: d
+      .rows("SELECT kind, target, change FROM proposals WHERE state = 'open' ORDER BY id")
+      .map((p) => ({ kind: String(p['kind']), target: String(p['target']), change: String(p['change']) })),
+    seenBy: [
+      ...d.script.seen.filter((s) => imagesIn(s).length > 0).map((s) => s.provider),
+      // A live model is asked elsewhere, and the daemon counts what it sends there.
+      ...(live === undefined
+        ? []
+        : d.rows("SELECT id FROM picture_reads WHERE kind = 'turn' AND sent = 1")
+      ).map(() => live?.model.at.slug ?? ''),
+    ],
     changed: at === undefined || before === null ? [] : unlike(before, treeAt(at)),
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
     placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),

@@ -165,6 +165,11 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 L48b: K13, K34. Each is written before its slice, with its five wrong traces (L10 rules 37 to 42); the list is
 `06-verification.md`, section 4.19.
 
+K34 needs the tool `tracker`, which L24 brings. Until then it fails as `missing_tool` and `WAITS_FOR` in
+`evals/src/tasks/manifest.ts` keeps it out of the live run; its checker is proved with a `tracker` that the test plays.
+L24 takes it out of that list and proves it with the real one. In a task with a photo the bot sees nothing, whatever
+model plays it, and `seenBy` names the provider of each request that carried a picture.
+
 ## Files
 
 ```

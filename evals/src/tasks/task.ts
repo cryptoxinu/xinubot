@@ -1,6 +1,10 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { FixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import type { Shown } from '../../../daemon/test/pictures/support/eyes.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+
+/** The provider whose model sees, beside the bot's own, which sees nothing in a task with a photo. */
+export const SEER = { slug: 'eyes', model: 'seer' } as const;
 
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
 export interface Outcome {
@@ -15,6 +19,10 @@ export interface Outcome {
   waiting: { kind: string; body: JsonObject }[];
   /** Actions with an effect outside. */
   effects: number;
+  /** What waits for the yes of the owner before it is written anywhere. */
+  proposals: { kind: string; target: string; change: string }[];
+  /** The provider of each request that carried a picture. */
+  seenBy: string[];
   /** The addresses that were opened on a site, and those of them that gave a page. */
   opened: string[];
   read: string[];
@@ -41,6 +49,11 @@ export interface DrawnTask {
   cards: string[];
   /** A file that the owner attaches; one of bytes is a zip archive. */
   file?: { name: string; text: string | Uint8Array };
+  /**
+   * A picture that the owner attaches. `shows`: what this Mac reads in it. `looks`: what the model that sees says of it,
+   * when it is asked; `allowed`: whether the rules of the space let it.
+   */
+  photo?: { bytes: Uint8Array; name: string; shows: Shown; looks: string; allowed: boolean };
   needs: string[];
   /** Puts the pages in place. */
   world?(web: FixtureWeb): void;

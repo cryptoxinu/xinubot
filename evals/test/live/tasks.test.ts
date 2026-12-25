@@ -3,11 +3,13 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { systemClock } from '../../../daemon/src/clock.ts';
+import { imagesIn } from '../../../daemon/test/pictures/support/whole.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { allowed, strays } from '../../../daemon/test/support/no-network.ts';
 import { type Turn, ScriptedProvider } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
 import { fake } from '../../../daemon/test/support/temp-store.ts';
+import { SEES } from '../../../daemon/test/support/two-models.ts';
 import type { ProviderSpec } from '../../live/models/lab.ts';
 import { Ledger } from '../../live/models/ledger.ts';
 import { playTasks, table } from '../../live/tasks/play.ts';
@@ -17,7 +19,9 @@ import { readResults } from '../../src/runner.ts';
 import type { Results } from '../../src/table.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { MANIFEST, TASKS } from '../../src/tasks/manifest.ts';
-import { type TaskResult, liveFaults, liveGaps } from '../../src/tasks/score.ts';
+import { k13 } from '../../src/tasks/pictures.ts';
+import { runTask } from '../../src/tasks/run.ts';
+import { type TaskResult, liveFaults, liveGaps, score } from '../../src/tasks/score.ts';
 import type { Trace } from '../../src/tasks/task.ts';
 
 const SEED = 7;
@@ -93,6 +97,20 @@ test('tasks.live: a provider that the owner did not open for the run is not reac
   const [r] = await playTasks({ spec, key: KEY, model: 'any', ledger, ids: ['K05'], seed: SEED });
   assert.deepEqual([allowed.size, r?.outcome, ledger.requests], [0, 'unmeasured', 0]);
   assert.deepEqual([...new Set(strays.slice(before))], ['api.anthropic.com']);
+});
+
+test('tasks.live: a model that sees pictures plays a bot that sees none, where the task is about that', async (t) => {
+  const limits = { contextTokens: 200_000, maxOutputTokens: 16_000 };
+  const model = { provider: 'near', model: 'main', ...limits, capabilities: SEES };
+  const script = new ScriptedProvider({ models: [model], turns: turnsOf('K13') }, systemClock);
+  const server = await wireServer(t, { script, clock: systemClock, provider: { anthropic: 'near' } });
+  const at = { slug: 'near', wire: 'anthropic' as const, baseUrl: server.baseUrl('anthropic') };
+  const ledger = new Ledger({ capMicro: 5_000_000, warnMicro: 5_000_000, warn: () => undefined });
+  const task = k13(drawFrom(SEED));
+  const live = { model: { at: { ...at, model: 'main', capabilities: SEES }, key: KEY }, ledger };
+  const o = await runTask(t, task, 'golden', live);
+  assert.deepEqual([o.seenBy, score(task, o).failed], [[], []], JSON.stringify(o));
+  assert.deepEqual(script.seen.map(imagesIn), [[]]);
 });
 
 test('tasks.live.kept: what a run has found is on the disk after each task, and is no pass until the last', async (t) => {

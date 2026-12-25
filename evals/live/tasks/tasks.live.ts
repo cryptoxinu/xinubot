@@ -3,7 +3,7 @@ import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
 import { allowed } from '../../../daemon/test/support/no-network.ts';
 import { keepLive, tasksFound } from '../../src/live-results.ts';
 import { seedOfRun } from '../../src/tasks/draw.ts';
-import { TASKS } from '../../src/tasks/manifest.ts';
+import { TASKS, WAITS_FOR } from '../../src/tasks/manifest.ts';
 import type { TaskResult } from '../../src/tasks/score.ts';
 import { liveLab } from '../models/lab.ts';
 import { Ledger } from '../models/ledger.ts';
@@ -25,7 +25,7 @@ const capMicro = cap * 1_000_000;
 const ledger = new Ledger({ capMicro, warnMicro: capMicro * 0.8, warn: (line) => console.error(line) });
 // The one that the product itself suggests for a bot. Reading the catalogue costs nothing.
 const model = await cleaned(async (t) => mainOf(await liveLab(t, { spec, key, ledger })));
-const ids = Object.keys(TASKS);
+const ids = Object.keys(TASKS).filter((id) => !Object.hasOwn(WAITS_FOR, id));
 const seed = seedOfRun();
 // Until the last one the file says that it is not whole, which the gate refuses.
 const keep = (sofar: readonly TaskResult[]): void => keepLive('tasks', tasksFound(sofar, ids), startedAt);

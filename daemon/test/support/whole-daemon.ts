@@ -109,7 +109,7 @@ export interface WholeDaemon {
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
 export interface RealModel {
-  at: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
+  at: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published' | 'capabilities'>;
   key: string;
   dayMicro: number;
 }
