@@ -54,7 +54,11 @@ enum GrantWords {
       grant.scope == .task ? "For this task only, and no longer than until \(end)" : "Until \(end)",
     ]
     if let uses = grant.maxUses { lines.append(uses == 1 ? "Once" : "At most \(uses) times") }
-    if let most = grant.perDay { lines.append("At most \(most) a day") }
+    if let most = grant.perDay {
+      lines.append("At most \(most) a day")
+    } else if grant.mandateId != nil, grant.maxUses == nil {
+      lines.append("Any number a day")
+    }
     if let most = grant.sameText {
       lines.append("The same text to at most \(most) \(most == 1 ? "person" : "people") a day")
     }

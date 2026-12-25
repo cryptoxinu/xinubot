@@ -77,12 +77,14 @@ struct SigningSheet: View {
     case .mandate(let sheets):
       ForEach(sheets) { sheet in
         let bot = bots.first { $0.slug == sheet.sheet.bot }?.name ?? sheet.sheet.bot
-        Text(MarkedText.attributed(MandateWords.title(sheet.offer, bot: bot))).exactly()
-          .font(Letters.seal).accessibilityAddTraits(.isHeader)
-        MandateContent(sheet: sheet, bot: bot, now: workspace.now()) { term, kind in
-          Binding(
-            get: { model.covers(term, kind) }, set: { model.set(term, kind, $0) })
-        }
+        Text(MarkedText.attributed(MandateWords.title(sheet.offer, bot: bot, now: workspace.now())))
+          .exactly().font(Letters.seal).accessibilityAddTraits(.isHeader)
+        MandateContent(
+          sheet: sheet, bot: bot, now: workspace.now(),
+          isOn: { term, kind in
+            Binding(get: { model.covers(term, kind) }, set: { model.set(term, kind, $0) })
+          },
+          setMost: { term, number in Task { await model.setMost(number, on: term) } })
       }
     }
   }
@@ -175,14 +177,19 @@ private struct DecisionContent: View {
     if let sheet = approval.selection {
       let name = bot?.name ?? content.bot
       if model.choice == .always {
-        Text(MarkedText.attributed("It goes on the list of what \(name) may do without asking"))
+        Text(MarkedText.attributed(Self.place(sheet, name)))
           .exactly().font(Letters.strong).accessibilityAddTraits(.isHeader)
         MandateContent(
           sheet: sheet, bot: name, now: now(), shownAbove: approval.term?.grant.grantId)
       } else if !approval.choices.contains(.always) {
         VStack(alignment: .leading, spacing: Space.s) {
-          Text(MarkedText.attributed("The list of what \(name) may do without asking is full."))
-            .exactly().font(Letters.note).foregroundStyle(Tint.quiet)
+          Text(
+            MarkedText.attributed(
+              sheet.sheet.everyday
+                ? "The list of what \(name) may do without asking is full."
+                : "The sheet of this work is full.")
+          )
+          .exactly().font(Letters.note).foregroundStyle(Tint.quiet)
           QuietButton("Take something off", .line, id: "signing.mandates") {
             model.dismiss()
             Task { await stage.perform(.open(surface: MandatesSurface.id, [:]), card: nil) }
@@ -236,7 +243,7 @@ private struct DecisionContent: View {
       Text("How long this counts").font(Letters.strong).accessibilityAddTraits(.isHeader)
       ForEach(model.standingChoices, id: \.self) { choice in
         ChoiceRow(
-          Text(Self.words(choice)), isChosen: model.choice == choice, on: .paper,
+          Text(words(choice)), isChosen: model.choice == choice, on: .paper,
           id: "signing.choice.\(choice.rawValue)"
         ) { model.choice = choice }
       }
@@ -263,6 +270,9 @@ private struct DecisionContent: View {
             }
           }
         }
+        if model.choice == .always, let term = approval.term {
+          MostADay(term: term) { number in Task { await model.setMost(number, on: term) } }
+        }
       }
     }
   }
@@ -271,9 +281,20 @@ private struct DecisionContent: View {
     SignedField(name: name, value: value)
   }
 
-  private static func words(_ choice: ApprovalDecision) -> LocalizedStringKey {
+  /// What the signed term counts for.
+  private static func place(_ offer: VerifiedOffer, _ bot: String) -> String {
+    switch (offer.offer.why, offer.sheet.everyday) {
+    case (.number, true): "It changes the number on the list of what \(bot) may do without asking"
+    case (.number, false): "It changes the number on the sheet of this work, and of no other"
+    case (_, true): "It goes on the list of what \(bot) may do without asking"
+    case (_, false): "It goes on the sheet of this work, and counts for no other"
+    }
+  }
+
+  private func words(_ choice: ApprovalDecision) -> LocalizedStringKey {
     switch choice {
     case .task: "For the rest of this task"
+    case .always where approval.selection?.offer.why == .number: "Change the number"
     case .always: "From now on, without asking"
     default: "Just this once"
     }
@@ -318,12 +339,14 @@ struct SignedField: View {
 }
 
 struct SheetWarning: View {
-  let words: LocalizedStringKey
+  let words: Text
 
-  init(_ words: LocalizedStringKey) { self.words = words }
+  init(_ words: LocalizedStringKey) { self.words = Text(words) }
+  /// Words with names in them that somebody else chose. Marks and letters that hide are shown.
+  init(marked: String) { words = Text(MarkedText.attributed(marked)) }
 
   var body: some View {
-    NoteLine(symbol: "exclamationmark.triangle.fill", text: Text(words), tint: Tint.warn)
+    NoteLine(symbol: "exclamationmark.triangle.fill", text: words, tint: Tint.warn)
   }
 }
 

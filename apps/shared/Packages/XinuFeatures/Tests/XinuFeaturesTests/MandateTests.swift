@@ -170,4 +170,97 @@ import XinuVerify
     // Less needs no signature.
     #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
   }
+
+  /// Another number is drawn by the daemon, and is read there again before it can be signed (MA-10, MA-11).
+  @Test func anotherNumberIsReadAgainBeforeItIsSigned() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let offer = samples.sheet([samples.mailTerm], switches: [.tainted])
+    await demo.daemon.wait(for: [offer])
+    let model = SigningModel(
+      SigningItem(request: .mandate([try verify(offer)]), card: nil), workspace: workspace
+    ) {}
+    await model.load()
+    guard case .mandate(let first) = model.content else { return #expect(Bool(false)) }
+    model.set(first[0].fresh[0], .tainted, true)
+    model.end(of: model.reading, isVisible: true)
+    await model.setMost(50, on: first[0].fresh[0])
+    #expect(model.problem == nil && !model.canSign, "the new one was not read yet")
+    guard case .mandate(let sheets) = model.content else { return #expect(Bool(false)) }
+    #expect(sheets[0].fresh.map(\.grant.perDay) == [50])
+    #expect(model.covers(sheets[0].fresh[0], .tainted), "what the owner turned on stays on")
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(model.problem == nil)
+    #expect(await demo.daemon.mandates.first?.terms.map(\.grant.perDay) == [50])
+    // What is signed again keeps the numbers that it had.
+    let renewal = try verify(samples.sheet([samples.mailTerm], why: .renewal))
+    #expect(!renewal.takesNumbers)
+  }
+
+  @Test func theCardOfAnActTakesAnotherNumberToo() async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = samples.card(samples.approval())
+    await demo.daemon.add(card: card)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
+    let model = SigningModel(
+      SigningItem(request: .decision(try verify(card), .always), card: card), workspace: workspace
+    ) {}
+    let task = Task { await model.run() }
+    defer { task.cancel() }
+    try await eventually("the sheet is open") { model.choice == .always }
+    model.set(.tainted, true)
+    await model.setMost(5, on: try #require(model.approval?.term))
+    #expect(model.problem == nil)
+    try await eventually("the new number is shown") { model.grant?.perDay == 5 }
+    #expect(model.choice == .always && model.covering == [.tainted] && !model.canSign)
+  }
+
+  @Test func theSheetSaysWhatRestsWhoSignedItAndWhatCounts() throws {
+    let now = samples.now
+    func offer(_ index: Int) throws -> MandateOffer {
+      try verify(mandates: samples.card(samples.mandates[index]))[0].offer
+    }
+    let (gone, ended) = (try offer(7), try offer(8))
+    #expect(MandateWords.title(gone, bot: "Sage", now: now) == "Sign again what Sage may do alone")
+    #expect(MandateWords.signer(gone, now: now)?.hasPrefix("“Old iPhone” signed this") == true)
+    #expect(MandateWords.title(ended, bot: "Sage", now: now) == "What Sage did alone has ended")
+    let early = now.addingTimeInterval(-60 * 60)
+    #expect(MandateWords.title(ended, bot: "Sage", now: early) == "Go on with what Sage does alone")
+    for offer in [gone, ended] {
+      #expect(MandateWords.rests(offer, now: now)?.contains("ends it for good") == true)
+    }
+    #expect(MandateWords.rests(ended, now: early) == nil)
+
+    // An everyday list has no amount of its own (MA-3), and a limit is named for whom it holds (MA-16).
+    var sheet = samples.sheet([samples.mailTerm], everyday: true)
+    #expect(MandateWords.balance(sheet.sheet) == "Counts under your limits for all bots")
+    sheet.sheet.everyday = false
+    #expect(MandateWords.balance(sheet.sheet).hasPrefix("At most $2.00 a day"))
+    sheet.bounds = [
+      MandateBound(field: "balance.modelDayMicro", value: 1_000_000, limit: "bot_day:sage"),
+      MandateBound(field: "balance.modelMonthMicro", value: 9_000_000, limit: "month"),
+    ]
+    #expect(
+      MandateWords.bounds(sheet) == [
+        "Your limit of $1.00 a day for this bot counts first.",
+        "Your limit of $9.00 a month for all bots counts first.",
+      ])
+
+    // A term without a number says so (MA-11).
+    var term = samples.mailTerm
+    (term.perDay, term.mandateId) = (nil, "man_1")
+    let lines = GrantWords.lines(term, bot: "Sage", now: now, saysCovers: true)
+    #expect(lines.contains("Any number a day"))
+  }
+
+  @Test func whatEndedStaysInTheListUntilItIsSignedAgain() {
+    let offer = samples.sheet([samples.mailTerm], everyday: true)
+    var view = MandateView(offer.sheet, offer.terms.map(\.grant), at: samples.now.millis)
+    #expect(MandateWords.left(view) == "Counts under your limits for all bots")
+    view.everyday = false
+    #expect(MandateWords.left(view).contains("left today"))
+    (view.state, view.why) = (.suspended, "time")
+    let words = MandateWords.state(view, now: samples.now)
+    #expect(words.hasPrefix("Ended ") && words.hasSuffix("Waits for your signature"))
+  }
 }

@@ -16,6 +16,30 @@ public struct VerifiedOffer: Sendable, Equatable, Identifiable {
   /// What was signed before and stays as it is.
   public var staying: [MandateTerm] { offer.terms.filter { $0.digest != nil } }
 
+  /// The new terms were asked for here, so their numbers can still be changed. What is signed again keeps its own.
+  public var takesNumbers: Bool { [.new, .fromNowOn, .more, .number].contains(offer.why) }
+
+  /// The same sheet with another number a day on one new term, as the daemon is asked to draw it. What it does not name
+  /// stays as it was drawn.
+  public func draft(
+    most number: Int, on term: MandateTerm, covering: [String: Set<GrantSwitch>]
+  ) -> MandateDraft {
+    MandateDraft(
+      pendingId: id, bot: sheet.bot, space: sheet.space,
+      add: fresh.map { other in
+        let grant = other.grant
+        let covers = covering[grant.grantId] ?? other.covered
+        return TermDraft(
+          tool: grant.tool, operation: grant.operation, subject: grant.subject,
+          covers: grant.covers,
+          perDay: grant.grantId == term.grant.grantId ? number : grant.perDay,
+          sameText: grant.sameText, errand: grant.errand,
+          coversTainted: covers.contains(.tainted) ? true : nil,
+          coversDisclosure: covers.contains(.disclosure) ? true : nil,
+          codeSource: grant.codeSource)
+      })
+  }
+
   /// What each new term covers as it is offered. The owner turns more on, or this off.
   public var covered: [String: Set<GrantSwitch>] {
     Dictionary(

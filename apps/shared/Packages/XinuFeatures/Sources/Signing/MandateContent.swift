@@ -12,6 +12,8 @@ struct MandateContent: View {
   var shownAbove: String?
   /// Without it a new term says in words what it covers.
   var isOn: ((MandateTerm, GrantSwitch) -> Binding<Bool>)?
+  /// Without it the numbers of the day stay as they are.
+  var setMost: ((MandateTerm, Int) -> Void)?
 
   private var drawn: MandateBody { sheet.sheet }
 
@@ -20,6 +22,9 @@ struct MandateContent: View {
       if sheet.offer.untrusted == true {
         SheetWarning("The bot had read text from outside when it asked for this.")
       }
+      if let signer = MandateWords.signer(sheet.offer, now: now) { SheetWarning(marked: signer) }
+      ForEach(sheet.offer.warnings ?? [], id: \.self) { SheetWarning(marked: $0) }
+      if let rests = MandateWords.rests(sheet.offer, now: now) { Text(verbatim: rests) }
       purpose
       let changes = MandateWords.changes(sheet.offer, now: now)
       if !changes.isEmpty { list("What changes", changes.map(\.words)) }
@@ -35,6 +40,9 @@ struct MandateContent: View {
               }
               if let used = term.usedToday, used > 0 {
                 Text("\(used) of it used today").font(Letters.note).foregroundStyle(Tint.quiet)
+              }
+              if let setMost, sheet.takesNumbers {
+                MostADay(term: term) { setMost(term, $0) }
               }
               if let isOn {
                 ForEach(term.switches ?? [], id: \.self) { kind in
@@ -78,7 +86,7 @@ struct MandateContent: View {
 
   private var limits: some View {
     Panel {
-      SignedField(name: "Spending", value: MandateWords.balance(drawn.balance))
+      SignedField(name: "Spending", value: MandateWords.balance(drawn))
       ForEach(MandateWords.bounds(sheet.offer), id: \.self) { line in
         Text(verbatim: line).font(Letters.note).foregroundStyle(Tint.quiet)
       }
@@ -100,6 +108,24 @@ struct MandateContent: View {
           Text(MarkedText.attributed(line)).exactly()
         }
       }
+    }
+  }
+}
+
+/// The number of the day of one new term. Another one is drawn on the sheet by the Mac, and is then read there again.
+struct MostADay: View {
+  let term: MandateTerm
+  let set: (Int) -> Void
+
+  private static let numbers = [1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000]
+
+  var body: some View {
+    QuietMenu(.line, id: "signing.most.\(term.grant.grantId)") {
+      ForEach(Self.numbers.filter { $0 != term.grant.perDay }, id: \.self) { number in
+        Button("At most \(number) a day") { set(number) }
+      }
+    } words: {
+      Text(term.grant.perDay == nil ? "Set a number a day" : "Change the number")
     }
   }
 }

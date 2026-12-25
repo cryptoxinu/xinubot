@@ -125,8 +125,9 @@ private func card(
     other.operation = "label"
     let wrong = try sheet(other)
     #expect(throws: VerifyError.sheetMismatch) { try verify(card { $0.selection = wrong }) }
-    let plain = try sheet { $0.sheet.everyday = false }
-    #expect(throws: VerifyError.sheetMismatch) { try verify(card { $0.selection = plain }) }
+    // Work under a mandate has the change on that sheet (MA-2).
+    let work = try sheet { $0.sheet.everyday = false }
+    #expect(try verify(card { $0.selection = work }).term?.grant.mandateId == "man_1")
     // Without a sheet, or with a full one, "from now on" is not offered.
     #expect(try !verify(card { $0.selection = nil }).choices.contains(.always))
     let full = try verify(

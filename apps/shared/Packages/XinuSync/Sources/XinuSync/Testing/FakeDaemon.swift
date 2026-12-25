@@ -255,6 +255,9 @@
       inboxChanged()
     }
 
+    /// Sheets that wait without a card.
+    public func wait(for sheets: [MandateOffer]) { drafts = sheets }
+
     /// A file that a card or a message names.
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
 
@@ -553,6 +556,8 @@
           signed.actionId == words[1]
         else { throw refusal(.approvalMismatch) }
       case ("devices", "revoke"): try drop(words[1])
+      case ("mandates", "pending"):
+        return try json(redraw(read(MandatePendingRequest.self, body).draft))
       case ("mandates", "confirm"):
         try confirm(read(MandateConfirmRequest.self, body).selections, device)
       case ("mandates", "stop"):
@@ -573,6 +578,33 @@
 
     private func offers(on card: CardRecord) -> [MandateOffer] {
       if case .mandate(let body) = card.body { body.offers } else { [] }
+    }
+
+    /// Another number on a sheet that waits, wherever it is shown. Nothing else of a draft is done here.
+    private func redraw(_ draft: MandateDraft) throws -> MandateOffer {
+      var drawn: MandateOffer?
+      func again(_ offer: MandateOffer) throws -> MandateOffer {
+        guard offer.pendingId == draft.pendingId else { return offer }
+        let made = try offer.redrawn(draft)
+        drawn = made
+        return made
+      }
+      drafts = try drafts.map(again)
+      for card in cards where card.state == .open {
+        var body = card.body
+        switch body {
+        case .mandate(var sheets):
+          sheets.offers = try sheets.offers.map(again)
+          body = .mandate(sheets)
+        case .approval(var approval):
+          approval.selection = try approval.selection.map(again)
+          body = .approval(approval)
+        default: continue
+        }
+        if body != card.body { update(card.id) { [body] in $0.body = body } }
+      }
+      guard let drawn else { throw refusal(.notFound) }
+      return drawn
     }
 
     /// All of them or none. A card is done when none of its sheets waits any more.

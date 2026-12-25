@@ -5,10 +5,14 @@ import XinuVerify
 
 /// What a bot may do alone, in full sentences. The signing sheet, the card and the list use them.
 enum MandateWords {
-  static func title(_ offer: MandateOffer, bot: String) -> String {
+  static func title(_ offer: MandateOffer, bot: String, now: Date) -> String {
     switch offer.why {
     case .more: "\(bot) needs more to go on"
-    case .renewal: "Go on with what \(bot) does alone"
+    case .renewal:
+      isOver(offer, now: now)
+        ? "What \(bot) did alone has ended" : "Go on with what \(bot) does alone"
+    case .number: "More times a day for \(bot)"
+    case .signer: "Sign again what \(bot) may do alone"
     case .adoption: "Keep what you allowed \(bot) before"
     // Also after its key or somebody named on it has gone.
     case .restore: "Let \(bot) go on with what it did alone"
@@ -18,11 +22,42 @@ enum MandateWords {
     }
   }
 
+  /// The sheet that counted until now is past its end.
+  private static func isOver(_ offer: MandateOffer, now: Date) -> Bool {
+    offer.changes.contains { change in
+      guard change.field == "notAfter", case .integer(let end) = change.from else { return false }
+      return Date(millis: Int(end)) <= now
+    }
+  }
+
+  /// What rests until the owner signs, and what "Not now" does to it.
+  static func rests(_ offer: MandateOffer, now: Date) -> String? {
+    guard offer.why == .signer || (offer.why == .renewal && isOver(offer, now: now)) else {
+      return nil
+    }
+    return "Nothing is done under it until you sign. “Not now” ends it for good."
+  }
+
+  /// Who signed it, where that device was removed since.
+  static func signer(_ offer: MandateOffer, now: Date) -> String? {
+    offer.signer.map {
+      "“\($0.device)” signed this, and that device was removed on"
+        + " \(Words.moment(Date(millis: $0.removedAt), now: now)). Read it as if it were new."
+    }
+  }
+
+  /// An everyday sheet has no amount of its own.
+  static let shared = "Counts under your limits for all bots"
+
   static func money(_ micro: Int) -> String {
     (Double(micro) / 1_000_000).formatted(.currency(code: "USD"))
   }
 
-  static func balance(_ balance: MandateBalance) -> String {
+  static func balance(_ sheet: MandateBody) -> String {
+    sheet.everyday ? shared : balance(sheet.balance)
+  }
+
+  private static func balance(_ balance: MandateBalance) -> String {
     "At most \(money(balance.modelDayMicro)) a day and \(money(balance.modelMonthMicro)) a month"
   }
 
@@ -127,11 +162,12 @@ enum MandateWords {
   /// Where a limit around the sheet is tighter than a number on it, that one counts (R-157).
   static func bounds(_ offer: MandateOffer) -> [String] {
     offer.bounds.map { bound in
-      switch bound.field {
+      let whose = bound.limit.hasPrefix("bot_day:") ? "this bot" : "all bots"
+      return switch bound.field {
       case "balance.modelDayMicro":
-        "Your limit of \(money(bound.value)) a day for all bots counts first."
+        "Your limit of \(money(bound.value)) a day for \(whose) counts first."
       case "balance.modelMonthMicro":
-        "Your limit of \(money(bound.value)) a month for all bots counts first."
+        "Your limit of \(money(bound.value)) a month for \(whose) counts first."
       default: "One permission counts at most \(bound.value) times a day, by a limit around it."
       }
     }
@@ -144,6 +180,8 @@ enum MandateWords {
     case .inForce: "Until \(Words.moment(Date(millis: mandate.notAfter), now: now))"
     case .stopped: "Stopped"
     case .ended: "Ended"
+    case .suspended where mandate.why == "time":
+      "Ended \(Words.moment(Date(millis: mandate.notAfter), now: now)). Waits for your signature"
     case .suspended: suspended(mandate.why)
     case .unknown(let state): state
     }
@@ -159,8 +197,10 @@ enum MandateWords {
     }
   }
 
-  static func left(_ left: MandateLeft) -> String {
-    "\(money(left.dayMicro)) left today, \(money(left.monthMicro)) this month"
+  static func left(_ mandate: MandateView) -> String {
+    guard !mandate.everyday else { return shared }
+    return "\(money(mandate.left.dayMicro)) left today,"
+      + " \(money(mandate.left.monthMicro)) this month"
   }
 
   static func term(_ term: MandateTermView) -> String {

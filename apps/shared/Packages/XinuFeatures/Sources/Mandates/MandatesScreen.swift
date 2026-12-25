@@ -84,8 +84,11 @@ struct MandatesScreen: View {
 
   private func offered(_ sheet: VerifiedOffer) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      Text(MarkedText.attributed(MandateWords.title(sheet.offer, bot: sheet.sheet.bot)))
-        .font(Letters.strong).exactly()
+      Text(
+        MarkedText.attributed(
+          MandateWords.title(sheet.offer, bot: sheet.sheet.bot, now: .now))
+      )
+      .font(Letters.strong).exactly()
       Text(MarkedText.attributed(sheet.sheet.purpose)).exactly()
       MainButton("Review", .card, id: "mandates.review.\(sheet.id)") {
         Task { await stage.perform(.sign(.mandate([sheet])), card: nil) }
@@ -98,7 +101,7 @@ struct MandatesScreen: View {
       Text(MarkedText.attributed(mandate.purpose)).font(Letters.strong).exactly()
       Text(MarkedText.attributed("\(mandate.bot), in \(Words.space(mandate.space))")).exactly()
         .font(Letters.text)
-      Text(verbatim: MandateWords.left(mandate.left)).font(Letters.text)
+      Text(verbatim: MandateWords.left(mandate)).font(Letters.text)
       Text(verbatim: MandateWords.state(mandate, now: .now)).font(Letters.note)
         .foregroundStyle(Tint.quiet)
     }

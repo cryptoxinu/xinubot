@@ -24,6 +24,8 @@ final class SigningModel {
   private(set) var content: Content = .loading
   private(set) var isSigning = false
   private(set) var isDone = false
+  /// Another number is being drawn. What is shown until then is not signed.
+  private(set) var isDrawing = false
   /// Why the last try did not go through.
   private(set) var problem: String?
   /// The end of what is shown now was on screen.
@@ -204,8 +206,44 @@ final class SigningModel {
     }
   }
 
+  /// Another number a day for a new term. The Mac draws the sheet again, and that one is read and signed.
+  func setMost(_ number: Int, on term: MandateTerm) async {
+    guard !isSigning, !isDrawing, !isDone, let sheet = sheet(of: term), sheet.takesNumbers else {
+      return
+    }
+    isDrawing = true
+    problem = nil
+    defer { isDrawing = false }
+    let covers = approval == nil ? termsCover : [term.grant.grantId: covering]
+    do {
+      let draft = sheet.draft(most: number, on: term, covering: covers)
+      let answer = try await workspace.now(
+        Mutation(
+          kind: .other, route: "POST /mandates/pending",
+          body: [
+            "draft": try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(draft))
+          ]))
+      // A card changes with it, and `follow` shows that. A sheet from the list has none.
+      guard card == nil, case .mandate(let sheets) = content else { return }
+      let drawn = try verify(
+        JSONDecoder().decode(MandateOffer.self, from: JSONEncoder().encode(answer)))
+      show(.mandate(sheets.map { $0.id == drawn.id ? drawn : $0 }))
+    } catch { problem = Words.problem(error) }
+  }
+
+  private func sheet(of term: MandateTerm) -> VerifiedOffer? {
+    let all: [VerifiedOffer] =
+      switch content {
+      case .mandate(let sheets): sheets
+      case .decision(let approval, _): approval.selection.map { [$0] } ?? []
+      default: []
+      }
+    return all.first { $0.fresh.contains(term) }
+  }
+
   var canSign: Bool {
-    guard wasReadToTheEnd, !isSigning, !isDone, workspace.link.isLive, workspace.canApprove
+    guard wasReadToTheEnd, !isSigning, !isDrawing, !isDone, workspace.link.isLive,
+      workspace.canApprove
     else { return false }
     switch content {
     case .decision(let approval, _):

@@ -32,11 +32,14 @@ public enum MandateModule: CardModule {
       if case .success(let sheets) = model.sheets {
         ForEach(sheets) { sheet in
           let bot = context.bot.slug == sheet.sheet.bot ? context.bot.name : sheet.sheet.bot
-          Text(MarkedText.attributed(MandateWords.title(sheet.offer, bot: bot)))
+          Text(MarkedText.attributed(MandateWords.title(sheet.offer, bot: bot, now: .now)))
             .font(Letters.strong).exactly()
           Text(MarkedText.attributed(sheet.sheet.purpose)).font(Letters.text).exactly()
-          Text(verbatim: MandateWords.balance(sheet.sheet.balance)).font(Letters.note)
+          Text(verbatim: MandateWords.balance(sheet.sheet)).font(Letters.note)
             .foregroundStyle(Tint.quiet)
+          if let rests = MandateWords.rests(sheet.offer, now: .now) {
+            Text(verbatim: rests).font(Letters.text)
+          }
         }
       } else {
         NoteLine(

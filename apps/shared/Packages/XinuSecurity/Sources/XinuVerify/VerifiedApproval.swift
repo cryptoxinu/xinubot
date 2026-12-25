@@ -29,7 +29,8 @@ public struct VerifiedApproval: Sendable, Equatable {
   /// The task that asks. "For this task" is offered only when it is known, for the grant names it.
   public let runId: RunId?
   private let grant: GrantBody?
-  /// The sheet that "from now on" signs too (L42c, rule 23). On a full one that decision is not offered.
+  /// The sheet that "from now on" signs too (L42c, rule 23): that of the work that asks, else the everyday one of the
+  /// bot. On a full one that decision is not offered.
   public let selection: VerifiedOffer?
   public let covers: [GrantSwitch]
   public let policyVersion: Int
@@ -119,7 +120,7 @@ public func verify(_ card: CardRecord, payload fetched: Data? = nil) throws -> V
   let selection = try body.selection.map { try verify($0) }
   if let selection {
     let sheet = selection.sheet
-    guard sheet.everyday, sheet.bot == content.bot, sheet.space == content.space,
+    guard sheet.bot == content.bot, sheet.space == content.space,
       sheet.epoch == body.epoch,
       !body.choices.contains(.always) || answering(content, in: selection) != nil
     else { throw VerifyError.sheetMismatch }

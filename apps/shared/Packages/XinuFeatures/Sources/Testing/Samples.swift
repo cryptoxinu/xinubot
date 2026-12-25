@@ -258,7 +258,7 @@
       why: MandateOffer.Why = .new, everyday: Bool = false,
       purpose: String = "Answer mails about bookings", by writer: MandateBody.PurposeBy = .bot,
       source: String? = nil, untrusted: Bool? = nil, reach: MandateReach = Self.noReach,
-      changes: [MandateChange] = []
+      changes: [MandateChange] = [], signer: GoneSigner? = nil, warnings: [String]? = nil
     ) -> MandateOffer {
       let id = "man_01JZ000000000000000000000\(number)"
       let pending = "prp_01JZ000000000000000000000\(number)"
@@ -281,7 +281,8 @@
           grants: all.map { $0.digest ?? "" }, reach: reach,
           balance: MandateBalance(modelDayMicro: 2_000_000, modelMonthMicro: 20_000_000),
           report: .brief, awayDays: 3, notAfter: at(minutes: 60 * 24 * 90)),
-        terms: all, changes: changes, bounds: [], source: source, untrusted: untrusted)
+        terms: all, changes: changes, bounds: [], source: source, untrusted: untrusted,
+        signer: signer, warnings: warnings)
     }
 
     public static let noReach = MandateReach(
@@ -324,12 +325,26 @@
         sheet([mailTerm], why: .renewal, by: .owner),
         sheet([site, mailTerm], staying: 1, number: 3, why: .restore, by: .owner),
       ])
+      let gone = mandate([
+        sheet(
+          [mailTerm], why: .signer, by: .owner,
+          signer: GoneSigner(device: "Old iPhone", removedAt: at(minutes: -60 * 24)))
+      ])
+      let ended = mandate([
+        sheet(
+          [mailTerm, site], staying: 1, why: .renewal, by: .owner,
+          changes: [
+            MandateChange(
+              field: "notAfter", from: .integer(Int64(at(minutes: -30))),
+              to: .integer(Int64(at(minutes: 60 * 24 * 90))))
+          ])
+      ])
       var forged = sheet([mailTerm, site], staying: 1)
       forged.terms[0].grant.perDay = 1
       return [
         bot, renewal, mandate([sheet([mailTerm], purpose: Self.trickText, untrusted: true)]),
         mandate([sheet([site], purpose: Self.lookAlike)]), mandate([sheet([site], purpose: word)]),
-        mandate([forged]), mandate([]),
+        mandate([forged]), mandate([]), gone, ended,
       ]
     }
 

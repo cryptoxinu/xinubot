@@ -33,9 +33,33 @@
     }
   }
 
+  extension MandateOffer {
+    /// As `mandates/stage.ts` draws an edit: what it does not name stays, and a term that differs has a new name.
+    func redrawn(_ draft: MandateDraft) throws -> MandateOffer {
+      guard draft.bot == sheet.bot, draft.space == sheet.space else {
+        throw Refusal(.invalidArgument, "a sheet stays with its bot and its space")
+      }
+      var new = self
+      for index in terms.indices where terms[index].digest == nil {
+        var grant = terms[index].grant
+        guard
+          let wish = draft.add?.first(where: {
+            $0.tool == grant.tool && $0.operation == grant.operation && $0.subject == grant.subject
+          })
+        else { throw Refusal(.invalidArgument, "the term is missing") }
+        grant.perDay = wish.perDay ?? grant.perDay
+        grant.coversTainted = wish.coversTainted == true
+        grant.coversDisclosure = wish.coversDisclosure == true
+        if grant != terms[index].grant { grant.grantId += "a" }
+        new.terms[index].grant = grant
+      }
+      return new
+    }
+  }
+
   extension MandateView {
     /// What the list says of a sheet that was just signed.
-    init(_ sheet: MandateBody, _ terms: [GrantBody], at now: Millis) {
+    public init(_ sheet: MandateBody, _ terms: [GrantBody], at now: Millis) {
       self.init(
         mandateId: sheet.mandateId, version: sheet.version, revision: sheet.baseRevision + 1,
         bot: sheet.bot, space: sheet.space, everyday: sheet.everyday, purpose: sheet.purpose,
