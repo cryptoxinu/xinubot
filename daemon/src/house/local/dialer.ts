@@ -27,6 +27,16 @@ const bound = (s: UdpSocket, port: number, address: string): Promise<void> =>
       resolve();
     });
   });
+const ended = (s: UdpSocket): Promise<void> => new Promise((resolve) => void s.close(() => resolve()));
+/** What a new socket needs before it is of use. One for which it fails is closed: open, it would keep the program. */
+async function ready(s: UdpSocket, work: () => Promise<void>): Promise<void> {
+  try {
+    await work();
+  } catch (e) {
+    await ended(s);
+    throw e;
+  }
+}
 
 /** A socket whose every datagram is checked on its way out. */
 class CheckedSocket implements DatagramSocket {
@@ -36,7 +46,8 @@ class CheckedSocket implements DatagramSocket {
   readonly #to: (to: { address: string; port: number } | undefined) => { address: string; port: number };
   readonly #read: (d: Datagram) => Datagram | null;
   readonly #bye: (() => Promise<void>) | undefined;
-  #isClosed = false;
+  readonly #sending = new Set<Promise<void>>();
+  #closed: Promise<void> | null = null;
 
   constructor(o: {
     socket: UdpSocket;
@@ -55,8 +66,14 @@ class CheckedSocket implements DatagramSocket {
 
   async send(data: Uint8Array, to?: { address: string; port: number }): Promise<void> {
     const { address, port } = this.#to(to);
-    if (this.#isClosed) return;
-    await sent(this.#s, data, port, address);
+    if (this.#closed !== null) return;
+    const sending = sent(this.#s, data, port, address);
+    this.#sending.add(sending);
+    try {
+      await sending;
+    } finally {
+      this.#sending.delete(sending);
+    }
   }
 
   onDatagram(fn: (d: Datagram) => void): () => void {
@@ -68,11 +85,16 @@ class CheckedSocket implements DatagramSocket {
     return () => void this.#s.off('message', heard);
   }
 
-  async close(): Promise<void> {
-    if (this.#isClosed) return;
-    await this.#bye?.();
-    this.#isClosed = true;
-    await new Promise<void>((resolve) => this.#s.close(() => resolve()));
+  close(): Promise<void> {
+    return (this.#closed ??= this.#end());
+  }
+  /**
+   * Node never says what became of a datagram whose socket was closed under it, and matter.js waits for that word before
+   * it ends. So what is on its way goes first. A goodbye that cannot be said holds nothing up.
+   */
+  async #end(): Promise<void> {
+    await Promise.allSettled([...this.#sending, this.#bye?.()]);
+    await ended(this.#s);
   }
 }
 
@@ -96,11 +118,13 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
 
   async function group(name: 'mdns' | 'ssdp'): Promise<DatagramSocket> {
     const socket = createSocket('udp4');
-    await bound(socket, 0, '127.0.0.1');
     const relay = { address: '127.0.0.1', port: hub };
     const tell = (word: Buffer): Promise<void> =>
       sent(socket, Buffer.concat([word, Buffer.from(` ${name}`)]), hub, relay.address);
-    await tell(JOIN);
+    await ready(socket, async () => {
+      await bound(socket, 0, '127.0.0.1');
+      await tell(JOIN);
+    });
     return new CheckedSocket({
       ...{ socket, family: 4 },
       to(to) {
@@ -132,7 +156,7 @@ export function loopbackDialer({ log, hub }: { log: Logger; hub: number }): Loca
     async udp(to, { family = 4, port = 0 } = {}) {
       if (to !== 'home') return family === 6 ? emptyGroup() : group(to);
       const socket = createSocket(family === 4 ? { type: 'udp4' } : { type: 'udp6', ipv6Only: true });
-      await bound(socket, port, family === 4 ? '127.0.0.1' : '::1');
+      await ready(socket, () => bound(socket, port, family === 4 ? '127.0.0.1' : '::1'));
       return new CheckedSocket({
         ...{ socket, family },
         to(address) {

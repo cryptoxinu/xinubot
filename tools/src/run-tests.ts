@@ -3,6 +3,7 @@ import { globSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
+import { FILE_MS } from './file-ends.ts';
 import { ROOT, isMain } from './lib.ts';
 
 export const PACKAGES = ['proto', 'daemon', 'cli', 'evals', 'tools', 'relay'] as const;
@@ -34,10 +35,20 @@ export function selectTests(root: string, o: { area?: string; package?: string }
  */
 const ALONE = /(?:\/(?:flood|load|port|reconnect|stream)|\.chrome)\.test\.ts$/;
 
-/** No single test takes this long, on the slowest computer either. */
-const ONE_TEST_MS = 15 * 60_000;
-/** Nor does a whole run. After it the runner is interrupted, and then it names the files that never ended. */
-const ONE_RUN_MS = 60 * 60_000;
+const MINUTE = 60_000;
+/**
+ * How long one file may take, and a whole run. GitHub cuts a job off after 20 minutes on Linux and 40 on a Mac, and then
+ * nobody reads which file hung, so both end well before. The slowest file takes 4 minutes on Linux; a Mac shares its
+ * processor with other builds and takes three times as long, and the owner's own, under load, an hour for all of them.
+ */
+export const LIMITS = (system: NodeJS.Platform, isJob: boolean): { fileMs: number; limitMs: number } =>
+  system === 'darwin'
+    ? { fileMs: 15 * MINUTE, limitMs: (isJob ? 35 : 60) * MINUTE }
+    : { fileMs: 6 * MINUTE, limitMs: 17 * MINUTE };
+/** A test that hangs is ended a little before its file, and so it is said which one it was. */
+const TEST_SHARE = 0.8;
+/** What is left at least for the files that run last, so that their names are in the log. */
+const LAST_MS = 1_000;
 
 /** Every so-many-th file, so that several computers share the work: `2/4` is the second of four parts. */
 export function partOf(files: readonly string[], part: string): string[] {
@@ -59,15 +70,20 @@ export function withoutTests(files: readonly string[], ran: readonly string[]): 
 export function runTests(
   root: string,
   files: readonly string[],
-  o: { stdio?: 'inherit' | 'ignore'; name?: string; limitMs?: number } = {},
+  o: { stdio?: 'inherit' | 'ignore'; name?: string; fileMs?: number; limitMs?: number } = {},
 ): number {
-  const { stdio = 'inherit', name, limitMs = ONE_RUN_MS } = o;
+  const usual = LIMITS(process.platform, process.env['GITHUB_ACTIONS'] === 'true');
+  const { stdio = 'inherit', name, fileMs = usual.fileMs, limitMs = usual.limitMs } = o;
+  const end = performance.now() + limitMs;
   const scratch = mkdtempSync(join(tmpdir(), 'xinu-tests-'));
   const list = mkdtempSync(join(tmpdir(), 'xinu-tests-list-'));
   try {
     const done: string[] = [];
     const only = name === undefined ? [] : [`--test-name-pattern=^${name.replaceAll('.', '\\.')}`];
-    const env: NodeJS.ProcessEnv = { ...process.env, TMPDIR: scratch, NODE_DISABLE_COMPILE_CACHE: '1' };
+    const env: NodeJS.ProcessEnv = {
+      ...{ ...process.env, TMPDIR: scratch, NODE_DISABLE_COMPILE_CACHE: '1' },
+      [FILE_MS]: String(fileMs),
+    };
     // Set while a test of this runner runs inside another run, and it would silence the inner one.
     delete env['NODE_TEST_CONTEXT'];
     /** All of them run, whatever became of the ones before. */
@@ -81,9 +97,22 @@ export function runTests(
           `--test-reporter-destination=${ran}`,
         ],
       ];
-      const all = ['--test', `--test-timeout=${ONE_TEST_MS}`, ...flags, ...reporters, ...only, ...some];
+      const all = [
+        '--test',
+        `--test-timeout=${Math.ceil(fileMs * TEST_SHARE)}`,
+        ...flags,
+        ...reporters,
+        ...only,
+        ...some,
+      ];
       const { status, error } = spawnSync(process.execPath, all, {
-        ...{ cwd: root, stdio, env, timeout: limitMs, killSignal: 'SIGINT' },
+        ...{
+          cwd: root,
+          stdio,
+          env,
+          timeout: Math.max(Math.ceil(end - performance.now()), LAST_MS),
+          killSignal: 'SIGINT',
+        },
       });
       if (error !== undefined) console.error(`the tests did not run to their end: ${error.message}`);
       done.push(...readFileSync(ran, 'utf8').split('\n'));
