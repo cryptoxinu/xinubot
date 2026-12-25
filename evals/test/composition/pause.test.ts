@@ -1,13 +1,29 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { calls, says } from '../../src/world/story.ts';
-import { newWorld } from '../../src/world/world.ts';
+import { type World, newWorld } from '../../src/world/world.ts';
 
 const MINUTE_MS = 60_000;
 /** What a send that is under way has, at a pause, a cancel and a stop. */
 const SEND_MS = 2000;
 /** `Supervisor.orderly` of Xinu Host. */
 const HOST_WAITS_MS = 10_000;
+
+/** What is left of the undo time shortly before the signal. A request that stays open keeps the gateway for longer. */
+const LEFT_MS = 700;
+
+/** Whether the daemon takes no request any more, which is the first thing that a stop does. */
+const isRefused = (w: World): Promise<boolean> =>
+  w.phone.call('GET', '/health').then(
+    () => false,
+    () => true,
+  );
+/** A request whose body never comes. The daemon has it when it answers another one that came later. */
+async function openRequest(w: World): Promise<void> {
+  const body = w.phone.raw('POST', '/hello', null, { unsigned: true, endless: true });
+  body.catch(() => undefined);
+  await w.phone.call('GET', '/health');
+}
 
 test('composition.pause_mid_dispatch: what is under way ends, and what waits goes out only after the owner resumed', async (t) => {
   const w = await newWorld(t, {
@@ -93,12 +109,7 @@ test('composition.stop_mid_send: an orderly stop lets a send that is under way e
   await w.approve(w.phone, post);
   await w.outside.arrived(1);
   const stopped = w.stop();
-  await w.sees('the stop has begun', () =>
-    w.phone.call('GET', '/health').then(
-      () => false,
-      () => true,
-    ),
-  );
+  await w.sees('the stop has begun', () => isRefused(w));
   w.outside.release();
   await stopped;
   // Known before the end, so nobody has to look it up and the owner is asked nothing.
@@ -130,4 +141,34 @@ test('composition.stop_hung_send: a send that never ends is cut after two second
   await w.start();
   await w.actionIs(post, 'confirmed');
   assert.deepEqual(w.outside.texts(), ['the first']);
+});
+
+test('composition.stop_undo_ends: a mail whose undo time ends after the signal does not go out, though a request keeps the gateway', async (t) => {
+  const w = await newWorld(t, {
+    turns: [calls('fixture_mail', { op: 'draft', to: 'sam@known.example', text: 'the mail' })],
+  });
+  const run = await w.ask('Write to Sam.');
+  await w.runIs(run, 'needs_owner');
+  const mail = await w.actionOf(run);
+  await w.approve(w.phone, mail);
+  const until = Number((await w.action(mail))['undo_until']);
+  await w.later(until - w.clock.now() - LEFT_MS);
+  // After the clock has moved, or its time would be over at once.
+  await openRequest(w);
+  const stopped = w.stop();
+  await w.sees('the stop has begun', () => isRefused(w));
+  assert.ok(w.clock.now() < until, 'the signal came before the end of the undo time');
+  await stopped;
+  assert.ok(w.clock.now() > until, 'the daemon still lived when the time ended');
+  assert.equal(w.outside.done.length, 0);
+  assert.equal((await w.action(mail))['state'], 'approved');
+
+  // A start sends nothing by itself, so it is the owner's "Send now" that sends it.
+  await w.start();
+  await w.passes(10 * MINUTE_MS);
+  assert.equal(w.outside.done.length, 0);
+  await w.onDraft(w.phone, mail, 'send_now');
+  await w.actionIs(mail, 'confirmed');
+  await w.passes(10 * MINUTE_MS);
+  assert.deepEqual(w.outside.texts(), ['the mail']);
 });

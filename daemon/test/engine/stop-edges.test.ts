@@ -20,6 +20,7 @@ import {
 } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { FakeClock } from '../support/fake-clock.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { untilStopped } from '../support/scripted-worker.ts';
 import { CARD, DEVICE, typed } from '../support/temp-store.ts';
 
@@ -420,4 +421,40 @@ test('wakes.one_throws', async () => {
   await clock.advance(20);
   assert.deepEqual(seen, ['two', 'three']);
   assert.deepEqual(errors, [['engine.wake', broken]]);
+});
+
+test('stop.no_new_dispatch: from the signal on nothing begins, however long another part takes to end', async (t) => {
+  const x = await engineStart(t, {
+    // It ends before the engine, as the gateway does, and a request keeps it.
+    more: [fakeModule('slow', { stop: () => new Promise(() => undefined) })],
+  });
+  const w = await atWork(x);
+  const { action } = await draftSend(x, w.ctx);
+  x.approve(action.id);
+  const other = await atWork(x);
+  const own = await allowed(x, other, { by: 'owner' });
+  await x.clock.advance((x.action(action.id).undoUntil ?? 0) - x.clock.now() - 400);
+  assert.equal(x.state(action.id), 'approved');
+
+  const stopped = x.daemon.stop();
+  // Each run hears of it with the engine: one that went on would read that Xinu Bot is paused, and say so.
+  assert.deepEqual([w.ctx.signal.aborted, other.ctx.signal.aborted], [true, true]);
+  await assert.rejects(x.send(other.ctx, own.id));
+  await x.clock.advance(1000);
+  await rest();
+  assert.deepEqual([x.state(action.id), x.service.done], ['approved', []]);
+  await x.clock.advance(9000);
+  await stopped;
+
+  await x.start();
+  await x.clock.advance(MINUTE);
+  await rest();
+  // A start sends nothing by itself (rule 32); the owner's word does, and once.
+  assert.deepEqual(
+    [x.state(action.id), x.action(action.id).undoUntil, x.service.done],
+    ['approved', undefined, []],
+  );
+  x.e.signals.sendNow(action.id);
+  await rest();
+  assert.deepEqual([x.state(action.id), x.service.done.length], ['confirmed', 1]);
 });
