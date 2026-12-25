@@ -197,13 +197,17 @@ import XinuProtocol
     #expect(page.actions == ["act_5": .confirmed, "act_6": .confirmed])
   }
 
-  /// Ten thousand messages. A page and a new message cost what they cost in a short thread. That is counted and not
-  /// timed, for a time says more of the machine than of the thread.
+  /// Ten thousand messages. A page, a new message and the list of the bots cost what they cost with a short thread. That
+  /// is counted and not timed, for a time says more of the machine than of the thread.
   @Test func aLongThreadOpensAndChangesQuickly() async throws {
     let words = String(repeating: "A talk that went on for a long time. ", count: 8)
     try await store.apply((1...10_000).map { said($0, "\($0) \(words)") })
     let steps = try await store.countSteps()
     try await store.apply([said(10_001)])
+    #expect(steps.take() < 5_000)
+
+    var roster = store.observeRoster().makeAsyncIterator()
+    #expect(await roster.next()?.threads.first?.unread == true)
     #expect(steps.take() < 5_000)
 
     let cache = ThreadCache()
