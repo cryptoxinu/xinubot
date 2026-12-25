@@ -1,5 +1,5 @@
-import type { BrowserOptions } from '../../src/browser/module.ts';
 import assert from 'node:assert/strict';
+import type { BrowserOptions } from '../../src/browser/module.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
@@ -343,7 +343,11 @@ export async function wholeDaemon(
       db.close();
     }
   };
-  const yes = async (card: ApprovalCard, digest: string, decision: ApprovalBody['decision']): Promise<void> => {
+  const yes = async (
+    card: ApprovalCard,
+    digest: string,
+    decision: ApprovalBody['decision'],
+  ): Promise<void> => {
     const { actionId, epoch, expiresAt, policyVersion } = card;
     const said: ApprovalBody = {
       ...{ v: 1, kind: 'approval', actionId, digest, decision, expiresAt, epoch, policyVersion },
@@ -356,8 +360,10 @@ export async function wholeDaemon(
       return { kind, body, keyId: key.keyId, signature: key.sign(body) };
     };
     const grant = decision === 'once' ? undefined : (card.grant ?? assert.fail('the card offers no grant'));
-    const [run] = rows('SELECT run_id FROM actions WHERE id = ?', actionId);
-    const ofTask = decision === 'task' ? { scope: 'task', runId: String(run?.['run_id']) } : {};
+    // A daemon that is a process of its own keeps its database to itself, so only an answer that needs the run asks for it.
+    const runOf = (): string =>
+      String(rows('SELECT run_id FROM actions WHERE id = ?', actionId)[0]?.['run_id']);
+    const ofTask = decision === 'task' ? { scope: 'task', runId: runOf() } : {};
     const own = { deviceId: phone.id, nonce: phone.nonce(), issuedAt: clock.now() };
     await phone.change('POST', `/actions/${actionId}/decision`, {
       ...{ decision, authority: signed('approval', said) },
