@@ -80,6 +80,7 @@ test('live.estimate: what a suite costs is told before it runs, and a price that
     'models',
     'prefix',
     'skills',
+    'style',
     'tasks',
   ]);
   for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
