@@ -1174,6 +1174,14 @@
         "rev": { "type": "integer", "minimum": 0 },
         "words": { "type": "string", "enum": ["working", "needs_you", "paused", "not_finished", "removing"] },
         "reason": { "type": "string" },
+        "leadsTo": {
+          "description": "With the reason `moved`: the host to which the address leads.",
+          "type": "string"
+        },
+        "address": {
+          "description": "Of a server that never worked: the address that the owner entered, so that they can change it.",
+          "type": "string"
+        },
         "paused": { "type": "boolean" },
         "step": { "$ref": "#/$defs/ConnectionStep" },
         "next": {

@@ -2498,6 +2498,8 @@ export interface ConnectionView {
   rev: number;
   words: "working" | "needs_you" | "paused" | "not_finished" | "removing" | "unknown";
   reason?: string;
+  leadsTo?: string;
+  address?: string;
   paused: boolean;
   step?: ConnectionStep;
   next?: "guide" | "sign_in" | "key" | "code" | "mac" | "live_view" | "signature" | "choose" | "resume" | "unknown";

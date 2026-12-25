@@ -86,7 +86,7 @@ export class Views {
     const by = under?.deviceId ?? this.#attempts.finishedBy(a.id);
     const on = by === null || by === deviceId ? undefined : this.#device(r, by);
     const open = openGuide(a);
-    const next = this.#next(a, { words, d, suite, choosing: under?.phase === 'choice' });
+    const asked = this.#next(a, { words, d, suite, choosing: under?.phase === 'choice' });
     const catching = words === 'working' && [a, ...parts].some((x) => this.#health.isCatchingUp(x.id));
     const reason: string | undefined = catching
       ? 'catching_up'
@@ -95,7 +95,10 @@ export class Views {
         : c.reason;
     const can = suite === undefined ? (d?.can ?? { reads: [], asks: [] }) : canOf(partsOf(suite.id), parts);
     const sign = words === 'removing' ? null : (d?.waits?.(r, a) ?? null);
+    // With nothing to sign, all that is left to do is said by the reason.
+    const next = asked === 'signature' && sign === null && open === null ? undefined : asked;
     const settings = d?.settings?.(a) ?? null;
+    const address = words === 'not_finished' ? (d?.address?.(a) ?? null) : null;
     const isListed = suite !== undefined || d === null || descriptorNamed(c.service) === d;
     const had = new Set(parts.map((x) => stateOf(x).service));
     const canAdd = words === 'removing' ? [] : partsOf(c.service).filter((x) => !had.has(x.id));
@@ -103,6 +106,8 @@ export class Views {
       ...{ id: a.id, service: c.service, space: a.space, label: d?.line?.(a) ?? c.shown ?? a.label },
       ...{ rev: a.rev, words, paused: a.paused, can },
       ...(reason === undefined ? {} : { reason }),
+      ...(reason === 'moved' && c.leadsTo !== undefined ? { leadsTo: c.leadsTo } : {}),
+      ...(address === null ? {} : { address }),
       ...(open === null
         ? {}
         : { step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } }),

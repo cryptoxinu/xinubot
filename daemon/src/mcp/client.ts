@@ -29,6 +29,8 @@ export const CODES = {
   missingCapability: -32021,
   unsupportedVersion: -32022,
 } as const;
+/** Statuses that say something about this moment or about who asks, and not about what kind of server it is. */
+export const NO_ERA: ReadonlySet<number> = new Set([401, 403, 407, 408, 429]);
 const MODERN_CODES = new Set<number>([
   ...[CODES.headerMismatch, CODES.missingCapability, CODES.unsupportedVersion],
 ]);
@@ -69,6 +71,8 @@ export class RpcError extends Error {
 }
 /** It is certain that the server has got nothing. */
 export class NotSent extends XinuError {}
+/** Something answered the first question, and not as a server of this protocol does. */
+export class NoServer extends XinuError {}
 /** Whoever asked does not want it any more. */
 export const STOPPED = { reason: 'stopped' };
 /** The answer came and does not fit the protocol. */
@@ -144,6 +148,13 @@ export class McpClient {
   /** Asks in the present way first. What does not know it gets the handshake of before. */
   async connect(o: Asking): Promise<void> {
     if (this.#version !== null) return;
+    try {
+      await this.#meet(o);
+    } catch (e) {
+      throw isNoServer(e) ? new NoServer(e.code, e.message, e.details) : e;
+    }
+  }
+  async #meet(o: Asking): Promise<void> {
     let found: JsonObject;
     try {
       found = await this.#line.ask({ method: 'server/discover', params: meta({}, MODERN) }, MODERN, o);
@@ -160,14 +171,20 @@ export class McpClient {
   }
 
   async #handshake(o: Asking): Promise<void> {
-    const found = await this.#line.ask(
-      {
-        method: 'initialize',
-        params: { protocolVersion: LEGACY, capabilities: {}, clientInfo: CLIENT },
-      },
-      LEGACY,
-      o,
-    );
+    const found = await this.#line
+      .ask(
+        {
+          method: 'initialize',
+          params: { protocolVersion: LEGACY, capabilities: {}, clientInfo: CLIENT },
+        },
+        LEGACY,
+        o,
+      )
+      .catch((e: unknown) => {
+        // It speaks JSON-RPC and knows neither of the two first questions.
+        if (e instanceof RpcError && e.code === CODES.methodNotFound) throw broken();
+        throw e;
+      });
     const version = found['protocolVersion'];
     if (typeof version !== 'string' || !KNOWN_LEGACY.has(version))
       throw new XinuError('unsupported', 'the server speaks no version of the protocol that Xinu Bot knows');
@@ -299,6 +316,13 @@ const meta = (params: JsonObject, version: string): JsonObject => ({
     [`${META}clientCapabilities`]: {},
   },
 });
+
+/** Whether this answer to the first question comes from a page, or from something else that is no such server. */
+function isNoServer(e: unknown): e is XinuError {
+  if (!(e instanceof XinuError) || e instanceof NotSent) return false;
+  const status = Number(e.details?.['status'] ?? 0);
+  return e.details?.['reason'] === 'bad_answer' || (status >= 400 && status < 500 && !NO_ERA.has(status));
+}
 
 /** Whether this answer to the first question means a server of before, and not one that is down or says no. */
 function isOldServer(e: unknown): boolean {

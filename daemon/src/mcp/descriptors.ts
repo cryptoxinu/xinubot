@@ -74,6 +74,10 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
       const s = serverOf(a);
       return s === null ? null : keyOf(s.server);
     },
+    address(a) {
+      const d = serverOf(a)?.definition;
+      return d?.kind === 'remote' ? d.url : null;
+    },
     line(a) {
       const { shown } = stateOf(a);
       const entry = serverOf(a)?.entry;

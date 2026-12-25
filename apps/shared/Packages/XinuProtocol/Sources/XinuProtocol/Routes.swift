@@ -2027,6 +2027,8 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var rev: Int
   public var words: Words
   public var reason: String?
+  public var leadsTo: String?
+  public var address: String?
   public var paused: Bool
   public var step: ConnectionStep?
   public var next: Next?
@@ -2041,7 +2043,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var parts: [ConnectionPart]?
   public var on: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -2049,6 +2051,8 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.rev = rev
     self.words = words
     self.reason = reason
+    self.leadsTo = leadsTo
+    self.address = address
     self.paused = paused
     self.step = step
     self.next = next

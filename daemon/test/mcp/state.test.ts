@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { removeRows, rowPlaces } from '../../src/memory/purge/rows.ts';
-import { fakeServer } from '../fakes/mcp-server.ts';
+import { type FakeServer, fakeServer, writeStdioServer } from '../fakes/mcp-server.ts';
+import type { Answer } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { confirm } from '../support/policy-changes.ts';
 import { mcpStart, withTool, words } from '../support/mcp-start.ts';
+import { tempRoot } from '../support/temp-store.ts';
 
 const reads = withTool('list_tasks', { effect: 'read' });
 
@@ -49,7 +54,7 @@ test('state.interrupted: a start that ended while it asked a new server is not r
   await x.rest();
   assert.equal(s.messages.length, 1);
   const { words: word, reason, next } = await x.view(id);
-  assert.deepEqual([word, reason, next], ['not_finished', 'interrupted', 'signature']);
+  assert.deepEqual([word, reason, next], ['not_finished', 'interrupted', undefined]);
   await x.restart();
   await x.rest();
   assert.equal(s.messages.length, 1);
@@ -59,6 +64,84 @@ test('state.interrupted: a start that ended while it asked a new server is not r
   await x.rest();
   assert.equal((await x.view(id)).words, 'working');
   assert.equal(x.mcp(id).connecting, undefined);
+});
+
+test('add.wrong_address: whatever stands at an address that is no server, the row says what is wrong and works once it is one', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web);
+  const deep = '['.repeat(20_000) + ']'.repeat(20_000);
+  const list = (m: JsonObject, a: Answer): Answer | null => (m['method'] === 'tools/list' ? a : null);
+  const json = (body: string): Answer => ({ type: 'application/json', body });
+  const no = (code: number) => (m: JsonObject) =>
+    json(JSON.stringify({ jsonrpc: '2.0', id: m['id'], error: { code, message: 'No' } }));
+  const cases: [FakeServer['instead'], reason: string, leadsTo?: string][] = [
+    // A forgotten "/mcp" is the most likely of all: a page, or none.
+    [() => ({ body: '<!doctype html><title>Tasks</title>' }), 'no_server'],
+    [() => ({ status: 404 }), 'no_server'],
+    [() => ({ status: 405, body: 'Method Not Allowed' }), 'no_server'],
+    [no(-32601), 'no_server'],
+    [
+      () => ({ status: 301, headers: { location: 'https://www.example.com/mcp' } }),
+      'moved',
+      'www.example.com',
+    ],
+    [() => ({ status: 302, headers: { location: 'http://' } }), 'no_server'],
+    // It is one, and it cannot be read.
+    [(m) => list(m, json('{"jsonrpc":')), 'bad_answer'],
+    [(m) => list(m, json(`{"jsonrpc":"2.0","id":1,"result":{"tools":${deep}}}`)), 'bad_answer'],
+    [(m) => (m['method'] === 'tools/list' ? no(-32603)(m) : null), 'bad_answer'],
+    [() => ({ status: 503 }), 'server_unreachable'],
+  ];
+  for (const [instead, reason, leadsTo] of cases) {
+    s.instead = instead;
+    const { id } = await x.put({ url: s.url }, { name: 'shop' });
+    await x.sign(id);
+    const row = await x.view(id);
+    assert.deepEqual(
+      [row.words, row.reason, row.leadsTo, row.pendingId, row.next],
+      ['not_finished', reason, leadsTo, undefined, undefined],
+    );
+    // So that the owner can look at it again, and change it.
+    assert.equal(row.address, s.url);
+    // "Check now" says the same, and never that a sign-in would help.
+    await assert.rejects(x.check(id), { details: { reason } });
+    assert.equal((await x.view(id)).leadsTo, leadsTo);
+    s.instead = null;
+    await x.check(id);
+    await x.rest();
+    const works = await x.view(id);
+    assert.deepEqual([works.words, works.reason, works.leadsTo], ['working', undefined, undefined]);
+    assert.equal(works.address, undefined);
+    await x.route('DELETE /accounts/{id}', { params: { id } });
+    await x.gone();
+    await x.rest();
+  }
+});
+
+test('add.wrong_address: a server on this Mac says it too, when its folder is closed or its files are others', async (t) => {
+  const x = await mcpStart(t);
+  const [program, notes] = [tempRoot(t), tempRoot(t)];
+  writeStdioServer(program);
+  mkdirSync(notes, { recursive: true });
+  const folderId = await x.addFolder(program, 'read');
+  const read = await x.addFolder(notes, 'read');
+  const { id } = await x.put(
+    { command: 'node', args: ['server.js'], sandbox: { readPaths: [{ folderId: read, relPath: '' }] } },
+    { name: 'mine', folder: { folderId, relPath: '' } },
+  );
+  const reason = async (): Promise<unknown> => (await x.view(id)).reason;
+  const { digest } = x.mcp(id);
+  x.tx((tx) => x.port('folders').revoke(tx, read));
+  await x.sign(id);
+  assert.equal(await reason(), 'folder_closed');
+  assert.equal((await x.view(id)).address, undefined);
+
+  const file = join(x.f.dir.root, 'extensions', 'mine', digest, 'server.js');
+  chmodSync(file, 0o600);
+  writeFileSync(file, 'another program');
+  await assert.rejects(x.check(id), { details: { reason: 'files_changed' } });
+  await x.rest();
+  assert.equal(await reason(), 'files_changed');
 });
 
 test('state.down: a server that is away ends no run, gets a second try, and makes no second card', async (t) => {

@@ -30,7 +30,8 @@ import type { LocalServers } from './local.ts';
 import { dropNews, tellOwner } from './notices.ts';
 import type { PinnedCopies } from './pinned-copy.ts';
 import { type Reach, connectionReason } from './reach.ts';
-import { Challenge } from './remote.ts';
+import { NoServer, NotSent, STOPPED } from './client.ts';
+import { Challenge, Elsewhere } from './remote.ts';
 import {
   type Server,
   allServers,
@@ -191,9 +192,44 @@ export class McpHub implements DeferredSource, HubPart {
     return this.#p.sheets.waiting(r, s);
   }
 
-  /** Asks for the list of tools with what is being tried. Gives how many there are. */
+  /** Asks for the list of tools with what is being tried. Gives how many there are, or why it does not work. */
   async prove(s: Server, c: Credentials): Promise<number> {
     if (!this.mayAsk(s)) throw new ConnectionError('setup_incomplete');
+    try {
+      return await this.#tries(s, c);
+    } catch (e) {
+      throw this.#unproven(s, e);
+    }
+  }
+  /** Whatever happened, the row gets a reason that the owner can do something with. */
+  #unproven(s: Server, e: unknown): unknown {
+    // It is stopped at once, and what the stop says may come first.
+    const isSpoiled = this.#p.store().readTx((r) => serverById(r, s.id)?.spoiled === true);
+    if (isSpoiled) return new ConnectionError('files_changed');
+    if (this.#end.signal.aborted || (e instanceof XinuError && (e.code === 'paused' || isStopped(e))))
+      return e;
+    const worked = hasWorked(s);
+    if (e instanceof Elsewhere && !worked)
+      return e.host === null
+        ? new ConnectionError('no_server')
+        : new ConnectionError('moved', { leadsTo: e.host });
+    if (e instanceof NoServer && s.definition.kind === 'remote')
+      return new ConnectionError(worked ? 'server_unreachable' : 'no_server');
+    const known = connectionReason(e);
+    if (known !== null) return known;
+    if (e instanceof XinuError) {
+      const reason = e.details?.['reason'];
+      // Without a sandbox this Mac runs no server, and the row says so.
+      if (e.code === 'sandbox_unavailable') return new ConnectionError('not_supported');
+      if (e instanceof NotSent && e.code === 'not_found') return new ConnectionError('folder_closed');
+      if (reason === 'busy' || reason === 'redirect') return new ConnectionError('server_unreachable');
+      // The guarded way out goes to no such address.
+      if (e instanceof NotSent && e.code === 'policy_blocked') return new ConnectionError('no_server');
+    }
+    this.#p.log().error('mcp.prove', e, { server: s.server });
+    return new ConnectionError('bad_answer');
+  }
+  async #tries(s: Server, c: Credentials): Promise<number> {
     // The owner looks at it now, so whatever kept it from starting is over.
     this.#p.locals.forgive(s.server);
     if (!hasWorked(s)) this.#noteTry(s.id, true);
@@ -204,10 +240,7 @@ export class McpHub implements DeferredSource, HubPart {
         await this.#wantsSignIn(s, e.metadata);
         throw new ConnectionError((s.asks ?? []).length > 0 ? 'key_rejected' : 'setup_incomplete');
       }
-      // Without a sandbox this Mac runs no server, and the row says so.
-      if (e instanceof XinuError && e.code === 'sandbox_unavailable')
-        throw new ConnectionError('not_supported');
-      throw connectionReason(e) ?? e;
+      throw e;
     } finally {
       if (!hasWorked(s)) this.#noteTry(s.id, undefined);
     }
@@ -544,6 +577,7 @@ export class McpHub implements DeferredSource, HubPart {
     await this.idle();
   }
 }
+const isStopped = (e: XinuError): boolean => e.details?.['reason'] === STOPPED.reason;
 const cut = (text: string): string => {
   const line = text.slice(0, MAX_DESCRIPTION).replaceAll(/\s+/g, ' ').trim();
   return line.length > WORDS ? `${line.slice(0, WORDS - 1).trimEnd()}…` : line;

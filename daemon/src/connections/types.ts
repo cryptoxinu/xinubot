@@ -16,6 +16,9 @@ export const CONNECTION_REASONS = [
   ...(['drill_overdue', 'host_permission', 'access_unknown'] as const),
   // `interrupted`: Xinu Bot ended in the middle of the first try, so it does not begin another one by itself.
   ...(['interrupted'] as const),
+  // Of an address or a program that the owner has entered: there is no such server, its address leads to another host
+  // (`leadsTo`), nobody can read what it answers, a folder that it needs is not open to it, or its files have changed.
+  ...(['no_server', 'moved', 'bad_answer', 'folder_closed', 'files_changed'] as const),
 ] as const;
 export type ConnectionReason = (typeof CONNECTION_REASONS)[number];
 
@@ -48,6 +51,8 @@ export interface ConnectionState {
   /** The number of the slot in force; 0: never connected. A part has the number of its suite. */
   inForce: number;
   reason?: ConnectionReason;
+  /** With the reason `moved`: the host to which the address leads. */
+  leadsTo?: string;
   shown?: string;
   guide?: string;
   setupStep?: number;
@@ -174,6 +179,8 @@ export interface ConnectionDescriptor {
   removeBy?: string;
   /** The line under which the page lists this account, when the module knows more of it than its name. */
   line?(a: Account): string;
+  /** The address that the owner has entered, for a row that never worked. */
+  address?(a: Account): string | null;
   /** The change that waits for the owner's signature before this account goes on, or before all of it can be used. */
   waits?(r: Reader, a: Account): string | null;
   /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */

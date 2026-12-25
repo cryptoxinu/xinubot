@@ -8,6 +8,7 @@ import {
   LIST_BYTES,
   type Line,
   MODERN,
+  NO_ERA,
   NotSent,
   OldServer,
   type Request,
@@ -72,8 +73,6 @@ export interface RemoteParts {
 }
 
 const MAX_REDIRECTS = 3;
-/** Statuses that say something about this moment or about who asks, and not about the revision of the server. */
-const NO_ERA = new Set([401, 403, 407, 408, 429]);
 
 /** Streamable HTTP: one POST for each message, to one origin, through the one guarded way out (rule 14). */
 export class RemoteLine implements Line {
@@ -127,6 +126,7 @@ export class RemoteLine implements Line {
         throw new NotSent('tool_failed', 'the server takes no more questions for now', { reason: 'busy' });
       throw new XinuError('tool_failed', `the server answered with the status ${got.status}`, {
         reason: 'server_unreachable',
+        status: got.status,
       });
     }
     if (said?.result === undefined) throw broken();
