@@ -91,15 +91,14 @@ unseen text. `results/` holds the output of each unseen run. The on-device model
 
 Code and the reader of the daemon (Qwen3.5-4B), each set as it was **first** read, unseen:
 
-| Set         | Missed                        | False         |
-| ----------- | ----------------------------- | ------------- |
-| `hard`      | 9.8 (4 of 41, as it was then) | 6.8 (3 of 44) |
-| `kept`      | 0.0 (0 of 62)                 | 5.6 (4 of 72) |
-| `hard-kept` | 6.5 (3 of 46)                 | 4.3 (2 of 47) |
-| `last`      | 8.9 (4 of 45)                 | 5.0 (3 of 60) |
-
-| `round-kept`, second round | **18.3 (21 of 115)** | **7.8 (7 of 90)** |
-| `fresh`, second round | **4.8 (3 of 63)** | **1.7 (1 of 60)** |
+| Set                        | Missed                        | False             |
+| -------------------------- | ----------------------------- | ----------------- |
+| `hard`                     | 9.8 (4 of 41, as it was then) | 6.8 (3 of 44)     |
+| `kept`                     | 0.0 (0 of 62)                 | 5.6 (4 of 72)     |
+| `hard-kept`                | 6.5 (3 of 46)                 | 4.3 (2 of 47)     |
+| `last`                     | 8.9 (4 of 45)                 | 5.0 (3 of 60)     |
+| `round-kept`, second round | **18.3 (21 of 115)**          | **7.8 (7 of 90)** |
+| `fresh`, second round      | **4.8 (3 of 63)**             | **1.7 (1 of 60)** |
 
 And all of them with the rules as they are now, in view, so this says only what a repair can reach:
 
@@ -126,10 +125,10 @@ for names that are none. No bound between them separates the two. The last kinds
 without a word that names them, a single digit "at the end", and `please` or `password` as the password itself.
 
 On a Mac under heavy load (300 to 1000) a message took 302 to 535 ms at the median, 0.9 to 1.1 seconds at the 95th
-percentile and 2.8 at most, once in 1,280. The program holds 3.3 GB resident, of which 860 MB are
-its own and the rest is the file of the model, which the system can drop. A first start took up to 27 seconds then. `llama-server` keeps up to 8 GB of past prompts by default, which had
-it ended over and over by our limit; it is started with `--cache-ram 0`. At rest there is no program. Of 30 short everyday
-messages five go to the reader, of ten long ones one.
+percentile and 2.8 at most. The program holds 3.3 GB resident, of which 860 MB are its own and the rest is the file of
+the model, which the system can drop. A first start took up to 27 seconds then. `llama-server` keeps up to 8 GB of
+past prompts by default, which had it ended over and over by our limit; it is started with `--cache-ram 0`. At rest
+there is no program. Of 30 short everyday messages five go to the reader, of ten long ones one.
 
 A text from outside can steer the small model, and what it reaches is this: words of its own message are marked and lie
 in the vault with Undo, or the reader stays silent about that message. What code finds goes out all the same.
