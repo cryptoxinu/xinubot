@@ -1,3 +1,4 @@
+import Look
 import Observation
 import SwiftUI
 import XinuCards
@@ -10,7 +11,7 @@ import XinuSync
 enum UpdateSurface: Surface {
   static let id = "update"
   static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
-    UpdateScreen(stage: context.stage)
+    UpdateScreen(stage: context.stage, isSheet: true)
   }
 }
 
@@ -83,92 +84,93 @@ final class UpdateModel {
 struct UpdateScreen: View {
   @State private var model: UpdateModel
   @State private var goes: UpdateLook.Aside?
-  private let stage: Stage
+  private let isSheet: Bool
 
-  init(stage: Stage) {
-    self.stage = stage
+  init(stage: Stage, isSheet: Bool = false) {
+    self.isSheet = isSheet
     _model = State(initialValue: UpdateModel(stage: stage))
   }
 
   var body: some View {
     let look = model.look
-    NavigationStack {
-      Steps {
-        if look.isBusy {
-          ProgressView().controlSize(.large)
-        } else {
-          StepMark(symbol: look.symbol, tint: Self.tint(look.tone))
-        }
-        StepTitle("\(look.title)")
-        if let text = look.text { Text(text).foregroundStyle(Tint.quiet) }
+    SidePage("Update", id: "update", isSheet: isSheet) {
+      VStack(spacing: Space.l) {
+        Hero(
+          .app, state: look.isBusy ? .working : Self.state(look.tone),
+          title: Text(verbatim: look.title), line: look.text.map { Text(verbatim: $0) })
         if let notes = look.notes {
-          VStack(alignment: .leading, spacing: Space.s) {
-            Text("What is new").font(Letters.label).foregroundStyle(Tint.quiet)
-            Text(MarkedText.attributed(notes)).multilineTextAlignment(.leading)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(Space.l)
-          .ground(.notice)
-          .accessibilityIdentifier("update.notes")
-        }
-        if let foot = look.foot {
-          Text(foot).font(Letters.label).foregroundStyle(Tint.quiet)
-            .accessibilityIdentifier("update.foot")
-        }
-        if let added = look.added {
-          Text(added).font(Letters.label).foregroundStyle(Tint.quiet)
-            .accessibilityIdentifier("update.added")
+          note("What is new", id: "update.notes") { Text(MarkedText.attributed(notes)) }
         }
         ForEach(look.asides) { aside in
-          VStack(alignment: .leading, spacing: Space.s) {
-            Text(aside.title).font(Letters.label).foregroundStyle(Tint.quiet)
-            Text(aside.text).multilineTextAlignment(.leading)
-            QuietButton("Delete it", role: .destructive, id: "update.aside.delete") { goes = aside }
+          note(aside.title, id: "update.aside") {
+            Text(verbatim: aside.text)
+            Pill("Delete it", .danger, size: .small, id: "update.aside.delete") { goes = aside }
+              .padding(.top, Space.xs)
           }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          .padding(Space.l)
-          .ground(.notice)
-          .accessibilityElement(children: .contain).accessibilityIdentifier("update.aside")
         }
+        small(look.added, id: "update.added")
+        small(look.foot, id: "update.foot")
         if let problem = model.problem {
-          Text(problem).foregroundStyle(Tint.warn).accessibilityIdentifier("update.problem")
-        }
-      } buttons: {
-        if let step = look.step {
-          MainButton(Self.words(step), id: "update.step") { Task { await model.take(step) } }
-        }
-        if let other = look.other {
-          QuietButton("Go back to \(other.version)", id: "update.back") {
-            Task { await model.take(.back(other)) }
-          }
+          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
+            .accessibilityIdentifier("update.problem")
         }
       }
-      .confirmationDialog(
-        "Delete what was put aside?",
-        isPresented: Binding(get: { goes != nil }, set: { if !$0 { goes = nil } }),
-        titleVisibility: .visible, presenting: goes
-      ) { aside in
-        Button("Delete it", role: .destructive) { Task { await model.delete(aside) } }
-      } message: { _ in
-        Text("What came in between the update and your way back is then gone for good.")
+      .multilineTextAlignment(.center)
+      .padding(.horizontal, Space.page).padding(.top, Space.xl)
+      .frame(maxWidth: Size.column).frame(maxWidth: .infinity)
+    } buttons: {
+      if let step = look.step {
+        Pill(size: .large, id: "update.step") {
+          Task { await model.take(step) }
+        } words: {
+          Text(Self.words(step))
+        }
       }
-      .navigationTitle("Update")
-      .inlineTitle()
-      .toolbar {
-        ToolbarItem(placement: .confirmationAction) {
-          Button("Done") { stage.surface = nil }.accessibilityIdentifier("update.done")
+      if let other = look.other {
+        Pill(.pale, size: .large, id: "update.back") {
+          Task { await model.take(.back(other)) }
+        } words: {
+          Text("Go back to \(other.version)")
         }
       }
     }
-    .accessibilityElement(children: .contain).accessibilityIdentifier("update")
+    .confirmationDialog(
+      "Delete what was put aside?",
+      isPresented: Binding(get: { goes != nil }, set: { if !$0 { goes = nil } }),
+      titleVisibility: .visible, presenting: goes
+    ) { aside in
+      Button("Delete it", role: .destructive) { Task { await model.delete(aside) } }
+    } message: { _ in
+      Text("What came in between the update and your way back is then gone for good.")
+    }
     .task { await model.follow() }
   }
 
-  private static func tint(_ tone: UpdateLook.Tone) -> Color {
+  private func note(
+    _ title: String, id: String, @ViewBuilder words: () -> some View
+  ) -> some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      Text(verbatim: title).font(Letters.second.medium).foregroundStyle(Tint.text2)
+      words()
+    }
+    .font(Letters.message).foregroundStyle(Tint.ink).multilineTextAlignment(.leading)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(Space.l).ground(.card)
+    .accessibilityElement(children: .contain).accessibilityIdentifier(id)
+  }
+
+  @ViewBuilder private func small(_ words: String?, id: String) -> some View {
+    if let words {
+      Text(verbatim: words).font(Letters.small).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier(id)
+    }
+  }
+
+  private static func state(_ tone: UpdateLook.Tone) -> AvatarState {
     switch tone {
-    case .quiet: Tint.accent
-    case .good: Tint.good
-    case .warn: Tint.warn
+    case .quiet: .idle
+    case .good: .done
+    case .warn: .waiting
     }
   }
 

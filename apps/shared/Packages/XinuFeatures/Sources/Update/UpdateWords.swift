@@ -17,7 +17,6 @@ struct UpdateLook: Equatable {
   var title: String
   var text: String?
   var tone: Tone = .quiet
-  var symbol = "checkmark.circle"
   var isBusy = false
   var notes: String?
   var step: Step?
@@ -108,7 +107,7 @@ struct UpdateLook: Equatable {
 
   private static let silent = UpdateLook(
     title: "Cannot reach your Mac", text: "Updates show up here as soon as it answers.",
-    tone: .warn, symbol: "moon.zzz")
+    tone: .warn)
 
   /// Rule 10: one page that says which side to update.
   private static func tooOld(_ side: LinkState.TooOld, releases: URL?, isPhone: Bool) -> UpdateLook
@@ -121,13 +120,13 @@ struct UpdateLook: Equatable {
         text: isPhone
           ? "Xinu Bot on your Mac is newer than this app understands. Install the newest version of the app. \(rest)"
           : "Xinu Bot on your bot’s computer is newer than this app understands. Download the newest version of the app and put it in place. \(rest)",
-        tone: .warn, symbol: "arrow.down.app", step: isPhone ? nil : releases.map(Step.release))
+        tone: .warn, step: isPhone ? nil : releases.map(Step.release))
     case .daemon:
       return UpdateLook(
         title: "Update Xinu Bot on your Mac",
         text:
           "This app is newer than Xinu Bot on your Mac understands, so it cannot be updated from here. Install the newest release there. \(rest)",
-        tone: .warn, symbol: "desktopcomputer.trianglebadge.exclamationmark")
+        tone: .warn)
     }
   }
 
@@ -145,7 +144,7 @@ struct UpdateLook: Equatable {
       case .verified: "Making a copy of your data"
       default: "Installing \(version)"
       }
-    return UpdateLook(title: title, text: text, symbol: "arrow.down.circle", isBusy: true)
+    return UpdateLook(title: title, text: text, isBusy: true)
   }
 
   /// The bots work on it. It stays when they have done so for ten minutes.
@@ -154,7 +153,7 @@ struct UpdateLook: Equatable {
       title: "\(state.version.map { "Version \($0)" } ?? "The new version") is being tried",
       text:
         "Your bots are at work on it. After ten minutes without a fault it stays. If it falls before that, the version before returns by itself.",
-      symbol: "hourglass", other: status.previous)
+      other: status.previous)
   }
 
   /// Nothing but this page answers.
@@ -169,7 +168,7 @@ struct UpdateLook: Equatable {
         why,
         "Your bots are stopped, and your data stays as it is. Your Mac tries again by itself, with longer and longer pauses.",
       ].filter { !$0.isEmpty }.joined(separator: " "),
-      tone: .warn, symbol: "exclamationmark.triangle")
+      tone: .warn)
   }
 
   private static func waiting(_ status: UpdateStatus) -> UpdateLook {
@@ -178,7 +177,7 @@ struct UpdateLook: Equatable {
       title: "\(version) did not come up",
       text:
         "It had already changed your data, so nothing was switched back without you. Your bots are stopped until you go back.",
-      tone: .warn, symbol: "exclamationmark.triangle", step: status.previous.map(Step.back))
+      tone: .warn, step: status.previous.map(Step.back))
   }
 
   private static func resting(_ status: UpdateStatus, at time: Date) -> UpdateLook {
@@ -186,7 +185,6 @@ struct UpdateLook: Equatable {
     let last = status.checkedAt.map { Date(millis: $0) }
     if let offer = status.available {
       look.title = "Version \(offer.version) is available"
-      look.symbol = "arrow.down.circle"
       look.notes = offer.notes.isEmpty ? nil : offer.notes
       look.text = "Your Mac runs \(status.current.version). Nothing is downloaded before you sign."
       if status.ways == .ready { look.step = .install(offer) }
@@ -199,7 +197,6 @@ struct UpdateLook: Equatable {
         ? "Your Mac has not looked for a newer version yet."
         : "Your Mac could not look for a newer version for more than two weeks, so nobody knows whether there is one."
       look.tone = last == nil ? .quiet : .warn
-      look.symbol = "questionmark.circle"
     }
     look.foot = foot(status, last, time)
     switch status.ways {

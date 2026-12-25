@@ -1,4 +1,5 @@
 import Foundation
+import Look
 import Observation
 import SwiftUI
 import XinuCards
@@ -14,32 +15,44 @@ public final class RosterModel {
     public let face: BotFace
     /// Newest first.
     public let threads: [ThreadSummary]
+    /// What waits for the owner, the oldest first.
+    public let needs: [CardRecord]
+    public let isPinned: Bool
     public var id: Slug { bot.slug }
 
     var newest: ThreadSummary? { threads.first }
     var isUnread: Bool { threads.contains(where: \.unread) }
-    var waiting: Int { threads.reduce(0) { $0 + $1.waiting } }
     /// The thread that a tap opens: the one that needs the owner, else the newest.
     var toOpen: ThreadSummary? { threads.first { $0.waiting > 0 } ?? newest }
-    var working: RunStatus? {
-      threads.first { $0.run?.isActive == true && $0.run?.needs == nil }?.run
-    }
+    var run: RunStatus? { threads.first { $0.run?.isActive == true }?.run }
   }
 
-  public struct Section: Identifiable, Equatable {
-    public let id: String
-    public let name: String?
-    public let entries: [Entry]
+  /// The one line of a row, and how loud it is.
+  public struct Line: Equatable, Sendable {
+    public enum Rank: Sendable { case plain, unread, needs }
+    public let words: String
+    public let rank: Rank
+    /// It holds an address or an amount that the owner has to see whole.
+    var isWhole = false
   }
 
   public let workspace: Workspace
-  public private(set) var sections: [Section] = []
+  /// The first three that the owner pinned stand large on top.
+  public private(set) var pinned: [Entry] = []
+  /// All others: the rest of the pinned ones, then the latest talk first.
+  public private(set) var others: [Entry] = []
   public private(set) var hidden: [Entry] = []
   public private(set) var isLoaded = false
+  /// The list came from the Mac at least once, so when it is empty there are no bots.
+  public var isKnown: Bool { content.isRead }
   public private(set) var threads: [ThreadId: ThreadSummary] = [:]
   /// Another device changed the list at the same moment.
   public var lostChange = false
   private var content = RosterContent()
+  /// Bots whose work went well a moment ago.
+  private var ended: Set<Slug> = []
+  static let large = 3
+  private static let smile: Duration = .milliseconds(3400)
 
   public init(workspace: Workspace) { self.workspace = workspace }
 
@@ -59,50 +72,105 @@ public final class RosterModel {
   private func lose() { lostChange = true }
 
   func take(_ new: RosterContent) {
+    noteEnds(from: content, to: new)
     content = new
     threads = Dictionary(new.threads.map { ($0.id, $0) }) { $1 }
     let byBot = Dictionary(grouping: new.threads, by: \.thread.bot)
+    let needs = Dictionary(grouping: new.waiting) { threads[$0.threadId]?.thread.bot }
+    let isPinned = Set(new.roster.pinned)
     let entries = new.bots.filter { $0.state != .archived }
-      .map { Entry(bot: $0, face: BotFace($0), threads: byBot[$0.slug] ?? []) }
+      .map {
+        Entry(
+          bot: $0, face: BotFace($0), threads: byBot[$0.slug] ?? [], needs: needs[$0.slug] ?? [],
+          isPinned: isPinned.contains($0.slug))
+      }
     let result = Self.arrange(entries, new.roster)
     if isLoaded {
-      withAnimation(Motion.settle) { (sections, hidden) = result }
+      withAnimation(Motion.calm(Motion.settle)) { (pinned, others, hidden) = result }
     } else {
-      (sections, hidden) = result
+      (pinned, others, hidden) = result
     }
     isLoaded = true
   }
 
-  static func arrange(_ entries: [Entry], _ roster: Roster) -> ([Section], [Entry]) {
+  /// A run that was going and is now done makes its bot smile for a moment.
+  private func noteEnds(from old: RosterContent, to new: RosterContent) {
+    let going = Set(old.threads.compactMap { $0.run?.isActive == true ? $0.run?.id : nil })
+    for thread in new.threads {
+      guard let run = thread.run, run.state == .succeeded, going.contains(run.id) else { continue }
+      let bot = thread.thread.bot
+      ended.insert(bot)
+      Task {
+        try? await Task.sleep(for: Self.smile)
+        ended.remove(bot)
+      }
+    }
+  }
+
+  // MARK: What a bot does
+
+  /// The number of things in "Needs you". Every place that shows a number shows this one.
+  public var needsCount: Int { content.waiting.count }
+  /// What runs out first is on top, then the rest in the order it came.
+  public var needs: [CardRecord] {
+    content.waiting.sorted { ($0.endsAt ?? .max, $0.id) < ($1.endsAt ?? .max, $1.id) }
+  }
+  public var earlier: [CardRecord] { content.earlier }
+
+  /// The bots that need the owner, each once.
+  public var needing: [BotFace] {
+    var seen: Set<Slug> = []
+    return needs.compactMap { card in
+      let face = face(of: card.threadId)
+      return seen.insert(face.slug).inserted ? face : nil
+    }
+  }
+
+  func entry(_ bot: Slug) -> Entry? { (pinned + others + hidden).first { $0.id == bot } }
+
+  func state(_ entry: Entry) -> AvatarState {
+    AvatarState(
+      bot: entry.bot, needsOwner: !entry.needs.isEmpty, run: entry.run,
+      ended: ended.contains(entry.id), link: workspace.link)
+  }
+
+  func state(of thread: ThreadId) -> AvatarState {
+    threads[thread].flatMap { entry($0.thread.bot) }.map(state) ?? .idle
+  }
+
+  func line(_ entry: Entry) -> Line {
+    if let card = entry.needs.first {
+      return Line(
+        words: NeedWords.whole(card), rank: .needs, isWhole: card.kind == CardKind.approval.rawValue
+      )
+    }
+    let rank: Line.Rank = entry.isUnread ? .unread : .plain
+    if workspace.link.isLive, let run = entry.run {
+      return Line(words: WorkingLine.words(run), rank: .plain)
+    }
+    guard let last = entry.newest?.last else { return Line(words: "Ready", rank: .plain) }
+    let words = BotRow.preview(last)
+    return Line(words: last.role == .owner ? "You: \(words)" : words, rank: rank)
+  }
+
+  static func arrange(
+    _ entries: [Entry], _ roster: Roster
+  ) -> (pinned: [Entry], others: [Entry], hidden: [Entry]) {
     let hidden = Set(roster.hidden)
     let shown = entries.filter { !hidden.contains($0.id) }
+    let byId = Dictionary(shown.map { ($0.id, $0) }) { $1 }
+    let pinned = roster.pinned.compactMap { byId[$0] }
+    let isPinned = Set(pinned.map(\.id))
     // The latest talk is on top; a bot without one keeps its place below.
-    let ordered = shown.enumerated().sorted { a, b in
+    let rest = shown.filter { !isPinned.contains($0.id) }.enumerated().sorted { a, b in
       let (left, right) = (moment(a.element), moment(b.element))
       return left == right ? a.offset < b.offset : left > right
     }
     .map(\.element)
-    var left = Dictionary(ordered.map { ($0.id, $0) }) { $1 }
-    var sections: [Section] = []
-    func add(_ id: String, _ name: String?, _ entries: [Entry]) {
-      for entry in entries { left[entry.id] = nil }
-      if !entries.isEmpty { sections.append(Section(id: id, name: name, entries: entries)) }
-    }
-    let pinned = roster.pinned.compactMap { left[$0] }
-    guard !roster.sections.isEmpty else {
-      for entry in pinned { left[entry.id] = nil }
-      add("rest", nil, pinned + ordered.filter { left[$0.id] != nil })
-      return (sections, entries.filter { hidden.contains($0.id) })
-    }
-    add("pinned", nil, pinned)
-    for section in roster.sections {
-      let members = Set(section.bots)
-      add(
-        "section.\(section.id)", section.name,
-        ordered.filter { members.contains($0.id) && left[$0.id] != nil })
-    }
-    add("rest", "Others", ordered.filter { left[$0.id] != nil })
-    return (sections, entries.filter { hidden.contains($0.id) })
+    return (
+      Array(pinned.prefix(large)), pinned.dropFirst(large) + rest,
+      entries.filter { hidden.contains($0.id) }
+    )
   }
 
   private static func moment(_ entry: Entry) -> Millis {
@@ -123,8 +191,6 @@ public final class RosterModel {
   }
 
   // MARK: Pin and hide
-
-  func isPinned(_ bot: Slug) -> Bool { content.roster.pinned.contains(bot) }
 
   func pin(_ bot: Slug, _ on: Bool) async {
     await change { roster in

@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
@@ -16,7 +17,7 @@ public struct AppView: View {
 
   public var body: some View {
     phase
-      .tint(Tint.accent)
+      .tint(Tint.ink)
       .curtain(isDown: client.isCovered) { Cover() }
       .cover(item: pairing) { item in
         PairingScreen(pairing: item.pairing, scanner: scanner) {
@@ -24,7 +25,7 @@ public struct AppView: View {
         } remove: {
           Task { await client.wipe() }
         }
-        .tint(Tint.accent)
+        .tint(Tint.ink)
       }
       .task { await client.start() }
   }
@@ -49,26 +50,25 @@ public struct AppView: View {
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
-        StepTitle("Xinu Bot cannot open its data")
-        Text(
-          "Close the app and open it again. If this stays, pair this \(Compat.deviceWord) again."
+        Hero(
+          .app, state: .asleep, title: Text("Xinu Bot cannot open its data"),
+          line: Text(
+            "Close the app and open it again. If this stays, pair this \(Compat.deviceWord) again.")
         )
-        .foregroundStyle(Tint.quiet)
       } buttons: {
-        QuietButton("Remove everything from this \(Compat.deviceWord)", id: "broken.wipe") {
-          Task { await client.wipe() }
-        }
+        Unpair(id: "broken.wipe") { Task { await client.wipe() } }
       }
     case .notRemoved:
       Steps {
-        StepMark(symbol: "externaldrive.badge.exclamationmark", tint: Tint.warn)
-        StepTitle("Some of the old data is still here")
-        Text(
-          "Everything from the last pairing has to go before this \(Compat.deviceWord) can be paired again. If this stays, restart the \(Compat.deviceWord) and open the app once more."
-        )
-        .foregroundStyle(Tint.quiet)
+        Hero(
+          .app, state: .waiting, title: Text("Some of the old data is still here"),
+          line: Text(
+            "Everything from the last pairing has to go before this \(Compat.deviceWord) can be paired again. If this stays, restart the \(Compat.deviceWord) and open the app once more."
+          ))
       } buttons: {
-        MainButton("Try again", id: "rest.remove") { Task { await client.wipe() } }
+        Pill("Try again", size: .large, id: "rest.remove") {
+          Task { await client.wipe() }
+        }
       }
       .accessibilityElement(children: .contain).accessibilityIdentifier("rest")
     }
@@ -78,7 +78,8 @@ public struct AppView: View {
 /// What the app switcher sees.
 struct Cover: View {
   var body: some View {
-    Face(.app, size: Size.faceLarge).frame(maxWidth: .infinity, maxHeight: .infinity)
+    Avatar(.app, state: .asleep, size: Size.Avatar.page)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Tint.canvas.ignoresSafeArea())
       .accessibilityLabel("Xinu Bot")
       .accessibilityIdentifier("cover")
@@ -90,22 +91,22 @@ struct LockScreen: View {
 
   var body: some View {
     Steps {
-      Face(.app, size: Size.faceLarge)
-      StepTitle("Locked")
+      Hero(.app, state: .asleep, title: Text("Locked"))
     } buttons: {
-      MainButton("Unlock", id: "lock.unlock", action: unlock)
+      Pill("Unlock", symbol: Compat.isPhone ? "faceid" : nil, size: .large, id: "lock.unlock") {
+        unlock()
+      }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("lock")
   }
 }
 
-/// Roster and thread side by side where there is room, and the layer above them for sheets and questions.
+/// The open app, and the layer above it for sheets and questions.
 struct WorkspaceView: View {
   let workspace: Workspace
-  @Environment(Client.self) private var client: Client?
   @State private var stage: Stage
   @State private var roster: RosterModel
-  @State private var opened: ThreadId?
+  @State private var opened: Place?
 
   init(workspace: Workspace) {
     self.workspace = workspace
@@ -116,40 +117,33 @@ struct WorkspaceView: View {
   }
 
   var body: some View {
-    NavigationSplitView {
-      RosterScreen(model: roster, stage: stage, opened: $opened)
-        .safeAreaInset(edge: .bottom) { if !workspace.canApprove { keyNotice } }
-        .navigationDestination(item: $opened) { thread in
-          ThreadScreen(
-            thread, bot: roster.face(of: thread), threads: roster.siblings(of: thread),
-            stage: stage, workspace: workspace
-          ) { opened = $0 }
-          .id(thread)
-        }
-    } detail: {
-      ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
+    Group {
+      if Compat.isPhone {
+        PhoneShell(workspace: workspace, stage: stage, roster: roster)
+      } else {
+        window
+      }
     }
     .task { await roster.follow() }
     .task { await stage.listen(to: workspace.notices) }
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
   }
 
-  /// The enrolled face changed, so the approval key is dead (rule 25).
-  private var keyNotice: some View {
-    HStack(spacing: Space.m) {
-      VStack(alignment: .leading, spacing: Space.hair) {
-        Text("This \(Compat.deviceWord) cannot approve").font(Letters.name)
-        Text("You can still read, write and deny. Pair again to approve.")
-          .font(Letters.note).foregroundStyle(Tint.quiet)
+  /// Bots and talk side by side.
+  private var window: some View {
+    NavigationSplitView {
+      RosterScreen(model: roster, stage: stage) { opened = $0 }
+    } detail: {
+      if let opened {
+        PlaceView(place: opened, workspace: workspace, stage: stage, roster: roster) {
+          self.opened = $0
+        } replace: {
+          self.opened = $0
+        }
+      } else {
+        ContentUnavailableView("Choose a bot", systemImage: "bubble.left.and.text.bubble.right")
       }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      QuietButton("Pair again", .line, id: "key.pair_again") { client?.beginPairing(.newKeys) }
     }
-    .padding(Space.l)
-    .floating(.panel)
-    .padding(Space.l)
-    .accessibilityElement(children: .contain)
-    .accessibilityIdentifier("key.notice")
   }
 }
 
@@ -181,9 +175,11 @@ struct StageLayer: ViewModifier {
       } message: { problem in
         Text(problem)
       }
-      .cover(item: signing) { item in
+      .sheet(item: signing) { item in
         SigningSheet(
-          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning)
+          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning
+        )
+        .sheetLook()
       }
   }
 

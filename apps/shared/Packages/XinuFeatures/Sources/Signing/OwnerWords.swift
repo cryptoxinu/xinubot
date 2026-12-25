@@ -25,6 +25,26 @@ enum OwnerWords {
     }
   }
 
+  /// What stands on the button that signs it.
+  static func act(_ body: OwnerBody) -> String {
+    switch body {
+    case .policy: "Confirm change"
+    case .limit(let limit): "Raise to \(money(limit.ceilingMicro))"
+    case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
+    case .automation(let automation):
+      automation.purpose == .enable ? "Switch on" : "Bring back"
+    case .purge: "Delete for good"
+    case .resume: "Let it work"
+    case .houseRemove: "Remove the house"
+    case .houseNoHeat: "Let it go on"
+    case .folder: "Give access"
+    case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
+    case .device: "Add device"
+    case .release: "Install"
+    case .rollback: "Go back"
+    }
+  }
+
   static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
     let pairs: [(String, String?)] =
       switch body {

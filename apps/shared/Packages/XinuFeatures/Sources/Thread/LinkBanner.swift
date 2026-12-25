@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
@@ -7,36 +8,30 @@ import XinuSync
 struct LinkBanner: View {
   let workspace: Workspace
   let stage: Stage
-  @Environment(Client.self) private var client: Client?
   /// A short reconnect is not worth a word.
   @State private var isSlow = false
   private static let patience: Duration = .seconds(3)
 
+  @State private var explains = false
+  /// Two sheets cannot change places at once, so the page comes when this one is gone.
+  @State private var opensUpdate = false
+
   var body: some View {
     Group {
       if let look {
-        HStack(alignment: .firstTextBaseline, spacing: Space.m) {
-          Image(systemName: look.symbol).foregroundStyle(look.tint).accessibilityHidden(true)
-          VStack(alignment: .leading, spacing: Space.xs) {
-            Text(look.words).font(Letters.notice)
-            if let contact = lastContact {
-              Text("Last contact: \(contact)").font(Letters.note).foregroundStyle(Tint.quiet)
-            }
-          }
-          .frame(maxWidth: .infinity, alignment: .leading)
-          action
+        Button {
+          explains = true
+        } label: {
+          Banner(Text(short), symbol: look.symbol)
         }
-        .padding(Space.m)
-        .ground(.notice)
-        .padding(.horizontal, Space.l)
-        .padding(.vertical, Space.xs)
-        .background(Tint.canvas)
-        .transition(.opacity)
-        .accessibilityElement(children: .contain)
+        .buttonStyle(RowStyle())
+        .accessibilityHint("Says what helps")
         .accessibilityIdentifier("link.banner")
+        .transition(.opacity)
+        .sheet(isPresented: $explains, onDismiss: update) { sheet(look).sheetLook() }
       }
     }
-    .animation(Motion.settle, value: workspace.link)
+    .animation(Motion.calm(Motion.settle), value: workspace.link)
     .task(id: workspace.link) {
       isSlow = false
       guard workspace.link == .connecting else { return }
@@ -45,88 +40,89 @@ struct LinkBanner: View {
     }
   }
 
-  @ViewBuilder private var action: some View {
+  private func update() {
+    guard opensUpdate else { return }
+    opensUpdate = false
+    Task { await stage.perform(.open(surface: UpdateSurface.id, [:]), card: nil) }
+  }
+
+  private func sheet(_ look: LinkWords) -> some View {
+    AskSheet {
+      Avatar(.app, state: .asleep, size: Size.Avatar.sheet)
+      HeroWords(title: Text(look.title), line: nil)
+      Text(look.words).font(Letters.message).foregroundStyle(Tint.text2)
+        .multilineTextAlignment(.center)
+      if let lastSeen = workspace.lastSeen {
+        Text(verbatim: lastSeen).font(Letters.small).foregroundStyle(Tint.text2)
+      }
+    } buttons: {
+      LinkHelp(workspace: workspace) {
+        explains = false
+      } update: {
+        opensUpdate = true
+      }
+    }
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("link.sheet")
+  }
+
+  private var look: LinkWords? {
+    if workspace.link == .connecting, !isSlow { return nil }
+    return LinkWords(workspace.link)
+  }
+
+  private var short: String {
     switch workspace.link {
-    case .hostSilent, .daemonDown, .clock:
-      button("Try again") { await workspace.retry() }
-    case .notVerified:
-      VStack(alignment: .trailing, spacing: Space.s) {
-        button("Try again") { await workspace.retry() }
-        button("Pair again", id: "link.pair_again") { client?.beginPairing(.newKeys) }
-      }
-    case .tooOld, .updateWaits:
-      button("Show", id: "link.update") {
-        await stage.perform(.open(surface: UpdateSurface.id, [:]), card: nil)
-      }
-    default: EmptyView()
+    case .hostSilent, .daemonDown:
+      guard let date = workspace.lastContact else { return "Not connected" }
+      return "Not connected · last seen \(Words.moment(date, now: workspace.now()))"
+    case .notVerified: return "This is not your Mac"
+    case .noInternet: return "No internet"
+    case .connecting: return "Connecting"
+    case .paused: return "Paused on your Mac"
+    case .tooOld(.app, _): return "This app needs an update"
+    case .tooOld(.daemon, _): return "Xinu Host needs an update"
+    case .updateWaits: return "Your Mac waits for your word"
+    case .clock: return "The clocks do not match"
+    case .live, .revoked: return ""
     }
   }
+}
 
-  private func button(
-    _ title: LocalizedStringKey, id: String = "link.action", _ act: @escaping () async -> Void
-  ) -> some View {
-    QuietButton(title, .line, id: id) { Task { await act() } }
-  }
+/// The approval key of this device is dead, because the face it was made for changed (rule 25).
+struct KeyBanner: View {
+  let workspace: Workspace
+  @Environment(Client.self) private var client: Client?
+  @State private var explains = false
 
-  private var lastContact: String? {
-    guard !workspace.link.isLive, let date = workspace.lastContact else { return nil }
-    return Words.moment(date, now: workspace.now())
-  }
-
-  private var look: (words: LocalizedStringKey, symbol: String, tint: Color)? {
-    switch workspace.link {
-    case .live, .revoked: nil
-    case .connecting:
-      isSlow ? ("Connecting to your Mac", "arrow.triangle.2.circlepath", Tint.quiet) : nil
-    case .noInternet:
-      ("No internet. What you write is sent when it is back.", "wifi.slash", Tint.warn)
-    case .hostSilent:
-      (
-        "Cannot reach your bot’s computer. It may be asleep, or waiting for you to log in after a restart.",
-        "moon.zzz.fill", Tint.warn
-      )
-    case .daemonDown:
-      (
-        "Your Mac is on, but Xinu Bot is not answering. Open Xinu Host there to start it again.",
-        "exclamationmark.triangle.fill", Tint.warn
-      )
-    case .notVerified:
-      (
-        "This computer did not prove that it is your Mac. Nothing was sent, and what is here stays locked to your Mac. If you restored it from a backup, pair again.",
-        "exclamationmark.octagon.fill", Tint.bad
-      )
-    case .paused:
-      ("Xinu Bot is paused. Bots do not work until you resume.", "pause.circle.fill", Tint.warn)
-    case .tooOld(.app, isProven: false):
-      (
-        "This app is too old for your bot’s computer. Update it to go on. You can still read.",
-        "arrow.down.app.fill", Tint.warn
-      )
-    case .tooOld(.daemon, isProven: false):
-      (
-        "Xinu Host on your bot’s computer is too old for this app. Update it there. You can still read.",
-        "arrow.down.app.fill", Tint.warn
-      )
-    case .tooOld(.app, _):
-      (
-        "This app is too old for your bot’s computer. Update it to go on. You can still read, stop and deny.",
-        "arrow.down.app.fill", Tint.warn
-      )
-    case .tooOld(.daemon, _):
-      (
-        "Xinu Host on your bot’s computer is too old for this app. Update it there. You can still read, stop and deny.",
-        "arrow.down.app.fill", Tint.warn
-      )
-    case .updateWaits:
-      (
-        "A new version of Xinu Bot did not come up on your Mac. It waits for your word on going back.",
-        "arrow.uturn.backward.circle.fill", Tint.warn
-      )
-    case .clock(let seconds):
-      (
-        "The clocks of this \(Compat.deviceWord) and your Mac are \(abs(seconds)) seconds apart. Set both to automatic.",
-        "clock.badge.exclamationmark", Tint.warn
-      )
+  var body: some View {
+    if !workspace.canApprove {
+      Button {
+        explains = true
+      } label: {
+        Banner(Text("This \(Compat.deviceWord) cannot approve"), symbol: "faceid")
+      }
+      .buttonStyle(RowStyle())
+      .accessibilityHint("Says what helps")
+      .accessibilityIdentifier("key.notice")
+      .sheet(isPresented: $explains) {
+        AskSheet {
+          Avatar(.app, state: .waiting, size: Size.Avatar.sheet)
+          HeroWords(title: Text("This \(Compat.deviceWord) cannot approve"), line: nil)
+          Text(
+            "The face or finger that it knows has changed. You can still read, write and say no. Pair again to approve."
+          )
+          .font(Letters.message).foregroundStyle(Tint.text2).multilineTextAlignment(.center)
+        } buttons: {
+          Pill(size: .large, id: "key.pair_again") {
+            explains = false
+            client?.beginPairing(.newKeys)
+          } words: {
+            Text("Pair again")
+          }
+        }
+        .sheetLook()
+      }
     }
   }
 }
