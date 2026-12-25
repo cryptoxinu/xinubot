@@ -67,6 +67,44 @@
       await second.close()
     }
 
+    @Test func twelveFilesOverABadLineAreOneMessage() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let cuts = Cuts()
+      let first = try await App(cuts, mirror: FolderVault(folder: folder))
+        .pair(.first, try await server.code())
+      let talk = try await first.newThread(bot: "primary", space: "work").id
+      var blocks: [MessageBlock] = []
+      var contents: [Data] = []
+      for number in 0..<12 {
+        let data = Data("file \(number) ".utf8) + Data(repeating: UInt8(number), count: 300_000)
+        contents.append(data)
+        blocks.append(
+          .attachment(
+            try await first.attach(data, name: "\(number).pdf", mediaType: "application/pdf")))
+      }
+      for _ in 0..<5 { cuts.loseAnswer() }
+      try await first.send(blocks, in: talk)
+      cuts.closeAll()
+      try await soon("nothing waits") { try await first.store.outbox().isEmpty }
+      #expect(!cuts.isLost(), "each lost answer was met")
+
+      let second = try await App(Cuts()).pair(.first, try await server.code())
+      func arrived() async throws -> [[MessageBlock]] {
+        try await second.store.thread(talk, limit: 50).messages
+          .filter { $0.role == .owner }.map(\.blocks)
+      }
+      try await soon("one message with all of them") { try await arrived() == [blocks] }
+      for (block, data) in zip(blocks, contents) {
+        guard case .attachment(let file) = block else { continue }
+        #expect(try await second.blob(file.blob) == data)
+      }
+      await first.close()
+      await second.close()
+    }
+
     /// The real policy asks, and takes a permission only for what it offered: "for this task" names the task (rule 15).
     @Test(arguments: [ApprovalDecision.once, .task, .always])
     func aPermissionIsTakenAsItWasOffered(decision: ApprovalDecision) async throws {
