@@ -104,7 +104,8 @@ test('restore.crash_matrix: killed inside and between the migrations of a newer 
     usedDaemon(t),
     buildBundles({ kind: 'development', outDir: release }),
   ]);
-  const was = readdirSync(join(release, 'migrations')).length;
+  // A number may be missing, so the last one counts and not how many there are.
+  const was = Math.max(...readdirSync(join(release, 'migrations')).map((name) => Number(name.slice(0, 4))));
   for (const [n, name] of ['one', 'two'].entries())
     writeFileSync(
       join(release, 'migrations', `${String(was + n + 1).padStart(4, '0')}_${name}.sql`),
