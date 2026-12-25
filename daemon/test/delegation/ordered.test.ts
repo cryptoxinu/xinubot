@@ -5,13 +5,13 @@ import { holdsBack, namesBot } from '../../src/bots/delegation/order-words.ts';
 import { consult, handoff } from '../support/delegation-lab.ts';
 import { says } from '../support/loop-lab.ts';
 import { DEVICE } from '../support/temp-store.ts';
-import { ASKED, NONE, STRETCHES, goes, lab } from './back-lab.ts';
+import { ASKED, NONE, SHOWN, STRETCHES, goes, lab } from './back-lab.ts';
 
 test('ordered.own_words: what the owner orders of a bot themselves is asked about neither then nor later in that chat', async (t) => {
   const x = await lab(t);
   const chat = x.chat();
   const find = consult('research', 'Find three stretches for lower back pain.');
-  assert.deepEqual(await goes(x, chat, STRETCHES, find), NONE);
+  assert.deepEqual(await goes(x, chat, STRETCHES, find), SHOWN);
   assert.deepEqual(
     await goes(
       x,
@@ -29,7 +29,8 @@ test('ordered.own_words: what the owner orders of a bot themselves is asked abou
       'Have Research find a gym near 14 Garden Road, Brighton.',
       consult('research', 'Which gyms are near 14 Garden Road in Brighton?'),
     ),
-    NONE,
+    SHOWN,
+    'another fact',
   );
   // Another bot, another thing, more than they have said, and another chat.
   assert.deepEqual(
@@ -87,7 +88,7 @@ test('ordered.not_theirs: what a device writes that may not be the owner’s all
   assert.deepEqual(await goes(x, x.chat(), STRETCHES, find, null), ASKED);
   // The owner has said that it is theirs.
   x.tx((tx) => tx.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([x.clock.now(), DEVICE]));
-  assert.deepEqual(await goes(x, x.chat(), STRETCHES, find, null), NONE);
+  assert.deepEqual(await goes(x, x.chat(), STRETCHES, find, null), SHOWN);
 });
 
 test('ordered.no_order: a message that names the bot and the thing and is no order to it asks', async (t) => {
@@ -108,7 +109,7 @@ test('ordered.taken_back: once the owner says that it stays here, an earlier ord
   const x = await lab(t);
   const chat = x.chat();
   const find = consult('research', 'Find three stretches for lower back pain.');
-  assert.deepEqual(await goes(x, chat, STRETCHES, find), NONE);
+  assert.deepEqual(await goes(x, chat, STRETCHES, find), SHOWN);
   assert.deepEqual(await goes(x, chat, "From now on don't tell Research about my back.", find), ASKED);
   assert.deepEqual(await goes(x, chat, 'And the next one?', find), NONE, 'the yes on that card is newer');
 });
@@ -117,10 +118,10 @@ test('ordered.yes: a yes on a card holds for that fact and that bot, in other wo
   const x = await lab(t);
   const ask = (question: string, bot = 'research') => consult(bot, question);
   assert.deepEqual(await goes(x, x.chat(), 'Go on.', ask('Which chair helps with lower back pain?')), ASKED);
-  assert.deepEqual(await goes(x, x.chat(), 'Go on.', ask('Is swimming good for back pain?')), NONE);
+  assert.deepEqual(await goes(x, x.chat(), 'Go on.', ask('Is swimming good for back pain?')), SHOWN);
   assert.deepEqual(
     await goes(x, x.chat(), 'Go on.', handoff('research', { title: 'Back pain', body: 'Find a course.' })),
-    NONE,
+    SHOWN,
   );
   assert.deepEqual(
     await goes(x, x.chat(), 'Go on.', ask('Is swimming good for back pain and asthma?')),

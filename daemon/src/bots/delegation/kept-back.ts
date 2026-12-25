@@ -56,18 +56,32 @@ export class KeptBack {
     if (this.#readTo !== null && events.some(isOfOwner)) this.look();
   }
 
-  /** The newest such word that holds for this bot in this chat, or 0. With what has only just come in. */
+  /** The owner has taken back what that bot was told, which is a "don't tell" with a tap. */
+  takenBack(t: Tx, { bot, space }: { bot: string; space: string }): void {
+    this.#put(t, [{ space, bot, threadId: '', at: this.#clock.now() }]);
+  }
+
+  /**
+   * The newest such word that holds for this bot in this chat, or 0. With what has only just come in. One that names the bot
+   * holds for it in every space; one for all bots in the space of the chat and in that of the bot.
+   */
   since(r: Reader, threadId: string, to: { bot: string; space: string }): number {
     const row = r
       .prepare(
-        `SELECT max(created_at) AS at FROM kept_back WHERE space = ? AND bot IN ('', ?) AND thread_id IN ('', ?)`,
+        `SELECT max(created_at) AS at, (SELECT space FROM threads WHERE id = ?1) AS here FROM kept_back
+         WHERE thread_id IN ('', ?1)
+           AND (bot = ?2 OR bot = '' AND space IN (?3, (SELECT space FROM threads WHERE id = ?1)))`,
       )
-      .get([to.space, to.bot, threadId]);
+      .get([threadId, to.bot, to.space]);
+    const spaces = [to.space, String(row?.['here'])];
     let at = Number(row?.['at'] ?? 0);
     for (let from = this.#from(r), isMore = true; isMore;) {
       const found = this.#read(r, from);
       for (const k of found.kept)
-        if (k.space === to.space && ['', to.bot].includes(k.bot) && ['', threadId].includes(k.threadId))
+        if (
+          ['', threadId].includes(k.threadId) &&
+          (k.bot === to.bot || (k.bot === '' && spaces.includes(k.space)))
+        )
           at = Math.max(at, k.at);
       ({ to: from, isMore } = found);
     }
@@ -98,12 +112,15 @@ export class KeptBack {
     );
     return { kept, to: last === undefined ? from : Number(last), isMore };
   }
-  #write(t: Tx, kept: readonly Kept[], to: number): void {
+  #put(t: Tx, kept: readonly Kept[]): void {
     const put = t.prepare(
       `INSERT INTO kept_back (space, bot, thread_id, created_at) VALUES (?, ?, ?, ?)
        ON CONFLICT (space, bot, thread_id) DO UPDATE SET created_at = max(created_at, excluded.created_at)`,
     );
     for (const k of kept) put.run([k.space, k.bot, k.threadId, k.at]);
+  }
+  #write(t: Tx, kept: readonly Kept[], to: number): void {
+    this.#put(t, kept);
     t.prepare(
       `INSERT INTO cursors (account_id, stream, position, created_at) VALUES ('kept_back', 'owner_words', ?, ?)
        ON CONFLICT (account_id, stream) DO UPDATE SET position = excluded.position`,

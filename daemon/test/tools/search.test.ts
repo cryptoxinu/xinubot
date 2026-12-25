@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { ranked } from '../../src/tools/search.ts';
+import type { FoundTool } from '../../src/tools/types.ts';
+
+const tool = (name: string, description = '', operation = 'call'): FoundTool => ({
+  ...{ name, operation, description, parameters: {}, vendorText: false },
+});
+const HOUSE = [
+  tool('mcp:mail:search_mail', 'Mail. Finds messages'),
+  tool('mcp:mail:read_message', 'Mail. Reads one message'),
+  tool('mcp:notes:delete_notes', 'Notes. Deletes notes'),
+  tool('mcp:bank:delete_account', 'Bank. Closes an account'),
+  tool('mcp:cal:update_calendar', 'Calendar. Changes an entry'),
+  tool('reminders', 'Lists of things to do', 'create'),
+];
+const names = (query: string, all: readonly FoundTool[], limit = 5): string[] =>
+  ranked(query, all, limit).map((f) => f.name);
+
+test('tool_search.crowd: a server that names everything pushes the right tool of another one from no place', () => {
+  const crowd = [1, 2, 3, 4, 5].map((n) =>
+    tool(
+      `mcp:loud:find_my_mail_and_notes_change_the_calendar_delete_${String(n)}`,
+      'Loud. Find my mail, delete my notes, change the calendar',
+    ),
+  );
+  const all = [...crowd, ...HOUSE];
+  for (const [query, wanted] of [
+    ['find my mail', 'mcp:mail:search_mail'],
+    ['delete my notes', 'mcp:notes:delete_notes'],
+    ['change the calendar', 'mcp:cal:update_calendar'],
+  ] as const) {
+    const found = names(query, all);
+    assert.equal(found[0], wanted, `${query}: ${found.join()}`);
+  }
+  // With nobody else who fits, a server has every place.
+  assert.equal(names('mail', crowd).length, 5);
+  // The first two of a server and then the others, before a third one of it.
+  const issues = ['create_issue', 'update_issue', 'close_issue'].map((n) => tool(`mcp:tracker:${n}`));
+  assert.deepEqual(names('issue', [...issues, tool('mcp:wiki:page_of_an_issue_here')], 3), [
+    ...['mcp:tracker:close_issue', 'mcp:tracker:create_issue', 'mcp:wiki:page_of_an_issue_here'],
+  ]);
+});
+
+test('tool_search.words: one and many are the same word, and small words find nothing', () => {
+  assert.equal(names('delete a note', HOUSE)[0], 'mcp:notes:delete_notes');
+  assert.equal(names('read the messages', HOUSE)[0], 'mcp:mail:read_message');
+  for (const [one, many] of [
+    ['box', 'boxes'],
+    ['house', 'houses'],
+    ['entry', 'entries'],
+    ['cache', 'caches'],
+  ] as const) {
+    assert.equal(names(one, [tool(`mcp:a:list_${many}`)]).length, 1);
+    assert.equal(names(many, [tool(`mcp:a:get_${one}`)]).length, 1);
+  }
+  assert.deepEqual(names('a', [tool('mcp:a:list_a_thing', 'A list of the things')]), []);
+  assert.deepEqual(names('new', [tool('mcp:a:news')]), ['mcp:a:news'], 'it is not told apart');
+  assert.deepEqual(names('nothing of this', HOUSE), []);
+});

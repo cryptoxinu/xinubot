@@ -18,5 +18,6 @@ public let registrations: [Registration] = [
   .card(NoticeModule.self),
   .surface(PurgeSurface.self),
   .part(SignInPart.self),
+  .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),
 ]

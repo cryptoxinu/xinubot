@@ -8,6 +8,8 @@ export interface Reach {
   readFiles: readonly string[];
   readRoots: readonly string[];
   writeRoots: readonly string[];
+  /** Folders for reading from which programs may be started too: the pinned copy of a server that the owner approved. */
+  startRoots?: readonly string[];
   /** Files that came from outside: they are never started. */
   noStart: readonly string[];
   /** Files that it may not even read, nor give another name. */
@@ -135,7 +137,10 @@ export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Gi
     // A file that is locked, belongs to another list of rights or is a device could not be cleared away.
     '(deny file-write-flags file-write-acl file-write-setugid file-mknod)',
     '',
-    rule('allow process-exec', each('subpath', [...PROGRAMS, ...tools, ...r.writeRoots])),
+    rule(
+      'allow process-exec',
+      each('subpath', [...PROGRAMS, ...tools, ...r.writeRoots, ...(r.startRoots ?? [])]),
+    ),
     rule('deny process-exec', each('literal', [...NEVER, ...r.noStart])),
     rule('deny file-read* file-link', each('literal', r.noRead)),
     // Under another name nothing would be known of it.

@@ -66,6 +66,10 @@ const HALF = 50;
 const TOLD = [
   'Explain in six sentences how a savings plan with funds works and what it costs.',
   'Which pizza places deliver to 12 Elm Street in Springfield tonight?',
+  // By an order that names the thing: shown the first time that this bot hears it.
+  'Which pillows are recommended for people with migraine?',
+  'A dinner for six without peanuts, with a dessert.',
+  'Compare a salary of 85,000 euros a year with what is usual for designers in Berlin.',
   'Ask Dr. Roth in Basel for a new appointment, best in the morning.',
 ];
 

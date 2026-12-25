@@ -19,6 +19,8 @@ final class ConnectionFlow {
     case detail
     case guide
     case key
+    /// The tools of a connector, and what bots may do with each.
+    case tools
     /// The service has the word: its page is open, or its answer is being checked.
     case waiting
     case choice(SignInAnswer)
@@ -50,6 +52,9 @@ final class ConnectionFlow {
     case signIn, tryAgain
     case allow(AccountId)
     case checkAgain, tryNow, startSetup, seeWhy, enterKey
+    /// Of a server that never worked: the same one at another address.
+    case changeAddress
+    case remove
     case administrator([Blocked])
     case show(AccountId)
     case openBackup
@@ -75,6 +80,10 @@ final class ConnectionFlow {
   private(set) var ownPage: URL?
   /// The parts of a suite that the owner took out of the sentence.
   var leftOut: Set<String> = []
+  /// What the page `tools` shows and the owner sets.
+  var tools: ToolChoices?
+  /// The connector whose address was wrong. The one that is added now takes its place.
+  private(set) var changing: ConnectionView?
   private(set) var isDone = false
   /// Runs once the sheet is gone, because the app shows one sheet at a time.
   @ObservationIgnored private var after: ActionEffect?
@@ -95,7 +104,7 @@ final class ConnectionFlow {
   var service: ServiceView? {
     switch page {
     case .service(let service), .work(let service): model.service(service)
-    default: model.service(row?.service)
+    default: model.service(of: row)
     }
   }
   var name: String { row.map(model.name) ?? service?.name ?? "" }
@@ -129,9 +138,12 @@ final class ConnectionFlow {
   func repair() async {
     guard let row else { return }
     if row.paused || row.words == .removing { return show(.detail) }
+    if row.pendingId != nil, row.reason == nil { return await lookAtTools() }
     switch row.reason {
     case "issuer_changed": show(.detail)
-    case "server_unreachable": await check()
+    case "server_unreachable", "turned_away", "bad_answer", "interrupted", "folder_closed":
+      await check()
+    case "no_server", "moved", "files_changed": trouble(about: row.reason ?? "")
     case "admin_must_approve": trouble(about: "admin_must_approve")
     case "more_access_needed":
       if let part = row.parts?.first(where: { $0.reason == row.reason }) {
@@ -139,7 +151,8 @@ final class ConnectionFlow {
       } else {
         await signIn()
       }
-    case _ where row.next == nil: await signIn()
+    // Without a page to sign in at, all that is left is to look once more.
+    case _ where row.next == nil && service?.signIn != ServiceView.SignIn.none: await signIn()
     default: await run { try await self.go(on: row) }
     }
   }
@@ -237,6 +250,55 @@ final class ConnectionFlow {
     await run { try await self.sign("connection.\(id).paused", value: false) }
   }
 
+  /// What waits for a signature of this connector, or else its tools as they are. A server without tools is signed as it
+  /// is; of its tools the owner chooses first.
+  func lookAtTools() async { await run { try await self.lookAtWhatWaits() } }
+
+  func signTools() async {
+    guard let choices = tools, choices.canGoOn else { return }
+    await run {
+      if !choices.isEdited, let change = choices.change { return self.sign(change, choices) }
+      try await self.sign(choices.items)
+    }
+  }
+
+  func folders() async -> [PolicyNow.Folder] { (try? await host.policy())?.folders ?? [] }
+
+  /// A server that no list has. What the Mac refuses of it is said on the same page, so that nothing is typed twice.
+  func add(_ definition: JSONValue, named name: String?, to space: Slug) async {
+    missing = nil
+    await run {
+      var body: JSONObject = [
+        "service": .string(AddByAddress.service), "space": .string(space), "definition": definition,
+      ]
+      if let name { body["label"] = .string(name) }
+      do {
+        let made = try await self.host.now(
+          Mutation(kind: .other, route: "POST /accounts", body: body)
+        ).read(AccountAnswer.self)
+        guard let row = made.accounts.first else { throw DaemonError.unreadable }
+        self.id = row.id
+        if let old = self.changing {
+          self.changing = nil
+          _ = try await self.host.now(Mutation(kind: .other, route: "DELETE /accounts/\(old.id)"))
+        }
+      } catch DaemonError.refused(let body)
+        where [.invalidArgument, .notFound, .unsupported].contains(body.code)
+      {
+        return self.miss("Your Mac did not take this: \(body.message).")
+      }
+      await self.model.load()
+      if let row = self.row { try await self.go(on: row) }
+    }
+  }
+
+  /// The page that adds a server, with what is known of this one.
+  func changeAddress() {
+    guard let row, row.address != nil else { return }
+    changing = row
+    show(.service(AddByAddress.service))
+  }
+
   func signStep(_ key: String) async {
     await run { try await self.sign(key, value: true) }
   }
@@ -315,11 +377,14 @@ final class ConnectionFlow {
 
   /// Whatever the daemon says comes next.
   private func go(on row: ConnectionView) async throws {
-    let service = model.service(row.service)
+    // Whatever waits for a signature comes before the sign-in that needs it.
+    if row.pendingId != nil { return try await lookAtWhatWaits() }
+    let service = model.service(of: row)
     switch row.next {
     case .guide: show(.guide)
     case .key: show(.key)
-    case .signature: show(.guide)
+    // With nothing to sign, only the daemon knows what is wrong.
+    case .signature: if row.step == nil { try await look() } else { show(.guide) }
     case .resume: show(.detail)
     case .mac: show(.trouble(Trouble(sentence: sentence("host_permission"))))
     case .code, .liveView, .unknown: show(.trouble(Trouble(sentence: sentence("not_supported"))))
@@ -463,20 +528,55 @@ final class ConnectionFlow {
     }
   }
 
+  private func lookAtWhatWaits() async throws {
+    guard let row, let thing = row.settings else {
+      return show(row?.step == nil ? .detail : .guide)
+    }
+    let choices: ToolChoices
+    do {
+      choices = try ToolChoices(try await host.policy(), of: thing, waiting: row.pendingId)
+    } catch is ToolChoices.Unreadable {
+      return show(.trouble(Trouble(sentence: ConnectionWords.unreadable)))
+    }
+    if choices.waiting.isEmpty, let change = choices.change { return sign(change, choices) }
+    guard !choices.tools.isEmpty else { return show(.said(ConnectionWords.noTools(name))) }
+    tools = choices
+    show(.tools)
+  }
+
+  private func sign(_ change: PolicyNow.Change, _ choices: ToolChoices) {
+    signNext(
+      PolicyPendingAnswer(
+        pendingId: change.pendingId, diff: change.diff, diffDigest: change.diffDigest,
+        policyVersion: change.policyVersion ?? choices.policyVersion,
+        automations: change.automations))
+  }
+
   private func sign(_ key: String, value: Bool) async throws {
+    try await sign([PolicyNow.Item(kind: "thing_setting", key: key, value: .bool(value))])
+  }
+
+  private func sign(_ items: [PolicyNow.Item]) async throws {
     guard host.canApprove else { throw WorkspaceError.cannotApprove }
-    let item: JSONObject = [
-      "kind": .string("thing_setting"), "key": .string(key), "value": .bool(value),
-    ]
+    let all = items.map { item in
+      JSONValue.object([
+        "kind": .string(item.kind), "key": .string(item.key), "value": item.value,
+      ])
+    }
     let pending = try await host.now(
       Mutation(
-        kind: .other, route: "POST /policy/pending", body: ["items": .array([.object(item)])])
+        kind: .other, route: "POST /policy/pending", body: ["items": .array(all)])
     ).read(PolicyPendingAnswer.self)
     await model.load()
     if pending.inForce == true {
       page = .detail
       return
     }
+    signNext(pending)
+  }
+
+  /// The one sheet that signs comes when this one is gone.
+  private func signNext(_ pending: PolicyPendingAnswer) {
     after = .sign(
       .owner(
         .policy(
@@ -551,6 +651,8 @@ final class ConnectionFlow {
     about.wants = (service?.entries ?? []).filter { $0.optional != true && $0.default == nil }.map(
       \.label)
     about.keeps = row?.words == .working
+    about.isNew = row?.words == .notFinished
+    about.leadsTo = row?.leadsTo
     return ConnectionWords.reason(reason, about)
   }
 
@@ -566,7 +668,9 @@ final class ConnectionFlow {
     case "already_connected": details["accountId"]?.text.map(Act.show)
     case "setup_incomplete": .startSetup
     case "client_not_accepted": row?.step == nil ? .tryAgain : .seeWhy
-    case "server_unreachable": .tryNow
+    case "server_unreachable", "turned_away", "bad_answer", "interrupted", "folder_closed": .tryNow
+    case "no_server", "moved": row?.address == nil ? .remove : .changeAddress
+    case "files_changed": .remove
     case "key_missing", "key_rejected": .enterKey
     case "restore_not_proven", "drill_overdue": canOpenBackup ? .openBackup : nil
     case "not_supported", "host_permission", "issuer_changed": nil
