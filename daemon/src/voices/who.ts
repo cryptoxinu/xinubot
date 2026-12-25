@@ -1,5 +1,6 @@
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
+import { plain } from './normalise.ts';
 import {
   type Person,
   audienceFor,
@@ -7,6 +8,7 @@ import {
   namedLike,
   peopleOf,
   sameHandle,
+  sharing,
   takenFor,
   toldToWrite,
 } from './relations.ts';
@@ -58,9 +60,13 @@ export function whoGets(
     isStranger?: true;
   }
   // The card asks about one of them. Any other stands there with the address alone.
-  const stranger = (kind: Found['kind'], handle: string, known: Person, name?: string): Found => {
-    if (same !== null) return { kind, handle, isStranger: true };
+  const isAsked = (handle: string, known: Person): boolean => {
+    if (same !== null) return false;
     same = { handle, entity: known.id, name: known.name, known: known.handles[0] ?? '' };
+    return true;
+  };
+  const stranger = (kind: Found['kind'], handle: string, known: Person, name?: string): Found => {
+    if (!isAsked(handle, known)) return { kind, handle, isStranger: true };
     return { kind, handle, ...(name === undefined ? {} : { name }), isStranger: true };
   };
   const isReader = (p: Person): boolean =>
@@ -87,11 +93,17 @@ export function whoGets(
     if (given !== null) {
       const person = byHandle(given.handle);
       if (person !== undefined) return { kind: n.kind, handle: given.handle, name: person.name, person };
-      // Whoever has the name of a friend, or gets what was meant for one, is not that friend for it.
-      const reachable = people.filter((p) => p.handles.length > 0 && !isReader(p));
+      // Whoever has the name of a friend, or gets what was meant for one, is not that friend for it. Somebody with
+      // another surname beside the friend is somebody else, and nobody to ask about.
       const [known] = [
-        ...(name === undefined ? [] : takenFor(reachable, name, q.said)),
-        ...toldToWrite(q.said, reachable, given.handle),
+        ...(name === undefined
+          ? []
+          : takenFor(people, name, q.said).filter((p) => !isReader(p) || canBe(p.name, name))),
+        ...toldToWrite(
+          q.said,
+          people.filter((p) => !isReader(p)),
+          given.handle,
+        ),
       ];
       if (known !== undefined) return stranger(n.kind, given.handle, known, name);
       return { kind: n.kind, handle: given.handle, ...(name === undefined ? {} : { name }) };
@@ -100,10 +112,12 @@ export function whoGets(
       throw new XinuError('invalid_argument', 'a recipient has a `handle` or an `entity`', {
         field: 'recipients',
       });
-    const alike = namedLike(people, name).filter((p) => p.handles.some(q.fits));
-    // "My friend Nora" is the one of them who is a friend.
-    const called = alike.length > 1 ? calledIn(q.said, { handle: '', name }, q.audiences, false) : null;
-    const so = alike.filter((p) => p.audience !== null && p.audience === called?.audience);
+    const within = (all: readonly Person[]): Person[] => all.filter((p) => p.handles.some(q.fits));
+    const alike = within(namedLike(people, name));
+    // "My friend Nora" is the one of them who is a friend, also beside somebody who is kept as "Nora" alone.
+    const all = within(people.filter((p) => ` ${plain(p.name)} `.includes(` ${plain(name)} `)));
+    const called = all.length > 1 ? calledIn(q.said, { handle: '', name }, q.audiences, false) : null;
+    const so = all.filter((p) => p.audience !== null && p.audience === called?.audience);
     const meant = so.length === 1 ? so : alike;
     const [person] = meant;
     if (person === undefined)
@@ -137,16 +151,32 @@ export function whoGets(
     // What the owner says of somebody is not true of whoever has their name. Until the owner has said who this is,
     // nothing is taken for granted.
     if (isStranger) return base;
+    const others = name === undefined ? [] : sharing(people, name).filter((p) => p.id !== person?.id);
+    const whom = { handle, ...(name === undefined ? {} : { name }), isShared: others.length > 0 };
+    if (whom.isShared && person !== undefined) {
+      // "My friend Nora" is true of the one of them who is a friend, and this is another one.
+      const word = calledIn(q.said, { ...whom, isShared: false }, q.audiences, false)?.audience;
+      const [friend, ...more] = others.filter((p) => p.audience !== null && p.audience === word);
+      const isSure = calledIn(q.said, whom, q.audiences, false) !== null || person.audience === word;
+      if (friend !== undefined && more.length === 0 && !isSure && !isReader(friend)) isAsked(handle, friend);
+    }
+    // An address alone beside somebody whom the owner named: the word is about them.
+    const isTheirs = name === undefined && toldToWrite(q.said, people.filter(isReader), handle).length > 0;
     const known = audienceFor(r, {
-      ...{ space: q.space, said: q.said, audiences: q.audiences },
-      whom: { handle, ...(name === undefined ? {} : { name }) },
-      ...{ account: q.account.label, isOnly: isOnly && kind === 'to' },
+      ...{ space: q.space, said: q.said, audiences: q.audiences, whom },
+      ...{ account: q.account.label, isOnly: isOnly && kind === 'to' && !isTheirs },
       ...(person?.audience == null ? {} : { suggested: person.audience }),
     });
     return known === null ? base : { ...base, audience: known.audience, knownBy: known.by };
   });
   return { recipients, same };
 }
+
+/** "Nora" can be Nora Lind, and Nora Falk cannot. */
+const canBe = (known: string, name: string): boolean => {
+  const [a, b] = [known, name].map((n) => plain(n).split(' ')) as [string[], string[]];
+  return a.length < 2 || b.length < 2 || a.at(-1) === b.at(-1);
+};
 
 /** The one address of a person in this channel; of several the one that was written to last. */
 function oneHandle(r: Reader, q: { account: Account; fits: (h: string) => boolean }, person: Person): string {

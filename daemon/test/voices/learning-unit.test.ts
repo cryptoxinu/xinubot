@@ -30,6 +30,12 @@ test('learning.three_agree: three edits that say the same are a habit, two are n
   });
   assert.deepEqual(found.events.sort(), ['1', '2', '3']);
   assert.equal(agreed(v, three.slice(0, 2)), null);
+  const toOne = three.map((e) => ({ ...e, handles: ['ann'] }));
+  assert.equal(
+    agreed(v, toOne),
+    null,
+    'a habit with one person, and a word that they alone never get, stay with them',
+  );
   const signs = (n: number, to?: string[]): ReturnType<typeof edit>[] =>
     ['one', 'two', 'three'].map((w, i) =>
       edit(

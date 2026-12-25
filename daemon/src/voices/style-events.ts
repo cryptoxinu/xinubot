@@ -28,6 +28,8 @@ export interface StyleEvents {
    * what is about the writing is kept.
    */
   record(t: Tx, d: Draft, kind: StyleKind, final?: { text: string; blob: string }, said?: string): void;
+  /** Whoever a draft does not go to any more was told nothing by it, and its corrections are not about them. */
+  narrow(t: Tx, d: Draft): void;
   /** The words of a draft are purged, and what was learned from them goes along. */
   forget(t: Tx, draftId: string): void;
   /** The number on the voice's screen (L25a). It opens and closes nothing. */
@@ -130,6 +132,18 @@ export class StoredStyleEvents implements StyleEvents {
       ...[d.threadAudience ?? d.context.recipients[0]?.audience ?? 'unknown', readers],
       ...[JSON.stringify(d.lint), JSON.stringify(labels), now],
     ]);
+  }
+
+  narrow(t: Tx, d: Draft): void {
+    const rows = t.prepare('SELECT id, recipients FROM style_events WHERE draft_id = ?').all([d.id]);
+    for (const row of rows) {
+      const those = handlesIn(row['recipients']);
+      const left = those.filter((h) => d.context.recipients.some((r) => sameHandle(r.handle, h)));
+      if (left.length === those.length) continue;
+      t.prepare('UPDATE style_events SET recipients = ? WHERE id = ?').run([
+        ...[JSON.stringify(left), String(row['id'])],
+      ]);
+    }
   }
 
   forget(t: Tx, draftId: string): void {

@@ -80,8 +80,16 @@ export function agreed(voice: Voice, edits: readonly Edit[]): { change: VoiceRul
       habits.set(name, values);
     }
   }
+  // How the owner writes to one person is no habit of a voice, however often. So the edits must have gone to people of
+  // whom one got the first and not the second. Nobody can tell that of a draft that has moved.
+  const areApart = (ids: readonly string[]): boolean => {
+    const known = edits.filter((e) => ids.includes(e.id) && e.handles.length > 0);
+    return known.some((a) =>
+      known.some((b) => !a.handles.some((h) => b.handles.some((x) => sameHandle(x, h)))),
+    );
+  };
   const banned = [...phrases].flatMap(([phrase, ids]) => {
-    if (ids.length < AGREE || voice.banned.includes(phrase)) return [];
+    if (ids.length < AGREE || voice.banned.includes(phrase) || !areApart(ids)) return [];
     ids.forEach((id) => events.add(id));
     return [phrase];
   });
@@ -92,7 +100,7 @@ export function agreed(voice: Voice, edits: readonly Edit[]): { change: VoiceRul
       // Edits that go two ways are no habit.
       if (only === undefined || others.length > 0 || only[1].length < AGREE) return [];
       if (JSON.stringify(before[name]) === only[0]) return [];
-      if (OF_A_PERSON.has(name) && !areApart(edits.filter((e) => only[1].includes(e.id)))) return [];
+      if (!areApart(only[1])) return [];
       only[1].forEach((id) => events.add(id));
       return [[name, JSON.parse(only[0]) as Json]];
     }),
@@ -107,15 +115,6 @@ export function agreed(voice: Voice, edits: readonly Edit[]): { change: VoiceRul
     events: [...events],
   };
 }
-/** What one says to somebody and not to everybody: "Love you" three times to one person is no habit of a voice. */
-const OF_A_PERSON: ReadonlySet<string> = new Set(['greeting', 'sign_off']);
-/** They went to people of whom one got the first and not the second. Nobody can tell that of a draft that has moved. */
-const areApart = (edits: readonly Edit[]): boolean => {
-  const known = edits.filter((e) => e.handles.length > 0);
-  return known.some((a) =>
-    known.some((b) => !a.handles.some((h) => b.handles.some((x) => sameHandle(x, h)))),
-  );
-};
 const KEY: Partial<Record<keyof Features, string>> = { signOff: 'sign_off', endStop: 'end_stop' };
 
 /** Once a voice has five texts of the owner, its card says how they write and not what we guessed (rule 23). */

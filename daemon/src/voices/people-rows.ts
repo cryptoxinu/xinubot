@@ -1,8 +1,9 @@
+import type { Json } from '@xinu/proto';
 import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import type { PeopleJoin } from './ports.ts';
-import { peopleOf, sameHandle } from './relations.ts';
+import { addressIn, peopleOf, sameHandle } from './relations.ts';
 
 export interface PeopleParts {
   clock: Clock;
@@ -36,4 +37,14 @@ function personAt(t: Tx, o: PeopleParts, p: { space: string; handle: string; nam
      VALUES (?, ?, 'person', ?, ?, 0, 'owner', ?, ?)`,
   ).run([id, p.space, p.name ?? p.handle, JSON.stringify([p.handle]), JSON.stringify(labels), o.clock.now()]);
   return id;
+}
+
+/** The address is of somebody else, as the owner says. */
+export function withoutHandle(t: Tx, entity: string, handle: string): void {
+  const row = t.prepare('SELECT handles FROM entities WHERE id = ?').get([entity]);
+  const left = (JSON.parse(String(row?.['handles'] ?? '[]')) as Json[]).filter((h) => {
+    const address = addressIn(h);
+    return address === null || !sameHandle(address, handle);
+  });
+  t.prepare('UPDATE entities SET handles = ? WHERE id = ?').run([JSON.stringify(left), entity]);
 }

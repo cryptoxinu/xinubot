@@ -11,7 +11,7 @@ import { type StoredDrafts, flagged } from './drafts.ts';
 import { languageOf } from './language.ts';
 import { hasList } from './lint.ts';
 import { type Placing, chosenFor } from './placing.ts';
-import { confirm } from './people-rows.ts';
+import { confirm, withoutHandle } from './people-rows.ts';
 import { type PeopleJoin, targetBuilder } from './ports.ts';
 import { ownerWords, peopleOf, sameHandle } from './relations.ts';
 import { audiencesIn } from './resolve.ts';
@@ -176,6 +176,8 @@ export function draftAnswers(o: AnswerParts): CardAnswer {
     t.prepare("UPDATE entities SET handles = json_insert(handles, '$[#]', ?) WHERE id = ?").run([
       ...[same.handle, same.entity],
     ]);
+    // Somebody else of that name had it until now, and an address is of one person.
+    if (from !== undefined) withoutHandle(t, from, same.handle);
   }
 
   /** On a fresh card: the same text under the same intent, for whoever these people are today. */

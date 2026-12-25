@@ -1,5 +1,5 @@
 import type { SqlValue } from '../../store/index.ts';
-import { holds, plain } from '../tombstones.ts';
+import { bare, holds, plain } from '../tombstones.ts';
 
 /** A shorter value stands in too many places that say something else, so nobody looks for it. */
 export const LEAST = 4;
@@ -38,7 +38,7 @@ export function finderOf(texts: readonly string[]): Finder {
   return (raw) => {
     if (raw === null || raw instanceof Uint8Array) return null;
     // Most values hold none of the words, and are not taken apart.
-    const low = String(raw).toLowerCase();
+    const low = bare(String(raw));
     const near = wanted.filter((w) => low.includes(w.word));
     if (near.length === 0) return null;
     const hit = textsIn(raw).find((x) => {

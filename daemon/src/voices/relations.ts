@@ -13,6 +13,8 @@ const PUBLIC =
 export interface Whom {
   handle: string;
   name?: string;
+  /** Others whom the owner knows have the first name too, so that only the whole name is about this one. */
+  isShared?: boolean;
 }
 export interface Known {
   audience: string;
@@ -73,9 +75,9 @@ export function calledIn(
   const words = wordList(audiences);
   const anyWord = words.map((x) => literal(x.word)).join('|');
   const own = namesOf(whom.name);
-  const names = own.map((n) => `(?<![\\p{L}'-])${literal(n)}(?!['-]?\\p{L})`);
+  const names = certain(whom, own).map((n) => `(?<![\\p{L}'-])${literal(n)}(?!['-]?\\p{L})`);
   // Somebody whom the owner keeps as "Mum" is called so by name.
-  const title = words.find((w) => own.includes(w.word));
+  const title = words.find((w) => certain(whom, own).includes(w.word));
   if (title !== undefined && names.some((n) => new RegExp(n, 'u').test(text)))
     return { audience: title.audience, by: 'said' };
   const finds = (form: string): boolean => {
@@ -123,6 +125,10 @@ const namesOf = (name: string | undefined): string[] => {
   return [...new Set([whole, first])].filter((n) => n.length > 1);
 };
 
+/** Those by which nobody else can be meant. */
+const certain = (whom: Whom, names: string[]): string[] =>
+  whom.isShared === true ? names.filter((n) => n.includes(' ')) : names;
+
 const PREDICATES: Readonly<Record<string, string>> = {
   ...{ spouse: 'family', child: 'family', parent: 'family', sibling: 'family' },
   ...{ works_with: 'colleague', reports_to: 'colleague' },
@@ -132,9 +138,8 @@ const PREDICATES: Readonly<Record<string, string>> = {
  * Maya". Only rows of this space or of the owner everywhere, that every bot may know and nothing says is private.
  */
 function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences): string | null {
-  const names = namesOf(whom.name);
-  const [whole = '', first = whole] = names;
-  if (whole === '') return null;
+  const [whole = '', first = whole] = namesOf(whom.name);
+  if (whole === '' || certain(whom, [whole]).length === 0) return null;
   const words = wordList(audiences);
   const known = new Set(audiences.audiences.map((a) => a.slug));
   const rows = r
@@ -148,7 +153,8 @@ function inMemory(r: Reader, space: string, whom: Whom, audiences: Audiences): s
     .all([space, first]);
   const isHim = (text: string): boolean => {
     const t = plain(text);
-    return t === whole || (whole === first ? t.split(' ')[0] === first : t === first);
+    if (t === whole) return true;
+    return whom.isShared !== true && (whole === first ? t.split(' ')[0] === first : t === first);
   };
   // Two people of that name, and it tells nothing.
   const people = new Set(
@@ -245,13 +251,13 @@ export interface Person {
   pin: string | null;
 }
 /** An entry is the address itself, or `{ value }` with more about it. */
+export const addressIn = (h: Json): string | null => {
+  if (typeof h === 'string') return h;
+  const value = typeof h === 'object' && h !== null && !Array.isArray(h) ? (h['value'] ?? h['handle']) : null;
+  return typeof value === 'string' ? value : null;
+};
 const handlesIn = (json: unknown): string[] =>
-  (JSON.parse(String(json)) as Json[]).flatMap((h) => {
-    if (typeof h === 'string') return [h];
-    const value =
-      typeof h === 'object' && h !== null && !Array.isArray(h) ? (h['value'] ?? h['handle']) : null;
-    return typeof value === 'string' ? [value] : [];
-  });
+  (JSON.parse(String(json)) as Json[]).map(addressIn).filter((h) => h !== null);
 export function peopleOf(r: Reader, space: string): Person[] {
   return r
     .prepare(
@@ -312,6 +318,11 @@ export function takenFor(people: readonly Person[], name: string, said: string):
   // The owner named somebody who has only the first name in common.
   const isNamed = words.length > 1 && ` ${wordsOf(plain(said)).join(' ')} `.includes(` ${words.join(' ')} `);
   return isNamed ? found.filter((p) => wordsOf(plain(p.name)).at(-1) === words.at(-1)) : found;
+}
+/** Those who have the first of these names, however much more of theirs is kept. */
+export function sharing(people: readonly Person[], name: string): Person[] {
+  const first = namesOf(name.replace(TITLE, '')).at(-1);
+  return first === undefined ? [] : people.filter((p) => wordsOf(plain(p.name)).includes(first));
 }
 /** Those whom a name can mean: the whole name counts before a part of it. */
 export function namedLike(people: readonly Person[], name: string): Person[] {

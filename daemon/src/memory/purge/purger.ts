@@ -89,6 +89,16 @@ export interface Gathered {
   gitObjects: string[];
   /** Folders and files that nobody can look into, by their path below the data folder. */
   notOpened: string[];
+  /** Holds a text of what goes that is too short to be known by. It may say something else, so it stays. */
+  mayHold: (PlaceItem & { place: string })[];
+}
+interface Searched {
+  found: (PlaceItem & { place: string })[];
+  files: { item: PlaceItem; session: boolean }[];
+  lines: HomeHit[];
+  notOpened: string[];
+  closed: string[];
+  links: string[];
 }
 /** Beside what every tombstone has: the lines of `home/`, what other places gave, and where the words still stand. */
 interface PurgeMatch extends Match {
@@ -114,6 +124,8 @@ export interface PurgeCard {
   notSearched: string[];
   /** Folders and files that could not be opened. */
   notOpened: string[];
+  /** Has the same few words, and may say something else. The owner is told of it, and nothing there goes. */
+  mayHold: (PlaceItem & { place: string })[];
 }
 
 /**
@@ -177,10 +189,8 @@ export class DataPurger implements Purger {
   // -- What goes, and what else is there
 
   async gather(given: readonly string[]): Promise<Gathered> {
-    const { store, blobs, home, root } = this.#p;
+    const { store, home } = this.#p;
     const read = <T>(fn: (r: Reader) => T): T => store().readTx(fn);
-    // Waits for the disk, and so lets everything else have its turn.
-    const breath = (): Promise<unknown> => stat(root);
     const digest = read(digests);
     const others = new Set<string>();
     const theirs = new Map<string, PlaceItem>();
@@ -203,14 +213,82 @@ export class DataPurger implements Purger {
         rows.flatMap((x) => (x.said === null ? [] : [x.said])),
       ];
     });
+    const short: string[] = [];
+    // What another place says goes with it has no other text than what it shows, unless it is read there.
+    const unread = new Set(theirs.keys());
     for (const p of this.#given)
-      for (const { item, text } of (await p.read?.(refs)) ?? []) {
+      for (const { item, text, isShort = false } of (await p.read?.(refs)) ?? []) {
         theirs.set(item.ref, item);
-        texts.push(text);
+        unread.delete(item.ref);
+        (isShort ? short : texts).push(text);
       }
-    // What another place says goes with it has no other text than what it shows.
-    texts.push(...[...theirs.values()].map((x) => x.preview));
+    texts.push(...[...unread].map((ref) => theirs.get(ref)?.preview ?? ''));
 
+    const there = await this.#search(texts);
+    const { found, files, lines, notOpened, closed, links } = there;
+    const near = short.length === 0 ? null : await this.#search(short);
+
+    // A session is written again without them, and so are the files that the bots begin with, with their notes here.
+    const notes = found.flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
+    const inFiles = read((r) => {
+      const view = home().view(r);
+      const paths = view === null ? [] : linesGone(r, view, refs).map((f) => f.path);
+      const named = lines.flatMap((h) => (refs.includes(h.ref) ? [h.path] : []));
+      return [...paths.map((path) => homeRef(digest, path)), ...notesOf(r, [...paths, ...named], notes)];
+    });
+    refs = [...new Set([...refs, ...files.flatMap((f) => (f.session ? [f.item.ref] : [])), ...inFiles])];
+    const all = new Set(refs);
+    const later = new Set(read((r) => this.#later(r, refs, digest)));
+    const items = [...new Map([...mine, ...theirs.values()].map((i) => [i.ref, i])).values()];
+    const asked = new Set(given);
+    /** What stays unless the owner ticks it, and what of that they are shown. */
+    const rest = (s: Searched): { left: Gathered['elsewhere']; shown: Gathered['elsewhere'] } => {
+      const left = [...new Map(s.found.map((i) => [i.ref, i])).values()].filter(
+        (i) => !all.has(i.ref) && !later.has(i.ref),
+      );
+      // The owner is shown a message once, and not each copy that goes with it. The same of a note: its passage in the
+      // index is all of its lines, and would take every one of them along.
+      const sources = left.flatMap((i) => (SOURCES.has(i.place) ? [i.ref] : []));
+      const passages = left.flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
+      const paths = s.lines.map((h) => h.path);
+      const copies = new Set(
+        read((r) => {
+          const rows = this.#withAll(r, sources);
+          return [
+            ...(rows.length === 0 ? [] : [...rows, ...this.#later(r, rows, digest)]),
+            ...notesOf(r, paths, passages),
+          ];
+        }),
+      );
+      return { left, shown: left.filter((i) => SOURCES.has(i.place) || !copies.has(i.ref)) };
+    };
+    const { left, shown } = rest(there);
+    const goes = lines.filter((h) => all.has(h.ref));
+    return {
+      named: items.filter((i) => asked.has(i.ref)),
+      going: [
+        ...items.filter((i) => !asked.has(i.ref)),
+        ...goes.map((h): PlaceItem => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),
+      ],
+      elsewhere: shown,
+      match: {
+        ...{ refs, keyDigests: base.keyDigests, valueDigests: base.valueDigests },
+        ...{ lines: linesOf(goes), others: [...others], left: left.map((i) => i.ref) },
+        ...{ closed: [...new Set(closed)], links },
+      },
+      notOpened,
+      mayHold: near === null ? [] : rest(near).shown,
+      gitObjects: [...new Set(goes.flatMap((h) => h.versions))],
+    };
+  }
+
+  /** Every place that holds one of these texts. */
+  async #search(texts: readonly string[]): Promise<Searched> {
+    const { store, blobs, home, root } = this.#p;
+    const read = <T>(fn: (r: Reader) => T): T => store().readTx(fn);
+    // Waits for the disk, and so lets everything else have its turn.
+    const breath = (): Promise<unknown> => stat(root);
+    const digest = read(digests);
     const find = finderOf(texts);
     const found: (PlaceItem & { place: string })[] = [];
     const add = (place: string, items: readonly PlaceItem[]): void =>
@@ -249,45 +327,7 @@ export class DataPurger implements Purger {
       'home/',
       lines.map((h) => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),
     );
-
-    // A session is written again without them, and so are the files that the bots begin with, with their notes here.
-    const notes = found.flatMap((i) => (i.place === 'chunks' ? [i.ref] : []));
-    const inFiles = read((r) => {
-      const view = home().view(r);
-      const paths = view === null ? [] : linesGone(r, view, refs).map((f) => f.path);
-      return [...paths.map((path) => homeRef(digest, path)), ...notesOf(r, paths, notes)];
-    });
-    refs = [...new Set([...refs, ...files.flatMap((f) => (f.session ? [f.item.ref] : [])), ...inFiles])];
-    const all = new Set(refs);
-    const later = new Set(read((r) => this.#later(r, refs, digest)));
-    const items = [...new Map([...mine, ...theirs.values()].map((i) => [i.ref, i])).values()];
-    const asked = new Set(given);
-    const left = [...new Map(found.map((i) => [i.ref, i])).values()].filter(
-      (i) => !all.has(i.ref) && !later.has(i.ref),
-    );
-    // The owner is shown a message once, and not each copy that goes with it.
-    const sources = left.flatMap((i) => (SOURCES.has(i.place) ? [i.ref] : []));
-    const copies = new Set(
-      read((r) =>
-        sources.length === 0 ? [] : [...this.#with(r, sources), ...this.#later(r, sources, digest)],
-      ),
-    );
-    const goes = lines.filter((h) => all.has(h.ref));
-    return {
-      named: items.filter((i) => asked.has(i.ref)),
-      going: [
-        ...items.filter((i) => !asked.has(i.ref)),
-        ...goes.map((h): PlaceItem => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),
-      ],
-      elsewhere: left.filter((i) => SOURCES.has(i.place) || !copies.has(i.ref)),
-      match: {
-        ...{ refs, keyDigests: base.keyDigests, valueDigests: base.valueDigests },
-        ...{ lines: linesOf(goes), others: [...others], left: left.map((i) => i.ref) },
-        ...{ closed: [...new Set(closed)], links },
-      },
-      notOpened,
-      gitObjects: [...new Set(goes.flatMap((h) => h.versions))],
-    };
+    return { found, files, lines, notOpened, closed, links };
   }
 
   /** Rows of ours that go with these, without the events, which are found when all is known. */
@@ -297,6 +337,15 @@ export class DataPurger implements Purger {
       .filter((p) => p.goes !== undefined && p.table !== 'events')
       .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
       .map((x) => String(x['ref']));
+  }
+  /** These, what goes with them, and what goes with that. */
+  #withAll(r: Reader, given: readonly string[]): string[] {
+    let refs = [...given];
+    for (let size = 0; size !== refs.length;) {
+      size = refs.length;
+      refs = [...new Set([...refs, ...this.#with(r, refs)])];
+    }
+    return refs;
   }
   /** Events and files that go with these. */
   #later(r: Reader, refs: readonly string[], digest: Digest): string[] {
@@ -329,6 +378,7 @@ export class DataPurger implements Purger {
         ...['sent_copies', 'sent_folder', 'provider_logs'],
       ],
       notOpened: g.notOpened,
+      mayHold: g.mayHold,
     };
   }
 
@@ -498,11 +548,7 @@ export class DataPurger implements Purger {
     FAULT: await faultAt('purge_after_places');
     store().tx((t) => {
       // What has come to it since the tombstone was written.
-      let refs = match.refs;
-      for (let size = 0; size !== refs.length;) {
-        size = refs.length;
-        refs = [...new Set([...refs, ...this.#with(t, refs)])];
-      }
+      const refs = this.#withAll(t, match.refs);
       this.#setMatch(t, id, { refs, closed: [...closed].sort() });
       const files = new Set([
         ...refs.filter((x) => x.startsWith('blob:')),

@@ -221,6 +221,7 @@ export class StoredDrafts implements Drafts {
       ...[d.state, d.editedAt, d.rev, JSON.stringify(d.context), d.accountId, d.channel, d.id],
     ]);
     if (isNew) this.#o.blobs().dropRef(t, before.textBlob);
+    this.#o.styles.narrow(t, d);
     const body = cardBody(d, o.text ?? old, this.#o.choices(d.space));
     if (d.cardId !== before.cardId) this.#putCard(t, d, o.text ?? old, labels);
     else if (o.card !== 'later')

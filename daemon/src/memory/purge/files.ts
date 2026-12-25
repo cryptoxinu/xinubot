@@ -85,7 +85,7 @@ const callsOf = (r: Reader, stepIds: readonly string[]): string[] =>
     .map((s) => String(s['sha']));
 
 /**
- * The files that go with these rows: what a named row alone has, and what a model wrote down in each conversation after
+ * The files that go with these rows: what the named rows alone have, and what a model wrote down in each conversation after
  * it had read the item, with the tools it used, since that can say the same in other words. The conversation goes on
  * from its messages.
  */
@@ -97,7 +97,8 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
       .all(args)
       .map((x) => String(x['sha']));
   const alone = all(
-    `SELECT sha256 AS sha FROM blobs WHERE refs <= 1 AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
+    `SELECT sha256 AS sha FROM blobs WHERE refs <= max(1, (SELECT count(*) FROM json_each(?2) WHERE value = sha256))
+       AND (sha256 IN (SELECT value FROM json_each(?2)) OR sha256 IN (
        SELECT j.value ->> 'blob' FROM messages m, json_each(m.blocks) j WHERE m.id IN ${REFS}
        UNION SELECT json_extract(body, '$.blob') FROM cards WHERE id IN ${REFS} AND kind = 'file'))`,
     [ids, JSON.stringify(ofRows)],
@@ -123,14 +124,19 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
   return [...new Set([...alone, ...read, ...callsOf(r, [...calls, ...acted])])];
 }
 
-/** Where a model has read the items, and since when. */
+/** Where a model has read the items, or was the one who wrote them, and since when. */
 export function conversations(r: Reader, refs: readonly string[]): { threadId: string; since: number }[] {
   return r
     .prepare(
       `SELECT thread_id, min(at) AS since FROM (
          SELECT thread_id, created_at AS at FROM messages WHERE id IN ${REFS}
          UNION ALL SELECT r.thread_id, l.created_at FROM recall_log l JOIN runs r ON r.id = l.run_id
-           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS}))
+           WHERE EXISTS (SELECT 1 FROM json_each(l.items) i WHERE i.value ->> 'ref' IN ${REFS})
+         UNION ALL SELECT d.thread_id, coalesce(
+             (SELECT max(m.started_at) FROM steps made JOIN steps m ON m.run_id = made.run_id
+               WHERE made.id = d.step_id AND m.kind = 'model' AND m.started_at <= made.started_at),
+             (SELECT min(s.started_at) FROM steps s WHERE s.run_id = d.run_id), d.created_at)
+           FROM drafts d WHERE d.id IN ${REFS})
        GROUP BY thread_id`,
     )
     .all([JSON.stringify(refs)])

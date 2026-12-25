@@ -10,12 +10,15 @@ export interface Match {
   valueDigests: string[];
 }
 
-/** A value as it is compared: without case, spaces at the ends or marks around it. */
-export const plain = (text: string): string =>
+/** Without case and quotation marks, whichever way they are written. */
+export const bare = (text: string): string =>
   text
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[“”„«»"'‘’`]/g, '')
+    .replace(/[“”„«»"'‘’`]/g, '');
+/** A value as it is compared: without case, spaces at the ends or marks around it. */
+export const plain = (text: string): string =>
+  bare(text)
     .replace(/\s+/g, ' ')
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '');
 

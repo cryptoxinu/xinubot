@@ -30,10 +30,12 @@ test('learning.three_agree: three edits that agree wait as one proposal, and not
           source: JSON.parse(String(p['source'])) as JsonObject,
         })),
     );
-  const edit = async (what: string): Promise<void> => {
+  const ivo = { handle: 'ivo@marsh.example', kind: 'to' };
+  x.person({ name: 'Ivo Marsh', handles: [ivo.handle], audience: 'customer' });
+  const edit = async (what: string, to = mira): Promise<void> => {
     // The writer has not learned a thing: it goes on as before.
     x.writes(`The ${what} comes tomorrow, as ever, and I will send it to you.`);
-    const d = await x.draft(args(`${what} comes tomorrow, as ever`));
+    const d = await x.draft({ ...args(`${what} comes tomorrow, as ever`), recipients: [to] });
     const { text } = x.card(d).body;
     await x.tap(d, { action: 'edit', rev: d.rev, text: text.replace(', as ever,', '') });
   };
@@ -43,10 +45,13 @@ test('learning.three_agree: three edits that agree wait as one proposal, and not
   assert.equal(rules().length, 0, 'two are no habit');
   await edit('key');
   await x.away(WEEK);
+  assert.equal(rules().length, 0, 'three to one person are a habit with that person');
+  await edit('letter', ivo);
+  await x.away(WEEK);
   const [rule, ...more] = rules();
   assert.equal(more.length, 0);
   assert.deepEqual(rule?.change['banned'], ['as ever']);
-  assert.equal((rule.source['events'] as string[]).length, 3);
+  assert.equal((rule.source['events'] as string[]).length, 4);
   assert.equal(x.file('owner/voices/work-partner/CARD.md'), '');
   await x.away(WEEK);
   assert.equal(rules().length, 1, 'the same is not offered twice');

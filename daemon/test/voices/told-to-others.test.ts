@@ -79,10 +79,29 @@ test('corrections.moved: a draft that goes to somebody else takes nothing of wha
   assert.doesNotMatch(x.wrote().user, /cheque|lower rate/);
   await x.draft(to(BEN));
   assert.doesNotMatch(x.wrote().user, /cheque|lower rate|Forget Ann|too long|The owner made it/);
-  // It stays with whoever has read it.
+  // Nor is it said to the first any more, who never got it.
+  await x.draft(to(ANN));
+  assert.doesNotMatch(x.wrote().user, /cheque|lower rate|too long|The owner made it/);
+});
+
+test('corrections.moved: with another address alone, and the text as it is, the correction is about nobody', async (t) => {
+  const x = await begin(t);
+  const d = await x.draft(to(ANN));
+  const e = await x.tap(d, { action: 'edit', rev: 1, text: MINE });
+  const target = { ...(e.target as object), to: [BEN.handle] };
+  const f = await x.tap(e, { action: 'edit', rev: e.rev, text: MINE, target });
+  assert.equal(f.context.recipients[0]?.handle, BEN.handle);
+  for (const one of [ANN, BEN]) {
+    await x.draft(to(one));
+    assert.doesNotMatch(x.wrote().user, /The owner made it|lower rate/, one.name);
+  }
+  // With somebody added it stays with the first, who still gets it.
+  const g = await x.draft(to(ANN));
+  const h = await x.tap(g, { action: 'edit', rev: 1, text: MINE });
+  const more = { ...(h.target as object), to: [ANN.handle, BEN.handle] };
+  await x.tap(h, { action: 'edit', rev: h.rev, text: MINE, target: more });
   await x.draft(to(ANN));
   assert.match(x.wrote().user, /The owner made it: "[^"]*lower rate/);
-  assert.doesNotMatch(x.wrote().user, /cheque|too long/);
 });
 
 test('corrections.moved: the owner changes the address on the card, and the text is no lesson about either', async (t) => {
