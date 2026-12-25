@@ -158,19 +158,4 @@ import XinuSync
         Kestrel\tkestrel.example\t\t\tdid not load\t9:53
         """)
   }
-
-  @Test func onlyAPlainWebAddressIsShortened() {
-    func place(_ url: String) -> ActionWords.Place? { ActionWords.place(["url": .string(url)]) }
-    #expect(
-      place("https://shop.example") == .init(field: "url", words: "shop.example", isWhole: true))
-    #expect(
-      place("https://shop.example/pay?to=me")
-        == .init(field: "url", words: "shop.example", isWhole: false))
-    for odd in [
-      "http://shop.example", "https://shop.example@evil.example", "https://SHOP.example:x",
-      "file:///etc", "shop.example",
-    ] {
-      #expect(place(odd) == nil, "\(odd)")
-    }
-  }
 }

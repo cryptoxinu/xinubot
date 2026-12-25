@@ -17,9 +17,9 @@ struct MacSigning<Page: View>: View {
 
   var body: some View {
     let reading = model.reading
-    VStack(alignment: .leading, spacing: 0) {
-      SealLine(words: "Xinu Bot", until: model.approval?.expiresAt, now: now)
-      ScrollViewReader { scroll in
+    ScrollViewReader { scroll in
+      VStack(alignment: .leading, spacing: 0) {
+        SealLine(words: "Xinu Bot", until: model.approval?.expiresAt, now: now)
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
             page

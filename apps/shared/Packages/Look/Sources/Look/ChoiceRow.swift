@@ -56,14 +56,15 @@ public struct ChoiceRow: View {
 }
 
 /// Several rows to choose from. Each is as high as a finger needs, so the first and the last stand closer to what is
-/// around them.
+/// around them, by no more than the room beside a key, or a card would cut the key off.
 public struct ChoiceList<Rows: View>: View {
   private let rows: Rows
 
   public init(@ViewBuilder rows: () -> Rows) { self.rows = rows() }
 
   public var body: some View {
-    VStack(spacing: 0) { rows }.padding(.top, -Space.xs).padding(.bottom, -Space.s)
+    VStack(spacing: 0) { rows }
+      .padding(.top, -Space.xs).padding(.bottom, Compat.isPhone ? -Space.s : -Space.xs)
   }
 }
 
