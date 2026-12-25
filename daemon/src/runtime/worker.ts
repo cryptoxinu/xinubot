@@ -14,7 +14,7 @@ import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
-import { type Contexts, type Tail, isGone } from './context.ts';
+import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
 import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
 import { type Unread, entriesFromRows, leftOver, stoppedNote, taskOf, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
@@ -100,7 +100,7 @@ export class Worker implements RunWorker {
     let session = await this.#session(ctx);
     let history = await contexts.load(session, run.id).catch(async (e: unknown) => {
       if (!isGone(e)) throw e;
-      session = await this.#open(ctx, 'purge', null);
+      session = await this.#open(ctx, 'purge', hasExpired(e) ? session : null);
       return contexts.load(session, run.id);
     });
     if (ctx.resumed?.by === 'crash') screen?.repair(await contexts.said(run.id));
@@ -383,7 +383,7 @@ export class Worker implements RunWorker {
       if (opening !== null) labels.startSession(t, threadId, carried);
       labels.add(t, threadId, fixed, '');
       session = sessions.open(t, {
-        ...{ threadId, reason: old?.gone === true ? 'purge' : reason, prefix, labels: carried },
+        ...{ threadId, reason: old?.gone ?? reason, prefix, labels: carried },
         ...(opening === null ? {} : { opening }),
       });
     });
@@ -391,25 +391,35 @@ export class Worker implements RunWorker {
     return session;
   }
 
-  /** The conversation that a new session follows: its steps, or the messages when a purge has taken a part of it. */
+  /**
+   * The conversation that a new session follows: its steps, or the messages when a purge has taken a part of it or its
+   * time was over. `gone`: which reason that gives the new session.
+   */
   async #before(
     { id, threadId }: Run,
     session: Session | null,
-  ): Promise<{ entries: Entry[]; earlier: Opening | null; about: Labels; gone: boolean }> {
+  ): Promise<{ entries: Entry[]; earlier: Opening | null; about: Labels; gone?: SessionReason }> {
     const { contexts, labels, sessions, store } = this.#p;
+    let old: Session | null = null;
     if (session !== null)
       try {
         const entries = await contexts.load(session, id);
-        return { entries, earlier: session.opening, about: NONE, gone: false };
+        return { entries, earlier: session.opening, about: NONE };
       } catch (e) {
         if (!isGone(e)) throw e;
+        // What it began with was made from what came before it, and still says that.
+        if (hasExpired(e)) old = session;
       }
     // Which step had which labels is not known any more.
     const about = labels.read(threadId).labels;
     const upTo = (await contexts.tail(threadId))?.step.through ?? 0;
     const after = sessions.fromSeq(threadId);
-    const entries = store().readTx((r) => entriesFromRows(r, { threadId, after, upTo, about }));
-    return { entries, earlier: null, about, gone: true };
+    const since =
+      old === null ? {} : { since: { at: old.startedAt, wholeRuns: old.reason !== 'compaction' } };
+    const rows = store().readTx((r) => entriesFromRows(r, { threadId, after, upTo, about, ...since }));
+    if (old === null) return { entries: rows, earlier: null, about, gone: 'purge' };
+    const entries = [...(old.opening?.entries ?? []), ...rows];
+    return { entries, earlier: old.opening, about, gone: 'idle' };
   }
 
   /** What changes from run to run, as it is sent on every step of this one. */

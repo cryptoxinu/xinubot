@@ -16,11 +16,14 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, Store, Tx } from '../store/index.ts';
 import type { PolicyChanges } from './changes.ts';
+import { isTold, proposalIn } from './earlier.ts';
 import { heardFrom, hostRule, isSilent, missingRules } from './host-view.ts';
 import { findItem, itemsInForce } from './signed-items.ts';
 import type { Grants } from './types.ts';
 import { type Untold, goneSubject, refusedIn, settle, untold } from './untold.ts';
 
+/** The reason in the details of what is kept, and waits for Xinu Host. */
+const COUNTS_LATER = 'counts_later';
 const AGAIN_MS = 30_000;
 /** How long the owner waits for it after a signature. A request is answered within 10 seconds in any case. */
 const WAIT_MS = 7000;
@@ -294,13 +297,30 @@ export function requireCounts(r: Reader, rules: readonly string[]): void {
     const isRefused = (!isLate || kind === 'denial') && waits.get([kind, key, kind, key]) !== undefined;
     if (!isRefused && item?.waits !== true && item?.trust !== 'unheard' && item?.trust !== 'old') continue;
     if (isLate)
-      throw new XinuError('timeout', 'Xinu Host has not answered yet. This counts as soon as it has.');
+      throw new XinuError('timeout', 'This counts as soon as Xinu Host answers.', { reason: COUNTS_LATER });
     throw new XinuError(
       'policy_blocked',
       'Xinu Host does not take a signature of this device yet, so this does not count. Try again in a minute.',
       { reason: 'not_confirmed' },
     );
   }
+}
+
+/**
+ * Whether something that the owner signed with this proposal, such as the first rights of a bot, waits for Xinu Host. The
+ * proposal itself is done, so the answer to it says so and is no error.
+ */
+export function countsLater(r: Reader, proposalId: string): boolean {
+  if (heardFrom(r) === 'nobody') return false;
+  return r
+    .prepare(
+      `SELECT kind, key, signature FROM policy_items WHERE state = 'in_force' AND instr(signature, ?) > 0`,
+    )
+    .all([proposalId])
+    .some(
+      ({ kind, key, signature }) =>
+        proposalIn(signature) === proposalId && !isTold(r, String(kind), String(key), signature),
+    );
 }
 
 /** Whether this row refuses what Xinu Host keeps under its id. One that nobody can read does not. */
