@@ -1,4 +1,5 @@
 import { plain } from '../tombstones.ts';
+import { amountsIn } from '../predicates.ts';
 import { endsAtTimes } from './names.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type EndClass, type Place, endingsIn, plainQuotes } from './phrases.ts';
@@ -11,6 +12,11 @@ const FOR_NOW =
   /(?<!\p{L})(?:(?:for|für) (?:now|today|heute|a (?:while|bit|few|day|week|month)|the (?:day|night|week\p{L}*|moment|season))|vorerst|por hoy|left (?:for(?! good)|behind|over|open|alone)|(?:years?|months?|weeks?|days?|time|one|two|three|the) left|stopped (?:by|at|for|in|to|.* from)|out of (?:the )?(?:office|town|country)|(?:no longer|not|nicht mehr) (?:just |the |die |der )*(?:only|alone|einzige\p{L}*|allein))(?!\p{L})/iu;
 
 const TO = /\s(?:to|for|in|on|at|an|für|a|à|para|por|pour|per|aan|voor)\s/iu;
+
+/** "€300 of the €500 is left": what there still is of a sum. */
+export const isLeftOver = (clause: string): boolean => amountsIn(clause).length > 0 && LEFT_OVER.test(clause);
+const LEFT_OVER =
+  /(?:(?<!\p{L})(?:is|are|was|were|be|still|only|just)|['’]s|\d[\d.,]*(?:\s?[€$£]|\s\p{L}+)?)\s+left(?!\p{L})/iu;
 
 /** A place at which the owner says that something is over. */
 export interface Over {
@@ -36,7 +42,12 @@ export const oversIn = (words: string, at: Place | null): Over[] =>
         const rest = `${text.slice(c.start, m.index)} ${thing} ${after}`.trim();
         const isReal =
           isSo(`${text.slice(c.start, m.index)} ${m[1] ?? ''} ${text.slice(end, c.end)}`) &&
-          !(text.endsWith('?') || FOR_NOW.test(clause) || (kind === 'stopped' && endsAtTimes(clause)));
+          !(
+            text.endsWith('?') ||
+            FOR_NOW.test(clause) ||
+            (kind === 'stopped' && isLeftOver(clause)) ||
+            (kind === 'stopped' && endsAtTimes(clause))
+          );
         return isReal ? [{ class: kind, clause, rest, sentence: text }] : [];
       }),
     );

@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import type { AccountNote } from '../../src/restore/journal.ts';
+import { RestoreFiles, isPast } from '../../src/restore/journal.ts';
+import type { RestoreReport } from '../../src/restore/report.ts';
+import { snapshotOf } from '../../src/restore/fetch.ts';
+import { openOf } from '../../src/store/index.ts';
+import type { NewMac } from '../support/new-mac.ts';
+import { ACCOUNT, accountRow, insert } from '../support/seed-rows.ts';
+import { postTool, resume, says, tryRestore, usedDaemon } from '../support/used-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+
+/** What L33 leaves before it changes the program. */
+async function snapshot(d: WholeDaemon): Promise<void> {
+  const to = snapshotOf(d.root);
+  mkdirSync(to.blobs, { recursive: true, mode: 0o700 });
+  await d.store.snapshotInto(to.database);
+  const home = d.rows("SELECT value FROM meta WHERE key = 'home_commit'")[0]?.['value'];
+  writeFileSync(to.pack, await d.host.port('homeRepo').exportAt(String(home)));
+  cpSync(join(d.root, 'blobs'), to.blobs, { recursive: true });
+  writeFileSync(to.about, JSON.stringify({ at: Date.now() }));
+}
+
+const part = { connection: { suite: ACCOUNT.suite, inForce: 1 } };
+const slot = (n: number): object => ({ connection: { inForce: n } });
+
+/** Five connections before an update, what became of them after it, and the update taken back. */
+async function takenBack(t: TestContext, readable: boolean) {
+  let notes: AccountNote[] = [];
+  const used = await usedDaemon(t, {
+    before(d) {
+      insert(d.store, 'accounts', [
+        accountRow(ACCOUNT.suite, 'suite', slot(1)),
+        accountRow(ACCOUNT.mail, 'mail', part),
+        accountRow(ACCOUNT.calendar, 'calendar', part),
+        accountRow(ACCOUNT.slack, 'slack', slot(1)),
+        accountRow(ACCOUNT.telegram, 'telegram', slot(1)),
+      ]);
+    },
+    async after(d) {
+      await snapshot(d);
+      d.store.tx((tx) => {
+        const { db } = openOf(tx);
+        const run = (sql: string, ...p: string[]): void => void db.prepare(sql).run(p);
+        run('UPDATE accounts SET paused = 1 WHERE id = ?', ACCOUNT.telegram);
+        run('UPDATE accounts SET binding = 2, generation = 9 WHERE id = ?', ACCOUNT.suite);
+        run('DELETE FROM accounts WHERE id IN (?, ?)', ACCOUNT.calendar, ACCOUNT.slack);
+      });
+      insert(d.store, 'accounts', [accountRow(ACCOUNT.later, 'mail', slot(1))]);
+
+      notes = d
+        .rows('SELECT id, state, paused, binding, generation, config FROM accounts ORDER BY id')
+        .map((r) => {
+          const { connection } = JSON.parse(String(r['config'])) as { connection?: { suite?: string } };
+          return {
+            ...{ id: String(r['id']), state: r['state'] as 'ok', paused: r['paused'] === 1 },
+            ...{ binding: Number(r['binding']), generation: Number(r['generation']) },
+            ...(r['id'] === ACCOUNT.suite ? { inForce: 2 } : {}),
+            ...(connection?.suite === undefined ? {} : { suite: connection.suite }),
+          };
+        });
+    },
+  });
+  const { d: old, disk, key } = used;
+  const files = new RestoreFiles(old.root);
+  files.write({
+    ...{ v: 1, kind: 'rollback', set: 'before-update', minEpoch: 2, startedAt: 5, step: 'begun' },
+    accounts: readable ? notes : null,
+  });
+  const secrets = Object.fromEntries(old.mac.secrets);
+  const mac: NewMac = { root: old.root, files, secrets, backup: { root: disk, data: old.root } };
+  return { used, mac, disk, key };
+}
+const again = (t: TestContext, mac: NewMac, o: { key: unknown; disk: string }) =>
+  wholeDaemon(t, [says('Back again.')], {
+    ...{ tools: [postTool()], backup: { root: o.disk, key: JSON.stringify(o.key) } },
+    again: { root: mac.root, secrets: mac.secrets },
+  });
+const accounts = (d: WholeDaemon): string[] =>
+  d
+    .rows(
+      `SELECT id, state, paused, binding, generation, json_extract(config, '$.connection.inForce') AS slot,
+         json_extract(config, '$.connection.localOnly') AS local, json_extract(config, '$.connection.slotsUnknown') AS unknown
+       FROM accounts WHERE kind <> 'provider' ORDER BY id`,
+    )
+    .map((r) => Object.values(r).map(String).join(' '));
+
+test('rollback.connections: the phone stays paired, what was revoked stays so, and each connection is as it was a moment ago', async (t) => {
+  const { used, mac, disk, key } = await takenBack(t, true);
+  const ledger = readFileSync(join(mac.root, 'ledger', 'revocations.jsonl'), 'utf8');
+  // Killed between two files, where the old database is gone and the new home/ is not in place yet.
+  const killed = await tryRestore(t, mac, { XINU_FAULT: 'after_restore_file:1' });
+  assert.equal(killed.signal, 'SIGKILL', killed.lines.slice(-4).join('\n'));
+  const j = mac.files.journal();
+  assert.ok(j !== null && isPast(j, 'verified'));
+  const d = await again(t, mac, { key, disk });
+  assert.deepEqual(accounts(d), [
+    `${ACCOUNT.suite} ok 0 2 10 2 null null`,
+    `${ACCOUNT.mail} ok 0 1 5 1 null null`,
+    // The part that was taken out of the suite is gone, and nothing is asked of the service.
+    `${ACCOUNT.slack} removing 0 1 5 1 1 null`,
+    `${ACCOUNT.telegram} ok 1 1 5 1 null null`,
+  ]);
+  const report = d.rows("SELECT value FROM meta WHERE key = 'paused'");
+  assert.equal(report[0]?.['value'], '1');
+  const { report: said } = (await d.mac.call('daemon.restore_status', {})) as unknown as {
+    report: RestoreReport;
+  };
+  assert.deepEqual([said.kind, said.devicesRevoked, said.replayed], ['rollback', 0, 1]);
+  assert.equal(readFileSync(join(mac.root, 'ledger', 'revocations.jsonl'), 'utf8'), ledger);
+  // The snapshot is still there, so that a kill had something to go on with.
+  assert.ok(readFileSync(snapshotOf(mac.root).database).length > 0);
+
+  // The owner's phone needs no pairing; the other one had been revoked after the copy was made.
+  const phone = Object.assign(d.phone, {
+    ...{ sign: used.d.phone.sign, approve: used.d.phone.approve, id: used.d.phone.id },
+    daemonPub: used.d.phone.daemonPub,
+  });
+  await phone.snapshot();
+  assert.deepEqual(await resume(phone), { paused: false });
+  assert.equal(d.rows('SELECT state FROM devices WHERE id = ?', used.stolen.id)[0]?.['state'], 'revoked');
+});
+
+test('rollback.connections: without a word of the database that is left behind, each asks for a sign-in and no slot is guessed', async (t) => {
+  const { mac, disk, key } = await takenBack(t, false);
+  const d = await again(t, mac, { key, disk });
+  assert.deepEqual(accounts(d), [
+    `${ACCOUNT.suite} needs_sign_in 0 1 5 1 null 1`,
+    `${ACCOUNT.mail} needs_sign_in 0 1 5 1 null 1`,
+    `${ACCOUNT.calendar} needs_sign_in 0 1 5 1 null 1`,
+    `${ACCOUNT.slack} needs_sign_in 0 1 5 1 null 1`,
+    `${ACCOUNT.telegram} needs_sign_in 0 1 5 1 null 1`,
+  ]);
+});
