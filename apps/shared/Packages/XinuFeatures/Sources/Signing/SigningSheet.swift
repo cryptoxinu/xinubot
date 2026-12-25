@@ -302,6 +302,7 @@ struct OwnerPage: View {
         Text(MarkedText.attributed(item.slug)).exactly().font(Letters.message.medium)
         Text(MarkedText.attributed("\(item.bot), version \(item.version)")).exactly()
           .font(Letters.second)
+        Text("The number of exactly this version:").font(Letters.small).foregroundStyle(Tint.text2)
         Text(verbatim: item.digest).exactly().font(Letters.codeSmall).foregroundStyle(Tint.text2)
       }
       .padding(.top, Space.card)
@@ -321,7 +322,11 @@ struct SigningFoot: View {
   var body: some View {
     VStack(spacing: Space.tight) {
       notes
-      if case .refused = model.content {
+      if let note = model.note {
+        Text(note).font(Letters.small).foregroundStyle(Tint.text2)
+          .multilineTextAlignment(.center).accessibilityIdentifier("signing.note")
+        Pill("Done", size: .large, id: "signing.done") { model.dismiss() }
+      } else if case .refused = model.content {
         Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }
       } else {
         Pill(size: .large, id: "signing.approve") {

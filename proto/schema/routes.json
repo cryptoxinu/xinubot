@@ -788,6 +788,10 @@
         "pendingId": {
           "description": "A change of the policy that was part of it. It waits for the owner's signature, and until then it does not hold.",
           "type": "string"
+        },
+        "countsLater": {
+          "description": "What was signed with it counts as soon as Xinu Host answers, and not before. Absent when it counts, or when nothing was signed.",
+          "type": "boolean"
         }
       }
     },

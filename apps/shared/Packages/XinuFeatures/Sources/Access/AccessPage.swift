@@ -110,6 +110,18 @@ struct AccessContent: View {
   }
 
   private func follows(_ bot: Slug) -> some View {
+    VStack(alignment: .leading, spacing: Space.xs) {
+      choice(of: bot)
+      if access.isOwn(bot) {
+        // R-536: what was chosen for a name does not go to the next bot that has it.
+        Text("If you remove this bot, the next one with its name asks first until you choose.")
+          .font(Letters.small).foregroundStyle(Tint.text2).accessibilityIdentifier("access.name")
+      }
+    }
+    .padding(.horizontal, Space.page).padding(.top, Space.xl)
+  }
+
+  private func choice(of bot: Slug) -> some View {
     Sentence {
       Text(verbatim: face?.name ?? bot).font(Letters.lead.medium).foregroundStyle(Tint.ink)
       InlinePill(
@@ -128,7 +140,6 @@ struct AccessContent: View {
         }
       }
     }
-    .padding(.horizontal, Space.page).padding(.top, Space.xl)
   }
 
   // MARK: Messages

@@ -83,6 +83,12 @@ struct ChangeText: View {
           ForEach(Array(settings.enumerated()), id: \.offset) { _, words in
             whole(words).font(Letters.codeSmall).foregroundStyle(Tint.text2)
           }
+          if settings.contains(where: { $0.contains(#""manifest":""#) }) {
+            Text(
+              "The long number stands for exactly the list above, so nothing can be added to it later."
+            )
+            .font(Letters.small).foregroundStyle(Tint.text2)
+          }
         }
       }
       .foregroundStyle(Tint.ink)
