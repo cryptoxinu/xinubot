@@ -3,11 +3,19 @@ import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { signProof } from './identity.ts';
-import type { DeviceService, OnRevoked } from './ports.ts';
+import type { DeviceService, Disowned, OnDisowned, OnRevoked } from './ports.ts';
+import { forgetUploadsOf } from './files.ts';
 import type { HostCalls } from './host-calls.ts';
+import type { Newcomers } from './newcomers.ts';
 import type { PresenceBook } from './presence.ts';
+import type { Deed } from './under-question.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
+
+/** Who ends a device or a key when a line of the ledger says so. */
+export const LEDGER = 'ledger';
+/** The same when Xinu Host remembers at a start that it has ended. */
+export const ENDED_BEFORE = 'ended_before';
 
 export interface Device {
   id: string;
@@ -16,9 +24,13 @@ export interface Device {
   hostInstalled: boolean;
   revoked: boolean;
   revokedAt: number | null;
+  /** The owner has said that it was never theirs. */
+  disowned: boolean;
   signPub: string;
   signKeyId: string;
   hostTag: string | null;
+  /** The device that let it in. Null: it was paired at Xinu Host. */
+  letInBy: string | null;
   lastSeenAt: number;
   createdAt: number;
 }
@@ -30,12 +42,37 @@ const toDevice = (r: Row): Device => ({
   hostInstalled: r['host_installed'] === 1,
   revoked: r['state'] === 'revoked',
   revokedAt: r['revoked_at'] as number | null,
+  disowned: r['disowned_at'] !== null,
   signPub: String(r['sign_pub']),
   signKeyId: String(r['sign_key_id']),
   hostTag: r['host_tag'] as string | null,
+  letInBy: r['let_in_by'] as string | null,
   lastSeenAt: Number(r['last_seen_at']),
   createdAt: Number(r['created_at']),
 });
+
+/**
+ * The runs that heard a word of these devices, with all below them. A message that only stopped a run gave it nothing to
+ * do. Those are gathered once, in one pass over the events of the threads that these devices wrote in: the daemon stands
+ * still for as long as this takes.
+ */
+export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALIZED (
+    SELECT m.id, m.thread_id, m.run_id FROM messages m
+    WHERE m.role = 'owner' AND m.run_id IS NOT NULL AND m.device_id IN (SELECT value FROM json_each(?1))),
+  stops (id) AS MATERIALIZED (
+    SELECT json_extract(e.payload, '$.message.id') FROM (SELECT DISTINCT thread_id FROM said) s
+    CROSS JOIN events e ON e.thread_id = s.thread_id
+    WHERE e.type = 'message.created' AND json_extract(e.payload, '$.message.runId') IS NOT NULL),
+  theirs (id) AS (
+    SELECT run_id FROM said WHERE id NOT IN (SELECT id FROM stops WHERE id IS NOT NULL)
+    UNION SELECT c.run_id FROM cards c
+    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'draft')
+      AND c.resolved_by IN (SELECT value FROM json_each(?1))
+    UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
+  SELECT id FROM theirs ORDER BY id`;
+
+/** What ended, with what each part took back, in words. */
+export type Gone = Disowned & { lines: string[] };
 
 /** How long an approval key of an offer waits for its device's first signed request (rule 30). */
 export const PENDING_KEY_MS = 5 * 60_000;
@@ -52,6 +89,10 @@ export interface NewDevice {
   signKeyId: string;
   hostInstalled: boolean;
   hostTag?: string;
+  /** The device that signed for it; none for one that paired at Xinu Host. */
+  letInBy?: string;
+  /** The key with which it calls over the link. */
+  linkPub?: string;
 }
 
 /** The rows of `devices` and `approval_keys`: who is paired, which keys are in force, and how trust ends. */
@@ -59,18 +100,34 @@ export class Devices implements DeviceService {
   readonly #h: () => Host;
   readonly #presence: PresenceBook;
   readonly #calls: HostCalls;
+  readonly #newcomers: () => Newcomers;
   readonly #hooks: OnRevoked[] = [];
+  readonly #takers: OnDisowned[] = [];
+  readonly #vouched: ((t: Tx, deviceId: string) => void)[] = [];
   readonly #seen = new Map<string, number>();
   #late: { cancel(): void } | null = null;
 
-  constructor(o: { host: () => Host; presence: PresenceBook; calls: HostCalls }) {
+  constructor(o: { host: () => Host; presence: PresenceBook; calls: HostCalls; newcomers: () => Newcomers }) {
     this.#h = o.host;
     this.#presence = o.presence;
     this.#calls = o.calls;
+    this.#newcomers = o.newcomers;
   }
 
   onRevoked(fn: OnRevoked): void {
     this.#hooks.push(fn);
+  }
+
+  onDisowned(fn: OnDisowned): void {
+    this.#takers.push(fn);
+  }
+
+  onVouched(fn: (t: Tx, deviceId: string) => void): void {
+    this.#vouched.push(fn);
+  }
+
+  vouchedIn(t: Tx, deviceId: string): void {
+    for (const fn of this.#vouched) fn(t, deviceId);
   }
 
   find(r: Reader, id: string): Device | null {
@@ -108,8 +165,9 @@ export class Devices implements DeviceService {
       .map((row) => row['kind'] as DeviceKind);
   }
 
+  /** One that the owner is still asked about lets nobody in for them. */
   someoneCanApprove(r: Reader): boolean {
-    const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled'").all();
+    const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled' AND is_owners = 1").all();
     return rows.some((row) => this.approvalKey(r, toDevice(row)) !== null);
   }
 
@@ -143,17 +201,36 @@ export class Devices implements DeviceService {
       .map((row) => this.record(r, toDevice(row)));
   }
 
+  /**
+   * One link key belongs to one device: whoever loses the trust loses the way with it. That of a device that was revoked
+   * never comes back, unless a restore alone revoked it.
+   */
+  refuseLinkKey(r: Reader, key: string, own?: string): void {
+    const ledger = this.#h().optional('ledgerPort');
+    const others = r
+      .prepare('SELECT * FROM devices WHERE link_pub = ? AND id IS NOT ?')
+      .all([key, own ?? null]);
+    for (const d of others.map(toDevice)) {
+      if (!d.revoked) throw new XinuError('conflict', 'this link key belongs to another device');
+      if (ledger === null || ledger.revoked(d.id, d.signKeyId))
+        throw new XinuError('device_revoked', 'this device was revoked. It pairs again with new keys');
+    }
+  }
+
   /** Writes a device that both answers have enrolled, or gives an enrolled one the name and tag of its new offer. */
   enrol(t: Tx, d: NewDevice): void {
     const now = this.#h().clock.now();
     t.prepare(
       `INSERT INTO devices (id, name, kind, host_installed, host_tag, state, sign_pub, sign_key_id, namespaces,
-         capabilities, last_seen_at, created_at) VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?)
+         capabilities, last_seen_at, let_in_by, created_at, link_pub)
+       VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, host_tag = excluded.host_tag,
-         host_installed = max(host_installed, excluded.host_installed)`,
+         link_pub = ifnull(excluded.link_pub, link_pub), host_installed = max(host_installed, excluded.host_installed),
+         -- Somebody at Xinu Host has let it in now, so it is held up no more.
+         let_in_by = iif(excluded.let_in_by IS NULL, NULL, let_in_by)`,
     ).run([
       ...[d.id, t.clean(d.name), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
-      ...[d.signPub, d.signKeyId, now, now],
+      ...[d.signPub, d.signKeyId, now, d.letInBy ?? null, now, d.linkPub ?? null],
     ]);
   }
 
@@ -179,12 +256,17 @@ export class Devices implements DeviceService {
   }
 
   /** Each enrolment, a new key of a known device included: every other device can say that it was not the owner. */
-  tellEnrolled(t: Tx, id: string, { by, signedBy }: { by: string; signedBy?: string }): void {
+  tellEnrolled(
+    t: Tx,
+    id: string,
+    { by, signedBy, isNew }: { by: string; signedBy?: string; isNew: boolean },
+  ): void {
     this.tell(t, id, 'paired', { kind: 'pairing', by });
     const d = this.find(t, id);
     if (d === null) throw new XinuError('not_found', 'no such device');
     const payload = { device: this.record(t, d), ...(signedBy === undefined ? {} : { signedBy }) };
     t.append({ type: 'device.enrolled', payload });
+    this.#newcomers().arrived(t, { id, by, isNew });
   }
 
   revoke(deviceId: string, by: string): void {
@@ -192,42 +274,64 @@ export class Devices implements DeviceService {
   }
 
   /** Rule 14, in one transaction. The sockets are closed when it has committed. A repeat changes nothing. */
-  revokeIn(t: Tx, deviceId: string, by: string): void {
+  revokeIn(t: Tx, deviceId: string, by: string, notMe?: readonly string[]): void {
     const d = this.find(t, deviceId);
     if (d === null) throw new XinuError('not_found', 'no such device');
-    if (d.revoked) return this.#endForGood(t, d, by);
+    if (d.revoked) return this.#endForGood(t, d, by, notMe);
     const now = this.#h().clock.now();
     const rows = t
       .prepare('SELECT key_id, state FROM approval_keys WHERE device_id = ? ORDER BY created_at')
       .all([deviceId]);
     const keyIds = rows.filter((r) => r['state'] !== 'retired').map((r) => String(r['key_id']));
-    t.prepare("UPDATE devices SET state = 'revoked', revoked_at = ?, host_tag = NULL WHERE id = ?").run([
-      now,
-      deviceId,
-    ]);
+    t.prepare(
+      "UPDATE devices SET state = 'revoked', revoked_at = ?, host_tag = NULL, continuity = NULL WHERE id = ?",
+    ).run([now, deviceId]);
     t.prepare('DELETE FROM push_tokens WHERE device_id = ?').run([deviceId]);
     t.prepare(
       "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE device_id = ? AND state <> 'retired'",
     ).run([now, deviceId]);
-    this.#h().optional('ledgerPort')?.deviceRevoked(t, deviceId, keyIds);
+    this.#h().optional('ledgerPort')?.deviceRevoked(t, deviceId, keyIds, notMe);
     for (const fn of this.#hooks) fn(t, deviceId, { approvalOnly: false, keyIds });
     const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
     this.#calls.add(t, { op: 'forget', deviceId, keyIds });
+    this.#newcomers().left(t, { id: deviceId, by });
+  }
+
+  /**
+   * Ends devices that were never the owner's, with all that they began, in the caller's transaction.
+   */
+  disownIn(t: Tx, devices: readonly string[], by: string, deeds: readonly Deed[]): Gone {
+    for (const id of devices) this.revokeIn(t, id, by, devices);
+    const all = JSON.stringify(devices);
+    t.prepare('UPDATE devices SET disowned_at = ? WHERE id IN (SELECT value FROM json_each(?))').run([
+      this.#h().clock.now(),
+      all,
+    ]);
+    for (const id of devices) forgetUploadsOf(t, id);
+    const runs = t
+      .prepare(RUNS_OF)
+      .all([all])
+      .map((x) => String(x['id']));
+    const gone = { devices, runs, by, deeds };
+    return { ...gone, lines: this.#takers.flatMap((fn) => fn(t, gone)) };
   }
 
   /**
    * One that a restore alone has revoked may pair again. The owner says here that it will not: from now on the ledger
-   * names it (L34, S2). For any other it is there already.
+   * names it (L34, S2). For any other it is there already, and only a tap that takes back what it did is new.
    */
-  #endForGood(t: Tx, d: Device, by: string): void {
+  #endForGood(t: Tx, d: Device, by: string, notMe?: readonly string[]): void {
     const ledger = this.#h().optional('ledgerPort');
-    if (ledger === null || ledger.revoked(d.id, '')) return;
+    if (ledger === null) return;
+    const isNamed = ledger.revoked(d.id, '');
+    if (isNamed && notMe === undefined) return;
     const keyIds = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
       .all([d.id])
       .map((r) => String(r['key_id']));
-    ledger.deviceRevoked(t, d.id, keyIds);
+    ledger.deviceRevoked(t, d.id, keyIds, notMe);
+    if (isNamed) return;
     if (ledger.proof(d.id) === null) throw new Error('the ledger has no line for the device it just noted');
     const entry = this.#entry({ kind: 'device', id: d.id, refs: keyIds });
     this.tell(t, d.id, 'revoked', { kind: 'revoke', by, entry });
@@ -239,16 +343,20 @@ export class Devices implements DeviceService {
     );
   }
 
-  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void {
-    const { deviceId, key } = o;
+  endAgain(
+    t: Tx,
+    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+  ): void {
+    const { deviceId, notMe, key } = o;
+    if (notMe !== undefined) return this.#newcomers().notMeAgain(t, notMe);
     if (key === undefined) {
-      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, 'ledger');
+      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, LEDGER);
       return;
     }
     const known = t
       .prepare('SELECT 1 FROM approval_keys WHERE key_id = ? AND device_id = ?')
       .get([key.id, deviceId]);
-    if (known !== undefined) this.dropIn(t, { deviceId, keyId: key.id, by: 'ledger', why: key.why });
+    if (known !== undefined) this.dropIn(t, { deviceId, keyId: key.id, by: LEDGER, why: key.why });
   }
 
   /** Rule 31: ends an approval key for good and keeps the device. */
@@ -421,11 +529,26 @@ export class Devices implements DeviceService {
     this.#late?.cancel();
   }
 
-  /** A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. */
+  /** The former row of a device that has paired again: with its secret a restored daemon would answer for it once more. */
+  replaced(t: Tx, former: { id?: string | undefined; signKeyId: string }): void {
+    t.prepare(
+      "UPDATE devices SET continuity = NULL WHERE state = 'revoked' AND (id = ? OR sign_key_id = ?)",
+    ).run([former.id ?? null, former.signKeyId]);
+  }
+
+  /**
+   * A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. Xinu Host
+   * can have taken the enrolment as a question whose it is, so of one that is the owner's it hears that again.
+   */
   undoAtHost(t: Tx, n: { deviceId: string; keyId: string | null; existed: boolean }): void {
     if (!n.existed)
       this.#calls.add(t, { op: 'forget', deviceId: n.deviceId, keyIds: n.keyId === null ? [] : [n.keyId] });
     else if (n.keyId !== null) this.#calls.add(t, { op: 'retire', keyId: n.keyId });
+    if (n.existed)
+      t.prepare('UPDATE devices SET vouched_at = ? WHERE id = ? AND is_owners = 1').run([
+        this.#h().clock.now(),
+        n.deviceId,
+      ]);
   }
 
   sendHostCalls(): void {

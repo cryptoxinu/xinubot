@@ -76,7 +76,7 @@ export class FakeHelper {
     else if (c.kind === 'device_revoked') {
       this.#revokedDevices.add(c.deviceId);
       for (const id of c.keyIds) this.#retire(id);
-    } else {
+    } else if (c.kind === 'device_enrol') {
       try {
         this.#enrol(c);
       } catch (e) {
@@ -111,6 +111,7 @@ export class FakeHelper {
       body.deviceKind === offer.kind &&
       body.signPub === offer.signPub &&
       body.approvePub === offer.approvePub &&
+      body.linkPub === offer.linkPub &&
       body.hostInstalled === offer.hostInstalled;
     const { approvePub } = offer;
     if (!same || approvePub === undefined || signer.deviceId === c.deviceId)

@@ -9,7 +9,9 @@ import Synchronization
 final class Scratch: Sendable {
   let url: URL
   init() throws {
-    let made = FileManager.default.temporaryDirectory.appending(path: "xinu-\(UUID().uuidString)")
+    // Short, as the path of a socket has room for 103 bytes.
+    let made = FileManager.default.temporaryDirectory.appending(
+      path: "xt-\(UUID().uuidString.suffix(12))")
     try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
     url = made.resolvingSymlinksInPath()
   }
@@ -45,7 +47,8 @@ final class StubDaemon: RunningDaemon {
   }
   let pid: Int32
   let channel: LineChannel
-  private let far: LineChannel
+  /// The end that the process holds.
+  let far: LineChannel
   private let obeys: Set<Int32>
   private let state = Mutex(Now())
   private let atEnd: @Sendable () -> Void

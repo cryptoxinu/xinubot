@@ -23,7 +23,11 @@ import { FakeVault, VaultRefusal } from './fake-vault.ts';
 import { type HelperTransport, streamTransport } from '../../src/helper/transport.ts';
 import { swapFiles } from './swap-files.ts';
 
-type Fixture = Json | { error: ErrorCode; details?: JsonObject } | ((params: Json) => Json | Promise<Json>);
+type Fixture =
+  | Json
+  | { error: ErrorCode; details?: JsonObject }
+  /** Undefined: this time it answers as it does without one. */
+  | ((params: Json) => Json | undefined | Promise<Json | undefined>);
 export type FixtureMap = Partial<Record<HelperMethod, Fixture>>;
 export type SwitchMap = Record<string, boolean>;
 export type PermissionMap = Record<string, HealthResult['namespaces'][number]['permission']>;
@@ -79,6 +83,10 @@ class Refusal extends Error {
 export class FakeHelper {
   /** Every call that arrived, refused ones included. Of one for the vault only its name, as its values stay nowhere. */
   readonly calls: { method: string; params: Json }[] = [];
+  /** Who may call over the link, as the daemon said it last. */
+  admitted: HelperParams['system.link_admit'] | null = null;
+  /** Runs with each new list. */
+  onAdmitted: () => void = () => undefined;
   readonly secrets: Map<string, string>;
   readonly vault: FakeVault;
   readonly transport: HelperTransport;
@@ -270,6 +278,12 @@ export class FakeHelper {
       case 'system.secret_put':
         if (!isSecret(name) || name === 'daemon.identity' || kindOf(name) === 'site')
           throw new Refusal('policy_blocked', 'not a name to set');
+        if (p['by'] !== undefined) {
+          if (this.secrets.has(name)) throw new Refusal('conflict', 'there is one already');
+          const by = this.memory.aside.get(str(p['by'])) ?? new Map<string, string>();
+          this.memory.aside.set(str(p['by']), by.set(name, this.#entered(name, p['value'] ?? null)));
+          return { stored: false };
+        }
         this.secrets.set(name, this.#entered(name, p['value'] ?? null));
         return { stored: true };
       case 'system.secret_store':
@@ -283,7 +297,14 @@ export class FakeHelper {
         return { deleted: true };
       case 'system.local_auth':
         return this.#agrees((p['purpose'] ?? {}) as JsonObject).then((ok) => ({ ok }));
+      case 'system.link_admit':
+        this.admitted = p as unknown as HelperParams['system.link_admit'];
+        this.onAdmitted();
+        return { ok: true };
       case 'system.pairing_cancel':
+        return { ok: true };
+      case 'system.device_vouched':
+        this.memory.vouch(str(p['deviceId']), this.secrets);
         return { ok: true };
       case 'system.device_revoked':
         this.memory.hear(method, p);

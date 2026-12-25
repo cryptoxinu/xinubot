@@ -2,7 +2,14 @@ import type { HealthComponent, HealthResult, Json } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import type { HostProbe } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
-import type { HealthParts, HostStatus, IdentityKey, PairingHost, SecretCarrier } from '../gateway/ports.ts';
+import type {
+  HealthParts,
+  HostStatus,
+  IdentityKey,
+  LinkHost,
+  PairingHost,
+  SecretCarrier,
+} from '../gateway/ports.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { SecretSource } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -90,6 +97,13 @@ const pairingHost = (client: HostClient, host: Host): PairingHost => ({
   retire: (keyId, activates) => retire(client, keyId, activates),
 });
 
+/** Xinu Host starts `xinu-link` and tells it who may call. */
+const linkHost = (client: HostClient): LinkHost => ({
+  async admit(list) {
+    await client.call('system.link_admit', list);
+  },
+});
+
 /** The old key ends in any case, also where Xinu Host does not know the one that takes its place. */
 async function retire(client: HostClient, keyId: string, activates?: string): Promise<void> {
   try {
@@ -112,6 +126,8 @@ const hostTrust =
     if (c.kind === 'key_retired') return retire(client, c.keyId, c.activates);
     if (c.kind === 'device_revoked') {
       await client.call('system.device_revoked', { deviceId: c.deviceId, keyIds: c.keyIds });
+    } else if (c.kind === 'device_vouched') {
+      await client.call('system.device_vouched', { deviceId: c.deviceId });
     } else if (c.kind === 'grant_revoked') {
       await client.call('system.grant_revoked', { grantId: c.grantId });
     } else {
@@ -188,6 +204,9 @@ export function helperModule(o: {
         async put(name, value) {
           await client.call('system.secret_put', { name, value: carried(name, value) });
         },
+        async aside(name, value, by) {
+          await client.call('system.secret_put', { name, value: carried(name, value), by });
+        },
       };
       const secretSource: SecretSource = {
         get: async (name) => (await client.call('system.secret_get', { name })).value,
@@ -214,6 +233,7 @@ export function helperModule(o: {
       h.provide('hostAnswers', client);
       h.provide('identity', identity);
       h.provide('pairingHost', pairingHost(client, h));
+      h.provide('linkHost', linkHost(client));
       h.provide(
         'hostTrust',
         hostTrust(client, () => h.log),
@@ -230,7 +250,10 @@ export function helperModule(o: {
       h.provide('dates', dates);
       h.provide('hostStatus', hostStatus);
       h.provide('healthParts', healthParts);
-      answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
+      answer(h, client, {
+        ...{ port: () => port, shutdown: o.shutdown, parts: o.parts },
+        others: () => others.flatMap((rows) => rows()),
+      });
     },
     /** This part comes before every other that reads what the owner has signed. */
     async reconcile(h) {
@@ -283,7 +306,13 @@ export function helperModule(o: {
 function answer(
   h: Host,
   client: HostClient,
-  o: { port: () => number | null; shutdown: () => void; parts: () => Health[] },
+  o: {
+    port: () => number | null;
+    shutdown: () => void;
+    parts: () => Health[];
+    /** What the parts say of themselves beside whether they run. */
+    others: () => HealthComponent[];
+  },
 ): void {
   const by = 'host';
   const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
@@ -304,9 +333,16 @@ function answer(
       state: state === 'ready' ? 'ok' : state,
       ...(reason === undefined ? {} : { detail: reason }),
     }));
+    components.push(...o.others().filter((row) => row.component === 'link'));
     return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
   });
-  client.handle('daemon.pairing_begin', () => need('pairing').begin());
+  client.handle('daemon.pairing_begin', async ({ link }) => {
+    const pairing = need('pairing');
+    const begun = pairing.begin(link);
+    // A code that leads nowhere is not shown.
+    if (link !== undefined) await pairing.reachable(begun.pairingId);
+    return begun;
+  });
   client.handle('daemon.pairing_cancel', ({ pairingId }) => {
     need('pairing').cancel(pairingId);
     offers.delete(pairingId);

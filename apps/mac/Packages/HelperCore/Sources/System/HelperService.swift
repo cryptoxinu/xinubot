@@ -25,13 +25,18 @@ public final class HelperService: Sendable {
     public var wantsEnclave: Bool
     public var handlers: [String: any NamespaceHandling]
     public var files: OwnerFiles
+    /// The link of this Mac: who may call, and what a code says of the way here.
+    public var admit: @Sendable (LinkAdmitParams) async -> Void
+    public var place: @Sendable () throws -> LinkPlace?
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
       notices: any Notifying, prompts: any OwnerPrompts, permissions: any Permissions,
       clock: any HostClock, appVersion: String, posture: @escaping @Sendable () -> [PostureCheck],
       dates: @escaping @Sendable () -> [DateRow], wantsEnclave: Bool,
-      handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles()
+      handlers: [String: any NamespaceHandling] = [:], files: OwnerFiles = OwnerFiles(),
+      admit: @escaping @Sendable (LinkAdmitParams) async -> Void = { _ in },
+      place: @escaping @Sendable () throws -> LinkPlace? = { nil }
     ) {
       self.state = state
       self.secrets = secrets
@@ -47,6 +52,8 @@ public final class HelperService: Sendable {
       self.wantsEnclave = wantsEnclave
       self.handlers = handlers
       self.files = files
+      self.admit = admit
+      self.place = place
     }
   }
 
@@ -75,7 +82,7 @@ public final class HelperService: Sendable {
     policy = PolicyRules(state: parts.state)
     pairing = PairingDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
-      wantsEnclave: parts.wantsEnclave, isLocked: isLocked)
+      wantsEnclave: parts.wantsEnclave, place: parts.place, isLocked: isLocked)
     offers = OfferDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
       isLocked: isLocked)
@@ -234,8 +241,14 @@ final class HelperSession: Sendable {
     case .systemSecretGet:
       return .object(["value": .string(try parts.secrets.get(params.fields["name"]?.text ?? ""))])
     case .systemSecretPut:
-      try parts.secrets.put(params.fields["name"]?.text ?? "", params.fields["value"] ?? .null)
-      return .object(["stored": .bool(true)])
+      let (name, value) = (params.fields["name"]?.text ?? "", params.fields["value"] ?? .null)
+      let by = params.fields["by"]?.text
+      if let by {
+        try parts.secrets.putAside(name, value, by: by)
+      } else {
+        try parts.secrets.put(name, value)
+      }
+      return .object(["stored": .bool(by == nil)])
     case .systemSecretStore:
       try parts.secrets.store(
         params.fields["name"]?.text ?? "", params.fields["value"]?.text ?? "")
@@ -251,10 +264,20 @@ final class HelperSession: Sendable {
       await service.pairing.cancelled(id)
       await service.offers.cancelled(id)
       return .object(["ok": .bool(true)])
+    case .systemDeviceVouched:
+      let id = try fromJSON(DeviceVouchedParams.self, params).deviceId
+      // First, so that a stop in between has it done again: the daemon says it at each start.
+      try parts.secrets.releaseAside(of: id)
+      try service.enrolment.deviceVouched(id)
+      return .object(["ok": .bool(true)])
     case .systemDeviceRevoked:
       let p = try fromJSON(DeviceRevokedParams.self, params)
       try service.enrolment.deviceRevoked(p.deviceId, keyIds: p.keyIds)
+      try parts.secrets.dropAside(of: p.deviceId)
       return .object(["removed": .bool(true)])
+    case .systemLinkAdmit:
+      await parts.admit(try fromJSON(LinkAdmitParams.self, params))
+      return .object(["ok": .bool(true)])
     case .systemKeyRetired:
       let p = try fromJSON(KeyRetiredParams.self, params)
       try service.enrolment.keyRetired(p.keyId, activates: p.activates)

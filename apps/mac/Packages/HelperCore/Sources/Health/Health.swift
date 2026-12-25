@@ -70,6 +70,8 @@ public struct HealthInputs: Sendable {
   public var address = HostAddress()
   /// The address the running daemon was told.
   public var startedWith: HostAddress?
+  /// Nil in a build without the link, whose devices come over the private network.
+  public var link: LinkHealth?
   public var now = Date()
   /// The rows the daemon knows: its modules, the disk, the audit chain, jobs, accounts.
   public var reported: [HealthComponent] = []
@@ -120,7 +122,9 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   }
   rows += i.dates.notKnown.map { .init("dates.\($0)", "not_known", "\($0): not known.", .notice) }
   // Several may have one name, or that of a row above.
-  rows += i.reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
+  // Where Xinu Host keeps the link, its own row says it.
+  let reported = i.reported.filter { $0.component != "link" || i.link == nil }
+  rows += reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
   return rows
 }
 
@@ -168,6 +172,7 @@ private func permissionRow(_ row: HelperNamespace, _ i: HealthInputs) -> HealthR
 }
 
 func addressRow(_ i: HealthInputs) -> HealthRow {
+  if let link = i.link { return link.row }
   if let name = i.address.name, let told = i.startedWith, told.name != name {
     return .init(
       "address", "changed",

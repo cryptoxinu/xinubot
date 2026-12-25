@@ -109,6 +109,34 @@ public struct HelloAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Of a device that does not say who it is, to a daemon with another key than the one it was paired with.
+public struct SuccessorRequest: Codable, Sendable, Equatable {
+  public var nonce: String
+
+  public init(nonce: String) {
+    self.nonce = nonce
+  }
+}
+
+/// One proof for each device that a restore cut off. A device pairs again only when its own is there.
+public struct SuccessorAnswer: Codable, Sendable, Equatable {
+  public var proofs: [Base64Url32]
+
+  public init(proofs: [Base64Url32]) {
+    self.proofs = proofs
+  }
+}
+
+public struct ContinuityRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var secret: Base64Url32
+
+  public init(clientOpId: ClientOpId, secret: Base64Url32) {
+    self.clientOpId = clientOpId
+    self.secret = secret
+  }
+}
+
 /// A ClientEntry with its ledger line n; seqs as in purge.applied.
 public struct MissedEntry: Codable, Sendable, Equatable {
   public var kind: Kind
@@ -3066,6 +3094,54 @@ public struct DropApprovalRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself.
+public struct RevokeRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var about: [WhoseDevice]?
+
+  public init(clientOpId: ClientOpId, about: [WhoseDevice]? = nil) {
+    self.clientOpId = clientOpId
+    self.about = about
+  }
+}
+
+public struct WhoseDevice: Codable, Sendable, Equatable {
+  public var deviceId: DeviceId
+  public var `is`: Is
+
+  public init(deviceId: DeviceId, `is`: Is) {
+    self.deviceId = deviceId
+    self.`is` = `is`
+  }
+
+  public enum Is: OpenEnum {
+    case mine
+    case notMe
+    case later
+    case unknown(String)
+
+    public static let known: [Self] = [.mine, .notMe, .later]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "mine": self = .mine
+      case "not_me": self = .notMe
+      case "later": self = .later
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .mine: "mine"
+      case .notMe: "not_me"
+      case .later: "later"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// tTap is the time of the tap by the clock of the phone.
 public struct HouseActRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -3382,6 +3458,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/pair/complete", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/pair/status", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/hello", auth: .none, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/pair/successor", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/hooks/{hook}", auth: .none, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/snapshot", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/sync", auth: .device, approvalKey: nil, mutation: false, transient: false),
@@ -3484,6 +3561,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/resume", auth: .device, approvalKey: ["resume"], mutation: true, transient: false),
     Route(method: "POST", path: "/blobs", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/blobs/{sha}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/devices/continuity", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/push/register", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "WS", path: "/computer/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/put-back", auth: .device, approvalKey: nil, mutation: true, transient: false),

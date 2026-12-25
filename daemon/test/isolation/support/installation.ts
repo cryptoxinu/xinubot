@@ -2,7 +2,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
@@ -46,6 +46,18 @@ export interface StartOptions {
   plant?: PlantName;
 }
 
+/** `/private/var/folders/<2>/<30>/T/` of an account on a Mac, and the folder that the runner of the tests makes there. */
+const LONGEST_TMP = 67;
+/** The longest name of a socket in the data folder, and all that a Mac takes. */
+const [SOCKET, MAX_PATH] = ['run/pairing.sock', 103];
+
+/** Says on every machine what would only fail on a Mac whose temporary folder is far down. */
+function roomForSockets(dataRoot: string): void {
+  const path = relative(realpathSync(tmpdir()), join(dataRoot, SOCKET));
+  if (LONGEST_TMP + Buffer.byteLength(path) > MAX_PATH)
+    throw new Error(`a daemon cannot listen here on a Mac, the names are too long: ${path}`);
+}
+
 /** Everything that one person's daemon has of its own, and what the test sees of it from outside. */
 export class Installation {
   readonly id: Mark['id'];
@@ -70,6 +82,8 @@ export class Installation {
   ended: Promise<number | null> = Promise.resolve(null);
   /** All starts together. */
   readonly lines: string[] = [];
+  /** Where the lines of the start begin that is at work now. */
+  #since = 0;
   /** Every path beyond its own folders that the daemon touched. */
   readonly outside: { permission: string; resource: string }[] = [];
   readonly #t: TestContext;
@@ -92,6 +106,7 @@ export class Installation {
     this.disk = join(parent, `disk-${id}`);
     mkdirSync(this.disk);
     this.dir = dataDir(join(this.folder, 'data'));
+    roomForSockets(this.dir.root);
     for (const name of ['', 'home', 'tmp', 'cache']) mkdirSync(join(this.folder, name), { mode: 0o755 });
   }
 
@@ -175,8 +190,24 @@ export class Installation {
     return this;
   }
 
+  /**
+   * Until the shell of this start has tried its sandbox and has cleared away what it tried with. The daemon does that by
+   * itself, some ten seconds after its start: whoever looks at what it touched would see all of it, a part or nothing,
+   * as fast as this Mac is.
+   */
+  async selfChecked(): Promise<void> {
+    if (process.platform !== 'darwin' || !this.running) return;
+    await this.says('"module":"core-shell"', this.#since);
+    const tried = join(this.dir.root, 'workspaces', '.canary', 'jobs', 'one');
+    for (const end = performance.now() + LONGEST_MS; existsSync(tried);) {
+      if (performance.now() > end) throw new Error(`the self-check of ${this.id} left its folder`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
   /** The same without waiting, for a start that is to fail. */
   async launch(o: StartOptions & { data?: string; port?: number; disk?: string } = {}): Promise<void> {
+    this.#since = this.lines.length;
     const own = [this.folder, ...(this.main === MAIN ? [] : [join(this.main, '..')])];
     const plant = new URL('./plant.ts', import.meta.url);
     if (o.plant !== undefined)
@@ -190,6 +221,7 @@ export class Installation {
       `--allow-fs-write=${this.folder}`,
       ...['--import', new URL('./watch.ts', import.meta.url).href],
       ...['--import', way.href],
+      ...['--import', new URL('../../support/vendor-here.ts', import.meta.url).href],
       ...(o.plant === undefined ? [] : ['--import', plant.href]),
       ...(o.flags ?? []),
       ...[this.main, '--data', o.data ?? this.dir.root, '--port', String(o.port ?? this.port)],
@@ -339,7 +371,7 @@ export async function twoInstallations(
   t: TestContext,
   o: { plant?: PlantName; wrongModel?: true; idle?: true } = {},
 ): Promise<Pair> {
-  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'xinu-two-')));
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'x2-')));
   mkdirSync(join(parent, 'shared'));
   const a = new Installation(t, parent, 'A');
   const b = new Installation(t, parent, 'B');

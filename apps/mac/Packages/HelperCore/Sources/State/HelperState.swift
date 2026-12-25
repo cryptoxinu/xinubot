@@ -10,6 +10,9 @@ public struct HelperState: Codable, Sendable, Equatable {
     public var revoked = false
     /// The digest of the signed body that enrolled it without an approval key.
     public var enrolment: String?
+    /// Another device let it in, and the daemon has not said yet that the owner calls it theirs. Nil in what a version
+    /// without it wrote, and of one that was paired at this Mac.
+    public var asked: Bool?
   }
 
   public struct ApprovalKey: Codable, Sendable, Equatable {
@@ -81,6 +84,11 @@ public struct HelperState: Codable, Sendable, Equatable {
 
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?
+
+  /// The owner cut this Mac off from the outside, until they take it back here (SEC-129).
+  public var isolated: Bool?
+  /// The free relay on which this Mac is. Paired phones know it.
+  public var freeRelay: String?
 
   public init() {}
 

@@ -93,6 +93,9 @@
     public private(set) var seen: [Seen] = []
     /// Greetings carry nothing but a random number, so they are only counted.
     public private(set) var greetings = 0
+    /// Requests that came to an impostor after its greeting had shown what it is.
+    public private(set) var strayed = 0
+    private var isKnownAsImpostor = false
 
     private var devices: [String: String] = [:]
     private var policy = FakePolicy()
@@ -141,7 +144,7 @@
     /// What the QR code of the Mac holds.
     public nonisolated var qr: String {
       let code = PairingCode(
-        host: host, daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
+        .name(host), daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
       return (try? canonicalJson(code)) ?? ""
     }
 
@@ -256,6 +259,8 @@
 
     /// A file that a card or a message names.
     public func keep(_ data: Data) { blobs[sha256Hex(data)] = data }
+    /// Other bytes than their name says.
+    public func keep(_ data: Data, as sha: Sha256) { blobs[sha] = data }
 
     public func update(_ id: CardId, _ change: @Sendable (inout CardRecord) -> Void) {
       guard let index = cards.firstIndex(where: { $0.id == id }) else { return }
@@ -320,11 +325,15 @@
       let device = request.headers["X-Xinu-Device"] ?? ""
       seen.append(
         Seen(
-          method: request.method, path: path, nonce: nonce, body: request.body, device: device))
+          method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
+          device: device))
+      // Who took a request answers it, also when another has the port by then.
+      let isGenuine = !impostor
+      if impostor, isKnownAsImpostor { strayed += 1 }
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
-        let body = try await answer(request.method, path, request.body, device)
+        let body = try await answer(request.method, path, request.body.whole(), device)
         if loseAnswers > 0 {
           loseAnswers -= 1
           throw TransportError.hostSilent
@@ -333,16 +342,17 @@
           lostRoutes[route, default: 0] -= 1
           throw TransportError.hostSilent
         }
-        return try signed(200, body, nonce)
+        return try signed(200, body, nonce, isGenuine)
       } catch let error as Refusal {
-        return try signed(409, JSONEncoder().encode(error.body), nonce)
+        return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
     }
 
     private func hello(_ request: WireRequest) throws -> WireAnswer {
-      let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body)
+      let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body.whole())
       ranges.hello = greeting.protocol
       let nonce = greeting.nonce
+      isKnownAsImpostor = impostor
       let pair = impostor ? P256.Signing.PrivateKey() : pair
       let refused: HelloAnswer.Refused? =
         switch greeting.protocol.tooOld(against: range) {
@@ -358,12 +368,21 @@
       return WireAnswer(status: 200, headers: [:], body: try JSONEncoder().encode(answer))
     }
 
+    /// Its word that a device was revoked, for whoever calls over the link with the key of that device.
+    public func goneWord(_ device: DeviceId) -> String? {
+      let entry = ClientEntry(
+        kind: .device, id: device, refs: [], proof: Proof(keyId: "", sig: ""))
+      return try? sign(proofText(entry), pair)
+    }
+
     private func sign(_ text: String, _ pair: P256.Signing.PrivateKey) throws -> String {
       base64url(try pair.signature(for: Data(text.utf8)).rawRepresentation)
     }
 
-    private func signed(_ status: Int, _ body: Data, _ nonce: String) throws -> WireAnswer {
-      let genuine = !impostor && (status == 200 || refusalsAreSigned)
+    private func signed(
+      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool
+    ) throws -> WireAnswer {
+      let genuine = isGenuine && (status == 200 || refusalsAreSigned)
       let text = Wire.answer(nonce: nonce, status: status, bodyDigest: sha256Hex(body))
       return WireAnswer(
         status: status, headers: genuine ? ["x-xinu-daemon-sig": try sign(text, pair)] : [:],
@@ -383,7 +402,7 @@
       }
       let pub = devices[device] ?? (claim?.key).flatMap { Wire.keyId($0) == device ? $0 : nil }
       let text = Wire.request(
-        method: request.method, path: request.path, bodyDigest: sha256Hex(request.body),
+        method: request.method, path: request.path, bodyDigest: sha256Hex(try request.body.whole()),
         time: time, nonce: nonce, deviceId: device,
         epoch: request.headers["X-Xinu-Epoch"].flatMap(Int.init))
       let isClaim = path == "/pair/complete"
@@ -918,7 +937,8 @@
     }
   }
 
-  public final class FakeWay: Sendable {
+  public final class FakeWay: NetworkReport {
+    public init() {}
     private let state = Mutex(
       (path: PathState.open, isCostly: false, watchers: [AsyncStream<PathState>.Continuation]()))
     /// As over mobile data.
@@ -926,8 +946,8 @@
       get { state.withLock { $0.isCostly } }
       set { state.withLock { $0.isCostly = newValue } }
     }
-    var path: PathState { state.withLock { $0.path } }
-    var changes: AsyncStream<PathState> {
+    public var path: PathState { state.withLock { $0.path } }
+    public var changes: AsyncStream<PathState> {
       let (stream, continuation) = AsyncStream.makeStream(of: PathState.self)
       state.withLock { $0.watchers.append(continuation) }
       return stream

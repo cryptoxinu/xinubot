@@ -125,7 +125,8 @@ test('short: a thread and a file are stored under a name without its value', asy
   const all = JSON.stringify(
     ['threads', 'messages', 'events', 'client_ops'].map((n) => x.g.rows(`SELECT * FROM ${n}`)),
   );
-  for (const value of ['marmaladejar', '4471']) assert.ok(!all.includes(value));
+  // A digest or an id may hold the four digits by chance; the code stands alone.
+  assert.doesNotMatch(all, /marmaladejar|(?<![\w-])4471(?![\w-])/);
   const blind = (path: string): string => createHash('sha256').update(`POST /v1${path}\n`).digest('hex');
   assert.deepEqual(
     x.g.rows('SELECT body_digest FROM client_ops ORDER BY rowid').map((r) => r['body_digest']),

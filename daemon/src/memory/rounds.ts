@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { inQuestion } from '../engine/in-question.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Tx } from '../store/index.ts';
 import { ownWords } from './pass/own-words.ts';
@@ -44,13 +45,15 @@ export function keepRound(
 ): string | null {
   const run = t
     .prepare(
-      `SELECT r.thread_id, r.space, t.labels FROM runs r JOIN threads t ON t.id = r.thread_id WHERE r.id = ?`,
+      `SELECT r.thread_id, r.space, r.ended_at, t.labels FROM runs r JOIN threads t ON t.id = r.thread_id WHERE r.id = ?`,
     )
     .get([o.runId]);
   if (run === undefined) return null;
   const labels = JSON.parse(String(run['labels'])) as Labels;
   const threadId = String(run['thread_id']);
-  if (labels.untrusted || staysInside(t, threadId)) return null;
+  // Words of a device in question wait: the round is made when the owner has called it theirs (R-541).
+  const until = Number(run['ended_at'] ?? o.now);
+  if (labels.untrusted || staysInside(t, threadId) || inQuestion(t, o.runId, until)) return null;
   const messages = t
     .prepare(
       `SELECT id, role, blocks, created_at FROM messages WHERE run_id = ? AND id NOT IN (${HIDDEN}) ORDER BY n`,

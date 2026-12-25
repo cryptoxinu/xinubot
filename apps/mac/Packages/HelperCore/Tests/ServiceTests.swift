@@ -57,6 +57,31 @@ private struct Spy: NamespaceHandling {
   }
 }
 
+@Suite("link.strangers") struct LinkAdmitTests {
+  private let key = String(repeating: "0a", count: 32)
+
+  @Test func theDaemonsListGoesToTheLinkAsItIs() async throws {
+    let lists = Mutex<[LinkAdmitParams]>([])
+    let host = try TestHost(admit: { list in lists.withLock { $0.append(list) } })
+    let wire = Wire(host.service)
+    try await wire.greet()
+    let list = LinkAdmitParams(
+      devices: [key], code: String(repeating: "0b", count: 32),
+      gone: [LinkGone(key: String(repeating: "0c", count: 32), word: "word")])
+    let answer = try await wire.call("system.link_admit", try jsonValue(list))
+    #expect(answer["result"]?.fields["ok"] == .bool(true))
+    #expect(lists.withLock { $0 } == [list])
+    // What is no list of keys changes nothing.
+    for wrong: JSONObject in [
+      [:], ["devices": .string(key)], ["devices": .array([.string("short")])],
+    ] {
+      #expect(errorCode(try await wire.call("system.link_admit", .object(wrong))) != nil)
+    }
+    #expect(lists.withLock { $0.count } == 1)
+    await wire.close()
+  }
+}
+
 @Suite("fake-parity") struct FakeParityTests {
   @Test func theRecordedScriptGivesTheSameAnswers() async throws {
     let script = try JSONDecoder().decode(
@@ -392,8 +417,25 @@ private struct Spy: NamespaceHandling {
     #expect(try secrets.list().isEmpty)
   }
 
+  /// The daemon has no use for it, so it gets no answer about it.
+  @Test func theKeyOfTheLinkIsMadeOnceAndStaysHere() throws {
+    let first = try secrets.linkKey()
+    #expect(first.count == 32)
+    #expect(try Secrets(vault: vault).linkKey() == first)
+    #expect(code { try secrets.get("link.host") } == .policyBlocked)
+    #expect(code { try secrets.put("link.host", .string("x")) } == .policyBlocked)
+    #expect(code { try secrets.store("link.host", "{}") } == .policyBlocked)
+    #expect(code { try secrets.delete("link.host") } == .policyBlocked)
+    #expect(try secrets.list().isEmpty)
+    // Another one in its place would cut every phone off.
+    try vault.write("link.host", Data("short".utf8))
+    #expect(code { try secrets.linkKey() } == .toolFailed)
+    #expect(try vault.read("link.host") == Data("short".utf8))
+  }
+
   @Test func beforeTheFirstUnlockThereIsNoBlankKey() {
     vault.isLocked.withLock { $0 = true }
+    #expect(code { try secrets.linkKey() } == .hostLocked)
     #expect(code { try secrets.get("daemon.identity") } == .hostLocked)
     #expect(vault.items.withLock { $0.isEmpty })
   }
@@ -429,6 +471,40 @@ private struct Spy: NamespaceHandling {
     #expect(code { try secrets.get("site.acc1.password") } == .policyBlocked)
     #expect(code { try secrets.store("site.acc1.password", "{}") } == .policyBlocked)
     #expect(try secrets.list().map(\.name) == ["site.acc1.password"])
+  }
+
+  @Test func whatADeviceGivesThatTheOwnerIsAskedAboutWaits() throws {
+    let (mac, other) = ("dev_a", "dev_b")
+    func entry(_ name: String, _ text: String) -> JSONValue {
+      .object(["entry": .string(name), "value": .string(text)])
+    }
+    try secrets.put("provider.here", .string("the owner's"))
+    #expect(code { try secrets.putAside("provider.here", .string("x"), by: mac) } == .conflict)
+    #expect(code { try secrets.putAside("site.a.b", .string("x"), by: mac) } == .policyBlocked)
+    #expect(code { try secrets.putAside("provider.new", .string(""), by: mac) } == .invalidArgument)
+    try secrets.putAside("provider.new", .string("new"), by: mac)
+    try secrets.putAside("provider.late", .string("theirs"), by: mac)
+    try secrets.putAside("connector.a", entry("client", "c"), by: mac)
+    try secrets.putAside("connector.a", entry("secret", "s"), by: mac)
+    try secrets.putAside("provider.other", .string("gone"), by: other)
+    #expect(try secrets.list().map(\.name) == ["provider.here"])
+    #expect(code { try secrets.get("provider.new") } == .notFound)
+    #expect(code { try secrets.get("aside.dev_a") } == .policyBlocked)
+    // A device cannot fill the Keychain.
+    let large = String(repeating: "x", count: Secrets.largest)
+    #expect(code { try secrets.putAside("hook.a", .string(large), by: mac) } == .invalidArgument)
+
+    try secrets.dropAside(of: other)
+    try secrets.put("provider.late", .string("the owner's"))
+    for _ in 0..<2 { try secrets.releaseAside(of: mac) }
+    #expect(try secrets.get("provider.here") == "the owner's")
+    #expect(try secrets.get("provider.late") == "the owner's")
+    #expect(try secrets.get("provider.new") == "new")
+    #expect(try secrets.get("connector.a").contains("client"))
+    #expect(try secrets.get("connector.a").contains("secret"))
+    try secrets.releaseAside(of: other)
+    #expect(code { try secrets.get("provider.other") } == .notFound)
+    #expect(vault.items.withLock { !$0.keys.contains { $0.hasPrefix("aside.") } })
   }
 
   @Test func aCanaryIsInNoErrorAndInNoState() async throws {

@@ -50,7 +50,7 @@ async function told(t: TestContext): Promise<{ x: MemoryTest; message: string }>
 }
 /** The owner names the message and ticks every place in these folders. */
 async function purgeIn(x: MemoryTest, message: string, folder: string): Promise<void> {
-  const { places } = await x.port('purger').card([message]);
+  const { places } = await x.port('purger').card([message], '');
   await purge(x, [message, ...places.flatMap((p) => (p.place === folder ? [p.ref] : []))]);
 }
 
@@ -217,7 +217,7 @@ test('purge.closed: a place that cannot be opened ends no purge, and the owner i
       [locked, 0o500],
     ],
     async () => {
-      const card = await x.port('purger').card([message]);
+      const card = await x.port('purger').card([message], '');
       assert.deepEqual(card.notOpened.toSorted(), [
         'logs/The boathouse at quokkatown is for rent',
         'logs/closed',
@@ -278,5 +278,5 @@ test('purge.second_name: a file that has a name outside our folders as well is n
 
 test('purge.links: the card says that no linked file was searched (OA-15)', async (t) => {
   const { x, message } = await told(t);
-  assert.ok((await x.port('purger').card([message])).notSearched.includes('linked_files'));
+  assert.ok((await x.port('purger').card([message], '')).notSearched.includes('linked_files'));
 });

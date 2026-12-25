@@ -455,7 +455,8 @@ export class NativeRuntime implements AgentRuntime {
   #tooLong(turn: Turn): Done {
     const code = 'context_too_long';
     // Also what came while the run was at work: unread, it would be refused once more by a run of its own.
-    if (turn.first || turn.next.some(fromOwner)) turn.ctx.commit((t) => turn.input.take(t));
+    if (turn.first || turn.next.some((e) => fromOwner(e) || has(e, 'tapped')))
+      turn.ctx.commit((t) => turn.input.take(t));
     // A window that a refusal has taught is no size to tell the owner.
     const known = turn.small.filter((r) => !this.#windows.has(modelKey(r)));
     if (known.length === 0) return failed({ code, message: 'no model has the room', retryable: false });

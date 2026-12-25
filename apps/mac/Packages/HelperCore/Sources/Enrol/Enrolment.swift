@@ -12,7 +12,8 @@ public struct Enrolment: Sendable {
     let digest = sha256Hex(p.owner.body + "\n" + p.owner.signature)
     try state.change { state in
       if try Self.isRepeat(p, digest, state) { return }
-      let signer = try AuthorityVerifier.key(p.owner.keyId, state)
+      // One that the owner is still asked about may let in another: that one is asked about as well.
+      let signer = try AuthorityVerifier.known(p.owner.keyId, state)
       guard signer.deviceId != p.deviceId else {
         throw HelperFailure(.badSignature, "a device does not enrol itself")
       }
@@ -42,13 +43,19 @@ public struct Enrolment: Sendable {
       let bare = p.offer.approvePub == nil
       state.devices[p.deviceId] = .init(
         name: p.offer.name, kind: p.offer.kind.rawValue, signPub: p.offer.signPub,
-        enrolment: bare ? digest : nil)
+        enrolment: bare ? digest : nil, asked: true)
       guard let pub = p.offer.approvePub else { return }
       let replaces = state.activeKey(of: p.deviceId) != nil
       state.keys[p.keyId] = .init(
         deviceId: p.deviceId, pub: pub, state: replaces ? .pending : .active, way: .device,
         enrolment: digest)
     }
+  }
+
+  /// The owner has said that this device is theirs, or nobody had to be asked: from now on its signatures count here. One
+  /// that is not known, or was revoked, changes nothing.
+  public func deviceVouched(_ deviceId: String) throws {
+    try state.change { state in state.devices[deviceId]?.asked = nil }
   }
 
   /// The device is forgotten and each key named is retired. `isPending` when the daemon still has to learn of it; what
@@ -147,5 +154,6 @@ public struct Enrolment: Sendable {
       && body.offerExpiresAt == offer.expiresAt && body.name == offer.name
       && body.deviceKind.rawValue == offer.kind.rawValue && body.signPub == offer.signPub
       && body.approvePub == offer.approvePub && body.hostInstalled == offer.hostInstalled
+      && body.linkPub == offer.linkPub
   }
 }

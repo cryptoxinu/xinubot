@@ -56,6 +56,7 @@ function wroteOf(kind: Part['kind']): string {
     case 'result':
     case 'rules':
     case 'stopped':
+    case 'tapped':
     case 'told':
     case 'volatile':
       return 'a note from Xinu Bot';

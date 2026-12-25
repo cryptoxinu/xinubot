@@ -146,11 +146,15 @@
       "properties": { "value": { "type": "string" } }
     },
     "SecretPutParams": {
-      "description": "For connector.<account id> the value is {entry, value}.",
+      "description": "For connector.<account id> the value is {entry, value}. by: the device that gave it, while the owner is still asked whether it is theirs. Then nothing that is there is replaced, and a new one is kept aside until system.device_vouched.",
       "type": "object",
       "additionalProperties": false,
       "required": ["name", "value"],
-      "properties": { "name": { "type": "string", "maxLength": 200 }, "value": { "x-json": true, "x-maxSize": 100000 } }
+      "properties": {
+        "name": { "type": "string", "maxLength": 200 },
+        "value": { "x-json": true, "x-maxSize": 100000 },
+        "by": { "$ref": "common.json#/$defs/DeviceId" }
+      }
     },
     "SecretStoreParams": {
       "type": "object",
@@ -239,6 +243,13 @@
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
         "keyIds": { "type": "array", "items": { "type": "string", "maxLength": 128 }, "maxItems": 1000 }
       }
+    },
+    "DeviceVouchedParams": {
+      "description": "The owner has said that this device is theirs. Until then no signature of one that came in through another device counts.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId"],
+      "properties": { "deviceId": { "$ref": "common.json#/$defs/DeviceId" } }
     },
     "DeviceRevokedResult": {
       "type": "object",
@@ -984,6 +995,76 @@
       "required": ["namespaces"],
       "properties": { "namespaces": { "type": "array", "items": { "$ref": "#/$defs/NodeNamespace" } } }
     },
+    "LinkKey": {
+      "description": "A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).",
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64,
+      "examples": ["0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a"]
+    },
+    "LinkRelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "url"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["own", "free"] },
+        "url": { "type": "string", "maxLength": 256 }
+      }
+    },
+    "LinkPlace": {
+      "description": "Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "relays"],
+      "properties": {
+        "id": { "$ref": "#/$defs/LinkKey" },
+        "relays": {
+          "type": "array",
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/LinkRelay" }
+        }
+      }
+    },
+    "LinkAdmitParams": {
+      "description": "The whole list of who may call over the link. `code` is the key of the open pairing code.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["devices"],
+      "properties": {
+        "devices": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/$defs/LinkKey" }
+        },
+        "code": { "$ref": "#/$defs/LinkKey" },
+        "gone": {
+          "description": "The devices that were revoked last. A call with such a key is closed with the daemon's own word on it.",
+          "type": "array",
+          "maxItems": 200,
+          "items": { "$ref": "#/$defs/LinkGone" }
+        },
+        "off": {
+          "description": "Why nobody gets in over the link now, in words for the owner: the daemon could not open its socket. Xinu Host ends the link then.",
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "LinkGone": {
+      "description": "`word` is the signature of the daemon over the proof body of the revoked device, without refs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "word"],
+      "properties": {
+        "key": { "$ref": "#/$defs/LinkKey" },
+        "word": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PairingBeginParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "link": { "$ref": "#/$defs/LinkPlace" } }
+    },
     "PairingBegun": {
       "type": "object",
       "additionalProperties": false,
@@ -1374,6 +1455,12 @@
       "params": { "$ref": "#/$defs/PairingCancelParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.device_vouched": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/DeviceVouchedParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.device_revoked": {
       "from": "daemon",
       "changes": true,
@@ -1675,6 +1762,12 @@
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/NodeCapabilities" }
     },
+    "system.link_admit": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/LinkAdmitParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "daemon.status": {
       "from": "helper",
       "changes": false,
@@ -1684,7 +1777,7 @@
     "daemon.pairing_begin": {
       "from": "helper",
       "changes": true,
-      "params": { "$ref": "#/$defs/Nothing" },
+      "params": { "$ref": "#/$defs/PairingBeginParams" },
       "result": { "$ref": "#/$defs/PairingBegun" }
     },
     "daemon.pairing_cancel": {

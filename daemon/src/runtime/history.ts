@@ -31,6 +31,8 @@ export type PartKind =
   | 'rules'
   /** News from code: a helper that has ended, a call that waited. */
   | 'told'
+  /** What the owner has tapped on a view: code tells of it, and none of its words are theirs. */
+  | 'tapped'
   /** What such a call has brought. */
   | 'brought'
   /** Work that the owner stopped, and its words when no model has read them. */
@@ -213,11 +215,22 @@ export const isOwners = (p: Part): boolean => OWNERS.has(p.kind);
 export const fromOwner = (e: Entry): boolean => e.parts.some(isOwners);
 /** An entry with which a run began, or in which the owner spoke. */
 export const beginsRun = (e: Entry): boolean =>
-  e.role === 'user' && !has(e, 'result') && (fromOwner(e) || has(e, 'task', 'volatile'));
+  e.role === 'user' && !has(e, 'result') && (fromOwner(e) || has(e, 'tapped', 'task', 'volatile'));
 
 /** Kinds that a request too long for every model does not leave behind. What a call came to is no part of a message. */
 const REFUSED: ReadonlySet<PartKind> = new Set([
-  ...(['owner', 'file', 'described', 'answered', 'task', 'volatile', 'rules', 'nudge', 'go_on'] as const),
+  ...([
+    'owner',
+    'file',
+    'described',
+    'tapped',
+    'answered',
+    'task',
+    'volatile',
+    'rules',
+    'nudge',
+    'go_on',
+  ] as const),
 ]);
 /**
  * The conversation without what a run had read when it ended with `context_too_long`: whatever stands behind its last

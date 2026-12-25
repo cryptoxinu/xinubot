@@ -39,10 +39,10 @@ final class LinkUITests: DemoCase {
     open("poppy")
     send("impostor")
     banner("This is not your Mac")
-    let before = fact("requests")
     send("a secret")
     seeText("Waiting to send")
-    XCTAssertEqual(fact("requests"), before)
+    // Not the count of all requests: one that left before the change can be counted late.
+    stays("strayed", 0)
     XCTAssertEqual(fact("messages"), 1)
   }
 
@@ -50,7 +50,7 @@ final class LinkUITests: DemoCase {
     start("talks", trouble: "no-way")
     banner("Not connected")
     tap("link.banner")
-    seeText("Cannot reach your Mac")
+    seeText("cannot be reached from here")
     tap("link.action")
     isGone("link.sheet")
   }

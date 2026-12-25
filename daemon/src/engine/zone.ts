@@ -1,11 +1,11 @@
 import type { Tx } from '../store/index.ts';
 
-/** The owner's time zone: that of the phone last used, else the host's. */
+/** The owner's time zone: that of the phone last used, else the host's. One in question waits for the answer (R-541). */
 export function ownerZone(r: Pick<Tx, 'prepare'>): string {
   const row = r
     .prepare(
-      `SELECT time_zone FROM devices WHERE kind = 'phone' AND state = 'enrolled' AND time_zone IS NOT NULL
-       ORDER BY last_seen_at DESC LIMIT 1`,
+      `SELECT time_zone FROM devices WHERE kind = 'phone' AND state = 'enrolled' AND is_owners = 1
+         AND time_zone IS NOT NULL ORDER BY last_seen_at DESC LIMIT 1`,
     )
     .get();
   const zone = row === undefined ? hostZone() : String(row['time_zone']);

@@ -16,7 +16,15 @@ import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
 import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
-import { type Unread, entriesFromRows, leftOver, stoppedNote, taskOf, unread } from './input.ts';
+import {
+  type Unread,
+  entriesFromRows,
+  heardStranger,
+  leftOver,
+  stoppedNote,
+  taskOf,
+  unread,
+} from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
@@ -350,6 +358,10 @@ export class Worker implements RunWorker {
       return this.#open(ctx, 'purge', null);
     }
     if (current === null) return this.#open(ctx, 'new', null);
+    // Its steps hold what a stranger wrote as the owner's words, so it begins again from the messages.
+    const { startedAt } = current;
+    if (this.#p.store().readTx((r) => heardStranger(r, ctx.run.threadId, startedAt)))
+      return this.#open(ctx, 'purge', null);
     return this.#isOfBefore(current) || this.#wasQuiet(ctx.run, current)
       ? this.#open(ctx, 'idle', current)
       : current;
