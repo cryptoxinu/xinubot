@@ -25,6 +25,9 @@ async function lab(t: TestContext) {
             .flatMap((b) => (b.type === 'text' ? b.text.split(' ') : []))
             .map((url) => ({ url, from })),
         );
+      registerLinks('mcp:*', ({ tool, result }) =>
+        result.content.flatMap((b) => (b.type === 'text' ? [{ url: b.text, from: tool }] : [])),
+      );
     },
   });
   const store = () => p.f.store!;
@@ -176,4 +179,12 @@ test('address_record.cases: text cannot hide between two equal ends', () => {
   assert.equal(differing('/aaaa', '/aa'), 1);
   assert.equal(differing('/?q=', '/?q=0123456789'), 10);
   assert.equal(differing('/x', '/1x2x3'), 5);
+});
+
+test('address_record.cases: tools that are looked up when they are asked for share one reader', async (t) => {
+  const { p, record, read } = await lab(t);
+  const w = await p.atWork();
+  read(w, 'mcp:tickets:open', 'https://tickets.example.com/7');
+  const f = await record().facts(w.run.threadId, 'https://tickets.example.com/7');
+  assert.deepEqual(is(f), [true, true, 0, 'mcp:tickets:open']);
 });

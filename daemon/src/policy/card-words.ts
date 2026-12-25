@@ -7,7 +7,10 @@ import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import { isFirstContact } from './contacts-sent.ts';
 import type { DuplicateRule } from './duplicates.ts';
 import { floorSentence } from './floor.data.ts';
+import { toldServer } from './grants.ts';
 import { oddCharacters, visible } from './odd-characters.ts';
+import { serverToolsRule } from './registries.ts';
+import { mcpServer } from './settings.ts';
 import type { LabelStore, StoredFacts } from './types.ts';
 
 /** Words of a tool, a server or a sender are cut here in a sentence of the card. */
@@ -45,6 +48,19 @@ export function quoted(words: string): string {
 }
 /** A name that code gave needs no marks. */
 const nameOf = (words: string): string => (/^[\w:./-]{1,80}$/.test(words) ? words : quoted(words));
+
+/** A server by what the owner knows of it, or null for what is none or is gone. */
+function serverIn(r: Reader, ref: string): string | null {
+  const s = serverToolsRule()?.wordsOf(r, ref) ?? null;
+  if (s === null) return null;
+  const as = s.signedInAs === undefined ? '' : `, signed in as ${quoted(s.signedInAs)}`;
+  return `${quoted(s.label)} (${visible(s.host)}${as})`;
+}
+/** A tool of a server is named with the server; its own name comes from a stranger. */
+function toolIn(r: Reader, tool: string): string {
+  const server = mcpServer(tool) === null ? null : serverIn(r, tool);
+  return server === null ? nameOf(tool) : `${nameOf(tool.split(':').slice(2).join(':'))} of ${server}`;
+}
 
 /** Every condition that asks for a signature on this exact action, an earlier copy first; else the one rule that asked. */
 export function askedBy(rules: Rules, copies: readonly DuplicateRule[]): string[] {
@@ -132,7 +148,10 @@ export function wordsFor(
   };
   return {
     summary: [
-      `${nameOf(a.tool)}: ${nameOf(a.operation)}.`,
+      // A tool of a server has the one operation `call`, which says nothing.
+      a.operation === 'call' && mcpServer(a.tool) !== null
+        ? `${toolIn(r, a.tool)}.`
+        : `${toolIn(r, a.tool)}: ${nameOf(a.operation)}.`,
       ...givenBy(r, a),
       ...crossingOf(a.target),
       ...tellingOf(a.target),
@@ -144,8 +163,8 @@ export function wordsFor(
       ...o.asked.map((id) => `${sentence(id)} (${id})`),
       ...(o.text === null ? ['It cannot be shown whole, so it can only be refused.'] : []),
     ].join(' '),
-    ...taintIn(a.labels, o.sources),
-    ...disclosureOf(a),
+    ...taintIn(r, a.labels, o.sources),
+    ...disclosureOf(r, a),
   };
 }
 
@@ -174,6 +193,7 @@ const tellingOf = ({ tells, bot }: JsonObject): string[] =>
 
 /** What a run has read from outside, for every card that asks the owner for a yes. Empty when there is nothing. */
 export function taintIn(
+  r: Reader,
   labels: Pick<Labels, 'untrusted'>,
   sources: ReturnType<LabelStore['read']>['sources'],
 ): { taintSource?: string } {
@@ -183,20 +203,27 @@ export function taintIn(
     taintSource:
       source === undefined
         ? 'Something read earlier in this chat'
-        : `${nameOf(source.tool)} (${nameOf(source.stepId)})`,
+        : `${toolIn(r, source.tool)} (${nameOf(source.stepId)})`,
   };
 }
 
-function disclosureOf(a: Action): { disclosure?: string } {
+function disclosureOf(r: Reader, a: Action): { disclosure?: string } {
   const asks = (id: string): boolean => a.decision.rules.some((r) => r.ruleId === id);
   if (asks('tight.typed') && a.facts.typed !== undefined)
     return {
       disclosure: `Use this site for this task: ${quoted(a.facts.typed.origin)}. The bot may then write to it without asking again.`,
     };
   if (!asks('tight.disclosure')) return {};
-  const from = firstOf(a.labels.privateSources.map(quoted)) || 'something private';
-  const to = a.facts.sink?.names ?? a.tool;
-  return { disclosure: `What was read from ${from} could go to ${to === '' ? 'the receiver' : quoted(to)}.` };
+  const from =
+    firstOf([...new Set(a.labels.privateSources.map((s) => serverIn(r, s) ?? quoted(s)))]) ||
+    'something private';
+  const names = a.facts.sink?.names ?? a.tool;
+  const to = serverIn(r, a.tool) ?? (names === '' ? 'the receiver' : quoted(names));
+  const server = toldServer(a);
+  const always = server === null ? '' : ` "Always" means: let ${a.bot} send what it has read to ${to}.`;
+  return {
+    disclosure: `What was read from ${from} could go to ${to}.${always}`,
+  };
 }
 
 /** Where an earlier copy went, for the card that warns of it. Undefined when its content was deleted. */

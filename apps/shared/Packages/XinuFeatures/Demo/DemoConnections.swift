@@ -31,7 +31,10 @@
       public var key = "good-key"
       public var steps = 0
       public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
-      public fileprivate(set) var pendingKeys: [String: String] = [:]
+      /// The rules in force and what waits for a signature.
+      public var rules = PolicyNow(policyVersion: 3, items: [], pending: [Samples.change])
+      /// What a connector asks to be signed once it is signed itself, by its key.
+      public var toolsAfter: [String: [DemoRule]] = [:]
       public fileprivate(set) var pages = 0
       /// The same request again, after its answer got lost, is not carried out twice.
       fileprivate var answered: [String: Data] = [:]
@@ -40,7 +43,7 @@
       fileprivate var choice: (id: String, row: AccountId)?
       fileprivate var count = 0
 
-      fileprivate mutating func next() -> Int {
+      mutating func next() -> Int {
         count += 1
         return count
       }
@@ -75,7 +78,9 @@
       let rows = Self.several(now: Date())
       turn { state in
         switch scene {
-        case "connections": state.rows = rows
+        case "connections":
+          state.rows = rows
+          Self.withTasks(&state)
         // Nothing is connected yet, and the owner closes the window of the service.
         case "connections_closed": state.outcome = .closed
         // A sign-in was lost, and the owner closes the window as well.
@@ -138,7 +143,7 @@
         if case .string(let text) = body[name] { text } else { nil }
       }
       // The signature itself is looked at by the stand-in of the policy.
-      if path == "/policy/confirm" { confirm() }
+      if path == "/policy/confirm" { confirm(body) }
       let op = method == "GET" ? nil : text("clientOpId")
       if let before = op.flatMap({ op in turn { $0.answered[op] } }) { return before }
       let result: (any Encodable, AccountId?)? = try state.withLock { state in
@@ -160,15 +165,15 @@
           let id = String(words[1].dropFirst("connector.".count))
           state.entered[id, default: [:]][text("entry") ?? "key"] = text("value")
           return (Empty(), nil)
+        case ("GET", "policy", 1): return (state.rules, nil)
         case ("POST", "policy", 2) where words[1] == "pending":
-          guard case .array(let items) = body["items"], case .object(let item)? = items.first,
-            case .string(let key) = item["key"]
-          else { return nil }
-          let id = "prp_\(state.next())"
-          state.pendingKeys[id] = key
+          guard let items = body["items"], let rules = Self.rules(items) else {
+            throw Refusal(.invalidArgument)
+          }
+          let change = Self.ask(&state, rules)
           return (
             PolicyPendingAnswer(
-              pendingId: id, diff: "Resume", diffDigest: String(repeating: "ab", count: 32),
+              pendingId: change.pendingId, diff: change.diff, diffDigest: change.diffDigest,
               policyVersion: 3), nil
           )
         default: return nil
@@ -226,6 +231,7 @@
       _ state: inout State, _ body: JSONObject, _ text: (String) -> String?
     ) throws -> (any Encodable, AccountId?) {
       if let reason = state.guardReason { throw refusal(reason) }
+      if text("service") == "mcp.address" { return try addServer(&state, body, text) }
       guard
         let service = state.services.first(where: {
           $0.id == text("service") || $0.parts?.contains { $0.id == text("service") } == true
@@ -308,15 +314,71 @@
       }
     }
 
-    /// The owner signed what waits: every pause that it names ends.
-    private func confirm() {
+    /// The owner signed one change: a pause that it names ends, and a rule for a connector is in force.
+    private func confirm(_ body: JSONObject) {
+      guard case .object(let authority)? = body["authority"],
+        case .string(let signed)? = authority["body"],
+        let policy = try? JSONDecoder().decode(OwnerPolicy.self, from: Data(signed.utf8))
+      else { return }
       let ids = state.withLock { state in
-        let ids = state.pendingKeys.values.map { String($0.split(separator: ".")[1]) }
-        for id in ids { Self.pause(&state, id, false) }
-        state.pendingKeys = [:]
-        return ids
+        guard
+          let at = state.rules.pending.firstIndex(where: {
+            $0.pendingId == policy.pendingId && $0.says(policy.diffDigest)
+          })
+        else { return [AccountId]() }
+        let change = state.rules.pending.remove(at: at)
+        // What a row asked for before the owner changed it is asked for no more.
+        let signed = Set((change.items ?? []).map(\.key))
+        let asked = Set(state.rows.compactMap(\.pendingId))
+        state.rules.pending.removeAll { other in
+          asked.contains(other.pendingId)
+            && Set((other.items ?? []).map(\.key)).isSubset(of: signed)
+        }
+        return (change.items ?? []).compactMap { Self.signed(&state, $0) }
       }
-      Task { for id in ids { await say(id) } }
+      Task { for id in Set(ids) { await say(id) } }
+    }
+
+    private static func signed(_ state: inout State, _ item: PolicyNow.Item) -> AccountId? {
+      if item.key.hasPrefix("connection.") {
+        let id = String(item.key.split(separator: ".")[1])
+        pause(&state, id, false)
+        return id
+      }
+      state.rules.items.removeAll { $0.key == item.key }
+      state.rules.items.append(item)
+      guard
+        let row = state.rows.first(where: { row in
+          row.settings.map { item.key == $0 || item.key.hasPrefix($0 + ":") } == true
+        })
+      else { return nil }
+      let next = state.toolsAfter.removeValue(forKey: item.key).map { ask(&state, $0).pendingId }
+      if next == nil, state.rules.pending.contains(where: { $0.pendingId == row.pendingId }) {
+        return row.id
+      }
+      change(&state, row.id) {
+        ($0.words, $0.next, $0.pendingId) = (.working, nil, next)
+        $0.lastSync = Int(Date().timeIntervalSince1970 * 1000)
+      }
+      return row.id
+    }
+
+    private static func addServer(
+      _ state: inout State, _ body: JSONObject, _ text: (String) -> String?
+    ) throws -> (any Encodable, AccountId?) {
+      guard case .object(let given)? = body["definition"],
+        case .object(let servers)? = given["mcpServers"], let name = servers.keys.first,
+        case .object(let server)? = servers[name], case .string(let address)? = server["url"],
+        address.hasPrefix("https://")
+      else { throw Refusal(.invalidArgument, "a server is reached over https") }
+      let thing = "mcp:\(name)"
+      let asked = ask(&state, [DemoRule.server(thing, address: address)])
+      state.toolsAfter[thing] = DemoRule.tools(thing)
+      let made = connector(
+        "acc_\(state.next())", text("label") ?? name, thing, space: text("space") ?? "personal",
+        waiting: asked.pendingId)
+      state.rows.append(made)
+      return (AccountAnswer(accounts: [made]), made.id)
     }
 
     private struct Step: Encodable {
@@ -355,7 +417,9 @@
         return put(&state, row.id)
       }
       // Nobody is signed in, so there is nothing to look at.
-      if row.words == .notFinished { throw refusal("expired") }
+      if row.words == .notFinished, row.own == nil || row.reason != nil {
+        throw refusal(row.reason ?? "expired")
+      }
       if row.words == .needsYou { throw refusal(row.reason ?? "expired") }
       return SignInAnswer(
         status: .connected, proof: SignInProof(account: row.label, item: state.item))
@@ -508,6 +572,7 @@
         available: true, signIn: .key,
         can: ConnectionCan(reads: ["your lists"], asks: ["adds to a list"]),
         keyPage: "https://lists.example.com/keys"),
+      address,
       ServiceView(
         id: "imap", name: "Other mail", aliases: ["imap"], group: "mail", route: "built_in",
         setup: .none, available: true, signIn: .key, can: can(["mail"]),
