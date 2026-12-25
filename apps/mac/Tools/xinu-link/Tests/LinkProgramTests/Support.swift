@@ -37,6 +37,19 @@ let program: String = {
     percentEncoded: false)
 }()
 
+/// Its sandbox as it is. When Xcode builds for tests it puts a shared package beside the program as a framework, which the
+/// program of the app has inside. That one folder is opened then, and nothing else.
+func plan(sockets: [String], data: URL, loopback: UInt16? = nil) -> LaunchPlan {
+  let plan = LinkSandbox.plan(program: program, sockets: sockets, data: data, loopback: loopback)
+  let frameworks = URL(filePath: program).deletingLastPathComponent()
+    .appending(path: "PackageFrameworks").resolvingSymlinksInPath().path(percentEncoded: false)
+  let names = (try? FileManager.default.contentsOfDirectory(atPath: frameworks)) ?? []
+  guard names.contains(where: { $0.hasSuffix(".framework") }) else { return plan }
+  var arguments = plan.arguments
+  arguments[1] += "\n(allow file-read* (subpath \"\(frameworks)\"))"
+  return LaunchPlan(program: plan.program, arguments: arguments, data: plan.data)
+}
+
 func freePort() -> UInt16 {
   let descriptor = socket(AF_INET, SOCK_STREAM, 0)
   defer { close(descriptor) }
@@ -158,6 +171,9 @@ final class Host: Sendable {
       program: program, data: folder, isOurs: { true }, state: state, secrets: secrets,
       commands: memory, run: run, table: SystemProcesses(), clock: SystemClock())
     parts.loopback = port
+    let (sockets, folder) = ([parts.gateway, parts.pairing], folder)
+    parts.launcher = Launcher(
+      plan: { plan(sockets: sockets, data: folder, loopback: port) }, log: { _ in })
     keeper = LinkKeeper(parts)
     await keeper.look()
   }
