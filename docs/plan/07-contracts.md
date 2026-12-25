@@ -119,7 +119,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `commit_map` | `old_commit`, `new_commit`, `tombstone_id`; written when a purge rewrites the history of `home/` |
 | `home_changes` | `n` (primary key), `change_id`, `commit_id`, `verb`, `actor`, `origin`, `proposal_id?`, `run_id?`, `reverts?`: one row for each commit of `home/`, made in the transaction that moves `meta.home_commit` |
 | `home_paths` | `path`, `n`; primary key (`path`, `n`): the files each of them touched |
-| `kept_back` | `space`, `bot` (empty: every one), `thread_id` (empty: every chat of the space); these three are the primary key. `created_at` is the newest moment at which the owner said that something stays from that bot. No earlier order and no earlier yes holds then (R-543, point 3). None of their words stand here. `cursors` has under `kept_back` how far their messages were read, as a `seq` |
+| `told_facts` | `thread_id`, `bot`, `space`, `fact_id`; these four are the primary key. Which facts a bot has heard from a chat by an order or an earlier yes, so that the notice `told_bot` shows each once (R-543, point 6). A row whose `created_at` is not newer than `kept_back` counts no more |
+| `kept_back` | `space`, `bot` (empty: every one), `thread_id` (empty: every chat of the space); these three are the primary key. `created_at` is the newest moment at which the owner said that something stays from that bot, or tapped "Undo" on `told_bot`. A row with a bot holds for it in every space. No earlier order and no earlier yes holds then (R-543, point 3). None of their words stand here. `cursors` has under `kept_back` how far their messages were read, as a `seq` |
 | `memory_due` | `message_id`, `thread_id`, `read`: messages of the owner that no pass has read, or that a second reading still wants. Those from a device that the owner is still asked about wait here (R-541) |
 | `house` | `id` (always 1), `name`, `place_label?`, `lat_tenths?`, `lon_tenths?`, `tz?`, `marks` (json: the confirmed marks of the home network, at most 2), `keeper?` (the bot of the composer), `first_added_at?` (an hour after it, what is heard for the first time is new). One house for an installation (R-469, L92) |
 | `house_rooms` | `id`, `name`, `ord` |
@@ -352,7 +353,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /imports`, `GET /imports/{id}` | Import a bot recipe, an exported folder, an extension, samples of the owner's writing or the list of people the owner writes to most (L13a); read its report. A recipe is `{slug, spaces}` with `recipe` or the `blob` of a file sent before. An import is data and arrives as proposals; imported code runs only in the container tier, except a local MCP server the owner installed and approved (R-005, R-067) |
 | `GET /extensions`, `DELETE /extensions/{id}` | List or remove extensions |
 | `GET /proposals`, `POST /proposals/{id}/resolve` | Review queue. Accepting needs **K** for the kinds `rule`, `automation`, `bot`, `recipe` and `extension`, and for a `skill` or `home_edit` that holds a script or changes one of these, or that removes `SOUL.md`, `BOT.yaml` or `CARD.md`. The signature of a changed bot also names the new digest of each of its automations (R-120). An `exemplar` batch takes `drop[]`. `confirmReplace` is required when the proposal, edited or not, contradicts a fact in force (`contradicts`); without it the answer is `conflict` (R-116). `countsLater: true` in the answer: what was signed with it, such as the first rights of a bot, counts as soon as Xinu Host answers (CHANGES 639) |
-| `GET /policy`, `POST /policy/pending`, `POST /policy/pending/{id}/decline`, `POST /policy/confirm` **K** | Read policy; stage a change; put one away; confirm a diff. `pending` takes `items[]`, 1 to 20 of one kind, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). A change that only sets `local_only.<space>` to true holds at once without a signature, and the answer says `inForce: true`. **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, at most 50, and the `folder` body of a folder the owner adds. An item of kind `denial` with the value `null` takes one "Never" back. The edits of one rules file on the disk are one change with up to 20 `lines[]`; `decline` takes `lines[]`, their keys, or puts the whole change away, and needs no signature; its `confirm` also carries the signed `GrantBody` of each new grant beside `authority`. `confirm` says `ok`, with the `rules` of the change, only when each of them counts: `policy_blocked` with `details.reason` `host_silent` means that nothing was changed, `not_confirmed` that the change is kept and Xinu Host does not know the key yet, and `timeout`, with the reason `counts_later`, that it is kept and counts as soon as Xinu Host answers (CHANGES 577, 639) |
+| `GET /policy`, `POST /policy/pending`, `POST /policy/pending/{id}/decline`, `POST /policy/confirm` **K** | Read policy; stage a change; put one away; confirm a diff. `GET` also lists `folders[]`, those that `xinud` opens: `{folderId, space, label, path, access}`. `pending` takes `items[]`, 1 to 20 of one kind, or up to 250 of one connector with the bots that get it, which are one change: one id, one diff, one signature, one rise of the policy version, all or nothing (R-143). A change that only sets `local_only.<space>` to true holds at once without a signature, and the answer says `inForce: true`. **K** applies to `confirm`. `confirm` also takes the signed `GrantBody` of a grant the owner adds in Settings, one subject at a time, or of every grant on a `grant_renewal` card, at most 50, and the `folder` body of a folder the owner adds. An item of kind `denial` with the value `null` takes one "Never" back. The edits of one rules file on the disk are one change with up to 20 `lines[]`; `decline` takes `lines[]`, their keys, or puts the whole change away, and needs no signature; its `confirm` also carries the signed `GrantBody` of each new grant beside `authority`. `confirm` says `ok`, with the `rules` of the change, only when each of them counts: `policy_blocked` with `details.reason` `host_silent` means that nothing was changed, `not_confirmed` that the change is kept and Xinu Host does not know the key yet, and `timeout`, with the reason `counts_later`, that it is kept and counts as soon as Xinu Host answers (CHANGES 577, 639) |
 | `POST /memory/audience`, `POST /memory/facts` | Who knows a thing: `refs[]` with `to`, which is `bot` with its slug or `all`, or `undo` with an audit id. No signature, since it stays inside one space (R-293). `facts` adds a thing by hand; its text is read as the owner's own words, so it is refused from a device that the owner is still asked about, like `POST /home/file` and `POST /bots/{slug}/files` (R-541) |
 | `GET /memory/search`, `POST /memory/forget`, `POST /memory/purge` **K** | Owner memory tools. In `refs` of a purge `from:<account id>` stands for all that came from that account, also after it was removed. `search` with `places=1&refs=` answers what a purge card shows: the items, the other places found, and what cannot be searched. `forget` takes `refs[]`, or `undo` with a tombstone id. **K** applies to `purge`. `places` leaves out what is kept from the asking device. A purge is refused (`policy_blocked`) for a device that the owner is still asked about, and an open card with `device` goes with none: `conflict` when only such cards are named (R-530). Without `q`, `search` lists what one bot knows, newest first, by day, each thing with its source and who knows it |
 | `GET /entities?space=&q=` | People, organisations and places of one space |
@@ -513,7 +514,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `consult_bot` | A | read: `consult` | per_result: the labels of the peer | L14 |
 | `spawn_task` | A | read: `check`. internal_write: `spawn`, `message`, `stop` | per_result: the labels of the child | L14 |
 | `skill` | deferred | read: `load`. internal_write: `teach` (13.19). The index of skills and the line beside a message say how to call it, so no search comes first | per_result: untrusted when the skill is third-party | L27, L89a |
-| `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
+| `tool_search` | A | read: `search` | per_result: untrusted when a hit has `vendorText`, text that nobody has signed; none for a shipped entry (R-115) and for tools of a connector, which are found only as the owner signed them (R-539) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
 | `house` | deferred | read: `find`, `read`, `explain`. external_effect, or internal_write by parts: `act` (internal_write where it means more than 8 parts and only puts the card "Do it" before the owner). external_effect: `scene`. Both on parts named by id, with their kinds and classes from the rows. internal_write: `name`, `room`, `group`, `runs`, `save` (a scene), `rule` (answers `not_built` until L92b) | per_result: untrusted when it holds a name that a device gave itself | L92a |
@@ -598,8 +599,9 @@ type SendTarget =                                                            // 
       attachments: Attachment[] };
 type CodeMatch = { space: string; account: string; source: string; sender: string; notBefore: number };   // R-064
 // source: the account named as the code source, granted apart. The next two are targets of other operations (R-105).
+// label, host, signedInAs: what the owner knows the server by. listed: its row has an `entry` of our list; no name says so.
 type McpTarget = { account: string; server: string; issuer: string; resource: string; tool: string;
-  toolDigest: string };
+  toolDigest: string; label: string; host: string; signedInAs?: string; listed?: true };
 type DesktopCommit = { app: string; nodeId: string; account?: string; recipients: string[]; text?: string;
   attachments: string[]; deletes: string[]; control: string };
 type DesktopDestination = { channel: 'desktop'; app: string; account?: string; recipients: string[] };   // R-138
@@ -613,6 +615,7 @@ type GrantBody = { v: 1; kind: 'grant'; grantId: string; tool: string; operation
   binding: number; bot: string; space: string; coversTainted: boolean; coversDisclosure: boolean;
   scope: 'standing' | 'task'; runId?: string; maxUses?: number; issuedAt: number; notAfter: number; epoch: number;
   codeSource?: string;                                   // the account a sign-in may read its code from, R-064, R-106
+  toolDigest?: string;                                   // of a tool of a server: what it was, R-539
   deviceId: string;  nonce: string };                                        // daemon: grantId; device, on signing: these, issuedAt
 // On a card and in a waiting change these three are placeholders: deviceId '' and nonce '' and issuedAt 0. A body signed with them is refused.
 // What actions.digest covers: SHA-256 of the canonical JSON of an ActionContent. The action id, epoch, policy version
@@ -723,7 +726,9 @@ interface Decision { answer: 'allow' | 'ask' | 'block';
   rules: { step: 1 | 2 | 3 | 4 | 5 | 6 | 7; ruleId: string }[];          // every rule that fired, R-020
   covers: ('tainted' | 'disclosure')[];                  // the switches a grant made from this ask shows, off, R-106
   earlier: string[];                                     // actions and hand-offs the duplicate check found
-  grantId?: string;  choices: ('once' | 'task' | 'always' | 'never' | 'deny')[] }
+  grantId?: string;
+  // in the order in which a card offers them: `task` stands first where "Always" does not reach (R-539)
+  choices: ('once' | 'task' | 'always' | 'never' | 'deny')[] }
 interface PolicyEngine {
   evaluate(p: ProposedAction): Promise<Decision>;
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;              // for any ask, read or write
@@ -858,6 +863,11 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   next?: 'guide' | 'sign_in' | 'key' | 'code' | 'mac' | 'live_view' | 'signature' | 'choose' | 'resume';
   deadlines: { kind: 'choice' | 'consent' | 'code' | 'sign_in' | 'grant'; at: number }[];
   lastSync?: number; bots: string[]; can: { reads: string[]; asks: string[] }; canAdd?: string[];
+  pendingId?: string;      // the change of the rules that waits for the owner's signature, a connector's (L28a)
+  leadsTo?: string;        // reason 'moved': the host that the address sends on to; nothing went there
+  address?: string;        // of a server that never worked, so that the owner can put it right; none when it holds a secret
+  settings?: string;       // the key of its rules in GET /policy, such as mcp:tasks
+  own?: ServiceView;       // what this row is, when no service of the list describes it
   parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[];
   note?: string; noteWhere?: string }                     // a word of the daemon beside the state, and the way there (entry 490)
 // browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
@@ -1244,7 +1254,7 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | L42a | types | `Condition`, `SignatureReason` | What a term may cover: `automation`, `package`, `first_contact`, `several_people`, `group`, `invitation`, `text`, `same_text`, `desktop_commit`, `bulk_trash`, `errand`, `new_bot`. What only a signature meets: `always_ask`, `crossing`, `earlier_copy`, `lint_failed_twice`, `permanent_delete`, `credential_release`, `install`, `more_authority`, `money`, `sensitive` (L14: words for another bot, R-526 and R-543), `unknown` (a rule that failed, or a name nobody knows). `registerFloor` returns every one that applies |
 | L42a | rule ids | `free.<item>`, `store.shared`, `store.unknown` | `free.<item>`: an answer of step 5 for the operations of R-155 that go to a store. Their effect stays `external_effect`. The other two: the ask of one that would be free, were it known that nobody else can read its place. The card names the place |
 | L14 | notice codes | `task_stuck` | A task that was handed on ended twice without a result, or its run was set aside (`broken`), so that nobody knows how much of it is done. It stays `open` and nothing begins it again by itself; the owner tells its bot to go on, or ends it |
-| L14 | notice codes | `told_bot` | Another bot of the same space was told what may be something private, with `undo` and `ack` (R-543, point 6). It stands in the thread of the bot that told it and names the sentence |
+| L14 | notice codes | `told_bot` | Another bot was told what may be something private, or something private that an order or an earlier yes let through, with `undo` and `ack` (R-543, point 6). One for each hand-off. It stands in the thread of the bot that told it and names the sentence |
 | L14 | action target | `tells`, `facts` | Of `consult_bot.consult`, `spawn_task.spawn`, `.message` and `task.handoff`: the text tells that bot something sensitive, and the ids of the facts for which a yes holds from then on (R-543, point 4) |
 | L14 | notice codes | `word_waits`, `run_broken` | A message of the owner waits while the end of a task is told, with `answer_now`; it is resolved when that run ends. The other: a run could not be brought to its end and was set aside, so what it did last may be missing. It keeps the reason of a stop or a restore, and `outcome_unknown`; after a stop or a restore there is no notice |
 | L42a | notice codes | `files_changed`, `files_put_back` | One open notice for each conversation in which files of the owner were changed, with `undo` for the last run and `undo_all`; and how each Undo went, with the files that stayed as they are or wait, and why. `files_saved_beside`: a save of the owner got a name of its own |
@@ -1948,6 +1958,24 @@ Each is added to the schema by its lane, not before.
 | `POST /secrets/vault` field `sort` | L84a | The body is text as scanned or shared, and the host's `recognise` sorts it into fields before it is sealed (R-522) |
 | View sources `usage`, `health`, `waiting` | L25a | Three more names of the closed list of R-411: money by day, bot and provider under the limits; components with state and next step; what waits by kind and bot, never a body |
 | `shared/grammar/talk.<language>.json` | L26 | The whole messages that set how a device listens and speaks; read by the app, never sent |
+
+### 13.26 L28a, connectors, as built (CHANGES 525 to 529)
+
+| Name | Where | What |
+|---|---|---|
+| `McpHub` | port `mcpHub` | `search`, `resolve`, `precheck` (L05's `DeferredSource`), `servers({bot, space})`, `directory(list)`, and what L36a's registry calls: `begin`, `prove`, `health`, `catchUp`, `stop`, `forget`, `revoke` |
+| `McpHub.directory(() => readonly Listed[])` | L36b, in `wire` | The services of our own list. `Listed` is `{entry, group, signIn: 'oauth' or 'key', server, aliases?, note?, can?, keyPage?, removeBy?, signInLasts?}`; the service id of the row is the id of the entry. An issuer that differs from the entry's is `issuer_changed`, and no other address is tried |
+| `ConnectionSource.begin(definition, {service, space, label?})` | L36a | What was pasted, read before the row is made; null for a service of our own list. Gives `config`, `made(t, a)` and `undo()` |
+| `ConnectionDescriptor.waits(r, a)`, `settings(a)`, `revoke(a, c, registration)` | L36a | The change that waits; the key of the rules; the end of an access, with the registration of this program for a service that wants to see it |
+| `PolicyChanges.offer(t, about, items, account?)`, `offered(r, about)` | L06 | One change for each thing, renewed when what it says changes and taken away with an empty list. "Not now" holds for a day. Of those that are out of date the last alone is kept. `account`: whose words stand in it, so that they go with "Also forget what was read there" |
+| `ServerTools.sourceOf(r, name)`, `wordsOf(r, ref)`, `digestOf(r, tool)`; `ServerWords` | L06, given by L28a | `digestOf`: of a tool as it is signed and offered now, else null; a grant with another one counts for nothing. The others: how the labels name what a server has told, `<account>/<server>/<binding>`; and what the owner is shown of it: label, host, who is signed in, `listed` |
+| `PolicyChanges.endTool(t, tool)` | L06 | Lets the waiting grants for a tool lapse that is another one now |
+| `Connections.use(accountId, space, fn, signal?, binding?)`, `OTHER_ACCOUNT` | L36a | With `binding`: refuses with `superseded` and `{reason: 'other_account'}` when another account may be signed in, and sends nothing |
+| `Connections.keep(accountId, values)`, `ConnectionDescriptor.keeps?` | L36a | Values that came with the row and that nobody has to type, such as the key of an address. They are in the bundle, and go along with a sign-in |
+| `ConnectionReason`: `no_server`, `moved`, `bad_answer`, `folder_closed`, `files_changed`, `interrupted`, `turned_away` | L36a | Why a server that was added does not work. `next` is left out when there is nothing to sign or type |
+| `ChangeRule.words(r, item, all)` | L06 | Lines that stand indented below the item, in the text that is signed |
+| `ToolWait {needs: 'sign_in', accountId, binding?}`, `WaitEnd.wait` | L05 | A call that waits for the sign-in of one account and goes on with it, with the wait that ended; under another `binding` nothing is sent |
+| `connector_changed.<server>`, `connector_stopped.<server>`, `connector_files_changed.<server>`, `connector_restless.<server>` | cards of kind `notice` | The app finds the connector by the code. One is open at a time, and at most one a day is made; each pause of a restless one is told |
 
 ## 14. Installations on one host
 

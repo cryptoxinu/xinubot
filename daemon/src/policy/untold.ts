@@ -1,9 +1,9 @@
 import type { ActionContent, Json, PolicyClosed, PolicyRule, RefusedForGood } from '@xinu/proto';
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { heardFrom } from './host-view.ts';
-import { earlierIn, isTold } from './earlier.ts';
+import { SIGNS_RULES, earlierIn, isTold } from './earlier.ts';
 import type { KeptSignature } from './signed-items.ts';
 
 /** One thing that Xinu Host has to hear of. */
@@ -39,6 +39,16 @@ function rules(r: Reader): Untold[] {
        ORDER BY rowid`,
     )
     .all();
+  // The text of a large change stands in its proposal, once for all of its rules.
+  const texts = new Map<string, string | null>();
+  const textOf = (pendingId: string): string | null => {
+    const known = texts.get(pendingId);
+    if (known !== undefined) return known;
+    const diff = r.prepare('SELECT diff FROM proposals WHERE id = ?').get([pendingId])?.['diff'];
+    const found = typeof diff === 'string' ? diff : null;
+    texts.set(pendingId, found);
+    return found;
+  };
   return rows.flatMap((x): Untold[] => {
     const [id, kind, key] = [
       text(x, 'id'),
@@ -51,14 +61,17 @@ function rules(r: Reader): Untold[] {
     }
     return reading(() => {
       if (isTold(r, kind, key, x['signature'])) return null;
-      const signed = signedIn(text(x, 'signature'));
+      const signed = signedIn(text(x, 'signature'), textOf);
       const value = JSON.parse(text(x, 'value')) as Json;
       return signed === null ? null : { id, say: { seen: { kind, key, value, ...signed } } };
     });
   });
 }
 
-function signedIn(kept: string): Pick<PolicyRule, 'signed' | 'diff' | 'action' | 'earlier'> | null {
+function signedIn(
+  kept: string,
+  textOf: (pendingId: string) => string | null = () => null,
+): Pick<PolicyRule, 'signed' | 'diff' | 'action' | 'earlier'> | null {
   const {
     body,
     keyId,
@@ -69,12 +82,19 @@ function signedIn(kept: string): Pick<PolicyRule, 'signed' | 'diff' | 'action' |
   } = (JSON.parse(kept) ?? {}) as Partial<Record<keyof KeptSignature, Json>>;
   if (typeof body !== 'string' || typeof keyId !== 'string' || typeof signature !== 'string') return null;
   const earlier = earlierIn(said);
+  const signedText = typeof diff === 'string' ? diff : textOf(proposalOf(body));
   return {
     signed: { body, keyId, signature },
-    ...(typeof diff === 'string' ? { diff } : {}),
+    ...(signedText === null ? {} : { diff: signedText }),
     ...(action === undefined ? {} : { action: action as unknown as ActionContent }),
     ...(earlier === null ? {} : { earlier }),
   };
+}
+
+/** The change that a signed body names; no text of a limit is anywhere. */
+function proposalOf(body: string): string {
+  const signed = parseSignedBody(body, SIGNS_RULES);
+  return signed.kind === 'policy' ? signed.pendingId : '';
 }
 
 const NOT_TOLD = 'NOT IN (SELECT key FROM host_closed WHERE taken = 1 AND kind =';

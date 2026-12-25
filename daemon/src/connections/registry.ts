@@ -1,8 +1,10 @@
+import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { Registry } from '../registry.ts';
 import { takenOver } from './oauth.ts';
 import type {
   Account,
+  Begun,
   ConnectGuard,
   ConnectionDescriptor,
   ConnectionSource,
@@ -83,6 +85,27 @@ export const offered = (): ConnectionDescriptor[] => [
 export const descriptorNamed = (id: string): ConnectionDescriptor | undefined =>
   descriptors.get(id) ?? offered().find((d) => d.id === id);
 
+/** What a source makes of a service that the owner describes or chose from its list. Null: nothing has to be looked at. */
+export function beginWith(
+  definition: Json | null,
+  q: { service: string; space: string; label?: string },
+): Promise<Begun> | null {
+  if (definition === null && descriptors.get(q.service) !== undefined) return null;
+  const kind = descriptorNamed(q.service)?.accountKind;
+  const source = kind === undefined ? undefined : sources.get(kind);
+  if (source?.begin === undefined && definition === null) return null;
+  if (source?.begin === undefined)
+    throw new XinuError('invalid_argument', 'this service is not described by hand', { field: 'definition' });
+  return source.begin(definition, q);
+}
+
+/** As `descriptorOf`, for whoever reads inside a transaction. Undefined when its source has to look first. */
+export function descriptorNow(a: Account): ConnectionDescriptor | null | undefined {
+  const own = a.connection === null ? undefined : descriptors.get(a.connection.service);
+  if (own !== undefined) return own;
+  const found = sources.get(a.kind)?.get(a) ?? null;
+  return found instanceof Promise ? undefined : found;
+}
 /** The descriptor of a row that exists. Null: the part of Xinu Bot that brought it is gone. */
 export async function descriptorOf(a: Account): Promise<ConnectionDescriptor | null> {
   const own = a.connection === null ? undefined : descriptors.get(a.connection.service);
