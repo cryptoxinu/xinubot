@@ -62,7 +62,7 @@ test('icon: each app is built with it', () => {
     };
     const one = targets[name];
     assert.ok(one, name);
-    return { sources: one.sources, icon: one.settings.base.ASSETCATALOG_COMPILER_APPICON_NAME };
+    return { sources: one.sources, icon: one.settings.base['ASSETCATALOG_COMPILER_APPICON_NAME'] };
   };
   const phone = target('apps/ios/project.yml', 'XinuPhone');
   assert.equal(phone.icon, 'AppIcon');

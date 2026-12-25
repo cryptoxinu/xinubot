@@ -11,7 +11,7 @@ draw() {
   local from=$1 pixels=$2 to=$3
   shift 3
   rsvg-convert -w "$pixels" -h "$pixels" "$drawings/$from.svg" | convert png:- "$@" -strip \
-    -define png:exclude-chunk=date,time "png:$to"
+    -define png:exclude-chunk=date,time,tEXt,zTXt "png:$to"
 }
 
 phone=apps/ios/App/Assets.xcassets/AppIcon.appiconset
