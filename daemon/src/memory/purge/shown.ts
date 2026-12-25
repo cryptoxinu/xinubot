@@ -20,6 +20,13 @@ const OF: Readonly<Record<string, readonly [Ref | 'threadId', string]>> = {
   lse_: ['runId', 'SELECT run_id AS id FROM leases WHERE id = ?'],
   sty_: ['runId', 'SELECT run_id AS id FROM style_events WHERE id = ?'],
   tsk_: ['runId', 'SELECT root_run_id AS id FROM tasks WHERE id = ?'],
+  'mdr:': ['runId', "SELECT run_id AS id FROM mandate_drafts WHERE 'mdr:' || id = ?"],
+  // Where it was asked for or works, the private one of the two first.
+  'aut:': [
+    'threadId',
+    `SELECT t.id FROM automations a JOIN threads t ON t.id IN (a.origin_thread, a.thread_id)
+     WHERE 'aut:' || a.bot || '/' || a.slug = ? ORDER BY t.private_to IS NULL LIMIT 1`,
+  ],
   'kpt:': ['runId', "SELECT run_id AS id FROM kept_files WHERE 'kpt:' || id = ?"],
   vw_: ['threadId', 'SELECT thread_id AS id FROM views WHERE id = ?'],
   'vwr:': [
