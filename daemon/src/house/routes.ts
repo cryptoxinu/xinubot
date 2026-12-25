@@ -9,7 +9,6 @@ import type {
   HouseGroupPatch,
   HousePairAnswer,
   HousePairRequest,
-  HousePart,
   HousePartPatch,
   HouseReadAnswer,
   HouseReadRequest,
@@ -22,7 +21,7 @@ import type {
   Operation,
   SignedOperation,
 } from '@xinu/proto';
-import { XinuError } from '../errors.ts';
+import { XinuError, mustBeInTime } from '../errors.ts';
 import { mountTransient } from '../gateway/mount.ts';
 import type { Logger } from '../log.ts';
 import type { CallContext, Clock } from '../ports.ts';
@@ -76,6 +75,7 @@ export function mountHouse(o: {
   mount<RouteInput<HouseActRequest>, ActStored>('POST /house/act', {
     handle(t, { body }, c) {
       const { part, group, ability, value, tTap } = body;
+      mustBeInTime(body.until, clock.now());
       if ((part === undefined) === (group === undefined))
         throw new XinuError('invalid_argument', 'an act names a part or a group');
       const targets =
@@ -107,7 +107,7 @@ export function mountHouse(o: {
 
   mount<RouteInput<HouseReadRequest>, HouseReadAnswer>('POST /house/read', {
     prepare: ({ body }) => house().read(body.part),
-    handle: (_t, _q, _c, part) => ok({ part: part as HousePart }),
+    handle: (_t, _q, _c, answer) => ok(answer as HouseReadAnswer),
   });
 
   mount<RouteInput<Operation>, HouseFindAnswer>('POST /house/find', {

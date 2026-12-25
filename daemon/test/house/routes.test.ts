@@ -109,6 +109,18 @@ test('house.routes: every route of the house, asked by a phone', async (t) => {
     [true, true],
   );
 
+  // One that was held up on its way is not done minutes later. One that was done is told again, whenever it is asked.
+  const off = { group, ability: 'power', value: 'off' };
+  await assert.rejects(act(d, { ...off, until: Date.now() - 1 }), /house_too_late/);
+  assert.deepEqual(
+    lamps.map((l) => l.is('onOff')['onOff']),
+    [true, true],
+  );
+  const inTime = { ...off, value: 'on', clientOpId: randomUUID(), until: Date.now() + 5_000 };
+  const done = await d.phone.call('POST', '/house/act', inTime);
+  await until('its time is over', () => Date.now() > inTime.until);
+  assert.deepEqual(await d.phone.call('POST', '/house/act', inTime), done);
+
   // What it looks like now, kept under a name. What he said to leave alone is not in it.
   const { group: kept, words } = (await change('POST', '/house/scenes', {
     name: 'Reading',
@@ -210,7 +222,11 @@ test('house.daemon: a bot that means a lamp he did not name shows it first, and 
     "SELECT id, body FROM cards WHERE kind = 'house' AND state = 'open' ORDER BY id DESC",
   );
   assert.match(String(card?.['body']), /"kind":"do"/);
-  await d.phone.answer(String(card?.['id']), { action: 'do' });
+  const path = `/cards/${String(card?.['id'])}/answer`;
+  const late = d.phone.change('POST', path, { answer: { action: 'do' }, until: Date.now() - 1 });
+  await assert.rejects(late, /house_too_late/);
+  assert.equal(lamp.is('onOff')['onOff'], false);
+  await d.phone.change('POST', path, { answer: { action: 'do' }, until: Date.now() + 60_000 });
   await until('the lamp is on', () => lamp.is('onOff')['onOff'] === true);
   await until('it is written', () => now(d).parts[0]?.state[0]?.source !== 'assumed');
   const [row] = d.rows('SELECT result FROM house_log WHERE value_to = \'"on"\' ORDER BY id DESC');

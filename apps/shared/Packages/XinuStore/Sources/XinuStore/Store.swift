@@ -113,6 +113,10 @@ public final class Store: Sendable {
       // The newest number of a thread is asked for with every change. Without this each message is read for it.
       try db.execute(sql: "CREATE INDEX messages_seq ON messages (thread_id, seq, role)")
     }
+    migrator.registerMigration("house") { db in
+      try db.execute(
+        sql: "CREATE TABLE house (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
+    }
     return migrator
   }
 }
