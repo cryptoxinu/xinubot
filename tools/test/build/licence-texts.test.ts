@@ -10,7 +10,8 @@ test('build: a release carries the licence text of every package in it, once', a
   const outDir = scratchDir(t);
   await buildBundles({ kind: 'release', outDir });
   const page = readFileSync(join(outDir, 'licences/packages.txt'), 'utf8');
-  const names = [...page.matchAll(/^(@?[\w./-]+)@\d[\w.-]*\n-{80}$/gm)].map((m) => m[1] ?? '');
+  const all = [...page.matchAll(/^((@?[\w./-]+)@\d[\w.+-]*)\n-{80}$/gm)];
+  const names = all.map((m) => m[2] ?? '');
   for (const name of [
     'ws',
     'yaml',
@@ -20,7 +21,8 @@ test('build: a release carries the licence text of every package in it, once', a
     '@ai-sdk/provider-utils',
   ])
     assert.ok(names.includes(name), `${name} is not in: ${names.join(', ')}`);
-  assert.equal(new Set(names).size, names.length);
+  // Two versions of one package may both be in it, each once.
+  assert.equal(new Set(all.map((m) => m[1])).size, all.length);
 });
 
 test('build: a package without a licence text stops it', (t) => {

@@ -139,6 +139,7 @@ test('host-app: the check names each file that is too few, too many, another one
       `missing: embedder/${EMBEDDER_MODEL}`,
       'missing: Contents/MacOS/xinu-link',
       'no plain file: migrations/1.sql',
+      'against the list of the daemon: no plain file: migrations/1.sql',
       'not known: Contents/Frameworks/other.dylib',
       'not known: embedder/more',
     ].sort(),
