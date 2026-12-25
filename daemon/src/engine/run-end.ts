@@ -53,7 +53,7 @@ export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
       ...(end.handledBy === undefined ? {} : { handled_by: end.handledBy }),
     },
   });
-  if (unread) queueNext(e, t, run);
+  if (unread) queueNext(e, t, run.threadId);
   tellAbove(e, t, ended);
   linkHooks()?.ended(t, ended);
   // Read by nobody: what ended a moment before this run still has to reach the owner. A run that began only to tell of it
@@ -92,8 +92,8 @@ function markRead(t: Tx, run: Run, seq: number): void {
   ).run([run.id, run.threadId, JSON.stringify(later)]);
 }
 
-function queueNext(e: Engine, t: Tx, run: Run): void {
-  const there = runsWhere(t, "thread_id = ? AND state = 'queued'", [run.threadId])[0];
+export function queueNext(e: Engine, t: Tx, threadId: string): void {
+  const there = runsWhere(t, "thread_id = ? AND state = 'queued'", [threadId])[0];
   if (there !== undefined) {
     if (isNews(there)) becomesOwners(t, there.id);
     return;
@@ -103,8 +103,8 @@ function queueNext(e: Engine, t: Tx, run: Run): void {
     `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
        spent_micro, generation, created_at)
      SELECT ?, ?, id, bot, space, 'owner', 'ask', 1, 'queued', '', 'native', 0, 0, 0, ? FROM threads WHERE id = ?`,
-  ).run([id, id, e.clock.now(), run.threadId]);
-  t.append({ type: 'run.state', threadId: run.threadId, payload: { runId: id, state: 'queued' } });
+  ).run([id, id, e.clock.now(), threadId]);
+  t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } });
 }
 
 const isWell = (run: Run): boolean => run.state === 'succeeded' || run.state === 'nothing_to_do';

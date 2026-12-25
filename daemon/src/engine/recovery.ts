@@ -8,7 +8,7 @@ import { RESTORE, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
-import { ALL_READ, endRun, endWork } from './run-end.ts';
+import { ALL_READ, endRun, endWork, queueNext } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
 import { stopMessage, stoppedAllSince } from './stop-words.ts';
@@ -115,6 +115,8 @@ function isHeldBack(t: Tx, a: Action): boolean {
   return notice !== undefined;
 }
 
+const active = (t: Tx): Run[] => runsWhere(t, "state IN ('queued', 'running', 'needs_owner')");
+
 /** What a restore does to runs and actions, inside its own transaction (R-044). */
 export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: string[] } {
   const waiting = actionsWhere(t, "state IN ('proposed', 'approved')");
@@ -123,7 +125,14 @@ export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: s
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'restore', null);
   e.budget.settleLeft(t);
   t.prepare('DELETE FROM leases').run();
-  for (const run of runsWhere(t, "state IN ('queued', 'running', 'needs_owner')"))
-    endRun(e, t, run, { state: 'failed', reason: RESTORE, readTo: ALL_READ });
+  // What nobody has read yet gets a run too, which ends with the others: the owner sees that it was not answered.
+  const unread = t.prepare(
+    `SELECT DISTINCT thread_id FROM messages WHERE role = 'owner' AND run_id IS NULL AND thread_id NOT IN
+       (SELECT thread_id FROM runs WHERE state IN ('queued', 'running', 'needs_owner'))`,
+  );
+  for (const { thread_id: threadId } of unread.all()) queueNext(e, t, String(threadId));
+  // A run that does not hear the owner leaves their words to one that its end begins. That one reads them, and ends as well.
+  for (let left = active(t); left.length > 0; left = active(t))
+    for (const run of left) endRun(e, t, run, { state: 'failed', reason: RESTORE, readTo: ALL_READ });
   return { expired: waiting.length, unconfirmed: inFlight.map((a) => a.id) };
 }

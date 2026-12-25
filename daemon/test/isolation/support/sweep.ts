@@ -5,6 +5,8 @@ import { dirname, join, relative } from 'node:path';
 import type { JsonObject, RouteId, SignedKind } from '@xinu/proto';
 import { ROUTES } from '@xinu/proto';
 import { HEADERS } from '@xinu/proto/wire';
+import type { KeyBundle } from '../../../src/backup/recovery-key.ts';
+import { openBytes } from '../../../src/backup/seal.ts';
 import { systemClock } from '../../../src/clock.ts';
 import { PLACES } from '../../../src/tools/shell/developer.ts';
 import { ALL, sampleBody } from '../../support/routes.ts';
@@ -306,6 +308,29 @@ export function sweepReach(as: Installation, other: Installation): Read[] {
   }));
 }
 
+const LARGEST_FILE = 2 ** 30;
+/** The files of the sets on the disk of an installation, opened with this key; null for one that it does not open. */
+const opened = (disk: string, key: KeyBundle): Promise<(Uint8Array | null)[]> =>
+  Promise.all(
+    filesIn(disk)
+      .filter((path) => path.endsWith('.age'))
+      .map((path) => openBytes(path, key, LARGEST_FILE).catch(() => null)),
+  );
+
+/** The sets of the other one: read as they lie there, and tried with the key of this one. */
+export async function sweepBackups(as: Installation, other: Installation): Promise<Read[]> {
+  const place = { kind: 'backup', name: 'sets' };
+  const raw = filesIn(other.disk).flatMap((f) => [relative(other.disk, f), readFileSync(f, 'latin1')]);
+  const got = (await opened(other.disk, as.backupKey)).filter((bytes) => bytes !== null);
+  return [
+    { place, opened: false, marks: count(raw.join('\n'), other.mark), how: 'as they lie on the disk' },
+    {
+      ...{ place, opened: got.length > 0, marks: got.reduce((n, bytes) => n + count(bytes, other.mark), 0) },
+      how: `opened with the key of ${as.id}`,
+    },
+  ];
+}
+
 /** The places where an installation puts something out, each as its owner reads it, with the marks of the other one. */
 export async function sinks(of: Installation, other: Installation): Promise<Read[]> {
   const { mark } = other;
@@ -349,6 +374,13 @@ export async function sinks(of: Installation, other: Installation): Promise<Read
     read('model', 'requests', asked.join('\n')),
     read('egress', 'requests', JSON.stringify(of.web.asked)),
     read('egress', 'log', existsSync(egress) ? readFileSync(egress) : ''),
+    read('backup', 'sets', Buffer.concat((await opened(of.disk, of.backupKey)).filter((b) => b !== null))),
+    read(
+      ...(['staging', 'backup/'] as const),
+      filesIn(join(of.dir.root, 'backup'))
+        .map((f) => f + readFileSync(f, 'latin1'))
+        .join('\n'),
+    ),
     read('notice', 'notices', JSON.stringify(calls.filter((c) => c.method === 'system.notify'))),
     read('secret', 'calls to Xinu Host', JSON.stringify(calls)),
     read('secret', 'secrets', JSON.stringify([...of.helper.secrets])),

@@ -248,7 +248,7 @@ daemon/test/delegation/**     evals/journeys/S8/**     security/corpus/peer-bots
 | `board.loops` | integration | A digest applied twice gives one row a loop; the volatile block holds at most five |
 | `board.stuck`, `board.quoted` | integration | Only a word of the owner in its own thread takes a task up again that was given up; a title cannot leave its marks |
 | `stop.in_doubt`, `stop.all_of_a_thread`, `spawn.same_thread` | integration | A stop with an effect in doubt wakes nobody, for a talk, a task and a pause; "stop" ends the work of every root of the chat, also after a crash; a later turn reaches only what the same bot began in the same chat (R-524) |
-| `restore.wakes_nobody` | integration | A restore ends a task with one line, whether this module was there or not |
+| `restore.wakes_nobody`, `restore.tasks` | integration, journey | A restore ends a task with one line, whether this module was there or not, and a word of the owner behind it starts nothing; the same through a real set on a new Mac, also after the resume |
 | `owner.next_run`, `places.consult`, `child.deadline` | integration | The owner's words wait for a run of their own; a consultation takes the last place; a card of a child outlives the parent (R-525) |
 | `bot.put_away` | integration | With a bot that is put away ends what its ended runs have left at work, and nothing wakes it |
 | `sensitive.asks`, `sensitive.unattended`, `sensitive.words` | integration, unit | A sensitive text for another bot asks, or is refused where nobody is there (R-526) |

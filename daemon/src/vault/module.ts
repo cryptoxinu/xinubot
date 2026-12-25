@@ -3,8 +3,8 @@ import { XinuError } from '../errors.ts';
 import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
-import { keptInFiles } from './files.ts';
-import { type Rename, inForce, keptWords, rename } from './items.ts';
+import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
+import { type Rename, forgetAgain, forgottenIn, inForce, keptWords, rename } from './items.ts';
 
 export interface VaultPort {
   /**
@@ -128,6 +128,18 @@ export function vaultModule(): DaemonModule {
         settle,
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
+      h.extend('revocationLedger', (ledger) =>
+        ledger.onPurged('itm_', {
+          entries: forgottenIn,
+          again(t, e, line) {
+            for (const { path, standIn } of e.refs.flatMap((item) => leaveFiles(t, item)))
+              h.optional('homeWords')?.reword(t, path, 'ledger', (text) =>
+                text.includes(standIn) ? withoutItem(text, standIn) : null,
+              );
+            forgetAgain(t, e, { line, clock: h.clock, audit: h.port('audit') });
+          },
+        }),
+      );
     },
     /** What the owner has said is no secret stays none (rule 14). */
     reconcile(h) {

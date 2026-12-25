@@ -68,3 +68,31 @@ test('restore.wakes_nobody: also when the runs were ended while this part was no
     assert.match(x.messages(thread).at(-1)?.text ?? '', /has ended with the restore of a backup\.$/);
   }
 });
+
+test('restore.wakes_nobody: a word of the owner behind a task that has not begun starts nothing either', async (t) => {
+  const x = await delegationLab(t);
+  for (const n of [1, 2, 3, 4])
+    x.plays('primary', handoff('research', { title: `Task ${n}`, body: 'Do it.' }));
+  x.plays('primary', says('Given.'));
+  for (let n = 0; n < 3; n++) x.plays('research/task', slowly(10 * MINUTE, says('Late.')));
+  await x.talk(x.chat(), 'Give all four to research.');
+  await soon(x, 'three are at work', () => x.runs("link = 'handoff' AND state = 'running'").length === 3);
+  const [waits] = x.runs("link = 'handoff' AND state = 'queued'");
+  assert.ok(waits);
+  assert.equal(x.say(waits.threadId, 'And be quick.'), waits.id);
+  const asked = x.seen.length;
+  x.e.queue.close();
+  x.tx((tx) => epochChanged(tx));
+  await x.crash();
+  await x.quiet();
+  assert.equal(x.seen.length, asked, 'no model is asked');
+  assert.deepEqual([...new Set(x.tasks().map((k) => k.state))], ['cancelled']);
+  assert.deepEqual(
+    x.runs(`thread_id = '${waits.threadId}'`).map((r) => [r.state, r.stateReason]),
+    [
+      ['failed', 'restore'],
+      ['failed', 'restore'],
+    ],
+    'the second one says that they were not answered',
+  );
+});
