@@ -2873,6 +2873,7 @@ export interface ConnectionView {
   canAdd?: string[];
   parts?: ConnectionPart[];
   on?: string;
+  note?: string;
 }
 
 export interface ServicePart {

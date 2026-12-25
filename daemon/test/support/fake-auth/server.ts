@@ -78,11 +78,15 @@ export class FakeAuth {
   readonly count = { exchanges: 0, renewals: 0, revocations: 0 };
   /** Nothing answers. */
   down = false;
+  /** Signing in goes on, and the account itself cannot be read. */
+  silent = false;
+  /** Waited for before the account is read. */
+  beforeRead: () => Promise<void> = () => Promise.resolve();
   /** Who is signed in there in the browser. It answers for them at once, unless it is told to ask who it is. */
   browser: Person | null = null;
   /** Waited for before a code is answered. */
   beforeExchange: () => Promise<void> = () => Promise.resolve();
-  /** Waited for before a renewal is answered. */
+  /** Waited for before a renewal is answered, with new access or with a no. */
   beforeRenewal: () => Promise<void> = () => Promise.resolve();
   /** The same for the end of an access. */
   beforeRevocation: () => Promise<void> = () => Promise.resolve();
@@ -95,7 +99,12 @@ export class FakeAuth {
     web.set(at(profile.token), (_, r) => this.#answer(() => this.#token(r)));
     if (profile.revoke !== undefined)
       web.set(at(profile.revoke), (_, r) => this.#answer(() => this.#revoke(r)));
-    web.set(`api.example.com/${profile.id}`, (_, r) => this.#answer(() => this.#read(r)));
+    web.set(`api.example.com/${profile.id}`, (_, r) =>
+      this.#answer(async () => {
+        await this.beforeRead();
+        return this.silent ? { status: 503 } : this.#read(r);
+      }),
+    );
   }
 
   #answer(fn: () => Answer | Promise<Answer>): Answer | Promise<Answer> {
@@ -146,7 +155,10 @@ export class FakeAuth {
     if (this.profile.needsSecret && this.clients.get(client) !== secret) return this.#no('invalid_client');
     if (q['grant_type'] !== 'refresh_token') await this.beforeExchange();
     if (this.refuses !== null) return this.#no(this.refuses.error, this.refuses.description);
-    return q['grant_type'] === 'refresh_token' ? this.#renew(q, client) : this.#exchange(q, client);
+    if (q['grant_type'] !== 'refresh_token') return this.#exchange(q, client);
+    const answer = this.#renew(q, client);
+    await this.beforeRenewal();
+    return answer;
   }
   #no(error: string, description?: string): Answer {
     const said = { error, ...(description === undefined ? {} : { error_description: description }) };
@@ -171,7 +183,7 @@ export class FakeAuth {
     this.grants.push(grant);
     return this.#give(grant, this.#newRefresh(grant));
   }
-  async #renew(q: Record<string, string>, client: string): Promise<Answer> {
+  #renew(q: Record<string, string>, client: string): Answer {
     this.count.renewals += 1;
     const given = q['refresh_token'] ?? '';
     const now = this.#clock.now();
@@ -181,9 +193,7 @@ export class FakeAuth {
     const { refresh } = this.profile;
     if (refresh === 'rotates') grant.refresh.delete(given);
     const next = refresh === 'same' ? undefined : this.#newRefresh(grant);
-    const answer = this.#give(grant, next);
-    await this.beforeRenewal();
-    return answer;
+    return this.#give(grant, next);
   }
   #newRefresh(g: Grant): string {
     const refresh = token('refresh');

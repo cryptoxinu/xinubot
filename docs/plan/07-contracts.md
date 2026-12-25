@@ -825,7 +825,8 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   address?: string;        // of a server that never worked, so that the owner can put it right; none when it holds a secret
   settings?: string;       // the key of its rules in GET /policy, such as mcp:tasks
   own?: ServiceView;       // what this row is, when no service of the list describes it
-  parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[] }
+  parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[];
+  note?: string }                                         // one sentence of the daemon beside the state (entry 490)
 // browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
 //            an account id opens the profile, after that account's permission and identity check (R-121)
 interface BrowserService {

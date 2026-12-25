@@ -90,9 +90,12 @@ export function startAuth(web: FixtureWeb, clock: Clock, profile: Profile): Fake
 export class FakeKeyService {
   readonly keys = new Map<string, Person>();
   down = false;
+  /** Waited for before it answers. */
+  before: () => Promise<void> = () => Promise.resolve();
 
   constructor(web: FixtureWeb) {
-    web.set('key.example.com/me', (_, r) => {
+    web.set('key.example.com/me', async (_, r) => {
+      await this.before();
       if (this.down) return { status: 503 };
       const p = this.keys.get((r.headers.authorization ?? '').replace(/^Bearer /, ''));
       const body = p === undefined ? {} : { id: p.id, email: p.email, newest: p.newest ?? 'Nothing yet' };

@@ -5,7 +5,13 @@ import { ConnectionError } from '../../src/connections/oauth.ts';
 import { registerConnection, registerGuide, registerSuite } from '../../src/connections/registry.ts';
 import { googleSuite } from '../../src/connections/suites/google.ts';
 import { microsoftSuite } from '../../src/connections/suites/microsoft.ts';
-import type { Account, AskService, ConnectionDescriptor, Credentials } from '../../src/connections/types.ts';
+import type {
+  Account,
+  AskService,
+  ConnectionDescriptor,
+  Credentials,
+  Use,
+} from '../../src/connections/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import { APP_CALLBACK, MCP } from './fake-auth/profiles.ts';
 
@@ -32,6 +38,7 @@ const reading = async (
   const { status, body } = await ask({
     url: `https://api.example.com/${id}${scope === undefined ? '' : `?scope=${scope}`}`,
     headers: { authorization: `Bearer ${await c.token()}` },
+    ...(c.signal === undefined ? {} : { signal: c.signal }),
   });
   if (status === 401) throw new ConnectionError('expired');
   if (status === 403) throw new ConnectionError('more_access_needed');
@@ -48,6 +55,10 @@ const met = async (fn: () => Promise<unknown>): Promise<ConnectionError['reason'
     throw e;
   }
 };
+const slackScopes = (use: Use): string[] => [
+  'channels:history',
+  ...(use === 'read_write' ? ['chat:write'] : []),
+];
 
 /**
  * Services that nobody has, in every way in which one can be connected: both suites, one with a guide of its own, two of
@@ -124,6 +135,8 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
         resource: 'https://notes.example.com',
       },
     }),
+    // It has one scope for everything, and does not say which it gave.
+    granted: (_a, _c, scopes) => Promise.resolve(scopes === null || scopes.includes('notes') ? 'yes' : 'no'),
     identity: () => Promise.resolve(null),
     async revoke(_a, c) {
       await ask({ url: `${at}/revoke`, form: { token: await c.token() } });
@@ -139,6 +152,7 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
         headers: {
           authorization: `Bearer ${c.entry(more.entries === undefined ? 'key' : 'password') ?? ''}`,
         },
+        ...(c.signal === undefined ? {} : { signal: c.signal }),
       });
       if (status === 401) throw new ConnectionError('expired');
       if (status !== 200) throw new ConnectionError('server_unreachable');
@@ -186,7 +200,9 @@ export function registerFakes(ask: AskService, { told, waits }: { told: Told[]; 
     ...{ redirect: 'loopback', registration: 'slack', removeBy: 'open your apps in Slack.' },
     signInLasts: { days: SLACK_LASTS_DAYS, counted: 'from_last_renewal' },
     can: { reads: ['your channels'], asks: ['posts a message'] },
-    oauth: () => slackRequest(['channels:history']),
+    oauth: (_a, use) => slackRequest(slackScopes(use)),
+    granted: (_a, _c, scopes, use) =>
+      Promise.resolve(slackScopes(use).every((s) => scopes?.includes(s) === true) ? 'yes' : 'no'),
     async identity(_a, c) {
       const { id, email } = await reading(ask, c, 'slack');
       return { service: 'slack', principal: id, shown: email };

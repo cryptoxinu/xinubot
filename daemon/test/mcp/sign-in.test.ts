@@ -109,6 +109,35 @@ test('auth.mcp: a server that names another place for the sign-in is stopped, an
   assert.deepEqual(s.calls, []);
 });
 
+test('auth.mcp: what a failed sign-in brought is ended, unless a server with the same sign-in works', async (t) => {
+  const x = await mcpStart(t);
+  const tools = [{ name: 'list_tasks' }];
+  const [one, two] = [fakeServer(x.web, { tools }), fakeServer(x.web, { host: 'b.example.com', tools })];
+  const desks = [signInAt(x, one), signInAt(x, two, { host: 'own.example.com' })] as const;
+  const add = async (url: string, name: string): Promise<string> => {
+    const { id } = await x.put({ url }, { name });
+    await x.sign(id);
+    return id;
+  };
+  const first = await add(one.url, 'tasks');
+  await x.signIn(first, desks[0].auth, sam);
+  const second = await add(two.url, 'notes');
+  const well = two.instead;
+  two.instead = () => ({ status: 500 });
+  await assert.rejects(x.signIn(second, desks[1].auth, sam));
+  // Nobody else signs in where the second one does, so nothing of the first is put at risk by the end of this access.
+  assert.deepEqual([desks[1].auth.count.revocations, desks[1].auth.alive(sam).length], [2, 0]);
+  assert.equal((await x.view(first)).note, undefined);
+
+  two.instead = well;
+  await x.signIn(second, desks[1].auth, sam);
+  two.instead = () => ({ status: 500 });
+  await assert.rejects(x.signIn(second, desks[1].auth, sam));
+  assert.equal(desks[1].auth.count.revocations, 2);
+  assert.match((await x.view(second)).note ?? '', /may still be listed at notes/);
+  assert.equal((await x.view(first)).note, undefined);
+});
+
 test('auth.mcp: each server has its own access, also after a renewal and a restart', async (t) => {
   const x = await mcpStart(t);
   const tools = [{ name: 'list_tasks' }];

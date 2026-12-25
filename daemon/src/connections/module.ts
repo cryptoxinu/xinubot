@@ -64,7 +64,7 @@ export function connectionsModule(o: {
       const pauses = new Pauses(parts, calls, health);
       health.onStopped = (t, id) => pauses.stopAfter(t, id);
       const views = new Views({
-        ...{ attempts: flow.attempts, health },
+        ...{ attempts: flow.attempts, health, clock },
         bots: (r) =>
           (h.optional('botList')?.list(r as Tx) ?? [])
             .filter((b) => b.state === 'active')

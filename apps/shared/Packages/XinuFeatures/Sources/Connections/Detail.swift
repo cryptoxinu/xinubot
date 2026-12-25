@@ -19,6 +19,7 @@ struct DetailPage: View {
         if row.pendingId != nil, row.words == .working {
           Say(ConnectionWords.toolsWait, font: Letters.second)
         }
+        if let note = row.note { Say(note, font: Letters.second) }
         if row.words != .removing { facts(row) }
       } else {
         ComingRows("Loading this connection")

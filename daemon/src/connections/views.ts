@@ -1,5 +1,6 @@
 import type { ConnectionView, ServiceView, SetupRow } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import type { Clock } from '../ports.ts';
 import type { Attempts } from './attempt.ts';
 import { openGuide } from './guides.ts';
 import type { Health } from './health.ts';
@@ -16,6 +17,10 @@ import {
 } from './registry.ts';
 import { allRows, isRoot, partRows, stateOf } from './rows.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, SetupGuide, Suite } from './types.ts';
+import { leftAtService, nameOf, removeByOf } from './words.ts';
+
+/** So long the page says what may be left at the service. What nobody renews ends by itself in the meantime. */
+const LEFT_MS = 30 * 24 * 60 * 60_000;
 
 type Word = ConnectionView['words'];
 type Next = NonNullable<ConnectionView['next']>;
@@ -44,6 +49,7 @@ export class Views {
   readonly #health: Health;
   readonly #bots: (r: Reader) => { slug: string; spaces: string[] }[];
   readonly #device: (r: Reader, id: string) => string | undefined;
+  readonly #clock: Clock;
 
   constructor(o: {
     attempts: Attempts;
@@ -51,7 +57,9 @@ export class Views {
     bots: (r: Reader) => { slug: string; spaces: string[] }[];
     /** The name of a device of the owner. */
     device: (r: Reader, id: string) => string | undefined;
+    clock: Clock;
   }) {
+    this.#clock = o.clock;
     [this.#attempts, this.#health, this.#bots, this.#device] = [o.attempts, o.health, o.bots, o.device];
   }
 
@@ -119,6 +127,9 @@ export class Views {
       ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
       bots: this.#bots(r).flatMap((b) => (b.spaces.includes(a.space) ? [b.slug] : [])),
       ...(on === undefined ? {} : { on }),
+      ...(c.left === undefined || this.#clock.now() - c.left > LEFT_MS || words === 'removing'
+        ? {}
+        : { note: leftAtService(nameOf(a), removeByOf(a)) }),
       ...(suite === undefined
         ? {}
         : {
