@@ -12,6 +12,8 @@ const WEB = 'Search the web and read pages';
 const MEMORY = 'Remember things for you, and look up what it knows and your earlier chats';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
 const ACTS = 'Setting lamps, blinds, scenes and other things at home';
+const TOGETHER =
+  'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
 
 /**
@@ -54,6 +56,15 @@ const ROWS: Readonly<Record<string, string>> = {
   'memory.forget': MEMORY,
   'memory.chats': MEMORY,
   'memory.chat': MEMORY,
+  'bots.ask': TOGETHER,
+  'work.spawn': TOGETHER,
+  'work.check': TOGETHER,
+  'work.message': TOGETHER,
+  'work.stop': TOGETHER,
+  'tasks.list': TOGETHER,
+  'tasks.create': TOGETHER,
+  'tasks.update': TOGETHER,
+  'tasks.hand_on': TOGETHER,
   'house.find': HOME,
   'house.read': HOME,
   'house.explain': HOME,

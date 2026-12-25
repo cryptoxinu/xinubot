@@ -16,6 +16,7 @@ const TOOL = /^(\*|[\w-]+)\/(\*|[\w-]+)\/(.+)$/;
 const RIGHT = /^([\w-]+)\.(.+)$/;
 const SKILL = /^skill:(?:bot\/([^:]+)|([^:]+)):(.+)$/;
 const ENTRY = /^([^/]+)\/(.+)$/;
+const PAUSED = /^connection\.(acc_[0-9A-Z]{26})\.paused$/;
 
 const capital = (s: string): string => s.slice(0, 1).toUpperCase() + s.slice(1);
 /** The names that stand in a value, each marked, on one line. */
@@ -57,12 +58,22 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
       ? [`Nothing from ${space} goes to a search or a page reader outside this Mac.`]
       : [`What stands in ${space} may go to a search and a page reader outside this Mac.`];
   }
+  const account = PAUSED.exec(key)?.[1];
+  if (account !== undefined) return value === false ? ofResumed(r, account) : null;
   const [, bot, shared, skill] = SKILL.exec(key) ?? [];
   if (skill !== undefined) return ofSkill({ skill, bot, source: shared ?? '' }, value);
   const [, who, space, tool] = TOOL.exec(key) ?? [];
   return who === undefined || space === undefined || tool === undefined
     ? null
     : [ofTool(who, space, tool, value)];
+}
+
+/** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
+function ofResumed(r: Reader, id: string): string[] | null {
+  const row = r.prepare('SELECT label, space FROM accounts WHERE id = ?').get([id]);
+  if (row === undefined) return null;
+  const name = `The account ${quote(String(row['label']))} in ${capital(String(row['space']))}`;
+  return [`${name} is no longer paused. Your bots may use it again, and what waited for it goes on.`];
 }
 
 function ofTool(who: string, space: string, tool: string, value: Json): string {

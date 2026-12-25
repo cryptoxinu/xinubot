@@ -1,3 +1,4 @@
+import type { LabelStore } from '../tools/types.ts';
 import type { PolicyChanges } from './changes.ts';
 import type {
   Access,
@@ -6,7 +7,6 @@ import type {
   ContactsSent,
   Correspondents,
   Grants,
-  LabelStore,
   OwnerAuthority,
   Policy,
   TrustChange,

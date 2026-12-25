@@ -66,6 +66,9 @@ export class FakeLabels implements LabelStore {
     if (l.untrusted) now.sources.push({ stepId, tool: 'fixture_read', label: 'untrusted' });
     this.threads.set(threadId, now);
   }
+  inherit(t: Tx, threadId: string, from: string): void {
+    this.add(t, threadId, this.read(from).labels, '');
+  }
   startSession(_t: Tx, threadId: string, carried: Labels): void {
     this.threads.set(threadId, { labels: carried, sources: [] });
   }
