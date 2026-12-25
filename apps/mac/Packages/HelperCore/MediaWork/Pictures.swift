@@ -25,6 +25,11 @@ public enum MediaLimits {
   public static let modelSide = 1_568
   /// Words are read from a larger copy, as small print is lost in the one for a model.
   public static let readingSide = 4_000
+  /// A picture this many times as high as it is wide is one of words, such as a chat in one long screenshot. It keeps
+  /// a width that can be read, and is bounded by its pixels in all.
+  public static let longShape = 3
+  public static let readableWidth = 1_290
+  public static let longPixels = 16_000_000
   public static let pages = 100_000
   public static let quality = 0.85
   /// For the reader of words, which must not take a smudge of the copy for a sign.
@@ -40,15 +45,21 @@ public struct Drawn {
   public var pages: Int?
 }
 
-/// Opens the first frame of a picture, or one page of a PDF, no larger than `side`.
-public func open(_ data: Data, page: Int?, side: Int) throws -> Drawn {
+/// What a picture is opened for.
+public enum Purpose: Sendable {
+  case model, words
+  var side: Int { self == .model ? MediaLimits.modelSide : MediaLimits.readingSide }
+}
+
+/// Opens the first frame of a picture, or one page of a PDF, no larger than its purpose needs.
+public func open(_ data: Data, page: Int?, for purpose: Purpose) throws -> Drawn {
   if data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil {
-    return try pageOf(data, page ?? 1, side: side)
+    return try pageOf(data, page ?? 1, side: purpose.side)
   }
   guard page == nil || page == 1 else {
     throw MediaFault(.invalidFile, "a picture has one page")
   }
-  return try pictureOf(data, side: side)
+  return try pictureOf(data, for: purpose)
 }
 
 /// Opens what `draw` has made, for a step that works in no sandbox: a JPEG by its first bytes and by what the system
@@ -57,10 +68,12 @@ public func openOwn(_ data: Data) throws -> CGImage {
   guard data.starts(with: [0xff, 0xd8, 0xff]) else {
     throw MediaFault(.invalidFile, "this is not what was drawn here")
   }
-  return try pictureOf(data, side: MediaLimits.readingSide, of: ["public.jpeg"]).image
+  return try pictureOf(data, for: .words, of: ["public.jpeg"]).image
 }
 
-private func pictureOf(_ data: Data, side: Int, of kinds: Set<String> = formats) throws -> Drawn {
+private func pictureOf(
+  _ data: Data, for purpose: Purpose, of kinds: Set<String> = formats
+) throws -> Drawn {
   let isBroken = MediaFault(.invalidFile, "this is no picture that this Mac can read")
   let plain = [kCGImageSourceShouldCache: false] as CFDictionary
   guard let source = CGImageSourceCreateWithData(data as CFData, plain),
@@ -73,17 +86,22 @@ private func pictureOf(_ data: Data, side: Int, of kinds: Set<String> = formats)
   guard !isOver, count <= MediaLimits.pixels else {
     throw MediaFault(.tooLarge, "the picture has more than 50 megapixels")
   }
+  // From the fifth on an orientation lies on its side.
+  let isTurned = (facts[kCGImagePropertyOrientation] as? Int ?? 1) > 4
+  let (across, down) = isTurned ? (height, width) : (width, height)
+  let isLong = down > MediaLimits.longShape * across
   let how =
     [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: min(side, max(width, height)),
+      kCGImageSourceThumbnailMaxPixelSize: isLong
+        ? readable(across, down) : min(purpose.side, max(width, height)),
       kCGImageSourceShouldCacheImmediately: true,
     ] as CFDictionary
   guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, how) else { throw isBroken }
   let camera = facts[kCGImagePropertyExifDictionary] as? [CFString: Any]
   return Drawn(
-    image: try flat(image),
+    image: try isLong && purpose == .model ? columns(image) : flat(image),
     takenAt: (camera?[kCGImagePropertyExifDateTimeOriginal] as? String).flatMap(plainDate))
 }
 
@@ -128,6 +146,44 @@ private func pageOf(_ data: Data, _ n: Int, side: Int) throws -> Drawn {
   context.interpolationQuality = .high
   context.drawPDFPage(page)
   return Drawn(image: try made(context), pages: file.numberOfPages)
+}
+
+/// How high a long picture is when its words can still be read.
+private func readable(_ width: Int, _ height: Int) -> Int {
+  let share = min(
+    Double(MediaLimits.readableWidth) / Double(width),
+    (Double(MediaLimits.longPixels) / Double(width) / Double(height)).squareRoot(), 1)
+  return max(1, Int(Double(height) * share))
+}
+
+/// A long picture for a model, which makes every picture as small as a square: its parts stand beside each other, from
+/// left to right, and each begins with the last lines of the one before.
+private func columns(_ image: CGImage) throws -> CGImage {
+  let (side, gap, lap) = (Double(MediaLimits.modelSide), 16.0, 48.0)
+  let (width, height) = (Double(image.width), Double(image.height))
+  var (count, column, scale) = (1.0, side, 1.0)
+  repeat {
+    count += 1
+    column = ((side - (count - 1) * gap) / count).rounded(.down)
+    scale = min(1, column / width)
+  } while lap + count * (side - lap) < height * scale && column > 64
+  column = min(column, width)
+  let context = try canvas(Int(count * column + (count - 1) * gap), Int(side))
+  context.setFillColor(CGColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1))
+  context.fill(CGRect(x: 0, y: 0, width: Double(context.width), height: side))
+  context.interpolationQuality = .high
+  for n in 0..<Int(count) {
+    let top = Double(n) * (side - lap) / scale
+    guard top < height,
+      let part = image.cropping(
+        to: CGRect(x: 0, y: top, width: width, height: min(side / scale, height - top)))
+    else { break }
+    let drawn = Double(part.height) * scale
+    context.draw(
+      part, in: CGRect(x: Double(n) * (column + gap), y: side - drawn, width: column, height: drawn)
+    )
+  }
+  return try made(context)
 }
 
 /// On white, as a JPEG has no see-through parts, and in the one colour space that every reader knows.

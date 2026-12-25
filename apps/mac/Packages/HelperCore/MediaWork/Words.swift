@@ -29,20 +29,46 @@ private let quickConfidence = 0.5
 /// `quick`: with the smaller reader, which needs nothing but the processor. The careful one waits for a part of the Mac
 /// that others use too, and its first use on a Mac takes a while.
 public func words(in image: CGImage, quick: Bool) throws -> Words {
+  guard image.height > MediaLimits.longShape * image.width else {
+    return arranged(try lines(in: image, quick: quick))
+  }
+  // The recogniser makes a picture small before it reads, and a long one so small that nothing is left. So it reads one
+  // piece after the other, and each line counts in the piece that has its middle.
+  let (height, step, lap) = (Double(image.height), 2 * image.width, image.width / 10)
+  var found: [FoundLine] = []
+  for start in stride(from: 0, to: image.height, by: step) {
+    let top = max(0, start - lap)
+    let bottom = min(image.height, start + step + lap)
+    guard
+      let piece = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: bottom - top))
+    else { continue }
+    let share = Double(bottom - top) / height
+    for line in try lines(in: piece, quick: quick) {
+      let middle = top + Int((1 - line.box.midY) * Double(bottom - top))
+      guard middle >= start, middle < start + step else { continue }
+      let box = CGRect(
+        x: line.box.minX, y: 1 - Double(bottom) / height + line.box.minY * share,
+        width: line.box.width, height: line.box.height * share)
+      found.append(FoundLine(text: line.text, box: box, confidence: line.confidence))
+    }
+  }
+  return arranged(found)
+}
+
+private func lines(in image: CGImage, quick: Bool) throws -> [FoundLine] {
   // Not `RecognizeTextRequest`: with `.fast` it finds nothing at all on macOS 27.3.
   let request = VNRecognizeTextRequest()
   request.recognitionLevel = quick ? .fast : .accurate
   request.automaticallyDetectsLanguage = !quick
   request.usesLanguageCorrection = true
   try VNImageRequestHandler(cgImage: image).perform([request])
-  return arranged(
-    (request.results ?? []).compactMap { one in
-      one.topCandidates(1).first.map {
-        FoundLine(
-          text: $0.string, box: one.boundingBox,
-          confidence: min(Double($0.confidence), quick ? quickConfidence : 1))
-      }
-    })
+  return (request.results ?? []).compactMap { one in
+    one.topCandidates(1).first.map {
+      FoundLine(
+        text: $0.string, box: one.boundingBox,
+        confidence: min(Double($0.confidence), quick ? quickConfidence : 1))
+    }
+  }
 }
 
 /// How long a piece may be that belongs to the line on its left: an amount, a date, a tick. A longer one is a column.

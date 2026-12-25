@@ -38,7 +38,7 @@ do {
   case "copy", "draw":
     let forWords = arguments.first == "draw"
     let drawn = try MediaWork.open(
-      data, page: page, side: forWords ? MediaLimits.readingSide : MediaLimits.modelSide)
+      data, page: page, for: forWords ? .words : .model)
     try say(
       Said(
         width: drawn.image.width, height: drawn.image.height, takenAt: drawn.takenAt,

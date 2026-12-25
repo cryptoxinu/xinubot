@@ -168,6 +168,36 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
 }
 
 @Suite("helper-media") struct HelperMediaTests {
+  @Test("a long screenshot is read to its end, and a model gets it in columns")
+  func long() async throws {
+    let lab = try Lab()
+    let names = ["alder", "birch", "cedar", "dogwood", "elder", "fir", "ginkgo", "hazel"]
+    let chat = Fixture.bitmap(1290, 12_000) {
+      Fixture.white(1290, 12_000)
+      for (n, name) in names.enumerated() {
+        Fixture.write("Tree \(name) stands here", 80, 11_700 - n * 1_600, 44)
+      }
+      NSColor.red.set()
+      NSRect(x: 900, y: 11_900, width: 390, height: 100).fill()
+      NSColor.blue.set()
+      NSRect(x: 900, y: 0, width: 390, height: 300).fill()
+    }
+    let blob = try lab.put(Fixture.encoded([chat], as: "public.png"))
+    let found = try await lab.text(blob).text.split(separator: "\n").map(String.init)
+    #expect(found == names.map { "Tree \($0) stands here" })
+    let (copy, bytes) = try await lab.convert(blob)
+    #expect(copy.height == 1568 && (1500...1568).contains(copy.width))
+    // Four columns: the top stands on the left, and the end on the right.
+    let start = colour(bytes, 350, 10)
+    #expect(start.red > 0.8 && start.blue < 0.3)
+    let image = NSBitmapImageRep(data: bytes)!
+    #expect(
+      stride(from: 0, to: 1568, by: 8).contains { y in
+        let end = colour(bytes, image.pixelsWide - 20, y)
+        return end.blue > 0.8 && end.red < 0.3
+      })
+  }
+
   @Test("a photo becomes an upright JPEG of 1,568 pixels without its place or its camera")
   func convert() async throws {
     let lab = try Lab()
