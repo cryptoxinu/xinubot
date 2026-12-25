@@ -8,6 +8,7 @@ import { OnOffServer } from '@matter/node/behaviors/on-off';
 import { DimmableLightDevice } from '@matter/node/devices/dimmable-light';
 import { DoorLockDevice } from '@matter/node/devices/door-lock';
 import { OnOffLightDevice } from '@matter/node/devices/on-off-light';
+import { WaterValveDevice } from '@matter/node/devices/water-valve';
 import { AggregatorEndpoint } from '@matter/node/endpoints/aggregator';
 import { BridgedNodeEndpoint } from '@matter/node/endpoints/bridged-node';
 import { type Announcer, announcer } from './announce.ts';
@@ -23,6 +24,15 @@ class LyingOnOff extends OnOffServer {
 /** What a lock does when it is told to lock. `sticks`: the bolt jams. `stays`: it says yes, and nothing follows. */
 export const LOCK_WAYS = ['locks', 'sticks', 'stays'] as const;
 export type LockWay = (typeof LOCK_WAYS)[number];
+/** The bolt of a lock that does as it is told, or as `way` says. */
+const boltOf = (way: () => LockWay) =>
+  class Bolt extends DoorLockServer {
+    override async lockDoor(request: Parameters<DoorLockServer['lockDoor']>[0]): Promise<void> {
+      if (way() === 'locks') await super.lockDoor(request);
+      if (way() === 'sticks') this.state.lockState = 0;
+    }
+  };
+const DOOR = { lockType: 0, actuatorEnabled: true, operatingMode: 0 };
 export interface SimulatedLock extends MatterDevice {
   way: LockWay;
   /** Somebody at the door, with a key. */
@@ -43,6 +53,13 @@ export interface SimulatedHouse {
   /** A bridge with lamps behind it, each in a room that the bridge knows. */
   bridge(name: string, children: number, rooms?: readonly string[]): Promise<MatterDevice>;
   addChild(bridge: MatterDevice, nth: number, room?: string): Promise<Endpoint>;
+  /**
+   * A lock behind a bridge, `door` of its endpoint `doorChild`. The bridge says yes for it, and no bolt moves: it is what
+   * a bridge does that remembers a lock which it cannot reach.
+   */
+  addLock(bridge: MatterDevice, name: string): Promise<void>;
+  /** A valve for water. It is shut at first. */
+  valve(name: string): Promise<MatterDevice>;
   close(): Promise<void>;
 }
 
@@ -115,17 +132,28 @@ export async function simulatedHouse({ keep }: { keep?: string } = {}): Promise<
         opens: () => made.set('doorLock', { lockState: 2 }),
       };
       const lock = Object.assign(made, door);
-      class Bolt extends DoorLockServer {
-        override async lockDoor(request: Parameters<DoorLockServer['lockDoor']>[0]): Promise<void> {
-          if (lock.way === 'locks') await super.lockDoor(request);
-          if (lock.way === 'sticks') this.state.lockState = 0;
-        }
-      }
-      await made.add(DoorLockDevice.with(Bolt), 'main', {
-        doorLock: { lockState: 2, lockType: 0, actuatorEnabled: true, operatingMode: 0 },
-      });
+      const bolt = boltOf(() => lock.way);
+      await made.add(DoorLockDevice.with(bolt), 'main', { doorLock: { ...DOOR, lockState: 2 } });
       await made.node.start();
       return lock;
+    },
+    async addLock(bridge, name) {
+      const child = await bridge.add(
+        BridgedNodeEndpoint.with(BridgedDeviceBasicInformationServer),
+        'doorChild',
+        { bridgedDeviceBasicInformation: { nodeLabel: name, uniqueId: 'door', reachable: true } },
+        bridge.endpoint('aggregator'),
+      );
+      const bolt = boltOf(() => 'stays');
+      await bridge.add(DoorLockDevice.with(bolt), 'door', { doorLock: { ...DOOR, lockState: 1 } }, child);
+    },
+    async valve(name) {
+      const made = await device(name);
+      await made.add(WaterValveDevice, 'main', {
+        valveConfigurationAndControl: { currentState: 0, targetState: 0 },
+      });
+      await made.node.start();
+      return made;
     },
     async bridge(name, children, rooms = []) {
       const made = await device(name);

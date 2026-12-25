@@ -336,3 +336,53 @@ test('house.matter.conformance: the keys are with the helper, and nothing is ask
   assert.deepEqual([...r.secrets.held.keys()], ['house.fabric']);
   assert.equal(out.mock.callCount(), 0);
 });
+
+test('house.matter.conformance: what a bridge cannot reach is not asked with success, and its memory is told by nobody (R-537)', async (t) => {
+  const r = await runningHouse(t);
+  const bridge = await r.house.bridge('Bridge', 1);
+  await r.house.addLock(bridge, 'Front door');
+  const { devices } = await r.ask('pair', { proof: { code: bridge.code } });
+  const of = (kind: string) => {
+    const device = devices.find((d) => d.parts[0]?.kind === kind);
+    assert.ok(device?.parts[0] !== undefined);
+    return { device: device.id, part: device.parts[0].id };
+  };
+  const [door, lamp] = [of('lock'), of('light')];
+  assert.equal((await act(r, door.part, 'lock', 'locked')).result, 'confirmed', 'the bridge says yes');
+  for (const [child, { device }] of [['doorChild', door] as const, ['child1', lamp] as const]) {
+    await bridge.set('bridgedDeviceBasicInformation', { reachable: false }, child);
+    await r.event('reach', (e) => e.reach.device === device && e.reach.state === 'no_answer');
+  }
+  const from = r.events.length;
+  // The bridge takes both, and what it stores is as they were asked to be.
+  assert.equal((await act(r, door.part, 'lock', 'locked')).result, 'no_answer');
+  assert.equal((await act(r, lamp.part, 'power', 'on')).result, 'no_answer');
+  assert.equal(bridge.is('onOff', 'lamp1')['onOff'], true);
+  for (const { part } of [door, lamp]) await assert.rejects(r.ask('read', { part }), fault('no_answer'));
+  // Another word of its memory comes by itself.
+  await bridge.set('doorLock', { lockState: 2 }, 'door');
+  await bridge.set('onOff', { onOff: false }, 'lamp1');
+  // Behind it the next device is well, and what comes after these words is that it can be reached.
+  await bridge.set('bridgedDeviceBasicInformation', { reachable: true }, 'doorChild');
+  const isBack = (e: { reach: { device: string; state: string } }) =>
+    e.reach.device === door.device && e.reach.state === 'ok';
+  await until(() => r.events.slice(from).some((e) => e.event === 'reach' && isBack(e)), 'the door is back');
+  await until(() => r.events.slice(from).some((e) => e.event === 'state'), 'and says how it is');
+  const since = r.events
+    .slice(from)
+    .map((e) => (e.event === 'state' ? [e.state.part, e.state.value] : [e.event]));
+  assert.deepEqual(
+    since,
+    [['reach'], [door.part, 'unlocked']],
+    'nothing was told before, and nothing of the lamp',
+  );
+});
+
+test('house.matter.conformance: a valve that does not know how it is says so', async (t) => {
+  const r = await runningHouse(t);
+  const valve = await r.house.valve('Water');
+  const part = first(await r.ask('pair', { proof: { code: valve.code } }));
+  await r.event('state', (e) => e.state.part === part && e.state.value === 'off');
+  await valve.set('valveConfigurationAndControl', { currentState: null });
+  await r.event('state', (e) => e.state.part === part && e.state.value === null);
+});
