@@ -20,4 +20,5 @@ public let registrations: [Registration] = [
   .part(SignInPart.self),
   .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),
+  .surface(CanDoSurface.self),
 ]

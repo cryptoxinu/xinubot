@@ -180,7 +180,20 @@
     public var blobs: [Sha256: Data] = [:]
     public var failure: (any Error)?
 
+    public var tasks: TaskList?
+    public var notes: [Slug: TaskNote] = [:]
+
     public init() {}
+
+    public func tasks(of bot: Slug) async throws -> TaskList {
+      guard let tasks, tasks.bot == bot else { throw TransportError.hostSilent }
+      return tasks
+    }
+
+    public func task(_ name: Slug, of bot: Slug) async throws -> TaskNote {
+      guard let note = notes[name], note.bot == bot else { throw TransportError.hostSilent }
+      return note
+    }
 
     public func queue(_ mutation: Mutation) async throws {
       if let failure { throw failure }

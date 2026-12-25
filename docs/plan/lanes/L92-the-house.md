@@ -288,7 +288,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 25. **Everything.** "Everything" and "all" resolve to the parts of class `open` that are on (or off, for "on"),
     without parts marked `leave_alone` and without anything `guarded`. The answer names what was left out.
 26. **The grammar.** `HouseCommands.read` accounts for every word or returns null. It reads the owner's own typed
-    or spoken words only, and never a block labelled `untrusted`. The handler `house`, of order 20 in
+    or spoken words only, and never a block labelled `untrusted`. The handler `house`, of order 40 (R-527) in
     `TurnHandlers`, acts on a non-null answer with 0 model requests and writes the card `house`.
 27. **Names.** `resolve` follows R-470. Two parts that fit give `ask`, drawn as two chips with their rooms; the
     pick is written to `house_names`. An alias is at most 40 characters.

@@ -39,7 +39,7 @@ export function messageParts(
   about: Labels = NONE,
 ): Part[] {
   return blocks.flatMap((b): Part[] => {
-    if (b.type === 'card') return [];
+    if (b.type === 'card' || b.type === 'receipt') return [];
     if (b.type === 'text') {
       const strange = strangeIn(b);
       const labels = strange.length === 0 ? about : unionLabels(about, { ...NONE, untrusted: true });
@@ -186,6 +186,21 @@ function answeredPart(r: Reader, runId: string): Part {
     const words = kind === 'text' && markdown !== undefined ? markdown : String(fallback ?? body);
     return `card (${String(kind)}, ${String(state)}): ${words}`;
   });
+  // What code said itself, for an answer that needs no card.
+  const said = r
+    .prepare("SELECT blocks FROM messages WHERE run_id = ? AND role = 'bot' ORDER BY id")
+    .all([runId]);
+  lines.push(
+    ...said.flatMap((m) =>
+      blocksOf(m).flatMap((b) =>
+        b.type === 'text'
+          ? [b.text]
+          : b.type === 'receipt'
+            ? [[b.title ?? '', ...b.lines.map((l) => l.text)].join('\n')]
+            : [],
+      ),
+    ),
+  );
   const labels = cards.map((c) => JSON.parse(String(c['labels'])) as Labels).reduce(unionLabels, NONE);
   return noted('answered', `${ANSWERED}\n${shorter(lines.join('\n'), ANSWERED_TOKENS)}`, labels);
 }

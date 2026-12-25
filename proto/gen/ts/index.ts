@@ -44,6 +44,8 @@ export type StyleEventId = string;
 
 export type TaskId = string;
 
+export type TaskRunId = string;
+
 export type RecordId = string;
 
 export type WikiSourceId = string;
@@ -1176,6 +1178,26 @@ export interface CardBlock {
   cardId: CardId;
 }
 
+/** One thing that is still open after a teaching, with one button. say: what the button puts into the composer. */
+export interface ReceiptLine {
+  text: string;
+  action: "say" | "open_list" | "open_vault";
+  say?: string;
+}
+
+/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers "Use this one". kept_own changed nothing: single bots keep a rule of their own beside the one for all bots that version brought and messageId said, and the app offers to apply it to them too. */
+export interface ReceiptBlock {
+  type: "receipt";
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced" | "offered" | "kept_own";
+  version?: string;
+  item?: ItemId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  task?: Slug;
+  title?: string;
+  lines: ReceiptLine[];
+}
+
 /** A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414). */
 export interface ViewActionBlock {
   type: "view_action";
@@ -1191,7 +1213,7 @@ export interface ViewActionBlock {
   device: DeviceId;
 }
 
-export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ViewActionBlock;
+export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ReceiptBlock | ViewActionBlock;
 
 export type RunState = "queued" | "running" | "needs_owner" | "succeeded" | "nothing_to_do" | "failed" | "cancelled" | "outcome_unknown" | "out_of_budget";
 
@@ -1713,6 +1735,15 @@ export interface MemoryKept {
   undone?: boolean;
 }
 
+/** A task of a bot was learnt, changed, picked up, taken back or removed: ids only. */
+export interface TaskSaved {
+  bot: Slug;
+  task: Slug;
+  version: string;
+  messageId?: MessageId;
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed";
+}
+
 export interface LeaseChanged {
   lease: LeaseRecord;
 }
@@ -1757,11 +1788,11 @@ export interface RecordChanged {
   rev: number;
 }
 
-/** An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood. */
+/** An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood. */
 export interface VaultSaved {
   chip: VaultChip;
   version: number;
-  how: "new" | "version" | "same" | "pending";
+  how: "new" | "version" | "same" | "pending" | "offered";
   messageId?: MessageId;
   cardId?: CardId;
   blockIndex?: number;
@@ -2731,6 +2762,84 @@ export interface AddFactAnswer {
   id: string;
 }
 
+/** name: the id of the task, which an app passes on and never shows. line: what it does, in one sentence made by code. used: how many runs have followed it. */
+export interface TaskRow {
+  name: Slug;
+  title: string;
+  when: string;
+  line: string;
+  used: number;
+  madeBy: "owner" | "bot";
+  space: Slug;
+  lastUsedAt?: Millis;
+}
+
+/** What a bot can do, in the words of the owner turned to the bot's voice by code. */
+export interface TaskList {
+  bot: Slug;
+  tasks: TaskRow[];
+}
+
+/** addedAt: when it came in, for a line that was not there at first. */
+export interface TaskLine {
+  id: string;
+  part: "where" | "step" | "rule" | "asks";
+  text: string;
+  addedAt?: Millis;
+}
+
+/** what: what this version changed, in a few words made by code. */
+export interface TaskEarlier {
+  version: string;
+  at: Millis;
+  by: "owner" | "bot";
+  what: string;
+}
+
+export interface TaskNote {
+  bot: Slug;
+  name: Slug;
+  title: string;
+  when: string;
+  version: string;
+  madeBy: "owner" | "bot";
+  learntAt: Millis;
+  used: number;
+  lastUsedAt?: Millis;
+  lines: TaskLine[];
+  earlier: TaskEarlier[];
+}
+
+/** version: the change to take back. Without it, the last one. */
+export interface TaskUndoRequest {
+  clientOpId: ClientOpId;
+  version?: string;
+}
+
+export interface TaskBringBackRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version: the change of a rule for one bot or for all of them that is taken back. */
+export interface RulesUndoRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version: the change that brought a rule for all bots. messageId: the owner's message that said it, from the receipt kept_own. */
+export interface RulesApplyRequest {
+  clientOpId: ClientOpId;
+  version: string;
+  messageId: MessageId;
+}
+
+/** version is the new change. gone: the task is there no more. */
+export interface TaskChangeAnswer {
+  version: string;
+  gone: boolean;
+}
+
 export interface PurgeRequest {
   clientOpId: ClientOpId;
   refs: string[];
@@ -3181,8 +3290,16 @@ export interface PushRequest {
   buildExpiresAt?: Millis;
 }
 
-/** Where the value stood. The answer never holds it: the message comes back with its event. */
+/** Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
 export interface VaultPutBackRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  valueOnly?: boolean;
+}
+
+/** "Use this one": the value that other people's words in this message or card gave for the item takes the place of the owner's own. */
+export interface VaultUseRequest {
   clientOpId: ClientOpId;
   messageId?: MessageId;
   cardId?: CardId;
@@ -4332,6 +4449,7 @@ export type EventFrame =
   | (EventFields & { type: "proposal.created"; payload: ProposalChanged })
   | (EventFields & { type: "proposal.resolved"; payload: ProposalChanged })
   | (EventFields & { type: "memory.kept"; payload: MemoryKept })
+  | (EventFields & { type: "task.saved"; payload: TaskSaved })
   | (EventFields & { type: "purge.applied"; payload: PurgeApplied })
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
@@ -4400,6 +4518,7 @@ export interface EventPayloads {
   "proposal.created": ProposalChanged;
   "proposal.resolved": ProposalChanged;
   "memory.kept": MemoryKept;
+  "task.saved": TaskSaved;
   "purge.applied": PurgeApplied;
   "lease.changed": LeaseChanged;
   "health.changed": HealthChanged;
@@ -4426,7 +4545,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
@@ -4508,6 +4627,14 @@ export const ROUTES = {
   "POST /memory/forget": {"method":"POST","path":"/memory/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /memory/audience": {"method":"POST","path":"/memory/audience","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /memory/facts": {"method":"POST","path":"/memory/facts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /tasks/{bot}": {"method":"GET","path":"/tasks/{bot}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /tasks/{bot}/{name}": {"method":"GET","path":"/tasks/{bot}/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "DELETE /tasks/{bot}/{name}": {"method":"DELETE","path":"/tasks/{bot}/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /tasks/{bot}/{name}/undo": {"method":"POST","path":"/tasks/{bot}/{name}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /tasks/{bot}/{name}/bring-back": {"method":"POST","path":"/tasks/{bot}/{name}/bring-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /tasks/{bot}/{name}/lines/{id}": {"method":"DELETE","path":"/tasks/{bot}/{name}/lines/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /rules/{bot}/undo": {"method":"POST","path":"/rules/{bot}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /rules/{bot}/apply": {"method":"POST","path":"/rules/{bot}/apply","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /memory/purge": {"method":"POST","path":"/memory/purge","auth":"device","approvalKey":["purge"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /entities": {"method":"GET","path":"/entities","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /entities/{id}/merge": {"method":"POST","path":"/entities/{id}/merge","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -4554,6 +4681,7 @@ export const ROUTES = {
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/items/{id}/put-back": {"method":"POST","path":"/vault/items/{id}/put-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /vault/items/{id}/use": {"method":"POST","path":"/vault/items/{id}/use","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

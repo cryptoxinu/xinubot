@@ -85,6 +85,37 @@
       "required": ["type", "cardId"],
       "properties": { "type": { "const": "card" }, "cardId": { "$ref": "common.json#/$defs/CardId" } }
     },
+    "ReceiptLine": {
+      "description": "One thing that is still open after a teaching, with one button. say: what the button puts into the composer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "action"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 300 },
+        "action": { "type": "string", "enum": ["say", "open_list", "open_vault"] },
+        "say": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "ReceiptBlock": {
+      "description": "Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers \"Use this one\". kept_own changed nothing: single bots keep a rule of their own beside the one for all bots that version brought and messageId said, and the app offers to apply it to them too.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "change", "lines"],
+      "properties": {
+        "type": { "const": "receipt" },
+        "change": {
+          "type": "string",
+          "enum": ["learnt", "changed", "picked_up", "undone", "removed", "rule", "replaced", "offered", "kept_own"]
+        },
+        "version": { "type": "string", "maxLength": 64 },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "task": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 100 },
+        "lines": { "type": "array", "items": { "$ref": "#/$defs/ReceiptLine" }, "maxItems": 3 }
+      }
+    },
     "ViewActionBlock": {
       "description": "A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414).",
       "type": "object",
@@ -115,8 +146,11 @@
           "type": "string",
           "maxLength": 600
         },
-        "values": { "description": "What stands in the controls of the view, by their ids.",
-          "x-maxSize": 65536, "x-json": true },
+        "values": {
+          "description": "What stands in the controls of the view, by their ids.",
+          "x-maxSize": 65536,
+          "x-json": true
+        },
         "device": { "$ref": "common.json#/$defs/DeviceId" }
       }
     },
@@ -125,6 +159,7 @@
         { "$ref": "#/$defs/TextBlock" },
         { "$ref": "#/$defs/AttachmentBlock" },
         { "$ref": "#/$defs/CardBlock" },
+        { "$ref": "#/$defs/ReceiptBlock" },
         { "$ref": "#/$defs/ViewActionBlock" }
       ]
     },
