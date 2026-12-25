@@ -16,10 +16,8 @@ import { tempRoot, tempStore } from '../support/temp-store.ts';
 const CHILD = join(import.meta.dirname, '../support/home-child.ts');
 
 async function run(root: string, what: string, fault?: string): Promise<boolean> {
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    NODE_COMPILE_CACHE: join(dirname(dirname(root)), 'compiled'),
-  };
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  env['NODE_COMPILE_CACHE'] ??= join(dirname(dirname(root)), 'compiled');
   delete env['NODE_TEST_CONTEXT'];
   delete env['XINU_FAULT'];
   if (fault !== undefined) env['XINU_FAULT'] = fault;

@@ -98,7 +98,7 @@ a union member.
 | Workflow | Triggers | Job: what it runs |
 |---|---|---|
 | `ci.yml`, hosted Linux, 15 minutes a job | `push`, `pull_request` | `static`: `pnpm lint`, `pnpm typecheck`, `pnpm codegen:check`, `pnpm build`. `test`: `pnpm test`. `supply`: `pnpm check:licences`, `check:vulns`, `check:workflows`. `history`, with full history: `pnpm check:secrets`, `check:leaks`. `guard`: "Behaviour" 15. `ci`: always runs, fails unless every other job passed |
-| `mac.yml`, hosted macOS, 40 minutes a job, 60 for `shared`, which runs once for the Mac and once for the simulator | `push`, `pull_request` | `changes`: did `apps/`, `proto/` or `daemon/` change. `host`, `phone`: the commands below. `shared`: every package in `apps/shared/Packages/`, for iOS and for macOS, then `pnpm check:seams` and `check:parity`. `mac_client`: rule 23, until L35a builds and tests the app there. `daemon`: `pnpm --filter @xinu/daemon test`. `mac`: always runs, fails if a job failed, passes if they were skipped because nothing changed |
+| `mac.yml`, hosted macOS, 40 minutes a job, 60 for `shared`, which runs once for the Mac and once for the simulator | `push`, `pull_request` | `changes`: did `apps/`, `proto/` or `daemon/` change. `host`, `phone`: the commands below. `shared`: every package in `apps/shared/Packages/`, for iOS and for macOS, then `pnpm check:seams` and `check:parity`. `mac_client`: rule 23, until L35a builds and tests the app there. `daemon`: `pnpm --filter @xinu/daemon test`. `mac`: always runs, fails if a job failed, passes if they were skipped because nothing changed. A draft takes no Mac, and `mac` is red for it until it is marked ready and tried |
 | `evals.yml`, hosted Linux | `workflow_dispatch` | `evals`: prints "no suites yet" |
 | `live.yml`, hosted Linux | `workflow_dispatch` with the inputs `suite` and `cap_dollars` (default 2, at most 5) | `sentinel`, in environment `live` |
 | `testflight.yml`, hosted macOS | `workflow_dispatch`, `main` only | `sentinel`, in environment `testflight` |
@@ -208,6 +208,7 @@ Fixtures that look like secrets are assembled at run time, so the repository's o
 | `pnpm check:workflows` | Local | zero findings on the six workflows and the composite action |
 | `pnpm check:secrets && pnpm check:leaks` before the first push | Local | exit 0 over the whole outgoing history |
 | `gh pr checks`, after the owner approved the push | Pull request | `ci` and `mac` green, `guard` included |
+| A draft that changes `apps/` | Pull request | no job on a Mac starts, `mac` is red and says why |
 | A second push with an empty commit | Pull request | `ci` and `mac` green, the Xcode jobs skipped |
 | `dependencies.md` | Local | lists every direct dependency and the full toolchain table |
 | `gh workflow run` for each of the four stubs | Protected branch | `evals` and each `sentinel` job green. Needs the owner's environments, and is due before the Phase 1 gate |
