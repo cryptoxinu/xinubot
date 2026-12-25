@@ -40,7 +40,7 @@ async function run(root: string, args: string[], fault: string | null, late: str
   for (const k of ['NODE_TEST_CONTEXT', 'XINU_FAULT', 'XINU_CHILD_WRITE']) delete env[k];
   env['XINU_CHILD_LATE'] = late.join(' ');
   // Hundreds of starts: only the first one compiles the sources.
-  env['NODE_COMPILE_CACHE'] = join(dirname(dirname(root)), 'compiled');
+  env['NODE_COMPILE_CACHE'] ??= join(dirname(dirname(root)), 'compiled');
   if (fault !== null) env[fault.includes(' ') ? 'XINU_CHILD_WRITE' : 'XINU_FAULT'] = fault;
   const p = spawn(process.execPath, [CHILD, root, ...args], { env, stdio: ['pipe', 'pipe', 'pipe'] });
   const hangs = setTimeout(() => p.kill('SIGTERM'), LONGEST_MS);
