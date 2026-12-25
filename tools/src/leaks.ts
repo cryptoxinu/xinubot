@@ -30,12 +30,21 @@ export const ALLOWED_TRAILERS: readonly string[] = [
   'Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>',
 ];
 
+/**
+ * The lines that hit no rule. What a line hits depends on nothing but its text, and the versions of a file share nearly
+ * all of their lines, so each is looked at once. A line with a hit is not kept: it is told at every place that has it.
+ */
+const harmless = new Set<string>();
+
 /** Findings in a text, one for each rule and line. Never holds the text itself. */
 export function scanText(text: string, at: { file: string; commit?: string }): Finding[] {
   const found: Finding[] = [];
   const lines = text.split(/\r\n|\n|\r/);
   for (const [i, line] of lines.entries()) {
-    for (const rule of textHits(line)) found.push({ rule, line: i + 1, ...at });
+    if (harmless.has(line)) continue;
+    const rules = textHits(line);
+    if (rules.length === 0) harmless.add(line);
+    for (const rule of rules) found.push({ rule, line: i + 1, ...at });
   }
   return found;
 }
