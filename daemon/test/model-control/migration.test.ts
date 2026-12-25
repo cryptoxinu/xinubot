@@ -4,10 +4,13 @@ import { test } from 'node:test';
 import { shippedMigrations } from '../../src/store/migrate.ts';
 import { tempStore } from '../support/temp-store.ts';
 
-/** The migrations that make `cards` anew for a kind of their own. The next one adds its line. */
+/**
+ * The migrations that make `cards` anew for a kind of their own, with the indexes that the table has by then: those of the
+ * migrations before and that of the key. The next one adds its line.
+ */
 const ANEW = [
-  { name: '_model_choices.sql', kind: 'model_picker', before: [] },
-  { name: '_vault_keys.sql', kind: 'secret_form', before: ['model_picker'] },
+  { name: '_model_choices.sql', kind: 'model_picker', before: [], indexes: 6 },
+  { name: '_vault_keys.sql', kind: 'secret_form', before: ['model_picker'], indexes: 7 },
 ];
 const FIRST = [
   ...['text', 'question', 'draft', 'approval', 'file', 'progress', 'table', 'trip', 'digest', 'challenge'],
@@ -38,7 +41,7 @@ const cardsOf = (db: DatabaseSync, own: string): Record<string, unknown> => {
   };
 };
 
-for (const { name, kind: own, before: earlier } of ANEW)
+for (const { name, kind: own, before: earlier, indexes } of ANEW)
   test(`migration: a filled table of cards is the same after ${name} made it anew: rows, order, columns, indexes, keys`, (t) => {
     const shipped = shippedMigrations();
     const mine = shipped.findIndex((m) => m.name.endsWith(name));
@@ -74,11 +77,7 @@ for (const { name, kind: own, before: earlier } of ANEW)
       return cardsOf(db, own);
     });
     assert.ok((before['rows'] as unknown[]).length > 70);
-    assert.equal(
-      (before['indexes'] as unknown[]).length,
-      6,
-      'the five of the migrations and that of the key',
-    );
+    assert.equal((before['indexes'] as unknown[]).length, indexes);
 
     const made = tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) });
     made.raw((db) => {
