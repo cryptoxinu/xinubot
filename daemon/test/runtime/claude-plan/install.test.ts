@@ -40,6 +40,7 @@ async function pinsAt(t: TestContext, version = '1.0.0'): Promise<{ pins: Pins; 
     runtime: 'claude',
     package: '@acme/sdk',
     version,
+    programVersion: '2.1.0',
     main: 'sdk.mjs',
     registry: base + '/',
     packages: [
@@ -109,6 +110,7 @@ test('install.no_escape: a tarball entry that points outside its folder is refus
     runtime: 'claude',
     package: '@acme/sdk',
     version: '1.0.0',
+    programVersion: '2.1.0',
     main: 'sdk.mjs',
     registry: base + '/',
     packages: [
@@ -185,6 +187,7 @@ async function customPins(
     runtime: 'claude',
     package: '@acme/sdk',
     version,
+    programVersion: '2.1.0',
     main: 'sdk.mjs',
     registry: base + '/',
     packages: [

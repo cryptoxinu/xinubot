@@ -92,6 +92,7 @@ function makeRuntime(o: {
   idleMs?: number;
   interruptGraceMs?: number;
   startupMs?: number;
+  programVersion?: string;
 }): Made {
   const transport = new FakeTransport({
     init: o.init === undefined ? defaultInit(EXPECTED) : o.init,
@@ -122,6 +123,7 @@ function makeRuntime(o: {
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
     ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
+    ...(o.programVersion === undefined ? {} : { programVersion: o.programVersion }),
   };
   const rt = new ClaudePlanRuntime(deps);
   return { rt, transport, executor, redactor, contexts, labels, clock };
@@ -307,6 +309,44 @@ for (const c of initCases) {
     assert.equal(d.error?.code, c.code);
   });
 }
+
+// LN-12: the init frame reports the Claude Code program version, which is checked against the pinned one
+// (not the SDK package version), and a second MCP server beside Xinu's ends the turn.
+test('init is refused when the program version is not the pinned one', async () => {
+  const m = makeRuntime({
+    onTurn: () => [resultOk()],
+    init: { ...defaultInit(EXPECTED), claude_code_version: '9.9.9' },
+    programVersion: '2.1.358',
+  });
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'unsupported');
+  assert.equal(m.transport.sessions.length, 1, 'the child opened, then the init frame closed it');
+});
+
+test('init is refused when a second MCP server stands beside Xinu’s', async () => {
+  const m = makeRuntime({
+    onTurn: () => [resultOk()],
+    init: {
+      ...defaultInit(EXPECTED),
+      mcp_servers: [
+        { name: 'xinu', status: 'connected' },
+        { name: 'other', status: 'connected' },
+      ],
+    },
+  });
+  const { events } = await turn(m);
+  const d = done(events);
+  assert.equal(d.reason, 'error');
+  assert.equal(d.error?.code, 'unsupported');
+});
+
+test('init passes when the program version matches the pinned one', async () => {
+  const m = makeRuntime({ onTurn: () => [say('ok'), resultOk()], programVersion: '2.1.358' });
+  const { events } = await turn(m);
+  assert.equal(done(events).reason, 'end');
+});
 
 // -- The plan limit ends the turn, never a second login (standing ruling)
 

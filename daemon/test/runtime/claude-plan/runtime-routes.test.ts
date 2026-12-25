@@ -36,6 +36,7 @@ async function fakePins(t: TestContext): Promise<Pins> {
     runtime: 'claude',
     package: '@acme/sdk',
     version: v,
+    programVersion: '2.1.0',
     main: 'sdk.mjs',
     registry: base + '/',
     packages: [

@@ -57,9 +57,15 @@ export function checkInit(init: SdkInitMessage, want: InitExpectation): string |
   if (init.apiKeySource !== 'none') return 'claude-plan requires a subscription login, not an API key';
   const xinu = init.mcp_servers.find((s) => s.name === 'xinu');
   if (xinu?.status !== 'connected') return 'the Xinu tool server did not connect';
+  const stranger = init.mcp_servers.find((s) => s.name !== 'xinu');
+  if (stranger !== undefined) return `the runtime exposed a second tool server, ${stranger.name}, besides Xinu’s`;
   if (init.model !== want.model) return `the runtime chose ${init.model}, not the requested ${want.model}`;
-  if (want.programVersion !== undefined && init.version !== undefined && init.version !== want.programVersion)
-    return `the runtime is version ${init.version}, not the pinned ${want.programVersion}`;
+  if (
+    want.programVersion !== undefined &&
+    init.claude_code_version !== undefined &&
+    init.claude_code_version !== want.programVersion
+  )
+    return `the runtime is Claude Code ${init.claude_code_version}, not the pinned ${want.programVersion}`;
   const got = new Set(init.tools);
   const extra = init.tools.filter((t) => !want.expected.has(t));
   const missing = [...want.expected].filter((t) => !got.has(t));

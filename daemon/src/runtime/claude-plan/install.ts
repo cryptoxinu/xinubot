@@ -33,6 +33,12 @@ export interface Pins {
   runtime: string;
   package: string;
   version: string;
+  /**
+   * The Claude Code program version these packages carry (e.g. "2.1.358"). It is the version the `init` frame reports
+   * and is checked against it (LN-12); it is distinct from `version`, which is the `@anthropic-ai/claude-agent-sdk`
+   * package version (e.g. "0.3.358") used to name the install directory and fetch the tarballs.
+   */
+  programVersion: string;
   main: string;
   registry: string;
   packages: Pin[];

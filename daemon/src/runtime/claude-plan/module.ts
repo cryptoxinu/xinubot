@@ -299,7 +299,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           // the installed tree before each child start, so a file changed since daemon start is caught (LN-14). The
           // fast check guards the real installed tree, so it is skipped when a transport is injected (tests): there is
           // no tree on disk to re-check, and `checkInstalledFast` would wrongly report "not installed".
-          programVersion: (o.pins ?? PINS).version,
+          programVersion: (o.pins ?? PINS).programVersion,
           ...(o.transport === undefined
             ? {
                 checkInstalled: (): Promise<Ready> =>

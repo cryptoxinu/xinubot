@@ -4,6 +4,7 @@
   "runtime": "claude",
   "package": "@anthropic-ai/claude-agent-sdk",
   "version": "0.3.358",
+  "programVersion": "2.1.358",
   "main": "sdk.mjs",
   "registry": "https://registry.npmjs.org/",
   "packages": [

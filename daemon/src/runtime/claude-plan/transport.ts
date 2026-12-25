@@ -82,8 +82,8 @@ export interface SdkInitMessage {
   model: string;
   tools: string[];
   mcp_servers: { name: string; status: string }[];
-  /** The Claude Code version running the session's turns (`claude_code_version`); pinned-version check (LN-12). */
-  version?: string;
+  /** The Claude Code program version running the session's turns; pinned against the program version, not the SDK's (LN-12). */
+  claude_code_version?: string;
 }
 
 /** The identity of the signed-in account, from the account block. Used to catch a swap to another login (LN-4). */

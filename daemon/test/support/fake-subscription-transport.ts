@@ -192,6 +192,9 @@ export class FakeTransport implements SubscriptionTransport {
 }
 
 /** A plan-login init message that exposes exactly the given Xinu tool names (already `mcp__xinu__*`). */
+/** The pinned Claude Code program version the fake init frames report; matches `programVersion` in sdk-pins.json. */
+export const FAKE_PROGRAM_VERSION = '2.1.358';
+
 export function defaultInit(tools: string[], model = 'claude-sonnet-5-6'): SdkInitMessage {
   return {
     type: 'system',
@@ -200,5 +203,6 @@ export function defaultInit(tools: string[], model = 'claude-sonnet-5-6'): SdkIn
     model,
     tools,
     mcp_servers: [{ name: 'xinu', status: 'connected' }],
+    claude_code_version: FAKE_PROGRAM_VERSION,
   };
 }
