@@ -140,7 +140,10 @@ private struct Spy: NamespaceHandling {
   /// is stored for itself.
   private func fill(_ host: TestHost, _ fill: [String: JSONValue]) throws {
     guard case .integer(let rules)? = fill["rules"], case .integer(let names)? = fill["names"]
-    else { return Issue.record("a fill without numbers") }
+    else {
+      Issue.record("a fill without numbers")
+      return
+    }
     if names == 0 {
       try host.state.change { state in
         for n in 0..<rules {

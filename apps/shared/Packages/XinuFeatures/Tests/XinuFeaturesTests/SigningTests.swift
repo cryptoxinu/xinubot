@@ -316,7 +316,10 @@ import XinuVerify
   @Test func whatCountsOnlyLaterSaysSo() async throws {
     let (demo, workspace) = try await open(.empty)
     let card = Samples().card(Samples.proposal())
-    guard case .proposal(let shown) = card.body else { return Issue.record("no suggestion") }
+    guard case .proposal(let shown) = card.body else {
+      Issue.record("no suggestion")
+      return
+    }
     await demo.daemon.add(card: card)
     try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
     let requests: [(OwnerBody, CardRecord?)] = [
