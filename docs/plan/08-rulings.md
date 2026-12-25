@@ -3816,7 +3816,7 @@ and nothing else; the device key still signs every request and the approval key 
 
 | Setting, "Connection" | Carries content |
 |---|---|
-| **Automatic** (default) | Directly when possible, else our relay, else the free one |
+| **Automatic** (default) | Directly when possible, else the free relay, else ours |
 | **Our relay only** | Directly, or our relay |
 | **iroh's free relay only** | Directly, or the free relay |
 
@@ -3830,6 +3830,11 @@ and nothing else; the device key still signs every request and the approval key 
    an idle place in the other relay's list carries none, and the page says so.
 4. Changing the setting needs the device key. Entering the address of a new relay needs the approval key, since a relay
    learns who connects and when.
+5. **Free first, ours as the safety net** (the owner, 2026-12-25; it was the other way round, CHANGES 779). Free first costs
+   nothing for each GB, and the free relay was as fast as ours in E22. The free one comes without a promise and has limits of
+   its maker; that is what ours is ready for. No relay reads anything (R-357), so what is sent does not decide it. Whoever
+   wants ours for everything chooses it by hand. Nothing speaks against this order but large files, which the free relay
+   passes more slowly; the owner can choose ours for them.
 
 **R-354. Changing the relay never cuts anybody off.** The new way is dialled while the old one still works. It counts only when
 the daemon has answered a signed `/hello` over it, so both ends have confirmed it. Then the setting is saved over the
@@ -3856,7 +3861,8 @@ that answers a signed `/hello` is taken. The limits:
    seconds had none. Then both ways are asked for a signed `/hello` at once, and the present one is left only when it stays
    silent for 3 seconds and the other answers. Received bytes prove nothing: probes for a direct way arrive while a relay is
    dead (E22 took 12 seconds until it stopped counting them), and a sick relay can pass small packets and lose large ones.
-3. **Back to our relay** is tried when the app opens and every 5 minutes, on the side, and taken only after a signed answer.
+3. **Back to the free relay** under "Automatic" is tried when the app opens and every 5 minutes, on the side, and taken only
+   after a signed answer. A direct way is taken whenever the library finds one, under each setting.
 4. "Only" settings do not go over by themselves. The app says that the chosen relay is down and offers the other with one tap.
 5. **For the builder.** The library's calls do not end when a Swift task is cancelled, and a task group waits for its
    losers: a race must let go of them (E22 lost 26 seconds to this). A retry after a loss takes a fresh endpoint, since the
@@ -3873,11 +3879,15 @@ of ours in one small container. The owner puts it on Railway, where they have a 
 2. **Why this and not the maker's other two.** A fixed list (`allowlist`) means a new configuration and a restart for each
    phone. A `shared_token` is one secret on every device, and one lost phone means a new one for all. With the question
    for each key (`http`) a new phone works within a second and a lost one is refused at its next connection.
-3. **It holds nothing.** No secret, no volume, no account, no name. The lists live in memory and come again after a restart.
+3. **It holds nothing.** No secret, no volume, no account, no name. The lists and the month's figure live in memory and come
+   again from the host after a restart.
    Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
    drops those headers.
-4. **Limits.** One copy, 256 MB, one processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
-   `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other.
+4. **Limits.** One copy, 128 MB, half a processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
+   `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other. Somebody who
+   has not proved a listed key has 10 seconds for it and one of 32 places, 8 for each address, and is answered at the pace of
+   one address (20 at once, then one every 2 seconds) and of all together (60, then 5 a second); beyond that the line is
+   ended without a byte. **The month's limit is R-363.**
 5. **Updates** are a reviewed change of version and digests, then `railway up`. A published fault in the relay or the library
    is acted on within 7 days; the maker repairs the newest minor version only. Its bill is a row of "Dates".
 6. It serves the operator's and a hosted person's installation. It sees two lists of keys and cannot tell more.
@@ -3933,6 +3943,26 @@ the switch, going over by itself and the page, follows at once. Railway is set u
 needs nothing of theirs, and the wire format of version 1 is promised to stay. If the free relays close, the setting "Our relay
 only" is all there is. If the library dies, another carrier goes behind the same two seams; the host announces it in a signed
 message over the old way, and nobody pairs again. The way back known to work today is a VPN app on each device.
+
+**R-363. What our relay may cost.** The platform bills memory by the hour and each byte that leaves the relay (0.05 dollars a
+GB on 2026-12-25); builds, waiting connections and what comes in are free there.
+
+1. **Two limits a month, in bytes, by UTC.** The host's own is 20 GB: at most 1 dollar. The relay's own is the setting
+   `MONTH_GB`, 40 GB unless it says otherwise: at most 2 dollars, whatever the host or a stolen key does. The relay counts all
+   that it sends and answers each list of keys with its figure; the host keeps the larger one and gives it back with each
+   list, since a relay that was restarted has forgotten it.
+2. **At the host's limit** the relay counts as one that is down until the month ends. "Automatic" goes over to the free relay by
+   R-355 and says so once. "Our relay only" does not go over by itself: the app says that the month's amount is used and offers
+   two taps, the free relay, or 10 GB more for this month with their price, as far as the relay's own limit goes. While the
+   question is open 1 GB more passes. After that this Mac is found over the free relay alone, and the app uses it for the
+   question and for nothing else. So there is always a way to answer.
+3. **The live picture** of a computer is what could spend it: at full rate 18 Mbit/s were measured, 8 GB an hour. Over a relay the
+   app asks for at most 5 pictures a second, 1,000 points at the longest edge and 1 Mbit/s, which over ours is 0.45 GB or
+   2 cents an hour; directly for what E16 fixes. It goes by the way that the connection itself reports, and asks anew when
+   that changes. The limit of point 1 stands behind it.
+4. **Always ready.** The relay is not put to sleep while the free one works. That would save under a dollar a month, and
+   each side would have to wake it at the moment when the other way has just failed, with nobody there to meet.
+5. The page "Connection" shows this month's GB of the limit, and what the month will cost at that pace, as an estimate.
 
 | Not taken | Why, in one line |
 |---|---|

@@ -151,7 +151,8 @@ with its holder, `gen`, `takeId` and time, and can play a challenge, a filled fi
    starts the view shows "Starting" with the time its source names (`startsWithinMs`), which can be 30 seconds for
    a computer that was off; `reason` says why one cannot start, such as `host_busy` or `disk_low`.
 4. The app states what it wants: the longest edge of its view, a frame rate and a bit rate. The gate's rows fix the
-   highest values, from E16.
+   highest values, from E16. Over a relay it asks for at most 5 frames a second, a longest edge of 1,000 and 1 Mbit/s
+   (R-363, point 3), and asks anew when the way changes.
 5. One capture serves every viewer. Each viewer has a queue of at most 2 frames; a frame that a newer one overtook is
    dropped. A slow viewer never slows another.
 6. A frame is sent only when the picture changed. A still page sends none; the two ends exchange a beat every 5
