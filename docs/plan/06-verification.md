@@ -407,6 +407,16 @@ grant. An action with three reasons shows three.
 | Two sheets fit a job, one has the term, the other the money; an own write outside a bound job's sheet; a child of another bot that lacks the term | Bound once or one question; ask; the child cannot act |
 | A term for 40 a day under a limit of 30; a request that starts before midnight and settles after | The sheet shows 30; counted in the day it began |
 | A backup from before a Stop, a narrowed bot and the day's 20 replies | All suspended; the stop holds; the count is not zero |
+| "From now on" in a run under a mandate; the same where that mandate is no longer in force | The term is added to the sheet of that work and allows nothing in a chat; it is not offered |
+| A draft for the everyday sheet that names an amount; a shrink that gives it one | Refused; the sheet and the list say "Counts under your limits for all bots" |
+| The clock jumps a year ahead, or years back, and is set right | The chat goes on throughout. Unattended work waits behind one notice, until the owner has decided something on a phone or a Mac; the day that was in doubt counts as used up for unattended work alone |
+| A renewal card that nobody answered, past the end | `suspended` with the reason `time`; one notice names the mandate and its work; a signature a week later brings all of it back; "Not now" ends it |
+| Pairing a phone; a node, a command line and a background sync | Resets the 72 hours; does not |
+| A wish that was put away, asked again with another end, in another run, after 7 days, and after a word of the owner | Refused, refused, allowed, allowed |
+| Only the number of the day stops an act | "Change the number" with a higher number, no second term |
+| A term that sends to people and names no number | 20 a day, visible and changeable; every other one says "Any number a day" |
+| A device is removed that had signed a mandate | It rests, with a card of its own that names the device and the day, and is never signed together with another |
+| A Cyrillic letter in the domain of a term; a purge of an act that counted for two; an act that is judged twice in a silence | A warning on the sheet; still two; one thing |
 | An upgrade from a store with standing grants and an open renewal card; an old grant with 3 uses left | Old cards closed and readable; grants suspended until adopted with one gesture; 3 uses left after adoption |
 
 **Replies (L42d).** Every row of ST-94. Then a tidy of the mailbox followed by "answer those four": four replies
