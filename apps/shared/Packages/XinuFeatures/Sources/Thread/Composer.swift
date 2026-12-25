@@ -86,11 +86,7 @@ struct Composer: View {
     .padding(.leading, Corner.menu)
     .padding(.trailing, (Size.field - Size.fieldButton) / 2)
     .floating(.field)
-    .overlay {
-      if isUnderDrop {
-        RoundedRectangle(cornerRadius: Size.field / 2).strokeBorder(Tint.ink, lineWidth: Space.hair)
-      }
-    }
+    .outlined(.field, isUnderDrop)
   }
 
   /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.

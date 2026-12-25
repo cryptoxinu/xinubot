@@ -27,7 +27,7 @@ struct AttachmentRow: View {
     .onChange(of: model.attachments.count) { old, new in
       if new > old { end.scrollTo(edge: .trailing) }
     }
-    .clipShape(.rect(cornerRadius: Corner.face))
+    .clipped(to: .attached)
     .padding(.top, Space.m)
     .accessibilityElement(children: .contain)
     .accessibilityLabel(Text("\(model.attachments.count) files"))

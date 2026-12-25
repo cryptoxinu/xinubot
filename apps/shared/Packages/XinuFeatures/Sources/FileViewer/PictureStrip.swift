@@ -114,8 +114,8 @@ private struct PictureView: View {
         FileView(file: tooLarge.map(file.waiting) ?? file, stage: stage, hasPage: false)
           .frame(maxWidth: isAlone ? nil : Size.pictureWidth, maxHeight: isAlone ? nil : height)
       } else {
-        RoundedRectangle(cornerRadius: isAlone ? Corner.bubble : Corner.tile).fill(Tint.fillSoft)
-          .frame(width: isAlone ? Size.pictureWidth : height, height: height)
+        Tint.fillSoft.frame(width: isAlone ? Size.pictureWidth : height, height: height)
+          .clipped(to: isAlone ? .bubble : .tile)
           .accessibilityLabel(Text("Picture: \(file.name)"))
           .accessibilityValue("Loading")
       }

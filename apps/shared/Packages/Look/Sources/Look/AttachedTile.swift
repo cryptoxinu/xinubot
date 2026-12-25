@@ -39,7 +39,7 @@ public struct AttachedTile: View {
         ProgressView().frame(width: Size.attached, height: Size.attached).background(Tint.fillSoft)
       }
     }
-    .clipShape(.rect(cornerRadius: Corner.face))
+    .clipped(to: .attached)
     .contentShape(.rect(cornerRadius: Corner.face))
   }
 

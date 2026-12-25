@@ -7,6 +7,8 @@ public enum Ground: Sendable {
   case bubble, ownerBubble
   /// Behind an icon.
   case tile, tileSmall
+  /// A file that goes with a message, and the row of them.
+  case attached
   /// Something to write in, or code.
   case field
   /// A line that stands out inside a card or a note.
@@ -21,6 +23,7 @@ public enum Ground: Sendable {
     case .bubble, .ownerBubble: Corner.bubble
     case .tile: Corner.tile
     case .tileSmall: Corner.tileSmall
+    case .attached: Corner.face
     case .field, .marked: Corner.screen
     case .warning: Corner.warning
     case .panel: Corner.panel
@@ -32,7 +35,7 @@ public enum Ground: Sendable {
     case .card: Tint.raised
     case .bubble, .marked: Tint.bubble
     case .ownerBubble: Tint.ink
-    case .tile, .tileSmall, .field: Tint.fillSoft
+    case .tile, .tileSmall, .attached, .field: Tint.fillSoft
     case .warning: Tint.dangerSoft
     case .panel: Tint.side
     }
@@ -114,6 +117,11 @@ extension View {
   }
 
   public func floating(_ kind: Floating) -> some View { modifier(FloatingLook(kind: kind)) }
+
+  /// A line around what floats, while a file is held over it.
+  public func outlined(_ kind: Floating, _ isOutlined: Bool) -> some View {
+    overlay { if isOutlined { kind.shape.strokeBorder(Tint.ink, lineWidth: Space.hair) } }
+  }
 
   /// A field to write in, inside a card or a sheet.
   public func entryLook() -> some View {
