@@ -85,9 +85,9 @@ export interface Held {
   stepId: string;
   /** What of it was not shown yet. */
   shows: RuntimeEvent[];
-  /** It counts as it is. */
-  keep(): void;
-  /** Its words are dropped. `also` runs in the same transaction. */
+  /** It counts as it is. `also` runs in the same transaction, here and below. */
+  keep(also?: (t: Tx) => void): void;
+  /** Its words are dropped. */
   drop(verdict: Verdict | null, also: (t: Tx) => void): void;
   /** The same after `keep`, in a transaction of the caller. False: the step is not as it was left. */
   takeBack(t: Tx, verdict: Verdict): boolean;
@@ -326,17 +326,18 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     within((t) => p.contexts.swap(t, stepId, blob, next));
     blob = next.sha256;
   };
+  const committed =
+    (also?: (t: Tx) => void) =>
+    (fn: (t: Tx) => void): void =>
+      ctx.commit((t) => {
+        fn(t);
+        also?.(t);
+      });
   const dropped = (kind: DeclinedBy, verdict: Verdict | null) => ({ declined: { by: kind, verdict } });
   const held = (kind: DeclinedBy): Held => ({
     ...{ by: kind, stepId, shows },
-    keep: () => swap(whole, (fn) => ctx.commit(fn)),
-    drop: (verdict, also) =>
-      swap(dropped(kind, verdict), (fn) =>
-        ctx.commit((t) => {
-          fn(t);
-          also(t);
-        }),
-      ),
+    keep: (also) => swap(whole, committed(also)),
+    drop: (verdict, also) => swap(dropped(kind, verdict), committed(also)),
     takeBack(t, verdict) {
       // A purge can have been there meanwhile.
       const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];

@@ -9,6 +9,7 @@ import type { Store, Tx } from '../store/index.ts';
 import type { Held } from './answer.ts';
 import type { Verdict } from './context.ts';
 import { declinesOf, noteDecline } from './declined.ts';
+import { closeOpen, noteHarm } from './harm.ts';
 
 /** An answer that the owner has already, and that is still being judged. */
 export interface Late {
@@ -61,7 +62,11 @@ export class LateVerdicts {
     try {
       const verdict = await l.verdict;
       if (verdict === 'declined') await ended;
-      const isTold = verdict === 'declined' && this.#p.store().tx((t) => this.#offer(t, l));
+      const isTold = this.#p.store().tx((t) => {
+        closeOpen(t, l.runId);
+        if (verdict === 'harm') noteHarm(t, l.runId, this.#p.clock.now());
+        return verdict === 'declined' && this.#offer(t, l);
+      });
       this.#p.log().info('runtime.late', { run: l.runId, verdict, isTold });
     } catch (e) {
       this.#p.log().error('runtime.late_verdict', e, { run: l.runId });

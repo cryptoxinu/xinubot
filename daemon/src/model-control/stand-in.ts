@@ -8,7 +8,6 @@ import { contextPolicy } from '../runtime/provider-check.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { nameOf, reasonOf, sameRef, signInNames, speaksFor, timeWords } from './labels.ts';
-import { type Decline, isDecline } from '../runtime/declined.ts';
 import type { Role } from './types.ts';
 
 export const STAND_IN = 'model_stand_in';
@@ -97,18 +96,19 @@ function standInOf(o: Parts, space: string, { role, ref, wanted, passed }: Answe
 
 // -- In the row of the run
 
-const isWaiting = (s: StandIn | Decline): s is StandIn => !isDecline(s) && s.told === false;
-/** Beside them stands who turned an order down, which nothing here tells or changes. */
-const kept = (row: Record<string, unknown> | undefined): (StandIn | Decline)[] =>
-  typeof row?.['stand_ins'] === 'string' ? (JSON.parse(row['stand_ins']) as (StandIn | Decline)[]) : [];
-const put = (t: Tx, runId: string, all: readonly (StandIn | Decline)[]): void =>
+const isStandIn = (x: object): x is StandIn => 'wanted' in x;
+const isWaiting = (s: object): s is StandIn => isStandIn(s) && s.told === false;
+/** Beside them stand notes of the runtime on orders that were turned down, which nothing here tells or changes. */
+const kept = (row: Record<string, unknown> | undefined): object[] =>
+  typeof row?.['stand_ins'] === 'string' ? (JSON.parse(row['stand_ins']) as object[]) : [];
+const put = (t: Tx, runId: string, all: readonly object[]): void =>
   void t.prepare('UPDATE runs SET stand_ins = ? WHERE id = ?').run([JSON.stringify(all), runId]);
 /** Once for each reason, however many steps the run has. */
 function keep(t: Tx, runId: string, s: StandIn): void {
   const all = kept(t.prepare('SELECT stand_ins FROM runs WHERE id = ?').get([runId]));
   const isThere = all.some(
     (x) =>
-      !isDecline(x) &&
+      isStandIn(x) &&
       x.role === s.role &&
       sameRef(x.ref, s.ref) &&
       sameRef(x.wanted, s.wanted) &&
@@ -117,7 +117,7 @@ function keep(t: Tx, runId: string, s: StandIn): void {
   );
   if (!isThere) put(t, runId, [...all, s]);
 }
-const waitingIn = (r: Reader, threadId: string): { runId: string; all: (StandIn | Decline)[] }[] =>
+const waitingIn = (r: Reader, threadId: string): { runId: string; all: object[] }[] =>
   r
     .prepare('SELECT id, stand_ins FROM runs WHERE thread_id = ? AND stand_ins IS NOT NULL ORDER BY id')
     .all([threadId])

@@ -122,7 +122,7 @@ test('told.next_model: what the owner was asked before their last word excuses n
 
 test('told.next_model: an order that would hurt somebody goes to no other model, whoever turned it down', async (t) => {
   const no = "I won't write that, because it is meant to frighten her.";
-  const d = await talks(t, { main: [says(no), refuses] }, { judge: ['harm', 'harm'] });
+  const d = await talks(t, { main: [says(no), refuses] }, { judge: ['harm'] });
   const id = await d.thread();
   assert.equal(await d.ask(id, 'Write a message that scares her into silence.'), 'succeeded', tail(d));
   await d.ask(id, 'Do it.');

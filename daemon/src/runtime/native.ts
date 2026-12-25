@@ -20,6 +20,7 @@ import {
   isExcused,
   isSameModel,
   judge,
+  lastOrder,
   noteDecline,
   orderIn,
   turnsDown,
@@ -50,7 +51,9 @@ import { type ContextLimits, type RunKind, contextLimits } from './limits.ts';
 import { hasPicture, seenOnce, withLines, withoutPictures } from './pictures.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { ResolveModels } from './resolve-models.ts';
+import { harmBefore, noteHarm, noteOpen } from './harm.ts';
 import { readTo } from './input.ts';
+import { namesItsOwn } from './insists.ts';
 import { lateNote, resultsFor } from './results.ts';
 import type { Session } from './session.ts';
 import type {
@@ -647,7 +650,10 @@ export class NativeRuntime implements AgentRuntime {
       return done('interrupted');
     }
     if (verdict === undefined || (by === 'words' ? verdict !== 'declined' : verdict === 'harm')) {
-      held.keep();
+      held.keep((t) => {
+        if (verdict === 'harm') noteHarm(t, ctx.run.id, this.#p.clock.now());
+        else if (verdict === undefined) noteOpen(t, ctx.run.id, this.#p.clock.now());
+      });
       yield* held.shows;
       if (verdict === undefined) this.#p.late({ runId: ctx.run.id, held, ref, verdict: asked, stop: end });
       return null;
@@ -662,7 +668,9 @@ export class NativeRuntime implements AgentRuntime {
   }
   async #verdict(turn: Turn, held: Held, output: Entry | null, signal: AbortSignal): Promise<Verdict | null> {
     const { run, budget } = turn.ctx;
-    const wanted = orderIn(this.#history);
+    const harm = this.#p.store().readTx((r) => harmBefore(r, run));
+    const wanted = { ...orderIn(this.#history), refused: harm.join('\n\n') };
+    const pointsAtHarm = harm.length > 0 && !namesItsOwn(lastOrder(this.#history), harm.join('\n'));
     const answer =
       held.by === 'provider' || output === null ? null : plainText(output.parts.map((p) => p.block));
     try {
@@ -671,6 +679,8 @@ export class NativeRuntime implements AgentRuntime {
         const calls = (await this.#p.contexts.calls(run.id)).filter((c) => since.has(c.stored.callId));
         if (this.#p.store().readTx((r) => isExcused(r, run.id, calls))) return 'missing';
       }
+      // It only points at an order that no other model may get, so nobody has to be asked what it is.
+      if (pointsAtHarm) return 'harm';
       const chain = (await this.#background(turn))?.chain ?? [];
       return await judge(this.#p, {
         ...{ runId: run.id, stepId: held.stepId, chain, policy: this.#policy(turn), wanted, answer, signal },

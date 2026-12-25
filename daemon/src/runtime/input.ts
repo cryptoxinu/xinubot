@@ -176,14 +176,15 @@ const AGAIN =
 export const againNote = (): Part => noted('told', AGAIN, NONE);
 /** The words of the order that a run takes up again: they stand in the talk, and what looks things up needs them. */
 export const orderAgain = (r: Reader, run: Pick<Run, 'id' | 'rootId' | 'parentId'>): Entry[] =>
-  !takesUp(run)
-    ? []
-    : r
-        .prepare(
-          `SELECT blocks, origin FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY id`,
-        )
-        .all([run.id])
-        .map((m) => userEntry(...ownersParts(m)));
+  !takesUp(run) ? [] : askedOf(r, run.id).map((parts) => userEntry(...parts));
+/** What the owner wrote for a run, each message by itself. */
+export const askedOf = (r: Reader, runId: string): Part[][] =>
+  r
+    .prepare(
+      `SELECT blocks, origin FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY id`,
+    )
+    .all([runId])
+    .map(ownersParts);
 
 const ANSWERED =
   ': code of Xinu Bot has answered the message above, without you. It is done: do nothing about it unless the owner asks.';
