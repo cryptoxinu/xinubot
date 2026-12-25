@@ -93,7 +93,7 @@ if (name === 'diskutil') {
       uuid: '0A1B2C3D-0000-0000-0000-00000000000' + mac.volumes.length,
       name: a[4],
       key: readFileSync(0, 'utf8') + (mac.badKey ? 'x' : ''),
-      locked: false,
+      locked: true,
       options: a.slice(5),
     });
   if (a[1] === 'lockVolume') {

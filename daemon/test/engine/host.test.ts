@@ -319,6 +319,17 @@ test('admission.load', async (t) => {
     await rest();
     assert.equal(x.run(run).state, 'succeeded');
   });
+  await t.test('a host that stays busy: ten minutes, then it runs', async (t) => {
+    const x = await engineStart(t);
+    x.host.loadPerCore = 4;
+    const run = queueRun(x, { thread: x.thread(), source: 'webhook' });
+    await x.clock.advance(9 * MINUTE);
+    await rest();
+    assert.equal(x.run(run).state, 'queued');
+    await x.clock.advance(2 * MINUTE);
+    await rest();
+    assert.equal(x.run(run).state, 'succeeded');
+  });
   await t.test('owner runs first, one for each thread, four at once', async (t) => {
     const x = await engineStart(t);
     x.host.freeDiskBytes = 1;

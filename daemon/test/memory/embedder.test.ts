@@ -178,6 +178,28 @@ test('embedder.sandbox: no network, and nothing to read or write but its own', (
   assert.match(profileFor({ program: '/a"b', file: '', socket: '' }), /"\/a\\"b"/);
 });
 
+test('embedder.always_busy: after ten minutes the catch-up goes on beside the other work', async (t) => {
+  const x = ledgerLab(t);
+  const embedder = new FakeEmbedder();
+  const vectors = new ShortVectors({ store: () => x.store, clock: x.clock });
+  x.keep({ subject: 'Orla Quist', value: 'clerk' });
+  const keeper = new VectorKeeper({
+    ...{ clock: x.clock, log: () => x.log, store: () => x.store, embedder: () => embedder, vectors },
+    host: () => ({ sample: () => Promise.resolve({ loadPerCore: 4, freeDiskBytes: 1e12 }) }),
+  });
+  // It sleeps every five minutes, and a question wakes it again.
+  const seen: number[] = [];
+  for (let i = 0; i < 3; i++) {
+    const woken = keeper.woken();
+    await x.clock.advance(1);
+    await woken;
+    await x.clock.advance(5 * 60_000 - 1);
+    seen.push(embedder.asked.length);
+    keeper.slept();
+  }
+  assert.deepEqual(seen, [0, 0, 1]);
+});
+
 test('embedder.busy_host and vectors.swap: the catch-up waits for a busy host and for a question, and leaves one model', async (t) => {
   const x = ledgerLab(t);
   const embedder = new FakeEmbedder();
