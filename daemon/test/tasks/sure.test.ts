@@ -58,6 +58,24 @@ test('sure-is-earned: of thousands of made sentences with fillers and typing err
   assert.ok(taken > meant.length / 4, 'what is said in a closed form is taken');
 });
 
+test('sure-is-earned: a slip in the last words does not hide that it is for now, or another request', () => {
+  const around: Around = { tasks: KNOWN, recent: null };
+  for (const say of [
+    'Rename the Cinema task to Friday money fornow',
+    'rename the cinema task to Teeth fo rnow, thanks',
+    'Rename the Cinema task to Teeth just onec',
+    'Every time I ask you for train tickets: search Homefinch, then sort them by price ornot ok',
+    'Whenever I ask for a wine, check Vinolog and the cellar list i fyou can',
+    'Whenever I ask for a wine, check Vinolog and the cellar list and all my sister',
+  ])
+    assert.equal(readSentence(say, around).sure, false, say);
+  for (const say of [
+    'Rename the Cinema task to Friday money',
+    'Whenever I ask for a wine, check Vinolog and the cellar list',
+  ])
+    assert.equal(readSentence(say, around).sure, true, say);
+});
+
 test('sure-is-earned: a request after a teaching is not swallowed by it', () => {
   const teaches = 'Whenever I ask for a wine, check Vinolog.';
   const read = (more: string) => {

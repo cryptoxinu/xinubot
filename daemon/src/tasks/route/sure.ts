@@ -60,8 +60,23 @@ const isSlip = (said: string): boolean =>
       !NO_SLIP.test(w) &&
       (isSlipOf(w, 'and') || (w.length > 3 && TURNING.some((t) => isSlipOf(w, t) || isStuckTo(w, t)))),
   );
+/** The same for what takes more than one word, however the spaces fell: "fornow", "fo rnow", "or  nto". */
+const TURNING_TOGETHER = (
+  'fornow ornot orso notnow fortoday justonce onlyonce thistime thisone onlythis forabit forawhile forachange ' +
+  'ifyoucan ifyoulike ifyouwant orsomething bytheway'
+).split(' ');
+const isTurnedTogether = (said: string): boolean => {
+  const words = said.match(/\p{L}+/gu) ?? [];
+  return words.some((_, at) =>
+    [1, 2, 3, 4].some((n) => {
+      if (at + n > words.length) return false;
+      const joined = words.slice(at, at + n).join('');
+      return TURNING_TOGETHER.some((t) => joined.endsWith(t) || isSlipOf(joined, t));
+    }),
+  );
+};
 export const isDoubtful = (sentence: string, said: string): boolean =>
-  sentence.includes('?') || said === '' || DOUBTFUL.test(said) || isSlip(said);
+  sentence.includes('?') || said === '' || DOUBTFUL.test(said) || isSlip(said) || isTurnedTogether(said);
 
 // -- How a bot works: every word of the sentence is known here
 
@@ -139,9 +154,12 @@ const PLACED = `${NOUN}(?: (?:at|on|with|of) ${NOUN})*`;
 const STEP = whole(
   `(?:(?:also|then|first|finally|always|please) )*(?:${WORK} (?:for )?(?:${OBJECT}|them(?: (?:by|with) ${NOUN})?)|(?:never|only|leave out|skip) ${OBJECT})`,
 );
-/** "And the cellar list", "also the rental costs at Hertz": one more thing to look at. */
+/**
+ * "And the cellar list", "also the rental costs at Hertz": one more thing to look at. Not "and all my sister", which is
+ * "and call my sister" with a letter lost.
+ */
 const MORE = whole(
-  `(?:and |also |and also )(?:(?:the |my |all |both )${PLACED}|${PLACED} (?:at|on|with|of) ${NOUN})`,
+  `(?:and |also |and also )(?!all |both )(?:(?:the |my )${PLACED}|${PLACED} (?:at|on|with|of) ${NOUN})`,
 );
 /** Whether what a job does is nothing but steps, places and what is left out: each of its parts has to be one. */
 const isAllSteps = (does: string, sentence: string): boolean =>

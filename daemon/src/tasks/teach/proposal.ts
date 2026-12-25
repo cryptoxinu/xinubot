@@ -235,7 +235,9 @@ export function madeOf(
       if (!giveItem(said, messageId, item, sources)) doubt(`where ${withoutStandIns(standIn(item))} is used`);
       // The value is never shown: where it ends is to be seen in the vault alone.
       if (item.isDoubtful === true)
-        doubt(`whether ${withoutStandIns(`password ${standIn(item)}`)} ends where I took it to`, { isVault: true });
+        doubt(`whether ${withoutStandIns(`password ${standIn(item)}`)} ends where I took it to`, {
+          isVault: true,
+        });
     }
     if (masked.length > 0) doubt('a code or a password in your words, which I did not keep');
   }
