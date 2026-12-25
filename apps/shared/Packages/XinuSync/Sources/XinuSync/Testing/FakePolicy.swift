@@ -4,11 +4,12 @@
   import XinuSigning
   import XinuVerify
 
-  struct Refusal: Error {
-    let body: ErrorBody
+  /// Thrown by a stand-in, it goes to the app as a signed refusal.
+  public struct Refusal: Error {
+    public let body: ErrorBody
 
     init(body: ErrorBody) { self.body = body }
-    init(_ code: ErrorCode, _ why: String? = nil, _ details: JSONObject? = nil) {
+    public init(_ code: ErrorCode, _ why: String? = nil, _ details: JSONObject? = nil) {
       body = ErrorBody(
         code: code, message: why ?? code.rawValue, retryable: false, details: details)
     }

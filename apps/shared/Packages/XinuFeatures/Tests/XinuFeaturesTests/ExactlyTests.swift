@@ -3,6 +3,7 @@
   import SwiftUI
   import Testing
   import XinuCardsTesting
+  import XinuDemo
   import XinuProtocol
   import XinuSync
   import XinuVerify
@@ -107,6 +108,35 @@
               expiresAt: 0, epoch: 1, deviceId: "", nonce: "", purpose: .enable, items: items))),
         nil, "an automation")
       expectNone(SheetWarning("“\(Self.account)” is not what you saw in the draft."), "a warning")
+    }
+
+    /// An account and a service are named on every page of a connection, and a service has the name that it gives itself.
+    @Test func connectionsAddNone() async throws {
+      let service = "Internationalrestaurantreservations"
+      let scene = try await ConnectionsScene([
+        DemoConnections.connected("acc_1", Self.account),
+        DemoConnections.connected("acc_2", Self.account, service: "lists") {
+          ($0.words, $0.reason, $0.next) = (.needsYou, "expired", .signIn)
+        },
+      ])
+      scene.demo.connections.turn { state in
+        for at in state.services.indices { state.services[at].name = service }
+      }
+      await scene.model.load()
+      expectNone(ConnectionsList(model: scene.model) { _, _, _ in }, "the list")
+      let taken = SignInAnswer(
+        status: .pendingIdentity, why: .space, shown: Self.account, takenIn: "work")
+      let pages: [(ConnectionFlow.Page, AccountId?, String)] = [
+        (.service("google"), nil, "a suite"), (.service("lists"), nil, "a service"),
+        (.detail, "acc_1", "a connection"), (.detail, "acc_2", "a lost one"),
+        (.key, "acc_2", "a key"), (.choice(taken), "acc_1", "a choice"),
+        (.connected(account: Self.account, item: "Lunch"), "acc_1", "a new one"),
+        (.confirmRemoval(part: nil), "acc_1", "a removal"),
+        (.said(ConnectionWords.partRemoved(service, "Calendar")), "acc_1", "what was done"),
+      ]
+      for (page, id, what) in pages {
+        expectNone(ConnectionSheet(flow: scene.flow(page, id: id)), what)
+      }
     }
 
     @Test func whatNeedsTheOwnerAddsNone() {

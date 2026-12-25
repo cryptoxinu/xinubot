@@ -29,6 +29,13 @@ export interface Picked {
 const NOBODY: Picked = { chain: [], wanted: [] };
 export type PickModels = (role: ModelRole, scope: ModelScope) => Promise<Picked>;
 
+declare module '../host.ts' {
+  interface PortMap {
+    /** For a part that asks before a run begins which models it would have (L14). */
+    pickModels: PickModels;
+  }
+}
+
 /**
  * What the owner chose (L40), or without that part what the bot is set up with. Each entry names its sign-in, so that
  * the same model through another one stays an entry of its own, and one that has failed is not asked again under

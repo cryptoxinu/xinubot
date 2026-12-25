@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { backupModule } from './backup/module.ts';
+import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { GRACE_MS } from './engine/lease.ts';
@@ -8,6 +9,7 @@ import { waysIn } from './gateway/link.ts';
 import type { Address } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
 import { type HelperLink, helperModule } from './helper/host-ports.ts';
+import { connectionsModule } from './connections/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { memoryModule } from './memory/module.ts';
@@ -66,6 +68,14 @@ export const modules = (o: {
   { module: houseModule({ dir: o.dir }), whenPaused: true },
   { module: skillsModule({ folder: o.dir.root }) },
   { module: webModule({ folder: o.dir.root, ...o.web }) },
+  // The accounts of the owner. A pause and a removal of one count while Xinu Bot is paused as well.
+  {
+    module: connectionsModule({
+      isTest: BUILD_KIND !== 'release',
+      ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+    }),
+    whenPaused: true,
+  },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
   { module: silenceModule() },
@@ -75,6 +85,8 @@ export const modules = (o: {
   // Behind the ledger, which knows at a start what a purge that was cut off has written there.
   { module: purgeModule({ dir: o.dir }), whenPaused: true },
   { module: memoryModule({ dir: o.dir }) },
+  // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
+  { module: delegationModule({ dir: o.dir }) },
   { module: backupModule({ dir: o.dir }), whenPaused: true },
   { module: schedulerModule({ dir: o.dir }) },
   { module: vaultModule(), whenPaused: true },

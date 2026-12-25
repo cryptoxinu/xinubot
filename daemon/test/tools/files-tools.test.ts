@@ -38,7 +38,9 @@ test('files: a bot writes, reads, edits, finds, moves and puts away its own file
 
   const read = await x.call(w, 'files', { op: 'read', path: 'notes/a.md' });
   assert.equal(below(read), 'one\ntwo');
-  assert.deepEqual(said(read), {
+  const { modifiedAt, ...whole } = said(read);
+  assert.ok(Math.abs(Date.now() - Number(modifiedAt)) < 600_000, 'when it was last written');
+  assert.deepEqual(whole, {
     ...{ path: 'notes/a.md', startLine: 1, endLine: 2, totalLines: 2, truncated: false },
     sha256: made['sha256'],
   });
@@ -414,7 +416,7 @@ test('files: a change of the owner’s files that a stop meets before its one st
       ...{ runId: w.run.id, stepId: 'stp_none', threadId: w.run.threadId, bot: w.run.bot },
       ...{ space: w.run.space, attended: true, clock: x.p.clock, blobs: x.p.port('blobs'), key: 'act_none' },
       ...{ signal: new AbortController().signal, stopping: AbortSignal.abort() },
-      ...{ progress: () => undefined, cards: {} as ToolContext['cards'] },
+      ...{ progress: () => undefined, cards: {} as ToolContext['cards'], commit: () => assert.fail() },
     };
     const { target, payload } = (await tool.facts?.(op, rest, ctx)) ?? assert.fail();
     const did = await tool

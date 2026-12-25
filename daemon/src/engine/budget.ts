@@ -8,6 +8,7 @@ import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { putNotice } from './health.ts';
+import { isBelow, isNews } from './links.ts';
 import { findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
@@ -60,10 +61,17 @@ export interface Limit {
   unsure?: Doubt;
   /** Of a limit of one run: what is told of it stays with those who may see that thread (R-127). */
   threadId?: string;
+  /** What a run below another one was given: that one hears of its end, and the owner is not asked to raise it. */
+  isPart?: boolean;
 }
 
 type InTime = Period & Partial<Pick<StoredPeriod, 'unsure'>>;
 const doubted = ({ unsure }: InTime): Pick<Limit, 'unsure'> => (unsure == null ? {} : { unsure });
+/** What this run may spend: what it was given, or what the owner has raised that to. */
+export const runLimit = (r: Reader, run: Run): number =>
+  Math.max(run.budgetMicro, ceilingOf(r, `run:${run.id}`) ?? 0);
+const above = (r: Reader, run: Run): Run | null =>
+  run.id === run.rootId || run.parentId === undefined ? null : findRun(r, run.parentId);
 
 /** The limits of the whole system, as far as the owner has set them. */
 export function systemLimits(r: Reader, day: InTime, month: InTime): Limit[] {
@@ -199,15 +207,12 @@ export class Budgets implements Budget {
   #limits(r: Reader, run: Run, at: number, quiet = false): Limit[] {
     const { day, month } = this.#periods(r, at);
     const found: Limit[] = [];
-    for (
-      let up: Run | null = quiet ? null : run;
-      up !== null;
-      up = up.parentId === undefined ? null : findRun(r, up.parentId)
-    ) {
-      const raised = ceilingOf(r, `run:${up.id}`);
+    for (let up: Run | null = quiet ? null : run; up !== null; up = above(r, up)) {
+      // What tells of an end has nothing of its own: it goes on with the money of its root.
+      if (isNews(up)) continue;
       found.push({
-        ...{ name: 'run', scope: `run:${up.id}`, money: ofTree(up.id) },
-        ...{ ceiling: Math.max(up.budgetMicro, raised ?? 0), threadId: up.threadId },
+        ...{ name: 'run', scope: `run:${up.id}`, money: ofTree(up.id), ceiling: runLimit(r, up) },
+        ...{ threadId: up.threadId, ...(isBelow(up) ? { isPart: true } : {}) },
       });
     }
     const root = readRun(r, run.rootId);
@@ -258,6 +263,7 @@ export class Budgets implements Budget {
       const refused = {
         ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
+        ...(l.isPart === undefined ? {} : { isPart: true }),
       };
       if (l.unsure !== undefined && !here)
         return { ...refused, scope: `${l.scope}:unsure`, unsure: l.unsure };
@@ -501,7 +507,7 @@ export class Budgets implements Budget {
   #warn(t: Tx, run: Run, quiet: boolean): void {
     for (const l of this.#limits(t, run, this.#now(t, run), quiet)) {
       const now = usedOf(t, l, true);
-      if (l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
+      if (l.isPart === true || l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
     }
   }
@@ -524,7 +530,7 @@ export class Budgets implements Budget {
 
   #reached(t: Tx, run: Run, no: Refused): void {
     if (no.scope === CLOCK) return noteWrongClock(t, this.#e.clock.now());
-    if (!this.#tell(t, 'budget.reached', no)) return;
+    if (no.isPart === true || !this.#tell(t, 'budget.reached', no)) return;
     const what = WORDS[no.limit];
     const ofMandate = no.limit === 'mandate_day' || no.limit === 'mandate_month';
     // More of a mandate is a sheet to sign, which comes with this (rule 28).
@@ -601,7 +607,7 @@ export function credit(
   };
 }
 
-type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'unsure'>;
+type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'unsure' | 'isPart'>;
 /** What a refusal is about when the clock is behind the latest time that was written down. */
 const CLOCK = 'clock';
 const UNSURE = 'spend_unsure';

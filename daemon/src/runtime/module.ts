@@ -43,6 +43,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const control = () => h.optional('modelControl');
       const choice = () => h.optional('modelChoice');
       const pickModels = modelPicker({ store, sources, control, choice });
+      h.provide('pickModels', pickModels);
       const resolveModels = modelResolver(pickModels);
       const noteOf = noteReader({ log, redactor, pictures: () => h.optional('pictures') });
       const common = {

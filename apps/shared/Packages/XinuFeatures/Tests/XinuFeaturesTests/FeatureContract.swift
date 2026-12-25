@@ -70,8 +70,8 @@ import XinuCards
   }
 
   /// A module draws a card and lays nothing over the app. Only the frame of the app has sheets, and only it shows the
-  /// one that the owner signs. The two other sheets say words of the app alone: the owner's own page, and why nothing is
-  /// live.
+  /// one that the owner signs. The three other sheets say words of the app alone: the owner's own page, why nothing is
+  /// live, and what a connection may do.
   @Test func noModulePresentsASheet() throws {
     let covers = [
       ".sheet(", ".fullScreenCover(", ".popover(", ".inspector(", ".alert(", ".ignoresSafeArea(",
@@ -86,7 +86,7 @@ import XinuCards
       for word in [".fullScreenCover(", " SigningSheet("] {
         #expect(!file.text.contains(word), "\(file.name) has \(word)")
       }
-      if !["Place.swift", "LinkBanner.swift"].contains(file.name) {
+      if !["Place.swift", "LinkBanner.swift", "List.swift"].contains(file.name) {
         #expect(!file.text.contains(".sheet("), "\(file.name) has a sheet")
       }
     }

@@ -22,14 +22,18 @@ const ONLY = process.env['XINU_EVALS_POINT'];
 const ELSEWHERE = around(['reask']);
 /**
  * Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, backups, the
- * night, the scheduler (`occurrence.at_most_once`).
+ * night, the scheduler (`occurrence.at_most_once`), work that is handed on.
  */
 const OTHER_PARTS = new RegExp(
   `^(vault\\.|intake\\.|purge_|kept_|file_|home_|rewrite_|migration_|(before|after)_(${[
     ...['snapshot', 'db_put', 'blob_put', 'manifest_put', 'home_pack', 'verify', 'prune', 'mend', 'put_back'],
-    ...['ledger_\\w+', 'restore_\\w+', 'expired_\\w+', 'occ_\\w+'],
+    ...['ledger_\\w+', 'restore_\\w+', 'expired_\\w+', 'occ_\\w+', 'claim', 'report'],
   ].join('|')})$)`,
 );
+/** Of a sign-in, its renewal and its move to another space. The tests of Connections kill there. */
+const OF_CONNECTIONS = [
+  ...['exchanged', 'proved', 'slot_stored', 'in_force', 'transferred', 'token_renewed', 'token_stored'],
+];
 const TICK_MS = 5000;
 const TICKS = 60;
 
@@ -178,7 +182,7 @@ async function endOf(w: World): Promise<Required<End> & { runs: string[] }> {
 
 test('composition.fault_each_step: every point of the daemon is one of these', () => {
   const its = faultPoints().filter((p) => !OTHER_PARTS.test(p));
-  assert.deepEqual([...POINTS, ...ELSEWHERE].sort(), its);
+  assert.deepEqual([...POINTS, ...ELSEWHERE, ...OF_CONNECTIONS].sort(), its);
   const named = Object.keys(ENDS).map((k) => k.split(':')[0] ?? '');
   assert.ok(named.every((p) => POINTS.includes(p)));
 });

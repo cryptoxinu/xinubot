@@ -50,6 +50,18 @@ export interface Run {
   createdAt: number;
   /** The mandate it works for (R-153): its terms and its balance alone count. */
   mandate?: string;
+  /** How it came from another run (L14). Absent: the owner, an automation or a trigger began it. */
+  link?: Link;
+  /** The step that began it. */
+  linkStep?: string;
+  /** The tools that it may use, as `<tool>.<operation>`, fixed when it was made. Absent: those of its bot. */
+  linkTools?: string[];
+  /** Which model of its bot it uses; `primary` when absent. */
+  tier?: Tier;
+  /** What the owner asked for, as every send for it names it. */
+  requestRef?: string;
+  /** Of a run below another one: the call that waits for it reads how it ended, or an input tells it. */
+  answers?: 'call' | 'input';
 }
 
 /** What the version in force of an automation gives its runs (L19, rules 19 to 22). */
@@ -63,6 +75,9 @@ export interface AutomationWork {
   /** What a run begins with, since its session knows nothing of the one before. */
   labels: Labels;
 }
+/** `result`: the news of a child that ended after its parent. `report`: the same of a task that was handed on. */
+export type Link = 'consult' | 'spawn' | 'handoff' | 'result' | 'report';
+export type Tier = 'background' | 'primary';
 
 /** A row of `steps`. */
 export interface Step {
@@ -260,6 +275,41 @@ export interface EngineSignals {
   nextLeg(t: Tx, runId: string): number;
 }
 
+/** A run that another one begins. Everything in it is written by code; no argument of a tool can name any of it. */
+export interface NewLinkedRun {
+  link: 'consult' | 'spawn' | 'handoff';
+  /** The run that begins it, and its step, which begins at most one. */
+  from: string;
+  stepId: string;
+  /** Its own thread, there already. */
+  threadId: string;
+  bot: string;
+  space: string;
+  mode: Mode;
+  attended: boolean;
+  /** 0, for a hand-off alone: what its bot has for any run. */
+  budgetMicro: number;
+  deadlineAt?: number;
+  tools?: string[];
+  tier?: Tier;
+  requestRef?: string;
+  answers?: 'call' | 'input';
+}
+/** Runs that begin others, for the bots that work together (L14). */
+export interface LinkedRunsPort {
+  begin(t: Tx, n: NewLinkedRun): string;
+  /** What the root of this run may still give away: its limit, less what is spent and what its children may still spend. */
+  left(r: Pick<Tx, 'prepare'>, runId: string): number;
+  /** News for whoever works in the thread of that run; when nobody does, for a run of its own. */
+  tell(t: Tx, runId: string, input: Extract<InputEvent, { kind: 'child' | 'task' | 'peer' }>): void;
+  /** The call that waited for this run goes on without it: its end comes as an input. */
+  answerLater(t: Tx, runId: string): void;
+  /** In the caller's transaction: the run and all below it start nothing more. `EngineControl.cancel` has to follow. */
+  cancelIn(t: Tx, runId: string, by: string): void;
+  /** Resolves when all of that root have ended, within two seconds. */
+  cancelTree(rootId: string, by: string): Promise<{ runs: number }>;
+}
+
 export interface RunPlan {
   mode: Mode;
   model: string;
@@ -277,6 +327,10 @@ export interface RunPlanner {
 export type InputEvent =
   | { kind: 'owner_message'; messageId: string }
   | { kind: 'child'; runId: string; state: RunState }
+  /** A task that this run or one before it in the thread handed on has ended. */
+  | { kind: 'task'; taskId: string }
+  /** A word of the run above to its child. */
+  | { kind: 'peer'; messageId: string }
   | { kind: 'decision'; actionId: string; result: string }
   | { kind: 'action_result'; actionId: string; state: string }
   | ({ kind: 'draft' } & ReviewEnd);

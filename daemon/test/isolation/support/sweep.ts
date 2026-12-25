@@ -55,7 +55,9 @@ export function addressOf(id: RouteId, of: Installation): string {
       ? ids.runId
       : id.includes('/cards/')
         ? ids.cardId
-        : ids.threadId;
+        : id.includes('/tasks/')
+          ? ids.taskId
+          : ids.threadId;
   const path = ALL.find((r) => r.id === id)?.path ?? '';
   return path
     .replace('some-id', thing)

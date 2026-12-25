@@ -154,6 +154,24 @@ export function automationWork(r: Reader, run: AutomationRun): AutomationWork | 
 }
 export const automationGateOwner = (): string | null => gates.moduleOf('automation');
 
+/** What the task board has to say of runs (L14), in the transaction that starts or ends one. */
+export interface LinkHooks {
+  /** Null, or why a run that was handed a task may not start. */
+  starts(t: Tx, run: Run): string | null;
+  ended(t: Tx, run: Run): void;
+  /** Whether the bot of this run is at work, and in its space. */
+  works(t: Tx, run: Run): boolean;
+  /** A word of the owner waits for the end of this run, which tells of a task: shows them that and for what. */
+  wordWaits(t: Tx, run: Run): void;
+  /** The owner has said "stop" in this thread: tells them what goes on all the same. */
+  stopped(t: Tx, threadId: string): void;
+}
+const links = new Registry<'links', LinkHooks>('link hooks');
+export function setLinkHooks(h: LinkHooks): void {
+  links.add('links', h);
+}
+export const linkHooks = (): LinkHooks | undefined => links.get('links');
+
 /** The one destination that these recipients have at an account of this kind; null when none or several fit. */
 export function registerDesktopTarget(kind: AccountKind, fn: DesktopTarget): void {
   desktopTargets.add(kind, fn);

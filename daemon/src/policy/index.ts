@@ -1,3 +1,4 @@
+import type { LabelStore } from '../tools/types.ts';
 import type { PolicyChanges } from './changes.ts';
 import type { Mandates } from './mandates/index.ts';
 import type {
@@ -5,7 +6,6 @@ import type {
   AutomationDigests,
   ContactsSent,
   Grants,
-  LabelStore,
   OwnerAuthority,
   Policy,
   TrustChange,

@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCards
 import XinuCompat
 import XinuSync
 
@@ -19,6 +20,9 @@ struct YouPage: View {
             go(.inbox)
           } mark: {
             AvatarStack(bots: roster.needing, size: Size.Avatar.sentence)
+          }
+          PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
+            go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
           }
           PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"

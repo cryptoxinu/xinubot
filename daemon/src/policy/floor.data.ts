@@ -33,6 +33,7 @@ export const FLOOR_CONDITIONS = {
   'floor.install': 'This installs or connects something new.',
   'floor.more_authority': 'This would let a bot do more than before.',
   'floor.money': 'This is about real money.',
+  'floor.sensitive': 'This would tell another bot something sensitive that it has not been told.',
   'floor.unknown': 'A rule for this action could not be read.',
   'floor.error': 'A rule for this action could not be read.',
   'dup.unresolved': 'An earlier copy may have gone.',

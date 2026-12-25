@@ -33,11 +33,12 @@ export const shownTo = (deviceId: string): Scope => ({
   where: 'r.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)',
   params: [deviceId],
 });
-/** A run with everything below it. */
+/** A run with everything below it, without the work that was handed on: that has a root of its own. */
 export const ofTree = (runId: string): Scope => ({
   where: `u.step_id NOT GLOB '${QUIET}*' AND r.id IN (WITH RECURSIVE below (id) AS (
-      VALUES (?) UNION SELECT runs.id FROM runs JOIN below ON runs.parent_id = below.id) SELECT id FROM below)`,
-  params: [runId],
+      VALUES (?) UNION SELECT runs.id FROM runs JOIN below ON runs.parent_id = below.id
+      WHERE runs.root_id = (SELECT root_id FROM runs WHERE id = ?)) SELECT id FROM below)`,
+  params: [runId, runId],
 });
 
 const FROM = 'JOIN runs r ON r.id = u.run_id JOIN runs a ON a.id = r.root_id';
