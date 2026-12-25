@@ -389,6 +389,7 @@ public final class Workspace {
     case .resume: ("POST /resume", [:])
     case .houseRemove: ("POST /house/remove", [:])
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
+    case .linkRelay: ("PUT /link/relay", [:])
     case .purge(let purge):
       ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])
     case .resolve(let resolve): ("POST /actions/\(resolve.actionId)/resolve", [:])

@@ -94,7 +94,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   const { g, phone, add } = await paired(t, {
     wire: () => {
       for (const { id } of own) {
-        if (id === 'POST /resume' || id === 'POST /devices/enrol') continue;
+        if (['POST /resume', 'POST /devices/enrol', 'PUT /link/relay'].includes(id)) continue;
         mount(id, {
           handle: (_t, _q, c) => {
             done.push(`${id} ${c.signed?.kind ?? 'unsigned'}`);
@@ -105,7 +105,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 10);
+  assert.equal(own.length, 11);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -158,6 +158,7 @@ const SIGNED: Record<string, JsonObject> = {
   resume: {},
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  link_relay: { url: 'https://relay.example/', billDay: 14 },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },

@@ -32,6 +32,18 @@ import XinuProtocol
     #expect(OwnerWords.act(harmless) == "Let it go on")
   }
 
+  @Test func thePillsOfARelay() {
+    let relay = { (url: String?) in
+      OwnerBody.linkRelay(
+        OwnerLinkRelay(expiresAt: 0, epoch: 1, deviceId: "", nonce: "", url: url, billDay: 14))
+    }
+    let new = relay("https://relay.example/")
+    #expect(OwnerWords.act(new) == "Use this relay")
+    #expect(OwnerWords.fields(new).first?.value == "https://relay.example/")
+    #expect(OwnerWords.fields(new).contains { $0.value.contains("No content") })
+    #expect(OwnerWords.act(relay(nil)) == "Stop using it")
+  }
+
   /// What the line below the question leaves out has to stand among the facts.
   @Test func thePlaceLeavesNothingOut() throws {
     let plain = try #require(ActionWords.place(["origin": .string("https://shop.example")]))

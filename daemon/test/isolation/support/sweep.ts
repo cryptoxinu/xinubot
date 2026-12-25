@@ -153,6 +153,7 @@ const SIGNED: Record<Own, JsonObject> = {
   resume: {},
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
+  link_relay: { url: 'https://relay.example/', billDay: 14 },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   device: {

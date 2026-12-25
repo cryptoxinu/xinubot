@@ -8,6 +8,8 @@ import type { Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
 import { signProof } from './identity.ts';
 import { type Address, loopback } from './loopback.ts';
+import type { LinkOwn } from '../link/choice.ts';
+import type { SqlDriver } from '../store/index.ts';
 import type { Door, IdentityKey, LinkAdmission, LinkHost, LinkList, Listener } from './ports.ts';
 
 /** The name under which every request of the link comes, whatever carried it. */
@@ -166,15 +168,21 @@ export const goneWord = (key: IdentityKey, id: string): string =>
 export class Admission implements LinkAdmission {
   readonly #h: () => Host;
   readonly #fault: () => string | null;
+  readonly #own: (r: Pick<SqlDriver, 'prepare'>) => LinkOwn | null;
   readonly #fns: (() => void)[] = [];
   #code: string | null = null;
   /** By device. A signature is made once. */
   readonly #words = new Map<string, string>();
 
-  /** `fault`: why nobody can come in over the link now, or null. */
-  constructor(host: () => Host, fault: () => string | null = () => null) {
+  /** `fault`: why nobody can come in over the link now, or null. `own`: the relay of the owner's own, or null. */
+  constructor(
+    host: () => Host,
+    fault: () => string | null = () => null,
+    own: (r: Pick<SqlDriver, 'prepare'>) => LinkOwn | null = () => null,
+  ) {
     this.#h = host;
     this.#fault = fault;
+    this.#own = own;
   }
 
   /** The gateway serves from now on: whoever is enrolled or revoked changes the list. */
@@ -209,11 +217,13 @@ export class Admission implements LinkAdmission {
     const devices = rows.map((r) => String(r['link_pub']));
     const gone = this.#gone(new Set(devices));
     const off = this.#fault();
+    const own = store.readTx((r) => this.#own(r));
     return {
       devices,
       ...(this.#code === null ? {} : { code: this.#code }),
       ...(gone.length === 0 ? {} : { gone }),
       ...(off === null ? {} : { off }),
+      ...(own === null ? {} : { own }),
     };
   }
 

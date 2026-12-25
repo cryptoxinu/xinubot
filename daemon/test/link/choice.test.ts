@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { DateRow, HealthComponent, JsonObject, LinkView } from '@xinu/proto';
+import type { LinkHost } from '../../src/gateway/ports.ts';
+import { DateList } from '../../src/helper/dates.ts';
+import { relayUrl } from '../../src/link/choice.ts';
+import { type Paired, paired } from '../support/paired.ts';
+import { Refused, type ScriptedDevice, until } from '../support/scripted-client.ts';
+
+const OURS = 'https://relay.example/';
+const FREE = 'https://free.example/';
+const GB = 1_000_000_000;
+type List = Parameters<LinkHost['admit']>[0];
+const refusedAs = (code: string) => (e: unknown) => e instanceof Refused && e.code === code;
+
+/** A daemon with a phone, and what it told Xinu Host. */
+async function start(t: Parameters<typeof paired>[0]): Promise<Paired & { told: List[] }> {
+  const told: List[] = [];
+  const host: LinkHost = {
+    admit: (list) => {
+      told.push(list);
+      return Promise.resolve();
+    },
+  };
+  const p = await paired(t, {
+    wire(h) {
+      const rows: (() => HealthComponent[])[] = [];
+      const dates = new DateList(h.log);
+      h.provide('linkHost', host);
+      h.provide('dates', dates);
+      h.provide('healthParts', {
+        also: (r) => void rows.push(r),
+        components: () => rows.flatMap((r) => r()),
+        dates: () => dates.read().rows,
+      });
+    },
+  });
+  return { ...p, told };
+}
+
+const link = async (d: ScriptedDevice): Promise<LinkView> =>
+  (await d.call('GET', '/link')) as unknown as LinkView;
+const enter = async (
+  d: ScriptedDevice,
+  fields: JsonObject = { url: OURS, billDay: 14 },
+): Promise<LinkView> => {
+  const authority = d.own({ kind: 'link_relay', ...fields }) as unknown as JsonObject;
+  return (await d.change('PUT', '/link/relay', { authority })) as unknown as LinkView;
+};
+const choose = async (d: ScriptedDevice, choice: LinkView['choice'], rev: number): Promise<LinkView> =>
+  (await d.change('PUT', '/link/choice', { choice, rev })) as unknown as LinkView;
+const month = (p: Paired): string => new Date(p.g.clock.now()).toISOString().slice(0, 7);
+const seen = (p: Paired, s: object = {}): LinkView =>
+  p.g.host.port('linkSwitch').seen({ free: FREE, freeOn: true, ownOn: true, ...s });
+const events = (p: Paired): LinkView[] =>
+  p.g
+    .rows("SELECT payload FROM events WHERE type = 'link.changed' ORDER BY seq")
+    .map((r) => (JSON.parse(String(r['payload'])) as { link: LinkView }).link);
+
+test('link.switch: without a relay of our own there is the free one alone', async (t) => {
+  const p = await start(t);
+  assert.deepEqual(await link(p.phone), { choice: 'auto', rev: 0, relays: [], freeOn: false, spent: false });
+  seen(p, { ownOn: false });
+  assert.deepEqual((await link(p.phone)).relays, [{ kind: 'free', url: FREE }]);
+  await assert.rejects(choose(p.phone, 'own', 0), refusedAs('conflict'));
+  assert.equal((await choose(p.phone, 'free', 0)).choice, 'free');
+});
+
+test('link.switch: the address of a relay needs the approval key, and Xinu Host hears of it', async (t) => {
+  const p = await start(t);
+  await assert.rejects(p.phone.change('PUT', '/link/relay', {}), refusedAs('needs_approval'));
+  const now = await enter(p.phone);
+  assert.deepEqual([now.choice, now.rev, now.relays], ['auto', 1, [{ kind: 'own', url: OURS }]]);
+  await until(() => p.told.at(-1)?.own?.url === OURS, 'the relay at Xinu Host');
+  assert.deepEqual(p.told.at(-1)?.own, { url: OURS, month: month(p), bytes: 0, limit: 20 * GB });
+  for (const url of [
+    'http://relay.example/',
+    'https://relay.example/x',
+    'https://a:b@relay.example/',
+    'relay',
+  ])
+    await assert.rejects(enter(p.phone, { url }), refusedAs('invalid_argument'), url);
+  assert.equal(relayUrl(' https://Relay.example '), OURS);
+  const gone = await enter(p.phone, {});
+  assert.deepEqual([gone.relays, gone.ownOn, gone.billDay], [[], undefined, undefined]);
+  await until(() => p.told.at(-1)?.own === undefined, 'no relay at Xinu Host');
+});
+
+test('link.switch: a choice counts only where this Mac is as well, and the other devices hear of it', async (t) => {
+  const p = await start(t);
+  await enter(p.phone);
+  await assert.rejects(choose(p.phone, 'own', 1), refusedAs('conflict'));
+  assert.equal((await link(p.phone)).choice, 'auto', 'nothing was changed');
+  seen(p);
+  assert.equal((await choose(p.phone, 'own', 1)).rev, 2);
+  assert.equal(events(p).at(-1)?.choice, 'own');
+  await assert.rejects(choose(p.phone, 'free', 1), refusedAs('conflict'));
+  // At the menu of the Mac it is the same switch.
+  assert.equal(p.g.host.port('linkSwitch').choose('auto', 2).choice, 'auto');
+  assert.equal((await link(p.phone)).rev, 3);
+  // "Our relay only" with a new address would leave everybody without a way until that one works.
+  await choose(p.phone, 'own', 3);
+  assert.equal((await enter(p.phone, { url: 'https://other.example/' })).choice, 'auto');
+});
+
+test('link.switch: what stays the same is told once', async (t) => {
+  const p = await start(t);
+  await enter(p.phone);
+  seen(p);
+  const before = events(p).length;
+  seen(p, { month: { month: month(p), bytes: 5000, limit: 40 * GB } });
+  seen(p, { month: { month: month(p), bytes: 900_000_000, limit: 40 * GB } });
+  assert.equal(events(p).length, before, 'only the figures moved');
+  assert.equal((await link(p.phone)).spend?.bytes, 900_000_000);
+  seen(p, { ownOn: false });
+  assert.equal(events(p).length, before + 1);
+});
+
+test('relay.limit: at 20 GB the way over our relay ends, the owner hears it once, and a tap adds 10 GB', async (t) => {
+  const p = await start(t);
+  // A notice needs a thread to stand in.
+  await p.phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+  await enter(p.phone);
+  const at = (bytes: number, limit = 40 * GB): LinkView =>
+    seen(p, { month: { month: month(p), bytes, limit } });
+  const notices = (): string[] =>
+    p.g
+      .rows("SELECT body FROM cards WHERE kind = 'notice'")
+      .map((r) => JSON.parse(String(r['body'])) as { code: string; text: string })
+      .filter((b) => b.code === 'relay_spent')
+      .map((b) => b.text);
+  assert.equal(at(19 * GB).spent, false);
+  assert.deepEqual(notices(), []);
+  assert.equal(at(20 * GB).spent, true);
+  at(20 * GB + 5000);
+  assert.equal(notices().length, 1);
+  assert.match(notices()[0] ?? '', /iroh's free relay/);
+  assert.equal(p.told.at(-1)?.own?.limit, 20 * GB);
+
+  // One that was restarted knows nothing of before. The larger figure counts, and goes back to it.
+  assert.equal(at(10).spend?.bytes, 20 * GB);
+  await until(() => p.told.at(-1)?.own?.bytes === 20 * GB, 'the figure for the relay');
+
+  const { rev } = await link(p.phone);
+  // Where nothing else may carry them, 1 GB more passes, so that the owner can be asked.
+  await choose(p.phone, 'own', rev);
+  await until(() => p.told.at(-1)?.own?.limit === 21 * GB, 'the room for the question');
+  const more = { month: month(p), rev: rev + 1 };
+  await assert.rejects(
+    p.phone.change('POST', '/link/more', { ...more, month: '2020-01' }),
+    refusedAs('conflict'),
+  );
+  const now = (await p.phone.change('POST', '/link/more', more)) as unknown as LinkView;
+  assert.deepEqual([now.spent, now.spend?.limit, now.spend?.moreCents], [false, 30 * GB, 50]);
+  const last = (await p.phone.change('POST', '/link/more', { ...more, rev: rev + 2 })) as unknown as LinkView;
+  assert.deepEqual([last.spend?.limit, last.spend?.moreCents], [40 * GB, 0]);
+  await assert.rejects(
+    p.phone.change('POST', '/link/more', { ...more, rev: rev + 3 }),
+    refusedAs('conflict'),
+    'the relay itself ends there',
+  );
+
+  // It lasts over a restart, and the next month begins at nothing.
+  await p.g.restart();
+  assert.deepEqual((await link(p.phone)).spend?.limit, 40 * GB);
+  await p.g.clock.advance(32 * 86_400_000);
+  const fresh = (await link(p.phone)).spend;
+  assert.deepEqual([fresh?.bytes, fresh?.limit], [0, 20 * GB]);
+});
+
+test('relay.health: our relay has its row once Xinu Host has said how it stands, and its bill a date', async (t) => {
+  const p = await start(t);
+  const health = async () =>
+    (await p.phone.call('GET', '/health')) as unknown as { components: HealthComponent[]; dates: DateRow[] };
+  const row = async () => (await health()).components.find((c) => c.component === 'relay');
+  await enter(p.phone);
+  assert.equal(await row(), undefined);
+  seen(p);
+  assert.deepEqual(await row(), { component: 'relay', title: 'Our relay', state: 'ok' });
+  seen(p, { ownOn: false, ownRefused: true });
+  assert.equal((await row())?.state, 'failed');
+  const [bill] = (await health()).dates;
+  assert.deepEqual([bill?.kind, new Date(bill?.at ?? 0).getUTCDate()], ['relay_bill', 14]);
+});

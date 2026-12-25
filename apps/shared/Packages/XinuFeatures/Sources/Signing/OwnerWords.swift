@@ -15,6 +15,8 @@ enum OwnerWords {
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
+    case .linkRelay(let relay):
+      relay.url == nil ? "Stop using your own relay" : "Use your own relay"
     case .folder: "Give access to a folder"
     case .resolve(let resolve):
       resolve.outcome == .confirmed ? "Say that this happened" : "Say that this did not happen"
@@ -35,6 +37,7 @@ enum OwnerWords {
     case .resume: "Let it work"
     case .houseRemove: "Remove the house"
     case .houseNoHeat: "Let it go on"
+    case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Add device"
@@ -55,6 +58,15 @@ enum OwnerWords {
       case .houseRemove: []
       case .houseNoHeat(let thing):
         [("Thing", thing.name), ("What you say of it", "What it runs does not heat")]
+      case .linkRelay(let relay):
+        [
+          ("Address", relay.url),
+          (
+            "What it learns",
+            relay.url == nil ? nil : "Which of your devices connect, when, and how much. No content"
+          ),
+          ("The bill comes on day", relay.billDay.map(String.init)),
+        ]
       case .folder(let folder):
         [
           ("Folder", folder.path),

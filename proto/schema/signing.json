@@ -80,7 +80,11 @@
       "properties": {
         "name": { "type": "string", "maxLength": 255 },
         "sha256": { "type": "string", "maxLength": 64 },
-        "size": { "type": "integer", "minimum": 0, "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded." }
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded."
+        }
       }
     },
     "MailReplyTo": {
@@ -390,6 +394,22 @@
         "name": { "type": "string", "maxLength": 64 }
       }
     },
+    "OwnerLinkRelay": {
+      "description": "A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "link_relay" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "url": { "type": "string", "maxLength": 256 },
+        "billDay": { "type": "integer", "minimum": 1, "maximum": 31 }
+      }
+    },
     "OwnerResume": {
       "type": "object",
       "additionalProperties": false,
@@ -407,7 +427,18 @@
       "description": "copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"],
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "folderId",
+        "path",
+        "access",
+        "space"
+      ],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "folder" },
@@ -503,7 +534,8 @@
         { "$ref": "#/$defs/OwnerRelease" },
         { "$ref": "#/$defs/OwnerDevice" },
         { "$ref": "#/$defs/OwnerHouseRemove" },
-        { "$ref": "#/$defs/OwnerHouseNoHeat" }
+        { "$ref": "#/$defs/OwnerHouseNoHeat" },
+        { "$ref": "#/$defs/OwnerLinkRelay" }
       ]
     },
     "PairingOffer": {

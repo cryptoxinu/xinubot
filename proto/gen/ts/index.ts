@@ -124,6 +124,40 @@ export interface ErrorBody {
   details?: JsonObject;
 }
 
+/** A month of UTC, as a platform bills it. */
+export type Month = string;
+
+export interface LinkRelay {
+  kind: "own" | "free";
+  url: string;
+}
+
+/** What carries content when no direct way exists: the free relay and else ours, ours alone, or the free one alone (R-353). */
+export type LinkChoice = "auto" | "own" | "free";
+
+/** This month at our relay. bytes went out of it, limit is where the way over it ends, most is the relay's own limit. cents is what the month will cost at this pace, moreCents what the next share of the limit costs. */
+export interface LinkSpend {
+  month: Month;
+  bytes: number;
+  limit: number;
+  most: number;
+  cents: number;
+  moreCents: number;
+}
+
+/** The page Connection. relays holds every relay on which this Mac is. ownOn and spend are there with a relay of one's own only; spent says that its month is used up. */
+export interface LinkView {
+  choice: LinkChoice;
+  rev: number;
+  relays: LinkRelay[];
+  freeOn: boolean;
+  ownOn?: boolean;
+  ownRefused?: boolean;
+  spent: boolean;
+  spend?: LinkSpend;
+  billDay?: number;
+}
+
 /** A clock that can stop something (R-122). */
 export interface DateRow {
   kind: string;
@@ -365,6 +399,18 @@ export interface OwnerHouseNoHeat {
   name: string;
 }
 
+/** A relay of one's own, which learns who connects and when (R-353, point 4). Without url there is none any more. billDay is the day of the month on which its platform bills. */
+export interface OwnerLinkRelay {
+  v: 1;
+  kind: "link_relay";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  url?: string;
+  billDay?: number;
+}
+
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -431,7 +477,7 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay;
 
 export interface PairingOffer {
   v: 1;
@@ -1709,6 +1755,11 @@ export interface HealthChanged {
   detail?: string;
 }
 
+/** The choice, a relay or its state changed; the bytes alone do not make one. */
+export interface LinkChanged {
+  link: LinkView;
+}
+
 export interface DeviceChanged {
   device: DeviceRecord;
   change: "paired" | "revoked" | "renamed" | "approval_key_replaced" | "approval_key_dropped";
@@ -2143,6 +2194,20 @@ export interface Operation {
 export interface SignedOperation {
   clientOpId: ClientOpId;
   authority: OwnerSigned;
+}
+
+/** rev is the one that the owner saw. */
+export interface LinkChoiceRequest {
+  clientOpId: ClientOpId;
+  choice: LinkChoice;
+  rev: number;
+}
+
+/** 10 GB more over our relay, for this month alone (R-363). */
+export interface LinkMoreRequest {
+  clientOpId: ClientOpId;
+  month: Month;
+  rev: number;
 }
 
 /** body is the canonical JSON of lane L02's PairingBody or PairingAnswer, signed by the claimed key. */
@@ -3927,11 +3992,6 @@ export interface NodeCapabilities {
 /** A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352). */
 export type LinkKey = string;
 
-export interface LinkRelay {
-  kind: "own" | "free";
-  url: string;
-}
-
 /** Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352). */
 export interface LinkPlace {
   id: LinkKey;
@@ -3944,6 +4004,36 @@ export interface LinkAdmitParams {
   code?: LinkKey;
   gone?: LinkGone[];
   off?: string;
+  own?: LinkOwn;
+}
+
+/** The relay of the owner's own, and how many bytes it may send this month before the way over it ends (R-363). bytes is what the daemon knows of this month. */
+export interface LinkOwn {
+  url: string;
+  month: Month;
+  bytes: number;
+  limit: number;
+}
+
+/** What our relay counted. limit is its own, which nobody but its setting can raise. */
+export interface LinkMonth {
+  month: Month;
+  bytes: number;
+  limit: number;
+}
+
+/** How it stands with the link at Xinu Host, told at each change. free is the address of the free relay on which this Mac is. */
+export interface LinkSeen {
+  free?: string;
+  freeOn: boolean;
+  ownOn: boolean;
+  ownRefused?: boolean;
+  month?: LinkMonth;
+}
+
+export interface LinkChooseParams {
+  choice: LinkChoice;
+  rev: number;
 }
 
 /** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */
@@ -4258,6 +4348,7 @@ export type EventFrame =
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
   | (EventFields & { type: "device.changed"; payload: DeviceChanged })
+  | (EventFields & { type: "link.changed"; payload: LinkChanged })
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
@@ -4326,6 +4417,7 @@ export interface EventPayloads {
   "lease.changed": LeaseChanged;
   "health.changed": HealthChanged;
   "device.changed": DeviceChanged;
+  "link.changed": LinkChanged;
   "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
@@ -4348,7 +4440,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
@@ -4469,6 +4561,10 @@ export const ROUTES = {
   "GET /models/usage": {"method":"GET","path":"/models/usage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /link": {"method":"GET","path":"/link","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "PUT /link/choice": {"method":"PUT","path":"/link/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PUT /link/relay": {"method":"PUT","path":"/link/relay","auth":"device","approvalKey":["link_relay"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /link/more": {"method":"POST","path":"/link/more","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -4579,6 +4675,8 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.link_seen": LinkSeen;
+  "daemon.link_choose": LinkChooseParams;
   "daemon.device_list": Nothing;
   "daemon.device_revoke": DeviceParams;
   "daemon.loss_list": Nothing;
@@ -4672,6 +4770,8 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.link_seen": LinkView;
+  "daemon.link_choose": LinkView;
   "daemon.device_list": DevicesAnswer;
   "daemon.device_revoke": Done;
   "daemon.loss_list": LossList;

@@ -10,6 +10,7 @@ export type MetaKey =
   | 'enrol_notes'
   | 'host_calls'
   | 'device_notices'
+  | 'link'
   | `digest_done:${string}`
   | `card_notify:${string}`
   | `card_notify_op:${string}`
