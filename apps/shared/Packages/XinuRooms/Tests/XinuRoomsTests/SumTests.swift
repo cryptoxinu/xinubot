@@ -169,8 +169,9 @@ import XinuProtocol
     }
     let card = TileLook(
       HouseCardPart(
-        id: "prt_01JZ0000000000000000000001", name: "Front door", room: "Hall", kind: .lock,
-        icon: "lock", state: HouseSetting(ability: .lock, value: .string("unlatched")),
+        id: "prt_01JZ0000000000000000000001", name: "Front door", kind: .lock, icon: "lock",
+        room: "Hall",
+        state: HouseSetting(ability: .lock, value: .string("unlatched")),
         at: SampleHouse.evening, source: .told), time: evening)
     #expect(card.line == "Hall" && card.symbol == HouseIcon.unknown)
   }
