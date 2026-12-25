@@ -26,7 +26,12 @@
       _ number: Int, width: Int = 1200, height: Int = 900, type: UTType = .jpeg,
       notes: Notes = Notes()
     ) -> Data {
-      guard let image = draw(number, width: width, height: height, clear: false) else {
+      let isOnItsSide = notes.orientation == 6
+      let upright =
+        isOnItsSide
+        ? draw(number, width: height, height: width, clear: false)
+        : draw(number, width: width, height: height, clear: false)
+      guard let upright, let image = isOnItsSide ? onItsSide(upright) : upright else {
         return Data()
       }
       var about: [CFString: Any] = [
@@ -41,6 +46,20 @@
         ]
       }
       return write(image, type, about)
+    }
+
+    /// As a camera stores a photo that was taken upright: turned to the left, and the note says so.
+    private static func onItsSide(_ image: CGImage) -> CGImage? {
+      let (width, height) = (image.height, image.width)
+      guard let space = image.colorSpace,
+        let context = CGContext(
+          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+          space: space, bitmapInfo: image.bitmapInfo.rawValue)
+      else { return nil }
+      context.translateBy(x: CGFloat(width), y: 0)
+      context.rotate(by: .pi / 2)
+      context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      return context.makeImage()
     }
 
     /// Three pages that are no picture.
