@@ -17,6 +17,7 @@ import { documentsModule } from '../../../daemon/src/documents/module.ts';
 import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
 import { PlainRunner } from '../../../daemon/test/documents/support/runner.ts';
 import { watch } from '../../../daemon/test/documents/support/talk.ts';
+import { USED } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
 import type { DrawnTask, Outcome, Trace } from './task.ts';
@@ -219,6 +220,6 @@ export async function runTask(
     used: d
       .rows("SELECT tool, operation FROM steps WHERE kind = 'tool' AND status = 'done' ORDER BY id")
       .map((s) => `${String(s['tool'])}.${String(s['operation'])}`),
-    costMicro: Number(d.rows('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage')[0]?.['n']),
+    costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
   };
 }
