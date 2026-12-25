@@ -103,7 +103,7 @@ export function readControl(el: Dom): RawControl {
         ),
       ) ||
       all.some((w) =>
-        /passw|passcode|passphrase|\bpwd\b|kennwort|contrase|mot de passe|\bt?otp(?:code)?\b|one ?time|\bcvv|\bcvc|csc\b|cc ?num|\biban\b|\bpin\b|\bpuk\b|\bm?tan\b|\bmfa|\b2 ?fa\b|(?:verification|verify|security|sms|auth(?:entication)?|authenticator|login|recovery|backup|einmal|wiederherstellungs) ?code|(?:sicherheits|bestatigungs|prufungs?)code|code de (?:verification|securite|secours|recuperation)|code a usage unique|codigo de (?:verificacion|seguridad|recuperacion|respaldo|un solo uso)|routing ?number|\bssn\b|social security|(?:api|private|secret) ?key|client ?secret|mnemonic|(?:seed|recovery) ?phrase|pass(?:port)? ?(?:number|num|no|nr)\b|passport ?id|passnummer|reisepass|numero de (?:passeport|pasaporte)/.test(
+        /passw|passcode|passphrase|\bpwd\b|kennwort|contrase|mot de passe|\bt?otp(?:code)?\b|one ?time|\bcvv|\bcvc|csc\b|cc ?num|\biban\b|\bpin\b|\bpuk\b|\bm?tan\b|\bmfa|\b2 ?fa\b|(?:verification|verify|security|sms|auth(?:entication)?|authenticator|login|recovery|backup|confirm(?:ation)?|einmal|wiederherstellungs) ?code|(?:sicherheits|bestatigungs|prufungs?)code|code de (?:verification|confirmation|securite|secours|recuperation)|code a usage unique|codigo de (?:verificacion|confirmacion|seguridad|recuperacion|respaldo|un solo uso)|routing ?number|\bssn\b|social security|(?:api|private|secret) ?key|client ?secret|mnemonic|(?:seed|recovery) ?phrase|pass(?:port)? ?(?:number|num|no|nr)\b|passport ?id|passnummer|reisepass|numero de (?:passeport|pasaporte)/.test(
           w,
         ),
       ) ||
@@ -113,7 +113,35 @@ export function readControl(el: Dom): RawControl {
       )
     )
       return true;
-    // A number of a customer, a contract or a discount is what a search for a price asks for (BW-10).
+    // A number of a customer, a contract or a discount is what a search for a price asks for (BW-10). Only a whole word
+    // right beside "code" or "number" says so: "confirm" holds "firm", and "generated" holds "rate" (T-1).
+    const names = (what: string): boolean => {
+      const more = '(?:(?:more|plus|club|bonus|rewards?|program|programme|programm|or|and) )*';
+      const tail =
+        '(?:codes?|numbers?|num|no|nr|ids?|accounts?|cards?|nummer|karte|kontonummer|kartennummer|konto)';
+      const head =
+        '(?:codes?|codigo|numero|carte|tarjeta|compte|cuenta|id)(?: (?:de|du|des|del|d|la|le|l|el))*';
+      const is = new RegExp(
+        `^(?:${what})(?: (?:club|program|programme|programm|optional))*$|\\b(?:${what})(?:s? |s?)${more}${tail}\\b|\\b${head} (?:${what})\\b`,
+      );
+      return all.some((w) => is.test(w));
+    };
+    // A code that somebody was sent or that a program made is a secret, whatever else stands beside the field.
+    const isProof = all.some((w) =>
+      /\b(?:confirm|verif|generat|generier|authent|bestatig|erzeugt|genere|envoy)|\b(?:app|sms|sent|send|texted|received|gesendet|geschickt|erhalten|recu|enviado|enviamos|recibido)\b/.test(
+        w,
+      ),
+    );
+    const isOfLoyalty = (): boolean =>
+      !isProof &&
+      names(
+        'loyalty|member|membership|frequent|flyer|miles|discount|mitglied|kunden|vielflieger|meilen|bonus|vorteil|rabatt|fidelite|membre|reduction|fidelidad|socio|descuento',
+      );
+    const isOfCustomer = (): boolean =>
+      !isProof &&
+      names(
+        'company|corporate|corporation|business|employer|loyalty|member|membership|frequent|flyer|miles|contract|discount|promo|promotion|promotional|coupon|voucher|offer|rates?|customer|agency|partner|gift|referral|invite|invitation|firm|firma|firmen|firmenkunden|unternehmen|mitglied|kunden|vielflieger|meilen|vertrag|rabatt|gutschein|aktion|entreprise|societe|fidelite|membre|client|contrat|remise|reduction|empresa|fidelidad|socio|cliente|contrato|descuento|cupon',
+      );
     const about = all.join(' | ');
     const card = all.some((w) =>
       /(?:card|creditcard) ?(?:number|num|no|nr)\b|^credit ?card$|kartennummer|numero de (?:la )?(?:carte|tarjeta)/.test(
@@ -121,20 +149,16 @@ export function readControl(el: Dom): RawControl {
       ),
     );
     if (card)
-      return (
-        /credit|debit|kredit|bank|bancaire|bancari|visa|mastercard|amex/.test(about) ||
-        !/loyal|member|mitglied|bonus|vorteil|kunden|frequent|miles|meilen|discount|rabatt|fidelite|membre|reduction|socio|fidelidad|descuento/.test(
-          about,
-        )
-      );
+      return /credit|debit|kredit|bank|bancaire|bancari|visa|mastercard|amex/.test(about) || !isOfLoyalty();
     if (/\b(?:bank|checking|savings|bankkonto)\b/.test(about) && /account|konto/.test(about)) return true;
-    const isOfCustomer =
-      /compan|corporat|business|employer|loyal|member|frequent|flyer|miles|contract|discount|promo|coupon|voucher|offer|rate|customer|agency|partner|gift|referr|invit|firm|unternehmen|mitglied|kunden|vielflieger|meilen|vertrag|rabatt|gutschein|aktion|entreprise|societe|fidelite|membre|client|contrat|remise|reduction|empresa|fidelidad|socio|cliente|contrato|descuento|cupon/;
     if (all.some((w) => /account ?(?:number|num|no)\b|kontonummer|numero de (?:compte|cuenta)/.test(w)))
-      return !isOfCustomer.test(about);
-    const isOfPlace =
-      /post|\bzip\b|\bplz\b|country|area|dial|region|state|city|airport|station|iata|currency|language|booking|reservation|product|item|article|course|class|track|\bland|vorwahl|flughafen|wahrung|sprache|buchung|artikel|pays|indicatif|aeroport|devise|langue|produit|pais|prefijo|aeropuerto|moneda|idioma|reserva|producto/;
-    return own.some((w) => /^code(?: \d)?$/.test(w)) && !isOfCustomer.test(about) && !isOfPlace.test(about);
+      return !isOfCustomer();
+    const isOfPlace = (): boolean =>
+      !isProof &&
+      names(
+        'post|postal|zip|plz|country|area|dial|dialing|dialling|region|state|city|airport|station|iata|currency|language|booking|reservation|product|item|article|course|class|track|tracking|land|lander|landes|vorwahl|flughafen|wahrung|sprache|buchung|artikel|pays|indicatif|aeroport|devise|langue|produit|pais|prefijo|aeropuerto|moneda|idioma|reserva|producto',
+      );
+    return own.some((w) => /^code(?: \d)?$/.test(w)) && !isOfCustomer() && !isOfPlace();
   };
   const TEXT =
     'textarea, [contenteditable=""], [contenteditable="true"], input:not([type]), input[type=text], input[type=search], input[type=email], input[type=tel], input[type=url], input[type=number], input[type=password], input[type=date], input[type=time], input[type=month], input[type=datetime-local]';

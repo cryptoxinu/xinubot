@@ -113,6 +113,8 @@ export interface Judged extends Classed {
   url: string | null;
 }
 
+const noPicture = (): XinuError =>
+  new XinuError('tool_failed', 'a part of the page does not answer, so there is no picture of it');
 const stale = (): XinuError =>
   new XinuError('stale_reference', 'the page has changed since then: take a new snapshot');
 const originOf = (url: string): string => URL.parse(url)?.origin ?? 'null';
@@ -380,13 +382,17 @@ export class Tab {
     };
     // A frame of another site has a session of its own; every other one is part of the page's document.
     const frames = this.page.frames().filter((f) => f !== this.page.mainFrame());
-    const opened = await Promise.all(
-      frames.map((f) => this.#soon(this.page.context().newCDPSession(f)).catch(() => null)),
+    const opened = await Promise.all(frames.map((f) => this.#soon(sessionOf(f))));
+    const others = opened.flatMap((s, i) => (s === null || s === 'within' ? [] : [{ s, frame: frames[i] }]));
+    const end = (): Promise<unknown> => Promise.all(others.map(({ s }) => s.detach().catch(() => undefined)));
+    const [own, ...rest] = await Promise.all(
+      [session, ...others.map(({ s }) => s)].map((s) => this.#soon(of(s))),
     );
-    const others = opened.flatMap((s) => (s === null ? [] : [s]));
-    const end = (): Promise<unknown> => Promise.all(others.map((s) => s.detach().catch(() => undefined)));
-    const [own, ...rest] = await Promise.all([session, ...others].map((s) => this.#soon(of(s))));
-    if (own != null) return { parts: [...own, ...rest.flatMap((p) => p ?? [])], end };
+    // One that does not answer may hold what nobody shall see (T-4). One that has gone is in no picture.
+    const isSilent =
+      opened.some((s, i) => s === null && frames[i]?.isDetached() === false) ||
+      rest.some((p, i) => p === null && others[i]?.frame?.isDetached() === false);
+    if (own != null && !isSilent) return { parts: [...own, ...rest.flatMap((p) => p ?? [])], end };
     await end();
     return null;
   }
@@ -742,28 +748,30 @@ export class Tab {
   async #covered<T>(take: () => Promise<T>): Promise<T> {
     const frames = this.page.frames();
     const found = await Promise.all(frames.map((f) => this.#soon(secretsIn(f))));
-    if (found.some((x, i) => x === null && frames[i]?.isDetached() === false))
-      throw new XinuError('tool_failed', 'a part of the page does not answer, so there is no picture of it');
+    if (found.some((x, i) => x === null && frames[i]?.isDetached() === false)) throw noPicture();
     const closed = await this.#closedParts();
-    if (closed === null)
-      throw new XinuError('tool_failed', 'a part of the page does not answer, so there is no picture of it');
+    if (closed === null) throw noPicture();
     const secrets = found.flatMap((x) => x ?? []);
-    const before = await Promise.all(secrets.map((e) => e.evaluate(cover)));
-    const uncoverParts = await Promise.all(closed.parts.map((c) => hidden(c)));
+    // Each one that is covered says at once how it is shown again, so that nothing stays covered when another one fails
+    // (T-4). The owner looks at the same page.
+    const again: (() => Promise<unknown>)[] = [];
     try {
+      const covered = await Promise.allSettled([
+        ...secrets.map(async (e) => {
+          const before = await e.evaluate(cover);
+          again.push(() => e.evaluate(uncover, before).catch(() => undefined));
+        }),
+        ...closed.parts.map(async (c) => {
+          const show = await hidden(c);
+          again.push(show);
+        }),
+      ]);
+      if (covered.some((c) => c.status === 'rejected')) throw noPicture();
       await this.#soon(this.page.evaluate(TWO_FRAMES));
       return await take();
     } finally {
-      await this.#soon(Promise.all(uncoverParts.map((again) => again())));
-      await this.#soon(closed.end());
-      await this.#soon(
-        Promise.all(
-          secrets.map(async (e, i) => {
-            await e.evaluate(uncover, before[i] ?? '').catch(() => undefined);
-            await e.dispose();
-          }),
-        ),
-      );
+      await this.#soon(Promise.all(again.map((show) => show())));
+      await this.#soon(Promise.all([closed.end(), ...secrets.map((e) => e.dispose())]));
     }
   }
 
@@ -1020,6 +1028,16 @@ const closedIn = (n: DomNode): DomNode[] =>
   n.shadowRoots?.some((r) => r.shadowRootType === 'closed') === true ? [n] : below(n).flatMap(closedIn);
 const hasField = (n: DomNode): boolean =>
   ['INPUT', 'TEXTAREA', 'SELECT'].includes(n.nodeName.toUpperCase()) || below(n).some(hasField);
+/** The session of a frame of another site. Any other one is `within` that of the page, and the library says so. */
+const sessionOf = (f: Frame): Promise<CDPSession | 'within'> =>
+  f
+    .page()
+    .context()
+    .newCDPSession(f)
+    .catch((e: unknown) => {
+      if (e instanceof Error && e.message.includes('does not have a separate CDP session')) return 'within';
+      throw e;
+    });
 /** Leaves it out, and gives what shows it again. */
 async function hidden({ cdp, id }: ClosedPart): Promise<() => Promise<void>> {
   const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: id });

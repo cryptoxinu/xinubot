@@ -65,7 +65,8 @@ const BROKE: ReadonlySet<ErrorCode> = new Set(['tool_failed', 'timeout']);
 export function brokenOff(e: unknown, reads: boolean): Outcome {
   if (e instanceof NeverBegun) return neverRan(e);
   if (e instanceof EffectNotApplied) return { ...refused('tool_failed', 'nothing was done'), applied: false };
-  if (e instanceof Stopped) return reads ? stopped() : unknown('the owner stopped it while it ran');
+  if (e instanceof Stopped)
+    return reads ? { ...stopped(), unclear: true } : unknown('the owner stopped it while it ran');
   const known = e instanceof XinuError;
   const isUnclear = known && (e.code === 'timeout' || e.details?.['applied'] === 'unknown');
   if (reads) return { ...failure(e), ...(isUnclear ? { unclear: true } : {}) };

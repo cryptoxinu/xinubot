@@ -121,6 +121,7 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     const labels = [
       ...['Verification code', 'One-time code', 'Security code', 'Card number', 'PIN', 'Passcode', 'IBAN'],
       ...['Bank account number', 'Company credit card number', 'Kreditkartennummer', 'Code de vérification'],
+      ...['Confirm account number', 'Confirmation code', 'Remember card number'],
       ...[1, 2, 3, 4, 5, 6].map((n) => `Digit ${n}`),
     ];
     // What a rental or an airline asks for is no secret, though a word of it stands in the list.
@@ -133,6 +134,7 @@ describe('a page in Chrome', { skip: noChrome }, () => {
       ['Discount code', 'name=code'],
       ['Postcode', 'name=code'],
       ['Frequent flyer number', ''],
+      ['Rate code', 'name=code'],
     ];
     const l = await tab(
       '/labels',
@@ -225,6 +227,42 @@ describe('a page in Chrome', { skip: noChrome }, () => {
       false,
       'a fare is still to be seen',
     );
+  });
+
+  test('secrets.uncovered: no field stays hidden when a part goes away while a picture is made, and a silent part means no picture', async () => {
+    x.web.set('/inner-card', {
+      body: `<my-part style="display:block;width:200px;height:40px"></my-part><script>
+        document.querySelector('my-part').attachShadow({ mode: 'closed' }).innerHTML = '<input value=4000>';</script>`,
+    });
+    // The frame leaves in the moment in which the field is covered.
+    const t = await tab(
+      '/leaves',
+      `<h1>Card</h1><input type=password value=geheim><iframe src="https://b.example.org/inner-card"></iframe><script>
+       new MutationObserver((_, o) => { o.disconnect(); document.querySelector('iframe').remove(); })
+         .observe(document.querySelector('input'), { attributes: true, attributeFilter: ['style'] });</script>`,
+    );
+    await t.picture().catch(codeIs('tool_failed'));
+    const left = await t.page.evaluate(
+      "[document.querySelectorAll('iframe').length, document.querySelector('input').getAttribute('style') || '']",
+    );
+    assert.deepEqual(left, [0, '']);
+
+    // A frame of another site whose own session cannot be had.
+    const s = await tab('/silent', '<h1>Card</h1><iframe src="https://b.example.org/inner-card"></iframe>');
+    assert.equal(
+      Buffer.from(await s.picture())
+        .subarray(1, 4)
+        .toString(),
+      'PNG',
+    );
+    const context = s.page.context();
+    const own = context.newCDPSession.bind(context);
+    context.newCDPSession = () => Promise.reject(new Error('it does not answer'));
+    try {
+      await assert.rejects(s.picture(), codeIs('tool_failed'));
+    } finally {
+      context.newCDPSession = own;
+    }
   });
 
   test('classify.notice, classify.search_parts: what refuses, shows more or changes a search is no write', async () => {
