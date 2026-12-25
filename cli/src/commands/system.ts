@@ -44,8 +44,15 @@ export async function devices(client: Client, out: Output): Promise<void> {
 }
 
 export async function revoke(client: Client, out: Output, id: string, op?: string): Promise<void> {
-  const done = await client.change(`/devices/${encodeURIComponent(id)}/revoke`, {}, op);
-  out.put(done, `revoked ${id}`);
+  const done = await client.change<{ unanswered?: { id: string; name: string }[] }>(
+    `/devices/${encodeURIComponent(id)}/revoke`,
+    {},
+    op,
+  );
+  const lines = (done.unanswered ?? []).map(
+    (d) => `Nobody is left to say that ${d.id} “${d.name}” is yours. Pair it again at Xinu Host.`,
+  );
+  out.put(done, [`revoked ${id}`, ...lines].join('\n'));
 }
 
 export async function usage(client: Client, out: Output): Promise<void> {

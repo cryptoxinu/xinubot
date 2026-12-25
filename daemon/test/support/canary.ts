@@ -45,6 +45,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   actions: { state: 'confirmed', receipt_level: 'submitted', decision: '{}' },
   grants: { scope: 'standing', state: 'in_force', signature: 'x' },
   policy_items: { kind: 'text_rule', state: 'in_force', key: 'k' },
+  rule_changes: { kind: 'text_rule', key: 'k' },
+  devices: { kind: 'phone', state: 'revoked' },
   outward_text: { how: 'learned', learned_from: 'fetch' },
   entities: { kind: 'person', merged_into: null },
   facts: { kind: 'fact', scope: 'space:work', space: 'work', known_to: null, known_by: 'rule', open: null },
@@ -98,6 +100,7 @@ const PREFIX: Readonly<Record<string, string>> = {
     drafts: 'drf',
     actions: 'act',
     grants: 'grt',
+    devices: 'dev',
   },
   ...{
     entities: 'ent',
@@ -144,7 +147,11 @@ function plantRows(x: MemoryTest, t: Tx): void {
     // Its rows are those of `home/`, and the change of a chain is not planted.
     if (table === 'home_paths' || table === 'audit_log' || table === 'vectors') continue;
     n += 1;
-    const columns = db.prepare(`PRAGMA table_xinfo (${table})`).all();
+    // Without those that the store works out itself.
+    const columns = db
+      .prepare(`PRAGMA table_xinfo (${table})`)
+      .all()
+      .filter((c) => Number(c['hidden']) < 2);
     const row: Record<string, SqlValue> = {};
     for (const c of columns) {
       const name = String(c['name']);

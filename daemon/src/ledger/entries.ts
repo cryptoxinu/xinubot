@@ -4,12 +4,14 @@ import type { MemoryLedgerEntry } from '../ports.ts';
 // The lines of `ledger/revocations.jsonl`: ids, digests, key ids and times, and never a text, a reason, a name or a path.
 
 /** Trust that ended, and does not come back with an older copy of the database (SEC-172). */
-export type TrustEntry = { v: 1; at: number } & (
-  | { kind: 'device'; deviceId: string; keyIds: string[] }
-  | { kind: 'key'; keyId: string; deviceId: string; why: 'dropped' | 'replaced' }
-  | { kind: 'host_approval'; id: string }
-  | { kind: 'stopped'; thing: string; id: string }
-);
+export type TrustEntry = { v: 1; at: number } &
+  // `notMe`: every device that ended by the same tap on "This was not me", the one it was about first.
+  (
+    | { kind: 'device'; deviceId: string; keyIds: string[]; notMe?: string[] }
+    | { kind: 'key'; keyId: string; deviceId: string; why: 'dropped' | 'replaced' }
+    | { kind: 'host_approval'; id: string }
+    | { kind: 'stopped'; thing: string; id: string }
+  );
 export type LedgerEntry = MemoryLedgerEntry | TrustEntry;
 export type LedgerKind = LedgerEntry['kind'];
 /** `prev`: SHA-256 of the line before, as it stands in the file. */
@@ -35,9 +37,15 @@ export const idOf = (e: LedgerEntry): string => {
 export type SwitchEntry = Extract<TrustEntry, { kind: 'host_approval' | 'stopped' }>;
 export const isSwitch = (e: LedgerEntry): e is SwitchEntry =>
   e.kind === 'host_approval' || e.kind === 'stopped';
-/** Two lines with the same name say the same. Each end of a switch is a line of its own. */
+/**
+ * Two lines with the same name say the same. Each end of a switch is a line of its own, and so is "This was not me" of a
+ * device that had been removed before.
+ */
 export const nameOf = (e: LedgerEntry): string =>
-  [e.kind, ...(e.kind === 'stopped' ? [e.thing] : []), idOf(e), ...(isSwitch(e) ? [e.at] : [])].join(' ');
+  [
+    ...[e.kind, ...(e.kind === 'stopped' ? [e.thing] : []), idOf(e), ...(isSwitch(e) ? [e.at] : [])],
+    ...(e.kind === 'device' && e.notMe !== undefined ? ['not_me'] : []),
+  ].join(' ');
 
 /** What the daemon signs of a line, for the clients. Null: this kind is for the daemon alone. */
 export function proofBodyOf(e: LedgerEntry): ProofBody | null {
@@ -55,10 +63,11 @@ const FORMS: Readonly<Record<LedgerKind, Form>> = {
     ...{ tombstoneId: text, refs: texts, digests: texts, gitObjects: texts },
     keepOldSets: (v) => typeof v === 'boolean',
   },
-  forget: { tombstoneId: text, refs: texts },
+  // `notMe`: it came from a device that was never the owner's, so the files of `home/` keep every line.
+  forget: { tombstoneId: text, refs: texts, notMe: (v) => v === undefined || v === true },
   forget_undone: { tombstoneId: text, refs: texts },
   service_delete: { id: text, account: text, digests: texts },
-  device: { deviceId: text, keyIds: texts },
+  device: { deviceId: text, keyIds: texts, notMe: (v) => v === undefined || texts(v) },
   key: { keyId: text, deviceId: text, why: (v) => v === 'dropped' || v === 'replaced' },
   host_approval: { id: text },
   stopped: { thing: text, id: text },
