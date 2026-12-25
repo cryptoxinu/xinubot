@@ -8,8 +8,16 @@ import { NeverBegun, Stopped } from './limits.ts';
 import type { StoredResult } from './stored.ts';
 import type { Called, Tool, ToolResult, ToolWait, Unsupported } from './types.ts';
 
-/** `ours`: the text was written here, so it has no labels to declare. */
-export type Outcome = ToolResult & { code?: ErrorCode; unsupported?: Unsupported; ours?: true };
+/**
+ * `ours`: the text was written here, so it has no labels to declare. `unclear`: of a read that broke off when what it
+ * carries, such as a text for a page, may have arrived already.
+ */
+export type Outcome = ToolResult & {
+  code?: ErrorCode;
+  unsupported?: Unsupported;
+  ours?: true;
+  unclear?: true;
+};
 
 export const said = (text: string, code?: ErrorCode): Outcome => ({
   content: [{ type: 'text', text }],
@@ -58,7 +66,9 @@ export function brokenOff(e: unknown, reads: boolean): Outcome {
   if (e instanceof EffectNotApplied) return { ...refused('tool_failed', 'nothing was done'), applied: false };
   if (e instanceof Stopped) return reads ? stopped() : unknown('the owner stopped it while it ran');
   const known = e instanceof XinuError;
-  if (reads || (known && !BROKE.has(e.code))) return failure(e);
+  const isUnclear = known && (e.code === 'timeout' || e.details?.['applied'] === 'unknown');
+  if (reads) return { ...failure(e), ...(isUnclear ? { unclear: true } : {}) };
+  if (known && !BROKE.has(e.code)) return failure(e);
   return unknown(known ? e.message : 'the tool failed');
 }
 

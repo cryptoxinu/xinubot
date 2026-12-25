@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { DraftCard } from '@xinu/proto';
 import { EffectNotApplied, epochChanged } from '../../src/engine/module.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
+import { XinuError } from '../../src/errors.ts';
 import { resultsFor } from '../../src/runtime/results.ts';
 import type { StoredStep } from '../../src/runtime/context.ts';
 import type { Tool, ToolResult } from '../../src/tools/types.ts';
@@ -68,6 +69,18 @@ test('executor.outcome: what is proved not to have been done is told in the word
   const { state, result, w } = await approved(t, 'read', () => wrong('no such page'));
   assert.deepEqual([state, textIn(result ?? words(''))], ['failed', 'no such page']);
   await w.end();
+});
+
+test('executor.outcome: a read whose text may have arrived is not told as one that never was', async (t) => {
+  for (const [e, is] of [
+    [new XinuError('timeout', 'the page gave no answer in time'), 'unconfirmed'],
+    [new XinuError('tool_failed', 'the page is gone', { applied: 'unknown' }), 'unconfirmed'],
+    [new XinuError('tool_failed', 'there is no such page'), 'failed'],
+  ] as const) {
+    const { state, w } = await approved(t, 'read', () => Promise.reject(e));
+    assert.equal(state, is, e.message);
+    assert.equal((await w.end()).state, is === 'failed' ? 'succeeded' : 'outcome_unknown');
+  }
 });
 
 test('executor.outcome: an effect that was applied is told as done, whatever its tool says', async (t) => {
