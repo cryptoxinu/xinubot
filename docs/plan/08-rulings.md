@@ -3883,7 +3883,7 @@ of ours in one small container. The owner puts it on Railway, where they have a 
    again from the host after a restart.
    Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
    drops those headers.
-4. **Limits.** One copy, 128 MB, half a processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
+4. **Limits.** One copy, 96 MB, half a processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
    `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other. Somebody who
    has not proved a listed key has 10 seconds for it and one of 32 places, 8 for each address, and is answered at the pace of
    one address (20 at once, then one every 2 seconds) and of all together (60, then 5 a second); beyond that the line is
