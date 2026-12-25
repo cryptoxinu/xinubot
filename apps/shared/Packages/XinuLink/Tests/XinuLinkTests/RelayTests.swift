@@ -1,0 +1,234 @@
+import Foundation
+import Testing
+import XinuProtocol
+import XinuSigning
+import XinuSync
+
+@testable import LinkCore
+@testable import XinuLink
+
+/// Two relays, with the host on both (R-353 to R-355).
+@Suite("link.relays")
+struct RelayTests {
+  private static let free = LinkRelay(kind: .free, url: "free")
+  private static let own = LinkRelay(kind: .own, url: "own")
+  private let net = MemoryNet()
+  private let phone = LinkKeys.newSecret()
+
+  private func host(on relays: [LinkRelay] = [free, own]) async throws -> Host {
+    let host = try await Host(on: net, relay: relays[0])
+    for relay in relays.dropFirst() {
+      let place = try await net.endpoint(secret: host.secret, relay: relay, accepts: true)
+      Task { await host.forwarder.serve(place) }
+    }
+    host.forwarder.allow(AllowList(devices: [key(phone)]))
+    return host
+  }
+
+  private func way(
+    to host: Host, _ choice: LinkChoice = .auto, relays: [LinkRelay] = [own, free],
+    others: [String] = [], factor: Int = 10
+  ) -> LinkTransport {
+    LinkTransport(
+      to: LinkPlace(id: host.place.id, relays: relays), secret: phone, carrier: net, choice: choice,
+      others: others, network: Network(), clock: FastClock(factor: factor))
+  }
+
+  /// As the app does it: again until it is through.
+  private func ask(_ way: LinkTransport, _ path: String = "/bytes/1") async throws {
+    try await eventually("an answer") {
+      (try? await way.send(request("GET", path)).status) == 200
+    }
+  }
+
+  @Test("the free relay comes first, and ours is asked when that has not answered after a while")
+  func freeFirst() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let first = way(to: host)
+    try await ask(first)
+    #expect(first.state == .free && net.dialled == ["free"])
+    try await Task.sleep(for: LinkLine.second / 5)
+    #expect(net.dialled == ["free"], "ours was not needed")
+
+    net.change { $0.silentRelays = ["free"] }
+    let second = way(to: host)
+    let start = ContinuousClock.now
+    try await ask(second)
+    #expect(second.state == .own && start.duration(to: .now) >= LinkLine.second / 10)
+  }
+
+  @Test("link.only: a choice dials its own relay and no other, whatever fails")
+  func only() async throws {
+    let host = try await host()
+    defer { host.end() }
+    for (choice, relay) in [(LinkChoice.own, "own"), (.free, "free")] {
+      net.change { $0.deadRelays = [relay] }
+      let before = net.dialled.count
+      let way = way(to: host, choice, others: choice == .own ? ["free"] : [], factor: 20)
+      await #expect(throws: TransportError.unreachable) {
+        try await way.send(request("GET", "/bytes/1"))
+      }
+      #expect(way.way == .none && Set(net.dialled.dropFirst(before)) == [relay])
+      net.change { $0.deadRelays = [] }
+      try await ask(way)
+      #expect(way.way == (choice == .own ? .own : .free))
+      way.close()
+    }
+  }
+
+  @Test(
+    "link.relay_fails: 20 times a relay goes, hanging up or silent, and the other one takes over")
+  func relayFails() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    way.woke()
+    try await ask(way)
+    for round in 0..<20 {
+      let (now, other) = way.way == .free ? ("free", LinkWay.own) : ("own", LinkWay.free)
+      try await Task.sleep(for: .milliseconds(Int.random(in: 0...80)))
+      let start = ContinuousClock.now
+      if round.isMultiple(of: 2) {
+        net.change { $0.deadRelays = [now] }
+        net.cut(now)
+      } else {
+        // Nobody asks for anything. That it is dead is noticed all the same.
+        net.change { $0.silentRelays = [now] }
+      }
+      if round.isMultiple(of: 2) { try await ask(way) }
+      try await eventually("round \(round): over the other one") { way.way == other }
+      // Ten seconds of this clock (R-355), and room for a busy machine.
+      #expect(start.duration(to: .now) < .seconds(5), "round \(round)")
+      try await ask(way)
+      net.change { ($0.deadRelays, $0.silentRelays) = ([], []) }
+    }
+  }
+
+  @Test("a relay that is gone from under a connection is left, and a direct connection goes on")
+  func relayGone() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    try await ask(way)
+    net.change {
+      $0.isDirect = true
+      $0.deadRelays = ["free", "own"]
+    }
+    try await Task.sleep(for: LinkLine.gone / 2)
+    #expect(way.way == .direct)
+    try await ask(way)
+    #expect(net.dialled == ["free"])
+    net.change {
+      $0.isDirect = false
+      $0.deadRelays = ["own"]
+    }
+    net.change { $0.deadRelays = ["free"] }
+    try await eventually("it is noticed") { way.way == .none }
+    try await ask(way)
+    #expect(way.way == .own)
+  }
+
+  @Test("link.back: to the free relay at opening, without a cut in the file that is under way")
+  func back() async throws {
+    let host = try await host()
+    defer { host.end() }
+    net.change { $0.deadRelays = ["free"] }
+    let way = way(to: host)
+    try await ask(way)
+    #expect(way.way == .own)
+    net.change {
+      $0.deadRelays = []
+      $0.delay = .milliseconds(20)
+    }
+    let file = Server.bytes(40 * LinkLimits.piece)
+    let upload = Task { try await way.send(request("POST", "/sum", file)) }
+    try await eventually("it is under way") {
+      host.gateway.seen.requests.contains("POST /sum")
+    }
+    way.woke()
+    try await eventually("back on the free one") { way.way == .free }
+    #expect(try await String(decoding: upload.value.body, as: UTF8.self) == sha256Hex(file))
+    #expect(host.gateway.seen.requests.filter { $0 == "POST /sum" }.count == 1)
+    try await eventually("then ours is let go") { net.open == 1 }
+  }
+
+  @Test("link.back: every five minutes, and a free relay that takes no question is not taken")
+  func backLater() async throws {
+    let host = try await host()
+    defer { host.end() }
+    net.change { $0.deadRelays = ["free"] }
+    let way = way(to: host, factor: 400)
+    try await ask(way)
+    way.woke()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(way.way == .own)
+    net.change { $0.deadRelays = [] }
+    try await eventually("back on the free one") { way.way == .free }
+  }
+
+  @Test(
+    "link.switch: another plan is taken once its relay has answered, and until then all goes on")
+  func follow() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    try await ask(way)
+    let own = LinkPlan(choice: .own, relays: [Self.own, Self.free])
+    net.change { $0.silentRelays = ["own"] }
+    way.woke()
+    way.follow(own)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(way.way == .free, "ours does not answer yet")
+    try await ask(way)
+    net.change { $0.silentRelays = [] }
+    try await eventually("over ours") { way.way == .own }
+    way.follow(LinkPlan(choice: .auto, relays: own.relays))
+    try await eventually("back") { way.way == .free }
+    // The host has left the relay for another one.
+    let next = LinkRelay(kind: .free, url: "next")
+    let place = try await net.endpoint(secret: host.secret, relay: next, accepts: true)
+    Task { await host.forwarder.serve(place) }
+    way.follow(LinkPlan(choice: .free, relays: [next]))
+    try await eventually("on the new one") { net.dialled.last == "next" && net.open == 1 }
+  }
+
+  @Test("link.apart: a try goes over one relay, and what is open is not touched")
+  func apart() async throws {
+    let host = try await host()
+    defer { host.end() }
+    let way = way(to: host)
+    try await ask(way)
+    let plan = try #require(LinkPlan(choice: .auto, relays: [Self.own, Self.free]).only(.own))
+    let trial = way.apart(plan)
+    #expect(try await trial.send(request("GET", "/bytes/1")).status == 200)
+    #expect(net.dialled == ["free", "own"] && way.way == .free)
+    trial.close()
+    try await eventually("it is gone") { net.open == 1 }
+    try await ask(way)
+    #expect(net.dialled.count == 2)
+  }
+
+  @Test("link.moved: a host that is on none of the known relays is looked for on the others")
+  func moved() async throws {
+    let host = try await host(on: [LinkRelay(kind: .free, url: "third")])
+    defer { host.end() }
+    let way = way(to: host, relays: [Self.free], others: ["free", "second", "third"], factor: 50)
+    try await ask(way)
+    #expect(way.way == .free)
+    #expect(net.dialled.count == 3 && net.dialled.count { $0 == "free" } == 1)
+  }
+
+  @Test("a plan puts the free relay in front, and is never without a way")
+  func plans() {
+    let (free, own) = (Self.free, Self.own)
+    func ways(_ choice: LinkChoice, _ relays: [LinkRelay]) -> [LinkRelay] {
+      LinkPlan(choice: choice, relays: relays).ways
+    }
+    #expect(ways(.auto, [own, free]) == [free, own])
+    #expect(ways(.own, [free, own]) == [own])
+    #expect(ways(.free, [own, free]) == [free])
+    #expect(ways(.own, [free]) == [free])
+    #expect(ways(.unknown("later"), [own, free]) == [free, own])
+  }
+}
