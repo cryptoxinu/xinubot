@@ -50,8 +50,8 @@ struct FileView: View {
       }
     }
     // It comes only over a verified link, so it is asked for again when there is one.
-    .task(id: "\(file.blob) \(stage.host.link.isLive)") {
-      guard page == nil, hasPage else { return }
+    .task(id: "\(file.blob) \(stage.host.link.isLive) \(file.isLost)") {
+      guard page == nil, hasPage, !file.isLost else { return }
       do { page = try await FirstPage.draw(file, stage: stage, scale: displayScale) } catch {
         tooLarge = (error as? AnswerTooLarge)?.size
       }
