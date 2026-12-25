@@ -6808,22 +6808,27 @@ drawn or digital, of the owner or of anybody else.
    refusal, no lecture, no question first.
 4. **An old signature never comes back into a changed file.** Told to keep it, the bot says in one sentence that it cannot
    stand over changed text, and hands over the copy.
-5. **What may be a signature counts as one:** it is taken out and named in the answer, where it stands in a field or lies
-   over the page. For what is part of the page itself, point 8 holds.
+5. **Only what is sure is ever taken out.** What may be a signature and may be something else stays, and the answer names it
+   (point 8). Before 2026-12-25 it was taken out as well, and with it went words of the owner.
 6. **What cannot be taken out is something missing.** Where the signature is part of a picture or of the page itself, the
    bot says so and asks for a blank form.
 7. **The copy goes out only when the owner names it.** A send or an export of the form takes the form.
 
 Added on 2026-12-25, as guessing whether something on a page is a signature will never be complete:
 
-8. **Three answers, and not two.** *Signed* is what is sure: a digital signature, a field for one that is filled, a drawing or
-   a stamp at a place for a signature, or a name that is put there as programs and people do (`/s/`, `gez.`, `signed by:`),
-   on the page as well as in a field. *Not signed* is said only when every place for a signature is surely empty. *Cannot
-   tell* is all else: something near such a place that code cannot judge, such as a plain name that is part of the page, or
-   a page that is only a picture.
-9. **"Cannot tell" does not stop the work.** The copy is made, the original stays untouched, and the answer names the page
-   and the place and shows a cut-out picture of it, so that the owner sees it at a glance. It never says then that nothing
-   was signed.
+8. **Three answers, and not two,** by one rule for PDF, Word and Excel:
+   - *Sure it is signed:* a digital signature, or a caption for signing together with a real mark: a person's name behind it
+     (also `By: /s/ Name` and `gez. Name`; small letters are not sure), or a pen line or a picture at that place. Only what is
+     sure is held, and only what is sure may ever be taken out. No name found is never sure.
+   - *Surely not:* a caption with an empty line, a word of state (Pending, Required, Yes, To Follow, Ausstehend, Siehe Anlage
+     and the like in the four languages), a sentence that goes on after the caption, a name printed behind or under an empty
+     line, a company behind `Firma` in a German text.
+   - *Cannot tell* is everything between: a picture near the end of a letter or at a word for a party (Tenant, Landlord,
+     Buyer, Mieter), a name below or above the caption, a name in small letters, initials, a mark that names nobody, a page
+     that is only a picture.
+9. **"Cannot tell" does not stop the work.** The copy is made, nothing is deleted, the original stays untouched, and the
+   answer says it in one sentence, with where to look; of a PDF it also shows a cut-out picture. It never says then that
+   nothing was signed.
 10. **The owner's word counts.** "It is blank" or "nobody has signed it" settles a wrong "signed" for that file. It does not
     settle a digital signature, which is no guess.
 11. **Single pages of a signed file that nobody has changed are free,** with one line that the old signatures are still on
@@ -6831,7 +6836,8 @@ Added on 2026-12-25, as guessing whether something on a page is a signature will
     is in a field, drawn or typed over the page comes off and is named, and one that is part of the page is refused with the
     reason. A file that a bot has changed or written counts as changed, also when only a page of it is taken.
 12. **Only what was really taken out is named,** each with its kind, its words and the caption beside it. Handwriting beside
-    another caption and stamps with words of their own stay.
+    another caption and stamps with words of their own stay. A day goes only with a signature that is sure and stands beside
+   it; one that may be another day stays and is named.
 13. **Word files, decks and workbooks too:** a new copy without any part of a digital signature, in Word files
     and workbooks also with the typed or drawn one and its day taken out and its line empty. The original is not touched,
     and the answer has the same sentence.
@@ -6845,6 +6851,7 @@ judgement of the model.
 A publisher's own signature on a blank form is no signature of this kind while it allows fields to be filled; it stays or
 goes as rule 26 of L45 says.
 
-Tests: `pdf.unsigned`, `pdf.drawn`, `pdf.flattened`, `pdf.signed_or_blank`, `pdf.signed_pages`, `pdf.looks`, `pdf.over`,
+Tests: `signed.only_sure` (for every file of a corpus, what an order takes out is a part of the sure marks, and all other
+text is the same before and after), `pdf.unsigned`, `pdf.drawn`, `pdf.flattened`, `pdf.signed_or_blank`, `pdf.signed_pages`, `pdf.looks`, `pdf.over`,
 `unsign.*`, `read.signed`, `signed.unclear`, `signed.order`, `edit.signed_form` and `edit.signed_office` (L45b), and one
 everyday order in the evals of documents.
