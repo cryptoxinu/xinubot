@@ -49,7 +49,8 @@ export const BUDGETS: readonly Budget[] = [
   row('prefix.tools', 'count', atMost(20), 'ci'),
   // The product may have 7,000 (section 3). This is 15 % above what it was on 2026-12-24, 3,753 tokens, so that a
   // prompt that grows turns red long before. It is raised on purpose alone, in a commit that says what the words are for.
-  row('prefix.whole_daemon', 'tokens', atMost(4316), 'ci'),
+  // 483 more on 2026-12-25: the tools `browser` and `sign_in`, which every bot has at hand (L17).
+  row('prefix.whole_daemon', 'tokens', atMost(4799), 'ci'),
   row('prefix.changes', 'count', none, 'ci'),
   row('cache.read_share', 'ratio', atLeast(0.7), 'ci'),
   row('cost.gap_ratio', 'ratio', atMost(1.5), 'ci'),
