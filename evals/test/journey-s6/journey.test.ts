@@ -4,7 +4,7 @@ import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch, hit, post } from '../../../daemon/test/support/fake-search.ts';
 import { page, startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
-import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { type Turn, judgedAs } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
 
 const call = (name: string, args: JsonObject): Turn => ({
@@ -38,6 +38,8 @@ test('journey.S6_phase3: cache, a service that is full, a second one, X, four pa
       'The harbour was made deeper [s1] [s2], and larger ships come [s3] [s4]. People on X say so too [s6].\n' +
         'I could not read the fifth story: its site wants to see a person first.',
     ),
+    // "I could not" may be a refusal, so a model looks at it. It is none.
+    judgedAs('done'),
   ];
   const secrets = Object.fromEntries(['tavily', 'exa', 'xai-search'].map((n) => [`provider.${n}`, 'a-key']));
   const d = await wholeDaemon(t, turns, { web, secrets });

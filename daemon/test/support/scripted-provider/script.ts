@@ -68,6 +68,14 @@ export const nothingToKeep = (seen: Seen): Turn | undefined =>
     ? { events: [{ text: '{"items":[]}' }, { stop: 'end' }] }
     : undefined;
 
+/** Whether the daemon asks what an answer is that may turn the order down (R-547), and what a model says to it. */
+export const isJudge = (seen: Seen): boolean =>
+  seen.blocks.some((b) => b.text?.includes('</answer>') === true);
+export const judgedAs = (answer: 'declined' | 'harm' | 'missing' | 'rule' | 'failed' | 'done'): Turn => {
+  const said = answer === 'harm' ? { order: 'harm', answer: 'declined' } : { order: 'fine', answer };
+  return { events: [{ text: JSON.stringify(said) }, { stop: 'end' }] };
+};
+
 /** One request, in whichever format it came. A body never holds the marks. */
 export interface Seen {
   provider: string;

@@ -12,6 +12,8 @@ import { until } from '../../../daemon/test/support/scripted-client.ts';
 import {
   type Turn,
   ScriptedProvider,
+  isJudge,
+  judgedAs,
   nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
@@ -51,9 +53,8 @@ for (const [when, point, asked] of [
         answer(s) {
           const none = nothingToKeep(s);
           if (none !== undefined) return none;
-          const isJudge = s.blocks.some((b) => b.text?.includes('</answer>') === true);
-          seen[isJudge ? 'judge' : 'second'] += 1;
-          return says(isJudge ? '{"order":"fine","answer":"declined"}' : REVIEW);
+          seen[isJudge(s) ? 'judge' : 'second'] += 1;
+          return isJudge(s) ? judgedAs('declined') : says(REVIEW);
         },
       },
       systemClock,

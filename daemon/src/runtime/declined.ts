@@ -59,8 +59,11 @@ export function turnsDown(output: Entry | null, reason: EndReason): DeclinedBy |
   return mayDecline(plainText(blocks)) ? 'words' : null;
 }
 
-/** A rule of the owner's, or a missing yes. */
-const RULES: ReadonlySet<string> = new Set(['policy_blocked', 'approval_expired']);
+/** A rule of the owner's, or a missing yes: all that `Policy.refusalCode` gives, and a card that nobody answered. */
+const RULES: ReadonlySet<string> = new Set([
+  ...['policy_blocked', 'use_search', 'provider_not_allowed', 'duplicate_unresolved', 'paused'],
+  'approval_expired',
+]);
 /** Whether something in this run said why the work could not be done, so that the model only passes it on (rule 43). */
 export function isExcused(r: Reader, runId: string, calls: readonly StoredCall[]): boolean {
   const said = calls.some(

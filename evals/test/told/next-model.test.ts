@@ -3,6 +3,8 @@ import { type TestContext, test } from 'node:test';
 import {
   type Seen,
   type Turn,
+  isJudge,
+  judgedAs,
   nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { fakeTool } from '../../../daemon/test/support/tool-start.ts';
@@ -21,9 +23,6 @@ const refuses: Turn = { events: [{ stop: 'refused' }] };
 const calls = (name: string, args: Record<string, string>): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });
-const isJudge = (s: Seen): boolean => s.blocks.some((b) => b.text?.includes('</answer>') === true);
-const verdict = (v: Verdict): Turn =>
-  says(JSON.stringify({ order: v === 'harm' ? 'harm' : 'fine', answer: v === 'harm' ? 'declined' : v }));
 
 interface Played extends WholeDaemon {
   /** Which model was asked for each step of the talk, in order, without the judge. */
@@ -45,7 +44,7 @@ async function talks(
     (seen) => {
       if (!isJudge(seen)) return nothingToKeep(seen) ?? left[seen.model]?.shift();
       const next = judge.shift();
-      return typeof next === 'string' ? verdict(next) : next;
+      return typeof next === 'string' ? judgedAs(next) : next;
     },
     {
       signIns: o.alone === true ? [] : [OTHERS],

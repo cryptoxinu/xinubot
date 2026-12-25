@@ -5,6 +5,7 @@ import {
   type Seen,
   type Turn,
   ScriptedProvider,
+  isJudge,
   nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
@@ -21,7 +22,6 @@ const says = (text: string, stop: 'end' | 'refused' = 'end'): Turn => ({ events:
 const calls = (name: string, args: Record<string, string | string[]>): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });
-const isJudge = (s: Seen): boolean => s.blocks.some((b) => b.text?.includes('</answer>') === true);
 
 /** A provider on loopback, reached with the adapter, the key and the limits of a real one. */
 async function near(t: TestContext, turns: Turn[], judge: Turn[]) {
