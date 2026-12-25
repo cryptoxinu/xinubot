@@ -30,8 +30,10 @@ enum KitCopy {
         block.columns.map(\.title).joined(separator: "\t"),
         block.rows.map { row in
           let words = TableWords(block, clock)
-          return block.columns.map { words.cell(row, $0, withUnit: true) ?? "" }
-            .joined(separator: "\t")
+          return block.columns.map { column in
+            let cell = words.cell(row, column, withUnit: true) ?? ""
+            return words.lack(row, [column]).map { "\(cell) (\($0))" } ?? cell
+          }.joined(separator: "\t")
         })
     case .timeline(let block):
       lines(block.title, EventWords.all(block.events, current: block.current, clock).map(\.spoken))

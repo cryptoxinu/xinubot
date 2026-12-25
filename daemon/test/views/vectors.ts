@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import type { Json, JsonObject, LocalOp, View } from '@xinu/proto';
 import { cardBlocks, cutRows, standing } from '../../src/views/cut.ts';
-import { derive, sayMissing, sayValue } from '../../src/views/derive.ts';
+import { derive, sayLack, sayMissing, sayValue } from '../../src/views/derive.ts';
 import {
   answered,
   chosen,
@@ -322,6 +322,49 @@ const TWO = viewOf([
       { id: 'b', cells: { shop: 'Market', part: 30 } },
       { id: 'c', cells: { shop: 'Florist', cost: 300, part: 50 } },
     ],
+  },
+]);
+
+/** What is not known of a row: each sum says it, and no rule that ranks prefers the row for it. */
+const PARTS = viewOf([
+  ...every('total').map((s) => {
+    const { value, ...rest } = s as { value: { of: object } };
+    return { ...rest, value: { ...value, of: { ...value.of, block: 't' } } };
+  }),
+  { type: 'stat', id: 'best', value: { rule: 'min', of: { block: 't', field: 'total' }, show: 'name' } },
+  {
+    ...{ type: 'stat', id: 'below' },
+    value: { rule: 'count', of: { block: 't' }, where: { field: 'total', atMost: 40 } },
+  },
+  { type: 'stat', id: 'left', value: { rule: 'left', a: 100, b: 't.a.total' } },
+  { type: 'stat', id: 'whole', value: { rule: 'left', a: 100, b: 't.c.total' } },
+  {
+    ...{ type: 'table', id: 't', total: ['fees', 'total'] },
+    columns: [
+      { key: 'name', title: 'Name' },
+      { key: 'at', title: 'Day', kind: 'date' },
+      { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+      { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+      { key: 'tax', title: 'VAT, EUR', kind: 'money', unit: 'EUR' },
+      { key: 'total', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'extra'] },
+      { key: 'extra', title: 'Extra', kind: 'sum', unit: 'EUR', of: ['fees', 'tax'] },
+      { key: 'part', title: 'Part', kind: 'share', of: ['total'] },
+      { key: 'cost', title: 'Cost', kind: 'share', of: ['price'] },
+      { key: 'fit', title: 'Fit', kind: 'score', parts: [{ field: 'total', good: 'low' }] },
+    ],
+    rows: [
+      { id: 'a', cells: { name: 'a', at: '2027-03-01', price: 10, tax: 2 } },
+      { id: 'b', cells: { name: 'b', at: '2027-03-02', price: 40, fees: 5, tax: 1 } },
+      { id: 'c', cells: { name: 'c', at: '2027-03-03', price: 30, fees: 0, tax: 0 } },
+      { id: 'd', cells: { name: 'd', at: '2027-03-04', price: 5 } },
+      { id: 'e', cells: { name: 'e', at: '2027-03-05', price: 20, fees: '', tax: 'open' } },
+      { id: 'f', isTotal: true, cells: { name: 'Total', price: 105 } },
+    ],
+  },
+  { type: 'chart', id: 'bars', kind: 'bars', rows: 't', by: 'name', series: [{ name: 'T', field: 'total' }] },
+  {
+    ...{ type: 'calendar', id: 'week', kind: 'week', from: '2027-03-01', to: '2027-03-07' },
+    ...{ rows: 't', field: 'total' },
   },
 ]);
 
@@ -650,6 +693,7 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
       rows({ end: 900 }, {}, { end: 40 }),
     ]),
   },
+  { name: 'a part of a row that is not known', view: PARTS },
   {
     name: 'filters',
     view: viewOf([
@@ -799,6 +843,24 @@ const NET = viewOf([
     ],
   },
 ]);
+/** Offers of which nobody knows all: they stand below the whole ones, and no range on a card holds their numbers. */
+const OFFERS = derive(
+  viewOf([
+    {
+      ...{ type: 'table', id: 'bill' },
+      columns: [
+        { key: 'name', title: 'Name' },
+        { key: 'price', title: 'Price', kind: 'money', unit: 'EUR' },
+        { key: 'fees', title: 'Fees', kind: 'money', unit: 'EUR' },
+        { key: 'end', title: 'Total', kind: 'sum', unit: 'EUR', of: ['price', 'fees'] },
+      ],
+      rows: [60, 140, 90, 210, 30, 120].map((price, i) => ({
+        id: `r${i}`,
+        cells: { name: `Offer ${i}`, price, ...(i % 4 === 0 ? {} : { fees: 5 }) },
+      })),
+    },
+  ]),
+).view;
 const STANDING: State[] = [
   {},
   { 'bill:sort': '-end' },
@@ -856,6 +918,17 @@ export function buildVectors(): JsonObject {
         const said = sayMissing(b.value, out.view);
         return said === '' ? [] : [[b.id, said]];
       });
+      // What each sum inside a row lacks, by "block.row.column".
+      const lacks = out.view.blocks.flatMap((b) =>
+        b.type !== 'table'
+          ? []
+          : b.rows.flatMap((r, i) =>
+              b.columns.flatMap((c) => {
+                const said = sayLack(b, r.cells, c.key);
+                return said === '' ? [] : [[`${b.id}.${i}.${c.key}`, said]];
+              }),
+            ),
+      );
       return {
         name,
         view: json(view),
@@ -865,6 +938,7 @@ export function buildVectors(): JsonObject {
         faults: json(out.faults),
         said: Object.fromEntries(said) as JsonObject,
         missing: Object.fromEntries(missing) as JsonObject,
+        lacks: Object.fromEntries(lacks) as JsonObject,
       };
     }),
     sorts: SORTS.map(({ rows: list, by }) => ({ rows: list, by, is: sorted(list, by) })),
@@ -921,7 +995,7 @@ export function buildVectors(): JsonObject {
       seed,
       is: tapped(fixture(view).view, state, op, seed),
     })),
-    totals: [BILL, NET].map((view) => ({
+    totals: [BILL, NET, OFFERS].map((view) => ({
       view: json(view),
       cases: STANDING.map((state) => {
         const [block] = view.blocks;

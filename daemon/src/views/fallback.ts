@@ -1,6 +1,6 @@
 import type { Block, Value, View } from '@xinu/proto';
 import { cutRows } from './cut.ts';
-import { sayMissing, sayValue } from './derive.ts';
+import { sayLack, sayMissing, sayValue } from './derive.ts';
 import { clockOf, dayIn, dayText } from './numbers.ts';
 import { cellIn } from './operands.ts';
 import { isWorked, stateOf, textOf } from './rows.ts';
@@ -30,10 +30,8 @@ const named = (name: string | undefined, said: string): string =>
   name === undefined || name === '' ? said : said === '' ? name : `${name}: ${said}`;
 
 /** "(1 cost not known)": a sum that lacks a row says so wherever it stands. */
-const missing = (view: View, v: Value | undefined): string => {
-  const said = sayMissing(v, view);
-  return said === '' ? '' : `(${said})`;
-};
+const missing = (view: View, v: Value | undefined): string => inBrackets(sayMissing(v, view));
+const inBrackets = (said: string): string => (said === '' ? '' : `(${said})`);
 /** A count of days is another tomorrow, and these words are kept; the date it runs to is not. */
 function dateOf(view: View, v: Value): string | undefined {
   if (!isWorked(v) || v.rule !== 'until' || typeof v.a !== 'string') return undefined;
@@ -100,7 +98,7 @@ function inWords(view: View, b: Block): string[] {
           typeof v === 'boolean'
             ? `${c.title} ${v ? 'yes' : 'no'}`
             : typeof v === 'string' || typeof v === 'number'
-              ? sayValue(v, c.unit)
+              ? joined(sayValue(v, c.unit), inBrackets(sayLack(b, r.cells, c.key)))
               : '';
         return row(
           first === undefined ? '' : say(first),

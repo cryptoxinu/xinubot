@@ -469,8 +469,13 @@ import XinuProtocol
     let foot = try #require(words.foot(isNarrow: true))
     let gap = "1 cost not known"
     #expect(foot.end == "9 h 35" && foot.facts == [gap, "1,496.30 EUR cost"])
+    neverCut(gap, in: foot, letters)
+  }
+
+  /// The words are there whole on the line of facts of a card, however narrow it is.
+  private func neverCut(_ gap: String, in row: ListRowWords, _ letters: DynamicTypeSize) {
     for width in [70, 130, 190, 250, 330] as [CGFloat] {
-      let line = FactLine(facts: foot.facts, isCut: true, kept: foot.kept)
+      let line = FactLine(facts: row.facts, isCut: true, kept: row.kept)
       let alone = size(of: Text(verbatim: gap).letters(.small).wraps(), width: width, size: letters)
       #expect(size(of: line, width: width, size: letters).height >= alone.height - 0.5)
       #if os(macOS)
@@ -478,6 +483,67 @@ import XinuProtocol
         #expect(seen.contains { $0.contains(gap) }, "\(width): \(seen)")
       #endif
     }
+  }
+
+  /// Nobody knows the fees of the ferry that looks cheapest, and the bridge has none.
+  private static let ferries = """
+    {"type":"table","id":"t","total":["total"],"sort":"total","columns":[{"key":"n","title":"Ferry"},
+     {"key":"price","title":"Price","kind":"money","unit":"EUR"},
+     {"key":"fees","title":"Fees","kind":"money","unit":"EUR"},
+     {"key":"total","title":"Total","kind":"sum","unit":"EUR","of":["price","fees"]}\(score)],
+     "rows":[{"id":"a","cells":{"n":"Morning star","price":95}},
+      {"id":"b","cells":{"n":"Seagull","price":212,"fees":14}},
+      {"id":"c","cells":{"n":"Bridge","price":130,"fees":0}}]}
+    """
+  private static let score =
+    #",{"key":"fit","title":"Fit","kind":"score","parts":[{"field":"total","good":"low"}]}"#
+
+  @Test(arguments: [KitForm.page, .card]) func aRowSaysWhatItsSumLacks(form: KitForm) throws {
+    let model = KitModel(try view(Self.ferries.replacing(Self.score, with: "")))
+    guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+    let words = TableWords(
+      table, clock, model.parts(of: .table(table), in: form, clock), sort: "total")
+    // What is not known whole is not the cheapest, and stands below the others.
+    let rows = words.rows(isNarrow: form == .card, once: false).rows[0]
+    #expect(rows.map(\.id) == ["c", "b", "a"])
+    #expect(rows.map(\.end) == ["130 EUR", "226 EUR", "95 EUR"])
+    #expect(rows.map(\.kept) == [0, 0, 1])
+    #expect(rows[2].facts.first == "Fees not known")
+    // None is no part of a price.
+    #expect(rows.map(\.endNote) == [nil, "212 + 14 fees", nil])
+    #expect(rows[2].spoken(clock).contains("Fees not known"))
+    #expect(!rows[0].spoken(clock).contains("not known"))
+    let foot = try #require(words.foot(isNarrow: form == .card))
+    #expect(foot.end == "451 EUR" && foot.facts.first == "1 total not known")
+    // The table of the Mac says it under the name and with the number.
+    #expect(words.lack(table.rows[0]) == "fees not known")
+    #expect(words.both(table.rows[0], table.columns[3]).said == "95 EUR, fees not known")
+    #expect(words.both(table.rows[1], table.columns[3]).said == "226 EUR")
+    #expect(KitCopy.words(of: model, block: "t").contains("95 EUR (fees not known)"))
+  }
+
+  @Test func noRowIsBestByWhatNobodyKnows() throws {
+    let model = KitModel(try view(Self.ferries))
+    guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+    let words = TableWords(table, clock, model.parts(of: .table(table), in: .page, clock))
+    #expect(table.rows.map { words.isPick($0) } == [false, false, true])
+  }
+
+  /// On the narrowest card and with larger letters a part of a total is not drawn without what it lacks.
+  @Test(arguments: [DynamicTypeSize.large, .xLarge, .xxLarge, .xxxLarge])
+  func aPartInARowIsNeverDrawnAlone(letters: DynamicTypeSize) throws {
+    let model = KitModel(try view(Self.ferries.replacing(Self.score, with: "")))
+    guard case .table(let table)? = model.view.block("t") else { return #expect(Bool(false)) }
+    let words = TableWords(table, clock, model.parts(of: .table(table), in: .card, clock))
+    let row = words.row(table.rows[0], number: nil, isNarrow: true)
+    neverCut("Fees not known", in: row, letters)
+    #if os(macOS)
+      // The table of the Mac, where a row is no line of facts.
+      let page = KitPage(model, bot: .app) { _ in }.drawnStill(at: Self.now)
+      let seen = Seen(page.dynamicTypeSize(letters), width: 640).parts.map(\.words)
+      #expect(seen.contains { $0.contains("95 EUR, fees not known") }, "\(seen)")
+      #expect(seen.contains { $0.contains("Fees not known") }, "\(seen)")
+    #endif
   }
 
   // MARK: Time

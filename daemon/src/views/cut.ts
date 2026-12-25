@@ -1,6 +1,6 @@
 import type { Block, ListBlock, TableBlock, View } from '@xinu/proto';
 import { type Amount, amountOf, clockOf, instant, momentOf, sayAmount, sayNumber } from './numbers.ts';
-import { type Row, type State, blockRows, matches, stateOf, textOf } from './rows.ts';
+import { type Row, type State, blockRows, judged, matches, stateOf, textOf } from './rows.ts';
 import { aspect, sorted } from './local.ts';
 
 /** What a card shows of a view, and what it says of the rest (R-404, R-406). `Rules/Cut.swift` in XinuKit does the same. */
@@ -49,7 +49,7 @@ function seen(block: Block, row: Row): Seen {
   if (block.type === 'table') {
     const key = valueColumn(block);
     const column = block.columns.find((c) => c.key === key);
-    const amount = key === undefined ? null : amountOf(row[key]);
+    const amount = key === undefined ? null : amountOf(judged(block)(row)[key]);
     const unit = amount?.unit === '' ? (column?.unit ?? '') : (amount?.unit ?? '');
     return {
       ...own,
@@ -129,8 +129,11 @@ export function standing(
 ): { index: number; row: Row }[] {
   const bare = 'where' in block ? { ...block, where: undefined } : block;
   const all = (blockRows(view, bare as Block, state) ?? []).map((row, index) => ({ row, index }));
+  const judge = judged(block);
   const wheres = [(block as ListBlock).where, state[aspect(block.id, 'where')] as ListBlock['where']];
-  const stands = all.filter(({ row }) => wheres.every((w) => w === undefined || matches(row, w, state)));
+  const stands = all.filter(({ row }) =>
+    wheres.every((w) => w === undefined || matches(judge(row), w, state)),
+  );
   const isTotal = (e: { row: Row }): boolean => e.row['isTotal'] === true;
   const kept = wheres[1] === undefined ? stands : stands.filter((e) => !isTotal(e));
   const below = (list: typeof kept): typeof kept => [
@@ -149,7 +152,7 @@ export function standing(
   if (typeof by !== 'string') return kept;
   return below(
     sorted(
-      kept.map((k) => k.row),
+      kept.map((k) => judge(k.row)),
       by,
     ).flatMap((i) => kept[i] ?? []),
   );

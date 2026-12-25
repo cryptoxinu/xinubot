@@ -106,7 +106,11 @@ extension Rules {
         let value = cell.row[cell.field]
         if isEmpty(value) { return Side(missing: 1) }
         if Amount.isTooLarge(value) { throw Failed(code: .tooLarge) }
-        return Side(value, unit: unit(of: cell.field, in: cell.block))
+        var isPart = false
+        if case .table(let table) = cell.block {
+          isPart = self.isPart(table, cell.row, cell.field)
+        }
+        return Side(value, unit: unit(of: cell.field, in: cell.block), missing: isPart ? 1 : 0)
       }
       if Amount.isTooLarge(.string(name)) { throw Failed(code: .tooLarge) }
       guard Amount(.string(name)) != nil || Moment.day(.string(name)) != nil else {

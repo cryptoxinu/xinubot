@@ -142,7 +142,8 @@ extension Rules {
     throws(Failed) -> Outcome
   {
     guard let rule = w.rule else { return Outcome() }
-    let kept = kept(rows, w.where, state)
+    let stand = self.kept(rows, w.where, state, of: block)
+    let kept = stand.map(judged(block))
     let field = w.of?.field
     if let field, !rows.isEmpty, !rows.contains(where: { $0[field] != nil }) {
       throw Failed(code: .noSuchField)
@@ -169,7 +170,14 @@ extension Rules {
       return try choose(rule, given(kept), w.show, own, ordered)
     }
     guard let inOrder = rule == .change ? ordered(kept) : kept else { throw Failed(code: .noDates) }
-    let got = try amounts(given(inOrder), own)
+    // A sum counts what is known of a row, and the row as one that is not known whole.
+    let isAdded = rule == .sum || rule == .share
+    let parts = { (rows: [KitRow]) -> Int in
+      guard case .table(let table) = block else { return 0 }
+      return rows.count { isPart(table, $0, field) }
+    }
+    var got = try amounts(given(isAdded ? stand : inOrder), own)
+    if isAdded { got.missing += parts(stand) }
     switch rule {
     case .sum:
       if got.list.isEmpty, got.missing > 0 { return Outcome(missing: got.missing) }
@@ -180,7 +188,8 @@ extension Rules {
         result: .number(tidy(got.sum / Double(got.list.count))), missing: got.missing,
         unit: got.unit)
     case .share:
-      let all = try amounts(given(rows), own)
+      var all = try amounts(given(rows), own)
+      all.missing += parts(rows)
       if all.sum == 0 { return Outcome(missing: all.missing) }
       return Outcome(
         result: .number(tidy(got.sum / all.sum * 100)), missing: all.missing, unit: "%")
@@ -302,29 +311,31 @@ extension Rules {
     return all
   }
 
-  /// The columns that code fills: a share of a column, a sum of columns, a score by weights.
+  /// The columns that code fills: a share of a column, a sum of columns, a score by weights. A sum is of what is known,
+  /// and says what it lacks (`sayLack`). A share and a score need all that they stand on.
   private static func computed(
-    _ c: Column, _ table: [TableRow], _ blocks: [Block], _ state: KitState
+    _ c: Column, _ table: TableBlock, _ blocks: [Block], _ state: KitState
   ) -> [Double?]? {
-    let rows = table.map(\.cells)
-    let counted = table.filter { $0.isTotal != true }.map(\.cells)
+    let rows = table.rows.map(\.cells)
+    let judge = judged(.table(table))
+    let whole = rows.map(judge)
+    let counted = table.rows.filter { $0.isTotal != true }.map { judge($0.cells) }
     let read = { (row: JSONObject, key: String) in Amount(row[key])?.n }
     if c.kind == .sum, let keys = c.of {
       return rows.map { row in
         if keys.contains(where: { Amount.isUnread(row[$0]) }) { return nil }
-        let parts = keys.map { read(row, $0) }
-        return parts.allSatisfy { $0 == nil } ? nil : tidy(parts.reduce(0) { $0 + ($1 ?? 0) })
+        let known = keys.compactMap { read(row, $0) }
+        return known.isEmpty ? nil : tidy(known.reduce(0, +))
       }
     }
     if c.kind == .share, let key = c.of?.first {
-      let list = rows.map { read($0, key) }
-      let unread = counted.contains { Amount.isUnread($0[key]) }
-      let whole = unread ? 0 : tidy(counted.reduce(0) { $0 + (read($1, key) ?? 0) })
-      return list.map { n in n.flatMap { whole == 0 ? nil : tidy($0 / whole * 100) } }
+      let known = counted.compactMap { read($0, key) }
+      let all = known.count < counted.count ? 0 : tidy(known.reduce(0, +))
+      return whole.map { row in read(row, key).flatMap { all == 0 ? nil : tidy($0 / all * 100) } }
     }
     guard c.kind == .score, let asked = c.parts else { return nil }
     let parts = asked.map { p in
-      let list = rows.map { read($0, p.field) }
+      let list = whole.map { read($0, p.field) }
       let known = counted.compactMap { read($0, p.field) }
       let (low, high) = (known.min() ?? 0, known.max() ?? 0)
       var weight = p.weight ?? 1
@@ -357,7 +368,7 @@ extension Rules {
   {
     var table = table
     for column in table.columns {
-      guard let values = computed(column, table.rows, blocks, state) else { continue }
+      guard let values = computed(column, table, blocks, state) else { continue }
       // A part of the whole and a mark are said of a row, and not of a total of rows.
       for i in table.rows.indices where column.kind == .sum || table.rows[i].isTotal != true {
         table.rows[i].cells[column.key] = values[i].flatMap {
@@ -399,7 +410,7 @@ extension Rules {
     }
     guard case .chart(var b) = block, b.rows != nil, let by = b.by else { return block }
     let from = view.block(b.rows).flatMap { view.counted($0, state: state) } ?? []
-    let rows = (inTime(from) ?? from).filter { !isEmpty($0[by]) }
+    let rows = (inTime(from) ?? from).filter { !isEmpty($0[by]) }.map(judged(view.block(b.rows)))
     b.x = rows.map { text($0[by]) }
     for i in b.series.indices {
       guard let field = b.series[i].field else { continue }

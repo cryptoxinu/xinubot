@@ -10,7 +10,18 @@ import {
   tidy,
 } from './numbers.ts';
 import type { Report } from './report.ts';
-import { type Row, blockRows, countedRows, flat, fold, isEmpty, isWorked, same, textOf } from './rows.ts';
+import {
+  type Row,
+  blockRows,
+  countedRows,
+  flat,
+  fold,
+  isEmpty,
+  isWorked,
+  judged,
+  same,
+  textOf,
+} from './rows.ts';
 import { workedAt } from './sums.ts';
 import { isPlainTotal } from './total-names.ts';
 import { agrees, isComplete, nameOf } from './total-rows.ts';
@@ -35,7 +46,7 @@ function columnsOf(view: View): Column[] {
   const lacks = view.blocks.some((b) => b.type === 'left_out');
   return view.blocks.flatMap((b): Column[] => {
     if (b.type !== 'list' && b.type !== 'table') return [];
-    const rows = countedRows(view, b) ?? [];
+    const rows = (countedRows(view, b) ?? []).map(judged(b));
     const totals = b.rows.filter((r) => r.isTotal === true).map(flat);
     const named = (r: Row): boolean => isPlainTotal(textOf(r[nameOf(b, r)]));
     const complete = isComplete(b) && !lacks && rows.length > 1 && !rows.some(named);

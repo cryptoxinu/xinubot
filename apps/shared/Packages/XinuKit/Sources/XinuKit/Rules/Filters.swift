@@ -53,9 +53,12 @@ extension Rules {
     return chosen.isEmpty || chosen.contains { same(v, $0) }
   }
 
-  static func kept(_ rows: [KitRow], _ filter: Filter?, _ state: KitState) -> [KitRow] {
+  static func kept(
+    _ rows: [KitRow], _ filter: Filter?, _ state: KitState, of block: Block?
+  ) -> [KitRow] {
     guard let filter else { return rows }
-    return rows.filter { matches($0, filter, state) }
+    let judge = judged(block)
+    return rows.filter { matches(judge($0), filter, state) }
   }
 
   /// The order of rows by a field; "-" before it puts the largest first. What has no value stands last.

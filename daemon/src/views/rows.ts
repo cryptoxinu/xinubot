@@ -40,7 +40,8 @@ export function rowsOf(view: View, id: string): Row[] | null {
 /** The rows that rules read: those of the block without the totals among them (R-405). */
 export function countedRows(view: View, block: Block, state: State = stateOf(view)): Row[] | null {
   if (block.type !== 'list' && block.type !== 'table') return blockRows(view, block, state);
-  return keptRows(block.rows.filter((r) => r.isTotal !== true).map(flat), block.where, state);
+  const rows = block.rows.filter((r) => r.isTotal !== true).map(flat);
+  return keptRows(rows, block.where, state, block);
 }
 
 /** Every row of a block as it is drawn. */
@@ -48,7 +49,7 @@ export function blockRows(view: View, block: Block, state: State = stateOf(view)
   switch (block.type) {
     case 'list':
     case 'table':
-      return keptRows(block.rows.map(flat), block.where, state);
+      return keptRows(block.rows.map(flat), block.where, state, block);
     case 'timeline':
       return block.events.map(flat);
     case 'calendar':
@@ -94,7 +95,7 @@ function calendarRows(view: View, block: CalendarBlock, state: State): Row[] {
       ? (block.events ?? block.values ?? []).map(flat)
       : from.type === 'calendar'
         ? (from.events ?? []).map(flat)
-        : (countedRows(view, from, state) ?? []);
+        : (countedRows(view, from, state) ?? []).map(judged(from));
   const [first, last] = block.kind === 'day' ? [block.day, block.day] : [block.from, block.to];
   const [low, high] = [momentOf(first)?.day, momentOf(last)?.day];
   return all.filter((r) => {
@@ -161,8 +162,48 @@ export function matches(row: Row, f: Filter, state: State): boolean {
   return wanted.length === 0 || wanted.some((x) => same(v, x));
 }
 
-export const keptRows = (rows: Row[], where: Filter | undefined, state: State): Row[] =>
-  where === undefined ? rows : rows.filter((r) => matches(r, where, state));
+export function keptRows(rows: Row[], where: Filter | undefined, state: State, block?: Block): Row[] {
+  if (where === undefined) return rows;
+  const judge = judged(block);
+  return rows.filter((r) => matches(judge(r), where, state));
+}
+
+/**
+ * The columns that a sum inside a row does not know: an empty cell is not known, and never 0 (R-405). A sum of sums
+ * lacks what these lack.
+ */
+export function lackedIn(
+  block: Block | undefined,
+  row: Row,
+  key: string,
+  above: readonly string[] = [],
+): string[] {
+  if (block?.type !== 'table' || above.includes(key)) return [];
+  const column = block.columns.find((c) => c.key === key);
+  const of = column?.kind === 'sum' ? (column.of ?? []) : [];
+  const lacked = new Set(of.flatMap((k) => lackedIn(block, row, k, [...above, key])));
+  return lacked.size === 0 && amountOf(row[key]) === null ? [key] : [...lacked];
+}
+
+/** Whether a number in a row is the sum of only a part of what it is of. */
+export const isPart = (block: Block | undefined, row: Row, key: string): boolean =>
+  block?.type === 'table' &&
+  block.columns.some((c) => c.key === key && c.kind === 'sum' && c.of !== undefined) &&
+  !isEmpty(row[key]) &&
+  lackedIn(block, row, key).length > 0;
+
+/**
+ * A row as it is ranked, filtered and drawn by its numbers: a sum that lacks a part stands there like an empty cell, or
+ * a row would win by what nobody knows of it. Only a sum over the rows still counts it, and says that it is not whole.
+ */
+export function judged(block: Block | undefined): (row: Row) => Row {
+  const sums = block?.type === 'table' ? block.columns.filter((c) => c.kind === 'sum') : [];
+  if (sums.length === 0) return (row) => row;
+  return (row) => {
+    const parts = sums.filter((c) => isPart(block, row, c.key));
+    return parts.length === 0 ? row : { ...row, ...Object.fromEntries(parts.map((c) => [c.key, null])) };
+  };
+}
 
 export const refName = (of: RowsRef): string => of.block ?? of.source ?? '';
 

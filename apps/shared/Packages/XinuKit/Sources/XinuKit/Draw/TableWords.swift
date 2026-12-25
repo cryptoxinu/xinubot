@@ -164,9 +164,17 @@ struct TableWords {
   /// A cell as it stands under its head, and as it is said to somebody who does not see the head. Only money leaves its
   /// unit to the head, so all else is written once.
   func both(_ row: TableRow, _ column: Column) -> (seen: String?, said: String?) {
-    let seen = cell(row, column, withUnit: false)
-    if let seen, isUnsaid(row, column) { return (seen, "\(seen), \(KitWords.noCurrency)") }
-    return (seen, Said.isMoney(column.unit) ? cell(row, column, withUnit: true) : seen)
+    guard let seen = cell(row, column, withUnit: false) else { return (nil, nil) }
+    let whole = Said.isMoney(column.unit) ? cell(row, column, withUnit: true) : seen
+    let said = [
+      whole, isUnsaid(row, column) ? KitWords.noCurrency : nil, lack(row, [column]),
+    ]
+    return (seen, said.compactMap(\.self).joined(separator: ", "))
+  }
+
+  /// "fees not known": what a sum inside the row lacks. It stands wherever the sum does, and nothing cuts it.
+  func lack(_ row: TableRow, _ columns: [Column]? = nil) -> String? {
+    Rules.sayLack(block, row.cells, (columns ?? block.columns).map(\.key))
   }
 
   private func said(_ number: Double, _ column: Column, unit own: String? = nil, withUnit: Bool)
@@ -348,7 +356,9 @@ struct TableWords {
     }.compactMap { column in
       fact(row, column)
     }
-    rest += [read(row)].compactMap(\.self)
+    let lack = lack(row, block.columns.filter { $0 == last || !used.contains($0.key) })
+    words.kept = lack == nil ? 0 : 1
+    rest = [lack].compactMap(\.self) + rest + [read(row)].compactMap(\.self)
     words.facts = rest.enumerated().map { $0 == 0 ? $1.begun : $1 }
     words.detail = rest.isEmpty ? nil : words.facts.joined(separator: " · ")
     return words
@@ -405,7 +415,7 @@ struct TableWords {
   /// "198 + 14 fees", and nothing where all is in one price.
   private func parts(_ row: TableRow, _ of: [String]) -> String? {
     let columns = of.compactMap { key in block.columns.first { $0.key == key } }
-    let known = columns.filter { row.cells[$0.key]?.double != nil }
+    let known = columns.filter { (row.cells[$0.key]?.double ?? 0) != 0 }
     guard known.count > 1 else { return nil }
     return known.enumerated().compactMap { place, column in
       cell(row, column, withUnit: false).map {

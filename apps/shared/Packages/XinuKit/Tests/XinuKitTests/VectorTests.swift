@@ -80,6 +80,8 @@ private struct Vectors: Decodable {
     let said: [String: String]
     /// How many rows a number does not hold, in words, where there are any.
     let missing: [String: String]
+    /// What each sum inside a row lacks, by "block.row.column".
+    let lacks: [String: String]
   }
   struct SortCase: Decodable {
     let rows: [KitRow]
@@ -226,6 +228,15 @@ struct VectorTests {
           Rules.sayMissing(stat.value, in: view) == c.missing[stat.id] ?? "", "\(c.name) \(stat.id)"
         )
       }
+      var lacks: [String: String] = [:]
+      for case .table(let table) in view.blocks {
+        for (i, row) in table.rows.enumerated() {
+          for column in table.columns {
+            lacks["\(table.id).\(i).\(column.key)"] = Rules.sayLack(table, row.cells, [column.key])
+          }
+        }
+      }
+      #expect(lacks == c.lacks, "\(c.name)")
     }
   }
 

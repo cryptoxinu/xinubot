@@ -69,7 +69,7 @@ extension Rules {
     if case .table(let table) = block {
       let key = valueColumn(table)
       seen.name = text(table.columns.first.flatMap { row[$0.key] })
-      seen.value = key.flatMap { Amount(row[$0]) }
+      seen.value = key.flatMap { Amount(judged(block)(row)[$0]) }
       if seen.value?.unit == "" {
         seen.value?.unit = table.columns.first { $0.key == key }?.unit ?? ""
       }
@@ -144,8 +144,9 @@ extension Rules {
     }
     let tapped = filter(state[key(block.id, .where)])
     let wheres = [own, tapped].compactMap(\.self)
+    let judge = judged(block)
     let kept = (view.rows(of: bare, state: state) ?? []).enumerated().map { (index: $0, row: $1) }
-      .filter { entry in wheres.allSatisfy { matches(entry.row, $0, state) } }
+      .filter { entry in wheres.allSatisfy { matches(judge(entry.row), $0, state) } }
       .filter { tapped == nil || !isTotal($0.row) }
     let below = { (list: [(index: Int, row: KitRow)]) in
       list.filter { !isTotal($0.row) } + kept.filter { isTotal($0.row) }
@@ -158,7 +159,7 @@ extension Rules {
       return below(kept.sorted { (place($0), $0.index) < (place($1), $1.index) })
     }
     guard let field = state[key(block.id, .sort)]?.text ?? by else { return kept }
-    return below(sorted(kept.map(\.row), by: field).map { kept[$0] })
+    return below(sorted(kept.map { judge($0.row) }, by: field).map { kept[$0] })
   }
 
   /// The first row that is not over: by its state, else by the clock where rows have a time.

@@ -52,6 +52,10 @@ enum KitWords {
       ? String(localized: "1 \(thing) not known")
       : String(localized: "\(thing) not known for \(count)")
   }
+  /// "fees, tax not known".
+  static func notKnown(_ things: [String]) -> String {
+    String(localized: "\(things.joined(separator: ", ")) not known")
+  }
   static var noCurrency: String { String(localized: "currency not known") }
   static var next: String { String(localized: "Next") }
   static var again: String { String(localized: "Again") }
