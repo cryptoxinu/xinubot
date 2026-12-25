@@ -71,17 +71,17 @@ function lapsedAt(r: Reader, profile: string): number | null {
   return row === undefined ? null : (JSON.parse(String(row['value'])) as number);
 }
 
-/** Whether a plan-only billing statement for this provider was signed strictly after `after`. */
+/**
+ * Whether a plan-only billing statement for this provider was signed strictly after `after`. Read through
+ * `itemsInForce`, the one sanctioned reader of the policy table, so the statement's signature is checked and no code
+ * outside `signed-items.ts` queries the policy table directly.
+ */
 function reSignedAfter(r: Reader, provider: string, after: number): boolean {
-  const row = r
-    .prepare(
-      `SELECT max(created_at) AS at FROM policy_items
-       WHERE kind = 'provider_entry' AND key LIKE ? AND state = 'in_force'
-         AND json_extract(value, '$.billing.plan') = 1 AND json_extract(value, '$.billing.overage') = 0`,
-    )
-    .get([`%/${provider}`]);
-  const at = row?.['at'];
-  return typeof at === 'number' && at > after;
+  return itemsInForce(r, 'provider_entry').some((e) => {
+    if (e.trust !== 'in_force' || !e.key.endsWith(`/${provider}`) || e.since <= after) return false;
+    const billing = (e.value as { billing?: SignedBilling } | null)?.billing;
+    return billing?.plan === true && billing.overage === false;
+  });
 }
 
 /** The refusing default: nothing signed, so the lane cannot prove the turn stays on the plan. */

@@ -172,10 +172,10 @@ transport and a fake executor in a test drive a turn end to end.
 | `runtimes/claude-plan/<account>/settings/` | the settings files the daemon writes (lockdown); the login lives here, written and read only by Claude Code | content |
 | `runtimes/claude-plan/sessions/<threadId>/` | `work/` (empty working folder, the child's `cwd`), `session.json` (a `RuntimeSession`, no secrets) | content |
 
-## The plan sign-in seam (how a `plan_login` account is created — L40 owns the UI)
+## The plan sign-in seam (how a `plan_login` account is created; L40 owns the UI)
 
 Nothing in this lane creates a `plan_login` account; it only *serves* one (the login route, admission, billing). The
-owner adds one **where every other sign-in is added** — L40's profile store, reconciled from the Mac's home files by
+owner adds one **where every other sign-in is added**: L40's profile store, reconciled from the Mac's home files by
 `src/bots/rights-change.ts`, the same path that already writes a provider sign-in's `accounts` row and its signed
 `provider_entry`. A plan sign-in is that same shape with two differences, and nothing new in the schema:
 
@@ -184,7 +184,7 @@ owner adds one **where every other sign-in is added** — L40's profile store, r
   owner names on the login route and what keys the login folder and the breaker; its **label** is the account's name.
 - **The signed `provider_entry`** carries the billing statement this lane reads: a `billing` object
   `{ plan: true, overage: false }` (L39-A7 / LN-4). It is signed by the owner exactly as every other `provider_entry`
-  is signed — same diff, same approval key, same host confirmation — so the trust model treats it identically.
+  is signed (same diff, same approval key, same host confirmation), so the trust model treats it identically.
 
 The two existing seams already consume this shape, so L40 only has to produce it:
 
@@ -330,8 +330,8 @@ A login swapped **between runs** (each a fresh runtime) lapses the plan billing,
 plan-only statement is signed anew (`billing.test` `lapse_sticky`, LN-23). A sign-in is lost for the account, not one
 talk, so a second talk raises no second card and either talk clears the one card (`whole-daemon.test` LN-7). The cheap
 per-start install check self-heals a benign stat drift by confirming with the full content digest and rewriting the
-record, while a content edit still fails the hash (`install.test` `fast_check_heals`, LN-30). The two fallback guards —
-a limit after a tool ran, or after words were shown — end the run and never restart on the next model (`handover.test`
+record, while a content edit still fails the hash (`install.test` `fast_check_heals`, LN-30). The two fallback guards, a
+limit after a tool ran or after words were shown, end the run and never restart on the next model (`handover.test`
 LN-32).
 
 ## Security requirements
@@ -364,7 +364,7 @@ LN-32).
 | Idle stop; cold-start limit | 10 minutes; 30 seconds then `provider_error` |
 | Approval wait before `needs_approval` | 45 seconds (as L32 rule 11) |
 | `trains` for `claude-plan` | `unknown` until the owner signs it `no` |
-| Which `claude` program | the pinned install's own native program: the file `claude` in this Mac's platform package (`@anthropic-ai/claude-agent-sdk-<platform>`), named to the owner by the login route — **not** the library `sdk.mjs`, which the lane imports to drive the SDK (LN-3). Pinned and version-checked each start |
+| Which `claude` program | the pinned install's own native program: the file `claude` in this Mac's platform package (`@anthropic-ai/claude-agent-sdk-<platform>`), named to the owner by the login route, **not** the library `sdk.mjs`, which the lane imports to drive the SDK (LN-3). Pinned and version-checked each start |
 | Prefix delivery | our own `systemPrompt` string; `excludeDynamicSections` not used (we build the whole prefix) |
 
 ## SDK API verified (part 2)
