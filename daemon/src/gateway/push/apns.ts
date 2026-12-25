@@ -12,9 +12,13 @@ export const APPLE: Readonly<Record<string, string>> = {
 };
 /** Apple takes a token for an hour and wants a new one at most every 20 minutes. */
 const TOKEN_MS = 45 * 60_000;
+const RENEW_MS = 20 * 60_000;
 const ANSWER_MS = 20_000;
-/** A connection that nothing used for so long is closed. */
-const IDLE_MS = 5 * 60_000;
+/**
+ * A connection that nothing used for so long is closed. Its other end can be gone without a word, and what goes into such
+ * a one is lost, as an unclear end counts as sent.
+ */
+const IDLE_MS = 60_000;
 const MAX_ANSWER = 4096;
 /** A push is at most this large, whole. */
 export const MAX_PAYLOAD = 4096;
@@ -62,18 +66,27 @@ export interface ApnsRequest {
 }
 /**
  * `gone`: this address is no device any more. `again`: not now, and not before `after` milliseconds. `refused`: never
- * in this form. `unknown`: the connection broke off after the request went out.
+ * in this form. `unknown`: the connection broke off after the request went out. `about`: it is not this push that Apple
+ * minds, but the key of the account, or the build of the app.
  */
 export type ApnsAnswer =
   | { was: 'taken' }
   | { was: 'gone'; since?: number }
-  | { was: 'again'; after?: number; reason: string }
-  | { was: 'refused'; reason: string }
+  | { was: 'again'; after?: number; reason: string; about?: 'key' }
+  | { was: 'refused'; reason: string; about?: 'app' }
   | { was: 'unknown' };
 
 interface Held {
   s: ClientHttp2Session;
   idle: { cancel(): void } | null;
+  /** When it was last used, by the time of day: a timer stands still while the Mac sleeps. */
+  used: number;
+}
+interface Token {
+  text: string;
+  at: number;
+  /** The key it was made with. */
+  by: string;
 }
 const b64 = (v: JsonObject): string => Buffer.from(JSON.stringify(v)).toString('base64url');
 
@@ -84,7 +97,10 @@ export class Apns {
   readonly #origins: Readonly<Record<string, string>>;
   readonly #ca: string | undefined;
   readonly #sessions = new Map<string, Held>();
-  #token: { text: string; at: number } | null = null;
+  #token: Token | null = null;
+  /** The new token that is being made. All who need one wait for the same. */
+  #making: Promise<string> | null = null;
+  #renewed = Number.NEGATIVE_INFINITY;
 
   constructor(o: {
     clock: Clock;
@@ -98,12 +114,19 @@ export class Apns {
     this.#ca = o.apple?.ca;
   }
 
+  /** Whether there is a key that can sign. Throws a sentence for the owner when there is none. Nothing goes out. */
+  async ready(): Promise<void> {
+    await this.#bearer();
+  }
+
+  /** Throws only without a key. */
   async send(q: ApnsRequest): Promise<ApnsAnswer> {
-    const first = await this.#once(q);
+    const token = await this.#bearer();
+    const first = await this.#once(q, token);
     if (first.status !== 403) return this.#read(first);
-    // A token can be out of date though we think it is not. It is made anew once.
-    this.#token = null;
-    return this.#read(await this.#once(q));
+    // A token can be out of date though we think it is not. It is made anew once, for all that were refused with it.
+    const newer = await this.#bearer(token).catch(() => token);
+    return this.#read(newer === token ? first : await this.#once(q, newer));
   }
 
   close(): void {
@@ -124,27 +147,45 @@ export class Apns {
     )
       return { was: 'gone', ...(since === undefined ? {} : { since }) };
     if (status === null) return { was: 'unknown' };
-    if (status === 0 || status === 429 || status >= 500 || status === 403)
+    if (status === 403) return { was: 'again', reason, about: 'key' };
+    if (status === 0 || status === 429 || status >= 500)
       return { was: 'again', reason, ...(after === undefined ? {} : { after }) };
-    return { was: 'refused', reason };
+    return { was: 'refused', reason, ...(reason.includes('Topic') ? { about: 'app' as const } : {}) };
   }
 
-  async #bearer(): Promise<string> {
+  /** The token to go out with; `refused` is one that Apple has just not taken. */
+  #bearer(refused?: string): Promise<string> {
     const now = this.#clock.now();
     const t = this.#token;
-    if (t !== null && now - t.at < TOKEN_MS && now >= t.at) return t.text;
+    if (t !== null && t.text !== refused && now - t.at < TOKEN_MS && now >= t.at)
+      return Promise.resolve(t.text);
+    this.#making ??= this.#make(refused !== undefined).finally(() => (this.#making = null));
+    return this.#making;
+  }
+
+  async #make(isRefused: boolean): Promise<string> {
     const { keyId, teamId, key } = await this.#key();
+    const [now, by, old] = [this.#clock.now(), `${teamId}.${keyId}`, this.#token];
+    // A new one of the same key too soon after the last would be refused for that alone.
+    if (isRefused && old?.by === by && now - this.#renewed < RENEW_MS) return old.text;
+    if (isRefused) this.#renewed = now;
     const said = `${b64({ alg: 'ES256', kid: keyId })}.${b64({ iss: teamId, iat: Math.floor(now / 1000) })}`;
     const signature = sign('sha256', Buffer.from(said), { key, dsaEncoding: 'ieee-p1363' });
-    this.#token = { text: `${said}.${signature.toString('base64url')}`, at: now };
-    return this.#token.text;
+    const text = `${said}.${signature.toString('base64url')}`;
+    this.#token = { text, at: now, by };
+    return text;
   }
 
   #session(origin: string): ClientHttp2Session {
     const there = this.#sessions.get(origin);
-    if (there !== undefined && !there.s.closed && !there.s.destroyed) return there.s;
+    const now = this.#clock.now();
+    if (there !== undefined && !there.s.closed && !there.s.destroyed) {
+      if (Math.abs(now - there.used) < IDLE_MS) return there.s;
+      there.idle?.cancel();
+      there.s.close();
+    }
     const s = connect(origin, this.#ca === undefined ? {} : { ca: this.#ca });
-    const held: Held = { s, idle: null };
+    const held: Held = { s, idle: null, used: now };
     const drop = (): void => {
       if (this.#sessions.get(origin) === held) this.#sessions.delete(origin);
     };
@@ -161,16 +202,17 @@ export class Apns {
     const held = this.#sessions.get(origin);
     if (held === undefined) return;
     held.idle?.cancel();
+    held.used = this.#clock.now();
     held.idle = this.#clock.setTimer(IDLE_MS, () => held.s.close());
   }
 
-  async #once(q: ApnsRequest): Promise<Raw> {
+  async #once(q: ApnsRequest, token: string): Promise<Raw> {
     const origin = Object.hasOwn(this.#origins, q.environment) ? this.#origins[q.environment] : undefined;
     if (origin === undefined) return { status: 400, reason: 'no such environment' };
-    const authorization = `bearer ${await this.#bearer()}`;
+    const authorization = `bearer ${token}`;
     const session = this.#session(origin);
+    let isSent = false;
     const work = new Promise<Raw>((resolve) => {
-      let isSent = false;
       const headers = {
         ...{ ':method': 'POST', ':path': `/3/device/${encodeURIComponent(q.token)}`, authorization },
         ...{ 'apns-id': q.id, 'apns-topic': q.topic, 'apns-push-type': q.type },
@@ -218,7 +260,7 @@ export class Apns {
       return await withDeadline(this.#clock, ANSWER_MS, work, late);
     } catch {
       this.#sessions.get(origin)?.s.destroy();
-      return { status: null, reason: 'no answer' };
+      return isSent ? { status: null, reason: 'no answer' } : { status: 0, reason: 'no connection' };
     } finally {
       this.#rest(origin);
     }

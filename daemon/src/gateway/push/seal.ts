@@ -21,6 +21,18 @@ export interface SealWith {
   nonce: Uint8Array;
 }
 
+/** Whether a phone gave a key that something can be sealed for. */
+export function isPushKey(text: string): boolean {
+  const point = Buffer.from(text, 'base64url');
+  if (point.length !== POINT || point[0] !== 4) return false;
+  try {
+    publicOf(point);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Seals the words of a push for one device. Each push has a key of its own, so nothing the daemon keeps opens it again,
  * and the device's id is part of the key, so a box for one pairing opens in no other.
@@ -32,7 +44,7 @@ export function seal(
   using: SealWith = { secret: ephemeral(), nonce: randomBytes(12) },
 ): PushSealed {
   const device = Buffer.from(to.pushKey, 'base64url');
-  if (device.length !== POINT || device[0] !== 4)
+  if (!isPushKey(to.pushKey))
     throw new XinuError('invalid_argument', 'the push key of the device is no P-256 point');
   const own = createECDH(CURVE);
   own.setPrivateKey(using.secret);

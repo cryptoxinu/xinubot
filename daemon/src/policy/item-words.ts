@@ -1,4 +1,5 @@
 import type { Json } from '@xinu/proto';
+import { modelName, vendorName } from '../models/names.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -11,8 +12,50 @@ const list = (v: Json): string =>
         .join(', ')
     : '';
 
-const SETTINGS: Readonly<Record<string, string>> = {
-  ...{ allow: 'allowed', always_ask: 'always asks you', block: 'never' },
+const and = (words: string[]): string =>
+  words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1) ?? ''}`;
+const upper = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
+
+/** What a bot may do or not, after "may". "your" takes the space with it: "in your personal calendar". */
+const ACTS: Readonly<Record<string, string>> = {
+  'browser.act': 'act on websites',
+  'browser.download': 'download files',
+  'calendar.*': 'read and change your calendar',
+  'calendar.create': 'create events in your calendar',
+  'calendar.update': 'change events in your calendar',
+  'calendar.delete': 'delete events in your calendar',
+  'calendar.respond': 'answer invitations',
+  'draft_message.send': 'send messages for you',
+  'files_write.*': 'write files',
+  'files_write.write': 'write files',
+  'files_write.edit': 'change files',
+  'files_write.move': 'move files',
+  'files_write.trash': 'put files in the Trash',
+  'mail.archive': 'archive your mail',
+  'mail.label': 'label your mail',
+  'notes.create': 'create notes',
+  'notes.append': 'add to your notes',
+  'reminders.create': 'create reminders',
+  'reminders.update': 'change your reminders',
+  'schedule.create': 'create automations',
+  'schedule.update': 'change automations',
+  'schedule.enable': 'switch on automations',
+  'shell.*': 'run commands on your Mac',
+  'shell.run': 'run commands on your Mac',
+  'sign_in.*': 'sign in to your accounts',
+  'slack.react': 'react in Slack',
+  'web_fetch.*': 'open web addresses',
+  'web_fetch.fetch': 'open web addresses',
+  'web_search.*': 'search the web',
+  'web_search.search': 'search the web',
+};
+const actOf = (name: string): string | undefined => ACTS[name] ?? ACTS[`${name}.*`];
+
+/** Each with what follows it: "Poppy may create events in your personal calendar". */
+const SETTINGS: Readonly<Record<string, (who: string, act: string) => string>> = {
+  allow: (who, act) => `${who} may ${act} without asking`,
+  always_ask: (who, act) => `${who} needs your OK each time to ${act}`,
+  block: (who, act) => `${who} may never ${act}`,
 };
 const LIMITS: Readonly<Record<string, string>> = {
   day: 'In a day, all together',
@@ -37,9 +80,16 @@ function setting(key: string, value: Json): string {
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');
   const who = bot === '*' ? 'Every bot' : named(bot);
-  const where = space === '*' || space === '' ? '' : ` in ${named(space)}`;
   const answer = typeof value === 'string' ? SETTINGS[value] : undefined;
-  return `${who}${where}, ${effectWords(name)}: ${answer ?? said(value)}`;
+  if (answer === undefined)
+    return `${who}${space === '*' ? '' : ` in ${named(space)}`}, ${name}: ${said(value)}`;
+  const act = actOf(name) ?? `use ${effectWords(name)}`;
+  if (space === '*' || space === '') return answer(who, act);
+  const mine = /\byour (?=calendar|mail|notes|reminders|accounts)/;
+  return answer(
+    who,
+    mine.test(act) ? act.replace(mine, `your ${named(space)} `) : `${act} in ${upper(named(space))}`,
+  );
 }
 
 function limit(key: string, value: Json): string {
@@ -69,8 +119,13 @@ function provider(key: string, value: Json): string {
   const names = Array.isArray(models)
     ? (models as { model?: unknown }[]).flatMap((m) => (typeof m.model === 'string' ? [m.model] : []))
     : [];
-  const which = names.length === 0 ? '' : ` (${names.join(', ')})`;
-  return `${named(space)} may use ${slug}${which}${trains === 'no' ? '' : '. Nothing private goes there'}`;
+  const which = names.length === 0 ? '' : `, with ${and([...new Set(names)].map(modelName))}`;
+  const vendor = vendorName(slug);
+  const privacy =
+    trains === 'no'
+      ? `You confirm that ${vendor} does not train on what you send`
+      : `Nothing private goes to ${vendor}`;
+  return `${vendor} may answer in ${upper(named(space))}${which}. ${privacy}`;
 }
 
 const KINDS: Readonly<Record<string, (key: string, value: Json) => string>> = {
@@ -83,11 +138,13 @@ const KINDS: Readonly<Record<string, (key: string, value: Json) => string>> = {
  */
 export function itemWords(kind: string, key: string, value: Json): string {
   const words = KINDS[kind]?.(key, value) ?? (typeof value === 'string' ? value : named(key));
-  return words.charAt(0).toUpperCase() + words.slice(1);
+  return upper(words);
 }
 
-/** `mail.send`: "mail, send". */
+/** `shell.run`: "run commands on your Mac". One that nobody gave words is named as it is: `post.send` is "post, send". */
 export function effectWords(name: string): string {
+  const act = ACTS[name];
+  if (act !== undefined) return act;
   const [tool = '', operation = ''] = name.split('.');
   return operation === '' || operation === '*' ? named(tool) : `${named(tool)}, ${named(operation)}`;
 }

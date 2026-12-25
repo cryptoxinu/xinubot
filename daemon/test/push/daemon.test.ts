@@ -111,8 +111,14 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
   assert.deepEqual(await signIns(), []);
   await give('provider.anthropic');
   assert.deepEqual(await signIns(), ['anthropic Anthropic ok']);
+  // From here on the vendor is the one on this machine, as another key is tried there before it takes the place of the first.
   d.store.tx((tx) =>
-    tx.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE label = 'Anthropic'").run([]),
+    tx
+      .prepare(
+        `UPDATE accounts SET state = 'needs_sign_in', config = json_set(config, '$.provider.baseUrl', ?)
+         WHERE label = 'Anthropic'`,
+      )
+      .run([d.server.baseUrl('anthropic')]),
   );
   await give('provider.anthropic');
   // One whose address nobody said cannot be asked, so its key alone makes nothing.
@@ -128,6 +134,10 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
   const { pending } = (await d.phone.call('GET', '/policy')) as unknown as { pending: { words: string[] }[] };
   assert.deepEqual(
     pending.map((p) => p.words),
-    [['Personal may use anthropic (some-model)']],
+    [
+      [
+        'Anthropic may answer in Personal, with Some Model. You confirm that Anthropic does not train on what you send',
+      ],
+    ],
   );
 });

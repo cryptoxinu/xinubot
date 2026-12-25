@@ -10,6 +10,7 @@ import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import type { Parts } from '../parts.ts';
+import { isPushKey } from '../push/seal.ts';
 
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
 export function mountDevices(p: Parts): void {
@@ -94,6 +95,8 @@ export function mountDevices(p: Parts): void {
   mount<RouteInput<PushRequest>, object>('POST /push/register', {
     handle(t, { body }, c) {
       const { kind, token, environment, topic, pushKey, runId = null, buildExpiresAt } = body;
+      if (!isPushKey(pushKey))
+        throw new XinuError('invalid_argument', 'the push key of the app is no P-256 point');
       // The new address of an app takes the place of its old one.
       t.prepare('DELETE FROM push_tokens WHERE device_id = ? AND kind = ? AND topic = ? AND run_id IS ?').run(
         [...[c.deviceId, kind, topic, runId]],
@@ -109,6 +112,7 @@ export function mountDevices(p: Parts): void {
       }
       return { status: 200, response: {} };
     },
+    after: () => h().optional('pushStatus')?.look(),
   });
 
   mount<RouteInput<SecretRequest>, object>('POST /secrets/{name}', {
@@ -117,6 +121,10 @@ export function mountDevices(p: Parts): void {
       if (carrier === null)
         throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
       const { entry, value } = body;
+      if (entry === undefined)
+        await h()
+          .optional('keptSecret')
+          ?.tried(params['name'] ?? '', value);
       try {
         await carrier.put(
           params['name'] ?? '',

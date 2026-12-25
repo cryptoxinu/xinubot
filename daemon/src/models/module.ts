@@ -83,7 +83,13 @@ export function modelsModule(
       h.provide('allowedChain', filter.allowed);
       h.provide('modelControl', control({ ...parts, catalogue, chain, client }));
       const released = o.wires ?? RELEASED;
-      h.provide('keptSecret', vendorKeys({ released, newId: idMaker(clock), now: () => clock.now() }));
+      h.provide(
+        'keptSecret',
+        vendorKeys({
+          ...{ released, newId: idMaker(clock), now: () => clock.now(), profiles },
+          list: (p, key) => catalogue.look(p, key),
+        }),
+      );
       mountRoutes({ clock, profiles, catalogue, prices, audit });
     },
     work(_h, t) {

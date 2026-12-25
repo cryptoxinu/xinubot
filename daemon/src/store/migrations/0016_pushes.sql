@@ -10,8 +10,9 @@ CREATE TABLE pushes (
   notice_id TEXT NOT NULL,
   thread_id TEXT,
   level TEXT NOT NULL CHECK (level IN ('passive', 'active', 'time_sensitive')),
-  -- `ended`: it needs no telling any more. `refused`: Apple does not take it, however often it is sent.
-  state TEXT NOT NULL CHECK (state IN ('waiting', 'sent', 'taken_back', 'ended', 'refused')),
+  -- `sending` is written before Apple is asked, and one whose end nobody knows counts as sent. `ended`: it needs no
+  -- telling any more. `refused`: Apple does not take it, however often it is sent.
+  state TEXT NOT NULL CHECK (state IN ('waiting', 'sending', 'sent', 'taken_back', 'ended', 'refused')),
   reason TEXT,
   tries INTEGER NOT NULL DEFAULT 0,
   due_at INTEGER NOT NULL,

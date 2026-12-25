@@ -177,7 +177,43 @@ test('push: a finished answer is told when the phone is not listening, and only 
   await listening(x);
   x.ends(x.run(thread), 'I heard it live.');
   await x.calm();
+  await x.g.clock.advance(60_000);
+  await x.calm();
   assert.equal(x.apple.alerts.length, 2);
+});
+
+test('push: an answer to a phone whose stream turns out to be dead is told after all', async (t) => {
+  const x = await pushLab(t);
+  await listening(x);
+  x.ends(x.run(x.g.thread()), 'Nobody was there.');
+  await x.calm();
+  assert.equal(x.apple.alerts.length, 0);
+  x.phone.drop();
+  await until(() => !x.g.host.port('presence').connected(x.phone.id));
+  await x.g.clock.advance(60_000);
+  assert.equal((await x.told(1))[0]?.body, 'Nobody was there.');
+});
+
+test('push: what was forgotten leaves the lock screen, and nothing else does', async (t) => {
+  const x = await pushLab(t);
+  const [thread, other] = [x.g.thread(), x.g.thread()];
+  const card = putCard(x.g, thread, question('Forget me?'));
+  const run = x.run(other);
+  x.ends(run, 'Forget this too.');
+  putCard(x.g, thread, question('Keep me?'));
+  await x.told(3);
+  const message = String(x.g.rows('SELECT id FROM messages WHERE run_id = ?', run)[0]?.['id']);
+  x.g.host.store.tx((t2) =>
+    t2.append({
+      type: 'purge.applied',
+      payload: { n: 1, tombstoneId: `tmb_${'0'.repeat(26)}`, refs: [card, message], seqs: [] },
+    }),
+  );
+  await x.g.clock.advance(1000);
+  await until(() => x.apple.quiet.length === 1);
+  const [quiet] = x.apple.quiet;
+  assert.ok(quiet !== undefined);
+  assert.deepEqual((await x.open(quiet)).ids?.sort(), [card, other].sort());
 });
 
 test('push: a thread that is private to another device is not told here', async (t) => {

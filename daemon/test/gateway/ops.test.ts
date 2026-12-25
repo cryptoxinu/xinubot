@@ -10,6 +10,7 @@ import { mountTransient } from '../../src/gateway/mount.ts';
 import { routes } from '../../src/routes.ts';
 import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
+import { PhoneBox } from '../support/fake-push.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
 import { vaultLab } from '../support/vault-lab.ts';
@@ -85,7 +86,13 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
     'POST /push/register': () =>
       Promise.resolve([
         '/push/register',
-        { kind: 'alert', token: 'abc', environment: 'sandbox', topic: 'app', pushKey: 'key' },
+        {
+          kind: 'alert',
+          token: 'abc',
+          environment: 'sandbox',
+          topic: 'app',
+          pushKey: new PhoneBox().pushKey,
+        },
       ]),
     'POST /secrets/{name}': () => Promise.resolve(['/secrets/a-key', { value: 'a value' }]),
     'POST /devices/enrol': () => {

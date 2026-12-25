@@ -56,6 +56,7 @@ declare module '../../host.ts' {
   interface PortMap {
     push: PushSender;
     attention: Attention;
-    pushStatus: { trouble(): string | null };
+    /** `look`: a phone gave its address, so it is time to see whether there is a push key. */
+    pushStatus: { trouble(): string | null; look(): void };
   }
 }

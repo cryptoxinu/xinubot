@@ -39,12 +39,9 @@ test('PushErrors: a token that Apple no longer takes is made anew once', async (
   assert.equal(tokens[0], tokens[1]);
   assert.notEqual(tokens[1], tokens[2]);
   assert.equal(x.apple.alerts[1]?.headers['apns-id'], x.apple.alerts[2]?.headers['apns-id']);
-  x.apple.next.push(
-    { status: 403, reason: 'InvalidProviderToken' },
-    { status: 403, reason: 'InvalidProviderToken' },
-  );
+  x.apple.next.push({ status: 403, reason: 'InvalidProviderToken' });
   putCard(x.g, thread, question());
-  await x.told(5);
+  await x.told(4);
   assert.match(JSON.stringify(await x.phone.call('GET', '/health')), /Apple does not accept the push key/);
 });
 
@@ -61,8 +58,9 @@ test('PushErrors: it is tried again after the time Apple names, or later each ti
   x.apple.next.push(...Array.from({ length: 50 }, () => ({ status: 503, reason: 'ServiceUnavailable' })));
   await x.g.clock.advance(SECOND);
   await x.told(2);
-  for (let i = 0; i < 40; i++) {
-    await x.g.clock.advance(30 * SECOND);
+  // Less than a request may take, so that no time limit passes while Apple is at work.
+  for (let i = 0; i < 80; i++) {
+    await x.g.clock.advance(15 * SECOND);
     await x.calm();
   }
   const tries = x.apple.alerts.length;
@@ -71,23 +69,71 @@ test('PushErrors: it is tried again after the time Apple names, or later each ti
   assert.equal(new Set(x.apple.alerts.map((a) => a.headers['apns-id'])).size, 1);
 });
 
-test('PushErrors: one that broke off goes again in the same place on the screen', async (t) => {
+test('PushErrors: many refusals of one token make one new token, and no third within 20 minutes', async (t) => {
   const x = await pushLab(t);
-  x.apple.next.push('drop');
-  const card = putCard(x.g, x.g.thread(), question());
+  const thread = x.g.thread();
+  const token = { status: 403, reason: 'ExpiredProviderToken' };
+  x.apple.next.push(...Array.from({ length: 8 }, () => token));
+  for (let i = 0; i < 8; i++) putCard(x.g, thread, question(`${String(i)}?`));
+  await x.told(16);
+  const used = (): number => new Set(x.apple.alerts.map((a) => a.headers.authorization)).size;
+  assert.equal(used(), 2);
+  x.apple.next.push(token);
+  putCard(x.g, thread, question('Again?'));
+  await x.calm();
+  await x.g.clock.advance(5 * SECOND);
+  await x.told(18);
+  assert.equal(used(), 2);
+});
+
+test('PushErrors: a build that Apple takes no notices for is said on the health page, until one goes out', async (t) => {
+  const x = await pushLab(t);
+  const thread = x.g.thread();
+  const health = async (): Promise<string> => JSON.stringify(await x.phone.call('GET', '/health'));
+  assert.doesNotMatch(await health(), /push.key/);
+  x.apple.next.push({ status: 400, reason: 'TopicDisallowed' });
+  putCard(x.g, thread, question());
   await x.told(1);
-  await x.g.clock.advance(10 * SECOND);
+  assert.match(await health(), /Apple takes no notices for this build of the app/);
+  putCard(x.g, thread, question());
   await x.told(2);
-  assert.deepEqual(
-    x.apple.alerts.map((a) => a.headers['apns-collapse-id']),
-    [card, card],
-  );
-  assert.deepEqual(x.g.rows('SELECT state, tries FROM pushes'), [{ state: 'sent', tries: 1 }]);
+  assert.doesNotMatch(await health(), /push.key/);
+});
+
+test('PushErrors: that there is no push key is known when a phone gives its address, and at the start', async (t) => {
+  const x = await pushLab(t);
+  const health = async (): Promise<string> => JSON.stringify(await x.phone.call('GET', '/health'));
+  assert.doesNotMatch(await health(), /push.key/);
+  x.secret.text = null;
+  await x.g.restart();
+  await x.g.host.need('push');
+  await x.calm();
+  assert.match(await health(), /there is no push key yet/);
+  // The key that the owner adds is found without a notice.
+  x.secret.text = PUSH_SECRET;
+  await x.g.clock.advance(60 * SECOND);
+  await x.calm();
+  assert.doesNotMatch(await health(), /push.key/);
+  x.secret.text = 'no key at all';
+  await x.g.restart();
+  await x.register(x.phone);
+  await x.calm();
+  assert.match(await health(), /the push key is not in the form/);
+  assert.equal(x.apple.got.length, 0);
+});
+
+test('PushErrors: a key that is no point of the curve is no address', async (t) => {
+  const x = await pushLab(t);
+  for (const pushKey of ['key', Buffer.alloc(65, 4).toString('base64url')])
+    await assert.rejects(x.register(x.phone, 'another', { pushKey }), /push key/);
+  assert.equal(x.g.rows("SELECT 1 FROM push_tokens WHERE token = 'another'").length, 0);
 });
 
 test('PushErrors: without a push key it waits, says so, and goes out once there is one', async (t) => {
   const x = await pushLab(t);
   x.secret.text = null;
+  await x.g.restart();
+  await x.g.host.need('push');
   putCard(x.g, x.g.thread(), question());
   await x.calm();
   assert.equal(x.apple.got.length, 0);

@@ -3074,7 +3074,7 @@ the vault without a word from them and without a question, in every way it can a
    password is not.
 7. **Files under `home/`** (2026-12-24). The same rules run before every write there. What the owner writes on a route,
    and the changed words of a proposal they accept, go through the intake: the value to the vault, the stand-in into the
-   file, one quiet line in the chat ("I moved a password from SOUL.md to the vault.") with Undo. A file that was changed
+   file, one quiet line in the chat ("I moved a password from Poppy’s notes to the vault.") with Undo. A file that was changed
    by hand is handled at the next look, before anybody is asked about it; where the value stands in a commit made by
    hand, the history is written anew as a purge does it, and when that fails the line says that an older commit still
    holds it. A text that a bot or a package brings is refused when it holds a value. A value from a file is always an item
