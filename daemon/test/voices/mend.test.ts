@@ -62,6 +62,9 @@ test('mend.keeps: nothing goes that the owner asked for, that states a fact, or 
     // It can be the answer itself.
     ['The keys are in the box. Happy to help!', { brief: 'yes' }],
     ['Just checking in', { brief: 'ask how it goes' }],
+    // What is left would be no sentence.
+    ['Let me know if you have any questions, or if the key does not fit.', { brief: 'ask if the key fits' }],
+    ['Let me know if the key does not fit.', { brief: 'the key may not fit' }],
     ['The build is robust; it runs. So be it.', { verbatim: ['robust; it runs'] }],
   ];
   for (const [text, sources] of stays)

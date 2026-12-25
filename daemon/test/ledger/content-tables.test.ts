@@ -26,7 +26,7 @@ const GOES: Record<string, Record<string, string>> = {
       client_ops: 'response',
     },
     ...{ owner_state: 'value', sessions: 'prefix_blob observation_blob', steps: 'result_blob' },
-    ...{ drafts: 'target text_blob claims lint', style_events: 'draft_blob final_blob diff lint' },
+    ...{ drafts: 'target text_blob claims lint', style_events: 'draft_blob final_blob diff lint recipients' },
     ...{ telegram_messages: 'sender chat_title text attachment', cache: 'blob', cursors: 'position' },
     ...{ tasks: 'title body', records: 'data', record_history: 'before after evidence', leases: 'resource' },
     ...{ home_paths: 'path', folders: 'label path body', accounts: 'label config' },

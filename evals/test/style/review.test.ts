@@ -102,7 +102,10 @@ test('review.marks: what the owner marks is a correction, and the next round has
       ['rewritten', 'personal-friend', 0],
     ].sort(),
   );
-  assert.ok(said.some((s) => String(s[3]).includes('It says something wrong: I have no rope')));
+  assert.ok(
+    !said.some((s) => String(s[3]).includes('rope')),
+    'what is wrong in a message is no lesson in style',
+  );
   assert.equal(one(first, 'late').mine, '20 min late sorry, order without me');
   assert.deepEqual([one(first, 'churn').mark, one(first, 'churn').mine], ['good', null]);
   assert.match(resultOf(first.shown()).at(-1) ?? '', /^All 4 are marked: not yet$/);

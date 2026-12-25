@@ -6,6 +6,7 @@ import type { VoiceBook } from './book.ts';
 import { flagged } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { targetBuilder } from './ports.ts';
+import { firstName } from './prompt.ts';
 import { ownerWords, sameHandle } from './relations.ts';
 import { resolveVoice } from './resolve.ts';
 import type { Account, Draft, DraftContext, MapRow, Recipient, Resolved, SamePerson } from './types.ts';
@@ -29,8 +30,10 @@ export interface Chosen {
 }
 export const chosenFor = (d: Draft): Chosen | null =>
   d.threadAudience === null ? null : { audience: d.threadAudience, recipients: d.context.recipients };
-const areSame = (a: readonly Pick<Recipient, 'handle'>[], b: readonly Pick<Recipient, 'handle'>[]): boolean =>
-  a.length === b.length && a.every((x) => b.some((y) => sameHandle(x.handle, y.handle)));
+export const areSame = (
+  a: readonly Pick<Recipient, 'handle'>[],
+  b: readonly Pick<Recipient, 'handle'>[],
+): boolean => a.length === b.length && a.every((x) => b.some((y) => sameHandle(x.handle, y.handle)));
 type Where = { space: string; bot: string; channel: string; account: Account; threadAudience: string | null };
 
 /** The people a message is for, and the voice that follows from them. */
@@ -114,9 +117,11 @@ export function withPeople(
         same !== undefined,
         same === undefined
           ? undefined
-          : same.known === ''
-            ? `No address of ${same.name} is known yet`
-            : `${same.name} is known by ${same.known}`,
+          : `Is this the ${firstName(same.name) ?? same.name} you know? ${
+              same.known === ''
+                ? `No address of ${same.name} is known yet`
+                : `${same.name} is known by ${same.known}`
+            }`,
       ],
     ] as const
   ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);

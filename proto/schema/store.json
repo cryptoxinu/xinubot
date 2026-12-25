@@ -999,6 +999,7 @@
         "diff": { "type": "text", "optional": true, "mark": "content" },
         "changed_share": { "type": "real", "optional": true, "mark": "metadata" },
         "recipient_audience": { "type": "text", "mark": "metadata" },
+        "recipients": { "type": "json", "mark": "content" },
         "lint": { "type": "json", "mark": "content" },
         "origin": {
           "type": "text",

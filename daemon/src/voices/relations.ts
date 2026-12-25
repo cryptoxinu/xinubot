@@ -2,7 +2,8 @@ import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { handleOf } from '../policy/case.ts';
-import { plain, wordsOf } from './normalise.ts';
+import { SMALL_WORDS, plain, wordsOf } from './normalise.ts';
+import { TITLE } from './prompt.ts';
 import type { Audiences, KnownBy } from './types.ts';
 
 /** Everybody can have an address there, so it says nothing of who somebody is. */
@@ -48,12 +49,19 @@ const OVER = /\b(?:not|no longer|former|ex)\b|'s\b|\bex-/;
 const WRITE =
   '(?:text|message|write|e-?mail|mail|tell|ask|answer|ping|remind|thank|let|reply|send|reach|draft)';
 const MINE = "(?:my|our|the|a|an)\\s+((?:[\\p{L}'-]+\\s+){0,2}?)";
-/** What may follow "Nora, my friend". Anything else begins a sentence about the friend. */
-const ENDS_HERE = '(?=\\s*(?:$|[,.;:!?)]|(?:that|to|about|if|whether|when|for|from|at|who|whose)\\b))';
+/** What may follow "Nora is my friend". */
+const ENDS_HERE =
+  '(?=\\s*(?:$|[,.;:!?)]|(?:that|to|about|if|whether|when|for|from|at|who|whose|and|but|so)\\b))';
+/** What may follow "Text Nora, my friend". Anything else is a clause about the friend: "my friend, Mia, is coming". */
+const CLOSED = "(?=\\s*(?:$|[.;!?]|,(?!\\s*[\\p{L}'-]+\\s*,)|(?:that|to|about|if|whether)\\b))";
+/** "Tell my sister Nora has no key" can be about two people. */
+const GOES_ON =
+  "(?!\\s+(?:is|was|has|had|will|can|can't|cannot|could|would|should|does|doesn't|did|didn't|won't|needs|wants|says|said)\\b)";
 
 /**
- * What the owner calls this person in their own words. By name it is certain: "my landlord Karl", "Karl, our investor".
- * "Text my landlord" is a guess of who is meant, made only where the words name nobody else in that way.
+ * What the owner calls this person in their own words. "My landlord Karl" and "Karl is our investor" are certain. "Text
+ * Karl, my landlord, that" is a guess, as a comma can begin the message itself; so is "text my landlord", made only
+ * where the words name nobody else in that way.
  */
 export function calledIn(
   said: string,
@@ -70,17 +78,26 @@ export function calledIn(
   const title = words.find((w) => own.includes(w.word));
   if (title !== undefined && names.some((n) => new RegExp(n, 'u').test(text)))
     return { audience: title.audience, by: 'said' };
+  const finds = (form: string): boolean => {
+    const found = new RegExp(form, 'u').exec(text);
+    return found !== null && !OVER.test(found[0]);
+  };
+  let guess: { audience: string; by: 'guess' } | null = null;
   for (const { word, audience } of words) {
     const w = `${literal(word)}(?!['-]?\\p{L})`;
     for (const name of names) {
-      const before = new RegExp(`\\b${MINE}${w}[,:]?\\s+(?:called\\s+)?${name}`, 'u').exec(text);
-      const after = new RegExp(
-        `${name}(?:\\s+(?:is|was)\\s+|\\s*[,:(]\\s*)${MINE}${w}${ENDS_HERE}`,
-        'u',
-      ).exec(text);
-      if ([before, after].some((m) => m !== null && !OVER.test(m[0]))) return { audience, by: 'said' };
+      const before = `\\b${MINE}${w}\\s+(?:called\\s+|named\\s+)?${name}`;
+      if (finds(`${before}${GOES_ON}`) || finds(`${name}\\s+is\\s+${MINE}${w}${ENDS_HERE}`))
+        return { audience, by: 'said' };
+      if (
+        finds(before) ||
+        finds(`${name}\\s*,\\s*${MINE}${w}${CLOSED}`) ||
+        finds(`${name}\\s*\\(\\s*${MINE}${w}\\s*\\)`)
+      )
+        guess ??= { audience, by: 'guess' };
     }
   }
+  if (guess !== null) return guess;
   // They are in the sentence themselves, so the word beside the verb is about somebody else.
   const isNamed = own.some((n) => ` ${text.replaceAll(/[^\p{L}-]+/gu, ' ')} `.includes(` ${n} `));
   if (!isOnly || isNamed) return null;
@@ -253,6 +270,49 @@ export function peopleOf(r: Reader, space: string): Person[] {
 export const sameHandle = (a: string, b: string): boolean => handleForm(a) === handleForm(b);
 const handleForm = (h: string): string =>
   /^[+\d][\d\s()./-]+$/.test(h) ? h.replace(/[^\d+]/g, '') : handleOf(h);
+/**
+ * Those known people whom the owner told the bot to write to by name, where the bot gives an address that is none of
+ * theirs. Of an address that the owner typed themself it is only who stands right beside it.
+ */
+export function toldToWrite(said: string, people: readonly Person[], handle: string): Person[] {
+  const text = said.replaceAll(/[\u2018\u2019]/g, "'").replaceAll(/\s+/g, ' ');
+  const at = literal(handle.trim());
+  const isTyped = plain(text).includes(plain(handle));
+  const toThem = new RegExp(`\\b${WRITE}\\s+(?:to\\s+)?(?:her|him|them)\\b`, 'iu').test(text);
+  return people.filter((p) =>
+    namesOf(p.name)
+      .filter((n) => !SMALL_WORDS.has(n))
+      .some((n) => {
+        const name = `(?<![\\p{L}'-])${literal(n)}(?!['-]?\\p{L}|@)`;
+        const forms = isTyped
+          ? [
+              `${name}[\\s,:(<]{1,3}(?:(?:at|on|under)\\s+)?${at}`,
+              `${at}[\\s,:()>]{1,3}(?:(?:is|for)\\s+)?${name}`,
+            ]
+          : [`\\b${WRITE}\\s+(?:(?!${BEGINS}\\b)[\\p{L}'-]+\\s+){0,5}?${name}`, ...(toThem ? [name] : [])];
+        return forms
+          .flatMap((f) => [...text.matchAll(new RegExp(f, 'giu'))])
+          .some((m) => {
+            // "Nora Falk" is not Nora Lind.
+            const surname = /^\s(\p{Lu}[\p{L}'-]+)/u.exec(text.slice(m.index + m[0].length))?.[1];
+            return surname === undefined || wordsOf(plain(p.name)).includes(plain(surname));
+          });
+      }),
+  );
+}
+/** What the message says begins there, and no name behind it is that of the reader. */
+const BEGINS = '(?:that|if|whether|when|about|because|as)';
+
+/** Known people whom somebody of this name can be taken for: "Nora" and "Nora L. Lind" for Nora Lind. */
+export function takenFor(people: readonly Person[], name: string, said: string): Person[] {
+  const words = wordsOf(plain(name.replace(TITLE, '')));
+  const [first = ''] = words;
+  const exact = namedLike(people, name);
+  const found = exact.length > 0 ? exact : first === '' ? [] : namedLike(people, first);
+  // The owner named somebody who has only the first name in common.
+  const isNamed = words.length > 1 && ` ${wordsOf(plain(said)).join(' ')} `.includes(` ${words.join(' ')} `);
+  return isNamed ? found.filter((p) => wordsOf(plain(p.name)).at(-1) === words.at(-1)) : found;
+}
 /** Those whom a name can mean: the whole name counts before a part of it. */
 export function namedLike(people: readonly Person[], name: string): Person[] {
   const wanted = plain(name);

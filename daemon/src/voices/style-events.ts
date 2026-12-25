@@ -5,7 +5,10 @@ import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { changedSentences, changedShare } from './diff.ts';
+import type { Edit } from './learning.ts';
 import type { Correction } from './lessons.ts';
+import { sameHandle } from './relations.ts';
+import { aboutStyle } from './remarks.ts';
 import type { Draft } from './types.ts';
 
 export type StyleKind = 'accepted' | 'edited' | 'rewritten' | 'discarded';
@@ -20,7 +23,10 @@ const PLAIN = 'text/plain; charset=utf-8';
 
 /** What the owner did to a draft. The one thing that a voice learns from beside the owner's own messages. */
 export interface StyleEvents {
-  /** One row for each text of a model, written again as the owner goes on. `final` is the owner's text. */
+  /**
+   * One row for each text of a model, written again as the owner goes on. `final` is the owner's text. Of `said` only
+   * what is about the writing is kept.
+   */
   record(t: Tx, d: Draft, kind: StyleKind, final?: { text: string; blob: string }, said?: string): void;
   /** The words of a draft are purged, and what was learned from them goes along. */
   forget(t: Tx, draftId: string): void;
@@ -44,7 +50,7 @@ export class StoredStyleEvents implements StyleEvents {
     this.#o = o;
   }
 
-  record(t: Tx, d: Draft, kind: StyleKind, final?: { text: string; blob: string }, said?: string): void {
+  record(t: Tx, d: Draft, kind: StyleKind, final?: { text: string; blob: string }, about?: string): void {
     // What stands in a chat that is private to one device is read by nothing else (R-140).
     const thread = t.prepare('SELECT private_to FROM threads WHERE id = ?').get([d.threadId]);
     const card = t.prepare('SELECT labels FROM cards WHERE id = ?').get([d.cardId]);
@@ -52,6 +58,7 @@ export class StoredStyleEvents implements StyleEvents {
     const draftBlob = d.lint.modelTextBlob;
     const modelText = d.context.modelText;
     if (modelText === '' || draftBlob.startsWith('purged:')) return;
+    const said = about === undefined ? null : aboutStyle(about);
     const share = final === undefined ? null : changedShare(modelText, final.text);
     const settled: StyleKind =
       kind === 'edited' || kind === 'accepted'
@@ -63,7 +70,7 @@ export class StoredStyleEvents implements StyleEvents {
         : kind;
     const before = t
       .prepare(
-        'SELECT id, draft_blob, final_blob, diff FROM style_events WHERE draft_id = ? AND draft_blob = ?',
+        'SELECT id, draft_blob, final_blob, recipients FROM style_events WHERE draft_id = ? AND draft_blob = ?',
       )
       .get([d.id, draftBlob]);
     const { blobs } = this.#o;
@@ -81,18 +88,23 @@ export class StoredStyleEvents implements StyleEvents {
       return;
     }
     const diff =
-      final === undefined && said === undefined
+      final === undefined && said === null
         ? null
         : JSON.stringify({
             ...(final === undefined ? {} : changedSentences(modelText, final.text)),
-            ...(said === undefined ? {} : { said: said.slice(0, MOST_SAID) }),
+            ...(said === null ? {} : { said: said.slice(0, MOST_SAID) }),
           });
     const now = this.#o.clock.now();
+    // Those that the model wrote for and that it is still for. Who came or went in between has not read both texts.
+    const those = before === undefined ? d.context.writtenFor : handlesIn(before['recipients']);
+    const readers = JSON.stringify(
+      those.filter((h) => d.context.recipients.some((r) => sameHandle(r.handle, h))),
+    );
     if (before !== undefined) {
       t.prepare(
         `UPDATE style_events SET kind = ?, final_blob = ifnull(?, final_blob), diff = ifnull(?, diff),
-           changed_share = ifnull(?, changed_share), created_at = ? WHERE id = ?`,
-      ).run([settled, final?.blob ?? null, diff, share, now, String(before['id'])]);
+           changed_share = ifnull(?, changed_share), recipients = ?, created_at = ? WHERE id = ?`,
+      ).run([settled, final?.blob ?? null, diff, share, readers, now, String(before['id'])]);
       return;
     }
     // A draft keeps the bytes of its text alone, and this row those that it is about.
@@ -101,9 +113,9 @@ export class StoredStyleEvents implements StyleEvents {
     blobs().addRef(t, draftBlob);
     t.prepare(
       `INSERT INTO style_events (id, draft_id, run_id, bot, space, channel, kind, voice, voice_version, exemplar_ids,
-         model, model_revision, draft_blob, final_blob, diff, changed_share, recipient_audience, lint, origin, labels,
-         created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'owner', ?, ?)`,
+         model, model_revision, draft_blob, final_blob, diff, changed_share, recipient_audience, recipients, lint, origin,
+         labels, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'owner', ?, ?)`,
     ).run([
       ...[this.#o.newId('sty'), d.id, d.runId, d.bot, d.space, d.channel, settled, d.voice, d.voiceVersion],
       ...[
@@ -115,8 +127,8 @@ export class StoredStyleEvents implements StyleEvents {
         diff,
         share,
       ],
-      ...[d.threadAudience ?? d.context.recipients[0]?.audience ?? 'unknown', JSON.stringify(d.lint)],
-      ...[JSON.stringify(labels), now],
+      ...[d.threadAudience ?? d.context.recipients[0]?.audience ?? 'unknown', readers],
+      ...[JSON.stringify(d.lint), JSON.stringify(labels), now],
     ]);
   }
 
@@ -146,14 +158,11 @@ export class StoredStyleEvents implements StyleEvents {
    * For the weekly look: each draft of a voice that the owner changed since, with both texts. One that was never sent
    * from here counts too: its owner may have copied it.
    */
-  async edits(
-    voice: string,
-    since: number,
-  ): Promise<{ id: string; draft: string; final: string; tainted: boolean }[]> {
+  async edits(voice: string, since: number): Promise<Edit[]> {
     const rows = this.#o.store().readTx((r) =>
       r
         .prepare(
-          `SELECT id, draft_blob, final_blob, labels ->> 'untrusted' AS tainted FROM style_events e
+          `SELECT id, draft_blob, final_blob, recipients, labels ->> 'untrusted' AS tainted FROM style_events e
            WHERE voice = ?1 AND kind <> 'accepted' AND final_blob IS NOT NULL AND created_at > ?2
              AND created_at = (SELECT max(created_at) FROM style_events x WHERE x.draft_id = e.draft_id
                AND x.final_blob IS NOT NULL) ORDER BY id`,
@@ -167,7 +176,8 @@ export class StoredStyleEvents implements StyleEvents {
           this.#text(row['final_blob']),
         ]);
         if (draft === null || final === null) return [];
-        return [{ id: String(row['id']), draft, final, tainted: row['tainted'] === 1 }];
+        const handles = handlesIn(row['recipients']);
+        return [{ id: String(row['id']), draft, final, handles, tainted: row['tainted'] === 1 }];
       }),
     );
     return found.flat();
@@ -195,11 +205,10 @@ export class StoredStyleEvents implements StyleEvents {
           said?: string;
         };
         if (draft === null || (final === null && said === undefined)) return [];
-        const people = (JSON.parse(String(row['context'])) as Partial<Draft['context']>).recipients ?? [];
         const labels = JSON.parse(String(row['labels'])) as Labels;
         return [
           {
-            ...{ draft, handles: people.map((p) => p.handle), tainted: labels.untrusted, labels },
+            ...{ draft, handles: handlesIn(row['recipients']), tainted: labels.untrusted, labels },
             ...(final === null ? {} : { final }),
             ...(said === undefined ? {} : { said }),
           },
@@ -210,10 +219,11 @@ export class StoredStyleEvents implements StyleEvents {
   }
 }
 
+const handlesIn = (json: unknown): string[] => JSON.parse(String(json)) as string[];
 const lastCorrections = (r: Reader, space: string, voice: string, now: number): Record<string, unknown>[] =>
   r
     .prepare(
-      `SELECT e.draft_blob, e.final_blob, e.diff, e.labels, d.context
+      `SELECT e.draft_blob, e.final_blob, e.diff, e.labels, e.recipients
        FROM style_events e JOIN drafts d ON d.id = e.draft_id
        WHERE e.space = ? AND e.voice = ? AND e.kind <> 'accepted' AND e.created_at > ?
          AND (e.final_blob IS NOT NULL OR e.diff IS NOT NULL) AND d.context <> '{}'

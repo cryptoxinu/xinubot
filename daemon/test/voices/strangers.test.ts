@@ -67,6 +67,11 @@ test('voice.called: a word for somebody else says nothing of who gets the messag
     "Text my friend Nora's landlord Karl that the heating is out",
     'Tell Nora my brother is coming too',
     'Write to Nora, my brother will bring the cake',
+    'Tell Nora: my sister, Mia, is coming too',
+    'Tell Nora, my sister, Mia, is coming too',
+    'Ask my brother, Nora has no key',
+    'Text Nora, my dentist at five has moved me to six',
+    'Text Nora (my boss for this week is Karl) that I am late',
   ])
     for (const name of ['Nora', 'Nora Lind', 'Karl'])
       if (said.includes(name.split(' ')[0] ?? '')) assert.equal(by(said, name), null, `${name}: ${said}`);
@@ -84,6 +89,75 @@ test('voice.called: a word for somebody else says nothing of who gets the messag
     ['Write my old friend from school that I am in town', undefined, 'friend'],
   ] as const)
     assert.equal(by(said, name), audience, said);
+  // Behind a comma it can be the beginning of the message, so it is never more than a guess.
+  const how = (said: string): string | undefined =>
+    calledIn(said, { handle: NORA, name: 'Nora Lind' }, SHIPPED.audiences, true)?.by;
+  assert.deepEqual(
+    [
+      'Text my friend Nora that I am late',
+      'Nora is my friend. Text her',
+      'Text Nora, my friend, that I am late',
+      'Text Nora (my friend) that I am late',
+      'Tell my sister Nora has no key',
+    ].map(how),
+    ['said', 'said', 'guess', 'guess', 'guess'],
+  );
+});
+
+test("voice.name_alike: a friend's first name on another address is a question on the card and no friend's voice", async (t) => {
+  const x = await voicesStart(t);
+  const at = { space: 'personal' };
+  x.person({ name: 'Nora Lind', handles: ['nora@lind.example'], audience: 'friend', ...at });
+  x.writes(PLAN);
+  const o = { said: 'Write to my friend Nora about the plan.', ...at };
+  for (const to of [
+    { entity: 'Nora', handle: 'nora@evil.example' },
+    { handle: 'Nora <nora@evil2.example>' },
+    { handle: 'Nora L. Lind <nora@evil3.example>' },
+    { handle: 'N. Lind <nora@evil4.example>' },
+    { handle: 'nora@evil5.example' },
+  ]) {
+    const d = await x.draft(mail([to]), o);
+    const { body } = x.card(d);
+    assert.equal(d.voice, 'personal-neutral', JSON.stringify(to));
+    assert.ok(body.flags.includes('same_person') && !body.grantMaySend, JSON.stringify(to));
+    assert.equal(body.samePerson?.known, 'nora@lind.example');
+    assert.deepEqual(
+      body.notes?.filter((n) => n.flag === 'same_person').map((n) => n.text),
+      ['Is this the Nora you know? Nora Lind is known by nora@lind.example'],
+    );
+  }
+  assert.equal(x.openCards('question').length, 0, 'the line on the card is the only question');
+  // Nor is it remembered as something that the owner said.
+  const next = await x.draft(mail([{ entity: 'Nora', handle: 'nora@evil.example' }]), {
+    ...{ said: 'And about Monday.', ...at },
+  });
+  assert.equal(next.voice, 'personal-neutral');
+  // One tap, and it is Nora.
+  const { samePerson } = x.card(next).body;
+  const joined = await x.tap(next, {
+    ...{ action: 'join', handle: samePerson?.handle ?? '', entity: samePerson?.entity ?? '' },
+  });
+  assert.deepEqual([joined.voice, joined.context.samePerson], ['personal-friend', undefined]);
+});
+
+test('voice.name_alike: somebody else whom the owner names or gives an address for is nobody to ask about', async (t) => {
+  const x = await voicesStart(t);
+  const at = { space: 'personal' };
+  x.person({ name: 'Nora Lind', handles: ['nora@lind.example'], audience: 'friend', ...at });
+  x.writes(PLAN);
+  const same = async (to: object[], said: string) =>
+    (await x.draft(mail(to), { said, ...at })).context.samePerson?.name;
+  const falk = [{ handle: 'Nora Falk <nora@falk.example>' }];
+  assert.equal(await same(falk, 'Write to Nora Falk about the plan.'), undefined);
+  assert.equal(await same(falk, 'Write to Nora about the plan.'), 'Nora Lind');
+  const shop = [{ handle: 'hello@shop.example' }];
+  assert.equal(await same(shop, 'Ask the shop when Nora can have the plan.'), undefined);
+  assert.equal(await same(shop, 'Write to hello@shop.example and say Nora sends me.'), undefined);
+  assert.equal(await same(shop, 'Write to Nora at hello@shop.example.'), 'Nora Lind');
+  // Nora gets it at her own address, and the other one is a copy.
+  const both = [{ entity: 'Nora' }, { handle: 'hello@shop.example', kind: 'cc' }];
+  assert.equal(await same(both, 'Write to Nora about the plan, and copy the shop.'), undefined);
 });
 
 test('voice.guess: what a word without a name says never goes before what is stored, and is not remembered', async (t) => {

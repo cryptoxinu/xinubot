@@ -41,7 +41,8 @@ export interface Request {
   /** 'write' for a message that needs one of its own. */
   subject: { kind: 'write' } | { kind: 'kept'; text: string } | null;
   length: number;
-  ends: 'body_only' | 'as_own_last' | 'as_examples' | 'in_language';
+  /** Or the very words with which the last message began and ended, '' for none, where that message is not shown. */
+  ends: 'body_only' | 'as_own_last' | 'as_examples' | 'in_language' | { opens: string; closes: string };
   /** Who signs, where the model writes the end itself. */
   owner: string | null;
   /** The owner writes to these people without capitals, whatever the card says. */
@@ -56,7 +57,7 @@ export interface Request {
   thread: string | null;
 }
 
-const ENDS: Readonly<Record<Request['ends'], string>> = {
+const ENDS: Readonly<Record<Extract<Request['ends'], string>, string>> = {
   body_only: 'Write the body only. Greeting and sign-off are added.',
   as_own_last: 'As OWN LAST.',
   as_examples: 'No greeting and no sign-off unless EXAMPLES show one.',
@@ -64,10 +65,25 @@ const ENDS: Readonly<Record<Request['ends'], string>> = {
   in_language:
     'Greet the reader and sign off as is usual in LANGUAGE, and as near or as far as HABITS are. No forms of HABITS or EXAMPLES in another language.',
 };
+function endsOf(e: Request['ends']): string {
+  if (typeof e === 'string') return ENDS[e];
+  const said = (words: string): string =>
+    `"${quoted(
+      words
+        .trim()
+        .replace(/\s*\n\s*/g, ' / ')
+        .replaceAll('"', "'"),
+    )}"`;
+  return [
+    e.opens === '' ? 'No greeting.' : `Begin with ${said(e.opens)}.`,
+    e.closes === '' ? 'No sign-off.' : `End with ${said(e.closes)}.`,
+  ].join(' ');
+}
 const CORRECTED =
   'How the owner changed your last drafts in this voice. Write this one so that it needs no such change. Their facts, names and figures belong to those messages and never to this one.';
 
-const TITLE = /^(?:mr|mrs|ms|miss|dr|prof|professor|herr|frau|madame|monsieur|señora?)\.?\s+(?=\p{L})/iu;
+export const TITLE =
+  /^(?:mr|mrs|ms|miss|dr|prof|professor|herr|frau|madame|monsieur|señora?)\.?\s+(?=\p{L})/iu;
 /** What a greeting calls somebody: the first name, or the title and the last one where the owner knows them by that. */
 export function firstName(name: string | undefined): string | null {
   const whole = name?.trim() ?? '';
@@ -101,7 +117,7 @@ export function requestOf(q: Request): string {
           `SUBJECT ${q.subject.kind === 'write' ? 'write one' : `${quoted(q.subject.text)} (not to be changed)`}`,
         ]),
     `LENGTH about ${q.length} words`,
-    `OPEN-CLOSE ${ENDS[q.ends]}${q.ends === 'in_language' && q.owner !== null ? ` Sign as ${quoted(q.owner)}.` : ''}${q.small === true ? ' Sentences begin with a small letter, as there.' : ''}`,
+    `OPEN-CLOSE ${endsOf(q.ends)}${q.ends === 'in_language' && q.owner !== null ? ` Sign as ${quoted(q.owner)}.` : ''}${q.small === true ? ' Sentences begin with a small letter, as there.' : ''}`,
     `BRIEF ${quoted(q.brief)}`,
     ...(points.length === 0 ? [] : [`POINTS${numbered(points)}`]),
     ...(q.verbatim.length === 0 ? [] : [`VERBATIM${numbered(q.verbatim)}`]),

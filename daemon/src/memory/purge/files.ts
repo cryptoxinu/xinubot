@@ -216,6 +216,10 @@ export async function searchHome(
   return [...hits.values()];
 }
 
+/** An example of how the owner writes is its text. With the head alone it is none, and goes. */
+const EXAMPLE = /^owner\/voices\/[^/]+\/exemplars\//;
+const HEAD_ALONE = /^---\n(?:(?!---\n)[^\n]*\n)*---\s*$/;
+
 /** Writes the history anew without the lines. A version that held the item and has no such line goes whole. */
 export async function removeFromHome(
   home: Pick<HomeRepo, 'rebuildHistory'>,
@@ -235,7 +239,8 @@ export async function removeFromHome(
         .split('\n')
         .filter((line) => !lines.has(o.digest(line)))
         .join('\n');
-      return left === text && objects.has(blobId) ? null : left;
+      if (left === text && objects.has(blobId)) return null;
+      return left !== text && EXAMPLE.test(path) && HEAD_ALONE.test(left) ? null : left;
     },
     (t, r) => {
       for (const path of paths) t.prepare('DELETE FROM home_paths WHERE path = ?').run([path]);

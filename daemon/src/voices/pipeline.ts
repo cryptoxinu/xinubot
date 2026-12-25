@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { Json, JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
 import type { SpaceContext } from '../bots/space-context.ts';
@@ -16,7 +17,8 @@ import { type Composed, type ComposeParts, NotWritten, compose } from './compose
 import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
 import { lintVersion } from './lint.ts';
-import { type Chosen, type Placed, type Placing, chosenFor, withPeople } from './placing.ts';
+import { allWritten } from './ours.ts';
+import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
 import { isBuilt, targetBuilder, threadSource } from './ports.ts';
 import { ownerWords } from './relations.ts';
 import { readAgain } from './thread-flags.ts';
@@ -101,7 +103,9 @@ export class Pipeline {
       const at = { space: by.space, bot: by.bot, channel: builder.channel, account };
       const to = a.recipients.map((x): Named => ({ ...x, kind: x.kind ?? 'to' }));
       const chosen = (old === null ? null : chosenFor(old)) ?? chosenBefore(r, account.id, conversation);
-      return { old, ...placing.find(r, at, to, by.runId, chosen) };
+      // They said something since they saw it, and this is the answer.
+      const isAskedAgain = old !== null && ownerWords(r, by.runId, old.editedAt).trim() !== '';
+      return { old, isAskedAgain, ...placing.find(r, at, to, by.runId, chosen) };
     });
     const handles = place.recipients.map((x) => x.handle);
     const ownLast = (await source?.ownLast(account, handles, thread)) ?? [];
@@ -125,6 +129,7 @@ export class Pipeline {
             recipients: place.recipients,
             resolved: place.resolved,
             ownLast: ownLast.slice(0, MOST_OWN_LAST),
+            isAskedAgain: place.isAskedAgain,
           },
         },
         by.signal,
@@ -232,7 +237,7 @@ export class Pipeline {
       ...(place.same === null ? {} : { samePerson: place.same }),
       ...(q.block === null ? {} : { signature: q.block }),
       ...{ wrote: q.wrote, missing: w.missing, accepted: ownOf(w.voice).length, modelText: w.text },
-      ...{ untouched: true, ask: q.ask },
+      ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
     const { claims, context } = this.#marked(t, people, w, by);
@@ -257,8 +262,11 @@ export class Pipeline {
     const old = drafts.read(t, place.old.id);
     drafts.mustBeAt(t, old, place.old.rev);
     drafts.changes(t, old, 'edit');
-    // What they said before they saw this text is what they asked for, and says nothing about it.
-    const words = ownerWords(t, by.runId, old.editedAt).trim();
+    // What they said before they saw this text is what they asked for, and says nothing about it. Nor do the words with
+    // which they send it to somebody else: those are about the people.
+    const words = areSame(old.context.recipients, place.recipients)
+      ? ownerWords(t, by.runId, old.editedAt).trim()
+      : '';
     styles.record(t, old, 'rewritten', undefined, words === '' ? undefined : words);
     const kept = flagged(
       context,
@@ -269,7 +277,12 @@ export class Pipeline {
     const { d } = drafts.save(
       t,
       {
-        ...{ ...old, ...said, context: { ...kept, step: by.stepId }, rev: old.rev + 1 },
+        ...{
+          ...old,
+          ...said,
+          context: { ...kept, step: by.stepId, wroteBefore: allWritten(old) },
+          rev: old.rev + 1,
+        },
         ...{ editedAt: this.#p.clock.now(), accountId: account.id, channel: q.channel },
         withSignature: old.withSignature && q.block !== null,
         newestMessageId: excerpt?.newest.id ?? old.newestMessageId,
@@ -359,7 +372,11 @@ export class Pipeline {
       const there = drafts.read(t, id);
       if (!isDue(there) || there.rev !== d.rev || there.voice !== d.voice) return;
       const rest = without(there.context, 'stale');
-      const { claims, context } = this.#marked(t, { ...rest, modelText: w.text, missing: w.missing }, w, d);
+      const written = {
+        ...{ modelText: w.text, missing: w.missing, wroteBefore: allWritten(there) },
+        writtenFor: recipients.map((x) => x.handle),
+      };
+      const { claims, context } = this.#marked(t, { ...rest, ...written }, w, d);
       const subject = d.context.thread === undefined ? w.subject : undefined;
       drafts.save(
         t,
@@ -413,9 +430,13 @@ export class Pipeline {
       const there = drafts.read(t, id);
       if (!['open', 'prepared'].includes(there.state)) return;
       const context = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      // Who has said yes to it said it to this text for this place, so another place is another revision.
+      const place = target === null ? there.target : (JSON.parse(JSON.stringify(target)) as Json);
+      const isMoved = there.rev === d.rev && !isDeepStrictEqual(place, there.target);
+      if (isMoved) drafts.changes(t, there, 'edit');
       const next = {
         ...{ ...there, context },
-        ...(target === null || there.rev !== d.rev ? {} : { target: target as unknown as Json }),
+        ...(isMoved ? { target: place, rev: there.rev + 1 } : {}),
       };
       if (JSON.stringify(next) !== JSON.stringify(there)) drafts.save(t, next);
     });

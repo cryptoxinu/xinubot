@@ -1,6 +1,7 @@
 import type { ErrorCode, JsonObject } from '@xinu/proto';
 import type { Budget } from '../engine/types.ts';
 import type { AllowedChain, ContextPolicy, ModelClient, ModelRef } from '../models/types.ts';
+import { XinuError } from '../errors.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { BudgetGate } from '../runtime/budget-gate.ts';
 import { checked } from '../runtime/provider-check.ts';
@@ -23,6 +24,29 @@ export interface WriterParts {
   allowed: () => AllowedChain;
   budget: () => Pick<Budget, 'reserve' | 'settle' | 'ratio'>;
 }
+export interface Calls {
+  left: number;
+}
+/**
+ * Counts each answer that a model gave, as the client asks once more by itself for one that has not the form. A provider
+ * that gave none, and in whose place the next one was asked, costs nothing here.
+ */
+class CountedGate extends BudgetGate {
+  readonly #calls: Calls;
+  constructor(budget: Pick<Budget, 'reserve' | 'settle' | 'ratio'>, calls: Calls) {
+    super(budget);
+    this.#calls = calls;
+  }
+  override before(a: Parameters<BudgetGate['before']>[0]): Promise<string> {
+    return this.#calls.left > 0
+      ? super.before(a)
+      : Promise.reject(new XinuError('tool_failed', 'the calls for this draft are used up'));
+  }
+  override after(ticket: string, r: Parameters<BudgetGate['after']>[1]): Promise<void> {
+    if (r !== null && r.usage.output > 0) this.#calls.left -= 1;
+    return super.after(ticket, r);
+  }
+}
 export interface WriteAsk {
   runId: string;
   /** Names the requests in what they cost. */
@@ -33,6 +57,8 @@ export interface WriteAsk {
   request: string;
   /** The first text and what is wrong with it, for the one revision. */
   revise?: { draft: string; failures: readonly LintFailure[]; again?: true };
+  /** For all the requests of one draft together: none is sent when none is left. */
+  calls?: Calls;
   /** By the clock's `elapsed`: when it is of no use any more. */
   until?: number;
   withSubject: boolean;
@@ -56,7 +82,8 @@ export type Outcome =
 export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): Promise<Outcome> {
   const { chain, refusal } = checked(p.allowed(), q.chain, q.policy);
   if (refusal !== null) return { ok: false, code: 'policy_blocked', why: refusal };
-  const gate = new BudgetGate(p.budget());
+  const { calls = { left: 2 } } = q;
+  const gate = new CountedGate(p.budget(), calls);
   const clean = (text: string): string => p.redactor().redact(text, 'provider').text;
   const user = [
     q.request,
@@ -65,6 +92,7 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
   const key = `${q.key}${q.revise === undefined ? '' : q.revise.again === true ? ':fix2' : ':fix'}`;
   // An answer that has not the form is asked for once more, and no third time.
   for (const attempt of ['', ':again']) {
+    if (calls.left <= 0) break;
     const left = Math.min(MOST_MS, (q.until ?? Infinity) - p.clock.elapsed());
     if (left < LEAST_MS) return { ok: false, code: 'timeout', why: 'there was no time left for it' };
     gate.step = { runId: q.runId, stepId: `${key}${attempt}` };
@@ -72,6 +100,7 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
     const timer = p.clock.setTimer(left, () => stop.abort());
     let said = '';
     let model = chain[0];
+    const before = calls.left;
     try {
       const answer = p.client().stream(
         {
@@ -97,6 +126,8 @@ export async function write(p: WriterParts, q: WriteAsk, signal: AbortSignal): P
       if (!stop.signal.aborted || signal.aborted) throw e;
     } finally {
       timer.cancel();
+      // One that failed, or of which nobody says how much it was, is one all the same.
+      if (calls.left === before) calls.left -= 1;
     }
     // A request that is cut off ends without a word.
     signal.throwIfAborted();

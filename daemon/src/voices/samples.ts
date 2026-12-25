@@ -9,10 +9,11 @@ import { digests } from '../memory/tombstones.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import type { VoiceBook } from './book.ts';
-import { MOST_WORDS, alike, cutTo, nearlySame, ownOf, wordSet } from './exemplars.ts';
+import { MOST_WORDS, alike, cutTo, ownOf } from './exemplars.ts';
 import { type Sample, samplesIn } from './exports.ts';
 import { languageOf } from './language.ts';
 import { plain, wordsOf } from './normalise.ts';
+import { ours } from './ours.ts';
 import { resolveVoice } from './resolve.ts';
 import { shapeOf } from './tasks.ts';
 import type { Channel, Exemplar } from './types.ts';
@@ -58,11 +59,12 @@ const AUTOMATIC =
 /** Begins a mail that somebody else wrote. */
 const BELOW =
   /^-- ?$|^_{5,}$|^-{3,} ?\p{L}+ (?:message|nachricht)|^sent from my |^from: .+@|^begin forwarded message ?:|^anfang der weitergeleiteten /iu;
-const WROTE = /^(?:on|am|el|le) .{5,200}(?:wrote|schrieb|escribió|a écrit) ?:$/i;
+const WROTE =
+  /^(?:on|am|el|le|il|op|em|a|no) .{5,200}(?:wrote|schrieb|escribió|a écrit|ha scritto|schreef|escreveu)(?: .{1,80})? ?:$/i;
 /** Two fields of a mail, one below the other, as Outlook quotes one without any mark. */
 const [SENDER, FIELD] = [
-  /^\*?(?:from|von|de) ?:\*? ?\S/i,
-  /^\*?(?:sent|date|to|gesendet|datum|an|enviado|fecha|para|envoyé|à) ?:\*? ?\S/i,
+  /^\*?(?:from|von|de|da|van) ?:\*? ?\S/i,
+  /^\*?(?:sent|date|to|subject|gesendet|datum|an|betreff|enviado|enviada|fecha|data|para|asunto|assunto|envoyé|à|objet|inviato|oggetto|verzonden|aan|onderwerp) ?:\*? ?\S/i,
 ];
 function isBelow(lines: readonly string[], i: number): boolean {
   const [here = '', next = '', third = ''] = lines.slice(i, i + 3).map((l) => l.trim());
@@ -104,7 +106,7 @@ export function importSamples(t: Tx, o: SampleParts, b: SampleBatch): ImportRepo
   const left = { automatic: 0, forgotten: 0, same: 0, short: 0, more: 0 };
   const heldOut = new Set<string>();
   const forgotten = goneFrom(t);
-  const machine = writtenHere(t, b.space);
+  const isOurs = ours(t, b.space);
   const open = openFor(t, slug);
   const there: { text: string }[] = [...voice.exemplars, ...(open?.items ?? [])];
   const shape = shapeOf(b.channel);
@@ -117,11 +119,7 @@ export function importSamples(t: Tx, o: SampleParts, b: SampleBatch): ImportRepo
       if (wordsOf(text).length < LEAST_WORDS) left.short++;
       else if (forgotten(text)) left.forgotten++;
       // A text of a model that the owner once let go out unchanged comes back here as theirs.
-      else if (
-        machine.some((m) => nearlySame(m, wordSet(text))) ||
-        [...there, ...found].some((e) => alike(e.text, text))
-      )
-        left.same++;
+      else if (isOurs(text) || [...there, ...found].some((e) => alike(e.text, text))) left.same++;
       else
         found.push({
           ...{
@@ -204,7 +202,11 @@ function openFor(t: Tx, voice: string): { id: string; items: Offered[] } | null 
 function goneFrom(t: Tx): (text: string) => boolean {
   const all = new Set(
     t
-      .prepare("SELECT DISTINCT v.value FROM tombstones t, json_each(t.match, '$.valueDigests') v")
+      .prepare(
+        // A purge names the lines that it took out of a file of `home/`, and an example is such a file.
+        `SELECT v.value FROM tombstones t, json_each(t.match, '$.valueDigests') v
+         UNION SELECT l.value FROM tombstones t, json_each(t.match, '$.lines') l`,
+      )
       .all()
       .map((r) => String(r['value'])),
   );
@@ -212,14 +214,6 @@ function goneFrom(t: Tx): (text: string) => boolean {
   return (text) =>
     all.size > 0 && [text, ...text.split('\n')].some((part) => part.trim() !== '' && all.has(digest(part)));
 }
-const writtenHere = (t: Tx, space: string): Set<string>[] =>
-  t
-    .prepare(
-      "SELECT context ->> 'modelText' AS text FROM drafts WHERE space = ? AND context ->> 'modelText' <> ''",
-    )
-    .all([space])
-    .map((r) => wordSet(String(r['text'])));
-
 interface SampleInput {
   space: string;
   channel: string;

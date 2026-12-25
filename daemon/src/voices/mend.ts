@@ -71,6 +71,13 @@ const cutTo = (n: Now, from: number, to: number): Edit => {
   const next = [...n.text.slice(to)][0] ?? '';
   return { from, to: to + next.length, with: starts(n, next) };
 };
+/** What is left would hang in the air: "Or if the key does not fit." */
+const isRest = (text: string): boolean =>
+  /^\s*(?:or|nor|and|than|which|who|whose|as well as|until|till|so that)(?!\p{L})/iu.test(text) ||
+  // "If you can come, bring the key" stands by itself, and "if you can come" does not.
+  (/^\s*(?:if|whether|when|because|unless|once|while|though|although)(?!\p{L})/iu.test(text) &&
+    !/,\s*\p{L}/u.test(text) &&
+    !/\?\s*$/.test(text));
 const hasNoMore = (text: string): boolean => /^\s*[.!?]*\s*$/.test(text);
 
 /** The words that say what the message is about. */
@@ -117,7 +124,8 @@ const phrases: Step = (n) => {
       const ways: Edit[][] = [];
       if (from === s.from) {
         const lead = phrase.endsWith(' that') ? /^\s+/.exec(after) : LEAD.exec(after);
-        if (lead !== null) ways.push([cutTo(n, from, to + lead[0].length)]);
+        const rest = lead === null ? '' : after.slice(lead[0].length);
+        if (lead !== null && !isRest(rest)) ways.push([cutTo(n, from, to + lead[0].length)]);
       }
       const comma = /,\s*$/.exec(n.text.slice(s.from, from));
       if (comma !== null && hasNoMore(after)) ways.push([cut(from - comma[0].length, to)]);

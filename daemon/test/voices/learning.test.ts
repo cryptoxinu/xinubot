@@ -123,3 +123,47 @@ test('drafts.purge: a purge takes the words of a draft in every state, and a dra
   );
   assert.throws(() => x.port('drafts').get(d.id));
 });
+
+test('drafts.purge: the card goes with its draft, and the one from before it was opened again too', async (t) => {
+  const x = await voicesStart(t);
+  x.person({ name: 'Mira Holt', handles: [mira.handle], audience: 'customer' });
+  x.writes('The plan comes tomorrow, and I will send it to you.');
+  // The words stand in what was asked for alone, so the draft is found and its card is not.
+  const d = await x.draft(args('the plan that quokkatown wants comes tomorrow'));
+  await x.away(WEEK + 3_600_000);
+  const old = x.card(d).id;
+  const e = await x.tap(d, { action: 'reopen' });
+  assert.notEqual(e.cardId, old);
+  const p = x.port('purger');
+  const g = await p.gather([d.id]);
+  await p.written(x.tx((tx) => p.begin(tx, g, false)));
+  await p.idle();
+  const cards = x.store.readTx((r) =>
+    r.prepare('SELECT id, state, body FROM cards WHERE id IN (?, ?)').all([old, e.cardId]),
+  );
+  assert.equal(cards.length, 2);
+  for (const c of cards) {
+    assert.doesNotMatch(String(c['body']), /The plan comes|mira@holt/);
+    assert.notEqual(c['state'], 'open');
+  }
+  assert.throws(() => x.port('drafts').get(d.id));
+});
+
+test('drafts.target: another place is another revision, so no yes to the old one counts for it', async (t) => {
+  const x = await voicesStart(t);
+  const kim = { handle: '+12125550103', kind: 'to' };
+  x.person({ name: 'Kim Vale', handles: [kim.handle], space: 'personal', audience: 'friend' });
+  x.writes('See you on Sunday then, I bring the bread');
+  const ask = { channel: 'text', brief: 'Sunday, I bring the bread', recipients: [kim] };
+  const d = await x.draft(ask, { space: 'personal' });
+  const told: string[] = [];
+  x.port('drafts').onChange((_, one, change) => void told.push(`${one.rev} ${change}`));
+  // The voice is the same with it, so nothing but the look follows.
+  const friend = { action: 'audience', scope: 'thread', audience: 'friend' };
+  const same = await x.tap(d, friend);
+  assert.deepEqual([same.rev, told], [1, []], 'the same place is no change');
+  x.channel.members = 'two more';
+  const moved = await x.tap(d, friend);
+  assert.equal((moved.target as { membersDigest: string }).membersDigest, 'two more');
+  assert.deepEqual([moved.rev, x.card(d).body.rev, told], [2, 2, ['1 edit']]);
+});

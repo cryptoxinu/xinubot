@@ -112,7 +112,7 @@ const SAID: Record<Exclude<Mark, 'good'>, string> = {
   wrong: 'It says something wrong',
 };
 const ACCOUNT = { mail: 'mail', slack: 'slack', text: 'apple_messages' } as const;
-/** A real model that thinks first takes its time, and it may be asked four times. */
+/** A real model that thinks first takes its time, and it may be asked twice. */
 const LONGEST_MS = 200_000;
 const AT_ONCE = 5;
 

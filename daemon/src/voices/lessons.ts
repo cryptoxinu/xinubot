@@ -9,6 +9,7 @@ import { SMALL_WORDS, phraseIn, plain, wordsOf } from './normalise.ts';
 import { sameHandle } from './relations.ts';
 import { specificsOf } from './specifics.ts';
 import type { Features, Mirror } from './types.ts';
+import { without } from './without.ts';
 
 /** One time that the owner changed a draft. */
 export interface Correction {
@@ -18,6 +19,7 @@ export interface Correction {
   final?: string;
   /** The owner's own words about it, when they told the bot to write it anew. */
   said?: string;
+  /** The people that the draft was written for and that the owner's text is for too. */
   handles: readonly string[];
   /** Strangers' text was in reach when the model wrote it. No other call sees a word of it, and nobody else feels it. */
   tainted: boolean;
@@ -147,7 +149,8 @@ const lengthOf = (c: Correction): number =>
 /**
  * From the owner's last corrections in one voice, the newest first. Where two of them disagree the newer one counts, and
  * one for the same people before one for others. What somebody was told goes to nobody else: from a message to others
- * only the habits are learned, and from one that a stranger had a part in nothing at all.
+ * only the habits are learned, without how they are greeted and how the owner signs to them, and from one that a stranger
+ * had a part in nothing at all.
  */
 export function lessonsFrom(corrections: readonly Correction[], handles: readonly string[]): Lessons {
   // Everybody who gets this one got that one too.
@@ -157,7 +160,7 @@ export function lessonsFrom(corrections: readonly Correction[], handles: readonl
   const theirs = usable.filter(isTheirs);
   const ordered = [...theirs, ...usable.filter((c) => !isTheirs(c))];
   const habits = ordered
-    .map(habitsOf)
+    .map((c) => (isTheirs(c) ? habitsOf(c) : without(habitsOf(c), 'greeting', 'signOff')))
     .reverse()
     .reduce<Partial<Features>>((all, h) => ({ ...all, ...h }), {});
   const edited = ordered.filter((c) => c.final !== undefined);

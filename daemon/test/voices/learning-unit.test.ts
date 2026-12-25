@@ -6,7 +6,10 @@ import { type Correction, lessonsFrom } from '../../src/voices/lessons.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { exemplar, voice } from '../support/voices-lab.ts';
 
-const edit = (id: string, draft: string, final: string) => ({ id, draft, final, tainted: false });
+const edit = (id: string, draft: string, final: string, handles = [id]) => ({
+  ...{ id, draft, final, handles },
+  tainted: false,
+});
 const fix = (draft: string, final: string, handles = ['a'], more: Partial<Correction> = {}): Correction => ({
   ...{ draft, final, handles, tainted: false, labels: NONE },
   ...more,
@@ -27,16 +30,23 @@ test('learning.three_agree: three edits that say the same are a habit, two are n
   });
   assert.deepEqual(found.events.sort(), ['1', '2', '3']);
   assert.equal(agreed(v, three.slice(0, 2)), null);
-  const signs = (n: number): ReturnType<typeof edit>[] =>
+  const signs = (n: number, to?: string[]): ReturnType<typeof edit>[] =>
     ['one', 'two', 'three'].map((w, i) =>
       edit(
         w,
         `Hi Tom,\n\nThis is ${w} of them.\n\nThanks,\nSam`,
         `Hi Tom,\n\nThis is ${w} of them.\n\n${i < n ? 'Best' : 'Cheers'},\nSam`,
+        to,
       ),
     );
   assert.deepEqual(agreed(v, signs(3))?.change.features, { sign_off: ['Best,\n{owner}'] });
   assert.equal(agreed(v, signs(2)), null);
+  assert.equal(
+    agreed(v, signs(3, ['ann'])),
+    null,
+    'how the owner signs to one person is no habit of a voice',
+  );
+  assert.equal(agreed(v, signs(3, [])), null, 'nor where nobody knows whom it was for');
 });
 
 test('drafts.taught: habits, words and length of the last corrections, the newest first', () => {
@@ -52,6 +62,17 @@ test('drafts.taught: habits, words and length of the last corrections, the newes
   assert.deepEqual([f.greeting, f.signOff, f.capitals], [[], [], 'lower']);
   assert.equal(l.teaches, 'these');
   assert.equal(lessonsFrom([], ['a']).features(card).greeting[0], 'Hi {first},');
+});
+
+test('drafts.taught: how the owner greets one person and signs to them goes to nobody else', () => {
+  const card = voice('personal-friend').features;
+  const love = fix('Hi Ann,\n\nThe plan is ready!\n\nThanks', 'Hey love,\n\nThe plan is ready.\n\nLove you', [
+    'ann',
+  ]);
+  const others = lessonsFrom([love, love], ['ben']).features(card);
+  assert.deepEqual([others.greeting, others.signOff], [card.greeting, card.signOff]);
+  assert.equal(others.exclamations, 0, 'the other habits are the same for all');
+  assert.deepEqual(lessonsFrom([love], ['ann']).features(card).signOff, ['Love you']);
 });
 
 test('drafts.taught: a word goes for good after two edits that agree, and comes back with one that has it', () => {

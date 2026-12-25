@@ -127,11 +127,11 @@ test('daemon.voices: written as the owner writes to that person, corrected once,
     'and nobody was asked',
   );
 
-  // No second text comes. It is asked for once more, and the client asks twice each time for the form it wants. Then
-  // code takes out what it can, and the card says what it is.
+  // No second text comes, and the client would ask once more for the form it wants. Two calls are all that a draft gets,
+  // so code takes out what it can, and the card says what it is.
   const writings = written(again).length;
   const rough = await ask(again, 'Ask my friend Nora to bring the spare keys.', 'personal');
-  assert.equal(written(again).length - writings, 1 + 2 * 2);
+  assert.equal(written(again).length - writings, 2);
   assert.equal(rough.text, 'bring the spare keys please');
   assert.ok(rough.flags.includes('rough'), JSON.stringify(rough.flags));
   assert.match(JSON.stringify(rough.notes), /This is a rough draft/);

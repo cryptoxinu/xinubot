@@ -58,6 +58,8 @@ export class FixtureChannel {
     if (this.down || found === undefined) throw new Error('the fixture cannot be read');
     return found;
   }
+  /** Who is in a chat by now, as a real channel says it in the target. */
+  members = 'm';
 
   excerpt(ref: ThreadRef, maxTokens: number): Promise<Excerpt> {
     this.asked.push('excerpt');
@@ -112,7 +114,7 @@ export class FixtureChannel {
       } as SendTarget);
     return Promise.resolve({
       ...{ channel: 'text', ...base, chat: thread?.['chat'] ?? of('to').join('+'), participants: of('to') },
-      membersDigest: 'm',
+      membersDigest: this.members,
     } as SendTarget);
   }
 

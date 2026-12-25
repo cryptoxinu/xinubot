@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { isHeldOut } from '../../src/voices/samples.ts';
+import { isHeldOut, ownWords } from '../../src/voices/samples.ts';
 import { rest } from '../support/engine-start.ts';
 import { type VoicesTest, voicesStart } from '../support/voices-start.ts';
 
@@ -204,4 +204,70 @@ test('samples.import: a text of a model that the owner let pass is never taken f
     items: [{ text: `Hi Mira,\n\n${text}\n\nThanks`, at: 1, conversation: free(1)[0] ?? '', reply: false }],
   });
   assert.deepEqual([r.offered.length, r.left.same], [0, 1]);
+});
+
+test('samples.import: neither a first text that was written again nor a long one is taken for the words of the owner', async (t) => {
+  const x = await voicesStart(t);
+  x.person({ name: 'Mira', handles: ['mira@holt.example'], audience: 'customer' });
+  const thread = x.chat();
+  const plan = {
+    channel: 'mail',
+    brief: 'plan',
+    subject: 'plan',
+    recipients: [{ handle: 'mira@holt.example' }],
+  };
+  const first = 'The plan comes tomorrow, and I will send it to you then.';
+  const long = `We go on. ${Array.from({ length: 400 }, (_, i) => `w${letters(i)}`).join(' ')}.`;
+  x.writes(first);
+  const d = await x.draft(plan, { thread });
+  x.writes(long);
+  await x.draft({ ...plan, replaces: { draftId: d.id, rev: 1 } }, { thread });
+  x.writes('Roof on Tuesday, floor on Friday, walls after that.');
+  await x.draft({ ...plan, replaces: { draftId: d.id, rev: 2 } }, { thread });
+  const r = x.port('voices').importSamples({
+    ...{ space: 'work', channel: 'mail', audience: 'customer' },
+    items: [first, long].map((text, i) => ({ text, at: i, conversation: free(2)[i] ?? '', reply: false })),
+  });
+  assert.deepEqual([r.offered.length, r.left.same], [0, 2]);
+});
+
+test('samples.import: examples that were purged are not offered again, and leave no file without a text', async (t) => {
+  const x = await voicesStart(t);
+  const at = { space: 'work', channel: 'mail', audience: 'customer' };
+  const items = samples(3).map((s) => ({ ...s, text: s.text.replace("I can't take the", 'Quokkatown has') }));
+  const { proposalId = '', offered } = x.port('voices').importSamples({ ...at, items });
+  assert.equal(offered.length, 3);
+  await answer(x, proposalId, { accept: true });
+  const files = (): string[] =>
+    x.store.readTx((r) => x.port('homeRepo').view(r)?.list('owner/voices/work-partner/exemplars') ?? []);
+  assert.equal(files().length, 3);
+  const p = x.port('purger');
+  await x.tell(x.chat(), 'Quokkatown.');
+  const message = x.store.readTx((r) =>
+    String(r.prepare("SELECT id FROM messages WHERE role = 'owner' ORDER BY n DESC").get()?.['id']),
+  );
+  const { places } = await p.card([message]);
+  const g = await p.gather([message, ...places.map((i) => i.ref)]);
+  await p.written(x.tx((tx) => p.begin(tx, g, false)));
+  await p.idle();
+  assert.deepEqual(files(), []);
+  assert.ok(!x.openCards('notice').some((c) => c.body['code'] === 'voice_file'));
+  const again = x.port('voices').importSamples({ ...at, items });
+  assert.deepEqual([again.offered.length, again.left.forgotten], [0, 3]);
+});
+
+test('samples.own_words: what is quoted below goes, in the languages of the exports', () => {
+  const mine = 'We take the old key with us.';
+  for (const below of [
+    'Il giorno lun 5 ott 2026 alle ore 10:00 Mira Holt <mira@holt.example> ha scritto:',
+    'Op ma 5 okt 2026 om 10:00 schreef Mira Holt <mira@holt.example>:',
+    'Em seg., 5 de out. de 2026 às 10:00, Mira Holt <mira@holt.example> escreveu:',
+    'Van: Mira Holt\nVerzonden: maandag 5 oktober 2026',
+    'Da: Mira Holt\nInviato: lunedì 5 ottobre 2026',
+    'De: Mira Holt\nEnviada: segunda-feira, 5 de outubro de 2026',
+    'From: Mira Holt\nSubject: the key',
+  ])
+    assert.equal(ownWords(`${mine}\n\n${below}\nWhere is the key?`), mine, below);
+  for (const kept of ['Van harte!\nSam', 'From here on we go.\nSubject to rain.', 'Da: nun\nund dann'])
+    assert.equal(ownWords(`${mine}\n\n${kept}`), `${mine}\n\n${kept}`);
 });

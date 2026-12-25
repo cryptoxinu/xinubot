@@ -89,7 +89,8 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     blobs: ['diff_blob'],
     goes: `SELECT id AS ref FROM proposals p WHERE contradicts IN ${REFS}
              OR id IN (SELECT source_msg FROM facts WHERE id IN ${REFS})
-             OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS} AND j.atom GLOB 'msg_*')`,
+             OR EXISTS (SELECT 1 FROM json_tree(p.source) j WHERE j.atom IN ${REFS}
+               AND (j.atom GLOB 'msg_*' OR j.atom GLOB 'sty_*'))`,
     remove: `UPDATE proposals SET target = '', diff = '', diff_blob = NULL, source = '{}', change = NULL,
                state = iif(state = 'open', 'lapsed', state) WHERE id = :key`,
   },
@@ -112,6 +113,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
+             OR (kind = 'draft' AND json_extract(body, '$.draftId') IN ${REFS})
              OR id IN (SELECT j.value FROM kept_files k, json_each(json_array(k.card_id, k.back_card)) j
                WHERE 'kpt:' || k.id IN ${REFS})`,
     remove: own('cards'),
@@ -198,15 +200,20 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'drafts.target drafts.text_blob drafts.claims drafts.lint', table: 'drafts' },
     ...{ kind: 'draft', ids: 'drf_', key: 'x.id', at: 'x.created_at', blobs: ['text_blob'] },
-    goes: `SELECT id AS ref FROM drafts WHERE action_id IN ${REFS} OR card_id IN ${REFS}`,
+    // A draft that was opened again has a card from before beside its own.
+    goes: `SELECT id AS ref FROM drafts WHERE action_id IN ${REFS} OR card_id IN ${REFS}
+             OR id IN (SELECT json_extract(body, '$.draftId') FROM cards WHERE kind = 'draft' AND id IN ${REFS})`,
     remove: `UPDATE drafts SET target = :marker, text_blob = :gone, claims = '[]', lint = '{}' WHERE id = :key`,
   },
   {
-    ...{ name: 'style_events.draft_blob style_events.final_blob style_events.diff style_events.lint' },
+    ...{
+      name: 'style_events.draft_blob style_events.final_blob style_events.diff style_events.lint style_events.recipients',
+    },
     ...{ table: 'style_events', kind: 'draft', ids: 'sty_', key: 'x.id', at: 'x.created_at' },
     blobs: ['draft_blob', 'final_blob'],
     goes: `SELECT id AS ref FROM style_events WHERE draft_id IN ${REFS}`,
-    remove: `UPDATE style_events SET draft_blob = :gone, final_blob = NULL, diff = NULL, lint = '{}' WHERE id = :key`,
+    remove: `UPDATE style_events SET draft_blob = :gone, final_blob = NULL, diff = NULL, lint = '{}',
+               recipients = '[]' WHERE id = :key`,
   },
   // Work.
   {

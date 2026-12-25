@@ -18,8 +18,9 @@ import { languageOf, wantedLanguage } from './language.ts';
 import { type Lessons, lessonsFrom } from './lessons.ts';
 import { type LintInput, hasList, lint, profileOf } from './lint.ts';
 import { mend } from './mend.ts';
-import { addressedAs, mirrorOf } from './mirror.ts';
+import { addressedAs, closingOf, mirrorOf, openingOf } from './mirror.ts';
 import { wordsOf } from './normalise.ts';
+import { ours } from './ours.ts';
 import { MOST_OWN_LAST, type Request, firstName, prefixOf, requestOf } from './prompt.ts';
 import { peopleOf } from './relations.ts';
 import { type Ends, repair, tidySubject } from './repair.ts';
@@ -65,6 +66,8 @@ export interface Wish {
   ownLast: readonly string[];
   /** Of the chat, the thread and the owner's last messages. */
   labels: Labels;
+  /** The owner has asked for another text in the place of one, which may take one call more. */
+  isAskedAgain?: boolean;
   /** Nobody waits for it: it counts as work behind an answer. */
   quiet?: true;
 }
@@ -94,6 +97,8 @@ const FINAL: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   ...(['policy_blocked', 'out_of_budget', 'accounting_failed', 'price_unknown', 'paused'] as const),
   ...(['provider_not_allowed', 'provider_auth', 'provider_quota', 'context_too_long'] as const),
 ]);
+/** For one draft: the text, and one more for whatever was wrong with it. */
+const MOST_CALLS = 2;
 const LEAST_WORDS = 6;
 const WORDS_A_POINT = 12;
 const A_BRIEF = 0.6;
@@ -103,8 +108,9 @@ const mean = (n: readonly number[]): number => n.reduce((a, b) => a + b, 0) / Ma
 export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Promise<Composed> {
   const until = p.clock.elapsed() + MOST_MS;
   const { ask, excerpt, recipients } = q;
-  const { set, zone, owner, people } = p.store().readTx((r) => ({
+  const { set, zone, owner, people, isOurs } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
+    isOurs: ours(r, q.space),
     owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null),
   }));
   const voice = set.voices.get(q.resolved.voice);
@@ -123,6 +129,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     'en';
   const isKnown = hasList(set.antislop, language);
   const ownLast = q.ownLast.filter((t) => (languageOf(t) ?? language) === language);
+  // The owner sent what a model wrote. It shows how these two greet and how long their messages are, and nothing else.
+  const [bots = [], own = []] = [ownLast.filter(isOurs), ownLast.filter((t) => !isOurs(t))];
   const isFirst = shape.opens ? excerpt === null : q.ownLast.length === 0 && excerpt?.newest.own !== true;
   // No form of a card fits a language that nobody has written it for.
   const opensThread = isFirst && isKnown;
@@ -130,7 +138,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const exemplars = pickExemplars(voice, task, audience, language);
   const mirror = isFirst ? null : lessons.mirror(mirrorOf(ownLast));
   const learnt = lessons.features(voice.features);
-  const isSmall = !isFirst && ownLast.length > 0 && ownLast.every((t) => profileOf(t).lower);
+  const isSmall = !isFirst && own.length > 0 && own.every((t) => profileOf(t).lower);
   const taught: Voice = { ...voice, features: isSmall ? { ...learnt, capitals: 'lower' } : learnt };
 
   const usual =
@@ -159,12 +167,17 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
     ends: opensThread
       ? 'body_only'
       : ownLast.length > 0 && !isFirst
-        ? 'as_own_last'
+        ? own.length > 0
+          ? 'as_own_last'
+          : {
+              opens: openingOf(ownLast[0] ?? '')?.text ?? '',
+              closes: closingOf(ownLast[0] ?? '')?.text ?? '',
+            }
         : isFirst && hasEnds(taught.features)
           ? 'in_language'
           : 'as_examples',
     owner,
-    ...{ brief: ask.brief, points: ask.points, approved: figures, verbatim: ask.verbatim, ownLast },
+    ...{ brief: ask.brief, points: ask.points, approved: figures, verbatim: ask.verbatim, ownLast: own },
     ...{ corrected: corrected(lessons, voice.features, learnt), thread: excerpt?.text ?? null },
   } satisfies Request);
   const prefix = prefixOf(voice, exemplars);
@@ -181,8 +194,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const clean = (t: string): string => p.redactor().redact(t, 'store').text;
 
   const input: Omit<LintInput, 'text'> = {
-    ...{ voice: taught, exemplars, ownLast, mirror, language, opensThread, task, length },
-    ...{ antislop: set.antislop, taken: lessons.taken, earlier: lessons.texts, people },
+    ...{ voice: taught, exemplars, ownLast: own, mirror, language, opensThread, task, length },
+    ...{ antislop: set.antislop, taken: lessons.taken, earlier: [...lessons.texts, ...bots], people },
     sources: {
       brief: [ask.brief, ...figures.map((c) => `${c.metric} ${c.value} ${c.unit} ${c.asOf}`)].join('\n'),
       ...{ points: ask.points, verbatim: ask.verbatim },
@@ -207,8 +220,9 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   };
   const base = {
     ...{ runId: q.runId, key: q.key, chain, policy, prefix, request, withSubject, length, kept, until },
+    calls: { left: q.isAskedAgain === true ? MOST_CALLS + 1 : MOST_CALLS },
   };
-  /** The one revision. A call that fails is made once more; that is no third opinion, as nobody has seen a second text. */
+  /** The one revision. A call that fails is made once more where one is left; nobody has seen a second text then. */
   const revision = async (revise: NonNullable<WriteAsk['revise']>): Promise<Outcome> => {
     const once = (again?: true): Promise<Outcome> =>
       write(parts, { ...base, revise: again === undefined ? revise : { ...revise, again } }, signal).catch(
@@ -220,7 +234,8 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
         },
       );
     const first = await once();
-    return first.ok || first.twice === true || FINAL.has(first.code) ? first : await once(true);
+    const isOver = first.ok || first.twice === true || FINAL.has(first.code) || base.calls.left <= 0;
+    return isOver ? first : await once(true);
   };
 
   const answer = await write(parts, base, signal);

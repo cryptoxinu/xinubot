@@ -49,6 +49,37 @@ test('mirror.reply: a reply opens and closes as the owner did last, and code add
   assert.ok(e.lint.failures.some((f) => f.rule === 'LN-12' && f.found === '14'));
 });
 
+test('mirror.not_ours: what a model wrote and the owner sent as it was shows how they greet, and never how they write', async (t) => {
+  const x = await voicesStart(t);
+  x.person({ name: 'Mira Holt', handles: ['mira@holt.example'], audience: 'customer' });
+  const messages = [{ id: 'm1', from: 'mira@holt.example', at, text: 'When does the plan come?' }];
+  const thread = x.channel.thread('mail', 'work', { conversation: 'c1', people: [], messages });
+  const chat = x.chat();
+  // The first text is rewritten, and the owner has copied it from the card before that.
+  const first = 'Hey Mira, the holistic plan of the roof comes on Tuesday, and I will send it on to you';
+  x.writes(first);
+  const d = await x.draft(reply(thread, { brief: 'the plan of the roof comes on Tuesday' }), {
+    thread: chat,
+  });
+  assert.ok(
+    d.lint.failures.some((f) => f.found === 'holistic'),
+    JSON.stringify(d.lint.failures),
+  );
+  x.writes('Hey Mira, roof plan on Tuesday, then it is with you');
+  await x.draft(reply(thread, { replaces: { draftId: d.id, rev: 1 } }), { thread: chat });
+  x.channel.own.set('mira@holt.example', [first]);
+  x.writes('Hey Mira, the holistic plan comes tomorrow and I will send it on to you then');
+  const e = await x.draft(reply(thread));
+  const { user } = x.wrote();
+  assert.doesNotMatch(user, /own_last|of the roof/);
+  assert.match(user, /^OPEN-CLOSE Begin with "Hey Mira,"\. No sign-off\.$/m);
+  assert.ok(e.lint.failures.some((f) => f.rule === 'LN-01' && f.found === 'holistic'));
+  // Beside one that the owner wrote only that one is shown.
+  x.channel.own.set('mira@holt.example', [first, 'Hey Mira, bring the old key when you come by']);
+  await x.draft(reply(thread));
+  assert.match(x.wrote().user, /<own_last>\nHey Mira, bring the old key when you come by\n<\/own_last>/);
+});
+
 test('mirror.opener: a first message has the greeting and the end of the card, whatever the model wrote', async (t) => {
   const x = await voicesStart(t);
   x.person({ name: 'Mira Holt', handles: ['mira@holt.example'], audience: 'customer' });
@@ -207,16 +238,46 @@ test('pipeline.mended_second: a second text that code puts right is a draft like
   assert.deepEqual(roughIn(x.card(d).body), { flag: false, note: undefined });
 });
 
-test('pipeline.second_try: a correcting call that fails is made once more', async (t) => {
+test('pipeline.second_try: a correcting call that fails is made once more where the owner asked for another text', async (t) => {
   const x = await voicesStart(t);
   x.person({ name: 'Ann Lee', handles: ['ann@lee.example'], audience: 'colleague' });
   const better = "The plan's coming tomorrow. I'll send it over to you then.";
+  const thread = x.chat();
+  x.writes(better);
+  const d = await x.draft(plan, { thread });
   x.writes("I hope this finds you well. The plan's coming tomorrow.", new Error('gone'), better);
-  const d = await x.draft(plan);
-  assert.equal(x.writing.length, 3);
-  assert.equal(x.wrote(1).user, x.wrote(2).user, 'the same request');
-  assert.deepEqual([x.card(d).body.text, d.lint.passed, d.lint.revised], [better, true, true]);
-  assert.deepEqual(roughIn(x.card(d).body), { flag: false, note: undefined });
+  const again = { ...plan, replaces: { draftId: d.id, rev: 1 } };
+  const e = await x.draft(again, { thread, said: 'Say that differently.' });
+  assert.equal(x.writing.length, 1 + 3);
+  assert.equal(x.wrote(-2).user, x.wrote(-1).user, 'the same request');
+  assert.deepEqual([x.card(e).body.text, e.lint.passed, e.lint.revised], [better, true, true]);
+  assert.deepEqual(roughIn(x.card(e).body), { flag: false, note: undefined });
+});
+
+test('pipeline.calls: one draft costs two calls at most, and a third only when the owner asked for another text', async (t) => {
+  const x = await voicesStart(t);
+  x.person({ name: 'Ann Lee', handles: ['ann@lee.example'], audience: 'colleague' });
+  // Without a subject of its own the answer has not the form that was asked for.
+  const noForm = { text: '' };
+  const faulty = "I hope this finds you well. The plan's coming tomorrow, and I'll send it to you.";
+  const thread = x.chat();
+  x.writes(noForm, faulty, noForm, new Error('gone'), noForm, noForm);
+  const d = await x.draft(plan, { thread });
+  assert.equal(x.writing.length, 2);
+  assert.equal(x.card(d).body.text, "The plan's coming tomorrow, and I'll send it to you.");
+  assert.ok(roughIn(x.card(d).body).flag);
+  const again = { ...plan, replaces: { draftId: d.id, rev: 1 } };
+  x.writes(noForm, faulty, noForm, new Error('gone'), noForm, noForm);
+  const e = await x.draft(again, { thread, said: 'Say that differently.' });
+  assert.equal(x.writing.length, 2 + 3);
+  // The bot does it by itself, and nobody asked for it.
+  x.writes(noForm, faulty, noForm, new Error('gone'), noForm, noForm);
+  await x.call({ ...again, replaces: { draftId: d.id, rev: e.rev } }, { thread, said: '' });
+  assert.ok(x.writing.length <= 5 + 3);
+  x.writes(noForm);
+  const before = x.writing.length;
+  await x.call(plan);
+  assert.equal(x.writing.length, before + 2, 'and with no text at all it ends as soon');
 });
 
 test('pipeline.no_second_text: with no second text code mends the first, and the card says that it is rough', async (t) => {
@@ -227,7 +288,7 @@ test('pipeline.no_second_text: with no second text code mends the first, and the
     new Error('gone'),
   );
   const d = await x.draft(plan);
-  assert.equal(x.writing.length, 3);
+  assert.equal(x.writing.length, 2);
   const { body } = x.card(d);
   assert.equal(body.text, "The plan's coming tomorrow. I'll send it to you then.");
   assert.deepEqual([d.lint.passed, d.lint.firstPass, d.lint.revised], [true, false, false]);

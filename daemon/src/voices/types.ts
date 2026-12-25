@@ -250,6 +250,10 @@ export interface DraftContext {
   signature?: string;
   /** What the model wrote, for what an edit teaches. '' when the text is the owner's from the first word. */
   modelText: string;
+  /** The addresses that it was written for. The draft can go to others since, and then an edit is no lesson about them. */
+  writtenFor: string[];
+  /** What models wrote for this draft before that, so that none of it is ever taken for the owner's own words. */
+  wroteBefore?: string[];
   /** The owner has not changed that text. */
   untouched: boolean;
   /** The words that were asked for, with which it is written again in another voice. */

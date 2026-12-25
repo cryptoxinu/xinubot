@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';
+import { aboutStyle } from '../../src/voices/remarks.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import { type VoicesTest, voicesStart } from '../support/voices-start.ts';
 import { calls } from '../support/loop-lab.ts';
@@ -38,7 +39,11 @@ test('corrections.others: of what one person was told the next one gets the habi
   x.writes(TEXT);
   const e = await x.draft(to(BEN));
   assert.doesNotMatch(x.wrote().user, /lower rate|came to us first|Ann|The owner made it/);
-  assert.match(x.card(e).body.text, /\n\nCheers$/, 'the habit is the same for all');
+  assert.match(
+    x.card(e).body.text,
+    /^Hi Ben,[\s\S]*\n\nThanks$/,
+    'how the owner signs to one is not for all',
+  );
   assert.match(e.voiceReason, /with what you changed lately/);
   // Whoever got that message sees nothing new in it.
   await x.draft(to(ANN));
@@ -57,7 +62,60 @@ test('corrections.others: what the owner said about a draft is for the same peop
   await x.draft(to(BEN));
   assert.doesNotMatch(x.wrote().user, /mother|the owner said/);
   await x.draft(to(ANN));
-  assert.match(x.wrote().user, /Of a draft the owner said: "Say it warmer, their mother is ill\."/);
+  assert.match(x.wrote().user, /Of a draft the owner said: "Say it warmer"/);
+  assert.doesNotMatch(x.wrote().user, /mother/, 'a remark about somebody is no lesson, for nobody');
+});
+
+test('corrections.moved: a draft that goes to somebody else takes nothing of what was said to the first along', async (t) => {
+  const x = await begin(t);
+  const thread = x.chat();
+  const d = await x.draft(to(ANN), { thread });
+  const e = await x.tap(d, { action: 'edit', rev: 1, text: MINE });
+  const f = await x.draft(
+    { ...to(BEN), replaces: { draftId: d.id, rev: e.rev } },
+    { thread, said: 'Forget Ann, her cheque bounced, and that was too long. Write to Ben instead.' },
+  );
+  assert.equal(f.context.recipients[0]?.handle, BEN.handle);
+  assert.doesNotMatch(x.wrote().user, /cheque|lower rate/);
+  await x.draft(to(BEN));
+  assert.doesNotMatch(x.wrote().user, /cheque|lower rate|Forget Ann|too long|The owner made it/);
+  // It stays with whoever has read it.
+  await x.draft(to(ANN));
+  assert.match(x.wrote().user, /The owner made it: "[^"]*lower rate/);
+  assert.doesNotMatch(x.wrote().user, /cheque|too long/);
+});
+
+test('corrections.moved: the owner changes the address on the card, and the text is no lesson about either', async (t) => {
+  const x = await begin(t);
+  const d = await x.draft(to(ANN));
+  const e = await x.tap(d, { action: 'edit', rev: 1, text: MINE });
+  const target = { ...(e.target as object), to: [BEN.handle] };
+  await x.tap(e, { action: 'edit', rev: e.rev, text: MINE.replace('Ann', 'Ben'), target });
+  for (const one of [ANN, BEN]) {
+    await x.draft(to(one));
+    assert.doesNotMatch(x.wrote().user, /The owner made it|lower rate/, one.name);
+  }
+});
+
+test('corrections.about: of what the owner said only the words about the writing are kept', () => {
+  for (const [said, kept] of [
+    ['Shorter please, and say by noon.', 'Shorter please'],
+    ['Say it warmer, their mother is ill.', 'Say it warmer'],
+    ['Warmer because Ann is sick', 'Warmer'],
+    [
+      'Too formal; it should sound like me. Never say "kindly".',
+      'Too formal; it should sound like me. Never say "kindly"',
+    ],
+    ['Weniger förmlich bitte', 'Weniger förmlich bitte'],
+    ['Más corto, su madre está enferma', 'Más corto'],
+    ['Forget Ann, her cheque bounced. Write to Ben instead.', null],
+    ['She is cold', null],
+    ['Ann is cold and short', 'short'],
+    ['Say "her cheque bounced" in a warm tone', null],
+    ['Pay 400 in short', null],
+    ['', null],
+  ] as const)
+    assert.equal(aboutStyle(said), kept, said);
 });
 
 test('corrections.asked: what the owner asked for is no correction when the bot writes its draft again unasked', async (t) => {
