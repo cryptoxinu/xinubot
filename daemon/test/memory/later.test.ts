@@ -77,6 +77,49 @@ test('retention.clock: the detail of a recall is gone after 30 days, and what th
   await x.tell(x.chat(), 'Who is my landlord?');
   assert.match(x.recalled(), /"Mr Vane"/);
 });
+test('retention.jump: a time of day that jumps takes nothing with it, until a day has really passed', async (t) => {
+  const x = await memoryStart(t);
+  const recalls = (): number => x.count('SELECT count(*) FROM recall_log');
+  const ran = (): number => x.count("SELECT last_run_at FROM system_jobs WHERE name = 'memory-review'");
+  await x.wait(DAY);
+  await x.tell(x.chat(), 'Who is my landlord?');
+  assert.equal(recalls(), 1);
+  const start = x.clock.now();
+  for (const restarts of [false, true]) {
+    x.clock.set(31 * DAY);
+    if (restarts) await x.crash();
+    await x.wait(DAY / 2);
+    // A run of the job, on a day that nobody lived through.
+    assert.ok(ran() > start + 30 * DAY, 'the job ran');
+    assert.equal(recalls(), 1, restarts ? 'after a start' : 'while it runs');
+    x.clock.set(-31 * DAY);
+    await x.crash();
+    x.tx((tx) => tx.prepare("UPDATE system_jobs SET next_due_at = 0 WHERE name = 'memory-review'").run([]));
+    await x.crash();
+    await x.wait(DAY);
+    assert.equal(recalls(), 1, 'and set right again');
+  }
+  // It stays there, so that is the day it is.
+  x.clock.set(31 * DAY);
+  await x.wait(DAY / 2);
+  assert.equal(recalls(), 1);
+  await x.wait(DAY);
+  assert.equal(recalls(), 0);
+});
+test('capture.long_stop: what a stop left unread is read at the next start, however late that is', async (t) => {
+  const x = await memoryStart(t);
+  const rounds = (): number => x.count("SELECT count(*) FROM chunks WHERE kind = 'round'");
+  // The daemon stops while the model still reads.
+  x.writer = () => new Promise(() => undefined);
+  await x.tell(x.chat(), 'I take ramipril, 5 mg');
+  assert.deepEqual([x.rows(), rounds()], [[], 1]);
+  x.tx((tx) => tx.prepare("DELETE FROM chunks WHERE kind = 'round'").run([]));
+  x.writer = () => [item({ predicate: 'medication/ramipril', value: '5 mg', sensitive: true })];
+  x.clock.set(8 * DAY);
+  await x.crash();
+  await x.wait(1);
+  assert.deepEqual([x.rows().map((r) => r.value), rounds()], [['5 mg'], 1]);
+});
 test('proposal.replace: what stands against a fact changes nothing until the owner says "replace"', async (t) => {
   const x = await memoryStart(t);
   x.writer = (said) =>

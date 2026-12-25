@@ -910,6 +910,12 @@ test('money.other_thing: a new sum for something that the known debt does not na
     ['I now owe Otto €50 for lunch', sum('€50', { reason: 'for lunch' })],
     ['I owe Otto €50 for the taxi now', sum('€50')],
     ['Ich schulde Otto jetzt €50 für das Mittagessen', sum('€50')],
+    // What it is for stands beside the sum.
+    ['Otto paid for lunch. I owe him €50 now.', sum('€50')],
+    ['Otto paid for lunch, so I owe him €50 now', sum('€50')],
+    ['We had lunch at the harbour. I now owe Otto €50.', sum('€50')],
+    ['I now owe Otto €50. He got the tickets.', sum('€50')],
+    ['Otto hat das Mittagessen bezahlt. Ich schulde ihm jetzt €50.', sum('€50')],
   ] as const)
     for (const [answer, left] of [
       ['Keep both', ['€300', '€50']],
@@ -928,9 +934,59 @@ test('money.other_thing: a new sum for something that the known debt does not na
   for (const [first, text] of [
     [OTTO, 'I now owe Otto only €50'],
     [boat, 'I now owe Otto €50 for the boat'],
+    [boat, 'Otto paid for the boat. I owe him €50 now.'],
+    [OTTO, 'I paid Otto back some of it yesterday. I owe him €50 now.'],
+    [OTTO, 'Good morning! I owe Otto €50 now. Remind me to water the plants.'],
   ] as const) {
     const s = await told(t, first, [text, sum('€50')]);
     assert.deepEqual([open(s), s.cards()], [['€50'], []], text);
+  }
+});
+
+test('money.other_place: a salary at a place that nobody named before stands beside the known one, and the owner says', async (t) => {
+  const pay = (value: string, more: JsonObject = {}): JsonObject => grave('salary', value, more);
+  const now = pay('€900', { updates: row('€4000') });
+  const plain: Told = ['My salary is €4000', pay('€4000')];
+  const works: Told = ['I work at Numbat', fact('works_at', 'Numbat')];
+  const isMoney = (s: CaptureLab): string[] => open(s).filter((v) => v.includes('€'));
+  for (const [first, text] of [
+    [plain, 'My salary at the bakery is €900 now'],
+    [plain, 'The bakery hired me too. My salary at the bakery is €900 now.'],
+    [works, 'My salary at the bakery is €900 now'],
+    [plain, 'Mein Gehalt bei der Bäckerei ist jetzt €900'],
+  ] as const)
+    for (const [answer, left] of [
+      ['Keep both', 2],
+      ['Yes, €900 instead of €4000', 1],
+    ] as const) {
+      const s = await told(t, plain, ...(first === works ? [works] : []), [text, now]);
+      const about = `${text}: ${open(s).join(' | ')}`;
+      assert.deepEqual([isMoney(s).length, s.notices()], [2, []], about);
+      const [card, ...more] = s.cards();
+      assert.deepEqual(
+        [card?.body['options'], more],
+        [['Yes, €900 instead of €4000', 'Keep both'], []],
+        about,
+      );
+      await s.tap(card?.id ?? '', answer);
+      assert.equal(isMoney(s).length, left, about);
+      assert.ok(
+        isMoney(s).some((v) => v.includes('€900')),
+        about,
+      );
+    }
+  // The same place, or none: no question.
+  const there: Told = ['My salary at the bakery is €4000', pay('€4000')];
+  for (const [first, second, text] of [
+    [plain, null, 'My salary is €900 now'],
+    [plain, null, 'My salary is €900 now, at the moment'],
+    [plain, null, 'After the raise in May my salary is €900 now'],
+    [plain, null, 'My salary is €900 from June on'],
+    [plain, works, 'My salary at Numbat is €900 now'],
+    [there, null, 'My salary at the bakery is €900 now'],
+  ] as const) {
+    const s = await told(t, first, ...(second === null ? [] : [second]), [text, now]);
+    assert.deepEqual([isMoney(s), s.cards()], [['€900'], []], `${text}: ${open(s).join(' | ')}`);
   }
 });
 
@@ -956,6 +1012,47 @@ test('money.left: a sum of which something is left ends nothing, whatever row th
         assert.ok(open(s).includes(known), about);
         assert.ok(has(open(s), '€300'), about);
       }
+});
+
+test('money.rest: what is left of a debt is its new sum, and the first sum becomes its earlier version', async (t) => {
+  const five: Told = ['I owe Otto €500', grave('debt/otto', '€500')];
+  for (const text of [
+    'I paid Otto back €200, so €300 of the €500 is left',
+    'I paid Otto back €200. €300 of the €500 is left.',
+    'I paid Otto back €200 and there is €300 left',
+  ])
+    for (const stance of ['affirmed', 'done']) {
+      const s = await told(t, five, [
+        text,
+        grave('debt/otto', '€300', { stance, span: text, updates: row('€500') }),
+      ]);
+      const about = `${text} (${stance})`;
+      assert.deepEqual([open(s), s.cards()], [['€300'], []], about);
+      const [notice] = s.notices();
+      assert.equal(notice?.body['text'], "Otto's €500 is now €300.", about);
+      s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
+      assert.ok(open(s).includes('€500'), about);
+    }
+  // The sums do not add up to this debt, or the reading names none.
+  for (const [text, updates] of [
+    ['I paid Otto back €200, so €100 is left', row('€500')],
+    ['I paid Otto back €200, so €300 of the €700 is left', row('€500')],
+    ['I paid Otto back €200, so €300 of the €500 is left', null],
+    // It has not happened yet.
+    ['I will pay Otto back €200, so €300 of the €500 is left', row('€500')],
+    ['If I pay Otto back €200, so €300 is left', row('€500')],
+  ] as const) {
+    const left = /so (€\d+)/.exec(text)?.[1] ?? '';
+    const s = await told(t, five, [text, grave('debt/otto', left, { span: text, updates })]);
+    assert.ok(open(s).includes('€500') && has(open(s), left), `${text}: ${open(s).join(' | ')}`);
+    assert.deepEqual([s.cards(), s.notices()], [[], []], text);
+  }
+  // The payment and the rest, each as a thing of its own.
+  const both = ['€200', '€300'].map((v) => grave('debt/otto', v, { updates: row('€500') }));
+  for (const items of [both, both.toReversed()]) {
+    const s = await told(t, five, ['I paid Otto back €200, so €300 of the €500 is left', ...items]);
+    assert.deepEqual(open(s).toSorted(), ['I paid Otto back €200', '€300'], open(s).join(' | '));
+  }
 });
 
 // -- Health: the owner says it with a tap, sees what came of it and can take it back

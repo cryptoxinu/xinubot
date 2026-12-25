@@ -19,6 +19,8 @@ export interface Said {
   over: 'denied' | 'done' | 'said' | null;
   /** Whether it speaks of the same month or occasion as the words that a row was kept from. */
   isSameOccasion: (row: Fact) => boolean;
+  /** The sentence of the owner that a row was kept from. */
+  heard: (row: Fact) => string;
 }
 
 declare const door: unique symbol;
@@ -52,7 +54,8 @@ const isOneKind = (a: string, b: string): boolean => headOf(a) === headOf(b);
 export function judge(s: Said, row: Fact | undefined, known: (key: string) => Fact[]): Judged {
   if (isCared(s.key) || (row !== undefined && isCared(row.predicate)))
     return { end: null, ask: changed(s, row, isCared(s.key) ? known(s.key) : []) };
-  if (row !== undefined && isOtherSum(s, row)) return { end: null, ask: [row] };
+  if (row !== undefined && isRest(s, row)) return { end: { row, as: 'same' } as End, ask: [] };
+  if (row !== undefined && isOtherSum(s, row, known)) return { end: null, ask: [row] };
   const as =
     row === undefined ? null : ((s.over === null ? replaces(s, row) : null) ?? endsPlainly(s, row, known));
   return { end: row === undefined || as === null ? null : ({ row, as } as End), ask: [] };
@@ -61,13 +64,63 @@ export function judge(s: Said, row: Fact | undefined, known: (key: string) => Fa
 // -- A new value
 
 /** "I now owe Otto €50 for lunch", where €300 are known: the new sum can be a second debt, and lunch says so. */
-function isOtherSum(s: Said, row: Fact): boolean {
+function isOtherSum(s: Said, row: Fact, known: (key: string) => Fact[]): boolean {
   const kind = predicateOf(s.key);
-  if (s.over !== null || kind?.many !== true || !isMoney(s.key) || replaces(s, row) === null) return false;
-  const own = [...namesOfRow(row), ...namesIn(`${row.reason ?? ''} ${row.due ?? ''} ${s.subject}`)];
-  return namesIn(clauseAt(s.words, s.at, kind)).some((w) => !isIn(own, w) && !PAYING.test(w));
+  if (s.over !== null || !isMoney(s.key) || replaces(s, row) === null) return false;
+  const own = [
+    ...namesOfRow(row),
+    ...namesIn(`${row.reason ?? ''} ${row.due ?? ''} ${s.subject} ${s.heard(row)}`),
+  ];
+  const isNew = (w: string): boolean => !isIn(own, w) && !PAYING.test(w);
+  const clause = clauseAt(s.words, s.at, kind);
+  if (kind?.many === true)
+    return [clause, ...(isDebt(s.key) ? besides(s, row) : [])].some((c) => namesIn(c).some(isNew));
+  // Of a salary there is one, unless a place is named that nobody has heard of.
+  const places = ['works_at', 'lives_in']
+    .flatMap(known)
+    .flatMap((f) => (isOneSubject(f.subject, s.subject) ? namesIn(f.value) : []));
+  return [...clause.matchAll(AT_PLACE)].some(([, after = '']) => {
+    const [name] = namesIn(after);
+    return name !== undefined && isNew(name) && !isIn(places, name);
+  });
 }
 const PAYING = /^(?:pay|paid|zahl|bezahl|gezahlt|zurück|refund|instal)/iu;
+const AT_PLACE =
+  /(?<!\p{L})(?:at|from|as an?|bei|beim|von|vom|als|chez)(?!\p{L})(?! (?:the )?(?:moment|start|beginning|end|first|least|most|next|result|anfang)(?!\p{L}))((?:\s+\p{L}+){1,3})/giu;
+/** What is said beside a debt of its person, or of something bought: "Otto paid for lunch. I owe him €50 now." */
+function besides(s: Said, row: Fact): string[] {
+  const all = sentencesOf(s.words);
+  const n = all.findIndex((x) => s.at !== null && x.start < s.at.end && s.at.start < x.end);
+  if (n < 0) return [];
+  const who = namesIn(
+    `${isOneSubject(row.subject, 'owner') ? '' : row.subject} ${spoken(secondOf(row.predicate))}`,
+  );
+  return all
+    .slice(Math.max(0, n - 1), n + 2)
+    .flatMap((x) => clausesOf(x.text).map((c) => ({ start: x.start + c.start, end: x.start + c.end })))
+    .filter((c) => s.at === null || c.end <= s.at.start || s.at.end <= c.start)
+    .map((c) => s.words.slice(c.start, c.end))
+    .filter((c) => !PAID_BACK.test(c) && (BOUGHT.test(c) || namesIn(c).some((w) => isIn(who, w))));
+}
+const BOUGHT =
+  /(?<!\p{L})(?:paid|bought|got|had|covered|lent|ordered|booked|bezahlt|gekauft|geliehen|ausgelegt|geholt|hatten)(?!\p{L})/iu;
+const PAID_BACK = /(?<!\p{L})(?:back|zurück\p{L}*)(?!\p{L})/iu;
+
+/** "I paid Otto back €200, so €300 of the €500 is left": the new sum of the debt, when the sums say that it is this one. */
+function isRest(s: Said, row: Fact): boolean {
+  if (!isDebt(row.predicate) || !isOneOf(s.key, row.predicate) || !isOneSubject(row.subject, s.subject))
+    return false;
+  const [[rest, ...more], [debt, ...others]] = [sumsIn(s.value), sumsIn(row.value)];
+  if (rest === undefined || debt === undefined || more.length + others.length > 0) return false;
+  const near = sentencesOf(s.words).flatMap((x) =>
+    clausesOf(x.text).map((c) => x.text.slice(c.start, c.end)),
+  );
+  const sums = near.filter((c) => sumsIn(c).length > 0);
+  if (!sums.every(isSo) || !sums.some((c) => isLeftOver(c) && sumsIn(c)[0] === rest)) return false;
+  const said = sums.flatMap(sumsIn).filter((sum) => sum !== rest);
+  return said.includes(debt) || said.reduce((a, b) => a + b, rest) === debt;
+}
+const sumsIn = (text: string): number[] => amountsIn(text).map((x) => Number(sumOf(x).replace(',', '.')));
 
 function replaces(s: Said, row: Fact): 'same' | 'other' | null {
   const kind = predicateOf(s.key);

@@ -191,10 +191,12 @@ export class Capture {
     };
   }
 
-  /** What a stop left: messages whose run has ended and that nobody has read. */
+  /** What a stop left, however long it was: messages whose run has ended and that nobody has read. */
   async redo(): Promise<void> {
     const runs = this.#p.store().tx((t) => {
-      t.prepare('DELETE FROM memory_due WHERE created_at < ?').run([this.#p.clock.now() - REDO_MS]);
+      t.prepare('DELETE FROM memory_due WHERE read = 1 AND created_at < ?').run([
+        this.#p.clock.now() - REDO_MS,
+      ]);
       return t
         .prepare(
           `SELECT DISTINCT m.run_id AS id FROM memory_due d CROSS JOIN messages m ON m.id = d.message_id

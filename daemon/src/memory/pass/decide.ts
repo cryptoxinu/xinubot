@@ -222,6 +222,10 @@ function one(i: PassItem, t: Turn, { own, said, at, others }: Seen): Decision[] 
     ...{ subject, key, value: i.value, at: valueAt, words: t.words, phrases: t.phrases },
     over: i.stance === 'denied' || i.stance === 'done' ? i.stance : isOver ? 'said' : null,
     isSameOccasion: (f) => isSameOccasion(t, `${i.value} ${wideOf(t.words, valueAt)}`, f),
+    heard(f) {
+      const then = t.saidOf(f);
+      return then === null ? '' : wideOf(then.words, placeIn(then.words, f.value));
+    },
   };
   const of = (k: string): Fact[] => t.known(k.split('/')[0] ?? '');
   const known = of(key);
@@ -235,12 +239,13 @@ function one(i: PassItem, t: Turn, { own, said, at, others }: Seen): Decision[] 
   if (now.over !== null && (closing.length > 0 || ask.length > 0))
     return ask.length > 0 ? [over(ask)] : closing;
   // Of a debt that nobody knew of, none is open now. What was paid of one that is open is kept beside it.
-  const isPayment = isDebt(key) && known.length > 0 && saysPaid(t.words, at);
+  const isPayment = end === null && isDebt(key) && known.length > 0 && saysPaid(t.words, at);
   if (isSettling && known.length === 0) return [];
-  if (isEnd && !isPayment) return null;
+  if (isEnd && !isPayment && end === null) return null;
   // What was paid and settles nothing is kept in the words of its clause: a bare sum would read as one more debt.
   const paid = clauseAt(t.words, at, undefined).replace(/^[\s,;]+|[\s,;.!]+$/gu, '');
-  const kept = isPayment && paid !== '' && paid.length <= MOST_AROUND ? paid : isEnd ? quote : i.value;
+  const kept =
+    isPayment && paid !== '' && paid.length <= MOST_AROUND ? paid : isEnd && end === null ? quote : i.value;
   const as = isEnd ? ('affirmed' as const) : i.stance;
   return keeping({ ...i, kind: i.kind, value: kept, stance: as }, t, {
     ...{ own, said, at, others, now: { ...now, value: kept }, end, known, isNews },
