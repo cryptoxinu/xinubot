@@ -292,3 +292,52 @@ test('word.waits: a crash behind "Answer now" does not lose it', async (t) => {
   assert.equal(x.run(report).stateReason, 'answer_now');
   assert.equal(x.run(id).state, 'succeeded');
 });
+
+for (const state of ['cancelled', 'done'] as const)
+  test(`task.left: "leave it, I did it myself" ends a task that was to be tried again (${state})`, async (t) => {
+    const x = await lab(t);
+    x.plays('research/task', slowly(20 * MINUTE, says('Never said.')));
+    const { run, at, thread } = await given(x, 'running');
+    const taskId = x.tasks()[0]?.id ?? '';
+    x.playsWhen(
+      'research/task',
+      'Leave it',
+      calls({ name: 'task', args: { op: 'update', taskId, state } }),
+      says('Good, it is off my list.'),
+    );
+    x.always('research/task', () => says('A second time.'));
+    await soon(x, 'it thinks', () => x.requests('research/task').length === 1);
+    x.say(at, 'Leave it, I did it myself.');
+    await x.wait(16 * MINUTE);
+    await x.quiet();
+    assert.equal(x.run(run).stateReason, 'timeout');
+    const [heard] = x.runs(`thread_id = '${at}' AND link IS NULL`);
+    const [ended] = await x.results(heard?.id ?? '');
+    assert.deepEqual([ended?.error, ended?.facts['state']], [false, state]);
+    await x.wait(31 * MINUTE);
+    await x.quiet();
+    await x.crash();
+    await x.quiet();
+    assert.equal(x.tasks()[0]?.state, state);
+    assert.equal(x.runs("link = 'handoff'").length, 1, 'it is not tried again');
+    assert.equal(last(x, at), 'Good, it is off my list.');
+    assert.equal(
+      last(x, thread),
+      `"It", given to Research, ${state === 'done' ? 'is done' : 'has ended: cancelled'}.`,
+    );
+  });
+
+test('waiting.question: a word about something else closes the question, and the bot is told to ask again', async (t) => {
+  const x = await lab(t);
+  x.plays('primary', ask('Red or blue?'), says('An hour.'));
+  const thread = x.chat();
+  const run = await x.talk(thread, 'Paint the door.');
+  x.say(thread, 'How long will it take?');
+  await x.quiet();
+  const [asked] = await x.results(run, 'ask_owner');
+  assert.equal(asked?.facts['status'], 'cancelled');
+  assert.match(
+    JSON.stringify(asked.facts['note']),
+    /answer it first and then ask again if you still need to know/,
+  );
+});

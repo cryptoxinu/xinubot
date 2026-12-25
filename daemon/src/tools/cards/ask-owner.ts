@@ -94,7 +94,10 @@ export function askOwnerTool(o: { store: () => Store }): Tool {
       }
       if (by === 'expired')
         return Promise.resolve({ origin: 'system', content: facts({ cardId, status: 'expired' }) });
-      const note = by === 'owner_message' ? 'The owner wrote a message instead; it follows.' : undefined;
+      const note =
+        by === 'owner_message'
+          ? 'The owner wrote a message instead; it follows. If it does not answer the question, answer it first and then ask again if you still need to know.'
+          : undefined;
       return Promise.resolve({
         origin: 'system',
         content: facts({ cardId, status: 'cancelled', ...(note === undefined ? {} : { note }) }),

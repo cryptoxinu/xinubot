@@ -7,6 +7,7 @@ import { unionLabels } from '../../store/tx.ts';
 import { facts } from '../../tools/files/parts.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { ToolContext, ToolResult } from '../../tools/types.ts';
+import type { Board } from './board.ts';
 import type { OwnerCancel } from './cancel.ts';
 import { modeBelow } from './limits.ts';
 import { callerOf, labelsOfCaller, originOf } from './links.ts';
@@ -15,7 +16,6 @@ import type { DelegationParts } from './parts.ts';
 import {
   type Task,
   findTask,
-  isGivenUp,
   isHandedOn,
   markedWith,
   runsFor,
@@ -44,10 +44,12 @@ const MOST_NOTES = 40;
 export class OwnTasks {
   readonly #p: DelegationParts;
   readonly #cancel: OwnerCancel;
+  readonly #board: Board;
 
-  constructor(p: DelegationParts, cancel: OwnerCancel) {
+  constructor(p: DelegationParts, cancel: OwnerCancel, board: Board) {
     this.#p = p;
     this.#cancel = cancel;
+    this.#board = board;
   }
 
   list({ state, mine = true, limit = USUAL }: TaskFilter, ctx: ToolContext): ToolResult {
@@ -119,8 +121,9 @@ export class OwnTasks {
         ends = true;
         return told(this.#cancel.in(t, taskId, 'sender'));
       }
-      if (isHandedOn(task) && !isGivenUpTo(task, run)) this.#requireClaim(task, run, state);
-      else if (isHandedOn(task) && state !== undefined && state !== 'done') throw notTheSender();
+      if (isHandedOn(task) && !isLeftTo(task, run)) this.#requireClaim(task, run, state);
+      else if (isHandedOn(task) && state === 'open')
+        throw new XinuError('invalid_argument', 'it is open already; say what is new, or end it');
       const labels = labelsOfCaller(t, run);
       const next: Task = markedWith(
         {
@@ -139,6 +142,8 @@ export class OwnTasks {
         note === undefined ? NONE : labels,
       );
       writeTask(t, next);
+      // Nobody tries it again after that, and the talk that gave it away hears of it.
+      if (isHandedOn(task) && task.state === 'open' && next.state !== 'open') this.#board.tellState(t, next);
       return told(next);
     });
     if (ends) this.#cancel.after(taskId, 'sender');
@@ -166,9 +171,12 @@ function givenIn(r: Reader, task: Task): string | undefined {
   const by = runsFor(r, task)[0]?.parentId;
   return by === undefined ? undefined : findRun(r, by)?.threadId;
 }
-/** Nobody tries it any more by itself, and now the owner has written to its bot in its own thread. */
-const isGivenUpTo = (task: Task, run: Run): boolean =>
-  isGivenUp(task) && run.source === 'owner' && task.toBot === run.bot && task.threadId === run.threadId;
+/**
+ * No run is at work on it, whether it is to be tried again or was given up, and the owner has written to its bot in its own
+ * thread: "leave it", or "that is done". What they say of it holds.
+ */
+const isLeftTo = (task: Task, run: Run): boolean =>
+  task.state === 'open' && run.source === 'owner' && task.toBot === run.bot && task.threadId === run.threadId;
 
 /** A bot sees what it gave, has or holds. The primary one can ask for all of the space. */
 function sees(r: Reader, run: Run, k: Task, mine: boolean): boolean {

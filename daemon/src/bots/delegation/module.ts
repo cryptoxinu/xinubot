@@ -90,7 +90,7 @@ function build(h: Host, dir: DataDir) {
   });
   const board = new Board(p);
   const cancel = new OwnerCancel(p, board);
-  const own = new OwnTasks(p, cancel);
+  const own = new OwnTasks(p, cancel, board);
   const told = new Told(p, cancel);
   const [consult, spawn, handoff] = [new Consult(p, told), new Spawn(p, told), new Handoff(p, told)];
 
