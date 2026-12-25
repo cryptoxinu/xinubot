@@ -50,7 +50,7 @@ export function visibleCard(r: Pick<SqlDriver, 'prepare'>, id: string, deviceId:
   const row = r.prepare('SELECT * FROM cards WHERE id = ?').get([id]);
   if (row === undefined) return hidden('card');
   const card = cardRecord(row);
-  return new Visibility(r, deviceId).thread(card.threadId) ? card : hidden('card');
+  return new Visibility(r, deviceId).card(card) ? card : hidden('card');
 }
 
 /** Tells a device that came second who was first, and when (rule 21). */
@@ -101,9 +101,16 @@ function noticeAction(card: CardRecord, answer: Json) {
   return said === 'ack' ? said : card.body.actions.find((a) => a === said);
 }
 
-function answerNotice(t: Tx, card: CardRecord, answer: Json, c: CallContext): 'final' | 'stays' {
+function answerNotice(
+  { newcomers }: Pick<Parts, 'newcomers'>,
+  t: Tx,
+  card: CardRecord,
+  answer: Json,
+  c: CallContext,
+): 'final' | 'stays' {
   const action = noticeAction(card, answer);
   if (card.kind !== 'notice' || action === undefined) return wrongForm();
+  if (card.body.device !== undefined && action !== 'not_me') newcomers.vouches(t, card.body.device, c);
   if (action === 'ack' || action === 'keep') return 'final';
   if (action === 'open') return 'stays';
   const does = noticeActs.get(card.body.code);
@@ -119,7 +126,7 @@ type Answered = { cardId: string; threadId: string; stays?: AnswerRef };
 export function mountCards(p: Parts): void {
   const { host: h, words } = p;
   onCardAnswer('question', answerQuestion);
-  onCardAnswer('notice', answerNotice);
+  onCardAnswer('notice', (t, card, answer, c) => answerNotice(p, t, card, answer, c));
 
   /** One item of a digest. The card itself is resolved with the last item that asked for something. */
   function settleItem(t: Tx, card: CardRecord, item: string, deviceId: string, patch: CardPatch): void {

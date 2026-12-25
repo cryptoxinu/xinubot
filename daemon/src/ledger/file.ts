@@ -114,7 +114,11 @@ export class LedgerFile {
     const { kind, at, n } = line;
     this.#places.push({ n, from, length, kind, id: idOf(line), at });
     this.#names.set(nameOf(line), n);
-    if (kind === 'device') for (const id of [line.deviceId, ...line.keyIds]) this.#revoked.add(id);
+    if (kind === 'device') {
+      // Whichever way it ended, it has ended: a plain line says no more than this one.
+      this.#names.set(`device ${line.deviceId}`, n);
+      for (const id of [line.deviceId, ...line.keyIds]) this.#revoked.add(id);
+    }
     if (kind === 'key') this.#revoked.add(line.keyId);
     this.#size = from + length;
     this.#last = hashOf(raw);

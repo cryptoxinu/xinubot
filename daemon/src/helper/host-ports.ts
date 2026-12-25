@@ -126,6 +126,8 @@ const hostTrust =
     if (c.kind === 'key_retired') return retire(client, c.keyId, c.activates);
     if (c.kind === 'device_revoked') {
       await client.call('system.device_revoked', { deviceId: c.deviceId, keyIds: c.keyIds });
+    } else if (c.kind === 'device_vouched') {
+      await client.call('system.device_vouched', { deviceId: c.deviceId });
     } else if (c.kind === 'grant_revoked') {
       await client.call('system.grant_revoked', { grantId: c.grantId });
     } else {
@@ -201,6 +203,9 @@ export function helperModule(o: {
       const secretCarrier: SecretCarrier = {
         async put(name, value) {
           await client.call('system.secret_put', { name, value: carried(name, value) });
+        },
+        async aside(name, value, by) {
+          await client.call('system.secret_put', { name, value: carried(name, value), by });
         },
       };
       const secretSource: SecretSource = {

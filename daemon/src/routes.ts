@@ -65,12 +65,12 @@ export class Mutations {
     this.#need = o.need;
   }
 
-  /** `first` runs in the transaction before the handler, and not for a repeat. */
+  /** `first` runs in the transaction before the handler and `last` after it, and neither for a repeat. */
   async answer(
     op: ClientOp,
     q: unknown,
     c: CallContext,
-    first: (t: Tx) => void = () => undefined,
+    { first, last }: { first?: (t: Tx) => void; last?: (t: Tx, response: Json) => void } = {},
   ): Promise<OpAnswer & { repeated: boolean }> {
     const h = routes.get(op.route);
     const module = routes.moduleOf(op.route);
@@ -84,8 +84,9 @@ export class Mutations {
       FAULT: fault('before_accept_commit');
       try {
         answer = this.#store.runOp(op, (t) => {
-          first(t);
+          first?.(t);
           const { status, response, blind = false } = h.handle(t, q, c, prepared);
+          last?.(t, response as Json);
           return { status, response: response as Json, blind };
         });
       } catch (e) {

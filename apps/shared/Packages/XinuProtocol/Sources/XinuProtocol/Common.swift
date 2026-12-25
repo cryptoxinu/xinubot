@@ -69,6 +69,9 @@ public typealias ItemId = String
 /// A bot, space, voice, automation, skill or tracker.
 public typealias Slug = String
 
+/// 32 bytes: a secret, or a proof under one.
+public typealias Base64Url32 = String
+
 public typealias Sha256 = String
 
 /// Made by the client, once for each mutation.

@@ -65,7 +65,7 @@ test('audit.append', async (t) => {
     const last = p.auditRows().at(-1);
     assert.ok(!JSON.stringify(last?.body).includes(key));
     assert.deepEqual(log(p).verify(), { ok: true });
-    assert.equal(AUDIT_KINDS.size, 20 + 5);
+    assert.equal(AUDIT_KINDS.size, 20 + 6);
   });
   await t.test('it goes back with its transaction', () => {
     const { n } = log(p).head();

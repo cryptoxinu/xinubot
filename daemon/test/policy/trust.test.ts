@@ -33,11 +33,14 @@ const node = (p: PolicyTest, name: string): FakeHelper => {
   return n;
 };
 const attach = (p: PolicyTest, n: FakeHelper): Promise<void> => p.port('trust').attach(n.machine, n.take);
-const said = (list: readonly TrustChange[]): string[] =>
+/** Without whose the devices are, which is told of each one that counts. */
+const said = (list: readonly TrustChange[]): string[] => all(list).filter((x) => !x.startsWith('vouched'));
+const all = (list: readonly TrustChange[]): string[] =>
   list.map((c) => {
     if (c.kind === 'grant_revoked') return `grant ${c.grantId}`;
     if (c.kind === 'device_revoked') return `device ${c.deviceId} ${c.keyIds.join()}`;
     if (c.kind === 'device_enrol') return `enrol ${c.keyId}`;
+    if (c.kind === 'device_vouched') return `vouched ${c.deviceId}`;
     return `retired ${c.keyId}${c.activates === undefined ? '' : ` -> ${c.activates}`}`;
   });
 const grant = (p: PolicyTest, by = p.phone): string => {
@@ -55,7 +58,7 @@ test('trust.feed', async (t) => {
     const laptop = devices.enrol(p.phone, 'Laptop');
     p.port('trust').enrolled(laptop);
     await rest();
-    assert.deepEqual(helper.heard, [], 'a pending key is never sent');
+    assert.deepEqual(said(helper.heard), [], 'a pending key is never sent');
     devices.signIn(laptop);
     await rest();
     const next = devices.enrol(p.phone, 'Laptop', { for: laptop });
@@ -80,6 +83,33 @@ test('trust.feed', async (t) => {
     for (const n of [helper, ...nodes]) assert.deepEqual(said(n.heard), wanted, n.machine);
   });
 
+  await t.test(
+    'whose a device is comes after each of its keys, to a node that hears of it late too',
+    async (t) => {
+      const { p, devices, helper } = await trustStart(t);
+      const n = node(p, 'one');
+      await attach(p, n);
+      const laptop = devices.enrol(p.phone, 'Laptop');
+      p.port('trust').enrolled(laptop);
+      devices.signIn(laptop);
+      await rest();
+      const next = devices.enrol(p.phone, 'Laptop', { for: laptop });
+      p.port('trust').enrolled(next);
+      devices.signIn(next);
+      await rest();
+      const late = node(p, 'two');
+      await attach(p, late);
+      for (const x of [helper, n, late]) {
+        const heard = all(x.heard);
+        assert.ok(heard.includes(`vouched ${p.phone.deviceId}`), x.machine);
+        assert.ok(
+          heard.lastIndexOf(`vouched ${laptop.deviceId}`) > heard.lastIndexOf(`enrol ${next.keyId}`),
+          `${x.machine}: ${heard.join('; ')}`,
+        );
+      }
+    },
+  );
+
   await t.test('nothing before the commit, and nothing of one that is taken back', async (t) => {
     const { p, helper } = await trustStart(t);
     const id = grant(p);
@@ -91,7 +121,7 @@ test('trust.feed', async (t) => {
       }),
     );
     await rest();
-    assert.deepEqual(helper.heard, []);
+    assert.deepEqual(said(helper.heard), []);
   });
 
   await t.test('a kill between the commit and the sending', async (t) => {
@@ -115,7 +145,7 @@ test('trust.feed', async (t) => {
     n.broken = false;
     p.tx((t) => p.port('grants').revoke(t, b, 'owner'));
     await rest();
-    assert.deepEqual([said(n.heard), helper.heard.length], [[], 2]);
+    assert.deepEqual([said(n.heard), said(helper.heard).length], [[], 2]);
     await attach(p, n);
     assert.deepEqual(
       said(n.heard),
@@ -125,7 +155,7 @@ test('trust.feed', async (t) => {
     p.tx((t) => p.port('auditLog').purge(t, [1, 2, 3], 'prg_1'));
     const late = node(p, 'two');
     await attach(p, late);
-    assert.equal(late.heard.length, 2);
+    assert.equal(said(late.heard).length, 2);
   });
 
   await t.test('one that never answers', async (t) => {
@@ -148,6 +178,54 @@ test('trust.feed', async (t) => {
     await p.clock.advance(10 * 60_000);
     await rest();
     assert.deepEqual(said(helper.heard), [`grant ${id}`]);
+  });
+
+  await t.test('a host that is silent at the start takes nothing from the owner', async (t) => {
+    const { p, helper } = await trustStart(t);
+    helper.broken = true;
+    const id = grant(p);
+    p.tx((t) => p.port('grants').revoke(t, id, 'owner'));
+    await rest();
+    await p.crash();
+    await rest();
+    assert.equal(p.health().find((h) => h.module === 'policy')?.state, 'ready');
+    helper.broken = false;
+    await p.clock.advance(30_000);
+    await rest();
+    assert.deepEqual(said(helper.heard), [`grant ${id}`]);
+  });
+
+  await t.test('a host that hangs holds up no start', async (t) => {
+    let asked = 0;
+    const p = await policyStart(t, {
+      wire: (h) => h.provide('hostTrust', () => new Promise(() => void (asked += 1))),
+    });
+    const id = grant(p);
+    p.tx((t) => p.port('grants').revoke(t, id, 'owner'));
+    await p.crash();
+    await rest();
+    assert.ok(asked > 0);
+    // No time has passed: it was not waited for.
+    assert.equal(p.health().find((h) => h.module === 'policy')?.state, 'ready');
+  });
+
+  await t.test('a host that is lost while the daemon stops is not asked again', async (t) => {
+    const lost: ((e: Error) => void)[] = [];
+    const p = await policyStart(t, {
+      wire: (h) => h.provide('hostTrust', () => new Promise((_, no) => void lost.push(no))),
+    });
+    const id = grant(p);
+    p.tx((t) => p.port('grants').revoke(t, id, 'owner'));
+    await rest();
+    await p.crash();
+    await rest();
+    const asked = lost.length;
+    assert.ok(asked > 0);
+    await p.f.stop();
+    for (const no of lost) no(new Error('the connection is gone'));
+    await p.clock.advance(10 * 60_000);
+    assert.equal(lost.length, asked);
+    assert.equal(p.clock.waiting, 0);
   });
 });
 test('trust.chain', async (t) => {
