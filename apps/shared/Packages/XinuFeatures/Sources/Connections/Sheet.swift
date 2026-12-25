@@ -13,8 +13,7 @@ struct ConnectionSheet: View {
     page
       .disabled(flow.isBusy)
       .onChange(of: flow.isDone) { _, isDone in if isDone { dismiss() } }
-      // Behind the page, because the page itself disappears each time that another one takes its place.
-      .background { Color.clear.onDisappear { flow.closed() } }
+      .onDisappear { flow.closed() }
       .accessibilityElement(children: .contain).accessibilityIdentifier("connection.sheet")
   }
 

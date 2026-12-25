@@ -32,7 +32,7 @@ enum ConnectionsSurface: Surface {
 
 struct ConnectionsPage: View {
   @State private var model: ConnectionsModel
-  @State private var flow: ConnectionFlow?
+  @State private var shown: Shown?
   private let stage: Stage
 
   init(model: ConnectionsModel, stage: Stage) {
@@ -51,17 +51,22 @@ struct ConnectionsPage: View {
     }
     .refreshable { await model.refresh() }
     .task(id: model.host.link.isLive) { await model.follow() }
-    .sheet(item: $flow) { ConnectionSheet(flow: $0).sheetLook() }
+    .sheet(item: $shown) { ConnectionSheet(flow: $0.flow).sheetLook() }
   }
 
   private func open(_ page: ConnectionFlow.Page, id: AccountId?, repairs: Bool) {
     let flow = ConnectionFlow(page, id: id, model: model, stage: stage)
-    self.flow = flow
+    shown = Shown(flow: flow)
     if repairs { Task { await flow.repair() } }
   }
 }
 
-extension ConnectionFlow: @MainActor Identifiable {}
+/// The sheet stays the same one while its flow gets a connection: another identity would be another sheet, and the one
+/// that goes ends the sign-in.
+private struct Shown: Identifiable {
+  let flow: ConnectionFlow
+  var id: ObjectIdentifier { ObjectIdentifier(flow) }
+}
 
 /// One connection on its own, opened from its card.
 private struct OpenedConnection: View {

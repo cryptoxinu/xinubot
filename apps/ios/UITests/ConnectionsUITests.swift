@@ -98,21 +98,38 @@ final class ConnectionsUITests: DemoCase {
 
   /// The window of the service was closed: it may have shown an error that leads nowhere.
   private func isNotFinished() {
-    begin(["XINU_OPEN": "connections"], scene: "connections_closed")
+    begin(["XINU_OPEN": "connections", "XINU_FACTS": "1"], scene: "connections_closed")
     reach("service.google")
     comesToRest("connect.personal")
     shot("first-google")
     tap("connect.personal")
     comesToRest("help.organisation")
     shot("unanswered")
+    stays("signins", 1)
     tap("help.organisation")
     comesToRest("help.request")
-    // The daemon heard it, for the sign-in was still open: it says which part waits.
+    // The daemon heard it: it says which part waits.
     see("help.without.acc_1_1")
     shot("administrator")
     // It signs in once more. A look at an account that never worked would say something else.
     tap("help.again")
     comesToRest("help.organisation")
+    leavesItOpen()
+  }
+
+  /// A sign-in without an answer is open as long as its sheet, and no longer.
+  private func leavesItOpen() {
+    stays("signins", 1)
+    pullDown("connection.sheet")
+    wait(for: "signins", 0)
+  }
+
+  func testASignInFromACardEndsWithItsSheet() {
+    begin(["XINU_FACTS": "1"], scene: "connections_lost")
+    open("poppy")
+    tap("action.sign_in")
+    comesToRest("help.organisation")
+    leavesItOpen()
   }
   func testAClosedWindowLeadsOnLight() { isNotFinished() }
   func testAClosedWindowLeadsOnLargest() {
