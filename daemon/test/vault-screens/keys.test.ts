@@ -162,10 +162,13 @@ test('keys.in_question: a device that the owner is still asked about sets no vau
     d.store.tx((tx) => tx.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([at, mac.id]));
   settled(null);
   assert.deepEqual(open(), [d.phone.id], 'without the phone nobody would open it');
+  const named = async (): Promise<string[]> => (await own.keys()).holders.map((h) => h.recipient).sort();
+  assert.deepEqual(await named(), [d.phone.id], 'a new key is not made for it');
   assert.equal((await mac.call('GET', '/vault/items'))['opens'], false);
   await assert.rejects(mac.call('GET', `/vault/items/${item}/envelope`), { code: 'needs_device' });
   settled(1);
   assert.deepEqual(open().sort(), [d.phone.id, mac.id].sort());
+  assert.deepEqual(await named(), [d.phone.id, mac.id].sort());
   assert.equal((await mac.call('GET', '/vault/items'))['opens'], true);
 });
 

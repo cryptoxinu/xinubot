@@ -50,18 +50,6 @@ export function paperLock(r: Reader): { ownerPub: string; wrap: string } | null 
   return now === null || lock === null ? null : { ownerPub: now.pub, wrap: lock.wrap };
 }
 
-/** Everybody who opens the vault now. Whoever holds the owner's key checks each `proof`. */
-export const holdersOf = (r: Reader): VaultHolder[] =>
-  r
-    .prepare(
-      `SELECT recipient, vault_pub, proof FROM vault_keys
-       WHERE state = 'in_force' AND vault_pub IS NOT NULL AND proof IS NOT NULL ORDER BY recipient`,
-    )
-    .all()
-    .map((x) => ({
-      ...{ recipient: String(x['recipient']), vaultPub: String(x['vault_pub']), proof: String(x['proof']) },
-    }));
-
 /** The devices that open the vault now, or with the key that waits: each approves, and holds that key of the owner. */
 export const openers = (r: Reader, key: 'in_force' | 'waiting' = 'in_force'): string[] =>
   r
@@ -72,6 +60,24 @@ export const openers = (r: Reader, key: 'in_force' | 'waiting' = 'in_force'): st
     )
     .all([key])
     .map((x) => String(x['recipient']));
+
+/**
+ * Everybody who opens the vault now, so who gets a new key. Whoever holds the owner's key checks each `proof`. One that
+ * does not approve now, or that the owner is asked about again, would be refused with it, and the whole change with that.
+ */
+export function holdersOf(r: Reader): VaultHolder[] {
+  const those = new Set([PAPER, ...openers(r)]);
+  return r
+    .prepare(
+      `SELECT recipient, vault_pub, proof FROM vault_keys
+       WHERE state = 'in_force' AND vault_pub IS NOT NULL AND proof IS NOT NULL ORDER BY recipient`,
+    )
+    .all()
+    .map((x) => ({
+      ...{ recipient: String(x['recipient']), vaultPub: String(x['vault_pub']), proof: String(x['proof']) },
+    }))
+    .filter((x) => those.has(x.recipient));
+}
 
 /** Whether a device that is gone had the key that the vault still has. Nothing but a new key takes that back from it. */
 export const hadKey = (r: Reader, deviceId: string): boolean =>
