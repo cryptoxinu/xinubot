@@ -50,6 +50,8 @@ export interface CoreTools {
   owner: string;
   /** What lies in the Trash. */
   trash: string;
+  /** Set to be asked before each file goes there. */
+  beforeTrash: ((real: string) => Promise<void>) | null;
   addFolder: ReturnType<typeof folderAdder>;
   /** Makes a file of the owner and gives its path. */
   put: (path: string, text: string | Uint8Array) => string;
@@ -114,10 +116,11 @@ export async function coreTools(
   const owner = ownerRoot(t);
   const trash = join(owner, 'Trash');
   mkdirSync(trash);
+  const x = { beforeTrash: null } as CoreTools;
   let n = 0;
-  const toTrash = (real: string): Promise<void> => {
+  const toTrash = async (real: string): Promise<void> => {
+    await x.beforeTrash?.(real);
     renameSync(real, join(trash, `${++n}-${basename(real)}`));
-    return Promise.resolve();
   };
   const { p } = await changesStart(
     t,
@@ -133,7 +136,7 @@ export async function coreTools(
       ],
     },
   );
-  const x = { p, owner, trash, addFolder: folderAdder(p) } as CoreTools;
+  Object.assign(x, { p, owner, trash, addFolder: folderAdder(p) });
   for (const k of ['tools', 'labels', 'executor'] as const)
     Object.defineProperty(x, k, { get: () => got[k] });
   x.put = (path, text) => {

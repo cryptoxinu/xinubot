@@ -109,6 +109,14 @@ export interface WholeDaemon {
 
 /** Without an address its models are those of the script. */
 type MoreSignIn = Omit<SignIn, 'baseUrl' | 'keyName'> & { baseUrl?: string };
+
+/** A provider that is asked in the place of the script, and what it may cost in a day. */
+export interface RealModel {
+  at: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
+  key: string;
+  dayMicro: number;
+}
+
 /** What the Mac of each data folder knows, which outlives a daemon. */
 const macs = new Map<string, FakeHelper['memory']>();
 
@@ -147,6 +155,8 @@ export async function wholeDaemon(
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule, root: string) => DaemonModule;
+    /** In the place of the script, which then is asked nothing. For a live run, which the owner starts. */
+    real?: RealModel;
     /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
     backup?: { root: string; key: string };
     /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
@@ -219,7 +229,7 @@ export async function wholeDaemon(
     ...(before === undefined ? {} : { memory: before }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
-      [KEY]: 'a-key-of-the-test',
+      [KEY]: o.real?.key ?? 'a-key-of-the-test',
       ...(o.backup === undefined ? {} : { 'backup.key': o.backup.key }),
       ...o.secrets,
       ...o.again?.secrets,
@@ -240,12 +250,20 @@ export async function wholeDaemon(
       ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
     }));
     for (const s of [...first, ...more]) {
-      const keyName = first.includes(s) ? KEY : keyOf(s.id);
-      const at = { keyName, store: () => store, clock, ...(by === undefined ? {} : { by }) };
-      putSignIn(tx, { baseUrl: server.baseUrl(s.wire), ...s, ...at });
+      const isFirst = first.includes(s);
+      const at = { keyName: isFirst ? KEY : keyOf(s.id), store: () => store, clock };
+      const signs = by === undefined ? {} : { by };
+      putSignIn(tx, {
+        baseUrl: server.baseUrl(s.wire),
+        ...s,
+        ...(isFirst ? o.real?.at : {}),
+        ...at,
+        ...signs,
+      });
     }
-    const value = { ceilingMicro: o.ceilingMicro ?? 100_000_000 };
-    for (const key of ['day', 'month']) signed(tx, { kind: 'limit', key, value, at: clock.now() }, by);
+    const ceilingMicro = o.real?.dayMicro ?? o.ceilingMicro ?? 100_000_000;
+    for (const key of ['day', 'month'])
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro }, at: clock.now() }, by);
   };
 
   let store!: OpenedStore;

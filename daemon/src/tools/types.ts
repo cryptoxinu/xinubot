@@ -102,7 +102,13 @@ export interface ToolContext {
   bot: string;
   space: string;
   attended: boolean;
+  /** Ends what is on its way. In an external effect it leaves a request that is out two seconds after a stop. */
   signal: AbortSignal;
+  /**
+   * Fires as soon as the owner stops the run, pauses, or the daemon ends. A tool looks at it right before each step
+   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`).
+   */
+  stopping: AbortSignal;
   clock: Clock;
   cards: BotCards;
   blobs: BlobStore;

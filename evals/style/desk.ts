@@ -253,7 +253,7 @@ export async function openDesk(t: Pick<TestContext, 'after'>, o: DeskOptions): P
     signIns: live.map(({ writer: w, space }) => ({
       ...{ id: `W${space}`, label: 'The writer', slug: w.slug, wire: w.wire, model: w.model, space },
       ...{ role: 'writing' as const, capabilities: ['cache' as const] },
-      ...(w.baseUrl === undefined ? {} : { baseUrl: w.baseUrl, listed: true as const }),
+      ...(w.baseUrl === undefined ? {} : { baseUrl: w.baseUrl, published: true }),
     })),
     secrets: Object.fromEntries(live.map(({ writer: w, space }) => [`provider.w${space}`, w.key])),
   });

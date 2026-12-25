@@ -35,7 +35,7 @@ export function readState(r: Reader, file: RulesFile): FileState {
 export function keepState(t: Tx, file: RulesFile, state: FileState, now: number): void {
   t.prepare(
     `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
-     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value <> excluded.value`,
   ).run([keyOf(file), canonicalJson(state as unknown as Json), now]);
 }
 
