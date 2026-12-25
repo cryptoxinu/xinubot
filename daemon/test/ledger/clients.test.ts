@@ -131,8 +131,26 @@ test('ledger_port.clients: one that the restore revoked and the owner gives up e
   devices.revoke(phone.deviceId, 'owner');
   assert.deepEqual(told, [[phone.deviceId, 'false', phone.keyId]]);
   assert.equal(x.ledger.revoked(phone.deviceId, ''), true);
+  const lines = x.ledger.head();
   devices.revoke(phone.deviceId, 'owner');
-  assert.equal(told.length, 1, 'once');
+  assert.equal(x.ledger.head(), lines, 'one line is enough');
+});
+
+test('ledger_port.clients: one whose end the ledger has already ends for the listeners too', async (t) => {
+  const old = identityOf(newKey());
+  const x = await ledgerLab(t, { identity: old });
+  const phone = x.p.device('phone', { kind: 'phone' });
+  const devices = x.p.port('devices');
+  devices.revoke(phone.deviceId, 'owner');
+  // An older backup brings it back, and the restore revokes it like every other device.
+  await restored(x, old);
+  assert.equal(x.ledger.revoked(phone.deviceId, ''), true);
+  const lines = x.ledger.head();
+  const told: string[][] = [];
+  devices.onRevoked((_, id, { approvalOnly, keyIds }) => told.push([id, String(approvalOnly), ...keyIds]));
+  devices.revoke(phone.deviceId, 'owner');
+  assert.deepEqual(told, [[phone.deviceId, 'false', phone.keyId]]);
+  assert.equal(x.ledger.head(), lines, 'without a second line');
 });
 
 test('ledger_port.clients: a kill or a failure before it is done is made good before anything listens', async (t) => {

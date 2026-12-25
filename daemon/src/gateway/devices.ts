@@ -237,18 +237,19 @@ export class Devices implements DeviceService {
 
   /**
    * One that a restore alone has revoked may pair again. The owner says here that it will not: from now on the ledger
-   * names it (L34, S2). For any other it is there already.
+   * names it (L34, S2). One that was revoked before the backup was made is named there already, and came back all the
+   * same. Whoever hangs on it hears of the end each time, as nobody told them after the restore (BR-24).
    */
   #endForGood(t: Tx, d: Device, by: string): void {
     const ledger = this.#h().optional('ledgerPort');
-    if (ledger === null || ledger.revoked(d.id, '')) return;
+    if (ledger === null) return;
     const keyIds = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
       .all([d.id])
       .map((r) => String(r['key_id']));
-    ledger.deviceRevoked(t, d.id, keyIds);
-    // The restore told nobody, as it might have come back.
     for (const fn of this.#hooks) fn(t, d.id, { approvalOnly: false, keyIds });
+    if (ledger.revoked(d.id, '')) return;
+    ledger.deviceRevoked(t, d.id, keyIds);
     if (ledger.proof(d.id) === null) throw new Error('the ledger has no line for the device it just noted');
     const entry = this.#entry({ kind: 'device', id: d.id, refs: keyIds });
     this.tell(t, d.id, 'revoked', { kind: 'revoke', by, entry });
