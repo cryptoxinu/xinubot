@@ -172,14 +172,14 @@ export function gatewayModule(o: {
       });
       host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });
-      onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
-      acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
       host.extend('healthParts', (health) =>
         health.also(() => {
           const detail = linkFault();
           return detail === null ? [] : [{ component: 'link', title: 'Connection', state: 'off', detail }];
         }),
       );
+      onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
+      acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);
