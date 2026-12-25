@@ -6,6 +6,15 @@ final class ViewerUITests: DemoCase {
     app.descendants(matching: .any).matching(identifier: "picture")
   }
 
+  /// The viewer of the system puts its bars away by itself after a moment, and a tap brings them back.
+  private func comesWithBars(_ name: String) -> Bool {
+    let bar = app.navigationBars[name]
+    for _ in 0..<8 where !bar.waitForExistence(timeout: 3) {
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+    return bar.exists
+  }
+
   func testPicturesAreSeenAndOpened() {
     start("scene.pictures")
     open("poppy")
@@ -18,15 +27,12 @@ final class ViewerUITests: DemoCase {
     XCTAssertTrue(comes(cover))
     XCTAssertLessThanOrEqual(cover.frame.height, 261)
     cover.tap()
-    // The viewer of the system shows the picture alone at first, and its bars after a tap.
     see("QLPreviewControllerView")
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-    XCTAssertTrue(comes(app.navigationBars["Cover 2"]))
+    XCTAssertTrue(comesWithBars("Cover 2"))
     // The next one of the same row.
     app.swipeLeft()
-    let next = app.navigationBars["Cover 3"]
-    XCTAssertTrue(comes(next))
-    next.buttons.firstMatch.tap()
+    XCTAssertTrue(comesWithBars("Cover 3"))
+    app.navigationBars["Cover 3"].buttons.firstMatch.tap()
     isGone("QLPreviewControllerView")
   }
 
