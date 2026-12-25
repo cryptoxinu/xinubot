@@ -223,7 +223,9 @@ export class World {
       `SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.device.id') = ?`,
       d.id,
     );
-    await this.phone.answer(String(asked?.['id']), { action: 'ack' });
+    // Said on the Mac where there is one: it did not let this one in.
+    const by = (this.mac as ScriptedDevice | undefined) ?? this.phone;
+    await by.answer(String(asked?.['id']), { action: 'ack' });
     return d;
   }
 
