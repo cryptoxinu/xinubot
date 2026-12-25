@@ -188,6 +188,10 @@ export interface SdkRateLimitEvent {
     hasChargeableSavedPaymentMethod?: boolean;
     /** On a warning (`allowed_warning`), whether the account has usage credits (paid overage) turned on. */
     overageEnabled?: boolean;
+    /** Paid overage is ALREADY being spent on this turn — true at any status, not only a warning (LN-23). */
+    isUsingOverage?: boolean;
+    /** The same fact under the other published name; either one ends the turn and lapses billing (LN-23). */
+    overageInUse?: boolean;
   };
 }
 export type SdkMessage =

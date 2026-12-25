@@ -88,6 +88,7 @@ function makeRuntime(o: {
   log?: Logger;
   reportLimit?: (p: { provider: string; profile: string }, resetsAt: number | undefined) => void;
   reportSignInLost?: (p: { provider: string; profile: string }, why: string) => void;
+  reportBillingLapsed?: (p: { provider: string; profile: string }, why: string) => void;
   idleMs?: number;
   interruptGraceMs?: number;
   startupMs?: number;
@@ -117,6 +118,7 @@ function makeRuntime(o: {
     trains: () => o.trains ?? 'no',
     reportLimit: o.reportLimit ?? ((): void => undefined),
     reportSignInLost: o.reportSignInLost ?? ((): void => undefined),
+    ...(o.reportBillingLapsed === undefined ? {} : { reportBillingLapsed: o.reportBillingLapsed }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
     ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
@@ -363,6 +365,27 @@ test('a credits_required frame ends the turn as a plan limit, told as bought cre
   assert.match(String(d.error?.message), /bought credits/);
   assert.equal(limits.length, 1, 'the sign-in is held at the breaker, not sent to a fresh child');
 });
+
+// LN-23: the lane reacted only to `allowed_warning` + `overageEnabled`; the published types also carry `isUsingOverage`
+// and `overageInUse`, which say paid overage is ALREADY running, at any status. Without reading them the turn (and its
+// next tool call) goes on spending real dollars (RED). Either field, at any status, must end the turn and lapse billing.
+for (const field of ['isUsingOverage', 'overageInUse'] as const) {
+  test(`a frame that reports ${field} ends the turn and lapses billing, at any status (LN-23)`, async () => {
+    const lapses: { provider: string; profile: string }[] = [];
+    const m = makeRuntime({
+      reportBillingLapsed: (p) => lapses.push(p),
+      onTurn: () => [
+        { type: 'rate_limit_event', rate_limit_info: { status: 'allowed', [field]: true } },
+        say('should not be shown'),
+        resultOk(),
+      ],
+    });
+    const d = done((await turn(m)).events);
+    assert.equal(d.reason, 'error');
+    assert.equal(d.error?.code, 'provider_not_allowed', 'the turn ends rather than spending real dollars');
+    assert.deepEqual(lapses, [{ provider: 'anthropic', profile: 'anthropic' }], 'the plan-only billing is lapsed once');
+  });
+}
 
 // LN-21: a call the owner approved that has now run must be MARKED told in the same transaction that keeps the step,
 // so a later turn does not find it still pending and dispatch it again. Drop the `told` mark in #begin and the

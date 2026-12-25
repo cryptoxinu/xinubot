@@ -761,6 +761,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
       case 'rate_limit_event': {
         const info = msg.rate_limit_info;
         const { plan } = this.#here();
+        // Paid overage is already being spent — at any status, under either published name (LN-23). The plan could
+        // now spend real dollars, so end the turn and lapse the signed plan-only billing (next turn falls to L40).
+        if (info.isUsingOverage === true || info.overageInUse === true) {
+          this.#lapseBilling(plan.profile, 'paid overage is already in use');
+          this.#breakNow(
+            bodyOf('provider_not_allowed', 'paid overage is in use, so the plan could spend real dollars'),
+          );
+          return;
+        }
         if (info.errorCode === 'credits_required') {
           this.#creditsRequired = true;
           this.#limit = info;
