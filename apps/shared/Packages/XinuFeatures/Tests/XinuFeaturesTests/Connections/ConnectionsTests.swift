@@ -17,9 +17,9 @@ struct ConnectionsScene {
   let stage: Stage
   let model: ConnectionsModel
 
-  init(_ rows: [ConnectionView] = []) async throws {
-    (demo, workspace) = try await open(.empty)
-    demo.connections.turn { $0.rows = rows }
+  init(_ rows: [ConnectionView]? = nil, in scenario: Demo.Scenario = .empty) async throws {
+    (demo, workspace) = try await open(scenario)
+    if let rows { demo.connections.turn { $0.rows = rows } }
     stage = Stage(host: workspace, catalog: Catalog(registrations))
     model = ConnectionsModel(host: workspace)
     await model.load()
@@ -562,6 +562,14 @@ typealias Seen = FakeDaemon.Seen
     let scene = try await ConnectionsScene()
     #expect(
       scene.model.services.map(\.id) == ["google", "microsoft", "imap", "notes", "lists"])
+  }
+
+  /// Also in the sheet that opens from a card, where nobody follows the page.
+  @Test func theBotsStandWithTheirNames() async throws {
+    let scene = try await ConnectionsScene(
+      [DemoConnections.connected("acc_1", "sam@example.com")], in: .scene("connections"))
+    let row = try #require(scene.model.row("acc_1"))
+    #expect(row.bots.map { scene.model.bots[$0] } == ["Poppy", "Mara"])
   }
 
   /// What another device does is on this one without anybody asking for it.

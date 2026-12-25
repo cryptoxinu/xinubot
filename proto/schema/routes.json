@@ -1197,6 +1197,10 @@
         "note": {
           "description": "One sentence of the daemon about this connection, beside its state, such as what may be left at the service.",
           "type": "string"
+        },
+        "noteWhere": {
+          "description": "How the owner gets to what the note is about, as one sentence. The page shows it when the owner asks for it.",
+          "type": "string"
         }
       }
     },

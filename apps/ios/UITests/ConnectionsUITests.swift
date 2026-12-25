@@ -79,6 +79,16 @@ final class ConnectionsUITests: DemoCase {
     shot("forget")
   }
 
+  func testWhereToFindWhatWasLeftIsSaidWhenAsked() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_left")
+    tap("connection.acc_home")
+    comesToRest("connection.note_ask")
+    shot("left")
+    tap("connection.note_ask")
+    comesToRest("connection.note_where")
+    shot("left-where")
+  }
+
   func testAKeyAndASetUp() {
     begin(["XINU_OPEN": "connections"])
     reach("service.lists")

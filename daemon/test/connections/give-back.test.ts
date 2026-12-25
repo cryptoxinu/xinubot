@@ -25,7 +25,7 @@ async function stillWorks(x: ConnectionsTest, id: string, at: FakeAuth, note: Re
   assert.equal((await x.check(id)).status, 'connected');
   const v = await x.view(id);
   assert.equal(v.words, 'working');
-  assert.match(v.note ?? '', note);
+  assert.match([v.note, v.noteWhere].join('\n'), note);
   assert.equal(at.count.revocations, 0);
   const lines = x.f.lines.filter((l) => l.includes('connections.left_at_service'));
   assert.equal(lines.length, 1);
@@ -33,7 +33,7 @@ async function stillWorks(x: ConnectionsTest, id: string, at: FakeAuth, note: Re
   for (const s of at.secrets()) assert.ok(!all.includes(s), 'a secret of the sign-in is written down');
 }
 const AT_GOOGLE =
-  /^A sign-in that was not finished may still be listed at Google, and ending it there may end this connection too: open myaccount\.google\.com, .*\.$/;
+  /^An unfinished sign-in may still be listed at Google\. Ending it there can end this connection too\.\nOpen myaccount\.google\.com, .*\.$/;
 
 test('give_back: a new try that is removed during the exchange leaves the other connection alone', async (t) => {
   const x = await connectionsStart(t);
@@ -82,7 +82,7 @@ test('give_back: a service that does not say who it is keeps what it gave while 
   at.silent = true;
   await assert.rejects(x.signIn(second.id, at, sam), refused('server_unreachable'));
   at.silent = false;
-  await stillWorks(x, mine.id, at, /at Slack, .*: open your apps in Slack\.$/);
+  await stillWorks(x, mine.id, at, /at Slack\. .*\nOpen your apps in Slack\.$/);
 });
 
 test('give_back: a service without names keeps it as well, and ends it when nothing there works', async (t) => {
@@ -103,7 +103,7 @@ test('give_back: a service without names keeps it as well, and ends it when noth
   x.waits.proof = no;
   await assert.rejects(x.signIn(id, at, sam), refused('server_unreachable'));
   x.waits.proof = yes;
-  await stillWorks(x, id, at, /at Notes, .*: open its settings\.$/);
+  await stillWorks(x, id, at, /at Notes\. .*\nOpen its settings\.$/);
 });
 
 test('give_back: what may be left at the service is said for thirty days', async (t) => {

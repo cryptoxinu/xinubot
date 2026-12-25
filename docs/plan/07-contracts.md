@@ -818,7 +818,7 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   deadlines: { kind: 'choice' | 'consent' | 'code' | 'sign_in' | 'grant'; at: number }[];
   lastSync?: number; bots: string[]; can: { reads: string[]; asks: string[] }; canAdd?: string[];
   parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[];
-  note?: string }                                         // one sentence of the daemon beside the state (entry 490)
+  note?: string; noteWhere?: string }                     // a word of the daemon beside the state, and the way there (entry 490)
 // browser/   one Chrome for each space, chosen from the run. 'public' is an empty context without the space's cookies;
 //            an account id opens the profile, after that account's permission and identity check (R-121)
 interface BrowserService {

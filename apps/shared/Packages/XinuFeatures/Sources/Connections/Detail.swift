@@ -16,7 +16,7 @@ struct DetailPage: View {
           title: Text(verbatim: row.label).exactly(),
           line: Text(verbatim: "\(flow.name) · \(Words.space(row.space))").exactly())
         Say(ConnectionWords.state(row, flow), colour: Tint.ink)
-        if let note = row.note { Say(note, font: Letters.second) }
+        if let note = row.note { NoteLines(note: note, place: row.noteWhere) }
         if row.words != .removing { facts(row) }
       } else {
         ComingRows("Loading this connection")
@@ -54,6 +54,27 @@ struct DetailPage: View {
 
   private func missing(_ row: ConnectionView) -> [ServicePart] {
     (flow.service?.parts ?? []).filter { row.canAdd?.contains($0.id) == true }
+  }
+}
+
+/// What seldom matters is said shortly. The way there comes when the owner asks for it, in the place of the question.
+private struct NoteLines: View {
+  let note: String
+  let place: String?
+  @State private var isAsked = false
+
+  var body: some View {
+    VStack(spacing: Space.xs) {
+      Say(note, font: Letters.second)
+      if let place {
+        if isAsked {
+          Say(place, font: Letters.second, colour: Tint.ink)
+            .accessibilityIdentifier("connection.note_where")
+        } else {
+          WordButton("Where to find it", id: "connection.note_ask") { isAsked = true }
+        }
+      }
+    }
   }
 }
 

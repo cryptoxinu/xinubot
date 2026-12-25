@@ -36,12 +36,12 @@ final class ConnectionsModel {
   /// Reads the list at once and after each change, for as long as somebody looks at it.
   func follow() async {
     let changes = await host.connectionChanges()
-    bots = await host.botNames()
     await load()
     for await _ in changes { await load() }
   }
 
   func load() async {
+    bots = await host.botNames()
     do {
       answer = try await host.connections()
       problem = nil

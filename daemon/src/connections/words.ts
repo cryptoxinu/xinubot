@@ -17,7 +17,9 @@ export const manyNeedYou = (n: number): string =>
   n === 1 ? 'One connection needs you.' : `${n} connections need you.`;
 export const forgotten = (name: string, removeBy: string | undefined): string =>
   `Xinu Bot has forgotten ${name}.${removeBy === undefined ? '' : ` To end it at ${name} too: ${removeBy}`}`;
-export const leftAtService = (name: string, removeBy: string | undefined): string =>
-  `A sign-in that was not finished may still be listed at ${name}, and ending it there may end this connection too${removeBy === undefined ? '.' : `: ${removeBy}`}`;
+export const leftAtService = (name: string): string =>
+  `An unfinished sign-in may still be listed at ${name}. Ending it there can end this connection too.`;
+/** The way there as a sentence of its own. */
+export const whereToEnd = (removeBy: string): string => removeBy.charAt(0).toUpperCase() + removeBy.slice(1);
 export const movedIssuer = (name: string): string =>
   `${name} changed where it signs people in. Xinu Bot stopped until you have looked.`;

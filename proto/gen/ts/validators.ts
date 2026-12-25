@@ -57613,7 +57613,7 @@ return errors === 0;
 }
 
 const checkConnectionView = validate1503;
-const schema478 = {"type":"object","additionalProperties":false,"required":["id","service","space","label","rev","words","paused","deadlines","bots","can"],"properties":{"id":{"$ref":"#/$defs/AccountId"},"service":{"type":"string"},"space":{"$ref":"#/$defs/Slug"},"label":{"type":"string"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"words":{"type":"string","enum":["working","needs_you","paused","not_finished","removing"]},"reason":{"type":"string"},"paused":{"type":"boolean"},"step":{"$ref":"#/$defs/ConnectionStep"},"next":{"type":"string","enum":["guide","sign_in","key","code","mac","live_view","signature","choose","resume"]},"deadlines":{"type":"array","items":{"$ref":"#/$defs/ConnectionDeadline"}},"lastSync":{"$ref":"#/$defs/Millis"},"bots":{"type":"array","items":{"type":"string"}},"can":{"$ref":"#/$defs/ConnectionCan"},"canAdd":{"type":"array","items":{"type":"string"}},"parts":{"type":"array","items":{"$ref":"#/$defs/ConnectionPart"}},"on":{"type":"string"},"note":{"type":"string"}}};
+const schema478 = {"type":"object","additionalProperties":false,"required":["id","service","space","label","rev","words","paused","deadlines","bots","can"],"properties":{"id":{"$ref":"#/$defs/AccountId"},"service":{"type":"string"},"space":{"$ref":"#/$defs/Slug"},"label":{"type":"string"},"rev":{"type":"integer","minimum":0,"maximum":9007199254740991},"words":{"type":"string","enum":["working","needs_you","paused","not_finished","removing"]},"reason":{"type":"string"},"paused":{"type":"boolean"},"step":{"$ref":"#/$defs/ConnectionStep"},"next":{"type":"string","enum":["guide","sign_in","key","code","mac","live_view","signature","choose","resume"]},"deadlines":{"type":"array","items":{"$ref":"#/$defs/ConnectionDeadline"}},"lastSync":{"$ref":"#/$defs/Millis"},"bots":{"type":"array","items":{"type":"string"}},"can":{"$ref":"#/$defs/ConnectionCan"},"canAdd":{"type":"array","items":{"type":"string"}},"parts":{"type":"array","items":{"$ref":"#/$defs/ConnectionPart"}},"on":{"type":"string"},"note":{"type":"string"},"noteWhere":{"type":"string"}}};
 
 function validate1503(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -57946,6 +57946,19 @@ var valid0 = _errs37 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.noteWhere !== undefined){
+const _errs39 = errors;
+if(typeof data.noteWhere !== "string"){
+validate1503.errors = [{instancePath:instancePath+"/noteWhere",schemaPath:"#/properties/noteWhere/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs39 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
