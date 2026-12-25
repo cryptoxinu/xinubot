@@ -70,6 +70,7 @@ export async function fetchSet(o: {
   /** Reads only these of the blobs and keeps none; without it all of them come. */
   sample?: (blobs: BackupManifest['blobs']) => BackupManifest['blobs'];
   free?: () => Promise<number>;
+  isTest?: true;
 }): Promise<void> {
   const { place, worker, set, files } = o;
   const parts = partsOf(files.staging);
@@ -81,7 +82,7 @@ export async function fetchSet(o: {
   // Before anything large is fetched for nothing.
   if (m.schemaVersion > (shippedMigrations().at(-1)?.version ?? 0)) isNewer();
   const { claim } = await readHolder(place);
-  const copy = await ledgerOf(place, claim?.ledger ?? 0);
+  const copy = await ledgerOf(place, claim?.ledger ?? 0, o.isTest === true);
   mkdirSync(parts.blobs, { recursive: true, mode: 0o700 });
   const { sample } = o;
   const blobs = sample === undefined ? m.blobs : sample(m.blobs);
@@ -107,9 +108,10 @@ export async function fetchSet(o: {
     const isHere = (await worker.do('digest', { path: to })) === b.plain;
     if (!isHere) {
       rmSync(to, { force: true });
-      if (!(await opens(place, b, to))) {
+      const how = await opens(place, b, to);
+      if (how !== 'right') {
         rmSync(to, { force: true });
-        lost.push({ plain: b.plain, stored: b.stored });
+        lost.push({ plain: b.plain, stored: b.stored, ...(how === 'unread' ? { unread: true } : {}) });
         continue;
       }
     }
@@ -255,6 +257,7 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
 async function ledgerOf(
   place: SealedPlace,
   claimed: number,
+  isTest: boolean,
 ): Promise<{ keys: string[]; text: string } | null> {
   try {
     const text = await place.getText('ledger.age');
@@ -267,6 +270,9 @@ async function ledgerOf(
     for (const m of sets) if (m.ledgerN > head || m.purges.some((id) => !has.has(id))) return null;
     return { keys, text: text.slice(text.indexOf('\n') + 1) };
   } catch (e) {
+    // One that the disk refuses would hold up every restore. Without the ledger more is asked of the devices, and nothing
+    // that was removed comes back.
+    if (!isTest && reasonOf(e) === 'destination_unreadable') return null;
     if (['set_damaged', 'set_forged'].includes(reasonOf(e) ?? '')) return null;
     throw e;
   }

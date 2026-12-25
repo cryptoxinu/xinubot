@@ -8,7 +8,8 @@ in `docs/plan/08-rulings.md`.
 
 This page says what there is today. Two things are missing that real data needs:
 
-- **No backup that you can set up, and no restore.** What Xinu Bot stores is on this Mac and nowhere else.
+- **No restore that you have tried.** Until you have chosen a place for the backup (step 12) and passed the full drill of
+  `restore-drill.md` once, count what Xinu Bot stores as being on this Mac and nowhere else. There is no export yet.
 - **No locked volume.** The data lies in the home folder of Xinu Bot's user, protected by FileVault and by the rights of
   that folder.
 
@@ -45,8 +46,10 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
     own costs about a dollar or two a month in use: `relay/README.md` has the steps, and Settings, Connection the switch.
 11. **Go on with "Set up" on the phone:** spending limits, one model key, a first question, your accounts.
     Google and Microsoft each need one registration of your own first: `connect-accounts.md`.
-12. **Print the page for loss** from the menu of Xinu Host, and keep it away from this Mac. Print it again when you have
-    added an account or a device.
+12. **Choose a place for the backup.** In Xinu Host open "Backup" and pick a folder on a disk that is not in this Mac.
+    Write the recovery key on paper, and keep it away from this Mac.
+13. **Print the page for loss** from the menu of Xinu Host, and keep it away from this Mac and from the recovery key. Print it
+    again when you have added an account or a device.
 
 ## After a restart
 
@@ -65,4 +68,4 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 |---|---|
 | A new version comes out | Quit Xinu Host, then install the new one as in step 3 |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
-| You replace the Mac | There is no restore yet: you begin on the new one from nothing. The page `loss-export-retirement.md` says what to end on the old one |
+| You replace the Mac | Restore on the new one from the backup: `loss-export-retirement.md`, list 4. List 2 there says what to end on the old one |

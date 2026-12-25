@@ -1935,6 +1935,8 @@ export interface BackupStatus {
   filesLost?: number;
   filesToPutBack?: number;
   destination: string;
+  reason?: string;
+  testReason?: string;
   ledger: string;
 }
 

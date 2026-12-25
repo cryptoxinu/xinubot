@@ -86,6 +86,16 @@ public struct HelperState: Codable, Sendable, Equatable {
 
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?
+  /// The epoch of the last restore whose report the owner has read.
+  public var acceptedRestore: Int?
+  /// What a restore that is under way took the place of, so that it can be given up.
+  public var aside: Aside?
+  public struct Aside: Codable, Sendable, Equatable {
+    var devices: [String: Device]
+    var keys: [String: ApprovalKey]
+    var switches: Set<String>
+    var pendingRevocations: Set<String>?
+  }
 
   /// The owner cut this Mac off from the outside, until they take it back here (SEC-129).
   public var isolated: Bool?

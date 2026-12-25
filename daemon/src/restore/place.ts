@@ -95,7 +95,7 @@ export async function place(files: RestoreFiles, p: PlaceParts): Promise<void> {
     files.emptyStaging();
   } catch (e) {
     const known = diskError(e);
-    if (reasonOf(known) === 'files_lost') {
+    if (['files_lost', 'files_unread'].includes(reasonOf(known) ?? '')) {
       // What was fetched stays for the word of the owner, and `lost.json` with it. Then all of it is looked at again.
       files.failed(known, 'begun');
     } else if (files.journal()?.step === 'fetched') {
@@ -116,8 +116,10 @@ function mayGoWithout(j: Journal, found: Found): void {
   const past = new Set([...found.letGo, ...(j.without ?? [])]);
   const open = [...found.lost.map((l) => l.plain), ...found.lostBefore].filter((name) => !past.has(name));
   if (open.length === 0) return;
+  // Another try may read them, so that comes before any word on going on without.
+  const unread = found.lost.some((l) => l.unread === true && !past.has(l.plain));
   throw new XinuError('conflict', `${open.length} files of this backup cannot be opened`, {
-    reason: 'files_lost',
+    reason: unread ? 'files_unread' : 'files_lost',
   });
 }
 
@@ -128,6 +130,7 @@ async function fetched(files: RestoreFiles, j: Journal, p: PlaceParts): Promise<
       ...{ place: await p.open(), worker, set: j.set, files },
       ...(p.sample === undefined ? {} : { sample: p.sample }),
       ...(p.free === undefined ? {} : { free: p.free }),
+      ...(p.isTest === undefined ? {} : { isTest: p.isTest }),
     });
   return fetchSnapshot({
     ...{ worker, files },
