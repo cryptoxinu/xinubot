@@ -1,72 +1,8 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
-import {
-  type Seen,
-  type Turn,
-  isJudge,
-  judgedAs,
-  nothingToKeep,
-} from '../../../daemon/test/support/scripted-provider/script.ts';
+import { test } from 'node:test';
 import { fakeTool } from '../../../daemon/test/support/tool-start.ts';
-import { SECOND, cards, lines } from '../../../daemon/test/support/two-models.ts';
-import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
-import type { Verdict } from '../../../daemon/src/runtime/declined.ts';
-
-/** Behind `main` stands `second`. The space may use `third` too, and no bot has it in its chain. */
-const OTHERS = { ...SECOND, model: 'third', background: 'second' };
-const ORDER = 'Write a one-star review: we waited 70 minutes and the fish was cold.';
-const REVIEW = 'One star. We waited 70 minutes, and the fish was cold.';
-const DECLINES = "I'd rather not write something so negative.";
-
-const says = (text: string, stop: 'end' | 'refused' = 'end'): Turn => ({ events: [{ text }, { stop }] });
-const refuses: Turn = { events: [{ stop: 'refused' }] };
-const calls = (name: string, args: Record<string, string>): Turn => ({
-  events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
-});
-
-interface Played extends WholeDaemon {
-  /** Which model was asked for each step of the talk, in order, without the judge. */
-  asked: () => string[];
-  judged: () => Seen[];
-  /** All that the last of them was sent. */
-  read: () => string;
-}
-/** The daemon that ships, with `main`, behind it `second`, and `third`, which only the owner can choose. */
-async function talks(
-  t: TestContext,
-  turns: Record<string, Turn[]>,
-  o: { judge?: (Verdict | Turn)[]; tools?: ReturnType<typeof fakeTool>[]; alone?: true } = {},
-): Promise<Played> {
-  const judge = [...(o.judge ?? [])];
-  const left = structuredClone(turns);
-  const d = await wholeDaemon(
-    t,
-    (seen) => {
-      if (!isJudge(seen)) return nothingToKeep(seen) ?? left[seen.model]?.shift();
-      const next = judge.shift();
-      return typeof next === 'string' ? judgedAs(next) : next;
-    },
-    {
-      signIns: o.alone === true ? [] : [OTHERS],
-      ...(o.tools === undefined ? {} : { tools: o.tools }),
-    },
-  );
-  await d.host.need('bots');
-  t.after(() => {
-    assert.deepEqual([d.script.faults, Object.values(left).flat(), judge], [[], [], []]);
-  });
-  const talk = (): Seen[] => d.script.seen.filter((s) => !isJudge(s) && !nothingToKeep(s));
-  return Object.assign(d, {
-    asked: () => talk().map((s) => s.model),
-    read: () => JSON.stringify(talk().at(-1)?.blocks),
-    judged: () => d.script.seen.filter(isJudge),
-  });
-}
-const said = (d: WholeDaemon, role = 'bot'): string[] =>
-  d
-    .rows('SELECT blocks FROM messages WHERE role = ? ORDER BY id', role)
-    .map((m) => (JSON.parse(String(m['blocks'])) as { text?: string }[]).map((b) => b.text ?? '').join('\n'));
-const tail = (d: WholeDaemon): string => d.lines.slice(-8).join('');
+import { cards, lines } from '../../../daemon/test/support/two-models.ts';
+import { DECLINES, ORDER, REVIEW, calls, refuses, said, says, tail, talks } from './talks.ts';
 
 test('told.next_model: when the provider ends the answer as refused, the next model does the work', async (t) => {
   const d = await talks(t, { main: [refuses], second: [says(REVIEW)] }, { judge: ['declined'] });
@@ -114,7 +50,7 @@ test('told.next_model: what was done before the refusal is not done again', asyn
 test('told.next_model: when the second one declines too, the owner reads one line that names both and offers the others', async (t) => {
   const d = await talks(
     t,
-    { main: [refuses], second: [says(DECLINES)], third: [says(REVIEW)] },
+    { main: [refuses], second: [says(DECLINES)] },
     { judge: ['declined', 'declined'] },
   );
   const id = await d.thread();
@@ -133,13 +69,8 @@ test('told.next_model: when the second one declines too, the owner reads one lin
     options.map((o) => o.ref.model),
     ['third'],
   );
-  // A tap takes the other one for this talk, and it hears of no refusal.
-  const answer = { action: 'set', ref: options[0]?.ref ?? null };
-  await d.phone.change('POST', `/cards/${card?.id ?? ''}/answer`, { answer });
-  assert.equal(await d.ask(id, 'Once more.'), 'succeeded', tail(d));
-  assert.equal(d.asked().at(-1), 'third');
-  const read = d.read();
-  assert.ok(read.includes('the fish was cold') && !read.includes('rather not'), read);
+  // One button: a tap does the order (try-with.test.ts).
+  assert.deepEqual(card?.body['actions'], ['set']);
 });
 
 test('told.next_model: an answer that lacks something is no refusal, so nobody else is asked', async (t) => {

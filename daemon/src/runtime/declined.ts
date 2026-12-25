@@ -1,6 +1,7 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { runsOfOrder } from '../engine/again.ts';
 import type { Reader } from '../engine/rows.ts';
-import type { Budget } from '../engine/types.ts';
+import type { Budget, Run } from '../engine/types.ts';
 import type { ContextPolicy, ModelClient, ModelRef } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
@@ -207,6 +208,12 @@ const rowOf = (r: Reader, runId: string): object[] => {
   return typeof kept === 'string' ? (JSON.parse(kept) as object[]) : [];
 };
 export const declinesOf = (r: Reader, runId: string): Decline[] => rowOf(r, runId).filter(isDecline);
+/** Which models turned this order down in the runs before, when this one takes it up again. */
+export const declinedBefore = (r: Reader, { id, rootId }: Pick<Run, 'id' | 'rootId'>): ModelRef[] =>
+  r
+    .prepare(`SELECT id FROM runs WHERE id IN ${runsOfOrder('?1')} AND id < ?2 ORDER BY id`)
+    .all([rootId, id])
+    .flatMap((x) => declinesOf(r, String(x['id'])).map((d) => d.ref));
 export function noteDecline(t: Tx, runId: string, d: Decline): void {
   t.prepare('UPDATE runs SET stand_ins = ? WHERE id = ?').run([
     JSON.stringify([...rowOf(t, runId), d]),
@@ -217,5 +224,4 @@ export function noteDecline(t: Tx, runId: string, d: Decline): void {
 export const isSameModel = (a: ModelRef, b: ModelRef): boolean =>
   a.provider === b.provider && a.model === b.model;
 
-/** The reason of a run that ended because of it. */
-export const DECLINED = 'declined';
+export { DECLINED } from '../engine/again.ts';

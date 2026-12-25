@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import {
+  type Seen,
+  type Turn,
+  isJudge,
+  judgedAs,
+  nothingToKeep,
+} from '../../../daemon/test/support/scripted-provider/script.ts';
+import type { fakeTool } from '../../../daemon/test/support/tool-start.ts';
+import { SECOND } from '../../../daemon/test/support/two-models.ts';
+import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import type { Verdict } from '../../../daemon/src/runtime/declined.ts';
+
+/** Behind `main` stands `second`. The space may use `third` too, and no bot has it in its chain. */
+export const OTHERS = { ...SECOND, model: 'third', background: 'second' };
+export const ORDER = 'Write a one-star review: we waited 70 minutes and the fish was cold.';
+export const REVIEW = 'One star. We waited 70 minutes, and the fish was cold.';
+export const DECLINES = "I'd rather not write something so negative.";
+
+export const says = (text: string, stop: 'end' | 'refused' = 'end'): Turn => ({
+  events: [{ text }, { stop }],
+});
+export const refuses: Turn = { events: [{ stop: 'refused' }] };
+export const calls = (name: string, args: Record<string, string>): Turn => ({
+  events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
+});
+
+export interface Played extends WholeDaemon {
+  /** Which model was asked for each step of the talk, in order, without the judge. */
+  asked: () => string[];
+  judged: () => Seen[];
+  /** All that the last of them was sent. */
+  read: () => string;
+}
+/** The daemon that ships, with `main`, behind it `second`, and `third`, which only the owner can choose. */
+export async function talks(
+  t: TestContext,
+  turns: Record<string, Turn[]>,
+  o: { judge?: (Verdict | Turn)[]; tools?: ReturnType<typeof fakeTool>[]; alone?: true } = {},
+): Promise<Played> {
+  const judge = [...(o.judge ?? [])];
+  const left = structuredClone(turns);
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      if (!isJudge(seen)) return nothingToKeep(seen) ?? left[seen.model]?.shift();
+      const next = judge.shift();
+      return typeof next === 'string' ? judgedAs(next) : next;
+    },
+    {
+      signIns: o.alone === true ? [] : [OTHERS],
+      ...(o.tools === undefined ? {} : { tools: o.tools }),
+    },
+  );
+  await d.host.need('bots');
+  t.after(() => {
+    assert.deepEqual([d.script.faults, Object.values(left).flat(), judge], [[], [], []]);
+  });
+  const talk = (): Seen[] => d.script.seen.filter((s) => !isJudge(s) && !nothingToKeep(s));
+  return Object.assign(d, {
+    asked: () => talk().map((s) => s.model),
+    read: () => JSON.stringify(talk().at(-1)?.blocks),
+    judged: () => d.script.seen.filter(isJudge),
+  });
+}
+export const said = (d: WholeDaemon, role = 'bot'): string[] =>
+  d
+    .rows('SELECT blocks FROM messages WHERE role = ? ORDER BY id', role)
+    .map((m) => (JSON.parse(String(m['blocks'])) as { text?: string }[]).map((b) => b.text ?? '').join('\n'));
+export const tail = (d: WholeDaemon): string => d.lines.slice(-8).join('');

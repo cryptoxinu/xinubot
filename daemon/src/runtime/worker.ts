@@ -1,4 +1,5 @@
 import type { ErrorBody, Labels } from '@xinu/proto';
+import { takesUp } from '../engine/again.ts';
 import type { ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type LimitName } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -18,7 +19,16 @@ import type { LabelStore } from '../tools/types.ts';
 import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
 import { DECLINED } from './declined.ts';
 import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
-import { type Unread, entriesFromRows, leftOver, stoppedNote, taskOf, unread } from './input.ts';
+import {
+  type Unread,
+  againNote,
+  entriesFromRows,
+  leftOver,
+  orderAgain,
+  stoppedNote,
+  taskOf,
+  unread,
+} from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
@@ -259,7 +269,8 @@ export class Worker implements RunWorker {
 
   /** The owner writes again after a quiet time, and nothing else is under way in the thread. */
   #wasQuiet(run: Run, session: Session): boolean {
-    if (run.source !== 'owner') return false;
+    // One that takes an order up again needs all that was done for it.
+    if (run.source !== 'owner' || takesUp(run)) return false;
     return this.#p.store().readTx((r) => {
       const begun = r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]);
       const other = r
@@ -336,7 +347,9 @@ export class Worker implements RunWorker {
   async #volatile(run: Run, input: readonly Entry[]): Promise<Part[]> {
     const { clock, store, sources, redactor } = this.#p;
     const now = clockLine(clock.now(), store().readTx(ownerZone));
-    const { labels = UNKNOWN, ...given } = await sources().volatile({ runId: run.id, input });
+    const order = store().readTx((r) => orderAgain(r, run));
+    const about = { runId: run.id, input: [...order, ...input] };
+    const { labels = UNKNOWN, ...given } = await sources().volatile(about);
     // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
     return volatileTexts({ now, ...given }).map(({ kind, text }) =>
       textPart(kind, redactor().redact(text, 'store').text, labels),
@@ -401,7 +414,7 @@ class Inbox {
     const parts = [...first, ...found.flatMap((u) => u.parts)];
     return parts.length === 0 ? [] : [userEntry(...parts)];
   }
-  /** What a run begins with: what was stopped before it, words of the owner that were left over, and its task. */
+  /** What a run begins with: what was stopped before it, words of the owner that were left over, its task or its order. */
   #first(r: Pick<Tx, 'prepare'>): Part[] {
     const { tail, from } = this.#old;
     const after = Math.max(from, tail?.step.through ?? 0);
@@ -409,6 +422,7 @@ class Inbox {
       ...(tail?.stopped === true ? [stoppedNote()] : []),
       ...leftOver(r, { threadId: this.#run.threadId, after }),
       ...(this.#run.source === 'owner' ? [] : taskOf(r, this.#run)),
+      ...(takesUp(this.#run) ? [againNote()] : []),
     ];
   }
 

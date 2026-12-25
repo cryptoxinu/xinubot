@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock, ViewActionBlock } from '@xinu/proto';
+import { orderRun, takesUp } from '../engine/again.ts';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
@@ -16,6 +17,7 @@ import {
   part,
   saidIn,
   textPart,
+  userEntry,
 } from './history.ts';
 import { fileLine } from './pictures.ts';
 import { shorter } from './notes.ts';
@@ -157,6 +159,20 @@ export const stoppedWords = (e: Entry): string[] =>
       : [],
   );
 export const stoppedNote = (): Part => noted('stopped', OVER, NONE);
+
+const AGAIN =
+  ': the order above has had no answer yet, and the owner wants it done now. What was already done for it stands: use its results, and do no step of it a second time.';
+export const againNote = (): Part => noted('told', AGAIN, NONE);
+/** The words of the order that a run takes up again: they stand in the talk, and what looks things up needs them. */
+export const orderAgain = (r: Reader, run: Pick<Run, 'id' | 'rootId' | 'parentId'>): Entry[] =>
+  !takesUp(run)
+    ? []
+    : r
+        .prepare(
+          `SELECT blocks, origin FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY id`,
+        )
+        .all([run.id])
+        .map((m) => userEntry(...ownersParts(m)));
 
 const ANSWERED =
   ': code of Xinu Bot has answered the message above, without you. It is done: do nothing about it unless the owner asks.';

@@ -243,7 +243,14 @@ export interface EngineSignals {
    * pause, and `conflict` for a run that works in no legs, is being cancelled or has ended.
    */
   nextLeg(t: Tx, runId: string): number;
+  /**
+   * In the transaction in which the owner wants an order done that was turned down: a new run takes it up under the root
+   * of that one, without a second message and with all that was done for it. It does nothing once the talk has gone on.
+   */
+  takeUp(t: Tx, runId: string): TakenUp;
 }
+/** `gone_on`: another run has read the talk since, or the order is gone. `unknown`: a step of it has no clear result. */
+export type TakenUp = { runId: string } | { not: 'gone_on' | 'unknown' };
 
 export interface RunPlan {
   mode: Mode;

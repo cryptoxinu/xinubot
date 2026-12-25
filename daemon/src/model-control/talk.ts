@@ -7,13 +7,16 @@ import type {
   PickerOption,
   QuestionCard,
 } from '@xinu/proto';
+import { DECLINED } from '../engine/again.ts';
 import { putNotice } from '../engine/health.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
+import type { EngineSignals, Run, TakenUp } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer, NoticeAct } from '../gateway/ports.ts';
 import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import type { Clock } from '../ports.ts';
+import { declinedBefore } from '../runtime/declined.ts';
 import { contextPolicy } from '../runtime/provider-check.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/turn-handlers.ts';
 import { type Tx, cardRecord } from '../store/index.ts';
@@ -36,6 +39,7 @@ export interface TalkParts {
   places: Places;
   resolver: Resolver;
   policy: () => Pick<PolicyChanges, 'stageFor'>;
+  signals: () => Pick<EngineSignals, 'takeUp'>;
 }
 interface Here {
   threadId: string;
@@ -45,11 +49,18 @@ interface Here {
   runId?: string;
 }
 type Wide = 'thread' | 'bot' | 'space' | 'everyone';
+/** Why the order was not sent again with the model that the owner tapped. */
+const NOT_SENT: Readonly<Record<Extract<TakenUp, { not: string }>['not'], string>> = {
+  gone_on: ' Your order was not sent again, because the talk has gone on since.',
+  unknown: ' Your order was not sent again, because it is not clear whether a step of it took effect.',
+};
 /** What a card offers. `wish`: the one that is marked, as the owner has named it. */
 interface Offer {
   role: Role;
   scope: Wide;
   options: readonly Option[];
+  /** After an order was turned down: a tap does it with that model, so there is one button. */
+  tries?: true;
   title?: string;
   wish?: Option;
 }
@@ -191,9 +202,14 @@ export class ModelTalk {
     return row === undefined ? null : String(row['id']);
   }
 
-  #choose(t: Tx, here: Here, q: { role: Role; scope: Wide; ref: ModelRef }, deviceId: string): void {
+  #choose(
+    t: Tx,
+    here: Here,
+    q: { role: Role; scope: Wide; ref: ModelRef; more?: string },
+    deviceId: string,
+  ): void {
     const { changes } = this.#o;
-    const { role, scope, ref } = q;
+    const { role, scope, ref, more } = q;
     if (scope === 'everyone') return this.#propose(t, here, role, only(ref));
     if (scope === 'space') return this.#toSign(t, here, role, only(ref));
     const id = scope === 'thread' ? here.threadId : here.bot;
@@ -201,7 +217,7 @@ export class ModelTalk {
       deviceId,
       threadId: here.threadId,
     });
-    this.#told(t, here, { role, who: WHO[scope], changeId });
+    this.#told(t, here, { role, who: WHO[scope], changeId, more });
   }
 
   /** What a change for everyone would do, on a card that waits for a yes. */
@@ -270,7 +286,12 @@ export class ModelTalk {
   }
 
   /** What holds from now on, with the way back. */
-  #told(t: Tx, here: Here, o: { role: Role; who: string; changeId: string | undefined }): void {
+  #told(
+    t: Tx,
+    here: Here,
+    o: { role: Role; who: string; changeId: string | undefined; more?: string | undefined },
+  ): void {
+    const { more = '' } = o;
     const found = this.#resolve(t, o.role, here);
     const { chosen, now, why } = found;
     const what = o.role === 'talk' ? '' : ` for ${ROLE_WORDS[o.role]}`;
@@ -279,8 +300,8 @@ export class ModelTalk {
     const isOut = now !== undefined && !meant(found).some((c) => sameRef(c, now));
     const until = isOut ? ` For now it is ${why}` : '';
     if (o.changeId === undefined)
-      return void this.#say(t, here, INFO, `${o.who} uses ${name}${what} already.${until}`);
-    const text = `${o.who} uses ${name}${what} from now on.${until}`;
+      return void this.#say(t, here, INFO, `${o.who} uses ${name}${what} already.${until}${more}`);
+    const text = `${o.who} uses ${name}${what} from now on.${until}${more}`;
     const cardId = this.#say(t, here, CHANGED, text, true);
     this.#o.changes.shownOn(t, o.changeId, cardId);
   }
@@ -311,7 +332,11 @@ export class ModelTalk {
       q.title ??
       `Which model should ${scope === 'everyone' ? 'everyone' : WHO[scope].toLowerCase()} use${what}?`;
     const actions: ModelPickerCard['actions'] =
-      scope === 'everyone' ? ['change_for_everyone'] : ['set', 'change_for_everyone'];
+      scope === 'everyone'
+        ? ['change_for_everyone']
+        : q.tries === true
+          ? TRIES
+          : ['set', 'change_for_everyone'];
     const current = this.#resolve(r, role, here).why;
     return {
       ...{ role, scope, title, current, options: forCard(options), actions },
@@ -369,18 +394,23 @@ export class ModelTalk {
   }
 
   /** One line that names who turned the order down, with the others that may be asked now (R-547). A helper's goes up. */
-  turnedDown(t: Tx, run: Here & { id: string; parentId?: string }, by: readonly ModelRef[]): void {
+  turnedDown(t: Tx, run: Run, by: readonly ModelRef[]): void {
     const control = this.#o.control();
     if (run.parentId !== undefined || control === null) return;
     const here: Here = { threadId: run.threadId, bot: run.bot, space: run.space, runId: run.id };
     const policy = this.#policy(t, here);
+    const all = [...declinedBefore(t, run), ...by];
     const options = optionsFor(t, { ...this.#o, control }, 'talk', policy).filter(
-      (o) => o.not === undefined && !by.some((d) => sameModel(d, o.ref)),
+      (o) => o.not === undefined && !all.some((d) => sameModel(d, o.ref)),
     );
     const names = signInNames(t);
     const said = `${by.map((r) => nameOf(r, names)).join(' and ')} turned this down.`;
     if (options.length === 0) this.#say(t, here, INFO, `${said} No other model may be used here now.`);
-    else this.pick(t, here, { role: 'talk', scope: 'thread', options, title: `${said} Try with:` });
+    else
+      this.pick(t, here, {
+        ...{ role: 'talk', scope: 'thread', options, title: `${said} Try with:` },
+        tries: true,
+      });
   }
 
   /** `{ action: 'set', ref }`, or `{ action: 'change_for_everyone', ref? }`: the yes when the card shows the change. */
@@ -403,7 +433,9 @@ export class ModelTalk {
     }
     if (ref === undefined || !isWide(scope))
       throw new XinuError('invalid_argument', 'say which model', { field: 'ref' });
-    this.#choose(t, here, { role, scope, ref }, c.deviceId);
+    const order = isTry(t, card) ? this.#o.signals().takeUp(t, card.runId) : null;
+    const more = order !== null && 'not' in order ? NOT_SENT[order.not] : '';
+    this.#choose(t, here, { role, scope, ref, more }, c.deviceId);
     return 'final';
   };
   /** The button of the notice that told of a change. */
@@ -453,6 +485,13 @@ function hereOf(t: Tx, card: CardRecord): Here {
   if (thread === null) throw new XinuError('not_found', 'the talk is gone');
   return { threadId: card.threadId, ...thread, ...(card.runId === undefined ? {} : { runId: card.runId }) };
 }
+const TRIES: ModelPickerCard['actions'] = ['set'];
+/** The card under an order that was turned down. No other has this one button alone. */
+const isTry = (r: Reader, card: CardRecord): card is CardRecord & { runId: string } =>
+  card.kind === 'model_picker' &&
+  card.body.actions.length === TRIES.length &&
+  card.runId !== undefined &&
+  findRun(r, card.runId)?.stateReason === DECLINED;
 const isWide = (scope: Scope | 'automation'): scope is Wide => scope !== 'message' && scope !== 'automation';
 
 /** One of the actions of the card, with one of its models. */

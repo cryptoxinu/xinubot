@@ -12,6 +12,7 @@ import { type Answer, type Held, ask } from './answer.ts';
 import { type CompactionParts, Compactor, afterNotes, cutPoint, keepWhole } from './compaction.ts';
 import {
   DECLINED,
+  declinedBefore,
   declinesOf,
   isExcused,
   isSameModel,
@@ -168,6 +169,8 @@ export class NativeRuntime implements AgentRuntime {
   readonly #refused: ModelRef[] = [];
   /** Those that have turned the order down (R-547): not asked again in this run, through no sign-in. */
   #declined: ModelRef[] = [];
+  /** The same of the runs before, whose order this one takes up again. */
+  #before: ModelRef[] = [];
 
   constructor(p: NativeParts) {
     this.#p = p;
@@ -233,6 +236,7 @@ export class NativeRuntime implements AgentRuntime {
       },
     };
     if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
+    this.#before = store().readTx((r) => declinedBefore(r, ctx.run));
     if (mine) {
       this.#last ??= tail.step.ref;
       this.#declined = store().readTx((r) => declinesOf(r, ctx.run.id).map((d) => d.ref));
@@ -645,7 +649,7 @@ export class NativeRuntime implements AgentRuntime {
     }
   }
   #hasDeclined(r: ModelRef): boolean {
-    return this.#declined.some((d) => isSameModel(d, r));
+    return [...this.#before, ...this.#declined].some((d) => isSameModel(d, r));
   }
   /** Whether another model has answered in this run since. */
   #hasWorked(): boolean {

@@ -89,14 +89,16 @@ function readUpTo(t: Tx, run: Run, seq: number): boolean {
   );
 }
 
-export function queueNext(e: Engine, t: Tx, threadId: string): void {
+/** Null: one waits there already. `rootId`: of the run whose order it takes up; else it begins with what is unread. */
+export function queueNext(e: Engine, t: Tx, threadId: string, rootId?: string): string | null {
   const there = t.prepare("SELECT 1 AS n FROM runs WHERE thread_id = ? AND state = 'queued'").get([threadId]);
-  if (there !== undefined) return;
+  if (there !== undefined) return null;
   const id = e.newId('run');
   t.prepare(
     `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
        spent_micro, generation, created_at)
      SELECT ?, ?, id, bot, space, 'owner', 'ask', 1, 'queued', '', 'native', 0, 0, 0, ? FROM threads WHERE id = ?`,
-  ).run([id, id, e.clock.now(), threadId]);
+  ).run([id, rootId ?? id, e.clock.now(), threadId]);
   t.append({ type: 'run.state', threadId, payload: { runId: id, state: 'queued' } });
+  return id;
 }

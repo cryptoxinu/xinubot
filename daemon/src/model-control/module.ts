@@ -57,7 +57,16 @@ export function modelControlModule(): DaemonModule {
         control,
         policy,
       });
-      const talk = new ModelTalk({ clock, control: maybeControl, changes, places, resolver, policy });
+      const signals = () => h.port('signals');
+      const talk = new ModelTalk({
+        clock,
+        control: maybeControl,
+        changes,
+        places,
+        resolver,
+        policy,
+        signals,
+      });
 
       h.provide('modelChoice', {
         resolve: (role, where, given) =>
