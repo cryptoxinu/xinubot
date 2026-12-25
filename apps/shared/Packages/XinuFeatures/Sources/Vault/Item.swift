@@ -246,13 +246,15 @@ struct VaultItemView: View {
         let name = VaultWords.field(field.name)
         FactRow(Text(verbatim: name)) {
           if field.secret {
-            Text(verbatim: Self.dots).accessibilityLabel("hidden")
+            Text(verbatim: Self.dots)
           } else if let value = field.value, !value.contains(where: \.isWhitespace) {
             unbroken(Text(verbatim: value).exactly()).textSelection(.enabled)
           } else {
             Text(verbatim: field.value ?? "").exactly().textSelection(.enabled)
           }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name).accessibilityValue(field.secret ? "hidden" : field.value ?? "")
         .accessibilityIdentifier("vault.field.\(field.name)")
       }
     }

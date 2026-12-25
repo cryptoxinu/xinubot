@@ -157,10 +157,9 @@ final class AccessibilityUITests: DemoCase {
     let place = see("vault.place")
     heights["the pill of a place"] = place.frame.height
     XCTAssertLessThanOrEqual(place.frame.maxX, app.frame.maxX)
-    while !place.isHittable { app.swipeUp() }
-    let picture = XCTAttachment(screenshot: app.screenshot())
-    picture.lifetime = .keepAlways
-    add(picture)
+    // A listener hears a field and what stands in it as one.
+    let user = see("vault.field.user")
+    XCTAssertEqual([user.label, user.value as? String], ["User name", "sam@example.com"])
     tap("vault.show")
     for words in ["Password", "Only you can see this."] { measure(words) }
     return heights
