@@ -72,6 +72,8 @@ public struct HealthInputs: Sendable {
   public var startedWith: HostAddress?
   /// Nil in a build without the link, whose devices come over the private network.
   public var link: LinkHealth?
+  /// The choice of the relay and how it stands with each, as the daemon said it last.
+  public var relays: LinkView?
   public var now = Date()
   /// The rows the daemon knows: its modules, the disk, the audit chain, jobs, accounts.
   public var reported: [HealthComponent] = []

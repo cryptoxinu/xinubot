@@ -20,6 +20,8 @@ public actor LinkKeeper {
   /// It writes at least every ten seconds. So many looks of ten seconds without a line, and it hangs. A Mac that slept
   /// has at most one look behind it when it wakes.
   static let looks = 3
+  /// How long a relay that the owner wants to use may take to lead back here.
+  static let trial: Double = 25
 
   public struct Parts: Sendable {
     /// The program in the app.
@@ -68,6 +70,10 @@ public actor LinkKeeper {
     var build = Build.unknown
     var health = LinkHealth.waiting
     var id: LinkKey?
+    /// Our relay, as the daemon names it.
+    var own: String?
+    /// What the daemon said last of the relays.
+    var view: LinkView?
   }
 
   private let parts: Parts
@@ -84,6 +90,15 @@ public actor LinkKeeper {
   /// Asks again later: for the library, or for a relay that could be written down.
   private var later: [Later: Task<Void, Never>] = [:]
   private enum Later { case look, choice }
+  /// How the program that runs stands with the relays, and what ours has sent this month.
+  private var standing = LinkReport.State()
+  private var month: LinkMonth?
+  private var teller: (@Sendable (LinkSeen) async throws -> LinkView)?
+  private var telling: Task<Void, Never>?
+  private var isDue = false
+  /// Relays that are being tried, by number.
+  private var trials: [Int: Once<Bool>] = [:]
+  private var lastTrial = 0
   /// The end that is under way, and of which process.
   private var ending: (pid: Int32, task: Task<Void, Never>)?
 
@@ -154,11 +169,68 @@ public actor LinkKeeper {
   public nonisolated func place() throws -> LinkPlace? {
     guard let health else { return nil }
     let id = seen.withLock { $0.id }
-    guard health == .on, let id, let relay = parts.state.now.freeRelay else {
+    let relays = relays
+    guard health == .on, let id, !relays.isEmpty else {
       // On, and yet without its key or its relay: that lasts for a moment.
       throw HelperFailure(.conflict, (health == .on ? .starting : health).sentence)
     }
-    return LinkPlace(id: id, relays: [LinkRelay(kind: .free, url: relay)])
+    return LinkPlace(id: id, relays: relays)
+  }
+
+  /// The free one, and ours when there is one.
+  private nonisolated var relays: [LinkRelay] {
+    let own = seen.withLock { $0.own }
+    return [
+      parts.state.now.freeRelay.map { LinkRelay(kind: .free, url: $0) },
+      own.map { LinkRelay(kind: .own, url: $0) },
+    ].compactMap(\.self)
+  }
+
+  /// The owner's choice, the relays and the month of ours, as the daemon said them last.
+  public nonisolated var view: LinkView? { seen.withLock { $0.view } }
+
+  /// The daemon is told through `teller` how it stands, and answers with what holds.
+  func tells(_ teller: @escaping @Sendable (LinkSeen) async throws -> LinkView) {
+    self.teller = teller
+  }
+
+  func took(_ view: LinkView) { seen.withLock { $0.view = view } }
+
+  /// Whether the relay of that kind leads back to this Mac, tried now and as a stranger would find out (rule 17).
+  func leads(over kind: LinkRelay.Kind) async -> Bool {
+    guard process != nil, let relay = relays.first(where: { $0.kind == kind }) else {
+      return false
+    }
+    lastTrial += 1
+    let (n, answer) = (lastTrial, Once<Bool>())
+    trials[n] = answer
+    send(LinkOrder(probe: .init(n: n, relay: relay)))
+    let timer = Task { [clock = parts.clock] in
+      if (try? await clock.sleep(seconds: Self.trial)) != nil { answer.set(false) }
+    }
+    let leads = await answer.wait()
+    timer.cancel()
+    trials[n] = nil
+    return leads ?? false
+  }
+
+  /// One call at a time, and always how it stands when it goes out. The daemon answers a list of its own to what is new
+  /// to it, and nothing to what it knows. One that ended is told after its next list.
+  private func tell() {
+    guard let teller else { return }
+    isDue = true
+    guard telling == nil else { return }
+    telling = Task {
+      while self.isDue {
+        self.isDue = false
+        let now = LinkSeen(
+          free: self.parts.state.now.freeRelay, freeOn: self.standing.free == true,
+          ownOn: self.standing.own == true, ownRefused: self.standing.refused,
+          month: self.month)
+        if let view = try? await teller(now) { self.took(view) }
+      }
+      self.telling = nil
+    }
   }
 
   /// `system.link_admit`: the whole list, as the daemon has it now. With `off` nothing answers behind the link, so it
@@ -171,9 +243,12 @@ public actor LinkKeeper {
       // Wanted again meanwhile.
       return start()
     }
+    if list.own?.url != self.list?.own?.url { month = nil }
     self.list = list
+    seen.withLock { $0.own = list.own?.url }
     send(LinkOrder(allow: list))
     start()
+    tell()
   }
 
   /// Ends the link and keeps it off, over restarts too (SEC-129). Access is cut also when that could not be written down.
@@ -274,6 +349,9 @@ public actor LinkKeeper {
     watch.cancel()
     await quit(process)
     self.process = nil
+    standing = .init()
+    for trial in trials.values { trial.set(false) }
+    tell()
     if let record { parts.run.settle(record, parts.table) }
     return true
   }
@@ -290,13 +368,26 @@ public actor LinkKeeper {
   private func take(_ report: LinkReport) {
     quiet = 0
     if let ready = report.ready { seen.withLock { $0.id = ready.id } }
-    if let state = report.state { show(state.free == true || state.own == true ? .on : .noRelay) }
+    if let state = report.state {
+      show(state.free == true || state.own == true ? .on : .noRelay)
+      let isNews =
+        (state.free, state.own, state.refused)
+        != (standing.free, standing.own, standing.refused)
+      standing = state
+      if isNews { tell() }
+    }
+    if let month = report.month {
+      self.month = month
+      tell()
+    }
+    if let probed = report.probed { trials[probed.n]?.set(probed.answers) }
     if let chosen = report.chosen, chosen.kind == .free {
       // Not kept, it would be another one at the next start, and no phone would find this Mac there.
       guard (try? parts.state.change { $0.freeRelay = chosen.url }) != nil else {
         return chooseLater()
       }
       send(LinkOrder(relays: [chosen]))
+      tell()
     }
   }
 

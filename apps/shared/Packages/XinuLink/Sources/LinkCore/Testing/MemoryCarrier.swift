@@ -33,6 +33,7 @@
       var connections: [MemoryConnection] = []
       var dials: [LinkKey] = []
       var dialled: [String] = []
+      var made = 0
       var carried = Data()
     }
     private let told = Mutex(Faults())
@@ -54,6 +55,8 @@
     public var dials: [LinkKey] { state.withLock { $0.dials } }
     /// The relays over which they were, in the same order.
     public var dialled: [String] { state.withLock { $0.dialled } }
+    /// So many endpoints were opened, of both sides.
+    public var endpointsMade: Int { state.withLock { $0.made } }
     /// Connections that have not ended.
     public var open: Int { state.withLock { $0.connections.count { !$0.isOver } } / 2 }
 
@@ -79,6 +82,7 @@
       let endpoint = MemoryEndpoint(net: self, id: id, relay: relay?.url)
       state.withLock { state in
         state.endpoints.append(endpoint)
+        state.made += 1
         if accepts { state.hosts[Place(relay: relay?.url, key: id)] = endpoint }
       }
       return endpoint

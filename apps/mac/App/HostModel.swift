@@ -23,6 +23,8 @@ final class HostModel {
   private(set) var setup: [SetupStep]?
   var stepsLeft: Int? { setup.map { $0.count { $0.state == .open } } }
   var isStopped: Bool { state == .stopped || state == .stopIncomplete }
+  /// A relay that the owner chose is being tried.
+  private(set) var isConnecting = false
   /// One sentence when something the owner asked for did not work. The app shows it, whether a window is open or not.
   var fault: String? { didSet { if let fault { tell(fault) } } }
 
@@ -161,6 +163,14 @@ final class HostModel {
 
   func rejoin() async {
     await attempt { try await self.core.rejoin() }
+    await refresh()
+  }
+
+  func connect(by choice: LinkChoice) async {
+    guard !isConnecting else { return }
+    isConnecting = true
+    await attempt { try await self.core.connect(by: choice) }
+    isConnecting = false
     await refresh()
   }
 

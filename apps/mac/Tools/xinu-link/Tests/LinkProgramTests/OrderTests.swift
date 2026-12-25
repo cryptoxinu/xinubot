@@ -7,14 +7,14 @@ import XinuSigning
 
 @testable import LinkProgram
 
-private final class Reports: Sendable {
+final class Reports: Sendable {
   private let all = Mutex<[LinkReport]>([])
   func add(_ report: LinkReport) { all.withLock { $0.append(report) } }
   var now: [LinkReport] { all.withLock { $0 } }
 }
 
 /// Ten seconds pass in a tenth of one.
-private struct HundredTimes: Clock {
+struct HundredTimes: Clock {
   var now: ContinuousClock.Instant { .now }
   var minimumResolution: Duration { .nanoseconds(1) }
   func sleep(until deadline: ContinuousClock.Instant, tolerance: Duration?) async throws {
@@ -23,17 +23,18 @@ private struct HundredTimes: Clock {
 }
 
 /// The program without its process.
-private struct Bench {
+struct Bench {
   let net = MemoryNet()
   let reports = Reports()
   let secret = LinkKeys.newSecret()
   let program: LinkProgram
   let relay = LinkRelay(kind: .free, url: "one")
+  let ours = OurRelay()
 
   init(freeRelays: [String] = [], clock: any Clock<Duration> = ContinuousClock()) {
-    program = LinkProgram(carrier: net, freeRelays: freeRelays, clock: clock) { [reports] in
-      reports.add($0)
-    }
+    program = LinkProgram(
+      carrier: net, freeRelays: freeRelays, teller: ours, clock: clock,
+      now: { Date(timeIntervalSince1970: 1_798_000_000) }, report: { [reports] in reports.add($0) })
   }
   var id: LinkKey { LinkKeys.publicKey(of: secret)! }
   var start: LinkOrder.Start {
