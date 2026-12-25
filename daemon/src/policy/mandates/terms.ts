@@ -3,10 +3,6 @@ import { XinuError } from '../../errors.ts';
 import { omit } from '../case.ts';
 
 type Kind = Subject['kind'];
-/** Subjects that stand for more than one place or person: only a sheet holds them, where the owner sees who is meant. */
-const CLASSES: ReadonlySet<Kind> = new Set<Kind>(['people', 'domain', 'contacts_group', 'wrote_first']);
-export const isClass = (s: Subject): boolean => CLASSES.has(s.kind);
-
 const PEOPLE: readonly Kind[] = [
   ...([
     'contact',
@@ -38,9 +34,16 @@ const COVERED_BY: Readonly<Record<Condition, readonly Kind[]>> = {
 export const canCover = (s: Subject, conditions: readonly Condition[]): boolean =>
   conditions.every((c) => COVERED_BY[c].includes(s.kind));
 
-/** Uses in one day of a term for a class of people that names no number, and people whom one text may reach. */
-export const PER_DAY = 20;
-export const SAME_TEXT = 20;
+/** What a term has that names no number: uses in one day where it sends to people, and people whom one text may reach. */
+const PER_DAY = 20;
+const SAME_TEXT = 20;
+export const numbersFor = (
+  s: Subject,
+  covers: readonly Condition[],
+): Pick<TermDraft, 'perDay' | 'sameText'> => ({
+  ...(PEOPLE.includes(s.kind) ? { perDay: PER_DAY } : {}),
+  ...(covers.includes('same_text') ? { sameText: SAME_TEXT } : {}),
+});
 const MAX_ERRAND_SUBMITS = 1;
 
 const wrong = (why: string): never => {
@@ -49,7 +52,7 @@ const wrong = (why: string): never => {
 
 /** The term with what a sheet must state of it, or a refusal in plain words. */
 export function wholeTerm(d: TermDraft): TermDraft {
-  const { tool, operation, subject, covers = [], perDay, sameText, errand } = d;
+  const { tool, operation, subject, covers = [], sameText, errand } = d;
   if ([tool, operation].some((x) => x === '' || x.includes('*')))
     wrong('a term names its tool and operation');
   if (!canCover(subject, covers)) wrong('a term of this kind cannot answer that reason to ask');
@@ -68,7 +71,5 @@ export function wholeTerm(d: TermDraft): TermDraft {
     ...omit(d, 'coversTainted', 'coversDisclosure'),
     ...{ covers: [...new Set(covers)].sort(), coversTainted: d.coversTainted === true },
     coversDisclosure: d.coversDisclosure === true,
-    ...(perDay === undefined && isClass(subject) ? { perDay: PER_DAY } : {}),
-    ...(sameText === undefined && covers.includes('same_text') ? { sameText: SAME_TEXT } : {}),
   };
 }

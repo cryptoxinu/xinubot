@@ -1,4 +1,5 @@
-import { type StoredPeriod, countingTime, periodAt } from '../../engine/periods.ts';
+import { periodAt } from '../../engine/periods.ts';
+import type { Period } from '../../engine/zone.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { recipientsOf, sendTargetOf } from '../case.ts';
 import { type GrantRow } from '../grants.ts';
@@ -6,14 +7,18 @@ import { termLimits } from '../registries.ts';
 import type { StoredFacts } from '../types.ts';
 
 /** Uses of one act: a use for each person it reaches, and one where it reaches none by name (R-156, point 4). */
-export function usesOf(target: Record<string, never>, facts: Partial<StoredFacts>): number {
-  const send = 'purged' in target ? null : sendTargetOf(target);
+export function usesOf(
+  target: Record<string, never>,
+  facts: Partial<StoredFacts> & { uses?: number },
+): number {
+  // Of one that was purged only the number is left.
+  if ('purged' in target) return facts.uses ?? 1;
+  const send = sendTargetOf(target);
   return Math.max(1, recipientsOf(send, facts.recipients ?? []).length);
 }
 
 /** What went out under this term in that time, by whichever signature of it: counted from the acts, never from a counter. */
-export function usedIn(r: Reader, line: string, p: StoredPeriod): number {
-  if (p.unsure) return Infinity;
+function usedIn(r: Reader, line: string, p: Period): number {
   const rows = r
     .prepare(
       `SELECT target, facts FROM actions
@@ -32,8 +37,14 @@ export function usedIn(r: Reader, line: string, p: StoredPeriod): number {
     0,
   );
 }
-export const usedToday = (r: Reader, line: string, now: number): number =>
-  usedIn(r, line, periodAt(r, 'day', countingTime(r, now)));
+/**
+ * The same for the day of that time (`attendedTime`, `timeFor`). `isKnown`: what is known counts, for the owner is
+ * there; else a day of which nobody knows what it has seen is used up.
+ */
+export function usedToday(r: Reader, line: string, at: number, isKnown = false): number {
+  const day = periodAt(r, 'day', at);
+  return day.unsure !== null && !isKnown ? Infinity : usedIn(r, line, day);
+}
 
 /** How often a day the term may be used, and by which number that is decided: its own, or a limit around it. */
 export function perDayOf(

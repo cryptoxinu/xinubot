@@ -1,5 +1,5 @@
 import type { Condition, Subject } from '@xinu/proto';
-import { countingTime } from '../../engine/periods.ts';
+import { timeFor } from '../../engine/periods.ts';
 import type { Row } from '../../store/index.ts';
 import { type Case, handleOf, sameJson } from '../case.ts';
 import { peopleReached } from '../duplicates.ts';
@@ -52,11 +52,14 @@ export function mandateFor(c: Case): Mandate | null {
   return m?.space === space ? m : null;
 }
 
+/** The time by which a sheet and its numbers count for this act. */
+const timeOf = (c: Case): number => timeFor(c.t, c.now, c.run.attended);
+
 /** The terms of that mandate for this operation that count at this moment. */
 export function termsFor(c: Case, tool: string, operation: string): GrantRow[] {
   let m: Mandate | null;
   let named: ReadonlySet<string>;
-  const at = countingTime(c.t, c.now);
+  const at = timeOf(c);
   try {
     m = mandateFor(c);
     if (m === null) return [];
@@ -87,7 +90,7 @@ export function termsFor(c: Case, tool: string, operation: string): GrantRow[] {
 export function answers(c: Case, g: GrantRow, conditions: readonly Condition[]): boolean {
   const { covers = [], errand } = g.body;
   if (!conditions.every((x) => covers.includes(x))) return false;
-  if (errand !== undefined && errand.notAfter <= countingTime(c.t, c.now)) return false;
+  if (errand !== undefined && errand.notAfter <= timeOf(c)) return false;
   if (conditions.includes('errand') && submitsOf(c.t, g.line) >= (errand?.submits ?? 0)) return false;
   if (!conditions.includes('same_text')) return true;
   const id =
@@ -95,11 +98,13 @@ export function answers(c: Case, g: GrantRow, conditions: readonly Condition[]):
   return id !== null && peopleReached(c.t, id, c.recipients, c.now) <= (g.sameText ?? 0);
 }
 
-/** The number that this act would pass today, by name; null when it fits. */
+const mineOf = (a: Case['a']): number => usesOf(a.target as Record<string, never>, a);
+
+/** The number that this act would pass today, by name; null when it fits. `unsure`: nobody knows what the day has seen. */
 export function overADay(c: Case, g: GrantRow): string | null {
   const most = perDayOf(c.t, g, c.where.kind);
   if (most === null) return null;
-  const used = usedToday(c.t, g.line, c.now);
-  const mine = usesOf(c.a.target as Record<string, never>, c.a);
-  return used + mine > most.perDay ? most.limit : null;
+  const used = usedToday(c.t, g.line, timeOf(c), c.run.attended);
+  if (!Number.isFinite(used)) return 'unsure';
+  return used + mineOf(c.a) > most.perDay ? most.limit : null;
 }

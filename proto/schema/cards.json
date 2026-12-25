@@ -524,20 +524,42 @@
       }
     },
     "MandateOffer": {
-      "description": "A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet.",
+      "description": "A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. Its balance says nothing for an everyday sheet. why number: only the number of the day stopped the act on whose card this is. why signer: the device that signed it was removed.",
       "type": "object",
       "additionalProperties": false,
       "required": ["pendingId", "why", "baseRevision", "sheet", "terms", "changes", "bounds"],
       "properties": {
         "pendingId": { "type": "string", "maxLength": 128 },
-        "why": { "type": "string", "enum": ["new", "from_now_on", "more", "renewal", "adoption", "restore"] },
+        "why": {
+          "type": "string",
+          "enum": ["new", "from_now_on", "more", "renewal", "adoption", "restore", "number", "signer"]
+        },
         "baseRevision": { "type": "integer", "minimum": 0 },
         "sheet": { "$ref": "signing.json#/$defs/MandateBody" },
         "terms": { "type": "array", "items": { "$ref": "#/$defs/MandateTerm" }, "maxItems": 40 },
         "changes": { "type": "array", "items": { "$ref": "#/$defs/MandateChange" }, "maxItems": 400 },
         "bounds": { "type": "array", "items": { "$ref": "#/$defs/MandateBound" }, "maxItems": 100 },
         "source": { "type": "string", "maxLength": 300 },
-        "untrusted": { "type": "boolean" }
+        "untrusted": { "type": "boolean" },
+        "signer": {
+          "description": "The device whose signature this takes the place of, and when it was removed. Such a sheet is signed alone.",
+          "$ref": "#/$defs/GoneSigner"
+        },
+        "warnings": {
+          "description": "Names on it whose letters look like others, one line for each kind.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 2000 },
+          "maxItems": 10
+        }
+      }
+    },
+    "GoneSigner": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device", "removedAt"],
+      "properties": {
+        "device": { "type": "string", "maxLength": 200 },
+        "removedAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "MandateCard": {

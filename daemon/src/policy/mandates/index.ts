@@ -11,10 +11,11 @@ import type {
   MandateView,
 } from '@xinu/proto';
 import { mandateLeft } from '../../engine/budget.ts';
-import { countingTime, doubtPeriods, trustMonth } from '../../engine/periods.ts';
+import { attendedTime, countingTime, doubtPeriods, isSetBack, trustMonth } from '../../engine/periods.ts';
 import { type Reader, findRun } from '../../engine/rows.ts';
 import type { Action, ActionStates, LimitName } from '../../engine/types.ts';
-import { noticeThread } from '../../engine/health.ts';
+import { noticeThread, putNotice } from '../../engine/health.ts';
+import { noteWrongClock } from '../../engine/wrong-clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Row, Store, Tx } from '../../store/index.ts';
 import { findAccount, omit } from '../case.ts';
@@ -22,16 +23,26 @@ import { type OfMandates, accountOf, readGrant } from '../grants.ts';
 import { type Work, bind, choose, settleChoices } from './binding.ts';
 import { commit } from './commit.ts';
 import { perDayOf, usedToday } from './counts.ts';
-import { type Draft, closeDraft, draftsWhere, settleCard } from './drafts.ts';
+import { type Draft, closeDraft, draftsWhere, openDraft, settleCard } from './drafts.ts';
 import { finite } from './draw.ts';
 import { type FromNowOn, fromNowOn } from './from-now-on.ts';
 import type { MandateParts } from './parts.ts';
 import { type Proposer, propose } from './propose.ts';
-import { type Forgotten, purge, purgeDraft, purgeRow, purgeTerm } from './purge.ts';
+import { type Forgotten, type Purging, purge, purgeDraft, purgeRow, purgeTerm } from './purge.ts';
 import { refresh } from './renewal.ts';
 import { type StoppedThing, keepBacked, mustEnd } from './restored.ts';
 import { raise } from './revisions.ts';
-import { type Mandate, inForce, mandateOf, readMandate, termRows, whyNot } from './rows.ts';
+import {
+  type Mandate,
+  findMandate,
+  goneSigner,
+  inForce,
+  mandateOf,
+  readMandate,
+  termRows,
+  whyNot,
+} from './rows.ts';
+import { visible } from '../odd-characters.ts';
 import { shrink } from './shrink.ts';
 import { type StagedFrom, draw, stage } from './stage.ts';
 import { type OnStop, stop } from './stop.ts';
@@ -69,8 +80,10 @@ export interface Mandates {
     deviceId: string,
   ): MandateChangeAnswer;
   stop(t: Tx, mandateId: string, deviceId?: string): MandateChangeAnswer;
-  /** In `wire`, through `Host.extend`: runs in the transaction that stops one. */
+  /** In `wire`, through `Host.extend`: runs in the transaction that stops one, or lets it rest at its end. */
   onStop(fn: OnStop): void;
+  /** The same for one that is signed, for the first time or again. */
+  onSigned(fn: OnSigned): void;
   view(r: Reader, only?: { bot: string; space: string }): MandateView[];
   waiting(r: Reader): Draft[];
   purge(t: Tx, who: Forgotten, tombstoneId: string): void;
@@ -85,11 +98,15 @@ export interface Mandates {
   reconciled(t: Tx): void;
 }
 
+/** What another part does in the transaction that signs a mandate. */
+export type OnSigned = (t: Tx, mandateId: string) => void;
+
 export class StoredMandates implements Mandates, OfMandates {
   readonly #p: MandateParts;
   readonly #store: () => Store;
   readonly #states: () => ActionStates;
   readonly #onStop: OnStop[] = [];
+  readonly #onSigned: OnSigned[] = [];
 
   constructor(o: MandateParts & { store: () => Store; states: () => ActionStates }) {
     this.#p = o;
@@ -104,7 +121,14 @@ export class StoredMandates implements Mandates, OfMandates {
     return propose(this.#p, t, draft, from);
   }
   commit(t: Tx, s: MandateSelection, deviceId: string, more: { keyId?: string } = {}): MandateChangeAnswer {
-    return commit(this.#p, t, s, deviceId, more);
+    const answer = commit(this.#p, t, s, deviceId, more);
+    for (const fn of this.#onSigned) fn(t, answer.mandateId);
+    return answer;
+  }
+  /** What a removed device had signed is signed again by a gesture of its own, and never among others (SEC-190). */
+  mustBeAlone(t: Tx, selections: readonly MandateSelection[]): void {
+    if (selections.length > 1 && selections.some((s) => openDraft(t, s.pendingId).offer.signer !== undefined))
+      throw new XinuError('invalid_argument', 'what a removed device had signed is signed alone');
   }
 
   fromNowOn(t: Tx, a: Action, o: Parameters<typeof fromNowOn>[3]): FromNowOn | null {
@@ -125,7 +149,7 @@ export class StoredMandates implements Mandates, OfMandates {
   }
 
   inForce(mandateId: string, r?: Reader): boolean {
-    const look = (x: Reader): boolean => inForce(x, mandateId, countingTime(x, this.#p.clock.now()));
+    const look = (x: Reader): boolean => inForce(x, mandateId, attendedTime(x, this.#p.clock.now()));
     return r === undefined ? this.#store().readTx(look) : look(r);
   }
   awayDays(r: Reader, mandateId: string): number {
@@ -139,17 +163,16 @@ export class StoredMandates implements Mandates, OfMandates {
     return shrink(this.#p, t, id, less, { deviceId });
   }
   stop(t: Tx, mandateId: string, deviceId?: string): MandateChangeAnswer {
-    return this.#end(t, mandateId, { deviceId: deviceId ?? null });
+    return omit(this.#end(t, mandateId, { deviceId: deviceId ?? null }), 'work');
   }
-  #end(
-    t: Tx,
-    id: string,
-    o: { deviceId: string | null; reason?: string; state?: 'stopped' | 'ended'; isKnown?: true },
-  ): MandateChangeAnswer {
+  #end(t: Tx, id: string, o: Omit<Parameters<typeof stop>[3], 'states' | 'onStop'>): ReturnType<typeof stop> {
     return stop(this.#p, t, id, { ...o, states: this.#states(), onStop: this.#onStop });
   }
   onStop(fn: OnStop): void {
     this.#onStop.push(fn);
+  }
+  onSigned(fn: OnSigned): void {
+    this.#onSigned.push(fn);
   }
 
   touched(t: Tx, mandateId: string, reason: string): void {
@@ -162,7 +185,7 @@ export class StoredMandates implements Mandates, OfMandates {
     doubtPeriods(t, this.#p.clock.now());
   }
   signerGone(t: Tx, keyId: string): void {
-    this.#suspend(t, 'key_id = ?', [keyId], 'signer_revoked');
+    this.#suspend(t, 'key_id = ?', [keyId], SIGNER_GONE);
   }
   #suspend(t: Tx, where: string, params: string[], reason: string): void {
     const rows = t
@@ -179,11 +202,18 @@ export class StoredMandates implements Mandates, OfMandates {
     this.#lapse(t, draftsWhere(t, "state = 'open' AND bot = ?", [bot]));
   }
 
-  /** What time alone changes: mandates that are over, sheets that nobody signed, and what is due for a new signature. */
+  /**
+   * What time alone changes: mandates that are over, sheets that nobody signed, and what is due for a new signature. While
+   * the clock shows a time that has been already nothing of it is known, so all of it waits (rule 26).
+   */
   upkeep(t: Tx): void {
     const now = this.#p.clock.now();
-    for (const id of openIds(t, 'not_after <= ?', [countingTime(t, now)]))
-      this.#end(t, id, { deviceId: null, reason: 'time', state: 'ended' });
+    if (isSetBack(t, now)) return noteWrongClock(t, now);
+    const at = countingTime(t, now);
+    for (const id of openIds(t, "state = 'in_force' AND not_after <= ?", [at])) this.#rest(t, id);
+    // One whose last term the owner took away has nothing that could be signed again.
+    for (const id of openIds(t, "state_reason = 'no_terms' AND not_after <= ?", [at]))
+      this.#end(t, id, { deviceId: null, reason: 'time', state: 'ended', isKnown: true });
     this.#lapse(
       t,
       draftsWhere(t, "state = 'open' AND card_id IS NULL AND action_id IS NULL AND created_at <= ?", [
@@ -192,24 +222,46 @@ export class StoredMandates implements Mandates, OfMandates {
     );
     refresh(this.#p, t);
   }
+  /** At its end the work stops, and goes on once the owner signs it again. They hear of it that day, by name. */
+  #rest(t: Tx, id: string): void {
+    const { space, purpose, everyday } = readMandate(t, id);
+    const { work } = this.#end(t, id, { deviceId: null, reason: 'time', state: 'suspended', isKnown: true });
+    const threadId = noticeThread(t, [space]) ?? noticeThread(t);
+    if (threadId === null) return;
+    const what = everyday
+      ? 'What you allowed from now on has reached its end, so the bot asks again'
+      : `“${visible(purpose)}” has reached its end, so ${standing(work)}`;
+    putNotice(t, { code: OVER, text: `${what}. Sign it again and it goes on.`, threadId });
+  }
   refresh(t: Tx): void {
     refresh(this.#p, t);
   }
   #lapse(t: Tx, drafts: readonly Draft[]): void {
-    for (const d of drafts) closeDraft(t, d.id, 'lapsed', null);
+    for (const d of drafts) closeDraft(t, d.id, 'lapsed', { by: null, at: this.#p.clock.now() });
     for (const id of new Set(drafts.flatMap((d) => d.cardId ?? []))) settleCard(t, id, null);
   }
 
-  /** "Not now" on a card: none of its sheets, and none of them is offered again for the same reason. */
+  /**
+   * "Not now" on a card: none of its sheets, and none of them is offered again for the same reason. What stands still
+   * already, because its time is over or the device that signed it was removed, ends with it.
+   */
   putAway(t: Tx, cardId: string, deviceId: string): void {
-    for (const d of draftsWhere(t, "state = 'open' AND card_id = ?", [cardId]))
-      closeDraft(t, d.id, 'rejected', deviceId);
+    for (const d of draftsWhere(t, "state = 'open' AND card_id = ?", [cardId])) {
+      closeDraft(t, d.id, 'rejected', { by: deviceId, at: this.#p.clock.now() });
+      const m = findMandate(t, d.mandateId);
+      const isGone = d.why === 'signer';
+      if (m?.state === 'suspended' && (isGone || (d.why === 'renewal' && m.why === 'time')))
+        this.#end(t, m.id, { deviceId, reason: isGone ? SIGNER_GONE : 'time', state: 'ended' });
+      else if (isGone)
+        for (const id of d.want.again ?? [])
+          if (goneSigner(t, null, [id]) !== null) this.#p.grants().end(t, id, 'revoked', SIGNER_GONE);
+    }
   }
 
   /** Rule 28: at the limit of its own balance the work ends, and one card offers twice as much. */
   offerMore(t: Tx, mandateId: string, limit: LimitName): void {
     const m = readMandate(t, mandateId);
-    if (m.state !== 'in_force') return;
+    if (m.state !== 'in_force' || m.everyday) return;
     const { modelDayMicro, modelMonthMicro } = m.balance;
     const isDay = limit === 'mandate_day';
     const day = isDay ? Math.max(1_000_000, modelDayMicro * 2) : modelDayMicro;
@@ -254,12 +306,16 @@ export class StoredMandates implements Mandates, OfMandates {
   }
 
   purge(t: Tx, who: Forgotten, tombstoneId: string): void {
-    purge(this.#p, t, who, tombstoneId);
+    purge(this.#purging(t), t, who, tombstoneId);
   }
   purgeRow(t: Tx, what: 'mandate' | 'term' | 'draft', id: string, tombstoneId: string): void {
-    if (what === 'mandate') purgeRow(this.#p, t, id, tombstoneId);
+    if (what === 'mandate') purgeRow(this.#purging(t), t, id, tombstoneId);
     else if (what === 'term') purgeTerm(this.#p, t, id);
     else purgeDraft(t, id);
+  }
+  #purging(t: Tx): Purging {
+    const o = { deviceId: null, reason: 'purged', state: 'ended', isKnown: true } as const;
+    return { ...this.#p, end: (id) => void this.#end(t, id, o) };
   }
   replay(t: Tx, thing: StoppedThing, line: string): void {
     const reason = mustEnd(t, thing, line);
@@ -270,6 +326,15 @@ export class StoredMandates implements Mandates, OfMandates {
   }
 }
 
+const OVER = 'mandate_over';
+const SIGNER_GONE = 'signer_revoked';
+/** Names of work in the notice. */
+const NAMED = 5;
+function standing(work: readonly string[]): string {
+  if (work.length === 0) return 'its work has stopped';
+  const names = work.slice(0, NAMED).map((x) => `“${visible(x)}”`);
+  return `this work has stopped: ${names.join(', ')}${work.length > NAMED ? ` and ${work.length - NAMED} more` : ''}`;
+}
 const openIds = (t: Tx, where: string, p: (string | number)[]): string[] =>
   t
     .prepare(`SELECT id FROM mandates WHERE state IN ('in_force', 'suspended') AND ${where} ORDER BY id`)
@@ -278,7 +343,7 @@ const openIds = (t: Tx, where: string, p: (string | number)[]): string[] =>
 
 function viewOf(r: Reader, m: Mandate, now: number): MandateView {
   const { id, why, ...rest } = omit(m, 'signed');
-  const at = countingTime(r, now);
+  const at = attendedTime(r, now);
   // One whose signature does not count any more is shown for what it allows, which is nothing.
   const broken = m.state === 'in_force' ? whyNot(r, m, at) : null;
   const reason = why ?? broken;
@@ -287,17 +352,18 @@ function viewOf(r: Reader, m: Mandate, now: number): MandateView {
     mandateId: id,
     ...(reason === null ? {} : { why: reason }),
     terms: [...termRows(r, id), ...termRows(r, id, 'suspended')].flatMap(
-      (row) => termView(r, row, now) ?? [],
+      (row) => termView(r, row, at, m.everyday) ?? [],
     ),
     left: mandateLeft(r, id, now),
   };
 }
-function termView(r: Reader, row: Row, now: number): MandateTermView | null {
+/** `isKnown`: it is for what the owner asks in a talk, where what is known counts. */
+function termView(r: Reader, row: Row, at: number, isKnown: boolean): MandateTermView | null {
   try {
     const g = readGrant(row);
     const account = accountOf(g.body.subject);
     const most = perDayOf(r, g, account === null ? null : (findAccount(r, account)?.kind ?? null));
-    const used = finite(usedToday(r, g.line, now), most?.perDay ?? 0);
+    const used = finite(usedToday(r, g.line, at, isKnown), most?.perDay ?? 0);
     return {
       ...{ grant: g.body, state: String(row['state']) as GrantState, uses: g.uses, usedToday: used },
       ...(most === null ? {} : { leftToday: Math.max(0, most.perDay - used) }),

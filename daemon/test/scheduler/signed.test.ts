@@ -273,3 +273,43 @@ test('schedule.why_it_runs: one that waits past the end of its mandate does not 
   await rest();
   assert.deepEqual([lab.states(), lab.scripts.seen.length], [['skipped'], 0]);
 });
+
+test('schedule.why_it_runs: at the end of its mandate one notice names it, and a new signature lets it go on', async (t) => {
+  const lab = await schedulerLab(t);
+  lab.scripts.answer = () => ({ wake: true, context: 'It is back.' });
+  const { b } = lab;
+  const mandateId = await mandate(lab, 'shop', 1);
+  const made = lab.propose(asks(), { by: 'bot' });
+  b.tx((x) => lab.versions.install(x, id(), made.version, { by: 'mandate', mandateId, grantId: 'grn_1' }));
+  b.worker.usual = tells();
+  await lab.pass(HOUR);
+  const before = lab.runs().length;
+  assert.equal(before, 1);
+  const upkeep = (): void =>
+    b.tx((x) => (b.port('mandates') as unknown as { upkeep(t: unknown): void }).upkeep(x));
+  b.clock.set(DAY);
+  upkeep();
+  const { length } = lab.runs();
+  await lab.pass(3 * HOUR, HOUR);
+  assert.equal(lab.runs().length, length, 'it stands still');
+  assert.deepEqual(
+    lab.stored().holds.map((h) => h.cause),
+    ['mandate'],
+  );
+  const { name } = asks();
+  assert.deepEqual(lab.notices('automation_held'), [], 'it is not said twice');
+  const [said, ...more] = lab.notices('mandate_over');
+  assert.ok(said?.includes(`“${name}”`) && said.includes('“Looks after the shop.”'), said);
+  assert.equal(more.length, 0);
+
+  const { waiting } = await b.route<{ waiting: MandateOffer[] }>('GET /mandates');
+  await b.route('POST /mandates/confirm', {
+    body: {
+      clientOpId: 'op-0009',
+      selections: waiting.map((x) => signSheet(b.phone, x, { now: b.clock.now() })),
+    },
+  });
+  assert.deepEqual(lab.stored().holds, []);
+  await lab.pass(HOUR);
+  assert.ok(lab.runs().length > length, 'nobody has to switch it on again');
+});

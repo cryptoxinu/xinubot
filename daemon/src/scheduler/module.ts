@@ -28,7 +28,7 @@ import { Reminders } from './reminders.ts';
 import { isImmediate } from './registries.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
-import { findAutomation, readOccurrence } from './rows.ts';
+import { automationsWhere, findAutomation, readOccurrence } from './rows.ts';
 import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
@@ -156,8 +156,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.extend('purger', (purger) => purger.onDone((t) => versions.purged(t)));
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {
-          const rows = t.prepare('SELECT bot, slug FROM automations WHERE mandate_id = ?').all([id]);
-          for (const r of rows) holds.add(t, { bot: String(r['bot']), slug: String(r['slug']) }, 'mandate');
+          const all = automationsWhere(t, 'mandate_id = ?', [id]);
+          for (const s of all) holds.add(t, s, 'mandate');
+          return all.map((s) => inForce(p, t, s)?.name ?? s.slug);
+        });
+        m.onSigned((t, id) => {
+          for (const s of automationsWhere(t, 'mandate_id = ?', [id])) holds.end(t, s, 'mandate');
         });
       });
       setAutomationGate((t, run) => whyNot(p, t, run), {

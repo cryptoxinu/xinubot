@@ -6,17 +6,30 @@ const TRUSTED = 'trusted_time';
 export type PeriodKind = 'day' | 'month';
 
 export interface StoredPeriod extends Period {
-  /** The data was restored meanwhile, so what was spent and counted in it is not known. */
-  unsure: boolean;
+  /** What came in between, so that nobody knows what was spent and counted in it. */
+  unsure: Doubt | null;
 }
+/** The data was restored, or the clock was wrong and was set right. */
+export type Doubt = 'restore' | 'clock';
+const DOUBTS: readonly (Doubt | null)[] = [null, 'restore', 'clock'];
 
 /** The latest time that was ever written down. Behind it, the clock was set back. */
 const trustedTime = (r: Reader): number => Number(meta(r, TRUSTED) ?? 0);
 /** The time by which money and uses are counted. A clock that was set back stands still until it has caught up. */
 export const countingTime = (r: Reader, now: number): number => Math.max(now, trustedTime(r));
 
-/** Whether the clock shows a time that has been already: what depends on the time waits (R-156, point 4). */
-export const isSetBack = (r: Reader, now: number, by: number): boolean => now + by < trustedTime(r);
+/** A clock is off by less than this whenever it is set by the network. */
+export const WRONG_MS = 60 * 60_000;
+/** The clock shows a time that has been already: it was wrong then, or is now. What depends on the time waits (R-156). */
+export const isSetBack = (r: Reader, now: number): boolean => now + WRONG_MS < trustedTime(r);
+/**
+ * The time that counts where the owner is there. Behind a wrong clock that is what the clock shows, so that a talk never
+ * stops for a day that has not come.
+ */
+export const attendedTime = (r: Reader, now: number): number =>
+  isSetBack(r, now) ? now : countingTime(r, now);
+export const timeFor = (r: Reader, now: number, isAttended: boolean): number =>
+  isAttended ? attendedTime(r, now) : countingTime(r, now);
 
 const compute = (kind: PeriodKind, at: number, zone: string): Period =>
   kind === 'day' ? dayOf(at, zone) : monthOf(at, zone);
@@ -32,7 +45,7 @@ export function periodAt(r: Reader, kind: PeriodKind, at: number): StoredPeriod 
   if (there !== undefined)
     return {
       ...{ name: String(there['name']), from: Number(there['opens']), to: Number(there['closes']) },
-      unsure: there['unsure'] === 1,
+      unsure: doubtOf(r, kind, at, Number(there['unsure'])),
     };
   const zone = ownerZone(r);
   const before = r
@@ -47,17 +60,22 @@ export function periodAt(r: Reader, kind: PeriodKind, at: number): StoredPeriod 
     .prepare('SELECT min(opens) AS opens FROM periods WHERE kind = ? AND opens > ?')
     .get([kind, at])?.['opens'];
   const to = typeof after === 'number' ? Math.min(next.to, after) : next.to;
-  return { name: next.name, from, to, unsure: false };
+  return { name: next.name, from, to, unsure: null };
+}
+/** All that was spent stays known when only the clock was wrong, so the month is in doubt no longer than its day. */
+function doubtOf(r: Reader, kind: PeriodKind, at: number, unsure: number): Doubt | null {
+  const doubt = DOUBTS[unsure] ?? null;
+  return kind === 'month' && doubt === 'clock' && periodAt(r, 'day', at).unsure === null ? null : doubt;
 }
 
 /** Writes the time down, and the periods in which it lies. In every transaction that spends or counts something. */
-export function openPeriods(t: Tx, now: number): { at: number; day: StoredPeriod; month: StoredPeriod } {
-  const at = countingTime(t, now);
-  if (at > trustedTime(t))
-    t.prepare(
-      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
-       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-    ).run([TRUSTED, String(at), at]);
+export function openPeriods(
+  t: Tx,
+  now: number,
+  isAttended = false,
+): { at: number; day: StoredPeriod; month: StoredPeriod } {
+  const at = timeFor(t, now, isAttended);
+  if (at > trustedTime(t)) trust(t, at);
   const open = (kind: PeriodKind): StoredPeriod => {
     const p = periodAt(t, kind, at);
     t.prepare(
@@ -71,10 +89,38 @@ export function openPeriods(t: Tx, now: number): { at: number; day: StoredPeriod
 
 /** After a restore: nobody knows what the periods of now have seen, so they count as used up until somebody says more. */
 export function doubtPeriods(t: Tx, now: number): void {
-  const { at } = openPeriods(t, now);
-  t.prepare('UPDATE periods SET unsure = 1 WHERE opens <= ? AND closes > ?').run([at, at]);
+  doubt(t, openPeriods(t, now).at, 'restore');
 }
+const doubt = (t: Tx, at: number, why: Doubt): void =>
+  void t
+    .prepare('UPDATE periods SET unsure = ? WHERE opens <= ? AND closes > ? AND unsure <> 1')
+    .run([DOUBTS.indexOf(why), at, at]);
+const trust = (t: Tx, at: number): void =>
+  void t
+    .prepare(
+      `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+       ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+    )
+    .run([TRUSTED, String(at), at]);
 /** The month counts again, with what this database knows of it. The day does not, until it ends. */
 export function trustMonth(t: Tx): void {
   t.prepare("UPDATE periods SET unsure = 0 WHERE unsure = 1 AND kind = 'month'").run([]);
+}
+
+/**
+ * The owner has decided something on a device in their hand, so the clock is right as it is now. Days that never came are
+ * taken back, and what was written under their dates counts from this moment. What this day has seen stays in doubt.
+ */
+export function setClockRight(t: Tx, now: number): void {
+  if (!isSetBack(t, now)) return;
+  trust(t, now);
+  t.prepare('DELETE FROM periods WHERE opens > ?').run([now]);
+  const { day, month } = openPeriods(t, now);
+  t.prepare(
+    'UPDATE usage SET created_at = :now, period_day = :day, period_month = :month WHERE created_at > :now',
+  ).run({ now, day: day.name, month: month.name });
+  t.prepare('UPDATE reservations SET created_at = :now WHERE created_at > :now').run({ now });
+  t.prepare('UPDATE actions SET dispatched_at = :now WHERE dispatched_at > :now').run({ now });
+  t.prepare('UPDATE devices SET last_owner_act_at = :now WHERE last_owner_act_at > :now').run({ now });
+  doubt(t, now, 'clock');
 }

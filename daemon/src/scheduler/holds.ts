@@ -2,6 +2,7 @@ import { noticeThread, putNotice } from '../engine/health.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
+import { findMandate } from '../policy/mandates/rows.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 import {
@@ -93,6 +94,11 @@ export const waitingForOwner = (r: Reader): Stored[] =>
     );
   });
 
+const isMandateOver = (r: Reader, s: Stored): boolean => {
+  const m = s.mandateId === null ? null : findMandate(r, s.mandateId);
+  return m?.state === 'suspended' && m.why === 'time';
+};
+
 export class StoredHolds implements Holds {
   readonly #p: Parts;
   readonly #ended: () => void;
@@ -144,14 +150,19 @@ export class StoredHolds implements Holds {
     this.#tell(t, { ...s, holds });
   }
 
-  /** One card for each automation, which names all that stands. What the owner did themself needs none of its own. */
+  /**
+   * One card for each automation, which names all that stands. What the owner did themself needs none of its own, and
+   * the end of a mandate is told for all of its work at once.
+   */
   #tell(t: Tx, s: Stored): void {
     const key = cardKey(s);
     const there = meta(t, key);
     const isOpen =
       there !== null &&
       t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([there]) !== undefined;
-    const others = s.holds.filter((h) => h.cause !== 'owner');
+    const others = s.holds.filter(
+      (h) => h.cause !== 'owner' && !(h.cause === 'mandate' && isMandateOver(t, s)),
+    );
     if (others.length === 0) {
       if (isOpen) t.updateCard(there, { state: 'superseded' });
       t.prepare('DELETE FROM meta WHERE key = ?').run([key]);

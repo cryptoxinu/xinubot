@@ -64,6 +64,52 @@ test('mandate.away: the days of the sheet, and not three', async (t) => {
   );
 });
 
+test('mandate.away: a command line is no sign of the owner, and one act that is held back is one', async (t) => {
+  const lab = await withSilence(t);
+  const { p } = lab;
+  const w = await lab.bound(await lab.made());
+  const script = p.device('a script');
+  p.clock.set(4 * DAY);
+  p.tx((x) => {
+    x.prepare("UPDATE devices SET kind = 'cli', last_owner_act_at = ? WHERE id = ?").run([
+      ...[p.clock.now(), script.deviceId],
+    ]);
+  });
+  // Looked at three times, it is still one thing that was not done.
+  for (let i = 0; i < 3; i++)
+    assert.equal(
+      await lab.answer(w, lab.replyIn('th-1', 'Sent late')),
+      'block',
+      'an hourly script does not switch the limit off',
+    );
+  await rest();
+  const said = () => {
+    const [card] = p.cards('notice').filter((c) => c.body['code'] === 'silence_limit');
+    return card?.body['text'] as string;
+  };
+  assert.match(said(), /One thing was not done/);
+  assert.equal(await lab.answer(w, lab.replyIn('th-1', 'Another')), 'block');
+  await rest();
+  assert.match(said(), /2 things were not done/);
+});
+
+test('mandate.away: a sheet that is signed, lessened or stopped is a sign of the owner', async (t) => {
+  const lab = await withSilence(t);
+  const { p } = lab;
+  const [id, other] = [await lab.made(), await lab.made({ purpose: 'Another.' })];
+  const w = await lab.bound(id);
+  const isBack = async (act: () => Promise<unknown>): Promise<string[]> => {
+    p.clock.set(4 * DAY);
+    const before = await lab.answer(w, lab.replyIn('th-1', `Text ${p.clock.now()}`));
+    await act();
+    return [before, await lab.answer(w, lab.replyIn('th-1', `Text ${p.clock.now()}`))];
+  };
+  const back = ['block', 'allow'];
+  assert.deepEqual(await isBack(() => lab.made({ purpose: 'A new one.' })), back);
+  assert.deepEqual(await isBack(() => lab.shrink(other, { awayDays: 1 })), back);
+  assert.deepEqual(await isBack(() => lab.stop(other)), back);
+});
+
 test('mandate.away: under what the owner allowed in talks, its days or three, whichever is less', async (t) => {
   const lab = await withSilence(t);
   const { p } = lab;

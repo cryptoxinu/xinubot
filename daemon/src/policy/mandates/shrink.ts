@@ -1,5 +1,5 @@
 import type { MandateChangeAnswer, MandateShrinkRequest } from '@xinu/proto';
-import { countingTime } from '../../engine/periods.ts';
+import { attendedTime } from '../../engine/periods.ts';
 import { held as heldOf, ofMandate } from '../../engine/usage.ts';
 import { XinuError } from '../../errors.ts';
 import type { Row, SqlValue, Tx } from '../../store/index.ts';
@@ -30,6 +30,8 @@ export function shrink(
     throw new XinuError('conflict', 'the mandate has changed since this was shown', {
       ...{ reason: 'stale', revision: m.revision },
     });
+  if (m.everyday && (less.modelDayMicro !== undefined || less.modelMonthMicro !== undefined))
+    throw new XinuError('invalid_argument', 'it counts under the limits for all bots, and has no amount');
   const rows = new Map(
     [...termRows(t, id), ...termRows(t, id, 'suspended')].map((row) => [String(row['id']), row]),
   );
@@ -63,7 +65,7 @@ export function shrink(
     modelMonthMicro:
       lower('its balance for a month', less.modelMonthMicro, modelMonthMicro, held) ?? modelMonthMicro,
   };
-  const now = countingTime(t, p.clock.now());
+  const now = attendedTime(t, p.clock.now());
   const set: Record<string, SqlValue | undefined> = {
     balance: JSON.stringify(balance) === JSON.stringify(m.balance) ? undefined : JSON.stringify(balance),
     away_days: lower('the days without you', less.awayDays, m.awayDays, 1),

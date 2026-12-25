@@ -1,8 +1,9 @@
 import type { GrantSwitch, Labels, MandateDraft, TermDraft } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { findRun } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
-import { sameJson } from '../case.ts';
-import { draftsWhere } from './drafts.ts';
+import { omit, sameJson } from '../case.ts';
+import { type Draft, draftsWhere } from './drafts.ts';
 import type { Want } from './draw.ts';
 import type { MandateParts } from './parts.ts';
 import { draw } from './stage.ts';
@@ -16,9 +17,12 @@ export interface Proposer {
   source: string;
 }
 
+/** How long a "Not now" holds for the bot in this space, unless the owner speaks before (rule 18). */
+const REFUSED_MS = 7 * 24 * 60 * 60_000;
+
 /**
  * A wish of a bot: a sheet on a card in the talk where it came up, and nothing more until the owner signs it. The same wish
- * is there once, and one that the owner did not want is not asked for again by the same run (rule 18).
+ * is there once, whatever end it names, and after a "Not now" the bot asks for nothing here for a while (rule 18).
  */
 export function propose(
   p: MandateParts,
@@ -32,10 +36,9 @@ export function propose(
   const mine = draftsWhere(t, "bot = ? AND space = ? AND why IN ('new', 'more') AND run_id IS NOT NULL", [
     ...[draft.bot, draft.space],
   ]);
-  const same = mine.filter((d) => sameJson(d.want, want));
-  const open = same.find((d) => d.state === 'open' && d.cardId !== undefined);
+  const open = mine.find((d) => d.state === 'open' && d.cardId !== undefined && isSame(d.want, want));
   if (open?.cardId !== undefined) return { pendingId: open.id, cardId: open.cardId };
-  if (same.some((d) => d.state === 'rejected' && d.runId === from.runId))
+  if (isRefused(p, t, mine, from.runId))
     throw new XinuError('conflict', 'the owner did not want this', { reason: 'rejected_before' });
   const [pendingId, cardId] = [p.newId('prp'), p.newId('crd')];
   const { offer } = draw(p, t, {
@@ -48,6 +51,20 @@ export function propose(
     ...{ labels: from.labels, body: { offers: [offer] } },
   });
   return { pendingId, cardId };
+}
+
+/** Its end is worked out from the moment of asking, so it says nothing of what is wished for. */
+const isSame = (a: Want, b: Want): boolean => sameJson(omit(a, 'notAfter'), omit(b, 'notAfter'));
+
+function isRefused(p: MandateParts, t: Tx, mine: readonly Draft[], runId: string): boolean {
+  const last = Math.max(0, ...mine.flatMap((d) => (d.state === 'rejected' ? (d.decidedAt ?? 0) : [])));
+  if (last === 0 || p.clock.now() - last >= REFUSED_MS) return false;
+  const run = findRun(t, runId);
+  if (run?.attended !== true) return true;
+  const spoke = t
+    .prepare("SELECT 1 AS n FROM messages WHERE run_id = ? AND role = 'owner' AND created_at > ? LIMIT 1")
+    .get([runId, last]);
+  return run.createdAt <= last && spoke === undefined;
 }
 
 /**

@@ -16,7 +16,8 @@ import { type Stored, automationsWhere, occurrencesWhere } from './rows.ts';
 import type { Versions } from './versions.ts';
 import { whenWords } from './words.ts';
 
-const LIMITS: Readonly<Record<LimitName, string>> = {
+const LIMITS: Readonly<Record<LimitName | 'clock', string>> = {
+  clock: 'the clock of this Mac, which was wrong',
   ...{ run: 'the limit of one run', automation: 'its own limit for a day', bot_day: 'the limit of its bot' },
   ...{ mandate_day: 'what its mandate allows a day', mandate_month: 'what its mandate allows a month' },
   ...{ day: 'your limit for a day', month: 'your limit for a month' },

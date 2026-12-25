@@ -74,7 +74,7 @@ const limits = new Registry<string, Rule<GrantLimit>>('grant limit');
 const termCaps = new Registry<string, Rule<TermLimit>>('limit around a term');
 const groups = new Registry<'group', ContactsGroup>('group of contacts');
 const repliedTo = new Registry<AccountKind, RepliedToRule>('reply rule');
-type UnattendedGate = (run: Run, r: Reader) => boolean;
+type UnattendedGate = (run: Run, r: Reader, act: string) => boolean;
 const unattended = new Registry<'gate', UnattendedGate>('silence gate');
 const facts = new Registry<string, Rule<ReadonlySet<NeededFact>>>('stated facts');
 const appliers = new Registry<string, Applier>('policy applier');
@@ -194,7 +194,7 @@ export function registerHelperGated(tool: string, operation: string, kind: Accou
 }
 export const isHelperGated = (w: Where): boolean => matching(gated, w).length > 0;
 
-/** Answers false when a run that nobody attends may have no effect outside (R-084). */
+/** Answers false when a run that nobody attends may have no effect outside (R-084). `act` is the same for the same act. */
 export function setUnattendedGate(fn: UnattendedGate): void {
   unattended.add('gate', fn);
 }

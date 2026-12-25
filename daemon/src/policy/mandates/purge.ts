@@ -1,10 +1,13 @@
-import type { MandateReach, Subject } from '@xinu/proto';
+import type { Json, MandateReach, Subject } from '@xinu/proto';
 import type { Row, Tx } from '../../store/index.ts';
-import { handleOf } from '../case.ts';
-import { settleCard } from './drafts.ts';
+import { handleOf, omit } from '../case.ts';
+import { type Draft, draftOf, settleCard } from './drafts.ts';
 import type { MandateParts } from './parts.ts';
 import { raise } from './revisions.ts';
 import { type Mandate, findMandate, mandateOf, termRows } from './rows.ts';
+
+/** `end`: ends one with everything that stands on it. */
+export type Purging = MandateParts & { end: (id: string) => void };
 
 /** Who or what is forgotten. */
 export interface Forgotten {
@@ -18,7 +21,7 @@ export interface Forgotten {
  * Rule 34: a mandate that names somebody, an account or a folder that is purged counts no more, and what named them goes.
  * What else it allowed waits for a new signature.
  */
-export function purge(p: MandateParts, t: Tx, who: Forgotten, tombstoneId: string): void {
+export function purge(p: Purging, t: Tx, who: Forgotten, tombstoneId: string): void {
   const marker = JSON.stringify({ purged: tombstoneId });
   const rows = t
     .prepare("SELECT * FROM mandates WHERE json_type(reach, '$.purged') IS NULL ORDER BY id")
@@ -30,9 +33,8 @@ export function purge(p: MandateParts, t: Tx, who: Forgotten, tombstoneId: strin
       const subject = String(g['subject']);
       return !subject.startsWith('{"purged"') && isNamed(JSON.parse(subject) as Subject, who);
     });
-    // Words that somebody wrote may name them in any form, so any trace of it takes the whole text.
-    const texts = ['purpose', 'source', 'reach', 'body'].map((c) => String(row[c] ?? ''));
-    const isInText = isIn(texts, who);
+    // Words that somebody wrote name them as a word of their own, and one takes the whole text.
+    const isInText = isIn([m.purpose, m.source ?? '', ...textsIn(m.reach)], who);
     const inReach = isReached(m.reach, who);
     if (naming.length === 0 && !isInText && !inReach) continue;
     for (const g of naming) {
@@ -51,13 +53,13 @@ export function purge(p: MandateParts, t: Tx, who: Forgotten, tombstoneId: strin
   dropDrafts(
     t,
     t
-      .prepare('SELECT id, card_id, draft, source FROM mandate_drafts')
+      .prepare('SELECT * FROM mandate_drafts')
       .all()
-      .filter((d) => isIn([String(d['draft']), String(d['source'] ?? '')], who)),
+      .filter((d) => isOffered(draftOf(d), who)),
   );
 }
 /** The rows of a mandate that a purge names by their ids (L12, rule 24): its own text goes, and it ends. */
-export function purgeRow(p: MandateParts, t: Tx, id: string, tombstoneId: string): void {
+export function purgeRow(p: Purging, t: Tx, id: string, tombstoneId: string): void {
   const m = findMandate(t, id);
   if (m !== null) endWithout(p, t, m, tombstoneId);
 }
@@ -80,9 +82,9 @@ function restWithout(p: MandateParts, t: Tx, m: Mandate): void {
   if (isOpen(m)) raise(p, t, m.id, { act: 'purged', set: { state: 'suspended', state_reason: 'purged' } });
 }
 /** Its signature speaks of a text that is gone, so nothing can bring it back. */
-function endWithout(p: MandateParts, t: Tx, m: Mandate, tombstoneId: string): void {
+function endWithout(p: Purging, t: Tx, m: Mandate, tombstoneId: string): void {
   dropOf(t, m);
-  if (isOpen(m)) raise(p, t, m.id, { act: 'purged', set: { state: 'ended', state_reason: 'purged' } });
+  p.end(m.id);
   t.prepare(
     "UPDATE mandates SET purpose = '', source = NULL, reach = json_set(?, '$.purged', ?), body = ? WHERE id = ?",
   ).run([JSON.stringify(NO_REACH), tombstoneId, JSON.stringify({ purged: tombstoneId }), m.id]);
@@ -94,8 +96,31 @@ function dropDrafts(t: Tx, rows: readonly Row[]): void {
 }
 const NO_REACH: MandateReach = { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 };
 
+/** Every text in it, and no name of a field. */
+const textsIn = (v: unknown): string[] =>
+  typeof v === 'string'
+    ? [v]
+    : typeof v === 'object' && v !== null
+      ? Object.values(v as Record<string, Json>).flatMap(textsIn)
+      : [];
+/** A sheet that waits is dropped whole when anything on it speaks of them. */
+function isOffered({ offer, want, source }: Draft, who: Forgotten): boolean {
+  const { purpose, source: from, reach } = offer.sheet;
+  const terms = [...offer.terms.map((x) => x.grant), ...(want.add ?? [])];
+  return (
+    terms.some((x) => isNamed(x.subject, who) || isIn(textsIn(omit(x.subject, 'kind')), who)) ||
+    terms.some((x) => x.codeSource !== undefined && x.codeSource === who.account) ||
+    isIn([purpose, from ?? '', source ?? '', ...textsIn(reach)], who) ||
+    isReached(reach, who)
+  );
+}
+
+/** Whether one of the names stands there as a word of its own, whatever its case is. */
 const isIn = (texts: readonly string[], who: Forgotten): boolean =>
-  namesOf(who).some((n) => texts.some((x) => x.toLowerCase().includes(n.toLowerCase())));
+  namesOf(who).some((n) => {
+    const word = new RegExp(`(?<![\\p{L}\\p{N}])${RegExp.escape(n)}(?![\\p{L}\\p{N}])`, 'iu');
+    return texts.some((x) => word.test(x));
+  });
 const namesOf = (who: Forgotten): string[] =>
   [...(who.handles ?? []), who.account, who.folder?.id, who.folder?.path].filter(
     (x): x is string => typeof x === 'string' && x !== '',

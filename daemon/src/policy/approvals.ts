@@ -29,7 +29,7 @@ interface KeptOffer {
   covers: ApprovalOffer['covers'];
   earlier: string[];
   grantId?: string;
-  /** The sheet that "From now on" signs, or the full one that can only be edited. */
+  /** The sheet that "From now on" or "Change the number" signs, or the full one that can only be edited. */
   pendingId?: string;
   notAfter?: number;
   /** When the owner was first asked, and by which rule. An action that the policy allowed asks nobody (R-123). */
@@ -120,6 +120,7 @@ export class Approvals {
       ? this.#o.mandates().fromNowOn(t, a, {
           conditions: asksOf(decision.rules).flatMap((x) => (x.list === 'term' ? [x.condition] : [])),
           covers: decision.covers,
+          ...(decision.limitedBy === undefined ? {} : { limitedBy: decision.limitedBy }),
         })
       : null;
     if (sheet === null || sheet.isFull) choices = choices.filter((c) => c !== 'always');

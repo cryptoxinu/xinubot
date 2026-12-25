@@ -2,6 +2,7 @@ import type {
   GrantBody,
   GrantSwitch,
   Json,
+  JsonObject,
   MandateBody,
   MandateBound,
   MandateChange,
@@ -11,19 +12,28 @@ import type {
   TermDraft,
 } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
-import { countingTime } from '../../engine/periods.ts';
+import { attendedTime } from '../../engine/periods.ts';
 import { type Reader, epochOf } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { idMaker } from '../../ids.ts';
 import type { Row } from '../../store/index.ts';
 import { findAccount, sameJson } from '../case.ts';
-import { type GrantRow, accountOf, bindingOf, checkGrant, longestTerm, readGrant } from '../grants.ts';
+import { oddCharacters } from '../odd-characters.ts';
+import {
+  DISCLOSE,
+  type GrantRow,
+  accountOf,
+  bindingOf,
+  checkGrant,
+  longestTerm,
+  readGrant,
+} from '../grants.ts';
 import { mint } from '../minting.ts';
 import { isHelperGated } from '../registries.ts';
 import { ceilingOf } from '../signed-items.ts';
 import { perDayOf, usedToday } from './counts.ts';
-import { type Mandate, digestOf, termRows } from './rows.ts';
-import { wholeTerm } from './terms.ts';
+import { type Mandate, digestOf, goneSigner, termRows } from './rows.ts';
+import { numbersFor, wholeTerm } from './terms.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** 07, section 13.3. */
@@ -34,6 +44,8 @@ export const MAX_TERMS = 40;
 /** As long as an offer moves its end by less than this, it stays as another device may have it open. */
 const SAME_END_MS = DAY_MS;
 const EVERYDAY = 'What you allowed from now on.';
+/** The form that is signed has numbers, and nothing reads those of an everyday sheet (07, section 13.3). */
+const NO_AMOUNT = { modelDayMicro: 0, modelMonthMicro: 0 };
 const NO_REACH = { uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0 };
 
 /** What a draft asks for: of a device or a bot in typed fields, and by code which terms to sign again. */
@@ -75,8 +87,9 @@ const key = (b: Pick<TermDraft, 'tool' | 'operation' | 'subject'>): string =>
 /** The complete sheet that would result, with what is to be signed anew, worked out by code from typed fields alone. */
 export function drawOffer(r: Reader, d: Drawn): MandateOffer {
   const { want, base, now } = d;
-  const at = countingTime(r, now);
-  const end = want.notAfter ?? (base === null || isRenewed(d) ? at + lengthOf(base) : base.notAfter);
+  // Whoever signs it is there.
+  const at = attendedTime(r, now);
+  const end = want.notAfter ?? (base === null || isRenewed(d) ? at + lengthOf(d) : base.notAfter);
   if (end <= at || end > at + LONGEST_MS) wrong('a mandate ends within a year');
   const sheet = sheetOf(r, d, sameEnd(d, end));
   const kept =
@@ -93,7 +106,7 @@ export function drawOffer(r: Reader, d: Drawn): MandateOffer {
   if (count > MAX_TERMS)
     throw new XinuError('conflict', `a mandate has at most ${MAX_TERMS} terms`, { reason: 'sheet_full' });
   const terms = [
-    ...stays.map(({ g, digest }): MandateTerm => ({ grant: g.body, digest, ...shown(r, g, now) })),
+    ...stays.map(({ g, digest }): MandateTerm => ({ grant: g.body, digest, ...shown(r, g, at) })),
     ...fresh.map((x) => sameGrant(d, x)),
   ];
   sheet.grants = terms.map((x) => x.digest ?? '');
@@ -104,13 +117,29 @@ export function drawOffer(r: Reader, d: Drawn): MandateOffer {
     bounds: boundsOf(r, sheet, terms),
     ...(d.source === undefined ? {} : { source: d.source }),
     ...(d.untrusted ? { untrusted: true } : {}),
+    ...warningsOf(sheet, terms),
+    ...signerOf(r, d),
   };
 }
 
-const isRenewed = ({ why }: Drawn): boolean => why === 'renewal' || why === 'restore' || why === 'adoption';
-/** As long as it was signed for. */
-const lengthOf = (base: Mandate | null): number => {
-  if (base === null) return MANDATE_MS;
+/** The same words as on the card of an act, for the names that somebody else may have chosen. */
+function warningsOf(s: MandateBody, terms: readonly MandateTerm[]): Pick<MandateOffer, 'warnings'> {
+  const target = { subjects: terms.map((x) => ({ ...x.grant.subject })), reach: { ...s.reach } };
+  const warnings = oddCharacters(s.purpose, { target: target as unknown as JsonObject, words: [] });
+  return warnings.length === 0 ? {} : { warnings };
+}
+
+/** The device that had signed it, or a term that is signed again, when that was removed since. */
+function signerOf(r: Reader, { base, want }: Drawn): Pick<MandateOffer, 'signer'> {
+  const signer = goneSigner(r, base?.id ?? null, want.again ?? []);
+  return signer === null ? {} : { signer };
+}
+
+const RENEWED: ReadonlySet<Why> = new Set(['renewal', 'restore', 'adoption', 'signer']);
+const isRenewed = ({ why }: Drawn): boolean => RENEWED.has(why);
+/** As long as it was signed for, but not as long as a device wanted that was removed since. */
+const lengthOf = ({ base, why }: Drawn): number => {
+  if (base === null || why === 'signer') return MANDATE_MS;
   const { notAfter } = parseSignedBody(base.signed.body, ['mandate']);
   return Math.min(LONGEST_MS, Math.max(MANDATE_MS, notAfter - base.issuedAt));
 };
@@ -124,6 +153,8 @@ const sameEnd = ({ last, want }: Drawn, end: number): number => {
 function sheetOf(r: Reader, d: Drawn, notAfter: number): MandateBody {
   const { want, base } = d;
   const everyday = base?.everyday ?? want.everyday === true;
+  if (everyday && want.balance !== undefined)
+    wrong('what is allowed from now on counts under the limits for all bots, and has no amount of its own');
   const purpose =
     want.purpose ?? base?.purpose ?? (everyday ? EVERYDAY : wrong('a mandate says what it is for'));
   if (purpose.trim() === '' || /[\p{Cc}\u2028\u2029]/u.test(purpose))
@@ -137,7 +168,7 @@ function sheetOf(r: Reader, d: Drawn, notAfter: number): MandateBody {
     ...{ purposeBy, ...(source === undefined ? {} : { source }), grants: [] },
     ...{
       reach: want.reach ?? base?.reach ?? NO_REACH,
-      balance: want.balance ?? base?.balance ?? around(r, want.bot),
+      balance: everyday ? NO_AMOUNT : (want.balance ?? base?.balance ?? around(r, want.bot)),
     },
     ...{
       report: want.report ?? base?.report ?? 'brief',
@@ -180,8 +211,8 @@ function keptTerms(
     }
   });
 }
-const shown = (r: Reader, g: GrantRow, now: number): Partial<MandateTerm> => ({
-  ...(g.perDay === undefined ? {} : { usedToday: finite(usedToday(r, g.line, now), g.perDay) }),
+const shown = (r: Reader, g: GrantRow, at: number): Partial<MandateTerm> => ({
+  ...(g.perDay === undefined ? {} : { usedToday: finite(usedToday(r, g.line, at), g.perDay) }),
   ...(isHelperGated({ ...g.body, kind: kindOf(r, g.body) }) ? { helperChecks: true } : {}),
 });
 /** Where nobody knows, everything counts as used. */
@@ -195,17 +226,16 @@ function newTerm(
   kept: readonly { g: GrantRow }[],
   at: number,
 ): MandateTerm {
-  if (d.untrusted && x.coversDisclosure === true)
-    wrong('what outside content asked for cannot allow telling something private');
   const there = kept.find(({ g }) => key(g.body) === key(x))?.g;
   const old = there?.body;
-  const perDay = x.perDay ?? there?.perDay;
-  const sameText = x.sameText ?? there?.sameText;
+  // Under any name: the switch, the operation that tells by itself, or a term that has the switch turned on already.
+  const tells = x.coversDisclosure === true || x.operation === DISCLOSE || old?.coversDisclosure === true;
+  if (d.untrusted && tells) wrong('what outside content asked for cannot allow telling something private');
+  const covers = [...new Set([...(old?.covers ?? []), ...(x.covers ?? [])])].sort();
   return mintTerm(r, d, at, {
-    ...{ tool: x.tool, operation: x.operation, subject: x.subject },
-    ...{ covers: [...new Set([...(old?.covers ?? []), ...(x.covers ?? [])])].sort() },
-    ...(perDay === undefined ? {} : { perDay }),
-    ...(sameText === undefined ? {} : { sameText }),
+    ...{ tool: x.tool, operation: x.operation, subject: x.subject, covers },
+    // What the owner gives now, else what they gave before, else what every new one has.
+    ...{ ...numbersFor(x.subject, covers), ...numbersOf(there), ...numbersOf(x) },
     ...(x.errand === undefined ? {} : { errand: x.errand }),
     ...(x.codeSource === undefined ? {} : { codeSource: x.codeSource }),
     tainted: x.coversTainted === true || old?.coversTainted === true,
@@ -224,20 +254,24 @@ function againTerm(r: Reader, d: Drawn, id: string, at: number): MandateTerm | n
   } catch {
     return null; // a row that says something else than was signed is not signed again
   }
-  const { body, uses, perDay, sameText } = g;
+  const { body, uses } = g;
   const account = accountOf(body.subject);
   if (account !== null && findAccount(r, account) === null) return null;
   if (body.maxUses !== undefined && uses >= body.maxUses) return null;
   return mintTerm(r, d, at, {
     ...{ tool: body.tool, operation: body.operation, subject: body.subject, covers: body.covers ?? [] },
-    ...(perDay === undefined ? {} : { perDay }),
-    ...(sameText === undefined ? {} : { sameText }),
+    ...{ ...numbersFor(body.subject, body.covers ?? []), ...numbersOf(g) },
     ...(body.errand === undefined ? {} : { errand: body.errand }),
     ...(body.codeSource === undefined ? {} : { codeSource: body.codeSource }),
     ...(body.maxUses === undefined ? {} : { maxUses: body.maxUses - uses }),
     ...{ tainted: body.coversTainted, disclosure: body.coversDisclosure, replaces: g },
   });
 }
+
+const numbersOf = (x?: Pick<GrantRow, 'perDay' | 'sameText'>): Pick<GrantRow, 'perDay' | 'sameText'> => ({
+  ...(x?.perDay === undefined ? {} : { perDay: x.perDay }),
+  ...(x?.sameText === undefined ? {} : { sameText: x.sameText }),
+});
 
 interface NewTerm extends Pick<
   GrantBody,
@@ -269,7 +303,7 @@ function mintTerm(r: Reader, d: Drawn, at: number, x: NewTerm): MandateTerm {
   };
   return {
     ...{ grant, switches: switchesOf(d, x) },
-    ...(replaces === undefined ? {} : { replaces: replaces.id, ...shown(r, replaces, d.now) }),
+    ...(replaces === undefined ? {} : { replaces: replaces.id, ...shown(r, replaces, at) }),
     ...(isHelperGated(where) ? { helperChecks: true } : {}),
   };
 }
@@ -307,8 +341,12 @@ function fieldChanges(base: Mandate | null, s: MandateBody): MandateChange[] {
   return [
     ...change('purpose', base?.purpose, s.purpose),
     ...reach.flatMap((k) => change(`reach.${k}`, base?.reach[k] ?? empty(s.reach[k]), s.reach[k])),
-    ...change('balance.modelDayMicro', base?.balance.modelDayMicro, s.balance.modelDayMicro),
-    ...change('balance.modelMonthMicro', base?.balance.modelMonthMicro, s.balance.modelMonthMicro),
+    ...(s.everyday
+      ? []
+      : [
+          ...change('balance.modelDayMicro', base?.balance.modelDayMicro, s.balance.modelDayMicro),
+          ...change('balance.modelMonthMicro', base?.balance.modelMonthMicro, s.balance.modelMonthMicro),
+        ]),
     ...change('report', base?.report, s.report),
     ...change('awayDays', base?.awayDays, s.awayDays),
     ...change('notAfter', base?.notAfter, s.notAfter),
@@ -354,7 +392,7 @@ function boundsOf(r: Reader, s: MandateBody, terms: readonly MandateTerm[]): Man
         return ceiling === null ? [] : [{ limit, value: ceiling }];
       })
       .sort((a, b) => a.value - b.value);
-    return least === undefined || least.value >= value ? [] : [{ field, ...least }];
+    return s.everyday || least === undefined || least.value >= value ? [] : [{ field, ...least }];
   };
   return [
     ...money('balance.modelDayMicro', s.balance.modelDayMicro, ['day', `bot_day:${s.bot}`]),

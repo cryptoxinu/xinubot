@@ -180,8 +180,8 @@ export function mountCards(p: Parts): void {
         const before = readMeta<Settled>(t, `digest_done:${card.id}`, {})[item];
         if (before !== undefined) refuseSettled({ ...card, resolvedBy: before.by, resolvedAt: before.at });
       }
+      p.devices.ownerDecided(t, c.deviceId);
       const outcome = fn(t, card, answer, c);
-      p.devices.ownerActed(t, c.deviceId);
       const isFinal = outcome === 'final' || (typeof outcome === 'object' && 'final' in outcome);
       const ranges = said?.type === 'text' && said.ranges !== undefined ? { answerRanges: said.ranges } : {};
       const patch =
@@ -258,6 +258,7 @@ export function mountCards(p: Parts): void {
       if (row !== undefined && row['state'] === 'resolved') refuseSettled(cardRecord(row));
       const port = h().optional('decision');
       if (port === null) throw new XinuError('unsupported', 'nothing can be decided yet');
+      p.devices.ownerDecided(t, c.deviceId);
       const { decision, authority, grant, selection } = body;
       const d = { deviceId: c.deviceId, actionId };
       let decided;
@@ -274,7 +275,6 @@ export function mountCards(p: Parts): void {
           ...(selection === undefined ? {} : { selection }),
         });
       }
-      p.devices.ownerActed(t, c.deviceId);
       const { undoUntil } = decided;
       return {
         status: 200,

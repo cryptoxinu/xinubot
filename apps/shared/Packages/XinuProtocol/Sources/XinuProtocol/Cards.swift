@@ -1070,7 +1070,7 @@ public struct MandateBound: Codable, Sendable, Equatable {
   }
 }
 
-/// A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet.
+/// A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. Its balance says nothing for an everyday sheet. why number: only the number of the day stopped the act on whose card this is. why signer: the device that signed it was removed.
 public struct MandateOffer: Codable, Sendable, Equatable {
   public var pendingId: String
   public var why: Why
@@ -1081,8 +1081,10 @@ public struct MandateOffer: Codable, Sendable, Equatable {
   public var bounds: [MandateBound]
   public var source: String?
   public var untrusted: Bool?
+  public var signer: GoneSigner?
+  public var warnings: [String]?
 
-  public init(pendingId: String, why: Why, baseRevision: Int, sheet: MandateBody, terms: [MandateTerm], changes: [MandateChange], bounds: [MandateBound], source: String? = nil, untrusted: Bool? = nil) {
+  public init(pendingId: String, why: Why, baseRevision: Int, sheet: MandateBody, terms: [MandateTerm], changes: [MandateChange], bounds: [MandateBound], source: String? = nil, untrusted: Bool? = nil, signer: GoneSigner? = nil, warnings: [String]? = nil) {
     self.pendingId = pendingId
     self.why = why
     self.baseRevision = baseRevision
@@ -1092,6 +1094,8 @@ public struct MandateOffer: Codable, Sendable, Equatable {
     self.bounds = bounds
     self.source = source
     self.untrusted = untrusted
+    self.signer = signer
+    self.warnings = warnings
   }
 
   public enum Why: OpenEnum {
@@ -1101,9 +1105,11 @@ public struct MandateOffer: Codable, Sendable, Equatable {
     case renewal
     case adoption
     case restore
+    case number
+    case signer
     case unknown(String)
 
-    public static let known: [Self] = [.new, .fromNowOn, .more, .renewal, .adoption, .restore]
+    public static let known: [Self] = [.new, .fromNowOn, .more, .renewal, .adoption, .restore, .number, .signer]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1113,6 +1119,8 @@ public struct MandateOffer: Codable, Sendable, Equatable {
       case "renewal": self = .renewal
       case "adoption": self = .adoption
       case "restore": self = .restore
+      case "number": self = .number
+      case "signer": self = .signer
       default: self = .unknown(rawValue)
       }
     }
@@ -1125,9 +1133,21 @@ public struct MandateOffer: Codable, Sendable, Equatable {
       case .renewal: "renewal"
       case .adoption: "adoption"
       case .restore: "restore"
+      case .number: "number"
+      case .signer: "signer"
       case .unknown(let value): value
       }
     }
+  }
+}
+
+public struct GoneSigner: Codable, Sendable, Equatable {
+  public var device: String
+  public var removedAt: Millis
+
+  public init(device: String, removedAt: Millis) {
+    self.device = device
+    self.removedAt = removedAt
   }
 }
 

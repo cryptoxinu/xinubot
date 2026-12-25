@@ -111,7 +111,7 @@ export class Decisions implements DecisionPort {
     return body;
   }
 
-  /** `always` is one gesture for this act and for the everyday sheet with one term more (L42, rule 23). */
+  /** `always` is one gesture for this act and for the sheet of its work with one term more (L42, rule 23). */
   #fromNowOn(t: Tx, offer: ApprovalOffer, d: Decide): void {
     const { selection, authority, deviceId } = d;
     if (selection === undefined) return mismatch('the sheet is missing');

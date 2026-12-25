@@ -59,19 +59,17 @@ const some = (x: StagedFrom | Draft): Partial<Draft> => ({
   ...(x.actionId === undefined ? {} : { actionId: x.actionId }),
   ...('cardId' in x && x.cardId !== undefined ? { cardId: x.cardId } : {}),
 });
+/** What an edit does not name stays as it was drawn, so that one number can be changed alone. */
 function edited(before: Draft, { mandateId: named, ...rest }: MandateDraft): Want {
-  const { again, everyday, mandateId, switches, purpose, purposeBy, due } = before.want;
+  const { again, purposeBy, ...kept } = before.want;
   if (named !== undefined && named !== before.mandateId)
     throw new XinuError('invalid_argument', 'a sheet stays with its mandate');
-  const isOwn = rest.purpose !== undefined && rest.purpose !== purpose;
+  const isOwn = rest.purpose !== undefined && rest.purpose !== kept.purpose;
   return {
+    ...kept,
     ...rest,
-    ...(due === undefined ? {} : { due }),
     ...(again === undefined ? {} : { again: again.filter((id) => rest.remove?.includes(id) !== true) }),
-    ...(everyday === undefined ? {} : { everyday }),
-    ...(mandateId === undefined ? {} : { mandateId }),
-    ...(switches === undefined ? {} : { switches }),
-    ...(rest.purpose === undefined && purpose !== undefined ? { purpose } : {}),
+    ...(kept.everyday === undefined ? {} : { everyday: kept.everyday }),
     ...(isOwn || purposeBy === undefined ? {} : { purposeBy }),
   };
 }
@@ -115,7 +113,7 @@ export function redrawFor(
       if (sameJson(again.offer, d.offer)) continue;
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
-      closeDraft(t, d.id, 'lapsed', null);
+      closeDraft(t, d.id, 'lapsed', { by: null, at: p.clock.now() });
     }
     if (d.actionId !== undefined) p.redrawAction(t, d.actionId);
   }

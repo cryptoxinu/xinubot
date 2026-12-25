@@ -1,4 +1,4 @@
-import { countingTime } from '../../engine/periods.ts';
+import { attendedTime } from '../../engine/periods.ts';
 import { type Reader, findRun, meta } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Tx } from '../../store/index.ts';
@@ -22,7 +22,7 @@ const isOther = (what: string): never => {
 /** Rule 27: the link is written when the work is accepted, and never replaced. */
 export function bind(p: MandateParts, t: Tx, work: Work, id: string): void {
   const m = readMandate(t, id);
-  if (!inForce(t, id, countingTime(t, p.clock.now())))
+  if (!inForce(t, id, attendedTime(t, p.clock.now())))
     throw new XinuError('superseded', 'the mandate does not count now', { state: m.state });
   const { automation, runId } = work;
   if (automation !== undefined) {
@@ -54,7 +54,7 @@ export function bind(p: MandateParts, t: Tx, work: Work, id: string): void {
 
 /** The mandates in force that name this job. The everyday one is for what the owner asks in a talk. */
 export function fitting(r: Reader, o: { bot: string; space: string; job: string }, now: number): Mandate[] {
-  const at = countingTime(r, now);
+  const at = attendedTime(r, now);
   return r
     .prepare(
       `SELECT * FROM mandates m WHERE bot = ? AND space = ? AND everyday = 0 AND state = 'in_force' AND EXISTS (

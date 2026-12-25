@@ -1,6 +1,6 @@
 import { sha256Hex, canonicalJson } from '@xinu/proto/signing';
 import type { JsonObject } from '@xinu/proto';
-import { countingTime } from '../engine/periods.ts';
+import { attendedTime, isSetBack } from '../engine/periods.ts';
 import { automationWork } from '../engine/registry.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
@@ -92,10 +92,16 @@ function mayUse(c: Case, bot: string): boolean {
   return tools === null || names(tools, c.a.tool, c.a.operation);
 }
 
-/** Rule 27: nobody is there, and the owner has been silent for too long. */
+/** Rule 27: nobody is there, and the owner has been silent for too long, or the clock cannot say for how long (rule 26). */
 function silence(c: Case): Fired | null {
   if (!c.external || c.run.attended) return null;
-  return unattendedGate()(c.run, c.t) ? null : fired(3, 'silence_limit');
+  if (isSetBack(c.t, c.now)) return fired(3, 'clock');
+  return unattendedGate()(c.run, c.t, actOf(c)) ? null : fired(3, 'silence_limit');
+}
+/** The same for one act each time that it is judged. */
+function actOf({ a, run }: Case): string {
+  const { tool, operation, target } = a;
+  return sha256Hex(canonicalJson({ run: run.id, tool, operation, target, payload: sha256Hex(a.payload) }));
 }
 
 /**
@@ -160,7 +166,7 @@ function ofMandate(c: Case, mandate: string): { answer: 'allow' | 'ask'; rules: 
 }
 function mayWrite(c: Case, mandate: string): boolean {
   const m = findMandate(c.t, mandate);
-  if (m?.space !== c.run.space || !inForce(c.t, mandate, countingTime(c.t, c.now))) return false;
+  if (m?.space !== c.run.space || !inForce(c.t, mandate, attendedTime(c.t, c.now))) return false;
   const places = [
     ...(c.a.store === undefined ? [] : [c.a.store.ref]),
     ...(c.account === null ? [] : [`account:${c.account.id}`]),

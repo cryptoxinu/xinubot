@@ -127,7 +127,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('leases', e.leases);
       h.provide('quotas', e.quotas);
       h.provide('actionPurge', e.purge);
-      h.extend('mandates', (m) => m.onStop((t, id) => cancelMandate(e, t, id)));
+      h.extend('mandates', (m) => m.onStop((t, id) => void cancelMandate(e, t, id)));
       registerArchive(() => e);
     },
     reconcile() {

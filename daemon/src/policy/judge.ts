@@ -23,7 +23,7 @@ export interface Judged {
   decision: Decision;
   /** For `policy_log`: every rule that fired, with what it answered, also those that only note something. */
   log: (Fired & { answer: Decision['answer'] })[];
-  /** A grant fits, but its registered limit is reached. */
+  /** A grant fits, but a limit of it is reached. */
   limited: Match['limited'];
   /** What the model itself would send to a site. */
   outward: Outward[];
@@ -75,7 +75,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const wanted = start.answer === 'ask' || need.tainted || need.disclosure || conditions.length > 0;
   const match: Match =
     onFloor || uncovered || !wanted ? { grant: null, limited: null } : matchGrant(c, need, o.grant);
-  const body = match.grant?.body;
+  // What the term itself would cover is no other reason to ask, so that the card names the limit.
+  const body = (match.grant ?? match.limited?.grant)?.body;
   if (match.grant !== null) log.push({ step: 6, ruleId: grantRule(match.grant), answer: 'allow' });
   if (match.limited !== null) log.push({ step: 6, ruleId: 'grant.limit', answer: 'ask' });
 
@@ -96,6 +97,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const tightened = step7.some(([, asks]) => asks);
   const isFree = start.answer === 'allow' && conditions.length === 0;
   const allowed = !onFloor && !tightened && (isFree || match.grant !== null);
+  const stopped = match.limited === null ? null : { ...match.limited, alone: !tightened };
   const covers: GrantSwitch[] = [
     ...(need.tainted ? (['tainted'] as const) : []),
     ...(need.disclosure ? (['disclosure'] as const) : []),
@@ -110,7 +112,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       covers: allowed || onFloor ? [] : covers,
       earlier: floor.copies.map((x) => x.id),
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
-      choices: allowed ? [] : choicesOf(c, { onFloor, uncovered, conditions }),
+      ...choicesFor(c, allowed, { onFloor, uncovered, conditions, stopped }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
     },
     log,
@@ -119,13 +121,29 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   };
 }
 
+interface Asked {
+  onFloor: boolean;
+  uncovered: boolean;
+  conditions: readonly Condition[];
+  /** By which limit a fitting grant was stopped, and whether that is all there is to ask. */
+  stopped: { grant: GrantRow; limit: string; alone: boolean } | null;
+}
+function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choices' | 'limitedBy'> {
+  if (allowed) return { choices: [] };
+  const choices = choicesOf(c, o);
+  const term = choices.includes('always') ? o.stopped?.grant.id : undefined;
+  return { choices, ...(term === undefined ? {} : { limitedBy: term }) };
+}
 /** What the owner can answer (rule 11). What cannot be shown whole can only be refused. */
-function choicesOf(
-  c: Case,
-  o: { onFloor: boolean; uncovered: boolean; conditions: readonly Condition[] },
-): ApprovalDecision[] {
+function choicesOf(c: Case, o: Asked): ApprovalDecision[] {
   if (shownText(c.a.payload) === null) return ['deny'];
   if (o.onFloor) return ['once', 'deny'];
+  // Another term, or one for this task, would stand under the same limit. Only its own number can be changed.
+  if (o.stopped !== null) {
+    const { grant, limit, alone } = o.stopped;
+    const mayGrow = limit === 'per_day' && alone && !o.uncovered && grant.body.mandateId !== undefined;
+    return ['once', ...(mayGrow ? (['always'] as const) : []), 'deny'];
+  }
   const [subject] = c.subjects;
   const isTerm = !o.uncovered && mayBeGranted(c) && subject !== undefined && canCover(subject, o.conditions);
   const more = isTerm ? (['always'] as const) : [];

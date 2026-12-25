@@ -1,6 +1,6 @@
 import type { ActionState } from '@xinu/proto';
 import { onActionState } from '../engine/registry.ts';
-import { countingTime } from '../engine/periods.ts';
+import { timeFor } from '../engine/periods.ts';
 import { findRun, isActive } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -15,7 +15,7 @@ export function followActions(o: { clock: Clock; audit: AuditSink }): void {
     // The time at which the duplicate check, the count of one text and that of the day begin.
     if (a.state === 'dispatched')
       t.prepare('UPDATE actions SET dispatched_at = ? WHERE id = ?').run([
-        countingTime(t, o.clock.now()),
+        timeFor(t, o.clock.now(), findRun(t, a.runId)?.attended === true),
         a.id,
       ]);
     if (a.state === 'confirmed')

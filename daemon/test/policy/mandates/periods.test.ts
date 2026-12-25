@@ -91,7 +91,7 @@ test('mandate.periods', async (t) => {
   });
 
   await t.test(
-    'a clock that goes a day back opens nothing again, and an ended mandate stays ended',
+    'a clock that goes a day back opens nothing again, and a mandate that is over stays over',
     async (t) => {
       const lab = await mandateLab(t);
       const { p } = lab;
@@ -105,18 +105,21 @@ test('mandate.periods', async (t) => {
       await p.act(w.ctx, lab.replyIn('th-1'));
       for (const by of [-DAY, -DAY, DAY]) {
         p.clock.set(by);
+        // Nobody knows which of the two times is right, so what goes on alone waits.
         assert.deepEqual(
           [reserve(w.ctx, 1).ok, await lab.answer(w, lab.replyIn('th-1', 'B'))],
-          [false, 'ask'],
+          [false, 'block'],
         );
       }
-      p.clock.set(DAY + DAY);
+      p.clock.set(DAY);
+      assert.deepEqual([reserve(w.ctx, 1).ok, await lab.answer(w, lab.replyIn('th-1', 'B'))], [false, 'ask']);
+      p.clock.set(DAY);
       assert.equal(reserve(w.ctx, 1).ok, true, 'a new day is one');
       p.clock.set(3 * DAY);
       assert.deepEqual([reserve(w.ctx, 1).ok, lab.m.inForce(id)], [false, false]);
       p.tx((t) => (lab.m as unknown as { upkeep(t: unknown): void }).upkeep(t));
       p.clock.set(-5 * DAY);
-      assert.deepEqual([lab.m.inForce(id), lab.view(id).state], [false, 'ended']);
+      assert.deepEqual([lab.m.inForce(id), lab.view(id).state], [false, 'suspended']);
     },
   );
 });

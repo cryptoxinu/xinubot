@@ -317,6 +317,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "MandateTerm": MandateTerm.self,
   "MandateBound": MandateBound.self,
   "MandateOffer": MandateOffer.self,
+  "GoneSigner": GoneSigner.self,
   "MandateCard": MandateCard.self,
   "HouseCardPart": HouseCardPart.self,
   "HouseUndo": HouseUndo.self,

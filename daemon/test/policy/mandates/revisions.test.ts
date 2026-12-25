@@ -149,6 +149,7 @@ test('mandate.revisions: a renewal', async (t) => {
   p.clock.set(7 * DAY);
   upkeep();
   const { state, why } = lab.view(ids[1] ?? '');
-  assert.deepEqual([state, why], ['ended', 'time'], 'over by its own date');
+  assert.deepEqual([state, why], ['suspended', 'time'], 'over by its own date');
+  assert.equal(open().length, 1, 'and offered once more, now that the work has stopped');
   assert.equal(lab.view(ids[0] ?? '').state, 'in_force');
 });

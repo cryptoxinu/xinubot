@@ -11,7 +11,7 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { Visibility, hidden } from '../../gateway/private.ts';
-import { ownerActed } from '../../gateway/owner-act.ts';
+import { ownerDecided } from '../../gateway/owner-act.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { omit } from '../case.ts';
 import { requireHost } from '../keys.ts';
@@ -53,9 +53,10 @@ export function mountMandates(o: {
     handle(t, { body: { selections } }, c) {
       if (selections.length === 0) throw new XinuError('needs_approval', 'this needs a signed sheet');
       requireHost(t);
+      ownerDecided(t, c.deviceId, o.now());
+      mandates.mustBeAlone(t, selections);
       // One transaction: the sheets of a card are signed under one gesture, all of them or none.
       const changed = selections.map((s) => mandates.commit(t, s, c.deviceId));
-      ownerActed(t, c.deviceId, o.now());
       return ok({ mandates: changed.map((m) => ({ ...m })) });
     },
     after: () => o.confirmed(),
@@ -63,7 +64,7 @@ export function mountMandates(o: {
 
   mount<RouteInput<MandateShrinkRequest>, MandateChangeAnswer>('POST /mandates/{id}/shrink', {
     handle(t, { params, body }, c) {
-      ownerActed(t, c.deviceId, o.now());
+      ownerDecided(t, c.deviceId, o.now());
       return ok(mandates.shrink(t, params['id'] ?? '', omit(body, 'clientOpId'), c.deviceId));
     },
     after: () => o.confirmed(),
@@ -71,7 +72,7 @@ export function mountMandates(o: {
 
   mount<RouteInput<Operation>, MandateChangeAnswer>('POST /mandates/{id}/stop', {
     handle(t, { params }, c) {
-      ownerActed(t, c.deviceId, o.now());
+      ownerDecided(t, c.deviceId, o.now());
       return ok(mandates.stop(t, params['id'] ?? '', c.deviceId));
     },
     after: () => o.confirmed(),

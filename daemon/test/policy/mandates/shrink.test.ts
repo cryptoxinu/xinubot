@@ -6,14 +6,17 @@ test('mandate.shrink: less needs the device alone, and nothing that adds or rais
   const lab = await mandateLab(t);
   const { p } = lab;
   const id = await lab.made({
-    add: [lab.thread('th-1', { perDay: 5 }), lab.thread('th-2', { covers: ['same_text'], sameText: 20 })],
+    add: [
+      ...[lab.thread('th-1', { perDay: 5 }), lab.thread('th-2', { covers: ['same_text'], sameText: 20 })],
+      { tool: 'fixture_other', operation: 'do', subject: { kind: 'job', bot: 'primary', name: 'news' } },
+    ],
   });
-  const [first, second] = lab.view(id).terms.map((x) => x.grant.grantId);
-  assert.ok(first !== undefined && second !== undefined);
+  const [first, second, third] = lab.view(id).terms.map((x) => x.grant.grantId);
+  assert.ok(first !== undefined && second !== undefined && third !== undefined);
   const { notAfter } = lab.view(id);
   const wider = {
     'a term used more': { terms: [{ grantId: first, perDay: 6 }] },
-    'a number where there is none': { terms: [{ grantId: second, perDay: 1 }] },
+    'a number where there is none': { terms: [{ grantId: third, perDay: 1 }] },
     'one text to more people': { terms: [{ grantId: second, sameText: 21 }] },
     'more money for a day': { modelDayMicro: 5_000_001 },
     'more money for a month': { modelMonthMicro: 50_000_001 },
@@ -41,7 +44,7 @@ test('mandate.shrink: less needs the device alone, and nothing that adds or rais
   );
   const answer = await lab.shrink(id, {
     ...{ modelDayMicro: 2_000_000, awayDays: 1, notAfter: notAfter - DAY },
-    ...{ terms: [{ grantId: first, perDay: 1 }], remove: [second] },
+    ...{ terms: [{ grantId: first, perDay: 1 }], remove: [second, third] },
   });
   assert.deepEqual([answer.revision, answer.state], [2, 'in_force']);
   const now = lab.view(id);

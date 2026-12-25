@@ -22,6 +22,8 @@ export interface Draft {
   actionId?: string;
   cardId?: string;
   state: string;
+  /** When it was signed, put away or let go. */
+  decidedAt?: number;
 }
 
 export function draftOf(row: Row): Draft {
@@ -40,6 +42,7 @@ export function draftOf(row: Row): Draft {
     ...{ ...some('source', row['source']), ...some('runId', row['run_id']) },
     ...{ ...some('actionId', row['action_id']), ...some('cardId', row['card_id']) },
     state: String(row['state']),
+    ...(typeof row['decided_at'] === 'number' ? { decidedAt: row['decided_at'] } : {}),
   };
 }
 
@@ -64,7 +67,7 @@ export function putDraft(t: Tx, d: Omit<Draft, 'state'>, now: number): void {
     `INSERT INTO mandate_drafts (id, mandate_id, bot, space, why, base_revision, draft, labels, source, untrusted, run_id,
        action_id, card_id, state, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)
      ON CONFLICT (id) DO UPDATE SET mandate_id = excluded.mandate_id, base_revision = excluded.base_revision,
-       draft = excluded.draft, card_id = excluded.card_id`,
+       why = excluded.why, draft = excluded.draft, card_id = excluded.card_id`,
   ).run([
     ...[d.id, d.mandateId, d.bot, d.space, d.why, d.baseRevision, draft, JSON.stringify(d.labels)],
     ...[d.source ?? null, d.untrusted ? 1 : 0, d.runId ?? null, d.actionId ?? null, d.cardId ?? null, now],
@@ -75,11 +78,11 @@ export function closeDraft(
   t: Tx,
   id: string,
   state: 'accepted' | 'rejected' | 'lapsed',
-  by: string | null,
+  { by, at }: { by: string | null; at: number },
 ): void {
-  t.prepare("UPDATE mandate_drafts SET state = ?, decided_by = ? WHERE id = ? AND state = 'open'").run([
-    ...[state, by, id],
-  ]);
+  t.prepare(
+    "UPDATE mandate_drafts SET state = ?, decided_by = ?, decided_at = ? WHERE id = ? AND state = 'open'",
+  ).run([state, by, at, id]);
 }
 
 /** The sheet on the card of an act goes with the question: nobody asked for it, and it was not answered. */

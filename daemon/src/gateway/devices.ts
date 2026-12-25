@@ -4,7 +4,7 @@ import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { signProof } from './identity.ts';
 import type { DeviceService, OnRevoked } from './ports.ts';
-import { ownerActed } from './owner-act.ts';
+import { ownerActed, ownerDecided } from './owner-act.ts';
 import type { HostCalls } from './host-calls.ts';
 import type { PresenceBook } from './presence.ts';
 
@@ -435,6 +435,9 @@ export class Devices implements DeviceService {
 
   ownerActed(t: Tx, deviceId: string): void {
     ownerActed(t, deviceId, this.#h().clock.now());
+  }
+  ownerDecided(t: Tx, deviceId: string): void {
+    ownerDecided(t, deviceId, this.#h().clock.now());
   }
 
   setTimeZone(deviceId: string, zone: string): void {

@@ -56,6 +56,60 @@ test('mandate.purge: a sheet that names somebody who is forgotten rests, and no 
   assert.equal(lab.view(other).revision, before);
 });
 
+test('mandate.purge: a sheet that only has the letters of the name in it stays as it is', async (t) => {
+  const lab = await mandateLab(t);
+  const { p } = lab;
+  const id = await lab.made({ purpose: 'Answers about lunch and robots.' });
+  const waits = await lab.stage({ purpose: 'Orders lunch.', add: [lab.thread('th-2')] });
+  const w = await lab.bound(id);
+  // Each of these is a word of the signed form, or part of one in the text.
+  for (const handle of ['bot', 'purpose', 'unch', 'work'])
+    p.tx((x) => {
+      lab.m.purge(x, { handles: [handle] }, TOMB);
+    });
+  assert.deepEqual(
+    [lab.view(id).state, lab.view(id).purpose],
+    ['in_force', 'Answers about lunch and robots.'],
+  );
+  assert.ok((await lab.all()).waiting.some((x) => x.pendingId === waits.pendingId));
+  assert.equal(await lab.answer(w, lab.replyIn('th-1')), 'allow');
+});
+
+test('mandate.purge: one whose text named them ends with its terms, its runs and all that stands on it', async (t) => {
+  const stopped: string[] = [];
+  const lab = await mandateLab(t, {
+    wire: (h) => h.extend('mandates', (m) => m.onStop((_, id) => void stopped.push(id))),
+  });
+  const { p } = lab;
+  const id = await lab.made({ purpose: 'Whatever Lee-Ann asks.' });
+  const w = await lab.bound(id);
+  const waits = await p.propose(w.ctx, lab.replyIn('th-8'));
+  p.tx((x) => {
+    lab.m.purge(x, { handles: ['lee-ann'] }, TOMB);
+  });
+  const terms = p.read((r) => r.prepare('SELECT state FROM grants WHERE mandate_id = ?').all([id]));
+  assert.deepEqual(
+    terms.map((x) => x['state']),
+    ['revoked'],
+  );
+  assert.deepEqual(stopped, [id]);
+  assert.equal(p.action(waits.action?.id ?? '').state, 'superseded');
+  const row = p.read((r) => r.prepare('SELECT state, state_reason FROM mandates WHERE id = ?').get([id]));
+  assert.deepEqual({ ...row }, { state: 'ended', state_reason: 'purged' });
+});
+
+test('mandate.purge: an act that is purged still counts for each person whom it reached', async (t) => {
+  const lab = await mandateLab(t);
+  const { p } = lab;
+  const id = await lab.made({ add: [lab.thread('th-1', { to: [SAM, LEE], perDay: 3 })] });
+  const w = await lab.bound(id);
+  const { action } = await p.act(w.ctx, lab.replyIn('th-1', 'One', [SAM, LEE]));
+  assert.equal(lab.view(id).terms[0]?.usedToday, 2);
+  p.tx((x) => p.port('actionPurge').blank(x, action?.id ?? '', TOMB));
+  assert.equal(lab.view(id).terms[0]?.usedToday, 2);
+  assert.equal(await lab.answer(w, lab.replyIn('th-1', 'Two', [SAM, LEE])), 'ask');
+});
+
 test('mandate.purge: an account and a folder', async (t) => {
   const lab = await mandateLab(t);
   const { p } = lab;

@@ -8,7 +8,7 @@ import type {
   SignedAuthority,
 } from '@xinu/proto';
 import { parseSignedBody, sha256Hex } from '@xinu/proto/signing';
-import { countingTime } from '../../engine/periods.ts';
+import { attendedTime } from '../../engine/periods.ts';
 import { XinuError } from '../../errors.ts';
 import type { SqlValue, Tx } from '../../store/index.ts';
 import { sameJson } from '../case.ts';
@@ -58,9 +58,10 @@ export function commit(
   checkSheet(sheet, offer.sheet);
   p.bots.require(t, sheet.bot, sheet.space);
   const now = p.clock.now();
-  if (sheet.notAfter <= countingTime(t, now)) mismatch('its end');
+  const at = attendedTime(t, now);
+  if (sheet.notAfter <= at) mismatch('its end');
   const terms = signedTerms(t, s, offer, deviceId, now);
-  checkDigests(t, sheet, offer, terms, countingTime(t, now));
+  checkDigests(t, sheet, offer, terms, at);
 
   putMandate(t, s, sheet, revision, now);
   const stay = new Set(sheet.grants);
@@ -74,7 +75,7 @@ export function commit(
     const isOut = row['state'] === 'in_force' ? !stay.has(digestOf(row)) : removed.has(id);
     if (!again.has(id) && isOut) p.grants().end(t, id, 'revoked', 'removed');
   }
-  closeDraft(t, draft.id, 'accepted', deviceId);
+  closeDraft(t, draft.id, 'accepted', { by: deviceId, at: now });
   p.audit.append(t, {
     kind: 'mandate',
     body: {

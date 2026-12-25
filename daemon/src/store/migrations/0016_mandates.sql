@@ -37,7 +37,8 @@ CREATE TABLE mandate_drafts (
   mandate_id TEXT NOT NULL,
   bot TEXT NOT NULL,
   space TEXT NOT NULL,
-  why TEXT NOT NULL CHECK (why IN ('new', 'from_now_on', 'more', 'renewal', 'adoption', 'restore')),
+  why TEXT NOT NULL CHECK (why IN
+    ('new', 'from_now_on', 'more', 'renewal', 'adoption', 'restore', 'number', 'signer')),
   base_revision INTEGER NOT NULL,
   draft TEXT NOT NULL CHECK (json_valid(draft)),
   labels TEXT NOT NULL CHECK (json_valid(labels)),
@@ -48,6 +49,7 @@ CREATE TABLE mandate_drafts (
   card_id TEXT,
   state TEXT NOT NULL CHECK (state IN ('open', 'accepted', 'rejected', 'lapsed')),
   decided_by TEXT,
+  decided_at INTEGER,
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX mandate_drafts_open ON mandate_drafts (mandate_id) WHERE state = 'open';
@@ -59,8 +61,8 @@ CREATE TABLE periods (
   name TEXT NOT NULL,
   opens INTEGER NOT NULL,
   closes INTEGER NOT NULL CHECK (closes > opens),
-  -- A restore came in between, so what was spent and counted in it is not known.
-  unsure INTEGER NOT NULL CHECK (unsure IN (0, 1)),
+  -- What was spent and counted in it is not known: 1 since a restore, 2 since the clock was set right.
+  unsure INTEGER NOT NULL CHECK (unsure IN (0, 1, 2)),
   created_at INTEGER NOT NULL,
   PRIMARY KEY (kind, opens)
 ) STRICT;

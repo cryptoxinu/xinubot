@@ -1,6 +1,6 @@
-import type { MandateBody, MandateChanged, MandateState, OwnerSigned } from '@xinu/proto';
+import type { GoneSigner, MandateBody, MandateChanged, MandateState, OwnerSigned } from '@xinu/proto';
 import { parseSignedBody, sha256Hex } from '@xinu/proto/signing';
-import { countingTime } from '../../engine/periods.ts';
+import { attendedTime } from '../../engine/periods.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Row, Tx } from '../../store/index.ts';
@@ -116,13 +116,30 @@ export function isOver(r: Reader, a: { runId: string; authorisedBy?: string }, n
     .get([a.runId, by === 'grant' ? id : '']);
   const [run, term] = [row?.['run'], row?.['term']];
   if (term === 'stopped' || term === 'ended') return true;
-  return typeof run === 'string' && !inForce(r, run, countingTime(r, now));
+  return typeof run === 'string' && !inForce(r, run, attendedTime(r, now));
 }
 
 /** The rows of its terms, in the order in which they stand on the sheet. */
 export const termRows = (r: Reader, id: string, state = 'in_force'): Row[] =>
   r.prepare('SELECT * FROM grants WHERE mandate_id = ? AND state = ? ORDER BY rowid').all([id, state]);
 export const digestOf = (row: Row): string => sha256Hex(String(row['body']));
+
+/**
+ * The device that signed this mandate, or one of these grants, and that was removed since: whoever held it may have
+ * allowed what the owner never saw. Null when none was. A key that was only replaced says nothing of the kind.
+ */
+export function goneSigner(r: Reader, id: string | null, grants: readonly string[]): GoneSigner | null {
+  const row = r
+    .prepare(
+      `SELECT d.name, d.revoked_at AS at FROM (
+         SELECT device_id FROM mandates WHERE id = ?1 AND state = 'suspended'
+         UNION SELECT device_id FROM grants WHERE state = 'suspended' AND id IN (SELECT value FROM json_each(?2))) s
+       JOIN devices d ON d.id = s.device_id
+       WHERE d.state = 'revoked' AND d.revoked_at IS NOT NULL ORDER BY at DESC LIMIT 1`,
+    )
+    .get([id, JSON.stringify(grants)]);
+  return row === undefined ? null : { device: String(row['name']), removedAt: Number(row['at']) };
+}
 
 /** `mandate.changed`, from the row. */
 export function tellMandate(t: Tx, id: string): void {

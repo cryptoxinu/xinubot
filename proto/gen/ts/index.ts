@@ -2269,10 +2269,10 @@ export interface MandateBound {
   limit: string;
 }
 
-/** A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. */
+/** A selection as it is offered. The device adds itself, a nonce and the times, signs the terms without a digest, and puts all digests in order into the sheet. Its balance says nothing for an everyday sheet. why number: only the number of the day stopped the act on whose card this is. why signer: the device that signed it was removed. */
 export interface MandateOffer {
   pendingId: string;
-  why: "new" | "from_now_on" | "more" | "renewal" | "adoption" | "restore";
+  why: "new" | "from_now_on" | "more" | "renewal" | "adoption" | "restore" | "number" | "signer";
   baseRevision: number;
   sheet: MandateBody;
   terms: MandateTerm[];
@@ -2280,6 +2280,13 @@ export interface MandateOffer {
   bounds: MandateBound[];
   source?: string;
   untrusted?: boolean;
+  signer?: GoneSigner;
+  warnings?: string[];
+}
+
+export interface GoneSigner {
+  device: string;
+  removedAt: Millis;
 }
 
 export interface MandateCard {

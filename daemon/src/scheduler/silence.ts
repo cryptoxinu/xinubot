@@ -1,6 +1,7 @@
 import { countingTime } from '../engine/periods.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
+import { IN_HAND } from '../gateway/owner-act.ts';
 import type { Run } from '../engine/types.ts';
 import { everydayOf, readMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
@@ -11,14 +12,12 @@ const DAY_MS = 24 * HOUR_MS;
 export const SILENCE_MS = 72 * HOUR_MS;
 
 /**
- * The newest message, card answer, `seen` report or decision from a paired device; pairing one is a sign, too. A node is
- * no device of the owner's hand. Null: nobody is paired.
+ * The newest message, card answer, `seen` report or decision from a device in the hand of the owner; pairing one is a
+ * sign, too. Null: nobody is paired.
  */
 export function lastSign(r: Reader): number | null {
   const at = r
-    .prepare(
-      `SELECT max(ifnull(last_owner_act_at, created_at)) AS at FROM devices WHERE state = 'enrolled' AND kind <> 'node'`,
-    )
+    .prepare(`SELECT max(ifnull(last_owner_act_at, created_at)) AS at FROM devices WHERE ${IN_HAND}`)
     .get()?.['at'];
   return typeof at === 'number' ? at : null;
 }
@@ -38,11 +37,22 @@ export function mayAct(r: Reader, run: Run, now: number): boolean {
 
 export const CODE = 'silence_limit';
 const KEY = 'silence_notice';
-/** One notice for each silence, which counts what it held back. */
-export function noteSilence(t: Tx, run: Pick<Run, 'space'>, now: number): void {
+/** So many of the acts that it held back are known again. */
+const MOST_ACTS = 200;
+interface Told {
+  since: number;
+  count: number;
+  card: string;
+  acts: string[];
+}
+/** One notice for each silence, which counts what it held back. An act that is judged again is still one. */
+export function noteSilence(t: Tx, run: Pick<Run, 'space'>, act: string, now: number): void {
   const since = lastSign(t) ?? 0;
-  const before = JSON.parse(meta(t, KEY) ?? 'null') as { since: number; count: number; card: string } | null;
+  const before = JSON.parse(meta(t, KEY) ?? 'null') as Told | null;
   const isSame = before?.since === since;
+  const key = act.slice(0, 16);
+  if (isSame && before.acts.includes(key)) return;
+  const acts = [...(isSame ? before.acts : []), key].slice(-MOST_ACTS);
   const count = isSame ? before.count + 1 : 1;
   const text =
     `You have not been here for a while, so work that goes on alone does nothing outside. ` +
@@ -59,5 +69,5 @@ export function noteSilence(t: Tx, run: Pick<Run, 'space'>, now: number): void {
   t.prepare(
     `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
      ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-  ).run([KEY, JSON.stringify({ since, count, card }), now]);
+  ).run([KEY, JSON.stringify({ since, count, card, acts } satisfies Told), now]);
 }

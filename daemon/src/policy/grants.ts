@@ -145,8 +145,8 @@ function taskGrants(c: Case, tool: string, operation: string): GrantRow[] {
 
 export interface Match {
   grant: GrantRow | null;
-  /** A grant fits, and its registered limit is reached. */
-  limited: { grantId: string; limit: string } | null;
+  /** A grant fits, and a limit of it is reached. */
+  limited: { grant: GrantRow; limit: string } | null;
 }
 
 export interface Need {
@@ -173,7 +173,7 @@ export function matchGrant(c: Case, need: Need, only: Which): Match {
   const grant = ranked.find((g) => overADay(c, g) === null) ?? ranked[0];
   const limit = grant === undefined ? null : (limitOf(c) ?? overADay(c, grant));
   if (grant === undefined || limit === null) return { ...none, grant: grant ?? null };
-  return { grant: null, limited: { grantId: grant.id, limit } };
+  return { grant: null, limited: { grant, limit } };
 }
 
 /** The registered limit that this action would pass, by name. One that cannot say counts as reached. */
