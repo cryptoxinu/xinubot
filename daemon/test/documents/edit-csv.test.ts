@@ -86,6 +86,22 @@ test('csv.look: a number is written as the old one was, with its currency, place
     assert.deepEqual(notes, []);
   }
 });
+test('csv.look: every whole percent is written as what it is', async () => {
+  const shares = [...Array.from({ length: 1001 }, (_, i) => i), 0.5, 7.5, 12.25];
+  const file = (of: (percent: number) => string): string =>
+    `Item;Rate\n${shares.map((p) => `x;${of(p)}\n`).join('')}`;
+  const cells = Object.fromEntries(
+    shares.map((p, i) => [`B${i + 2}`, n(String(Number((p / 100).toFixed(6))))]),
+  );
+  const { text } = await changed(
+    file(() => '1.75%'),
+    cells,
+  );
+  assert.equal(
+    text,
+    file((p) => `${p}%`),
+  );
+});
 test('csv.look: a look that nobody can carry on is named', async () => {
   const { text, notes } = await changed('Item;Sum\nTea;1.5E+10\nBread;7.25\nMilk;8.5\n', { B2: n('12') });
   assert.equal(text, 'Item;Sum\nTea;12\nBread;7.25\nMilk;8.5\n');

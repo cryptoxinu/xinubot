@@ -72,9 +72,9 @@ export function average(sum: Decimal, count: number): Decimal {
   return trimmed(toDigits({ c: divided(sum.c * ten(more), BigInt(count)), e: sum.e + more }, 20));
 }
 
-/** Without zeros at the end that say nothing. */
+/** Without zeros at the end of the fraction that say nothing, and with those of a whole number. */
 function trimmed(a: Decimal): Decimal {
-  let { c, e } = a;
+  let [c, e] = a.e < 0 ? [a.c * ten(-a.e), 0] : [a.c, a.e];
   while (e > 0 && c % 10n === 0n) [c, e] = [c / 10n, e - 1];
   return { c, e };
 }
