@@ -155,10 +155,25 @@ export const listFacts = (): { tool: string; operation: string; needs: NeededFac
     },
   }));
 
+/** By what the owner knows a server. */
+export interface ServerWords {
+  /** The owner's name for it. */
+  label: string;
+  /** Of its address; `this Mac` for one that runs here. */
+  host: string;
+  /** The account at the service, when it says which. */
+  signedInAs?: string;
+  /** It is a service of our own list. No name says that, for anybody can call a server so (R-535). */
+  listed?: true;
+}
 /** How the lane of the connectors reads what the owner has signed of the tools of servers (L28a). */
 export interface ServerTools {
   /** For `mcp:<server>:<tool>`. What nobody has signed is `block`. */
   settingOf(r: Reader, tool: string): Setting;
+  /** How `Labels.privateSources` names what this server has told, for its account as it is now. Null when it is unknown. */
+  sourceOf(r: Reader, tool: string): string | null;
+  /** Of `mcp:<server>[:<tool>]`, or of the source that `sourceOf` gave. Null for anything else and for what is gone. */
+  wordsOf(r: Reader, ref: string): ServerWords | null;
   /** Whether more is allowed with this value of an item `mcp:…` than without it. */
   loosens(key: string, value: Json): boolean;
 }

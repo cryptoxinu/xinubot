@@ -20,6 +20,9 @@ import {
   openTool,
   partsOfKey,
   signedTool,
+  serverById,
+  sourceOf,
+  wordsOf,
 } from './rows.ts';
 import { type OfferedTool, RESOURCES, isSummary } from './tools.ts';
 
@@ -69,6 +72,16 @@ export function registerSettings(o: {
   onPolicyConfirm('thing_setting', 'mcp:', () => undefined);
   registerServerTools({
     settingOf,
+    sourceOf(r, name) {
+      const at = partsOfKey(name);
+      const s = at === null ? null : findServer(r, at.server);
+      return s === null ? null : sourceOf(s);
+    },
+    wordsOf(r, ref) {
+      const at = partsOfKey(ref);
+      const s = at === null ? serverById(r, ref.slice(0, ref.indexOf('/'))) : findServer(r, at.server);
+      return s === null ? null : wordsOf(s);
+    },
     loosens(key, value) {
       if (value === null) return false;
       const v = value as Partial<SignedServer & SignedTool>;

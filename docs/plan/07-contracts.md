@@ -591,8 +591,9 @@ type SendTarget =                                                            // 
       attachments: Attachment[] };
 type CodeMatch = { space: string; account: string; source: string; sender: string; notBefore: number };   // R-064
 // source: the account named as the code source, granted apart. The next two are targets of other operations (R-105).
+// label, host, signedInAs: what the owner knows the server by. listed: its row has an `entry` of our list; no name says so.
 type McpTarget = { account: string; server: string; issuer: string; resource: string; tool: string;
-  toolDigest: string };
+  toolDigest: string; label: string; host: string; signedInAs?: string; listed?: true };
 type DesktopCommit = { app: string; nodeId: string; account?: string; recipients: string[]; text?: string;
   attachments: string[]; deletes: string[]; control: string };
 type DesktopDestination = { channel: 'desktop'; app: string; account?: string; recipients: string[] };   // R-138
@@ -716,7 +717,9 @@ interface Decision { answer: 'allow' | 'ask' | 'block';
   rules: { step: 1 | 2 | 3 | 4 | 5 | 6 | 7; ruleId: string }[];          // every rule that fired, R-020
   covers: ('tainted' | 'disclosure')[];                  // the switches a grant made from this ask shows, off, R-106
   earlier: string[];                                     // actions and hand-offs the duplicate check found
-  grantId?: string;  choices: ('once' | 'task' | 'always' | 'never' | 'deny')[] }
+  grantId?: string;
+  // in the order in which a card offers them: `task` stands first where "Always" does not reach (R-539)
+  choices: ('once' | 'task' | 'always' | 'never' | 'deny')[] }
 interface PolicyEngine {
   evaluate(p: ProposedAction): Promise<Decision>;
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;              // for any ask, read or write

@@ -309,10 +309,8 @@ test('resources: a bot reads what a server names itself, and no other address', 
   assert.match(words(await x.search(w, 'tasks resources pages')), /mcp:tasks:resources/);
   const list = await x.call(w, name, {}, 'list');
   assert.match(words(list), /notes:\/\/today/);
-  // The chat holds words of the server by now, so in this one a read would ask first, like every call.
-  assert.equal(x.actionOf(await x.call(w, name, { uri: 'notes://today' }, 'read')).state, 'proposed');
-  const fresh = await x.atWork({ thread: x.thread() });
-  const got = await x.call(fresh, name, { uri: 'notes://today' }, 'read');
+  // The chat holds words of this server alone, and they may go back to it (R-539).
+  const got = await x.call(w, name, { uri: 'notes://today' }, 'read');
   assert.match(words(got), /See https/);
   assert.deepEqual([got.labels?.untrusted, got.labels?.private], [true, true]);
   for (const uri of ['notes://secret', 'file:///etc/passwd', 'https://b.example.com/']) {

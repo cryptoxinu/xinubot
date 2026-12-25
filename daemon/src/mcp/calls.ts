@@ -1,11 +1,11 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { ConnectionError } from '../connections/oauth.ts';
-import { sourceRef } from '../connections/registry.ts';
 import type { Connections } from '../connections/service.ts';
 import type { Credentials } from '../connections/types.ts';
 import type { Action } from '../engine/types.ts';
 import type { Workspace } from '../engine/workspace.ts';
 import { XinuError } from '../errors.ts';
+import type { ServerWords } from '../policy/registries.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import { argsText } from '../tools/schema.ts';
@@ -25,11 +25,16 @@ import {
   openTool,
   partsOfKey,
   serverById,
+  sourceOf,
+  wordsOf,
 } from './rows.ts';
 import { RESOURCES, checkOf, headerValues } from './tools.ts';
 
-/** What is signed of one call (rule 21). A server on this Mac has neither issuer nor resource. */
-export interface McpTarget {
+/**
+ * What is signed of one call (rule 21), with the words by which the owner knows the server. A server on this Mac has
+ * neither issuer nor resource.
+ */
+export interface McpTarget extends ServerWords {
   account: string;
   server: string;
   issuer: string;
@@ -64,7 +69,7 @@ const REFUSED = new Set<number>([
 
 export const targetOf = (s: Server, tool: string, toolDigest: string): McpTarget => {
   const { issuer = '', resource = '' } = factsOf(s);
-  return { account: s.id, server: s.server, issuer, resource, tool, toolDigest };
+  return { account: s.id, server: s.server, issuer, resource, tool, toolDigest, ...wordsOf(s) };
 };
 
 /** The calls to tools of servers. The executor and the policy engine have looked at each before it comes here. */
@@ -487,7 +492,7 @@ function unknownEnd(e: unknown): XinuError {
 /** Whatever a server says comes from outside, and is private unless the owner signed that its tool reads nothing private. */
 const labelsOf = (s: Server, isPrivate: boolean): Labels => ({
   ...{ spaces: [s.space], private: isPrivate, untrusted: true },
-  privateSources: isPrivate ? [sourceRef(s.id, s.server)] : [],
+  privateSources: isPrivate ? [sourceOf(s)] : [],
 });
 const ours = (text: string, s: Server): ToolResult => ({
   ...{ content: [{ type: 'text', text }], origin: 'system' },

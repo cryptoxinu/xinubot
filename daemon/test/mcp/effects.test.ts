@@ -35,6 +35,7 @@ test('tools.unset: a tool that nobody has set asks as anything outside does, and
   const { digest } = x.mcp(id).tools?.list[0] ?? {};
   assert.deepEqual(action.target, {
     ...{ account: id, server: 'tasks', issuer: '', resource: '', tool: 'make_task', toolDigest: digest },
+    ...{ label: 'tasks', host: 'a.example.com' },
   });
   const done = await x.answer(w, asked);
   assert.equal(done.isError, false, words(done));

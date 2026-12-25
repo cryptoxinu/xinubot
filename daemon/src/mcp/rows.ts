@@ -1,8 +1,10 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { sourceRef } from '../connections/registry.ts';
 import { accountOf, changeRow, findRow, stateOf } from '../connections/rows.ts';
 import type { Account } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
+import type { ServerWords } from '../policy/registries.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { Definition } from './config.ts';
@@ -51,6 +53,21 @@ const KIND = 'mcp';
 const PREFIX = 'mcp:';
 export const keyOf = (server: string, tool?: string): string =>
   tool === undefined ? `${PREFIX}${server}` : `${PREFIX}${server}:${tool}`;
+/**
+ * How the labels name what this server has told. After another sign-in it may be another account, so it is another
+ * source: what the one before told is not for it.
+ */
+export const sourceOf = (s: Server): string => sourceRef(s.id, `${s.server}/${String(s.account.binding)}`);
+/** What the owner calls it, where it is, and as whom it is asked. Its id says nothing of that: a vendor may have chosen it. */
+export function wordsOf(s: Server): ServerWords {
+  const { definition: d, label, account, entry } = s;
+  const signedInAs = account.connection?.shown;
+  return {
+    ...{ label, host: d.kind === 'remote' ? new URL(d.url).host : 'this Mac' },
+    ...(signedInAs === undefined ? {} : { signedInAs }),
+    ...(entry === undefined ? {} : { listed: true as const }),
+  };
+}
 /** Server and tool of `mcp:<server>` or `mcp:<server>:<tool>`; null for anything else. */
 export function partsOfKey(key: string): { server: string; tool: string | null } | null {
   const [, server, tool] = /^mcp:([a-z0-9][a-z0-9-]{0,63})(?::([A-Za-z0-9_.-]{1,128}))?$/.exec(key) ?? [];

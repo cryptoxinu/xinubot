@@ -180,7 +180,7 @@ test('accounts.two: two accounts of one service have their own id, settings and 
   const read = await x.call(w, 'mcp:tasks-studio:list_tasks');
   assert.equal(read.isError, false);
   // By this name "Also forget what it read" finds it again.
-  assert.deepEqual(read.labels?.privateSources, [`${one}/tasks-studio`]);
+  assert.deepEqual(read.labels?.privateSources, [`${one}/tasks-studio/${x.mcp(one).account.binding}`]);
   const asked = await x.call(w, 'mcp:tasks-family:list_tasks');
   assert.notEqual(x.actionOf(asked).state, 'confirmed');
   assert.equal(s.calls.length, 1);
