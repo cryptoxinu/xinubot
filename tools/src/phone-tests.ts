@@ -13,12 +13,14 @@ interface Suite {
   seconds: number;
 }
 
-/** A test starts the app and looks at one thing. These do more. */
-const USUAL = 30;
+/** A test starts the app and looks at one thing. These do more. Means of the runs of Dec 25. */
+const USUAL = 25;
 const SLOWER: Readonly<Record<string, number>> = {
-  LongTalkUITests: 80,
-  ReconnectUITests: 80,
-  ScreensUITests: 60,
+  AccessibilityUITests: 40,
+  ComposerUITests: 35,
+  LongTalkUITests: 125,
+  ReconnectUITests: 90,
+  ScreensUITests: 50,
 };
 
 function uiTests(root: string): Record<string, string> {

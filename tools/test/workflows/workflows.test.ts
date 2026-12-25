@@ -389,9 +389,11 @@ test('workflows.draft: a draft takes no Mac, in whatever way a workflow asks for
 test('workflows.draft: the job that tells for all is green only for what was tried, or needs no trial', () => {
   const mac = parsed(MAC) as { jobs: { mac: { steps: { run: string }[] } } };
   const run = mac.jobs.mac.steps[0]?.run ?? '';
-  const green = (CHANGED: string, DRAFT: string, RESULTS: string): boolean =>
-    spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env: cleanEnv({ CHANGED, DRAFT, RESULTS }) })
-      .status === 0;
+  const green = (CHANGED: string, DRAFT: string, RESULTS: string): boolean => {
+    const PHONE = CHANGED === 'true' && DRAFT === 'false' ? '1/3 2/3 3/3' : '  ';
+    const env = cleanEnv({ CHANGED, DRAFT, RESULTS, PHONE });
+    return spawnSync('bash', ['-eo', 'pipefail', '-c', run], { env }).status === 0;
+  };
   const all = (end: string): string => `success ${Array(5).fill(end).join(' ')}`;
   assert.equal(green('true', 'false', all('success')), true, 'tried');
   assert.equal(green('false', 'false', all('skipped')), true, 'nothing that a Mac could tell');
@@ -401,6 +403,58 @@ test('workflows.draft: the job that tells for all is green only for what was tri
   assert.equal(green('', 'true', 'failure skipped'), false, 'nobody knows what changed');
   for (const end of ['skipped', 'failure', 'cancelled'])
     assert.equal(green('true', 'false', all('success').replace(/success$/, end)), false, end);
+});
+
+test('workflows.draft: every part of the phone is counted, also when the job looks green without it', () => {
+  interface Step {
+    id?: string;
+    run?: string;
+    env?: Record<string, string>;
+  }
+  const { phone, mac } = (
+    parsed(MAC) as {
+      jobs: {
+        phone: { strategy: { matrix: { part: string[] } }; outputs: Record<string, string>; steps: Step[] };
+        mac: { steps: Step[] };
+      };
+    }
+  ).jobs;
+  const parts = phone.strategy.matrix.part;
+  const names = parts.map((_, i) => `part_${String(i + 1)}`);
+  assert.deepEqual(
+    phone.outputs,
+    Object.fromEntries(names.map((n) => [n, `\${{ steps.tests.outputs.${n} }}`])),
+  );
+  assert.equal(mac.steps[0]?.env?.['PHONE'], names.map((n) => `\${{ needs.phone.outputs.${n} }}`).join(' '));
+
+  // What a part says at its end, with an `xcodebuild` that passes and one that fails. Node gives it a socket as stdout,
+  // which cannot be opened by its name; the pipe to `cat` can.
+  const tests = phone.steps.find((s) => s.id === 'tests')?.run ?? '';
+  const said = (PART: string, status: number): string =>
+    spawnSync(
+      'bash',
+      ['-e', '-c', `node() { :; }\nxcodebuild() { return ${String(status)}; }\n(\n${tests}) | cat`],
+      {
+        env: cleanEnv({ PART, GITHUB_OUTPUT: '/dev/stdout' }),
+        encoding: 'utf8',
+      },
+    ).stdout;
+  parts.forEach((part, i) => {
+    assert.equal(said(part, 0), `part_${String(i + 1)}=${part}\n`);
+    assert.equal(said(part, 65), '', 'tests that failed');
+  });
+
+  const green = (PHONE: string): boolean => {
+    const RESULTS = Array(6).fill('success').join(' ');
+    const env = cleanEnv({ CHANGED: 'true', DRAFT: 'false', RESULTS, PHONE });
+    return spawnSync('bash', ['-eo', 'pipefail', '-c', mac.steps[0]?.run ?? ''], { env }).status === 0;
+  };
+  assert.equal(green(parts.join(' ')), true, 'all of them');
+  parts.forEach((part, i) =>
+    assert.equal(green(parts.with(i, '').join(' ')), false, `${part} is missing or was skipped`),
+  );
+  assert.equal(green('1/4 2/4 3/4'), false, 'a fourth part that nobody counts');
+  assert.equal(green('  '), false, 'none');
 });
 
 test('workflows.table: the real workflows pass', () => {
