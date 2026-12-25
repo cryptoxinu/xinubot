@@ -109,7 +109,8 @@ test('restore.crash_matrix: killed inside and between the migrations of a newer 
     usedDaemon(t),
     buildBundles({ kind: 'development', outDir: release }),
   ]);
-  const was = readdirSync(join(release, 'migrations')).length;
+  // The highest number and not how many there are: a number may be kept for a lane that is still being built.
+  const was = Math.max(...readdirSync(join(release, 'migrations')).map((f) => Number(f.slice(0, 4))));
   for (const [n, name] of ['one', 'two'].entries())
     writeFileSync(
       join(release, 'migrations', `${String(was + n + 1).padStart(4, '0')}_${name}.sql`),

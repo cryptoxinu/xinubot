@@ -441,14 +441,19 @@ test('grants.private: one for a task of a talk that is private to another device
   const call = send(reply(p.mail, SAM));
   const own = grantFor(p, call, { scope: 'task', runId: run.id });
   const standing = grantFor(p, call);
-  const shown = async (by = p.phone): Promise<Record<string, JsonObject>> => {
-    const { grants } = await p.route<{ grants: JsonObject[] }>('GET /policy', {}, p.context(by));
-    return Object.fromEntries(grants.map((g) => [String(g['id']), g]));
+  interface Shown {
+    id: string;
+    words?: string;
+    body?: JsonObject;
+  }
+  const shown = async (by = p.phone): Promise<Record<string, Shown>> => {
+    const { grants } = await p.route<{ grants: Shown[] }>('GET /policy', {}, p.context(by));
+    return Object.fromEntries(grants.map((g) => [g.id, g]));
   };
   const [here, there] = [await shown(), await shown(mac)];
-  assert.ok(here[own]?.['body'] && here[standing]?.['body'] && there[standing]?.['body']);
-  const { words, ...rest } = there[own] ?? {};
-  assert.match(String(words), /^A permission for one task/);
+  assert.ok(here[own]?.body && here[standing]?.body && there[standing]?.body);
+  const { words = '', ...rest } = there[own] ?? { id: own };
+  assert.match(words, /^A permission for one task/);
   assert.deepEqual(Object.keys(rest).sort(), ['counts', 'id', 'notAfter', 'state', 'uses']);
   await p.route('POST /grants/{id}/revoke', { params: { id: own }, body: {} }, p.context(mac));
   assert.equal(p.grantRow(own).state, 'revoked');
