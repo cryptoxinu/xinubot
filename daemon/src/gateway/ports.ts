@@ -208,7 +208,7 @@ export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; ke
 export interface DeviceService {
   /** Revoked ones too, with `state` and `revokedAt`. */
   list(): DeviceRecord[];
-  /** Returns once it is committed. A device that is revoked already is done: nothing changes. */
+  /** Returns once it is committed. For a device that is revoked already only `onRevoked` is told once more. */
   revoke(deviceId: string, by: string): void;
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
   /**
@@ -219,7 +219,10 @@ export interface DeviceService {
     t: Tx,
     o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
   ): void;
-  /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
+  /**
+   * In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. It may hear of the same device
+   * again, as when the owner ends one that a restore brought back, and then does what is left to do.
+   */
   onRevoked(fn: OnRevoked): void;
   /**
    * In `wire`, through `Host.extend`: runs in the transaction of "This was not me", after every one of these devices has

@@ -34,9 +34,13 @@ export interface ChildParts {
   memory?: (pid: number) => Promise<number>;
 }
 
-const FLAGS = [
+/**
+ * Two threads (R-300). A thread too many waits at every step for a processor: with four on a Mac of three, a batch took
+ * 40 seconds in place of one and a half, and no question had its vector in time. Beside a build machine every Mac is so.
+ */
+export const FLAGS = [
   ...['--embedding', '--device', 'none', '-ngl', '0', '-c', '2048', '-np', '1'],
-  ...['-b', '2048', '-ub', '2048', '-t', '4'],
+  ...['-b', '2048', '-ub', '2048', '-t', '2'],
 ];
 const embedderIn = (p: PinnedModel, socket: string): ChildProcess =>
   sandboxed(p, socket, ['--pooling', p.pooling ?? 'mean', ...FLAGS]);

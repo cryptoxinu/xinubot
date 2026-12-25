@@ -46,7 +46,7 @@ export async function backupStatus(client: Client, out: Output): Promise<void> {
       ...(b.filesLost === undefined ? [] : [`damaged files that no backup has: ${b.filesLost}`]),
       ...(b.filesToPutBack === undefined
         ? []
-        : [`damaged files that the backup can put back: ${b.filesToPutBack}`]),
+        : [`damaged files that could not be put back yet: ${b.filesToPutBack}`]),
       ...b.sets.map((s) =>
         [
           ...[s.name, when(s.at), ...(s.kept ? ['kept'] : []), ...(s.stale ? ['older than a purge'] : [])],

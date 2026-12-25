@@ -1,0 +1,516 @@
+import Foundation
+import HelperTestSupport
+import Testing
+import XinuProtocol
+
+@testable import Backup
+@testable import HelperCore
+
+@MainActor @Suite("backup-window") struct BackupModelTests {
+  let bench: Bench
+  let model: BackupModel
+
+  init() throws {
+    bench = try Bench()
+    model = BackupModel(bench.parts)
+    try bench.control.says(.daemonBackupConfigure, #"{"ok":true}"#)
+    try status("ok")
+  }
+
+  private func status(_ state: String, _ sets: String = "") throws {
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"\#(state)","lastGoodAt":1798083000000,"sets":[\#(sets)],"destination":"ok","ledger":"ok"}"#
+    )
+  }
+  private var shown: RecoveryKey? { if case .write(let key) = model.stage { key } else { nil } }
+  private func typeBack(_ key: RecoveryKey) {
+    guard case .typeBack(_, let groups) = model.stage else { return }
+    model.answers = groups.map { key.groups[$0].lowercased() }
+  }
+
+  /// The panel, and then the page that says what it means.
+  private func pick(_ folder: URL, isPaperLost: Bool = false) async {
+    await model.choose(folder, isPaperLost: isPaperLost)
+    await model.confirmChoice()
+  }
+
+  /// Rules 11 and 40.
+  @Test func onlyWhoHasThePaperGetsABackup() async throws {
+    await model.look()
+    #expect(model.stage == .start)
+    await pick(bench.disk)
+    let key = try #require(shown)
+    #expect(bench.vault.names.isEmpty && bench.place.load() == nil, "nothing is kept before")
+    model.wroteItDown()
+    guard case .typeBack(_, let groups) = model.stage else { return #expect(Bool(false)) }
+    #expect(Set(groups).count == 3 && groups == groups.sorted())
+
+    typeBack(RecoveryKey.make())
+    await model.check()
+    #expect(model.fault != nil)
+    #expect(bench.vault.names.isEmpty)
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
+
+    typeBack(key)
+    await model.check()
+    #expect(model.stage == .kept)
+    #expect(try bench.service.secrets.backupKey() == key.derive())
+    #expect(bench.service.switches.isOn("backup"))
+    let told = bench.control.params(.daemonBackupConfigure)
+    #expect(told.count == 1)
+    let print = try key.derive().fingerprint
+    #expect(told[0]["fingerprint"] == .string(print))
+    #expect(model.answers == ["", "", ""])
+    for item in bench.vault.items.withLock({ $0 }).values {
+      #expect(!String(decoding: item, as: UTF8.self).contains(key.text))
+    }
+    #expect(bench.scratch.files().isEmpty)
+  }
+
+  @Test func theKeyGoesWithTheWindowAndWithTime() async throws {
+    await model.look()
+    await pick(bench.disk)
+    let first = try #require(shown)
+    model.forget()
+    #expect(model.stage == .start)
+    await pick(bench.disk)
+    let second = try #require(shown)
+    #expect(first != second, "it is shown once")
+    await until { [clock = bench.clock] in clock.waits(BackupModel.shownFor) }
+    bench.clock.advance(BackupModel.shownFor)
+    while model.stage != .start { await Task.yield() }
+    #expect(model.fault?.contains("Throw the paper away") == true)
+    #expect(bench.vault.names.isEmpty)
+  }
+
+  @Test func anotherFolderKeepsTheKeyOnPaper() async throws {
+    let key = RecoveryKey.make()
+    let derived = try key.derive()
+    try bench.service.secrets.keepBackupKey(derived)
+    bench.place.save(try BackupPlace(bench.disk))
+    try bench.state.change { $0.switches.insert("backup") }
+    await model.look()
+    #expect(model.stage == .kept)
+    let other = try bench.scratch.folder("other")
+    await pick(other)
+    #expect(model.stage == .kept)
+    #expect(bench.place.load()?.label.hasPrefix("other") == true)
+    #expect(try bench.service.secrets.backupKey() == derived)
+    #expect(bench.control.params(.daemonBackupConfigure).count == 1)
+  }
+
+  /// The old backups stay where they are, under the old key, and the new one counts once it is on paper.
+  @Test func whoLostThePaperGetsANewKeyInANewFolder() async throws {
+    try isKept()
+    let old = try #require(try bench.service.secrets.backupKey())
+    try bench.scratch.write("disk/format.json", #"{"v":1,"fingerprint":"\#(old.fingerprint)"}"#)
+    try bench.state.change { $0.switches.insert("backup") }
+    await model.look()
+    model.askForKey()
+    await pick(bench.disk, isPaperLost: true)
+    #expect(model.fault == "A new key needs a folder without backups.")
+    let other = try bench.scratch.folder("other")
+    await model.choose(other, isPaperLost: true)
+    guard case .confirm(let choice) = model.stage else { return #expect(Bool(false)) }
+    #expect(
+      choice.isPaperLost && choice.isNewKey, "the page says what the new paper does not open yet")
+    await model.confirmChoice()
+    let key = try #require(shown)
+    #expect(try bench.service.secrets.backupKey() == old, "until it is on paper")
+    // The window is closed: all is as before.
+    model.forget()
+    await model.look()
+    #expect(try model.stage == .kept && bench.place.load()?.folder()?.lastPathComponent == "disk")
+
+    await pick(other, isPaperLost: true)
+    let second = try #require(shown)
+    #expect(second != key)
+    model.wroteItDown()
+    typeBack(second)
+    await model.check()
+    #expect(model.stage == .kept && model.fault == nil)
+    #expect(try bench.service.secrets.backupKey() == second.derive())
+    #expect(try bench.place.load()?.folder()?.lastPathComponent == "other")
+    let print = try second.derive().fingerprint
+    #expect(bench.control.params(.daemonBackupConfigure).last?["fingerprint"] == .string(print))
+  }
+
+  /// Rule 29: the key from paper is compared here, and the daemon hears only that it may begin.
+  @Test func theDrillTakesTheKeyFromPaper() async throws {
+    let key = RecoveryKey.make()
+    let derived = try key.derive()
+    try bench.service.secrets.keepBackupKey(derived)
+    bench.place.save(try BackupPlace(bench.disk))
+    try bench.control.says(.daemonRestoreDrill, #"{"ok":true}"#)
+    let set = #"{"name":"20261224T033000Z-e7-s1","at":1798083000000,"kept":false,"stale":false}"#
+    try status("ok", set)
+    await model.look()
+    #expect(model.mayTryKey)
+    model.askForKey()
+    model.drill.typed = RecoveryKey.make().text
+    await model.tryKey()
+    #expect(model.stage == .tryKey && model.fault == "This is the key of another backup.")
+    #expect(bench.control.params(.daemonRestoreDrill).isEmpty)
+
+    model.drill.typed = key.text
+    try status("running", set)
+    await model.tryKey()
+    #expect(model.stage == .kept && model.fault == nil && model.drill.typed.isEmpty)
+    #expect(bench.control.params(.daemonRestoreDrill) == [[:]])
+    #expect(model.headline == "Trying your whole backup" && !model.mayTryKey)
+    // It ended without having passed.
+    try status("ok", set)
+    await model.look()
+    #expect(model.fault == "The test was stopped before its end. Try your key again.")
+    let point = try key.vaultKey().publicKey.x963Representation
+    #expect(bench.opening.held.withLock { $0 } == [point, nil])
+    #expect(bench.opening.tries.withLock { $0 } == 0)
+
+    model.askForKey()
+    model.drill.typed = key.text
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"ok","lastDrillAt":1798083000000,"sets":[\#(set)],"destination":"ok","ledger":"ok"}"#
+    )
+    await model.tryKey()
+    #expect(model.fault == nil && model.drillSince == nil)
+    #expect(model.line.contains("Tried with your key"))
+    #expect(bench.opening.held.withLock { $0 } == [point, nil, point, nil])
+    #expect(bench.opening.tries.withLock { $0 } == 1)
+    // The backup opens and the vault in it does not.
+    model.askForKey()
+    model.drill.typed = key.text
+    bench.opening.fault.withLock { $0 = HelperFailure(.toolFailed, "the vault does not open") }
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"ok","lastDrillAt":1798083060000,"sets":[\#(set)],"destination":"ok","ledger":"ok"}"#
+    )
+    await model.tryKey()
+    #expect(model.fault == "The vault does not open.")
+    #expect(bench.opening.held.withLock { $0.last } == .some(nil))
+    // Closing the window takes a key that was typed away.
+    model.askForKey()
+    model.drill.typed = key.text
+    model.forget()
+    #expect(model.drill.typed.isEmpty && model.stage == .kept)
+  }
+
+  @Test func theBackupsOfSomebodyElseAreLeftAlone() async throws {
+    try bench.backups(RecoveryKey.make(), ["20261224T033000Z-e7-s1"])
+    let before = bench.scratch.files("disk")
+    await model.look()
+    await pick(bench.disk)
+    #expect(model.stage == .start)
+    #expect(
+      model.fault
+        == "This folder holds backups under another key. To bring them back, choose “Restore from a Backup…”."
+    )
+    #expect(bench.scratch.files("disk") == before)
+  }
+
+  @Test func aFolderWithOtherThingsGetsOneInside() async throws {
+    try bench.scratch.write("disk/photo.jpg", "mine")
+    #expect(try BackupPlace.root(in: bench.disk).lastPathComponent == BackupPlace.folderName)
+    #expect(try BackupPlace.root(in: bench.scratch.folder("empty")).lastPathComponent == "empty")
+  }
+
+  /// The place was chosen while the daemon was down.
+  @Test func theDaemonIsToldWhenItComesBack() async throws {
+    let derived = try RecoveryKey.make().derive()
+    try bench.service.secrets.keepBackupKey(derived)
+    bench.place.save(try BackupPlace(bench.disk))
+    bench.control.now.withLock { $0.isRunning = false }
+    await model.look()
+    #expect(model.headline == "Xinu Bot does not answer")
+    bench.control.now.withLock { $0.isRunning = true }
+    try status("not_configured")
+    await model.look()
+    #expect(bench.control.params(.daemonBackupConfigure).count == 1)
+    try status("running")
+    await model.look()
+    #expect(bench.control.params(.daemonBackupConfigure).count == 1)
+  }
+
+  /// R-546 (BR-23): Xinu Bot was stopped, and no window is open when it is back.
+  @Test func whatWasChosenWhileItWasStoppedIsToldAtTheNextStart() async throws {
+    try isKept()
+    try bench.state.change { $0.switches.insert("backup") }
+    await model.look()
+    await model.tellPlace()
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty, "nothing was chosen")
+    let key = try #require(try bench.service.secrets.backupKey())
+
+    bench.control.falls(nil)
+    await pick(try bench.scratch.folder("other"))
+    #expect(model.stage == .kept && model.fault == nil)
+    await model.tellPlace()
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty, "nobody is there to hear it")
+
+    // Xinu Host ended too.
+    let later = try bench.restarted()
+    try later.control.says(.daemonBackupConfigure, #"{"ok":true}"#)
+    let next = BackupModel(later.parts)
+    await next.follow(isPaused: false)
+    await next.follow(isPaused: false)
+    let told = later.control.params(.daemonBackupConfigure)
+    try #require(told.count == 1)
+    #expect(told[0]["fingerprint"] == .string(key.fingerprint))
+    let label = try #require(later.place.load()).label
+    #expect(told[0]["label"] == .string(label) && label.hasPrefix("other"))
+  }
+
+  /// The same for a key alone, and an answer that does not come.
+  @Test func theNoteGoesOnlyWithTheAnswer() async throws {
+    try isKept()
+    try bench.state.change { $0.switches.insert("backup") }
+    await model.look()
+    bench.control.falls(nil)
+    await pick(try bench.scratch.folder("other"), isPaperLost: true)
+    model.wroteItDown()
+    guard case .typeBack(let key, _) = model.stage else { return #expect(Bool(false)) }
+    typeBack(key)
+    await model.check()
+    #expect(model.stage == .kept && model.fault == nil)
+
+    await bench.control.start()
+    bench.control.now.withLock { $0.answers[.daemonBackupConfigure] = nil }
+    await model.tellPlace()
+    #expect(bench.place.load()?.owesTelling == true, "it had no answer")
+    try bench.control.says(.daemonBackupConfigure, #"{"ok":true}"#)
+    await model.tellPlace()
+    await model.tellPlace()
+    await model.look()
+    let told = bench.control.params(.daemonBackupConfigure)
+    #expect(told.count == 2, "once without an answer, and once with one")
+    let print = try key.derive().fingerprint
+    #expect(told.last?["fingerprint"] == .string(print))
+    #expect(bench.place.load()?.owesTelling == nil)
+  }
+
+  private func isKept() throws {
+    let derived = try RecoveryKey.make().derive()
+    try bench.service.secrets.keepBackupKey(derived)
+    bench.place.save(try BackupPlace(bench.disk))
+  }
+
+  /// Rule 5: the backup still has it, so one button brings it back.
+  @Test func aDamagedFileThatTheBackupHasIsPutBack() async throws {
+    try isKept()
+    try bench.control.says(.daemonBackupPutBack, #"{"ok":true}"#)
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"damaged","filesLost":1,"filesToPutBack":2,"sets":[],"destination":"ok","ledger":"ok"}"#
+    )
+    await model.look()
+    #expect(model.headline == "Some of your files are damaged")
+    #expect(model.gone == 1 && model.toPutBack == 2)
+    try status("running")
+    await model.putBack()
+    #expect(bench.control.params(.daemonBackupPutBack) == [[:]])
+    #expect(model.fault == nil && model.toPutBack == 0 && model.headline == "Copying now")
+    // What is damaged only over there is sent again without anybody.
+    try status("damaged")
+    await model.look()
+    #expect(model.headline == "The backup repairs itself")
+  }
+
+  /// Rule 5: nobody has it any more, and the owner has read of how many.
+  @Test func aLostFileIsLetGoWithTheCountThatWasShown() async throws {
+    try isKept()
+    try bench.control.says(.daemonBackupLetGo, #"{"ok":true}"#)
+    try status("ok")
+    await model.look()
+    await model.letGo()
+    #expect(bench.control.params(.daemonBackupLetGo).isEmpty, "there is none")
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"damaged","filesLost":2,"sets":[],"destination":"ok","ledger":"ok"}"#)
+    await model.look()
+    try status("ok")
+    await model.letGo()
+    #expect(bench.control.params(.daemonBackupLetGo) == [["files": .integer(2)]])
+    #expect(model.fault == nil && model.gone == 0 && model.headline == "Your backup is up to date")
+  }
+
+  /// Rule 34: the one that the owner sits at goes on.
+  @Test func ofTwoCopiesTheOwnerChoosesThisOne() async throws {
+    try isKept()
+    try status("second_copy")
+    await model.look()
+    #expect(model.isSecondCopy && model.headline == "Another copy of this Mac backs up here")
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty, "not by itself")
+    try status("running")
+    await model.goOnHere()
+    #expect(bench.control.params(.daemonBackupConfigure).count == 1 && !model.isSecondCopy)
+  }
+
+  /// Rule 21: the owner alone, and for the one that was shown.
+  @Test func aSetThatStillHoldsWhatWasPurgedGoesOnTheOwnersWord() async throws {
+    let derived = try RecoveryKey.make().derive()
+    try bench.service.secrets.keepBackupKey(derived)
+    bench.place.save(try BackupPlace(bench.disk))
+    let set = { (kept: Bool) in
+      #"{"name":"20261224T033000Z-e7-s1","at":1798083000000,"kept":\#(kept),"stale":true}"#
+    }
+    try status("ok", set(false))
+    try bench.control.says(.daemonBackupKeep, #"{"ok":true}"#)
+    await model.look()
+    let one = try #require(model.stale.first)
+    bench.owner.agrees.withLock { $0 = false }
+    await model.decide(one, keep: false)
+    #expect(bench.control.params(.daemonBackupKeep).isEmpty)
+    bench.owner.agrees.withLock { $0 = true }
+    await model.decide(one, keep: false)
+    #expect(
+      bench.control.params(.daemonBackupKeep) == [["set": .string(one.name), "keep": .bool(false)]])
+    #expect(
+      bench.owner.asked.withLock { $0.last }
+        == .deleteBackup(Date(timeIntervalSince1970: 1_798_083_000)))
+    try status("ok", set(true))
+    await model.look()
+    #expect(model.stale.isEmpty)
+  }
+
+  @Test func aReportThatNobodyReadLeadsHere() async throws {
+    try bench.control.says(.daemonRestoreStatus, RestoreFlowTests.report())
+    await model.look()
+    #expect(model.isAsking)
+  }
+
+  /// BR-18: read or resumed on a phone, the menu learns of it without the window.
+  @Test func theMenuLooksUntilNothingIsOwed() async throws {
+    #expect(model.owesLook)
+    try bench.control.says(.daemonRestoreStatus, RestoreFlowTests.report())
+    await model.lookAtRestore()
+    #expect(model.isAsking && model.owesLook)
+    guard case .report(let report) = model.restore.stage else { return #expect(Bool(false)) }
+    await model.restore.accept(report)
+    await model.lookAtRestore()
+    #expect(!model.isAsking && !model.owesLook)
+
+    let looks = { [bench] in bench.control.params(.daemonRestoreStatus).count }
+    let before = looks()
+    await model.follow(isPaused: false)
+    #expect(looks() == before, "nothing is owed")
+    await model.follow(isPaused: true)
+    #expect(looks() == before + 1, "a restore may have paused it")
+  }
+
+  // -- R-546 (BR-4)
+
+  @Test func eachNewPlaceAndEachNewKeyIsSignedFor() async throws {
+    try isKept()
+    try bench.state.change { $0.switches.insert("backup") }
+    await model.look()
+    let key = try bench.service.secrets.backupKey()
+    let other = try bench.scratch.folder("other")
+    bench.owner.agrees.withLock { $0 = false }
+    await pick(other)
+    await pick(other, isPaperLost: true)
+    #expect(shown == nil)
+    #expect(try bench.service.secrets.backupKey() == key)
+    #expect(try bench.place.load()?.folder()?.lastPathComponent == "disk")
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
+    let name = try BackupPlace.label(of: other)
+    #expect(
+      bench.owner.asked.withLock { $0 }
+        == [.backUp(to: name, newKey: false), .backUp(to: name, newKey: true)])
+
+    // The daemon hears of each, and tells the devices.
+    bench.owner.agrees.withLock { $0 = true }
+    model.leaveChoice()
+    await pick(other)
+    #expect(try bench.place.load()?.folder()?.lastPathComponent == "other")
+    #expect(bench.control.params(.daemonBackupConfigure).count == 1)
+    #expect(bench.owner.asked.withLock { $0.count } == 3)
+  }
+
+  /// BR-15: before the hand, what it means.
+  @Test func theOldBackupsAreNamedBeforeAnotherFolderIsTaken() async throws {
+    try isKept()
+    await model.look()
+    let other = try bench.scratch.folder("other")
+    await model.choose(other)
+    guard case .confirm(let choice) = model.stage else { return #expect(Bool(false)) }
+    #expect(choice.before == bench.place.load()?.label && !choice.isNewKey)
+    #expect(bench.owner.asked.withLock { $0.isEmpty })
+    model.leaveChoice()
+    #expect(model.stage == .kept)
+    await model.confirmChoice()
+    #expect(bench.owner.asked.withLock { $0.isEmpty }, "it was left")
+  }
+
+  // -- What is so, and what to do (BR-9, 13, 14)
+
+  @Test func theReasonIsTheDaemons() async throws {
+    try isKept()
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"failed","sets":[],"destination":"not_as_written","reason":"This disk does not keep what is written. Use another one.","ledger":"ok"}"#
+    )
+    await model.look()
+    #expect(model.headline == "The last backup did not work")
+    #expect(model.reason == "This disk does not keep what is written. Use another one.")
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"failed","sets":[],"destination":"copy_damaged","reason":"r","ledger":"ok"}"#)
+    await model.look()
+    #expect(model.headline == "The data on this Mac is damaged" && model.isDataDamaged)
+    try status("superseded")
+    await model.look()
+    #expect(model.reason?.contains("restore the newest backup") == true)
+    bench.control.falls("Xinu Bot stopped at the step store.")
+    await model.look()
+    #expect(model.headline == "Xinu Bot is not running")
+    #expect(model.reason == "Xinu Bot stopped at the step store.")
+    await model.startAgain()
+    #expect(model.stillness == nil)
+  }
+
+  @Test func aDiskThatCannotBeReadIsNotCalledAway() async throws {
+    try isKept()
+    try await bench.scratch.closed("disk") {
+      await model.look()
+      #expect(model.headline == "The backup disk cannot be used right now")
+      #expect(model.reason == sentence(PlaceFault.unreadable) && !model.mayTryKey)
+    }
+    await model.look()
+    #expect(model.diskFault == nil && model.headline == "Your backup is up to date")
+  }
+
+  /// A backup was under way, and nobody types 56 letters twice for that.
+  @Test func aKeyThatCouldNotBeTriedStaysTyped() async throws {
+    let key = RecoveryKey.make()
+    try bench.service.secrets.keepBackupKey(key.derive())
+    bench.place.save(try BackupPlace(bench.disk))
+    let set = #"{"name":"20261224T033000Z-e7-s1","at":1798083000000,"kept":false,"stale":false}"#
+    try status("running", set)
+    await model.look()
+    #expect(!model.mayTryKey)
+    try status("ok", set)
+    await model.look()
+    model.askForKey()
+    model.drill.typed = key.text
+    await model.tryKey()
+    #expect(model.fault != nil && model.stage == .tryKey && model.drill.typed == key.text)
+    // It ran, and the daemon says why it did not pass.
+    try bench.control.says(.daemonRestoreDrill, #"{"ok":true}"#)
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"ok","sets":[\#(set)],"destination":"ok","testReason":"This Mac has too little room for the test.","ledger":"ok"}"#
+    )
+    await model.tryKey()
+    #expect(model.fault == "This Mac has too little room for the test.")
+    #expect(model.drillSince == nil && model.drill.typed.isEmpty)
+  }
+
+  @Test func aListThatNobodyCouldGiveIsNotEmpty() async throws {
+    try bench.control.says(.daemonLossList, #"{"items":[]}"#)
+    await model.lookAtLosses()
+    #expect(model.losses?.isEmpty == true)
+    bench.control.falls(nil)
+    await model.lookAtLosses()
+    #expect(model.losses == nil)
+  }
+}

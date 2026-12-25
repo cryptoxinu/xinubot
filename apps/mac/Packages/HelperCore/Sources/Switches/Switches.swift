@@ -34,6 +34,9 @@ public struct Switches: Sendable {
 
   public func isOn(_ name: String) -> Bool { state.now.switches.contains(name) }
 
+  /// The window for backups has its own question, which names the folder.
+  public func turnOnBackup() throws { try state.change { $0.switches.insert("backup") } }
+
   /// "Grant": on, with the prompt of the system or local authentication in the same click. False when it stayed off.
   public func turnOn(_ name: String) async throws -> Bool {
     guard Self.namespaces.contains(name) || name == Self.textGrants else {
@@ -55,9 +58,14 @@ public struct Switches: Sendable {
     }
   }
 
-  /// Taking a right away needs nothing.
-  public func turnOff(_ name: String) throws {
+  /// Taking a right away needs nothing, but for the backups: without them the next loss is for good (R-546). False when it
+  /// stayed on.
+  public func turnOff(_ name: String) async throws -> Bool {
+    if name == "backup", isOn(name) {
+      guard try await prompts.confirm(.stopBackups) else { return false }
+    }
     try state.change { state in _ = state.switches.remove(name) }
+    return true
   }
 
   public func rows() -> [HelperNamespace] {
