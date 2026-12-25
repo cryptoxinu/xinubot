@@ -186,7 +186,8 @@ public enum NoticeModule: CardModule {
         }
       return title.map {
         CardAction(
-          id: action.rawValue, title: $0, style: [.ack, .answerNow].contains(action) ? .main : .plain,
+          id: action.rawValue, title: $0,
+          style: [.ack, .answerNow].contains(action) ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
