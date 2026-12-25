@@ -33,7 +33,7 @@ async function lab(t: TestContext, about: Parameters<typeof fakeServer>[1] = {})
   const client = (s: FakeServer = server, more: JsonObject = {}, token: string | null = null) =>
     new McpClient(
       new RemoteLine({
-        ...{ http, server: 'tasks', definition: definition(s.url, more), secrets: {} },
+        ...{ http, server: 'tasks', definition: definition(s.url, more), address: s.url, secrets: {} },
         token: token === null ? null : () => Promise.resolve(token),
       }),
     );

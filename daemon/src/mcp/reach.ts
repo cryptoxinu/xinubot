@@ -7,7 +7,7 @@ import type { Folders } from '../tools/paths/folders.ts';
 import { isIn } from '../tools/paths/guard.ts';
 import type { Http } from '../web/http.ts';
 import { McpClient, type Met, NotSent } from './client.ts';
-import type { LocalServer, Place, RemoteServer } from './config.ts';
+import { type LocalServer, type Place, type RemoteServer, wholeAddress } from './config.ts';
 import type { LocalServers, LocalSpec } from './local.ts';
 import type { PinnedCopies } from './pinned-copy.ts';
 import { Challenge, Forgotten, RemoteLine } from './remote.ts';
@@ -74,6 +74,7 @@ export class Reach {
     const before = known?.key === key ? known : undefined;
     const line = new RemoteLine({
       ...{ http: this.#p.http, server: s.server, definition, secrets: headersOf(definition, c) },
+      address: addressOf(definition, c),
       token: s.signIn === undefined ? null : () => c.token(),
       ...(o.runId === undefined ? {} : { runId: o.runId }),
       ...(before === undefined ? {} : { session: before.session }),
@@ -137,6 +138,12 @@ function headersOf(d: RemoteServer, c: Credentials): Record<string, string> {
       return [name, isBare ? `Bearer ${value}` : value];
     }),
   );
+}
+
+function addressOf(d: RemoteServer, c: Credentials): string {
+  const address = wholeAddress(d, (name) => entry(c, `url.${name}`));
+  if (address === null) throw new ConnectionError('key_rejected');
+  return address;
 }
 
 /** What went wrong at a server, in the words of Connections. Null: that says nothing of the connection. */

@@ -9,6 +9,7 @@ import {
   isRefusedHeader,
   isRefusedProgram,
   isSecretName,
+  looksLikeKey,
 } from './env-policy.ts';
 
 /** A row of the folders table, and a path in it. */
@@ -39,7 +40,10 @@ export interface LocalServer extends Common {
 }
 export interface RemoteServer extends Common {
   kind: 'remote';
+  /** With `*name*` in the place of each part that is a secret. */
   url: string;
+  /** The names of those parts, whose values are in the bundle. Absent when there is none. */
+  urlSecretKeys?: string[];
   headers: Record<string, string>;
   headerSecretKeys: string[];
   oauth?: { clientId?: string; issuer?: string; scopes?: string[] };
@@ -50,7 +54,7 @@ export interface ReadServer {
   /** As the config calls it. It becomes a part of the id of the server. */
   name: string;
   definition: Definition;
-  /** The entries of the bundle, `env.NAME` or `headers.Name`. */
+  /** The entries of the bundle, `env.NAME`, `headers.Name` or `url.name`. */
   asks: string[];
 }
 
@@ -165,7 +169,8 @@ function remoteOf(given: JsonObject, common: Common, asks: Set<string>, o: ReadO
     throw new XinuError('unsupported', 'only servers over Streamable HTTP are reached, not the older kind');
   const { url: address } = given;
   if (typeof address !== 'string') return wrong('a remote server has an address');
-  const url = addressOf(address, o);
+  const { url, secrets } = addressOf(address, o);
+  for (const name of secrets) asks.add(`url.${name}`);
   const headers = pairs(given['headers'], 'headers');
   const headerSecretKeys = new Set(texts(given['headerSecretKeys'], 'headerSecretKeys'));
   const names = [...Object.keys(headers), ...headerSecretKeys];
@@ -179,19 +184,68 @@ function remoteOf(given: JsonObject, common: Common, asks: Set<string>, o: ReadO
   const oauth = oauthOf(given['oauth']);
   return {
     ...{ kind: 'remote', url, headers: values, headerSecretKeys: [...headerSecretKeys].sort(), ...common },
+    ...(secrets.length === 0 ? {} : { urlSecretKeys: secrets }),
     ...(oauth === undefined ? {} : { oauth }),
   };
 }
 
-function addressOf(given: string, o: ReadOptions): string {
+/** What stands in an address in the place of a secret. Whoever types it in means a secret there too. */
+const STAND_IN = /^\*([\w.-]{1,64})\*$/;
+/**
+ * Many services give out a personal address, with a key as a part of its path or in its query. Such a part is kept like
+ * any other key: it leaves the address, and the owner types it into the secure form.
+ */
+function addressOf(given: string, o: ReadOptions): { url: string; secrets: string[] } {
   const url = URL.parse(plain(given, 'url', o));
   if (url === null || given.length > 2048) return wrong('this is no address');
   if (url.protocol !== 'https:') return wrong('the address of a server begins with https');
   if (url.username !== '' || url.password !== '') return wrong('an address holds no name and no password');
   url.hash = '';
-  for (const [name, value] of url.searchParams)
-    if (isSecretName(name) || o.isSecret(value))
-      wrong('a secret does not stand in an address, where every log on the way can keep it');
+  const secrets: string[] = [];
+  const standIn = (wanted: string): string => {
+    const name = /^[\w.-]{1,60}$/.test(wanted) ? wanted : 'key';
+    const free = (n: number): string => (n === 1 ? name : `${name}-${n}`);
+    let n = 1;
+    while (secrets.includes(free(n))) n += 1;
+    secrets.push(free(n));
+    return `*${free(n)}*`;
+  };
+  const isHidden = (part: string): boolean => STAND_IN.test(part) || o.isSecret(part) || looksLikeKey(part);
+  const named = (part: string): string => STAND_IN.exec(part)?.[1] ?? 'key';
+  url.pathname = url.pathname
+    .split('/')
+    .map((part) => (isHidden(decoded(part)) ? standIn(named(decoded(part))) : part))
+    .join('/');
+  const query = [...url.searchParams];
+  if (query.some(([name, value]) => (isSecretName(name) && value !== '') || isHidden(value)))
+    url.search = query
+      .map(([name, value]) => {
+        const hides = (isSecretName(name) && value !== '') || isHidden(value);
+        return `${encodeURIComponent(name)}=${hides ? standIn(name) : encodeURIComponent(value)}`;
+      })
+      .join('&');
+  return { url: url.href, secrets: secrets.sort() };
+}
+const decoded = (part: string): string => {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return part;
+  }
+};
+/** The address as it is asked, with the values of the owner in it. Null when one of them cannot stand in an address. */
+export function wholeAddress(d: RemoteServer, valueOf: (name: string) => string): string | null {
+  // It is copied out of an address, so it may be written as one is.
+  const values = new Map((d.urlSecretKeys ?? []).map((name) => [`*${name}*`, decoded(valueOf(name))]));
+  // A value with a slash or a dot alone would lead to another place than the one that was signed.
+  if ([...values.values()].some((v) => !/^[\x21-\x7e]{1,1024}$/.test(v) || /^\.{1,2}$/.test(v))) return null;
+  const url = new URL(d.url);
+  const put = (text: string): string => {
+    const value = values.get(text);
+    return value === undefined ? text : encodeURIComponent(value);
+  };
+  url.pathname = url.pathname.split('/').map(put).join('/');
+  url.search = url.search.replace(/(?<==)[^&]*/g, put);
   return url.href;
 }
 
@@ -224,7 +278,8 @@ function split(
       secret.has(name) ||
       named.some((n) => o.secrets?.includes(n) === true) ||
       (isSecretName(name) && value !== '') ||
-      o.isSecret(value);
+      o.isSecret(value) ||
+      looksLikeKey(value);
     if (isHidden) secret.add(name);
     else values[name] = plain(value, area, o);
   }

@@ -229,6 +229,9 @@ function localWords(r: Reader, d: LocalServer): string[] {
 function remoteWords(s: Server, d: RemoteServer): string[] {
   return [
     `Address: ${d.url}`,
+    ...(d.urlSecretKeys === undefined
+      ? []
+      : [`Secret in the address: ${d.urlSecretKeys.map((name) => `*${name}*`).join(', ')}`]),
     s.signIn === undefined ? 'Sign-in: none' : `Sign-in at: ${s.signIn.issuer}`,
     ...(d.oauth?.clientId === undefined ? [] : [`Signs in through the app: ${d.oauth.clientId}`]),
     ...(s.signIn === undefined ? [] : [`Asks there for: ${list(s.signIn.scopes, 'nothing by name')}`]),

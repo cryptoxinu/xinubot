@@ -63,6 +63,8 @@ export interface RemoteParts {
   http: Http;
   server: string;
   definition: RemoteServer;
+  /** Of the definition, with its secrets in it. It goes into no message and no log. */
+  address: string;
   /** The values of the headers that are secret, by name. */
   secrets: Record<string, string>;
   /** Null for a server without a sign-in. Asked before each request, so that a renewed one is used. */
@@ -145,9 +147,9 @@ export class RemoteLine implements Line {
     o: Asking,
     on: (m: ReturnType<typeof readMessage>) => boolean,
   ): Promise<{ status: number; headers: IncomingHttpHeaders }> {
-    const { http, definition, server, runId } = this.#p;
+    const { http, address, server, runId } = this.#p;
     const headers = await this.#headers(r, version);
-    let url = new URL(definition.url);
+    let url = new URL(address);
     for (let n = 0; ; n++) {
       let stands = false;
       const reader = new BodyReader(on);

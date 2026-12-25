@@ -76,7 +76,8 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
     },
     address(a) {
       const d = serverOf(a)?.definition;
-      return d?.kind === 'remote' ? d.url : null;
+      // One that holds a secret is not whole here, so nobody can put it right by a change of it.
+      return d?.kind === 'remote' && d.urlSecretKeys === undefined ? d.url : null;
     },
     line(a) {
       const { shown } = stateOf(a);
@@ -146,10 +147,12 @@ function requestOf(s: Server): OAuthRequest {
         : { kind: registration === 'dynamic' ? 'dynamic' : 'own_app' },
   };
 }
-/** `env.NAME` or `headers.Name`, as the bundle keeps it. */
+/** `env.NAME`, `headers.Name` or `url.name`, as the bundle keeps it. */
 const entryOf = (name: string): Entry => ({
   ...{ name, secret: true },
-  label: name.replace(/^(?:env|headers)\./, ''),
+  label: name.startsWith('url.')
+    ? `The part of the address that stands as *${name.slice(4)}*`
+    : name.replace(/^(?:env|headers)\./, ''),
 });
 
 const ADDRESSES = LOOPBACK_PORTS.map((port) => `http://127.0.0.1:${String(port)}`).join('\n');

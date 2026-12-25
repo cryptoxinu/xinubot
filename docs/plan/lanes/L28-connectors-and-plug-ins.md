@@ -180,7 +180,8 @@ refers to a variable; an undefined name is an error.
    after Unicode normalising, a device file, over 2,000 files, a file over 10 MB, or over 50 MB in all. The digest is
    SHA-256 over sorted (relative path, file SHA-256) pairs plus the server definition.
 3. **First signature, the server.** The diff shows command line or origin, issuer, hosts, folders, secret names, bots
-   and digest. After `POST /policy/confirm` the server may start, connect and sign in, with no tools.
+   ("For: Primary, Ada and 4 more"), digest, and what else the config sets: the app through which it signs in, tools that
+   are never offered, and other time limits than the usual ones. After `POST /policy/confirm` the server may start, connect and sign in, with no tools.
 4. **Second signature, its tools.** The sheet lists each tool with description and effect. A tool can be found and
    called only once its row is confirmed. A server's "read-only" claim is a hint and sets nothing. **One signature
    instead of two** only for a directory entry with `recorded` less than 180 days ago on the host's clock (a date in the
@@ -192,8 +193,11 @@ refers to a variable; an undefined name is an error.
    older entry only prefills the second sheet.
 5. A tool without `effect` counts as `external_effect`. Without `setting` it asks in the ordinary way; only an
    `always_ask` the owner chose is a floor prompt.
-6. A literal secret, or a credential shape found by the redactor, is taken out of a pasted config and asked for in the
-   form. These environment names are refused, in any case: `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS`, `NODE_PATH`,
+6. A literal secret, a credential shape found by the redactor, or a value that looks like a key (sixteen or more letters
+   and digits together, three of them digits) is taken out of a pasted config and asked for in the form. The same holds
+   for a part of the path or the query of an address: the address is kept and shown with `*name*` in its place, the
+   bundle has it as `url.<name>`, and it is put in only when the server is asked. Such an address cannot be put right in
+   the app, only removed and added anew. These environment names are refused, in any case: `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS`, `NODE_PATH`,
    `NODE_EXTRA_CA_CERTS`, `NODE_TLS_REJECT_UNAUTHORIZED`, `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `RUBYOPT`,
    `PERL5OPT`, `JAVA_TOOL_OPTIONS`, `BASH_ENV`, `ENV`, `SSL_CERT_*`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
    `GIT_SSH_COMMAND`, `*_PROXY`, `DYLD_*`, `LD_*`, `npm_config_*`, `PIP_*`, `UV_*`. So are the headers `Host`, `Cookie`,

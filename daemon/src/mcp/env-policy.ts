@@ -37,3 +37,13 @@ export const isRefusedProgram = (command: string): boolean =>
 /** What a name says of its value: this one is asked for in the secure form and stands in no config. */
 export const isSecretName = (name: string): boolean =>
   /key|token|secret|password|passwd|credential|authorization/i.test(name);
+
+/**
+ * A long piece that nobody would think of: at least sixteen letters and digits together, a few of them digits. It may be
+ * the number of an account and no key at all. Then the owner types it once more, and nothing else is lost.
+ */
+export const looksLikeKey = (value: string): boolean =>
+  value.split(/[^\w-]+/).some((piece) => {
+    const plain = piece.replaceAll(/[_-]/g, '');
+    return plain.length >= 16 && plain.replaceAll(/\D/g, '').length >= 3;
+  });

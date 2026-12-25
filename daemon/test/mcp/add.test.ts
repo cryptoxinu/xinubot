@@ -106,3 +106,31 @@ test('add: the row of a server says itself what it wants of the owner, for it is
   );
   assert.equal(nameOf(x.mcp(id).account), 'My house');
 });
+
+test('add: a personal address keeps its key where keys are, and is shown without it', async (t) => {
+  const key = 'a1b2c3a1b2c3a1b2c3';
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { path: `/mcp/${key}/sse` });
+  const { id } = await x.put({ url: s.url });
+  const { diff = '' } = (await x.sheet(id)) ?? {};
+  assert.match(
+    diff,
+    /Address: https:\/\/a\.example\.com\/mcp\/\*key\*\/sse\n {2}Secret in the address: \*key\*/,
+  );
+  await x.sign(id);
+  const { next, own, address } = await x.view(id);
+  assert.equal(next, 'key');
+  assert.deepEqual(
+    own?.entries?.map((e) => [e.name, e.label, e.secret]),
+    [['url.key', 'The part of the address that stands as *key*', true]],
+  );
+  assert.equal(address, undefined);
+  assert.equal(s.messages.length, 0);
+  await x.enter(id, { 'url.key': key });
+  await x.check(id);
+  await x.rest();
+  await x.sign(id);
+  assert.ok(s.messages.length > 0);
+  assert.equal((await x.view(id)).words, 'working');
+  assert.equal(x.written().includes(key), false, 'it is in no row and no log');
+});
