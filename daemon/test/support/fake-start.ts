@@ -13,11 +13,12 @@ import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { type DataDir, dataDir, openDataDir } from '../../src/store/datadir.ts';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
-import { type OpenedStore, openStore } from '../../src/store/index.ts';
+import type { OpenedStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { FakeClock } from './fake-clock.ts';
 import { onEnd } from './on-end.ts';
+import { quickStore } from './quick-store.ts';
 import { tempRoot } from './temp-store.ts';
 import { withoutHost } from './without-host.ts';
 
@@ -82,7 +83,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
             f.told.push('open');
             return openDatabase(...a);
           };
-          f.store = withoutHost(openStore({ dir, clock, redactor, log, openDriver }));
+          f.store = withoutHost(quickStore({ dir, clock, redactor, log, openDriver }));
           return f.store;
         },
         serve: (host) => {
