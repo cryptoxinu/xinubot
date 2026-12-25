@@ -8,26 +8,15 @@ import type { Json, JsonObject } from '@xinu/proto';
 
 /** Words that somebody said or a program gave: the text itself, or each one of a list. */
 export const CONTENT: ReadonlySet<string> = new Set([
-  ...['a', 'about', 'account', 'alt', 'answer', 'aside', 'ask', 'atLeast', 'atMost', 'audience', 'b', 'bcc'],
-  ...['caption', 'cc', 'change', 'chat', 'columns', 'contradicts', 'conversation', 'detail', 'diff'],
-  ...[
-    'digestInput',
-    'disclosure',
-    'end',
-    'endNote',
-    'endPlace',
-    'fallback',
-    'goal',
-    'group',
-    'handle',
-    'hours',
-  ],
-  ...['is', 'label', 'leg', 'letters', 'limit', 'markdown', 'means', 'more', 'name', 'not', 'note', 'notes'],
-  ...['oneLine', 'oneOf', 'options', 'participants', 'path', 'payload', 'place', 'placeholder', 'prefix'],
-  ...['preview', 'problem', 'prompt', 'reason', 'recipients', 'reference', 'result', 'right', 'round'],
-  ...['rowTitle', 'rows', 'rule', 'score', 'service', 'show', 'start', 'startPlace', 'step', 'strong'],
-  ...['subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to', 'total', 'trip', 'unit', 'until'],
-  ...['url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
+  ...['a', 'about', 'account', 'alt', 'answer', 'aside', 'ask', 'atLeast', 'atMost', 'audience', 'b'],
+  ...['bcc', 'caption', 'cc', 'change', 'chat', 'columns', 'contradicts', 'conversation', 'detail', 'diff'],
+  ...['digestInput', 'disclosure', 'end', 'endNote', 'endPlace', 'fallback', 'goal', 'group', 'handle'],
+  ...['hours', 'is', 'label', 'leg', 'letters', 'limit', 'line', 'markdown', 'means', 'more', 'name'],
+  ...['not', 'note', 'notes', 'oneLine', 'oneOf', 'options', 'participants', 'path', 'payload', 'place'],
+  ...['placeholder', 'prefix', 'preview', 'problem', 'prompt', 'reason', 'recipients', 'reference'],
+  ...['result', 'right', 'room', 'round', 'rows', 'rowTitle', 'rule', 'score', 'service', 'show', 'start'],
+  ...['startPlace', 'step', 'strong', 'subject', 'summary', 'tag', 'taintSource', 'text', 'title', 'to'],
+  ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
 ]);
 /** Everything below them is content, by whatever name. With a point: under this parent alone. */
 export const WHOLE: ReadonlySet<string> = new Set([
@@ -35,25 +24,14 @@ export const WHOLE: ReadonlySet<string> = new Set([
 ]);
 /** What holds a record together: kinds, states, times, digests, names of rows, models and machines. */
 export const FORM: ReadonlySet<string> = new Set([
-  ...['approvalKeyId', 'at', 'audienceDigest', 'body', 'bot', 'brand', 'bundleId', 'by', 'card', 'cause'],
-  ...[
-    'claimedBy',
-    'code',
-    'codeSource',
-    'commit',
-    'component',
-    'control',
-    'counts',
-    'current',
-    'date',
-    'day',
-  ],
-  ...['decidedBy', 'deviceId', 'emoji', 'ending', 'field', 'folderId', 'from', 'grantId', 'handoffId', 'id'],
-  ...['key', 'keyId', 'kind', 'language', 'letter', 'lines', 'lint', 'machine', 'marks', 'mediaType'],
-  ...['membersDigest', 'messageId', 'model', 'nodeId', 'nonce', 'of', 'operation', 'origin', 'pick'],
-  ...['privateSources', 'profile', 'provider', 'range', 'readAt', 'ref', 'refs', 'resource', 'runId'],
-  ...['scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort', 'source', 'space', 'state'],
-  ...['threadId', 'threadTs', 'tool', 'user'],
+  ...['approvalKeyId', 'at', 'audienceDigest', 'body', 'bot', 'brand', 'bundleId', 'by', 'candidates'],
+  ...['card', 'cause', 'claimedBy', 'code', 'codeSource', 'commit', 'component', 'control', 'counts'],
+  ...['current', 'date', 'day', 'decidedBy', 'deviceId', 'emoji', 'ending', 'field', 'folderId', 'from'],
+  ...['grantId', 'handoffId', 'icon', 'id', 'key', 'keyId', 'kind', 'language', 'letter', 'lines', 'lint'],
+  ...['machine', 'marks', 'mediaType', 'membersDigest', 'messageId', 'model', 'nodeId', 'nonce', 'of'],
+  ...['operation', 'origin', 'pick', 'privateSources', 'profile', 'provider', 'range', 'readAt', 'ref'],
+  ...['refs', 'resource', 'runId', 'scope', 'section', 'sha256', 'sig', 'signedBy', 'site', 'sort'],
+  ...['source', 'space', 'state', 'threadId', 'threadTs', 'tool', 'user'],
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);

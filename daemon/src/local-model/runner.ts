@@ -212,8 +212,10 @@ export class ModelRunner {
       (this.#p.memory ?? residentKb)(child.pid)
         .then((kb) => {
           if (this.#run !== run) return;
-          if (kb > this.#p.mostKb) this.#end();
-          else this.#watch(run, child);
+          if (kb <= this.#p.mostKb) return this.#watch(run, child);
+          // One that does so each time is no use, and Health has to say it.
+          this.#p.log().error(this.#p.event, failed(`${this.#p.name} took ${Math.round(kb / 1024)} MB`));
+          this.#end(true);
         })
         .catch((e: unknown) => this.#p.log().error(this.#p.event, e));
     });

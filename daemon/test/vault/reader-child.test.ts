@@ -165,8 +165,13 @@ test('reader.child: a program that runs and answers nothing is ended, and after 
     const x = lab(t, { how });
     let from = 0;
     for (let n = 1; n <= 3; n++) {
+      const work = ask(x.reader, SECRET);
+      work.catch(() => undefined);
+      // The program begins in real time, in which this clock runs as it likes. Its limit counts from the first question.
+      const asked = x.said().filter((l) => l.asked !== undefined).length;
+      while (x.said().filter((l) => l.asked !== undefined).length === asked) await x.clock.advance(1);
       from = x.clock.elapsed();
-      await assert.rejects(x.soon(ask(x.reader, SECRET), how === 'hangs' ? 20 : 1));
+      await assert.rejects(x.soon(work, how === 'hangs' ? 20 : 1));
       assert.equal(x.reader.pid, undefined, `${how}: a program that does not answer is ended`);
     }
     assert.ok(x.clock.elapsed() - from <= 60_000, how);

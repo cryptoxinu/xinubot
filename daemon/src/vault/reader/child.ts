@@ -49,10 +49,11 @@ export interface ReaderParts {
 
 /**
  * Two threads (R-168), on the graphics part, and no thinking. Two places, one for each question: the words of a question
- * are read once and stay in its place, and a program with one place would read them anew at every change.
+ * are read once and stay in its place, and a program with one place would read them anew at every change. Without
+ * `--cache-ram 0` it keeps every message it has read as well: 12 GB after fifty questions.
  */
 const FLAGS = [
-  ...['-ngl', '99', '-c', '8192', '-np', '2', '-t', '2'],
+  ...['-ngl', '99', '-c', '8192', '-np', '2', '-t', '2', '--cache-ram', '0', '--ctx-checkpoints', '2'],
   ...['--jinja', '--reasoning-budget', '0', '--no-slots'],
 ];
 const [FIND, CHECK] = [0, 1];
