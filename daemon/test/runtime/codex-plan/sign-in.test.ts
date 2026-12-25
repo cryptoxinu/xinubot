@@ -1,0 +1,242 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { type TestContext, test } from 'node:test';
+import { Breakers } from '../../../src/models/breakers.ts';
+import { planSignInOf } from '../../../src/models/profiles.ts';
+import { lastAccount, rememberAccount } from '../../../src/runtime/claude-plan/billing.ts';
+import { planHolds } from '../../../src/runtime/claude-plan/holds.ts';
+import { SignIns } from '../../../src/runtime/codex-plan/sign-in.ts';
+import { FakeCodex, type FakeCodexOptions, VERSION, limitsAt } from '../../support/fake-codex.ts';
+import { type TempStore, tempStore } from '../../support/temp-store.ts';
+
+const ACCOUNT = 'acc_00000000000000000000000001';
+const HOUR = 60 * 60_000;
+
+interface Lab extends TempStore {
+  codex: FakeCodex;
+  signs: SignIns;
+  holds: ReturnType<typeof planHolds>;
+  logins: string;
+  remove(): void;
+}
+function lab(t: TestContext, o: FakeCodexOptions = {}, installed = () => Promise.resolve()): Lab {
+  const s = tempStore(t);
+  const { clock, log } = s;
+  const store = () => s.store;
+  const logins = join(s.dir.root, 'runtimes', 'logins', 'codex');
+  const codex = new FakeCodex({ logins, ...o });
+  const holds = planHolds({ breakers: new Breakers(store, clock), store, clock, runtime: 'codex' });
+  s.store.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, 'personal', 'provider', 'ChatGPT', 'ok', 0, 1, 1, 1, ?, 0)`,
+      )
+      .run([
+        ACCOUNT,
+        JSON.stringify({ provider: { slug: 'chatgpt', kind: 'plan_login', runtime: 'codex' } }),
+      ]),
+  );
+  const signs = new SignIns({
+    ...{ store, clock, log: () => log, holds, logins, installed },
+    program: { start: codex.start, clock, log, version: VERSION },
+    providerOf: (id) => planSignInOf(s.store, id)?.provider ?? null,
+  });
+  t.after(() => signs.stop());
+  return {
+    ...s,
+    ...{ codex, signs, holds, logins },
+    remove: () => s.store.tx((tx) => tx.prepare('DELETE FROM accounts WHERE id = ?').run([ACCOUNT])),
+  };
+}
+/** Until its state is another than `waiting`. */
+async function decided(x: Lab): Promise<void> {
+  for (let n = 0; n < 500 && x.signs.state(ACCOUNT).step === 'waiting'; n++)
+    await new Promise((r) => setTimeout(r, 5));
+}
+
+test('codex.sign_in: a page and a code, then the plan with its models as the program names them', async (t) => {
+  const x = lab(t, {
+    account: null,
+    models: [
+      { id: 'gpt-large', efforts: ['low', 'high', 'ultra'], window: 500_000 },
+      { id: 'gpt-small', images: false, asEntry: true, window: 272_000 },
+      { id: 'gpt-untold' },
+      { id: 'gpt-hidden', hidden: true },
+      { id: '../odd' },
+    ],
+  });
+  assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_out' });
+  assert.deepEqual(x.signs.models(ACCOUNT), []);
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_in', plan: 'plus', email: 'o…@example.test' });
+  const about = { description: 'A model.', takesImages: true };
+  assert.deepEqual(x.signs.models(ACCOUNT), [
+    { ...about, id: 'gpt-large', name: 'GPT-LARGE', efforts: ['low', 'high'], contextTokens: 500_000 },
+    {
+      ...{ ...about, takesImages: false },
+      ...{ id: 'gpt-small', name: 'GPT-SMALL', efforts: ['low', 'medium'], contextTokens: 272_000 },
+    },
+    { ...about, id: 'gpt-untold', name: 'GPT-UNTOLD', efforts: ['low', 'medium'] },
+  ]);
+  assert.equal(x.signs.room(ACCOUNT)?.usedPct, 10);
+  assert.ok(
+    x.codex.starts.every((s) => s.isOver),
+    'nothing goes on running',
+  );
+  assert.ok(!x.everything().includes('owner@example.test'), 'the address is kept masked');
+});
+
+test('codex.sign_in: while it waits the page and the code are shown, and a second begin changes nothing', async (t) => {
+  const x = lab(t, { login: 'never' });
+  await x.signs.begin(ACCOUNT);
+  const waiting = {
+    ...{ step: 'waiting', verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'ABCD-12345' },
+  };
+  assert.deepEqual(x.signs.state(ACCOUNT), waiting);
+  await x.signs.begin(ACCOUNT);
+  assert.equal(x.codex.starts.length, 1);
+  await x.signs.cancel(ACCOUNT);
+  assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_out' });
+  assert.ok(x.codex.starts.every((s) => s.isOver));
+});
+
+test('codex.sign_in: a code that nobody types runs out', async (t) => {
+  const x = lab(t, { login: 'never' });
+  await x.signs.begin(ACCOUNT);
+  await x.clock.advance(15 * 60_000);
+  await decided(x);
+  const s = x.signs.state(ACCOUNT);
+  assert.ok(s.step === 'failed' && /ran out/.test(s.reason));
+});
+
+const FAILS: [string, FakeCodexOptions, RegExp][] = [
+  ['refused on the page', { login: 'refused' }, /not finished/],
+  ['no code for this account', { login: 'no_code' }, /security settings of ChatGPT/],
+  ['a page of somebody else', { loginPage: 'https://auth.openai.com.example.test/x' }, /no address/],
+  ['a page without a lock', { loginPage: 'http://auth.openai.com/x' }, /no address/],
+  ['a key in the place of a plan', { account: { type: 'apiKey' } }, /no ChatGPT plan/],
+];
+for (const [what, o, why] of FAILS)
+  test(`codex.sign_in_fails: ${what}`, async (t) => {
+    const x = lab(t, o);
+    await x.signs.begin(ACCOUNT);
+    await decided(x);
+    const s = x.signs.state(ACCOUNT);
+    assert.ok(s.step === 'failed', JSON.stringify(s));
+    assert.match(s.reason, why);
+    assert.deepEqual(x.signs.models(ACCOUNT), []);
+  });
+
+test('codex.sign_in: a model with which the program would offer more than our tools is not listed', async (t) => {
+  const x = lab(t, {
+    models: [{ id: 'gpt-good' }, { id: 'gpt-bad' }],
+    aside: (tell, threadId) => {
+      if (threadId === 'thread-3')
+        tell('item/started', { threadId, item: { type: 'webSearch', id: 'w', query: '' } });
+    },
+  });
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  assert.deepEqual(
+    x.signs.models(ACCOUNT).map((m) => m.id),
+    ['gpt-good'],
+  );
+});
+
+test('codex.sign_in: giving up does not wait for an installation', async (t) => {
+  const x = lab(t, {}, () => new Promise(() => undefined));
+  const begun = x.signs.begin(ACCOUNT);
+  assert.deepEqual(x.signs.state(ACCOUNT), { step: 'waiting' });
+  await x.signs.cancel(ACCOUNT);
+  await begun;
+  assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_out' });
+  assert.equal(x.codex.starts.length, 0);
+});
+
+test('codex.sign_out: it ends what works with the sign-in, and nothing of it stays', async (t) => {
+  const x = lab(t);
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  x.store.tx((tx) => rememberAccount(tx, ACCOUNT, { email: 'owner@example.test' }, 1));
+  const signal = new AbortController().signal;
+  await x.signs.start({ account: ACCOUNT, check: null, signal });
+  await x.signs.signOut(ACCOUNT);
+  assert.ok(
+    x.codex.told.some((c) => c.method === 'account/logout'),
+    'the vendor hears of it',
+  );
+  assert.ok(x.codex.starts.every((s) => s.isOver));
+  assert.deepEqual(readdirSync(x.logins), []);
+  assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_out' });
+  assert.equal(
+    x.store.readTx((r) => lastAccount(r, ACCOUNT)),
+    null,
+  );
+});
+
+test('codex.sweep: what belongs to an account that is gone is erased, and the rest stays', async (t) => {
+  const x = lab(t);
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  mkdirSync(join(x.logins, 'acc_gone'));
+  writeFileSync(join(x.logins, 'acc_gone', 'auth.json'), '{}');
+  await x.signs.sweep();
+  assert.deepEqual(readdirSync(x.logins), [ACCOUNT]);
+  assert.equal(x.signs.state(ACCOUNT).step, 'signed_in');
+  x.remove();
+  await x.signs.sweep();
+  assert.deepEqual(readdirSync(x.logins), []);
+  assert.equal(
+    x.store.readTx((r) => r.prepare("SELECT 1 AS n FROM meta WHERE key LIKE 'codex_plan:%'").all()).length,
+    0,
+  );
+});
+
+test('codex.restore: the note without the sign-in of this Mac counts as signed out', async (t) => {
+  const x = lab(t);
+  delete x.codex.o.logins;
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  assert.ok(!existsSync(join(x.logins, ACCOUNT, 'auth.json')));
+  assert.deepEqual(x.signs.state(ACCOUNT), { step: 'signed_out' });
+});
+
+test('codex.lost: a lost sign-in is shown with its time until the next good one', async (t) => {
+  const x = lab(t);
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  x.holds.signInLost({ provider: 'chatgpt', profile: ACCOUNT }, 'it was refused');
+  assert.deepEqual(x.signs.state(ACCOUNT), { step: 'lost', since: x.clock.now() });
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  assert.equal(x.signs.state(ACCOUNT).step, 'signed_in');
+});
+
+test('codex.models: an old list is asked for again when somebody looks at it, and only then', async (t) => {
+  const x = lab(t);
+  await x.signs.begin(ACCOUNT);
+  await decided(x);
+  const before = x.codex.starts.length;
+  x.codex.o.models = [{ id: 'gpt-later' }];
+  x.codex.o.limits = limitsAt(70);
+  await x.clock.advance(7 * HOUR);
+  assert.equal(x.codex.starts.length, before, 'nothing asks by itself');
+  assert.deepEqual(
+    x.signs.models(ACCOUNT).map((m) => m.id),
+    ['gpt-test'],
+  );
+  for (let n = 0; n < 500 && x.signs.models(ACCOUNT)[0]?.id !== 'gpt-later'; n++)
+    await new Promise((r) => setTimeout(r, 5));
+  assert.equal(x.signs.models(ACCOUNT)[0]?.id, 'gpt-later');
+  assert.equal(x.signs.room(ACCOUNT)?.usedPct, 70);
+  assert.equal(x.codex.starts.length, before + 1);
+});
+
+test('codex.folder: a name that is a path is refused', (t) => {
+  const x = lab(t);
+  for (const name of ['..', 'a/b', '', '.', 'a\\b'])
+    assert.throws(() => x.signs.folder(name), /plain account name/);
+});

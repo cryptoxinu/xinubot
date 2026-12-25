@@ -28,6 +28,7 @@ import {
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
+import type { ModelRef } from '../models/types.ts';
 import { runtimes } from './runtimes.ts';
 import type { Citations } from '../web/citations.ts';
 import { Screen } from './screen.ts';
@@ -61,6 +62,16 @@ export interface WorkerParts extends OpeningParts {
     session: Session,
     history: Entry[],
   ) => Promise<{ session: Session; history: Entry[] } | null>;
+  /**
+   * On the lane `runtime`: which model of which of the owner's plans is to answer this run now, and what makes its
+   * runtime. Null: no plan of `chain` has a program of its own here, and the runtime registered for the lane is used.
+   */
+  plan?: (run: Run, chain: readonly ModelRef[]) => PlanWay | null;
+}
+/** One model of a plan, and the program that runs it. */
+export interface PlanWay {
+  ref: ModelRef;
+  make: () => AgentRuntime;
 }
 
 /** Runs the turns of a run on the runtime of its lane, and shows and stores what comes of them. */
@@ -95,7 +106,7 @@ export class Worker implements RunWorker {
   async #execute(ctx: RunContext, screen: Screen | null): Promise<RunOutcome> {
     const { run } = ctx;
     const { contexts, need, whyOff, pickModels, clock, log } = this.#p;
-    if (runtimes.get(run.lane) === undefined)
+    if (runtimes.get(run.lane) === undefined && this.#p.plan === undefined)
       throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
@@ -136,13 +147,33 @@ export class Worker implements RunWorker {
       look = fn;
     };
     try {
-      const shared = { session, history, vision, tail, progress, setReader };
-      const first = await this.#driveLane(ctx, screen, run.lane, {
-        ...shared,
-        talk,
+      const shared = { session, vision, tail, progress, setReader };
+      const wayOf = (): PlanWay | null =>
+        run.lane === 'runtime' ? (this.#p.plan?.(run, talk.chain) ?? null) : null;
+      const reload = (): Promise<Entry[]> =>
+        contexts.load(session, run.id).catch((e: unknown) => {
+          log().error('runtime.fallback_reload', e);
+          return history;
+        });
+      let way = wayOf();
+      let first = await this.#driveLane(ctx, screen, run.lane, {
+        ...{ ...shared, history, talk, way },
         begins: tail?.runId === run.id,
         fallback: run.lane === 'runtime',
       });
+      // One plan has reached its limit, and the owner's next model is one of another vendor's plan: that one is asked in
+      // the same way. Each plan has one try, so this ends.
+      for (const tried = new Set<string>(); 'fellBack' in first && way !== null;) {
+        tried.add(signInOf(way.ref));
+        const next = wayOf();
+        if (next === null || tried.has(signInOf(next.ref))) break;
+        log().info('runtime.fell_back_to_plan', { run: run.id, reason: first.fellBack.message });
+        way = next;
+        first = await this.#driveLane(ctx, screen, 'runtime', {
+          ...{ ...shared, history: await reload(), talk, way },
+          ...{ begins: true, fallback: true },
+        });
+      }
       if (!('fellBack' in first)) return first;
       // LN-6: the plan lane met a limit before anything was shown and before any tool ran. The runtime has already
       // held the sign-in at the breaker, so rather than losing the message, continue the SAME run on the native lane —
@@ -155,14 +186,11 @@ export class Worker implements RunWorker {
         from: run.lane,
         reason: first.fellBack.message,
       });
-      const reloaded = await contexts.load(session, run.id).catch((e: unknown) => {
-        log().error('runtime.fallback_reload', e);
-        return history;
-      });
       const fell = await this.#driveLane(ctx, screen, 'native', {
         ...shared,
-        history: reloaded,
+        history: await reload(),
         talk,
+        way: null,
         begins: true,
         fallback: false,
         fellBackFrom: first.fellBack,
@@ -196,11 +224,13 @@ export class Worker implements RunWorker {
       /** Only on the native fallback: the plan lane's own error, shown if this lane fails without asking any model. */
       fellBackFrom?: ErrorBody;
       setReader: (look: () => void) => void;
+      /** Only on the lane `runtime`: the model of a plan that is to answer. */
+      way: PlanWay | null;
     },
   ): Promise<RunOutcome | { fellBack: ErrorBody }> {
     const { run } = ctx;
     const { executor } = this.#p;
-    const make = runtimes.get(lane);
+    const make = o.way?.make ?? runtimes.get(lane);
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
     const runtime = make();
     const interrupt = (): void => runtime.interrupt();
@@ -213,7 +243,7 @@ export class Worker implements RunWorker {
       const tools = executor.as({ progress: (summary) => o.progress.tell({ tool: '', summary }) });
       await runtime.start({
         ...{ threadId: run.threadId, sessionId: o.session.id, bot: run.bot, space: run.space },
-        ...{ prefix: o.session.prefix, history: o.history, chain: o.talk.chain, tools },
+        ...{ prefix: o.session.prefix, history: o.history, chain: chainFrom(o.way, o.talk.chain), tools },
         ...(o.vision.chain.length === 0 ? {} : { vision: o.vision.chain }),
       });
       if (ctx.signal.aborted) return { state: 'failed', reason: 'interrupted' };
@@ -235,6 +265,14 @@ export class Worker implements RunWorker {
           (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           activity,
         );
+        // The line that another model answers than the one that was chosen (L40), which the native lane tells itself.
+        const stoodIn = o.way !== null && !isFirst(o.way, o.talk.chain) && end.type === 'done';
+        if (stoodIn && end.reason === 'end')
+          await this.#answered(
+            ctx,
+            { ...{ type: 'answered', ref: o.way.ref }, ...{ passed: [], seen: false } },
+            { talk: o.talk, vision: o.vision },
+          );
         if (end.type === 'waiting')
           return { state: 'needs_owner', needs: end.needs, ref: end.ref, until: end.expiresAt };
         if (end.reason === 'interrupted') return { state: 'failed', reason: 'interrupted' };
@@ -477,6 +515,14 @@ function isPlanLimit(err: ErrorBody): boolean {
   if (err.code === 'out_of_budget') return true;
   return err.code === 'provider_quota' && err.details?.['ownText'] === true;
 }
+
+const signInOf = (r: ModelRef): string => `${r.provider}/${r.profile ?? ''}`;
+const isSame = (a: ModelRef, b: ModelRef): boolean => signInOf(a) === signInOf(b) && a.model === b.model;
+const isFirst = (way: PlanWay, [first]: readonly ModelRef[]): boolean =>
+  first !== undefined && isSame(first, way.ref);
+/** A runtime of a plan asks the first of its chain. */
+const chainFrom = (way: PlanWay | null, chain: ModelRef[]): ModelRef[] =>
+  way === null || isFirst(way, chain) ? chain : [way.ref, ...chain.filter((r) => !isSame(r, way.ref))];
 
 /** The model that a run talks with: the one of its bot, or for a child that was given the small one, that. */
 const roleOf = (run: Run): 'background' | 'talk' => (run.tier === 'background' ? 'background' : 'talk');

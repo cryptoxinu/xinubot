@@ -48,7 +48,10 @@ export class Breakers {
 
   /** It is shown and holds nothing back: the next good answer ends it. */
   signInLost(p: Profile): boolean {
-    return this.#row(keyOf(p, 'sign_in')) !== null;
+    return this.signInLostSince(p) !== null;
+  }
+  signInLostSince(p: Profile): number | null {
+    return this.#row(keyOf(p, 'sign_in'))?.opened ?? null;
   }
 
   /** What holds a profile back now; of several the one that ends last, with its own cause. */

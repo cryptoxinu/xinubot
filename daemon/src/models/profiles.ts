@@ -147,6 +147,26 @@ function readProfile(row: AccountRow): Profile {
   };
 }
 
+/**
+ * Whose program a row signs in at, and under which slug. It also knows a sign-in that has no models yet, which nobody can
+ * choose and which `Profiles` therefore calls a fault. Null: the row is no plan's, or on its way out.
+ */
+export function planSignInOf(
+  store: Store,
+  account: string,
+): { runtime: PlanRuntime; provider: string } | null {
+  const row = store.readTx((r) =>
+    r
+      .prepare("SELECT config FROM accounts WHERE id = ? AND kind = 'provider' AND state <> 'removing'")
+      .get([account]),
+  );
+  if (row === undefined) return null;
+  const c = (JSON.parse(String(row['config'])) as { provider?: Partial<ConfiguredPlan> }).provider;
+  const runtime = PLAN_RUNTIMES.find((x) => x === c?.runtime);
+  if (c?.kind !== 'plan_login' || runtime === undefined || typeof c.slug !== 'string') return null;
+  return { runtime, provider: c.slug };
+}
+
 /** What a request to it reaches: an address, or the program of a plan. */
 const placeOf = (p: Profile): string =>
   p.kind === 'plan_login' ? `plan:${p.runtime}` : `${p.wire} ${p.socket ?? p.baseUrl}`;

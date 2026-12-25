@@ -135,3 +135,14 @@ export const withoutPictures = (entries: readonly Entry[]): Entry[] =>
         )
       : e,
   );
+
+/** Reads a blob's whole contents as base64, or null if it is gone. */
+export async function blobAsBase64(blobs: BlobStore, sha256: string): Promise<{ base64: string } | null> {
+  try {
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of blobs.open(sha256)) chunks.push(chunk);
+    return { base64: Buffer.concat(chunks).toString('base64') };
+  } catch {
+    return null;
+  }
+}

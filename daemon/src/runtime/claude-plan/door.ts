@@ -1,0 +1,64 @@
+/** The Claude plan at the owner's page of the sign-ins. The vendor's program signs in by itself; this says how, and what is known. */
+import { rm } from 'node:fs/promises';
+import type { ModelsOfPlan, PlanDoor } from '../../models/plan-door.ts';
+import { maskedAddress } from '../../models/plan-door.ts';
+import type { Store } from '../../store/index.ts';
+import { forgetAccount, lastAccount } from './billing.ts';
+import type { PlanHolds } from './holds.ts';
+import type { Installer } from './installer.ts';
+
+export interface ClaudeDoorParts {
+  store: () => Store;
+  provider: string;
+  holds: PlanHolds;
+  installer: Installer;
+  isReady: () => boolean;
+  /** The folder of a sign-in; refuses a name that leads out of it. */
+  loginDir: (profile: string) => string;
+  /** What the owner runs to sign in. */
+  step: (profile: string) => Promise<string>;
+  models: ModelsOfPlan;
+}
+
+export function claudeDoor(o: ClaudeDoorParts): PlanDoor {
+  const { store, holds, installer } = o;
+  /** The step that was given for a sign-in, until a talk shows who is signed in. */
+  const given = new Map<string, string>();
+  return {
+    runtime: 'claude',
+    program: () => installer.step(o.isReady()),
+    install: () => installer.start(),
+    signIn: (profile) => {
+      const since = holds.signInLostSince({ provider: o.provider, profile });
+      const seen = store().readTx((r) => lastAccount(r, profile));
+      const command = given.get(profile);
+      // The program names its account when a talk begins, and not before.
+      if (seen !== null && since === null)
+        return {
+          step: 'signed_in',
+          ...(seen.email === undefined ? {} : { email: maskedAddress(seen.email) }),
+        };
+      if (command !== undefined) return { step: 'waiting', command };
+      return since === null ? { step: 'signed_out' } : { step: 'lost', since };
+    },
+    start: async (profile) => {
+      if (!(await installer.check()).ready) return installer.start();
+      given.set(profile, await o.step(profile));
+    },
+    cancel: (profile) => {
+      given.delete(profile);
+      return Promise.resolve();
+    },
+    signOut: async (profile) => {
+      given.delete(profile);
+      await rm(o.loginDir(profile), { recursive: true, force: true });
+      store().tx((t) => forgetAccount(t, profile));
+    },
+    models: o.models,
+    room: () => null,
+    training: {
+      ask: 'Is the use of your chats for training switched off in your Claude account? Only you can see that setting.',
+      where: 'claude.ai: Settings, Privacy',
+    },
+  };
+}

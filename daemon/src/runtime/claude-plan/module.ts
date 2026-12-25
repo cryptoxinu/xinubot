@@ -18,17 +18,16 @@ import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { DaemonModule, Host, Try } from '../../host.ts';
 import { Breakers } from '../../models/breakers.ts';
-import type { Profile } from '../../models/profiles.ts';
+import { configuredModels, planDoors, registerPlanDoor } from '../../models/plan-door.ts';
+import { planSignInOf } from '../../models/profiles.ts';
 import type { AllowedChain } from '../../models/types.ts';
-import type { BlobStore } from '../../store/index.ts';
-import type { GuardedDialer } from '../../web/egress/dialer.ts';
-import { Http } from '../../web/http.ts';
 import { Contexts } from '../context.ts';
-import { noteReader } from '../pictures.ts';
-import { registerRuntime } from '../runtimes.ts';
+import { blobAsBase64, noteReader } from '../pictures.ts';
+import { registerPlanLane, registerRuntime } from '../runtimes.ts';
 import type { AgentRuntime } from '../types.ts';
 import type { AdmitDeps, BillingStatus } from './admission.ts';
 import type { Json } from '@xinu/proto';
+import { startedAt } from '../plan-routes.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import {
   PINS,
@@ -36,13 +35,14 @@ import {
   type Installed,
   type Pins,
   type Ready,
-  checkInstalledFast,
-  installClaude,
   programEntry,
   thisPlatform,
   verifyInstalled,
 } from './install.ts';
-import { lapseBilling, lastAccount, rememberAccount, signedBilling } from './billing.ts';
+import { lastAccount, rememberAccount, signedBilling } from './billing.ts';
+import { claudeDoor } from './door.ts';
+import { planHolds } from './holds.ts';
+import { Installer, guardedFetch } from './installer.ts';
 import { FORBIDDEN_ENV } from './lockdown.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from './runtime.ts';
 import { createSdkTransport } from './sdk-transport.ts';
@@ -147,16 +147,6 @@ export interface ClaudePlanOptions {
   pins?: Pins;
 }
 
-/** The ceiling on one tarball the installer will read through the egress (a platform binary is the largest). */
-const MAX_TARBALL_BYTES = 256 * 1024 * 1024;
-/**
- * The longest one tarball fetch may go SILENT, reset on every byte (LN-25): a stalled connection is given up quickly,
- * while an honest but slow large download (the platform binary can be well over 100 MB) is not cut off by a short
- * whole-fetch cap. An absolute ceiling still bounds the whole fetch, generously, as a final backstop.
- */
-const TARBALL_IDLE_MS = 120_000;
-const TARBALL_TOTAL_MS = 30 * 60_000;
-
 const DEFAULT_MAX_TURNS = 24;
 
 /**
@@ -177,16 +167,6 @@ function loginAccountOf(account: string | undefined, fallback: string): string {
 /** A path as one safe shell word: single-quoted, with any embedded single quote closed and re-opened (LN-3). */
 function shellQuote(s: string): string {
   return `'${s.replaceAll("'", "'\\''")}'`;
-}
-
-/** Whether this account is a plan sign-in (`plan_login`) — the only kind the login lane serves (LN-3). */
-function isPlanAccount(store: Host['store'], account: string): boolean {
-  return store.readTx((r) => {
-    const row = r.prepare('SELECT config FROM accounts WHERE id = ?').get([account]);
-    if (row === undefined) return false;
-    const config = JSON.parse(String(row['config'])) as { provider?: { kind?: unknown } };
-    return config.provider?.kind === 'plan_login';
-  });
 }
 
 /** A base env the child may start from: a copy with any key that would bill a key removed (R-147). */
@@ -217,17 +197,6 @@ async function runtimeStatusOf(
     installing: s.installing(),
     error: s.lastError(),
   };
-}
-
-/** Reads a blob's whole contents as base64, or null if it is gone. */
-async function readBlobBase64(blobs: BlobStore, sha256: string): Promise<{ base64: string } | null> {
-  try {
-    const chunks: Uint8Array[] = [];
-    for await (const chunk of blobs.open(sha256)) chunks.push(chunk);
-    return { base64: Buffer.concat(chunks).toString('base64') };
-  } catch {
-    return null;
-  }
 }
 
 export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
@@ -280,7 +249,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // Read a picture's bytes from the one blob store, so an attached image reaches the child (N12).
       const image =
         o.image ??
-        ((blob: string): Promise<{ base64: string } | null> => readBlobBase64(h.port('blobs'), blob));
+        ((blob: string): Promise<{ base64: string } | null> => blobAsBase64(h.port('blobs'), blob));
       // The note L48 keeps for a picture, so the handover carries it across children rather than dropping it (LN-19).
       const noteOf = noteReader({
         log: () => h.log,
@@ -290,47 +259,11 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // A reached plan limit is reported to the L04 breaker table, keyed by this sign-in with the vendor's own reset
       // time, so the next message is held back rather than sent to a fresh child of a vendor that already said no (N9).
       const breakers = new Breakers(() => h.store, h.clock);
-      const planProfile = (p: { provider: string; profile: string }): Profile => ({
-        provider: p.provider,
-        profile: p.profile,
-        kind: 'plan_login',
-        runtime: 'claude',
-        models: [],
-        allowance: null,
-        paused: false,
-        signInLost: false,
-        rev: 0,
-        binding: 0,
-      });
-      const reportLimit =
-        o.reportLimit ??
-        ((p: { provider: string; profile: string }, resetsAt: number | undefined): void => {
-          breakers.trip(planProfile(p), 'limit', 'the plan limit was reached', resetsAt);
-        });
-      // A bad or missing login trips the sign-in cause, which the model surface reads as `sign_in_lost`, so the owner
-      // is shown a sign-in card rather than a dead error (N17), the same lever the native lane uses (chain.signInLost).
-      const reportSignInLost =
-        o.reportSignInLost ??
-        ((p: { provider: string; profile: string }, why: string): void => {
-          breakers.trip(planProfile(p), 'sign_in', why);
-        });
-      // The next good answer clears the sign-in mark (LN-7): drop the breaker's sign-in row for this sign-in, the
-      // counterpart to the trip above, so the owner is not left looking at a stale "needs sign-in".
-      const reportSignInOk = (p: { provider: string; profile: string }): void => {
-        const profile = planProfile(p);
-        breakers.clear(profile, new Map([['sign_in', breakers.heard(profile).get('sign_in') ?? 0]]));
-      };
-      // A billing lapse holds the sign-in at the breaker (the `limit` cause, the one that keys to the profile and holds
-      // it back) for the immediate turn, and — so the hold is not undone by the breaker's own timer a minute later —
-      // records the lapse time for the account. From then on `signedBilling` reads the login as not plan-safe until the
-      // owner signs a plan-only statement anew, so the plan lane is not retried and cannot spend real dollars in the
-      // meantime; it survives a restart (LN-23, LN-4).
-      const reportBillingLapsed =
-        o.reportBillingLapsed ??
-        ((p: { provider: string; profile: string }, why: string): void => {
-          breakers.trip(planProfile(p), 'limit', why);
-          h.store.tx((t) => lapseBilling(t, p.profile, h.clock.now()));
-        });
+      const holds = planHolds({ breakers, store: () => h.store, clock: h.clock, runtime: 'claude' });
+      const reportLimit = o.reportLimit ?? ((p, resetsAt) => holds.limit(p, resetsAt));
+      const reportSignInLost = o.reportSignInLost ?? ((p, why) => holds.signInLost(p, why));
+      const reportSignInOk = (p: { provider: string; profile: string }): void => holds.signInOk(p);
+      const reportBillingLapsed = o.reportBillingLapsed ?? ((p, why) => holds.billingLapsed(p, why));
       const admit: AdmitDeps = {
         subscriptionProvider,
         allowed: o.allowed ?? ((chain, policy) => h.port('allowedChain')(chain, policy)),
@@ -368,8 +301,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           lastAccount: (profile) => h.store.readTx((r) => lastAccount(r, profile)),
           // Until when a reached plan limit of this sign-in holds it back, read before each child start so a continued
           // run does not ask the held plan again but hands the turn to the owner's next model at once (LN-31).
-          planLimited: (profile) =>
-            breakers.limited(planProfile({ provider: subscriptionProvider, profile })),
+          planLimited: (profile) => holds.limitedUntil({ provider: subscriptionProvider, profile }),
           // The owner's time zone, so a reached plan limit's reset time is shown to them as a local clock, not UTC (LN-6).
           zone: () => h.store.readTx(ownerZone),
           // Pinned program version, checked on every `init` frame beside the digests (LN-12), and a cheap re-check of
@@ -378,14 +310,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           // no tree on disk to re-check, and `checkInstalledFast` would wrongly report "not installed".
           programVersion: (o.pins ?? PINS).programVersion,
           ...(o.transport === undefined
-            ? {
-                checkInstalled: (): Promise<Ready> =>
-                  checkInstalledFast({
-                    dataDir,
-                    pins: o.pins ?? PINS,
-                    ...(o.platform === undefined ? {} : { platform: o.platform }),
-                  }),
-              }
+            ? { checkInstalled: (): Promise<Ready> => installer.checkFast() }
             : {}),
           ...(o.executable === undefined ? {} : { executable: o.executable }),
           ...(o.startupMs === undefined ? {} : { startupMs: o.startupMs }),
@@ -396,75 +321,57 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
 
       registerRuntime('runtime', make);
 
-      // A tarball fetch over the one guarded egress (the web lane's dialer), looked up when install runs so the web
-      // lane need not have started first. A test injects its own fetch against a loopback registry instead.
-      const fetchTarball: FetchTarball =
-        o.fetchTarball ??
-        (async (url: string): Promise<Uint8Array> => {
-          const dialer: GuardedDialer = h.port('guardedDialer');
-          const http = new Http({ dialer: () => dialer, clock: h.clock });
-          // The timeout is Http's own, through the clock (totalMs); the signal is only an external cancel hook, and
-          // this fetch has none, so a never-aborting one stands in. Using AbortSignal.timeout here would dodge the clock.
-          const got = await http.ask({
-            url: new URL(url),
-            signal: new AbortController().signal,
-            totalMs: TARBALL_TOTAL_MS,
-            idleMs: TARBALL_IDLE_MS,
-            maxBytes: MAX_TARBALL_BYTES,
-            asker: { credentialId: 'runtime:claude-install' },
-          });
-          if (got.status !== 200)
-            throw new XinuError('tool_failed', `the registry answered ${got.status} for ${url}`);
-          return got.body;
-        });
       const pins = o.pins ?? PINS;
-      const check = (): Promise<Ready> =>
-        verifyInstalled({ dataDir, pins, ...(o.platform === undefined ? {} : { platform: o.platform }) });
-
-      // The progress line of a running install, and the last failure, both read by `GET /runtime/status` so the owner
-      // follows a slow download instead of a command that gives up (LN-15).
-      let installing: string | null = null;
-      let lastError: string | null = null;
+      const installer = new Installer({
+        ...{ name: 'claude-plan', dataDir, pins, log: () => h.log },
+        // A test injects its own fetch against a loopback registry instead.
+        fetch: o.fetchTarball ?? guardedFetch(h, 'runtime:claude-install'),
+        ...(o.platform === undefined ? {} : { platform: o.platform }),
+        onInstalled: async (done) => {
+          transport = await createSdkTransport(done.entry);
+        },
+      });
       const status: ClaudePlanStatus = {
         ready: () => transport !== null,
         notReady: async () => {
-          const r = await check();
+          const r = await installer.check();
           return r.ready ? null : r.reason;
         },
-        install: async () => {
-          const done = await installClaude({
-            dataDir,
-            fetch: fetchTarball,
-            pins,
-            log: (m) => {
-              installing = m;
-              h.log.info('claude-plan.install', { step: m });
-            },
-            ...(o.platform === undefined ? {} : { platform: o.platform }),
-          });
-          transport = await createSdkTransport(done.entry);
-          return done;
-        },
-        installing: () => installing,
-        lastError: () => lastError,
+        install: () => installer.install(),
+        installing: () => installer.installing,
+        lastError: () => installer.lastError,
         billingSafe: (profile) => admit.billing(profile).planOnly,
-        planLimited: (profile) => breakers.limited(planProfile({ provider: subscriptionProvider, profile })),
-        startInstall: () => {
-          if (installing !== null) return; // one is already running (installs are serialized anyway)
-          installing = 'starting';
-          lastError = null;
-          void status
-            .install()
-            .catch((e: unknown) => {
-              lastError = e instanceof Error ? e.message : String(e);
-              h.log.error('claude-plan.install', e, {});
-            })
-            .finally(() => {
-              installing = null;
-            });
-        },
+        planLimited: (profile) => holds.limitedUntil({ provider: subscriptionProvider, profile }),
+        startInstall: () => installer.start(),
       };
       h.provide('claudePlan', status);
+      registerPlanLane('claude', {
+        make: () => make(),
+        ready: () => status.ready(),
+        billingSafe: (profile) => status.billingSafe(profile),
+        planLimited: (profile) => status.planLimited(profile),
+      });
+
+      registerPlanDoor(
+        claudeDoor({
+          ...{ store: () => h.store, provider: subscriptionProvider, holds, installer },
+          isReady: () => status.ready(),
+          loginDir: (profile) => loginDir(loginAccountOf(profile, subscriptionProvider)),
+          step: async (profile) => (await signInStep(profile)).step,
+          models: configuredModels(() => h.store),
+        }),
+      );
+      /** Makes the folder of a sign-in and names the vendor's `claude` PROGRAM (the platform binary), not the library we import (`sdk.mjs`) (LN-3). */
+      const signInStep = async (
+        account: string,
+      ): Promise<{ program: string | null; done: boolean; step: string }> => {
+        const ready = await installer.check();
+        const program = ready.ready ? programEntry(ready.dir, o.platform ?? thisPlatform(), pins) : null;
+        return {
+          program,
+          ...(await login({ loginDir: loginDir(loginAccountOf(account, subscriptionProvider)), program })),
+        };
+      };
 
       // `xinu runtime status` and `xinu runtime install claude` reach the lane here. The install does its slow fetch in
       // `prepare` (no store transaction); `handle` only returns the outcome. Both work while the lane is degraded, so
@@ -478,7 +385,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // through a minutes-long download that the client would time out.
       mount<RouteInput, Json>('POST /runtime/install', {
         prepare: async () => {
-          const r = await check();
+          const r = await installer.check();
           if (r.ready)
             return { runtime: 'claude', version: pins.version, already: true, started: false, ready: true };
           status.startInstall();
@@ -497,17 +404,15 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
           // Only a plan sign-in reaches this lane; any other account (or none) is refused, so a login folder is never
           // made for an account no run will use (LN-3). No shipped code creates a plan_login yet — the owner adds one
           // where other sign-ins are added (L40's profiles); see the lane file's "plan sign-in seam".
-          if (!isPlanAccount(h.store, account))
-            throw new XinuError('invalid_argument', `${account} is not a plan sign-in`);
-          const ready = await check();
-          // Name the vendor's `claude` PROGRAM (the platform binary), not the library we import (`sdk.mjs`) (LN-3).
-          const program = ready.ready ? programEntry(ready.dir, o.platform ?? thisPlatform(), pins) : null;
+          const signIn = planSignInOf(h.store, account);
+          if (signIn === null) throw new XinuError('invalid_argument', `${account} is not a plan sign-in`);
+          const door = signIn.runtime === 'claude' ? undefined : planDoors.get(signIn.runtime);
+          if (door !== undefined) return startedAt(door, account);
           return {
             runtime: 'claude',
             provider: subscriptionProvider,
             account,
-            program,
-            ...(await login({ loginDir: loginDir(account), program })),
+            ...(await signInStep(account)),
           };
         },
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),

@@ -56,8 +56,10 @@ import { type InitExpectation, checkInit, readInit, startupDeadline, verifyInit 
 import { TurnSpend } from './spend.ts';
 import { type ToolReport, buildToolServer, mcpName } from './tool-server.ts';
 import type {
+  CanUseTool,
   SdkAccount,
   SdkAssistantMessage,
+  SdkMcpServerConfig,
   SdkMessage,
   SdkResultMessage,
   SubscriptionSession,
@@ -81,8 +83,23 @@ export interface StepStore {
   swap(t: Tx, stepId: string, from: string | null, to: JsonBlob): void;
 }
 
+/** What a session is opened with, whichever vendor's program is behind it. */
+export interface SessionTerms {
+  server: SdkMcpServerConfig;
+  canUseTool: CanUseTool;
+  maxTurns: number;
+}
+
 export interface RuntimeDeps {
-  transport: SubscriptionTransport;
+  /** The Claude Agent SDK. Left out where `openSession` opens another vendor's program. */
+  transport?: SubscriptionTransport;
+  /**
+   * Opens a session of another vendor's program on the owner's plan, locked down in its own way (L32). Its frames are
+   * those of `transport.ts`, and everything this runtime holds a session to holds for it too.
+   */
+  openSession?: (plan: PlanSpec, terms: SessionTerms) => SubscriptionSession;
+  /** The vendor's program, as the owner reads it and as the log names it. Default: Claude's. */
+  names?: { program: string; log: string };
   redactor: Redactor;
   clock: Clock;
   log: Logger;
@@ -192,6 +209,7 @@ interface Turn {
 
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
+  readonly #log: string;
   readonly #stop = new AbortController();
   readonly #steered: Part[] = [];
   readonly #spend = new TurnSpend();
@@ -244,6 +262,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   constructor(deps: RuntimeDeps) {
     this.#deps = deps;
+    this.#log = deps.names?.log ?? 'claude_plan';
   }
 
   async start(spec: SessionSpec): Promise<SessionHandle> {
@@ -301,7 +320,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         yield { type: 'done', reason: 'interrupted' };
         return;
       }
-      this.#deps.log.error('claude_plan.turn', e, { run: input.runId });
+      this.#deps.log.error(`${this.#log}.turn`, e, { run: input.runId });
       // Keep a known code (unsupported for a lockdown/init failure, tool_failed for a bad tool list) so the worker can
       // tell the owner why; an unknown throw becomes provider_error.
       const body =
@@ -458,7 +477,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#idle = this.#deps.clock.setTimer(ms, () => {
       this.#idle = null;
       if (!this.#alive && this.#session === null) return;
-      this.#deps.log.error('claude_plan.idle', new XinuError('provider_error', 'the runtime went idle'), {});
+      this.#deps.log.error(`${this.#log}.idle`, new XinuError('provider_error', 'the runtime went idle'), {});
       void this.#session?.interrupt().catch(() => undefined);
       this.#queue.push({
         type: 'done',
@@ -580,6 +599,15 @@ export class ClaudePlanRuntime implements AgentRuntime {
       await rm(this.#plan.workDir, { recursive: true, force: true }).catch(() => undefined);
   }
 
+  #opened(plan: PlanSpec, terms: SessionTerms): SubscriptionSession {
+    const { openSession, transport, baseEnv, executable } = this.#deps;
+    if (openSession !== undefined) return openSession(plan, terms);
+    if (transport === undefined) throw new XinuError('unsupported', 'there is no program for this plan');
+    return transport.open(
+      lockdown(plan, { ...terms, baseEnv, ...(executable === undefined ? {} : { executable }) }),
+    );
+  }
+
   /** The full check the init frame is held to (LN-12): the tool list, the model and the pinned program version. */
   #initExpectation(): InitExpectation {
     const { plan } = this.#here();
@@ -633,14 +661,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     const { server, expected } = buildToolServer(spec.prefix.tools, host);
     this.#expected = new Set(expected);
     const gate = toolGate({ expected: this.#expected, onBypass: (name) => this.#onBypass(name) });
-    const options = lockdown(plan, {
-      server,
-      canUseTool: gate,
-      maxTurns: this.#deps.maxTurns,
-      baseEnv: this.#deps.baseEnv,
-      ...(this.#deps.executable === undefined ? {} : { executable: this.#deps.executable }),
-    });
-    const session = this.#deps.transport.open(options);
+    const session = this.#opened(plan, { server, canUseTool: gate, maxTurns: this.#deps.maxTurns });
     this.#session = session;
     this.#iterator = session.messages()[Symbol.asyncIterator]();
     this.#verified = false;
@@ -669,7 +690,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
       const limit = this.#startLimitBody(e);
       if (limit !== null) throw new XinuError('provider_quota', limit.message, limit.details);
       if (e instanceof XinuError) throw e;
-      throw new XinuError('unsupported', `the Claude runtime did not initialise (${errorFields(e).error})`);
+      throw new XinuError(
+        'unsupported',
+        `the ${this.#deps.names?.program ?? 'Claude'} runtime did not initialise (${errorFields(e).error})`,
+      );
     } finally {
       cancelDeadline();
       if (onAbort !== null) signal.removeEventListener('abort', onAbort);
@@ -878,7 +902,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         }
       }
     } catch (e) {
-      this.#deps.log.error('claude_plan.reader', e);
+      this.#deps.log.error(`${this.#log}.reader`, e);
       this.#alive = false;
       this.#queue.push({
         type: 'done',
@@ -959,7 +983,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
         return;
       default:
         // An unknown frame type (the SDK adds new ones often) is logged and ignored, never treated as a breach (LN-12).
-        this.#deps.log.info('claude_plan.frame', { type: (msg as { type?: string }).type ?? 'unknown' });
+        this.#deps.log.info(`${this.#log}.frame`, { type: (msg as { type?: string }).type ?? 'unknown' });
         return;
     }
   }
@@ -1352,7 +1376,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     turn.blob = blob.sha256;
     if (this.#identity !== null) this.#identity = { ...this.#identity, lastStepTold: stepId };
     const spent = this.#spend.turn({ totalCostUsd: this.#turnTotalCostUsd ?? 0 });
-    this.#deps.log.info('claude_plan.answer', {
+    this.#deps.log.info(`${this.#log}.answer`, {
       run: ctx.run.id,
       step: stepId,
       provider: turn.ref.provider,

@@ -40,6 +40,8 @@ export interface Job {
   limits: Limits;
   /** The one way out of the sandbox (L16). Without it the job has no network at all. */
   proxy?: EgressCredential;
+  /** Ports of this Mac on which the daemon itself waits for this job, asked without the proxy. */
+  ports?: readonly number[];
 }
 export type StoppedBy = 'time' | 'output' | 'memory' | 'processes' | 'disk';
 export interface JobResult {
@@ -202,10 +204,15 @@ export class MacSandbox implements SandboxRunner {
 }
 
 /** As the common programs look for it, in both spellings. */
-function wayOut({ host, port, username, password }: EgressCredential): Record<string, string> {
+function wayOut(
+  { host, port, username, password }: EgressCredential,
+  ports: readonly number[],
+): Record<string, string> {
   const url = `http://${username}:${password}@${host}:${port}`;
   const names = ['http_proxy', 'https_proxy', 'all_proxy'].flatMap((n) => [n, n.toUpperCase()]);
-  return { ...Object.fromEntries(names.map((n) => [n, url])), no_proxy: '', NO_PROXY: '' };
+  // The rules of the sandbox still open those ports alone.
+  const direct = ports.length === 0 ? '' : '127.0.0.1';
+  return { ...Object.fromEntries(names.map((n) => [n, url])), no_proxy: direct, NO_PROXY: direct };
 }
 
 export const unavailable = (): XinuError =>
@@ -298,8 +305,8 @@ class RunningJob {
   }
 
   async #launch(over: (why: StoppedBy) => void): Promise<void> {
-    const { folder, reach, commandFile, cwd, limits, proxy } = this.#job;
-    const env = { ...this.#job.env, ...(proxy === undefined ? {} : wayOut(proxy)) };
+    const { folder, reach, commandFile, cwd, limits, proxy, ports = [] } = this.#job;
+    const env = { ...this.#job.env, ...(proxy === undefined ? {} : wayOut(proxy, ports)) };
     const [rules, start] = [join(folder, 'profile.sb'), join(folder, 'start.sh')];
     const { developer, runtime } = this.#p;
     // The job cannot change this folder, so the name leads where it should.
@@ -309,7 +316,7 @@ class RunningJob {
     // Paths can name what is private, so they stand in this file and not among the arguments (S2).
     writeFileSync(
       rules,
-      profile(seen, { developer, runtime, mark: this.#mark, ...(proxy && { proxy: proxy.port }) }),
+      profile(seen, { developer, runtime, mark: this.#mark, ports, ...(proxy && { proxy: proxy.port }) }),
       { mode: 0o600 },
     );
     writeFileSync(start, this.#up === null ? START : START_PIPED, { mode: 0o600 });
