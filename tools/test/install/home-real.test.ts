@@ -35,6 +35,7 @@ interface Volume {
   CapacityReserve: number;
   CapacityQuota: number;
   Encryption: boolean;
+  Locked: boolean;
 }
 function volumes(): Volume[] {
   const plist = ask('diskutil', 'apfs', 'list', '-plist');
@@ -69,6 +70,11 @@ const machine = () => ({
       ),
     ])
     .map(([folder, all]) => [folder, (all as string[]).filter((x) => !x.startsWith('total'))]),
+  leftOut: lines(
+    spawnSync('sudo', ['-n', 'defaults', 'read', '/Library/Preferences/com.apple.TimeMachine'])
+      .stdout.toString()
+      .replaceAll(/[^0-9A-F-]+/g, '\n'),
+  ).filter((x) => x.length === 36),
   ssh: spawnSync('dscl', ['.', '-read', '/Groups/com.apple.access_ssh']).stdout.toString(),
 });
 
@@ -151,7 +157,10 @@ test(
 
     const [volume, ...more] = ours(l);
     assert.ok(volume !== undefined && more.length === 0);
-    assert.deepEqual([volume.CapacityReserve, volume.CapacityQuota, volume.Encryption], [1e9, 3e9, true]);
+    // macOS rounds up to whole blocks.
+    const gb = (n: number): number => Math.round(n / 1e6) / 1e3;
+    assert.deepEqual([gb(volume.CapacityReserve), gb(volume.CapacityQuota), volume.Encryption], [1, 3, true]);
+    assert.doesNotMatch(root('mdutil', '-s', l.place), /Indexing enabled/);
     assert.match(mounted(l), /nodev.*nosuid.*nobrowse|nobrowse.*nosuid|nosuid.*nobrowse/);
     t.diagnostic(mounted(l));
     assert.equal(facts(l.place), 'xinutrial 700');
@@ -172,7 +181,7 @@ test(
 
     // The volume is closed, and launchd's job opens it, as at a start of the Mac. While it is closed the bot can write nothing.
     root('diskutil', 'unmount', volume.APFSVolumeUUID);
-    root('diskutil', 'apfs', 'lockVolume', volume.APFSVolumeUUID);
+    assert.equal(ours(l)[0]?.Locked, true);
     assert.deepEqual([mounted(l), facts(l.place)], ['', 'root 555']);
     assert.notEqual(as(l, `touch '${l.place}/beside'`).status, 0);
     root('launchctl', 'kickstart', `system/${l.label}`);

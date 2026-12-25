@@ -24,7 +24,6 @@ SYSADMINCTL=/usr/sbin/sysadminctl
 FDESETUP=/usr/bin/fdesetup
 LAUNCHCTL=/bin/launchctl
 MOUNT=/sbin/mount
-MDUTIL=/usr/bin/mdutil
 TMUTIL=/usr/bin/tmutil
 DSCL=/usr/bin/dscl
 MEMBER=/usr/bin/dsmemberutil
@@ -226,10 +225,11 @@ open_at() {
 }
 where=
 look_where() { where=$(open_at "$1") || fail "it is not known where the volume $volume is open. Nothing more was changed"; }
-# The key on this disk opens that volume, so it is the one that was made with it.
+# The key on this disk opens that volume, so it is the one that was made with it. The user "disk" of a volume has the UUID of
+# the volume.
 # shellcheck disable=SC2016
 key_fits() {
-  root_sees '"$1" apfs unlockVolume "$2" -user disk -stdinpassphrase -verify < "$3" >/dev/null 2>&1' "$DISKUTIL" "$1" "$key"
+  root_sees '"$1" apfs unlockVolume "$2" -user "$2" -stdinpassphrase -verify < "$3" >/dev/null 2>&1' "$DISKUTIL" "$1" "$key"
 }
 
 # The user of our name: its number and its identity, or nothing.
@@ -362,7 +362,7 @@ if [ -n "$remove" ]; then
   fi
 
   say "This takes away everything that was set up for $account, for good:"
-  [ -z "$at" ] || echo "  - the volume ${names[at]} with all that Xinu Bot knows, $size MB"
+  [ -z "$at" ] || echo "  - the volume ${names[at]} with all that Xinu Bot knows ($size MB, the room kept free for it included)"
   [ -z "$number" ] || echo "  - the user $account with its passwords and the home folder $home. In it: ${inside//$'\n'/, }"
   [ -z "$(entry app)" ] || echo "  - the app $app"
   echo "  - the jobs of root for it, the key and the list in $folder"
@@ -404,6 +404,10 @@ if [ -n "$remove" ]; then
     note volume-id "$uuid"
     note deleting "$uuid"
     if [ -n "$where" ]; then
+      if [ "$where" = "$place" ] && [ -z "$dry" ]; then
+        "$SUDO" "$TMUTIL" removeexclusion -v "$place" ||
+          say "Time Machine keeps the identity of the volume on the list of what it leaves out. That does no harm"
+      fi
       as_root "Close the volume" "$DISKUTIL" unmount "$uuid"
     fi
     as_root "Delete the volume and all its data" "$DISKUTIL" apfs deleteVolume "$uuid"
@@ -644,8 +648,9 @@ if [ "$(cat "$opener" 2>/dev/null)" != "$program" ] || [ "$(cat "$job" 2>/dev/nu
   fi
 fi
 if [ "$where" != "$place" ]; then
+  [ -z "$where" ] || as_root "Close the volume, which is open at another place" "$DISKUTIL" unmount "$uuid"
+  # Closing it locks it too, and locking it twice is an error.
   if [ -z "$dry" ] && [ "$("$DISKUTIL" info -plist "$uuid" | plutil -extract Locked raw -o - -)" = false ]; then
-    [ -z "$where" ] || as_root "Close the volume, which is open at another place" "$DISKUTIL" unmount "$uuid"
     as_root "Lock it, so that opening it proves the key" "$DISKUTIL" apfs lockVolume "$uuid"
   fi
   if [ -z "$dry" ] && loaded "system/$label"; then
@@ -671,7 +676,6 @@ fi
 if [ "$(entry prepared)" != "$uuid" ]; then
   # Once, before the account can reach it. Later nothing of root works on this volume.
   as_root "Leave it out of the search of the Mac" /usr/bin/touch "$place/.metadata_never_index"
-  as_root "Turn the index off" "$MDUTIL" -i off "$place"
   as_root "Leave it out of Time Machine" "$TMUTIL" addexclusion -v "$place"
   if [ -z "$dry" ]; then
     out=$("$SUDO" "$TMUTIL" isexcluded "$key" "$place") && [ "$(grep -c '^\[Excluded\]' <<<"$out")" -eq 2 ] ||

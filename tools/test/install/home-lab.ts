@@ -41,7 +41,7 @@ const keep = () => writeFileSync(file, JSON.stringify(mac));
 const save = () => { keep(); end(0); };
 const of = (id) => mac.volumes.find((v) => v.uuid === id);
 const user = mac.users[(a[2] ?? '').replace('/Users/', '')];
-if (name === 'chown' || name === 'mdutil') end(0);
+if (name === 'chown') end(0);
 if (name === 'id') {
   if (a[1] === undefined) end(0, a[0] === '-un' ? 'admin' : '501');
   end(0, mac.users[a[1]].admin ? 'staff admin' : 'everyone');
@@ -61,7 +61,7 @@ if (name === 'dsmemberutil') end(0, 'user is ' + (mac.ssh === 'some and the bot'
 if (name === 'tmutil') {
   if (a[0] === 'isexcluded')
     end(0, a.slice(1).map((p) => (mac.excluded.includes(p) ? '[Excluded]  ' : '[Included]  ') + p).join('\\n'));
-  mac.excluded = [...new Set([...mac.excluded, a.at(-1)])];
+  mac.excluded = mac.excluded.filter((p) => p !== a.at(-1)).concat(a[0] === 'addexclusion' ? [a.at(-1)] : []);
   save();
 }
 if (name === 'pgrep') {
@@ -130,6 +130,8 @@ if (name === 'diskutil') {
     const place = Object.keys(mac.open).find((p) => mac.open[p] === a[1]);
     if (place === undefined) end(1);
     delete mac.open[place];
+    // macOS locks a volume when it closes it.
+    of(a[1]).locked = true;
     rmSync(place + '/.metadata_never_index', { force: true });
     save();
   }
@@ -153,7 +155,7 @@ if (name === 'diskutil') {
   }
   if (a[1] === 'unlockVolume') {
     if (v.key !== readFileSync(0, 'utf8')) end(1);
-    if (a.includes('-verify')) end(0);
+    if (a.includes('-verify')) end(a[4] === v.uuid ? 0 : 1);
     if (!v.locked) end(1);
     v.locked = false;
   }
@@ -211,7 +213,7 @@ exec "$@"`,
   };
   const tools = {
     ...{ DISKUTIL: 'diskutil', SYSADMINCTL: 'sysadminctl', FDESETUP: 'fdesetup' },
-    ...{ LAUNCHCTL: 'launchctl', MOUNT: 'mount', MDUTIL: 'mdutil', PGREP: 'pgrep' },
+    ...{ LAUNCHCTL: 'launchctl', MOUNT: 'mount', PGREP: 'pgrep' },
     ...{ ID: 'id', DSCL: 'dscl', MEMBER: 'dsmemberutil', TMUTIL: 'tmutil', CHOWN: 'chown' },
   };
   for (const [variable, name] of Object.entries(tools))
