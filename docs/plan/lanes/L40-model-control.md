@@ -97,17 +97,21 @@ interface ModelChoice {
 
 ```ts
 type Strength = 'small' | 'middle' | 'strong' | 'top';
-interface Candidate { ref: ModelRef; vendor: string; family: string | null; strength: Strength; isPlan: boolean;
-  price: { input: number; cached: number; output: number } | null; usable: boolean; until?: number; isAllowed: boolean }
+interface Candidate { ref: ModelRef; vendor: string; strength: Strength; isPlan: boolean;     // only what may be taken
+  price: { input: number; cached: number; output: number } | null;
+  out: { why: Skipped['why']; detail: string; until?: number } | null }                       // null: it would answer
 interface Facts { kind: 'talk' | 'part' | 'background' | 'write_out' | 'automation'; ask: Ask; wish?: Strength;
-  isTainted: boolean; last: { ref: ModelRef; strength: Strength; at: number; tokens: number } | null;
-  above?: { ref: ModelRef; strength: Strength }; isCareful: boolean; leftMicro: number | null; now: number }
-decide(f: Facts, all: readonly Candidate[], first: string | null): { chain: ModelRef[]; strength: Strength; why: Why } | null
+  isTainted: boolean; last: { ref: ModelRef; vendor: string; strength: Strength; at: number; tokens: number } | null;
+  above?: { mayHave: Strength; strength: Strength; vendor: string; price: Candidate['price'] }; isCareful: boolean; leftMicro: number | null; now: number }
+decide(f: Facts, all: readonly Candidate[], first: string | null): Decision | null
 ```
 
-`ask.ts` reads the owner's words into `Ask`; `strengths.ts` gives each model its strength; `facts.ts` reads the rest from
-the store. `models/every-model.ts` says whether `everyModel` of an entry covers a model; the policy filter of L04 asks it at
-every request. The registry `registerPlanDoor(door: PlanDoor)` is filled by L39 and L32:
+`Decision` holds the `chain`, the `strength`, the `cause`, whether money or a model that is out changed it, and the `work`
+that was asked for. `ask.ts` reads the owner's words into `Ask`; `automatic-facts.ts` reads the rest from the store;
+`automatic-words.ts` makes the line; `bounds.ts` keeps what the owner allows. `models/families.ts` gives each model its
+strength. The routes are in `picker-routes.ts`: `picker.ts` draws the groups, `allow.ts` the entry for the signature,
+`sign-ins.ts` the doors. `models/every-model.ts` says whether `everyModel` of an entry covers a model; the policy filter of L04 asks it at
+every request. The registry `registerPlanDoor(door: PlanDoor)` (`models/plan-door.ts`) is filled by L39 and L32:
 
 ```ts
 type PlanSignIn =
@@ -118,6 +122,7 @@ interface PlanDoor {
   runtime: PlanRuntime;
   /** The program of the vendor, whoever is signed in. */
   program(): { step: 'not_installed' | 'installing' | 'ready' | 'failed'; reason?: string };
+  install(): void;                           // begins to install it, and returns at once
   signIn(profile: string): PlanSignIn;
   start(profile: string): Promise<void>;     // installs if need be; the state is read again afterwards
   cancel(profile: string): Promise<void>;    // gives up one that waits
@@ -128,6 +133,10 @@ interface PlanDoor {
   training: { ask: string; where: string };  // what the owner confirms before private content goes there, and where it is set
 }
 ```
+
+A context or an output limit that a program does not tell is a cautious number of ours for the class of the model, and the
+model says so (`assumed`). One slug is one place: a plan of a company whose key stands already gets a slug of its own, so
+a runtime reads it from the `accounts` row and never from a constant.
 
 **Where each choice stands.** Each place has one, so nothing has to be kept in step.
 

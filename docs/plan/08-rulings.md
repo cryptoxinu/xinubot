@@ -7046,7 +7046,7 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    | b | The run is a part of the work that a bot handed on | what the bot asked for, by point 6 | it is a part of the work |
    | c | Work in the background; an automation | small; middle | |
    | d | Writing to other people | strong | it writes in your name |
-   | e | The owner asks for care or speed: "think hard", "take your time"; "quick question" | strong; small | |
+   | e | The owner asks for care or speed: "think hard", "take your time"; "quick question" | strong, or `top` where the owner has allowed Automatic one; small | you asked for care; for a quick answer |
    | f | A greeting, a thank-you, a sum, a time, one word to translate | small | it is a quick question |
    | g | Three or more things asked for in a list, or a word for hard work: compare, plan, analyse, debug, review | strong | this is hard work |
    | h | A short message (at most 120 characters) within 30 minutes of an answer to hard work | strong | it goes on with hard work |
@@ -7083,7 +7083,7 @@ signed entry of a space, the spending limits, the hops between sign-ins.
    that shorter chain answers, the run ends with a plain sentence and the next message is decided anew.
 8. **What the owner sees.** Under an answer that Automatic gave, one quiet line made by code: "Opus 5.6, because this is
    hard work". When another one had to answer, the same line says why and until when. It is stored with the message
-   (`messages.answered_by`, metadata). No card and no notice is made for it. A fixed choice has no such line; its name
+   (`messages.answered_by`, metadata); of several messages of one run the last one shows it. No card and no notice is made for it. A fixed choice has no such line; its name
    stands in the head of the talk.
 9. **"Use Opus for this" always wins** over Automatic, its list and "careful from", and over any choice at a wider place.
    It holds for that message. Said alone it holds for the talk. A name that fits several versions of one family means the

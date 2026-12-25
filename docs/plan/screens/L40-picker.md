@@ -79,7 +79,8 @@ those in use.
   put in place), then the sign-in: a button "Sign in"; while it waits the address as a button and the one-time code in large
   letters with "Copy", and "Give up"; then "Signed in", the plan and the masked address; or lost since when, with "Sign in
   again". After it the one question about training, in the words of the door and with the exact place of the setting, and
-  one signature. Until that is given only public things go there, and the row says so.
+  one signature. Until that is given only public things go there, and the row says so. The same page asks whether paid extra
+  use is switched off in that account (`extraUseAsk`), as only the owner can see that; without a yes the plan answers nothing.
 - *What a plan is for:* one line, "Answers when you write. Timers and routines use another way." What is left of it are the
   numbers of its own program: "62 % left, full again at 18:00". The line of an OpenAI plan adds "shared with ChatGPT".
 - *State:* working, at its limit until, needs a new sign-in, paused, the address does not answer.
@@ -88,7 +89,7 @@ those in use.
 
 ## 4. In the talk
 
-- Under the last message of an answer from Automatic: one quiet line in the small letters, `answeredBy` of the message:
+- Under the last message of a run that Automatic answered, and under no other of the same run: one quiet line in the small letters, `answeredBy` of the message:
   "Opus 5.6, because this is hard work". A tap opens the picker. With a fixed choice there is none.
 - When only small models are left because of money, the line says so: "Haiku 5.5, because today's spending has reached
   $6.00". Under hard work a button stands at its end, "Use the strong model today anyway" (`offer: "strong_today"`,
