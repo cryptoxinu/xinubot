@@ -29,7 +29,7 @@ public struct PolicyRules: Sendable {
       rules: (state.policyRules ?? [:]).sorted { $0.key < $1.key }.map { name, rule in
         let parts = name.split(separator: " ", maxSplits: 1, omittingEmptySubsequences: false)
         return KnownRule(
-          kind: String(parts[0]), key: String(parts[1]), epoch: rule.epoch, revision: rule.revision,
+          kind: String(parts[0]), key: String(parts[1]), epoch: rule.epoch, revision: rule.top,
           digest: rule.digest, removed: rule.removed, closed: rule.closed)
       },
       closed: ones.sorted { $0.key < $1.key }.map { name, one in
@@ -58,26 +58,26 @@ public struct PolicyRules: Sendable {
       if let before, before.digest == signed.digest {
         return before.closed == nil ? .current : .old
       }
-      let isSameEpoch = before?.epoch == signed.epoch
+      // What a bot had that is gone comes from the rule of the whole bot as well.
+      let bot = rule.key.prefix { $0 != "." }
+      let gone = rule.kind == .botPermission ? state.policyRules?["bot_permission \(bot).*"] : nil
+      let all = [before, gone].compactMap(\.self)
       let limit = now.millis - AuthorityVerifier.margin
-      var begun = isSameEpoch ? (before?.begun ?? [:]).filter { $0.value > limit } : [:]
-      var revision = signed.revision ?? 0
-      if let before {
-        guard signed.epoch >= before.epoch else { return .old }
-        if isSameEpoch {
-          if signed.revision == nil {
-            guard begun[signed.digest] == nil, signed.expiresAt > limit else { return .old }
-            revision = before.revision
-          } else {
-            guard revision > before.revision else { return .old }
-          }
-        }
-      }
+      let isNamed = all.contains { $0.begun?[signed.digest] ?? 0 > limit }
+      guard !isNamed, all.allSatisfy({ signed.epoch >= $0.epoch }) else { return .old }
+      let same = all.filter { $0.epoch == signed.epoch }
+      let top = same.map(\.top).max() ?? 0
+      let isNewer = signed.revision.map { $0 > top } ?? (signed.expiresAt > limit)
+      guard same.isEmpty || isNewer else { return .old }
+      let earlier = Self.numbers(rule.earlier, of: rule.kind == .limit, state, now)
+      let floor = earlier?.epoch == signed.epoch ? earlier?.revision ?? 0 : 0
+      let kept = (before?.begun ?? [:]).filter { $0.value > limit }
+      var begun = Self.named(kept, rule.earlier?.bodies ?? [], state, now)
       if signed.revision == nil { begun[signed.digest] = signed.expiresAt }
       state.policyRules = state.policyRules ?? [:]
       state.policyRules?[name] = .init(
-        epoch: signed.epoch, revision: revision, digest: signed.digest,
-        removed: rule.value == .null, begun: begun.isEmpty ? nil : begun)
+        epoch: signed.epoch, revision: signed.revision ?? max(top, floor),
+        digest: signed.digest, removed: rule.value == .null, begun: begun.isEmpty ? nil : begun)
       return .current
     }
   }
@@ -97,28 +97,66 @@ public struct PolicyRules: Sendable {
         return .current
       }
       var rules = state.policyRules ?? [:]
-      if p.kind == .botPermission, p.key.utf8.suffix(2).elementsEqual(".*".utf8) {
+      defer { state.policyRules = rules }
+      let isBot = p.kind == .botPermission && p.key.utf8.suffix(2).elementsEqual(".*".utf8)
+      if isBot {
         // All of a bot at once, so that nobody can take away a single one that holds the bot back.
         let bot = Array(name.dropLast(1).utf8)
         for (name, rule) in rules where !rule.removed && name.utf8.starts(with: bot) {
           rules[name]?.closed = .bot
         }
-        state.policyRules = rules
-        return .current
+        if p.earlier == nil { return .current }
       }
-      if let rule = rules[name] {
-        rules[name]?.closed = rule.closed ?? .rule
-        rules[name]?.removed = false
-      } else {
-        guard rules.values.count(where: { $0.digest.isEmpty }) < Self.mostClosed else {
-          return .refused
+      guard
+        rules[name] != nil || rules.values.count(where: { $0.digest.isEmpty }) < Self.mostClosed
+      else { return .refused }
+      var rule =
+        rules[name]
+        ?? .init(epoch: state.epoch ?? 0, revision: 0, digest: "", removed: false)
+      rule.closed = rule.closed ?? (isBot ? .bot : .rule)
+      rule.removed = isBot
+      let begun = Self.named(rule.begun ?? [:], p.earlier?.bodies ?? [], state, now)
+      rule.begun = begun.isEmpty ? nil : begun
+      if let earlier = Self.numbers(p.earlier, of: p.kind == .limit, state, now),
+        earlier.epoch >= rule.epoch
+      {
+        if earlier.epoch > rule.epoch {
+          (rule.epoch, rule.revision, rule.floor) = (earlier.epoch, 0, nil)
         }
-        rules[name] = .init(
-          epoch: state.epoch ?? 0, revision: 0, digest: "", removed: false, closed: .rule)
+        rule.floor = max(rule.floor ?? 0, earlier.revision)
       }
-      state.policyRules = rules
+      rules[name] = rule
       return .current
     }
+  }
+
+  /// What the daemon says was signed earlier, held to what can be true: under an epoch in which the owner signed
+  /// something, and no version that leaps. So nobody shuts out with it what the owner signs later.
+  private static func numbers(
+    _ earlier: SignedEarlier?, of isLimit: Bool, _ state: HelperState, _ now: Date
+  ) -> (epoch: Int, revision: Int)? {
+    guard let earlier, let own = state.epoch else { return nil }
+    let signed = (state.policyRules ?? [:]).filter { !$0.value.digest.isEmpty }
+    let last = max(own, signed.values.map(\.epoch).max() ?? own)
+    guard earlier.epoch >= own, earlier.epoch <= last else { return nil }
+    let its = signed.filter { !$0.key.hasPrefix("limit ") && $0.value.epoch == earlier.epoch }
+    let newest = its.values.map(\.revision).max() ?? 0
+    let most = isLimit ? now.millis + limitAhead : min(topVersion, newest + versionLeap)
+    return (earlier.epoch, min(earlier.revision, most))
+  }
+
+  /// Adds the bodies that the daemon only names, as long as there is room.
+  private static func named(
+    _ begun: [String: Int], _ bodies: [String], _ state: HelperState, _ now: Date
+  ) -> [String: Int] {
+    var all = begun
+    var room =
+      mostClosed - (state.policyRules ?? [:]).values.reduce(0) { $0 + ($1.begun?.count ?? 0) }
+    for digest in bodies where all[digest] == nil && room > 0 {
+      all[digest] = now.millis + runLife
+      room -= 1
+    }
+    return all
   }
 
   /// Forgets the raises of runs that are long over. The health check calls it.
@@ -149,7 +187,7 @@ public struct PolicyRules: Sendable {
       let known = (state.policyRules ?? [:]).filter {
         !$0.key.hasPrefix("limit ") && $0.value.epoch == signed.epoch
       }
-      let newest = known.values.map(\.revision).max() ?? 0
+      let newest = known.values.map(\.top).max() ?? 0
       let version = signed.revision ?? 0
       return version <= topVersion && version <= newest + versionLeap
     }

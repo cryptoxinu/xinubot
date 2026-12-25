@@ -1,4 +1,11 @@
-import type { JsonObject, PolicyClosed, PolicyKnown, PolicyRule, PolicyVerdict } from '@xinu/proto';
+import type {
+  JsonObject,
+  PolicyClosed,
+  PolicyKnown,
+  PolicyRule,
+  PolicyVerdict,
+  RefusedForGood,
+} from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { withDeadline } from '../clock.ts';
 import { putNotice } from '../engine/health.ts';
@@ -7,12 +14,12 @@ import { XinuError } from '../errors.ts';
 import type { DeviceService } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
 import type { AuditSink, Clock } from '../ports.ts';
-import type { Store, Tx } from '../store/index.ts';
+import type { Row, Store, Tx } from '../store/index.ts';
 import type { PolicyChanges } from './changes.ts';
 import { heardFrom, hostRule, isSilent, missingRules } from './host-view.ts';
 import { findItem, itemsInForce } from './signed-items.ts';
 import type { Grants } from './types.ts';
-import { type Untold, goneSubject, settle, untold } from './untold.ts';
+import { type Untold, goneSubject, refusedIn, settle, untold } from './untold.ts';
 
 const AGAIN_MS = 30_000;
 /** How long the owner waits for it after a signature. A request is answered within 10 seconds in any case. */
@@ -61,6 +68,8 @@ export class HostRules {
   #again: { cancel(): void } | null = null;
   #stopped = false;
   #hasFailed = false;
+  /** That it had forgotten, once in this process. */
+  #hasSaid = false;
 
   constructor(o: HostRulesParts) {
     this.#o = o;
@@ -112,17 +121,26 @@ export class HostRules {
     this.#o.log.error('policy.host_rules', e);
     this.#o.store().tx((t) => t.prepare("UPDATE host_heard SET silent = 1 WHERE by = 'host'").run());
   }
+  /** Whatever happens here, it asks again: each question waits for the one before it, so none may end in an error. */
   #failed(e: unknown): void {
     if (this.#stopped) return;
-    this.#isSilent(e);
     this.#again = this.#o.clock.setTimer(AGAIN_MS, () => void this.ask());
+    try {
+      this.#isSilent(e);
+    } catch (more) {
+      // A full disk. What waits for Xinu Host is refused by its rows until it has answered.
+      this.#o.log.error('policy.host_rules', more);
+    }
   }
 
   async #ask(host: PolicyHost): Promise<void> {
     const store = this.#o.store();
     const hasForgotten = store.readTx(heardFrom) === null && !(await host.known()).remembers;
+    const waiting = store.readTx(untold);
+    // Before the first word: from then on it remembers something, and a kill would leave nobody who says it.
+    if (hasForgotten && waiting.length > 0) this.#hasForgotten();
     const answers = new Map<string, Verdict>();
-    for (const one of store.readTx(untold)) {
+    for (const one of waiting) {
       const verdict = await verdictOf(host, one).catch((e: unknown) => {
         if (isLost(e)) throw e;
         this.#o.log.error('policy.rule_refused', e);
@@ -138,7 +156,6 @@ export class HostRules {
     const isTaken = store.tx((t) => {
       // A change that came meanwhile is newer than this answer, and asks for itself.
       if (untold(t).some(({ id }) => !answers.has(id))) return false;
-      if (hasForgotten && known.rules.length + known.closed.length > 0) this.#hasForgotten(t);
       this.#take(t, known);
       this.#endFolders(t, known);
       this.#putDenials(t, known);
@@ -160,12 +177,15 @@ export class HostRules {
     for (const { kind, key, epoch, revision, digest, removed, closed = null } of rules)
       put.run([kind, key, epoch, revision, digest, removed ? 1 : 0, closed]);
     t.prepare('DELETE FROM host_closed').run();
-    const close = t.prepare('INSERT INTO host_closed (kind, key, taken) VALUES (?, ?, ?)');
-    for (const { kind, key } of closed) close.run([kind, key, 1]);
-    // What it would not keep is not said again before something else has changed.
-    for (const { say } of untold(t))
-      if ('closed' in say && (say.closed.kind === 'folder' || say.closed.kind === 'denial'))
-        close.run([say.closed.kind, say.closed.key, 0]);
+    const close = t.prepare('INSERT INTO host_closed (kind, key, taken, value) VALUES (?, ?, ?, ?)');
+    for (const { kind, key, value } of closed)
+      close.run([kind, key, 1, value === undefined ? null : canonicalJson({ ...value })]);
+    // What it would not keep, and what nobody can read, is not said again before something else has changed.
+    const others = (kind: string, rows: string): string =>
+      `INSERT INTO host_closed (kind, key, taken) SELECT '${kind}', id, 0 FROM ${rows}
+         AND id NOT IN (SELECT key FROM host_closed WHERE kind = '${kind}')`;
+    t.prepare(others('folder', 'folders WHERE revoked_at IS NOT NULL')).run();
+    t.prepare(others('denial', 'denials WHERE true')).run();
     t.prepare(
       `INSERT INTO host_heard (id, by, silent) VALUES (1, 'host', 0)
        ON CONFLICT DO UPDATE SET by = excluded.by, silent = 0`,
@@ -201,30 +221,39 @@ export class HostRules {
       this.#refuse(t, { refused: 'old', kind, key });
     }
   }
-  /** A "Never" whose row is gone is written again, so that it holds and the owner can take it back. Whom it is about is gone. */
+  /**
+   * A "Never" whose row is gone, or says something else, is written again, so that it holds and the owner can take it
+   * back. Whom it is about is gone.
+   */
   #putDenials(t: Tx, { closed }: PolicyKnown): void {
-    const there = idsOf(t, 'SELECT id FROM denials');
+    const find = t.prepare('SELECT * FROM denials WHERE id = ?');
     for (const { kind, key, value } of closed) {
-      if (kind !== 'denial' || value === undefined || there.has(key)) continue;
+      if (kind !== 'denial' || value === undefined) continue;
+      const row = find.get([key]);
+      if (row !== undefined && isRefusal(row, value)) continue;
+      const { tool, operation, bot = null } = value;
       t.prepare(
-        `INSERT INTO denials (id, tool, operation, subject, bot, reason, created_at) VALUES (?, ?, ?, ?, ?, 'never', ?)`,
-      ).run([
-        ...[key, value.tool, value.operation, goneSubject(value.subjectSha256), value.bot ?? null],
-        this.#o.clock.now(),
-      ]);
-      this.#refuse(t, { refused: 'missing', kind, key });
+        `INSERT INTO denials (id, tool, operation, subject, bot, reason, created_at) VALUES (?, ?, ?, ?, ?, 'never', ?)
+         ON CONFLICT (id) DO UPDATE SET tool = excluded.tool, operation = excluded.operation,
+           subject = excluded.subject, bot = excluded.bot`,
+      ).run([key, tool, operation, goneSubject(value.subjectSha256), bot, this.#o.clock.now()]);
+      this.#refuse(t, { refused: row === undefined ? 'missing' : 'changed', kind, key });
     }
   }
 
   /** It knows the owner's keys and no rule, as after an older version of it. What was taken back until now it cannot say. */
-  #hasForgotten(t: Tx): void {
-    this.#o.audit.append(t, { kind: 'policy', body: { hostForgot: true } });
-    putNotice(t, {
-      code: 'rules_told_anew',
-      text:
-        'Xinu Host remembered none of your rules, as after going back to an older version, and has taken them as they ' +
-        'are here. Look through "Rules and grants" once: what you took away before is not checked against its memory.',
+  #hasForgotten(): void {
+    if (this.#hasSaid) return;
+    this.#o.store().tx((t) => {
+      this.#o.audit.append(t, { kind: 'policy', body: { hostForgot: true } });
+      putNotice(t, {
+        code: 'rules_told_anew',
+        text:
+          'Xinu Host remembered none of your rules, as after going back to an older version, and takes them as they ' +
+          'are here. Look through "Rules and grants" once: what you took away before is not checked against its memory.',
+      });
     });
+    this.#hasSaid = true;
   }
 
   /** One row for each rule that is not in the database as the owner signed it last. */
@@ -251,8 +280,8 @@ export class HostRules {
  * that it was saved. The same request may come again, and is answered when it does count. What only takes away holds.
  */
 export function requireCounts(r: Reader, rules: readonly string[]): void {
-  // Before it has answered at all, only what takes away is taken, and nothing that gives counts.
-  if (heardFrom(r) !== 'host') return;
+  if (heardFrom(r) === 'nobody') return;
+  // Also when it has not answered at all since the start.
   const isLate = isSilent(r);
   const waits = r.prepare(
     `SELECT 1 AS n FROM policy_items WHERE kind = ? AND key = ? AND state = 'pending' AND signature IS NOT NULL
@@ -261,7 +290,8 @@ export function requireCounts(r: Reader, rules: readonly string[]): void {
   for (const name of rules) {
     const [kind, key] = [name.slice(0, name.indexOf(' ')), name.slice(name.indexOf(' ') + 1)];
     const item = kind === 'denial' ? null : findItem(r, kind, key);
-    const isRefused = !isLate && waits.get([kind, key, kind, key]) !== undefined;
+    // Without a row to look at, what waits is a "Never" that still refuses.
+    const isRefused = (!isLate || kind === 'denial') && waits.get([kind, key, kind, key]) !== undefined;
     if (!isRefused && item?.waits !== true && item?.trust !== 'unheard' && item?.trust !== 'old') continue;
     if (isLate)
       throw new XinuError('timeout', 'Xinu Host has not answered yet. This counts as soon as it has.');
@@ -270,6 +300,15 @@ export function requireCounts(r: Reader, rules: readonly string[]): void {
       'Xinu Host does not take a signature of this device yet, so this does not count. Try again in a minute.',
       { reason: 'not_confirmed' },
     );
+  }
+}
+
+/** Whether this row refuses what Xinu Host keeps under its id. One that nobody can read does not. */
+function isRefusal(row: Row, value: RefusedForGood): boolean {
+  try {
+    return canonicalJson({ ...refusedIn(row) }) === canonicalJson({ ...value });
+  } catch {
+    return false;
   }
 }
 

@@ -1,7 +1,7 @@
 import type { DaemonModule, Host } from '../../host.ts';
 import { mountPurge } from '../../gateway/routes/memory.ts';
 import { idMaker } from '../../ids.ts';
-import { blankDenial } from '../../policy/index.ts';
+import { blankDenial, purgeRule } from '../../policy/index.ts';
 import type { DataDir } from '../../store/datadir.ts';
 import { forget } from '../../vault/items.ts';
 import { DataPurger } from './purger.ts';
@@ -44,6 +44,7 @@ export function purgeModule(o: { dir: DataDir }): DaemonModule {
           contact: (t, account, handle) => h.port('contactsSent').purge(t, account, handle),
           grant: (t, id) => h.port('grants').revoke(t, id, 'purged'),
           denial: blankDenial,
+          rule: purgeRule,
           vaultItem: (t, item) =>
             void forget(t, item, {
               ...{ audit: h.port('auditLog'), clock: h.clock },

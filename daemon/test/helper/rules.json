@@ -1,19 +1,24 @@
 {
-  "about": "Made by make-rules-script.ts. One script of signed rules for Xinu Host and for its twin in the tests of the daemon. Each case begins with a memory that knows the two keys. `at`: milliseconds after the start, from this step on.",
+  "about": "Made by make-rules-script.ts. One script of signed rules for Xinu Host and for its twin in the tests of the daemon. Each case begins with a memory that knows the two keys. `at`: milliseconds after the start, from this step on. `learns`: from this step on it knows the key `late` too.",
   "start": 1800000000000,
   "epoch": 7,
   "keys": [
     {
       "deviceId": "dev_01JZ0000000000000000000000",
-      "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-      "pub": "BBXFmuBD_-7sWTV3iapJERCWA_rkqmYA-8gf720KFPCQf-M_eYWB0NFISprp8sgRmkyp-GXkGup8D-7eZk1PTVg"
+      "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+      "pub": "BGad6p1Syz0qhZMg2aHg5Q2_SvRtCk3dD473KLfrKpTEKy2AmBnayBbi15GO-ltoWEe45nnY45kWrFrn9taQf_4"
     },
     {
       "deviceId": "dev_01JZ0000000000000000000001",
-      "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU",
-      "pub": "BMsxV_D3bXiGK3EreCiOimdiOybTq7ODUCKollT9n-x2nE2TaaN8Do63QBF0leDb7-5oo2yIS_bq8ko5wHDmyxA"
+      "keyId": "g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU",
+      "pub": "BF-dRoZEQWDQniCnjDW470RwLTUpGnvJPN4ohvqFYa9UkMW4It12NLTO6gK9CQUtxSTlDUf34dezW8dcEmBucOE"
     }
   ],
+  "late": {
+    "deviceId": "dev_01JZ0000000000000000000002",
+    "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+    "pub": "BCzAprzUdlYmyHk1xzjP9WXDM4-LmNh0xWeGBgHW3i-f1aMk6DdrZSp61lDFA56dJ726MTSxeC_dF2okrR1PE4c"
+  },
   "cases": [
     {
       "name": "the newest counts, and again",
@@ -26,8 +31,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n1\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "me4uJu6v06JO2oU6N_Pa1G2yoSJloaCot68PLMZjsysBBuVxWeW8siqEbihpEMfJzkMrXskUXO37hVxXrIPaLQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "PmRdT9zjfc8pL2Jdrq-Em9k3WsJ7MuFxhqIwIj1_Kv1tyHhUKG5V6VDeoOB-1hU2bPNUQ50fhYXm-bB1GP0vYQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -58,8 +63,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n1\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "me4uJu6v06JO2oU6N_Pa1G2yoSJloaCot68PLMZjsysBBuVxWeW8siqEbihpEMfJzkMrXskUXO37hVxXrIPaLQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "PmRdT9zjfc8pL2Jdrq-Em9k3WsJ7MuFxhqIwIj1_Kv1tyHhUKG5V6VDeoOB-1hU2bPNUQ50fhYXm-bB1GP0vYQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -90,8 +95,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n2\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "8bctqWsEEnG0xbrZWD6E5NyB0VOUelUnKHPoOV0IYA-dDx4usuLm9ODVNdy1-OEyeS7vMjuQGYT7ZXkbKacilw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "s7vc_CwXo1Js8K09g1zTpufevVE8mzmCc23raSkZVOPSHVoYGN2yh6Olq7mDz_1c1459b4ToW-1Wp8iaR0dEfA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -122,8 +127,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n2\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "8bctqWsEEnG0xbrZWD6E5NyB0VOUelUnKHPoOV0IYA-dDx4usuLm9ODVNdy1-OEyeS7vMjuQGYT7ZXkbKacilw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "s7vc_CwXo1Js8K09g1zTpufevVE8mzmCc23raSkZVOPSHVoYGN2yh6Olq7mDz_1c1459b4ToW-1Wp8iaR0dEfA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -154,8 +159,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n1\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "me4uJu6v06JO2oU6N_Pa1G2yoSJloaCot68PLMZjsysBBuVxWeW8siqEbihpEMfJzkMrXskUXO37hVxXrIPaLQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "PmRdT9zjfc8pL2Jdrq-Em9k3WsJ7MuFxhqIwIj1_Kv1tyHhUKG5V6VDeoOB-1hU2bPNUQ50fhYXm-bB1GP0vYQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -191,8 +196,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n3\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "JCAwRdn7qwK_1UKXPUAtpmPqXar65b4EWE9HJbrsXTh2IfXjOuafDwZioQXnVX-M_We86sG9EoZjxCRqRQPCDw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "FE6wGQCihVzwUq7wSXmpCdPt1A2e_x6EHoYGtMvmkX91Q38JfL8uuc61k8lMR7T7OWXgiUAilHimgC5sjz_GSg"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -223,8 +228,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n4\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "KObQRt3TU-qhWVeQcBDV-dO0Uc77zQaFbVyy7Nsz5Jq5vwI0EsI5AbzZJnY-eHBsS9mNsHn_Was4XniMMVj8uA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "jmb-Ixlhtew6b-kfhIiplUQd8Pc2Vxh9Ub5Z6rqO9qiWPEBqYnO8oQas_3U1_KIaIlOCqe6e2uVbHT_g1YOrVQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -260,8 +265,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n5\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "VEMaBiqydD8JDCtsnjeTdMZDjJ6EnuvyDiJoL7ecmpG1v6MReLoThuKUieDOmeWRdSYULQZN8gXWR-wog5U9nA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "3i8bzVOvQNi3H2sglDKA8hczXekt0EgSqOrujOUFhzm_wxj4gQHYoENCSAX7oCaJ0kv7CCSvyVc9eiRu4apl3w"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -292,8 +297,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"d39c10fe6848a888fdaee899d8f7403f371bf8c98cb3fe7438a8c7305323a78d\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n6\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "ib5t-IjKUlWJSQFUU0gKKwLpAjZqM-yUE3qD6C4a_WY1lbt6TQDuylEz1-v-ADsz5DB_I5v8EzNkLE5vxhRbhw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "Ds58TOIMQ3pOvMs3IYnyy2s6UBqJSh6NSrlzokTBtCCKmuTv4_lEecmcdSgVhTk4hd09wH0K3WHUfXWG3vg6vw"
             },
             "diff": "thing_setting */*/mail.send: not set -> not set (loosens)"
           },
@@ -324,8 +329,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n5\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "VEMaBiqydD8JDCtsnjeTdMZDjJ6EnuvyDiJoL7ecmpG1v6MReLoThuKUieDOmeWRdSYULQZN8gXWR-wog5U9nA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "3i8bzVOvQNi3H2sglDKA8hczXekt0EgSqOrujOUFhzm_wxj4gQHYoENCSAX7oCaJ0kv7CCSvyVc9eiRu4apl3w"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -356,8 +361,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n7\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "9yBj3BHBSmiSM3E2nGGGQq2as3HUUE4SFE-15eQOPwM8lKR6GL1kbkN9BSnTYKAqYx8DIfH3EFAAj12SlbT_dA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "5seyGSDi6u4L8SjK1GsHNSp_RJaxSvt1medh7x7odmXejEAQF-ADqP3K2eVV3k2GYU6wxkaAjRsz6MNfhFOEYg"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -393,8 +398,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n8\",\"pendingId\":\"prp_1\",\"policyVersion\":50,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "-6Kk3pL-S7IF2cdWFkohAkLKYsSffy6_Nb3yNKdYiVeQNP6CA1xmT4elQ1c8_RCFiYdjEY5gjIv3UNdwBzLoDA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "vH8pYbM7tYy2lMPKWWAZ7NbHYMrxb9qZLkLdGMI3BkWxF8g986I8SGDyevbnRwmwkGfywSGS1L5aLvAw9lPRPw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -425,8 +430,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":1800000000,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n9\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "3E9LVxvvN32jT5EnIXwN1OuChG8fHKQ2TMsm6S2OSdv7BcQJVae40svCZZ45I5lQpXR9coz5-UyrN6RVo9Fd_Q"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "WdXFD9HtKaZ9-nAB4bdgonlbCNB6i30tbGpPgMX2Q3Sl41udpl39uOTSeFiPP16MQRi1g4Bj1i0CI8LKzMejDg"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -457,8 +462,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n10\",\"pendingId\":\"prp_1\",\"policyVersion\":60,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "5sHmsWby2zT_vvs-t1pB0FHfvS6H9IyAa2IpBeYkWTzr33uIx8_0VZ6FESGiEdyh_SCAOSL89_gkK6TnFmJGcA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "yrwF_rwz2P6IB7PVcS28NePyNECt9r5QEJr3jCijkt3XD9SJVS60RanlRVodP5hh2ugfxK7WcQatY1Pfc10h2Q"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -489,8 +494,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":6,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n11\",\"pendingId\":\"prp_1\",\"policyVersion\":60,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "zbTudxp4FKDOhh94eC_w4ZYSmFLZAlH1P-QoBSvXFV1l8qJTgiTZQB3QOr0P0GJ4Tp3NAGyD9yrhw23j5G3kDg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "tfO9-QbSqpJwx7WjEL94pzbKmapxbF2XxsyXm3meQPhNvKKmJe_95wARcFWnZ_FuuOx9Txra97R2XFof6AwsJw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -521,8 +526,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":1800172800,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n12\",\"pendingId\":\"prp_1\",\"policyVersion\":60,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "HjWFST4ZIcmdTCw0Azm9XBbG6X6y2c0IHUYP4OlOTl_ogxAm4KJ9n7R-7QvNcDprJ85-3WQuKBcZE1NcxS-qEA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "5DQAaDDQXvhhJ12hlQv40uBGeqrlE0pojdlfiQZXm3Q9r7oVBPWydTMlYuQNGB64WZoRJhQAL3P_1vYtcPkGyQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -560,8 +565,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n13\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "DJ11Y-zNyDi4u6OJXQAaAAohheJGIZaUt3biK3ouqL80JYj1HJowBs2TI1LCdIRwoEqrTxMAs5AYgqi9JsPXQg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "kT-h_xIcPhoynczeM_aiDFJZT0hmUp551sMZPwHlHcICX0PUagFGJ9y6A-LYzRKL-LbHroXRez16kH3Msx3G7g"
             }
           },
           "verdict": "current",
@@ -593,8 +598,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":10,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n14\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "_ufo8_da0lBSsFNTLWkxYnpqnfIy8AeDJEw44naL19dWF2hzu8ey3YZPDp9htxj0sZSw_wj5V-WBahZsokt19Q"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "UaJQ7UYNLURmVBgyt7PGgP934IEHqzmjqJqG86mWmqAF8eMnxdZVM5OhojOibE6bX9m6R5BCDBKyR1dGGW7JXA"
             }
           },
           "verdict": "current",
@@ -626,8 +631,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n13\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "DJ11Y-zNyDi4u6OJXQAaAAohheJGIZaUt3biK3ouqL80JYj1HJowBs2TI1LCdIRwoEqrTxMAs5AYgqi9JsPXQg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "kT-h_xIcPhoynczeM_aiDFJZT0hmUp551sMZPwHlHcICX0PUagFGJ9y6A-LYzRKL-LbHroXRez16kH3Msx3G7g"
             }
           },
           "verdict": "old",
@@ -659,8 +664,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":10,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n14\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "_ufo8_da0lBSsFNTLWkxYnpqnfIy8AeDJEw44naL19dWF2hzu8ey3YZPDp9htxj0sZSw_wj5V-WBahZsokt19Q"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "UaJQ7UYNLURmVBgyt7PGgP934IEHqzmjqJqG86mWmqAF8eMnxdZVM5OhojOibE6bX9m6R5BCDBKyR1dGGW7JXA"
             }
           },
           "verdict": "current",
@@ -692,8 +697,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":70,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n15\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "lMJt1gmoYgBI0OnFUvjFiMJogI6N_OmuuJ_6r8_Pv0EvlsRPt65YXTbk8q0XB3ZYMjCVl1CU2XLjclC3BXW69g"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "IpGnGx_WDUaSnMYpoT_PCqISQdt6TFiMI7SjGzeFQfw04tBK790obVPvmhIAYgCERKoIqr6VfBWN6aKwUO2GWw"
             }
           },
           "verdict": "old",
@@ -725,8 +730,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060002,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n16\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "DC0gr88nOpUvAh8XMFaLFxoH-5JIeGgjGG8shgFY6xYGjPZiz_fZ-nMWeUdzS3oZPZRH-GKSxYU3m7jLwKhjLg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "jaTAa9Fh2W6UA5d-tG2TUJ3zHr2AGB1z1qsX7D-uzelI34M7xmVOMpILl43w3B7b-HIjlkvLcr-YYRILV889Gg"
             }
           },
           "verdict": "refused",
@@ -758,8 +763,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060002,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n17\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "GhZtyXVowPuTD9M2J8s_Sg-tC1kgrknToRmsIB53-a6rfW_D5MIdyr362pHukTgn0fsu7PyeI6seENREjm5YLA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "4h11IqDPM8sVtHvDdUREyxIbaWpIapc_plyY5S7mdr1spwpZNf9MXlK5o4R0NUqWx4wLz97g3OGihCuf5p8MHQ"
             }
           },
           "verdict": "refused",
@@ -791,8 +796,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000900001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n18\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "RLOt6cTWRmerQMAjo7tHBnImFMCaAH6yZVEva7IvPX4hBF8884ZpfMbK66fE1FNcGToR5J-v06rxvithrKu0hw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "z6pILR751R2pLpppuujN8bljyhPJnpD1S0MIm_WazpVuwGAdcPaoTKkgt1vgZ5doS16mgQ35YrgeVt2S947KPw"
             }
           },
           "verdict": "refused",
@@ -824,8 +829,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1831536000000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n19\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "aFHJhFYq3z6HqL-mFER2HurJwmfk6heVm8Kn-7IWQbIW1H4FIBSWlh5HS0bojKn_X56H6_Z-Lypr7Jo0SncY9Q"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "mlu3FESG5JJ7DmYOjP5jwO7KuhQyCWdfKItNc9ZWfcw0jFCmLaZ7io1PgT7DIoM012QeIUOHyun-WYValPVXsg"
             }
           },
           "verdict": "refused",
@@ -857,8 +862,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":5,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000900000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n20\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "R3iOsbvhUEIaZnMI12bkDz9tpqRgrcFjhcZ2aLC1V4yn9MTBZCvnq0Bn6uaTyazMXZNhY3-sb9Ao5B0Pwu0Q2w"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "wsX35u96l6ICOTKjBbiYjfTtzxh-f5r9ncmJBB73sS1f8TWT4lBjVtp6Dq8Yo1EBVf1KxjMLO3onl4rz032Qdg"
             }
           },
           "verdict": "current",
@@ -895,8 +900,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"run\",\"nonce\":\"n21\",\"runId\":\"run_1\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "E3s_mIOwcpix-1GqR0vJKbWNGIpC8DFhrEjEmU6wRo99rMHEJ6vxbZb-Sff-7ieXoYRVRsZEtPqsySshIOHiaw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "F4D8EUf39OG51M0D1eGU1fZbR9SD0UY5Ixmh08UcqjVEFs1h2NqYr3PPMyG4leQX2ngbN83k98pA1cc2oLf7Eg"
             }
           },
           "verdict": "current",
@@ -929,8 +934,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"run\",\"nonce\":\"n21\",\"runId\":\"run_1\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "E3s_mIOwcpix-1GqR0vJKbWNGIpC8DFhrEjEmU6wRo99rMHEJ6vxbZb-Sff-7ieXoYRVRsZEtPqsySshIOHiaw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "F4D8EUf39OG51M0D1eGU1fZbR9SD0UY5Ixmh08UcqjVEFs1h2NqYr3PPMyG4leQX2ngbN83k98pA1cc2oLf7Eg"
             }
           },
           "verdict": "current",
@@ -963,8 +968,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":50,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"run\",\"nonce\":\"n21\",\"runId\":\"run_1\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "E3s_mIOwcpix-1GqR0vJKbWNGIpC8DFhrEjEmU6wRo99rMHEJ6vxbZb-Sff-7ieXoYRVRsZEtPqsySshIOHiaw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "F4D8EUf39OG51M0D1eGU1fZbR9SD0UY5Ixmh08UcqjVEFs1h2NqYr3PPMyG4leQX2ngbN83k98pA1cc2oLf7Eg"
             }
           },
           "verdict": "refused",
@@ -997,8 +1002,8 @@
             },
             "signed": {
               "body": "{\"ceilingMicro\":60,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1802678460000,\"kind\":\"limit\",\"limit\":\"run\",\"nonce\":\"n22\",\"runId\":\"run_1\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "CaIy5ZeQiX-xy9vsGwPKcUobcQCl1eVLrQ5shX3pi76z0ptMlxCx_Jarbv8miqR6tXlhWfloXaqXNFzMlpKI7Q"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "fOCfArWNRpcKDvjDs8dkQjATvZKBGmYJeEpsklhz12UJ2WJ6M675TnASD5qChvPYrlzdhwMXjLaUsgZ_W3MB8w"
             }
           },
           "verdict": "current",
@@ -1036,8 +1041,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n23\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "qI9gej_OZiZpEaCWDzSqurjYeu23CTAvPJ30Bouo07qcAcMjLCzBBlbRAqXHOKKcSHDn3fzRZHqvVAo0athMbg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "fOcEr0VoVSW20APsWpOZZntDAkNu7NZ8guaNsxuGSiHZZa_wtrXuS1yms3KcbWaudJm0150QTGikA8Fp43m7OA"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1071,8 +1076,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n23\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "qI9gej_OZiZpEaCWDzSqurjYeu23CTAvPJ30Bouo07qcAcMjLCzBBlbRAqXHOKKcSHDn3fzRZHqvVAo0athMbg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "fOcEr0VoVSW20APsWpOZZntDAkNu7NZ8guaNsxuGSiHZZa_wtrXuS1yms3KcbWaudJm0150QTGikA8Fp43m7OA"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1106,8 +1111,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"5fce2783cb0f12696d3ce1136f87c26c3cab57ee5128dc01ba05aca0c5d75fc8\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"proposal\",\"nonce\":\"n24\",\"proposalId\":\"prp_b\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "C7Z511zKxRpSbLM64BNWrKU__tlEueXJGCVlJApcs7WJjFpGanDikBLZpdS1tYFEDv1yy20U5geoxhiE44dETA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "EB6YLi8kwxhfyPZPH91cjxAz1YjxKEJExH7nlItWsMFH4NBN7YuAzuOp5lLb7LNKf1t3ys7MIuwgeOohnW5_kw"
             },
             "diff": "b\nthing_setting skill:shared/notes: not set -> {\"digest\":\"b\",\"enabled\":true} (loosens)"
           },
@@ -1141,8 +1146,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n23\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "qI9gej_OZiZpEaCWDzSqurjYeu23CTAvPJ30Bouo07qcAcMjLCzBBlbRAqXHOKKcSHDn3fzRZHqvVAo0athMbg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "fOcEr0VoVSW20APsWpOZZntDAkNu7NZ8guaNsxuGSiHZZa_wtrXuS1yms3KcbWaudJm0150QTGikA8Fp43m7OA"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1173,8 +1178,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"e4257fc5f538dcedd5bd0cbd26de33640c8f786c23675a110d61470d5be92dc9\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n25\",\"pendingId\":\"prp_1\",\"policyVersion\":8,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "TjWFQCNCYw1iJChWZY9BAn7i3J9ZOVK0es_ESgvGyT8ZrbZEMc_HfaLhRib4OKZNGfuG45Ehag6Z2zhfTDmpDg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "ufHwy6vjslwHSEACrWafCqZzJqMDKeB-NKZgntDSjI8eW4lnEV4NRzZwG5WEnGrCCIY8ZSpA-McWGwxj30E0FQ"
             },
             "diff": "thing_setting skill:shared/notes: not set -> not set (loosens)"
           },
@@ -1208,8 +1213,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"5fce2783cb0f12696d3ce1136f87c26c3cab57ee5128dc01ba05aca0c5d75fc8\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"proposal\",\"nonce\":\"n24\",\"proposalId\":\"prp_b\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "C7Z511zKxRpSbLM64BNWrKU__tlEueXJGCVlJApcs7WJjFpGanDikBLZpdS1tYFEDv1yy20U5geoxhiE44dETA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "EB6YLi8kwxhfyPZPH91cjxAz1YjxKEJExH7nlItWsMFH4NBN7YuAzuOp5lLb7LNKf1t3ys7MIuwgeOohnW5_kw"
             },
             "diff": "b\nthing_setting skill:shared/notes: not set -> {\"digest\":\"b\",\"enabled\":true} (loosens)"
           },
@@ -1243,8 +1248,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"1a3aacbf1428a6099fb57dc73a219cca0c028a3a0ce4f89ec9963de4e28e1651\",\"epoch\":7,\"expiresAt\":1799827200000,\"kind\":\"proposal\",\"nonce\":\"n26\",\"proposalId\":\"prp_c\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "RFm_5aGVcgwOEGO6gcmdNY4B3d0yU_JLetGOTWZUwbfjjYJBOQv1MvMXuq9tivEc9BZn4Adwg38B_nfO3vYdDA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "_7NhoqVGUokFaYsv0VUrxMlnV6KDb5y-7hFm4cJbt7nH3R-ENl1BEfQJbec7aZFetjaMok5eLlMWpVWWwHQwLg"
             },
             "diff": "c\nthing_setting skill:shared/notes: not set -> {\"digest\":\"c\",\"enabled\":true} (loosens)"
           },
@@ -1278,8 +1283,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"345bcb09fb78e6b78d711542fa4e41bb22cfeffda4e0eea94b4a5f64215a072d\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n27\",\"proposalId\":\"prp_d\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "KcB78mUQWMJJp4v3-Ex7H9cWyBgPBTqIjKFnMDBxUcLtnwZYQp8QeF_eioJ0zFejYsVRY43sOQjl4r1r2MsZoA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "mjdOiZ9VJrjOUE8v9OAtiCtrIjG0Ray5e_7oSEDnUSAtQWSDL_3jzlxD_353zzc9P1bK9ZRLHEEUTdWeSFAxuQ"
             },
             "diff": "d\nthing_setting skill:shared/notes: not set -> {\"digest\":\"d\",\"enabled\":true} (loosens)"
           },
@@ -1310,8 +1315,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"e4257fc5f538dcedd5bd0cbd26de33640c8f786c23675a110d61470d5be92dc9\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n28\",\"pendingId\":\"prp_1\",\"policyVersion\":8,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "KQXqCixs3yho93pPlLcbMqE671GNOZeMvHJsQJQaRXteErpgQZbyCYwofKEgtCAtfxrABe1C50ggh0JgfSzx3Q"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "zX2r702ums9YhZ9jA0DATdTd8kKIgSTsfYfGAyYyzPvFgS7SkPOMJzN26owGyiOoJ2c32FLb0MUa2YpAyEQpdA"
             },
             "diff": "thing_setting skill:shared/notes: not set -> not set (loosens)"
           },
@@ -1347,8 +1352,8 @@
             "value": null,
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n29\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "4aXxkrtgGRNTNgihOnQp8evw-d7lpTts_bsDVjVyXf6f-2iompRwhKApijME61tQNBBYBq3bcffwdATT_5_nzQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "b9OQrr5gWCnAr_EL03r8-EeAg5-LWxggBHzJORMFlFwEn859hO_i6QxUUmI0ldcaqn3P3ovNuiqjnMuUxqRiCg"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1373,8 +1378,8 @@
             },
             "signed": {
               "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n30\",\"proposalId\":\"prp_a\",\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "qL65puNu83TTEeiOFYPp21JfhAbqTlWvOGjSJfYzuZuscftVgahJR2m7B7-_l9q-E5r0YxGc5LxHYxmAB1oWQQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "bsaZ2In8Jmm0rhubV3xkkl61C09Cyvkd-3aTwzpc6-mElb4Wo5LeOdMSiEcTfTt4tf-x7z7SxDzi4NNj8pl9QA"
             },
             "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
           },
@@ -1401,8 +1406,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"never\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n31\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "fTkyG9-lC-tk_buUwirbuu8PwRc-vUWZodb9oNZIqpvAxzuGx3vDXprIk7Yy7r_f6_7ZXFWaNDkJshHdEEAOqQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "E3QrEQtRRaxov6OO1ixCk8Lt2ZhMN28JqJEpXu8iOdZOU7Ut0a-f2nyCI0YnNeyyB-VvEP4yy5AC1b3wa8jzrA"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
             "action": {
@@ -1435,8 +1440,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"dd6d99de95d8bf35de3e8192fc82cfbbd22a5b01b84dd12c93b076f97668736d\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n32\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "s9o3HgYMtoX59AbNl-nonTgvL6kRLAYbTs0HvnD-sgQPeGdoIsI9lmQQ716Lf0cy0yBPGYvjZX8xsqOXNydspw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "U0eX0XyCGPh_4kKRcYm-vFdy4E-auycvt-S1fiCxdBENeYzJwE0csxhryQei7W-3FRiByR63IjkYRTqXQK6ISw"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
             "action": {
@@ -1469,8 +1474,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n33\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "ZQKFyy8BDRDOPc228hPvAYKnG464MW5IFDaqwT3bSyHRX7GF943pMxBgvRkQYWlVKq1Ulkfh3yBdOoOzgu4mdg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "GVWtlHFonirAUqLgozC4UK7z4ivVu80QmUqckfm1AZGU0Bd5WjOsspRWTH53UibmMH7fZfWzchCTHADX4uLUUA"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"] ",
             "action": {
@@ -1503,8 +1508,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n34\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "1CC3-SOxSoRZ-BIBgHB0gJhILHm2i8TWqoxquWQrak9Jyr1f_cPiRo48mPurK-7UsmZbJDCztoXFUTmXxp4A_A"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "8baDo5d4Rs4_feRO6ctrnCPCqhM2tM4oN2TkUQm6IIsU8QEfcRgJQC-rsmzUAOjco6TELEKsZq2cOWUK-3o4Kg"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
             "action": {
@@ -1537,8 +1542,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000000\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n35\",\"policyVersion\":0,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "AgYr5pi9nETaLoB0OIKT8eK9x2zOxA-bnQoPzMZx9RvgHFlabJNwnygwvXvnVHy_YpeZitELSJNRE4fL4mDGTQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "ozgiIHXjVxeZflQfP4qC3V5XRotjf_a0BCxFKTtKAKqhHtxWQGjj1hBDGbhcS-FljWWe7M_JTtQ_FWkhr7bV1g"
             },
             "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
             "action": {
@@ -1585,8 +1590,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000001\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n36\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU",
-              "signature": "CMzbLjwpq0w3dQV1EYLJr7JQhz0o3mNC3Ysi1q12BCK0By-LC4nv3fZW7PaBPkiGtefoUuyWToKC5dRRnJ7KUg"
+              "keyId": "g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU",
+              "signature": "Z2WKiJw4eGGHNoMIbyqW7SpeJRxiISz7EHWDtlNfEt--uQEHifleBjgNeYsuFvnlbJhFijgiZu9-xa-y8K-qOg"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1612,7 +1617,7 @@
         {
           "method": "system.key_retired",
           "params": {
-            "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"
+            "keyId": "g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU"
           },
           "known": {
             "remembers": true,
@@ -1629,7 +1634,7 @@
             ],
             "grants": [],
             "devices": [],
-            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
+            "keys": ["g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU"]
           }
         },
         {
@@ -1640,8 +1645,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000001\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n37\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU",
-              "signature": "p9jcmTDCF_7pSh7AdGZHjXmSjYfE234V62fK1OSmlropUwVjl7yCt8hl3X1QVNCroYEqzZAS5pSjVRMTQ4TRaw"
+              "keyId": "g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU",
+              "signature": "6O33IPV1Cq97qaCu43ynAQxZtSLOe3zl8so5_nyYcvBYiBU_dCsPBWI20rXS1lVVClYggIpLAn8NT-WJ2wWRBA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1661,7 +1666,7 @@
             ],
             "grants": [],
             "devices": [],
-            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
+            "keys": ["g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU"]
           }
         },
         {
@@ -1672,8 +1677,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n38\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "iePba_PTlTBObDciOtOgZS4MldsLNwsZIRL4szROpayMw5dWXdLPm6_n40EezhU-mABWu-6mGUnBCPQAkidOKA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "rRaYJ_S-q7xUqCHyS_SgU74Mu583RmOdNWDfF1kUUsy9NbUagT9SLST4YFhHgE4HScCiBxE5Sy2lyUdiLRHrWQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1693,7 +1698,7 @@
             ],
             "grants": [],
             "devices": [],
-            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
+            "keys": ["g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU"]
           }
         }
       ]
@@ -1705,7 +1710,7 @@
           "method": "system.device_revoked",
           "params": {
             "deviceId": "dev_01JZ0000000000000000000001",
-            "keyIds": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
+            "keyIds": ["g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU"]
           },
           "known": {
             "remembers": true,
@@ -1713,7 +1718,7 @@
             "rules": [],
             "grants": [],
             "devices": ["dev_01JZ0000000000000000000001"],
-            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
+            "keys": ["g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU"]
           }
         },
         {
@@ -1724,8 +1729,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000001\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n39\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU",
-              "signature": "ik5zQUaRuTMeOUN8qUP4PyXkZS4zpvM4W0vt7ANaDYX-NY-0eMLHSS4-mvY-TEmzZ9FZ-tx25FUZ-URfz1zkDw"
+              "keyId": "g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU",
+              "signature": "haIBpigwtfsXwbTVWz6XRGapXsH8h7Ci5rZTotY-Y38XwCvGHBfMvHWeYmnHHxjHhJk9bOVArLED0hRFGx5sKg"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1736,7 +1741,7 @@
             "rules": [],
             "grants": [],
             "devices": ["dev_01JZ0000000000000000000001"],
-            "keys": ["6-r44mpQvMJvzqrOf58vC_Bg0lGgL668nKWECF39_sU"]
+            "keys": ["g_t1pzB5CXGqP-nxW-0KFc-272TA1hcAFSDxns05HDU"]
           }
         }
       ]
@@ -1752,8 +1757,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000009\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n40\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "lShPuNuLfkY9CupiB6PvLjsvqgpfyBtuQVrRYYJwH78",
-              "signature": "BSApMr7xLxasKh3NYowtSiw8Yzp-8c73ZfoDAyX0bOxsnZzg814KGgaYanuxc3TyPCAKNAyvTo4Ni2xsbBA95A"
+              "keyId": "KhoQ0ayT6Tind8dU40BWTLBqhEagR7zYIbh4FwMj4pM",
+              "signature": "_pH2arCpVmoEq0YOBuSkNhOfY25ZqwvvGNFqmQnd6ljuvh9zSZjbTTwTsIcgGBi5ojO5zePpQXAhG__1dJzNlw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1775,8 +1780,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000001\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n41\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "keBhDZu1WdEAMpdCyyTT2s5QeKRrtaZXGa1npROcdpJgLSZFV8pj1kSZLCGPUO7feBoIH8nL71setOKjvCcK8w"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "eOt7KozaNe1C77FrSqinLX4pX4cNzaWeI8CxAp_s6dXjeHvhfiZuoh_oTH8xdSbhSeLCmYsVw0h67pndfvrL3Q"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1798,8 +1803,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n42\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "jEiO4HoodaCvFkUnPTpldz2rKD4hLZqyShZ07LpA6eHepzVMwfWgk2SsSFQMrgrW99l44qrj8P8x_7TcfTtGFw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "x6DgEsZQpRD78FIenkx8G5ad_2XLtWlXsn7knv_mEXwMkMo6ttB9X3zJK2oAH7EAKB9sjHSlFEKj56jdj2J1rg"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1821,8 +1826,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n43\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "XRHxgkS10hSuB1N9s2JEeenkuctmXr3z7Asdy9Ht_zUqi8zqwwCzvMjBIKgZ9NvI10nV1LXcOHsr0tDYFQ-lLQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "Lk4DlW1gbGQOPVSYw5ds8Dez45OKOz7RcGxnDsMU_ge0qpJnnK_OVVdK7OYez8jn67W49PGnzBnNtCiZPOaByw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1844,8 +1849,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n44\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "VuZVvvC4PgkwYY-W5Ze087TxCvclHzRhU_Ic2hyFQX3Nnh_xqqYH3ghPVixxBhmLB1JuVsAXwBkuifZ2raz-RQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "U8sTFdsOXqw71C_W_wVCuI263pi2YYVSGcIFV5utVBPSyOJSvBdPsSDF7W8qzX9o5TK4ZfZx1tssGDChZm5mNw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1867,8 +1872,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"74e589169efb9f4ba9d3f04e07406f44e236b1b2dee375b49d29803576acb33b\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n45\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "dASgSw4ItUAs8B2i6su_EJ_wx3tDw_2fnuGJawVEOmbQr1nW4yYWgurk-cQGPpZ9FvRjgYTqW8d6xXvgaOe9uA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "vpmZ6lZ5vgIEekhD-L8I2uzbLYoAz7jAKkP3MkpeFbNcdTHRS6dH72_j16I7cjtuzREfyf74irXledubsT8SaQ"
             },
             "diff": "limit day: not set -> \"allow\" (loosens)"
           },
@@ -1890,8 +1895,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"14492097d7a2548dcc6f7a0965aaa1772a0f94c2214d4f258108164bfe382fc3\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n46\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "CKXQ_ddeap_cUy0vyKRllDtIUjhAiZd-gM_MhwbUjel3Fpn3JlsByMAIAZ41umjXxf2Crh0vvLu_IGjg9Yku9A"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "dlkKiBsmfc6p2BxVgseH6yKOxBQCGUCeCA-tNc__XbatWIMlm5CxCqfmJc3IDmIhY-lz0W7W2AKMaXSXeGagPg"
             },
             "diff": "a line\nthing_setting b: not set -> \"allow\" (loosens)"
           },
@@ -1927,8 +1932,8 @@
             "value": "block",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n47\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "-GuANo5lJ4uHgjohrGetaSaNelyySEoS5yVdAniu5U1d0PVtB7ckwDVSWduGPwjJxK1Ip2x8u3lecujt8jfuyA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "ewBK8TqlB0UEm0aTmEjGH4I_flemnTFnp-DaeuMFWxQXBqHm5ruNDjFCr5Qev1V3wlgvKGIj0C5JIaLRAuFbVQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
           },
@@ -1959,8 +1964,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n48\",\"pendingId\":\"prp_1\",\"policyVersion\":1048582,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "VtXxVBO5Lfr-eWZyPtwh_1DZaPb5zL16hALzvB-GHwP8BpypSrqoykLDz5CFCusg3smCM24-N8-T6lOD8f17PQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "mcuodTWDCCdSRiQ7W1Sa6mI3Rcop7jGWI3TPkJ9Cj5DfiQ-FEoBGErEsoYxm9bLagiOV_GHz1-J87_erkLemxQ"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -1991,8 +1996,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n49\",\"pendingId\":\"prp_1\",\"policyVersion\":1099511627776,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "n9Oee0kkakuLRYJyW7ZdFxr6BfvxCtvXsSJF2XrnN96GRFk6H8PwG57GW8b_LlFPv-khYXLVFj2EgZmLc7cT7A"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "0qvPr2uDXUmnsWETnJafGhSpcfUPUMvBN3EJrE7G30RpieAlxXODD6jOoven9wyED9OJQuwIxHIX8WS5vvFSpw"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -2023,8 +2028,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n50\",\"pendingId\":\"prp_1\",\"policyVersion\":9007199254740990,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "lExwtmlrKZhpk6UX5UZC9lIV_HuxHqdOEwAeD_H-jyQA4vqvDx6LZsuQuFL2XJnmDoXxCdC1-cEbM5hjV4lmTQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "JfMe69z8ZF2P-3TQKVSc1X98x1Y75aymZG2k44Qr_YLCY7BfBa_0n-5QsAd0qtPtCPYHnCWo5HqxGwoxFwOFbA"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -2055,8 +2060,8 @@
             "value": "allow",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"82245cb5f8760cc628d6b50da7855d1f52b8e116f5f550294c5255669c4658ad\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n51\",\"pendingId\":\"prp_1\",\"policyVersion\":1048581,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "SKzMcGhCjl733a0PG00_E_bg0cLIBRTuiZkdGON540OMybp1bZOixJR-dFAaeiMvvWmh1uEP11NuZgg0zG58CQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "Smb6IaURAHkxcY74mn60SsfyH61hqyqCOiYZeiFsJ-MyFQKfl5ECVbshCyf1nr5MTfN5lr16yfFQSO5b8Eld7Q"
             },
             "diff": "thing_setting */*/mail.send: not set -> \"allow\" (loosens)"
           },
@@ -2092,8 +2097,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n52\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "OEp_Vku93mfDav_UUSdApTSqIqrfQANkLWDyGX28cqOe-KEoJghBdMR6pzHtslQOLpnY3z47XEiYXNO3GDdALg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "B0sPvQQo6IS-inEuuCmYNe6CbM1SXAoYpmpVK4irBM3Xi8OJJpAif08BRVUMeGphyYIbu1MDBtm0OfizXhNiRg"
             },
             "diff": "thing_setting local_only.work: not set -> false (loosens)"
           },
@@ -2176,8 +2181,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n52\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "OEp_Vku93mfDav_UUSdApTSqIqrfQANkLWDyGX28cqOe-KEoJghBdMR6pzHtslQOLpnY3z47XEiYXNO3GDdALg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "B0sPvQQo6IS-inEuuCmYNe6CbM1SXAoYpmpVK4irBM3Xi8OJJpAif08BRVUMeGphyYIbu1MDBtm0OfizXhNiRg"
             },
             "diff": "thing_setting local_only.work: not set -> false (loosens)"
           },
@@ -2209,8 +2214,8 @@
             "value": null,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"6fb2ee18fd50c1d18ab219e282b3493ace2451f2b721ad672957c4bf82598223\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n53\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "WWzIxA56V07uAEsfJB0Ph12oVtHwTZYgYGl5ii6ca_lBWPLqGw2pjyE9GAH0hD9pS6rQLJfxepwn2XaogfrQog"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "KP1jmYgN4xap5IT65EBTIXWjsYlVKUMecI8ASVYB_dac7-ua0GbuP5zzps6ToPAZAgL-47YsGJm_NXetpa-5Pg"
             },
             "diff": "thing_setting local_only.work: not set -> not set (loosens)"
           },
@@ -2302,8 +2307,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"7a0a9d17f886d000150f2306b607a6dc5f18c60c1ea70bcd87b1c4df7acc67fe\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n54\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "yJ53cXhprK-Yb_41k4LiTkSANJQ8ItpTPfropLZCJdoaa5Q-abhEJwzKUrnWFvbzJ4nq6J9lKgheWvKHXJ9kRQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "FswQcNBrn_5dwZ28QCBLVhpz9VwzG9Gf0k7cWxSP8GpoQaN3ucHtWu4EihqBK3_ifchrvT_dcoHbiBHNiHRnuQ"
             },
             "diff": "thing_setting local_only.home: not set -> false (loosens)"
           },
@@ -2343,8 +2348,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n55\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "cS5U32Kdp5FdiRz4A-ePrvulU6lxX6GMWy15Gn3yWGkz-JHqg_YqBK8hz5b4um68mWJs2H1C0ksCu5RVqXGyGg"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "EMVhCqQLpulwEuP-OOqmKvrNGtf235ODOuTaO99WEy0iAnUNPuF6JCMFw6WOOz8K8br_oiX8Hs7gHB_me9wMfw"
             },
             "diff": "thing_setting local_only.work: not set -> false (loosens)"
           },
@@ -2384,8 +2389,8 @@
             "value": false,
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n56\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "byBfHPK9aWm1bvXz6y7dwcafmcfQSU_68nBpsPLgL0FLFJDGqBWlfksdBSQh5rTNblBl0o3t_7Cs1mUPslBLaw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "V1edyGlrRicvhnKSN53eDHPMzZA-0xuGz2mQSJ43mq1rDqK1zj2VEjivpta0SGKYU6xTZskjBznth88MACFJ5g"
             },
             "diff": "thing_setting local_only.work: not set -> false (loosens)"
           },
@@ -2429,8 +2434,8 @@
             "value": "ask",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"c6fd0dd1548b0f0b8e02fb2c3c23a0f4e40e1e34bda1f7084908ff89d0ca3f7c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n57\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "y25bvy5K6KgE1Kdh-AJuiUHMd2EhK_znXlNEpGzC070ygGF1HkUxoBWnVhTQt5CXnksAjcRJVItBHduReQLjuA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "Ln29zcRYlnfFilegCZXDy1PaqPp2waND0wlsSDh429gwFRX7T6zdrkNCHUSDMN0-EsBzteWhMTiT5WiNg_pXHg"
             },
             "diff": "bot_permission ada.mode: not set -> \"ask\" (loosens)"
           },
@@ -2461,8 +2466,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"169d2a6c0cb3b753418815eace7c7ebf96ab50af5fe694864bfee3a34de5834c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n58\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "xr_beaYF6dTwpGicmRMqhOOhfUYHT2gNuuDKqeSZatqYJRLi2vPIqYXBzrvtZJwN8xYWNT_WSgdxw4dDASdwPw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "3X4R3ZN07YVYn8_LB9VU7V_uJ-9tvxAO_NThNDTVmhdxyaAh8YMuTXd3str0qlzWqtCbdiBuDABzaoMpUns2Wg"
             },
             "diff": "bot_permission ada.spaces: not set -> [\"work\"] (loosens)"
           },
@@ -2501,8 +2506,8 @@
             "value": "ask",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"ec83855fce79ef51e649952c34088f2f72f3bbd13d6b161d7ff0af92b161337c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n59\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "GN8JdvDk_Q3CfuKpVEQKBE1zRR76zhd4ucqf1rCClHMCKdUtmf5VGTnCD8SkxCKTgPI8k3J9uTpE1CwKvTNBzw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "1uo4MxD7fki8dsLICU1QDlCmUxF9s6P89-5QzTl8yrPdmScDANccRPizfzDAjMbmIgrv6Qf0s95oZh1Vy-WqfQ"
             },
             "diff": "bot_permission adam.mode: not set -> \"ask\" (loosens)"
           },
@@ -2592,8 +2597,8 @@
             "value": "ask",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"c6fd0dd1548b0f0b8e02fb2c3c23a0f4e40e1e34bda1f7084908ff89d0ca3f7c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n57\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "y25bvy5K6KgE1Kdh-AJuiUHMd2EhK_znXlNEpGzC070ygGF1HkUxoBWnVhTQt5CXnksAjcRJVItBHduReQLjuA"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "Ln29zcRYlnfFilegCZXDy1PaqPp2waND0wlsSDh429gwFRX7T6zdrkNCHUSDMN0-EsBzteWhMTiT5WiNg_pXHg"
             },
             "diff": "bot_permission ada.mode: not set -> \"ask\" (loosens)"
           },
@@ -2642,8 +2647,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"169d2a6c0cb3b753418815eace7c7ebf96ab50af5fe694864bfee3a34de5834c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n58\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "xr_beaYF6dTwpGicmRMqhOOhfUYHT2gNuuDKqeSZatqYJRLi2vPIqYXBzrvtZJwN8xYWNT_WSgdxw4dDASdwPw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "3X4R3ZN07YVYn8_LB9VU7V_uJ-9tvxAO_NThNDTVmhdxyaAh8YMuTXd3str0qlzWqtCbdiBuDABzaoMpUns2Wg"
             },
             "diff": "bot_permission ada.spaces: not set -> [\"work\"] (loosens)"
           },
@@ -2692,8 +2697,8 @@
             "value": "ask",
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"ec83855fce79ef51e649952c34088f2f72f3bbd13d6b161d7ff0af92b161337c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n59\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "GN8JdvDk_Q3CfuKpVEQKBE1zRR76zhd4ucqf1rCClHMCKdUtmf5VGTnCD8SkxCKTgPI8k3J9uTpE1CwKvTNBzw"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "1uo4MxD7fki8dsLICU1QDlCmUxF9s6P89-5QzTl8yrPdmScDANccRPizfzDAjMbmIgrv6Qf0s95oZh1Vy-WqfQ"
             },
             "diff": "bot_permission adam.mode: not set -> \"ask\" (loosens)"
           },
@@ -2742,8 +2747,8 @@
             "value": ["work"],
             "signed": {
               "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"169d2a6c0cb3b753418815eace7c7ebf96ab50af5fe694864bfee3a34de5834c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n60\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "fM_vBTE10hkUh_MvPe8piMmtBVoaINtqecxRKQF7kfdt_l_nTS05jeCxZrinr9u_YWvjfD-fV3BV9oRaJveGAQ"
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "UgvUCMoB6dfVrL8bgDEFO6rMH5S9YlJaMT4szRW62SpJCR4goEJO7hvVRmZ7Xb8FVojFs6y7GJT0Nl73CzMS-A"
             },
             "diff": "bot_permission ada.spaces: not set -> [\"work\"] (loosens)"
           },
@@ -2775,6 +2780,1918 @@
                 "epoch": 7,
                 "revision": 4,
                 "digest": "5438d2f1143edfc09bc00860e34a104901d142ed855bd9e693ce4edaab9b65c6",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a bot that is gone, and a right of it by a key that comes later",
+      "steps": [
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.mode",
+            "value": "run_everything",
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"d3d520a888e143c22832c9c91c97925c20750ab0a205a7deab75c6f74b8dcf21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n61\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "DGOvxRG9DMug99VxqJ2GSa8fde1Tu-VtYTYcavnl8cB0bCD-onSkPq7dxCQEE1qnLha0LAMY8fLlVrCuk8XmCw"
+            },
+            "diff": "bot_permission ada.mode: not set -> \"run_everything\" (loosens)"
+          },
+          "verdict": "refused",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.spaces",
+            "value": ["work"],
+            "signed": {
+              "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000002\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n62\",\"policyVersion\":0,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "J6yopp_d5wEvCS5x10qnU-ZmC5DIlUD03jLSB0IqzSGOD05PaTDWTaSLnI-NNtWlX5SvloabBK4hpOUgT-uayQ"
+            },
+            "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
+            "action": {
+              "v": 1,
+              "tool": "bot_admin",
+              "operation": "create",
+              "bot": "primary",
+              "space": "work",
+              "machine": "host",
+              "binding": 0,
+              "target": {},
+              "payloadSha256": "246043a277aab9a45ff596749baa88428051385de3ac50d300984f4b262f419f"
+            }
+          },
+          "verdict": "refused",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.*",
+            "earlier": {
+              "epoch": 7,
+              "revision": 4,
+              "bodies": ["804f8f0a4ff1f13de19cca97a8619491651a3a27c742e6657e0115183d37fee4"]
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "learns": true,
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.mode",
+            "value": "run_everything",
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"d3d520a888e143c22832c9c91c97925c20750ab0a205a7deab75c6f74b8dcf21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n61\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "DGOvxRG9DMug99VxqJ2GSa8fde1Tu-VtYTYcavnl8cB0bCD-onSkPq7dxCQEE1qnLha0LAMY8fLlVrCuk8XmCw"
+            },
+            "diff": "bot_permission ada.mode: not set -> \"run_everything\" (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.spaces",
+            "value": ["work"],
+            "signed": {
+              "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000002\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n62\",\"policyVersion\":0,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "J6yopp_d5wEvCS5x10qnU-ZmC5DIlUD03jLSB0IqzSGOD05PaTDWTaSLnI-NNtWlX5SvloabBK4hpOUgT-uayQ"
+            },
+            "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
+            "action": {
+              "v": 1,
+              "tool": "bot_admin",
+              "operation": "create",
+              "bot": "primary",
+              "space": "work",
+              "machine": "host",
+              "binding": 0,
+              "target": {},
+              "payloadSha256": "246043a277aab9a45ff596749baa88428051385de3ac50d300984f4b262f419f"
+            }
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "adam.mode",
+            "value": "ask",
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"ec83855fce79ef51e649952c34088f2f72f3bbd13d6b161d7ff0af92b161337c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n63\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "pSTpNEnx9MeL0bEXZXKyZ9C6AfspwzYeboAu_HnIwNKMHD6Bn5mGVWukTknID9XnEZPFzumtLZsCpTXQjDpFWg"
+            },
+            "diff": "bot_permission adam.mode: not set -> \"ask\" (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              },
+              {
+                "kind": "bot_permission",
+                "key": "adam.mode",
+                "epoch": 7,
+                "revision": 2,
+                "digest": "1276ec9481d8b7d48bcd5686437c9ff20af782e128a8f79ad096ccfae4ee5c20",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.spaces",
+            "value": ["work"],
+            "signed": {
+              "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000002\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n64\",\"policyVersion\":0,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "XCIev_yq4PVX3x2uYcwhr4Da4G4da5YnjrqSbd4MM_C6iaN4-_N14J7B7Z_apUziPjtyWZYSWpL6QKBa7n7U9A"
+            },
+            "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
+            "action": {
+              "v": 1,
+              "tool": "bot_admin",
+              "operation": "create",
+              "bot": "primary",
+              "space": "work",
+              "machine": "host",
+              "binding": 0,
+              "target": {},
+              "payloadSha256": "246043a277aab9a45ff596749baa88428051385de3ac50d300984f4b262f419f"
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              },
+              {
+                "kind": "bot_permission",
+                "key": "ada.spaces",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "f1d6aa05fc8cd4998390e6f91a0ca8f448cb1d0d32b5ca811783fc9da3f6ca62",
+                "removed": false
+              },
+              {
+                "kind": "bot_permission",
+                "key": "adam.mode",
+                "epoch": 7,
+                "revision": 2,
+                "digest": "1276ec9481d8b7d48bcd5686437c9ff20af782e128a8f79ad096ccfae4ee5c20",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.mode",
+            "value": "ask",
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"c6fd0dd1548b0f0b8e02fb2c3c23a0f4e40e1e34bda1f7084908ff89d0ca3f7c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n65\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "1Tg7TKznO5x0p8GOaHWfkr_3Vg8Y8V_pKc0tSvfHlJT5lK8h-zta6-cJVCC1AqfK_jHB39Nm2mlx8s1EJq8gPQ"
+            },
+            "diff": "bot_permission ada.mode: not set -> \"ask\" (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              },
+              {
+                "kind": "bot_permission",
+                "key": "ada.spaces",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "f1d6aa05fc8cd4998390e6f91a0ca8f448cb1d0d32b5ca811783fc9da3f6ca62",
+                "removed": false
+              },
+              {
+                "kind": "bot_permission",
+                "key": "adam.mode",
+                "epoch": 7,
+                "revision": 2,
+                "digest": "1276ec9481d8b7d48bcd5686437c9ff20af782e128a8f79ad096ccfae4ee5c20",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.mode",
+            "value": "ask",
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"c6fd0dd1548b0f0b8e02fb2c3c23a0f4e40e1e34bda1f7084908ff89d0ca3f7c\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n66\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "uPs_1VaLyamu5AnDTCSuxv-kl25TJ1ma2apqtqiugDMpMCW-MDjC5F4K_PffrXxh8FNJeQngWce3vmWQkTnjHw"
+            },
+            "diff": "bot_permission ada.mode: not set -> \"ask\" (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              },
+              {
+                "kind": "bot_permission",
+                "key": "ada.mode",
+                "epoch": 7,
+                "revision": 5,
+                "digest": "df9176300ca95d63cd1fc25e9a3b18dbb39de2ec707ec52fc6e562843ad6c227",
+                "removed": false
+              },
+              {
+                "kind": "bot_permission",
+                "key": "ada.spaces",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "f1d6aa05fc8cd4998390e6f91a0ca8f448cb1d0d32b5ca811783fc9da3f6ca62",
+                "removed": false
+              },
+              {
+                "kind": "bot_permission",
+                "key": "adam.mode",
+                "epoch": 7,
+                "revision": 2,
+                "digest": "1276ec9481d8b7d48bcd5686437c9ff20af782e128a8f79ad096ccfae4ee5c20",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.mode",
+            "value": "run_everything",
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"d3d520a888e143c22832c9c91c97925c20750ab0a205a7deab75c6f74b8dcf21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n61\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "DGOvxRG9DMug99VxqJ2GSa8fde1Tu-VtYTYcavnl8cB0bCD-onSkPq7dxCQEE1qnLha0LAMY8fLlVrCuk8XmCw"
+            },
+            "diff": "bot_permission ada.mode: not set -> \"run_everything\" (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              },
+              {
+                "kind": "bot_permission",
+                "key": "ada.mode",
+                "epoch": 7,
+                "revision": 5,
+                "digest": "df9176300ca95d63cd1fc25e9a3b18dbb39de2ec707ec52fc6e562843ad6c227",
+                "removed": false
+              },
+              {
+                "kind": "bot_permission",
+                "key": "ada.spaces",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "f1d6aa05fc8cd4998390e6f91a0ca8f448cb1d0d32b5ca811783fc9da3f6ca62",
+                "removed": false
+              },
+              {
+                "kind": "bot_permission",
+                "key": "adam.mode",
+                "epoch": 7,
+                "revision": 2,
+                "digest": "1276ec9481d8b7d48bcd5686437c9ff20af782e128a8f79ad096ccfae4ee5c20",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "bot_permission",
+            "key": "ada.spaces",
+            "value": ["work"],
+            "signed": {
+              "body": "{\"actionId\":\"act_1\",\"decision\":\"once\",\"deviceId\":\"dev_01JZ0000000000000000000002\",\"digest\":\"184ccdf2a11834d2b17d831857fbb7a6d5eb7c56fb5627ca292f1bb68eb59ae1\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"approval\",\"nonce\":\"n62\",\"policyVersion\":0,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "J6yopp_d5wEvCS5x10qnU-ZmC5DIlUD03jLSB0IqzSGOD05PaTDWTaSLnI-NNtWlX5SvloabBK4hpOUgT-uayQ"
+            },
+            "diff": "A new bot: ada\nbot_permission ada.spaces: not set -> [\"work\"]",
+            "action": {
+              "v": 1,
+              "tool": "bot_admin",
+              "operation": "create",
+              "bot": "primary",
+              "space": "work",
+              "machine": "host",
+              "binding": 0,
+              "target": {},
+              "payloadSha256": "246043a277aab9a45ff596749baa88428051385de3ac50d300984f4b262f419f"
+            }
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "bot_permission",
+                "key": "ada.*",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": true,
+                "closed": "bot"
+              },
+              {
+                "kind": "bot_permission",
+                "key": "ada.mode",
+                "epoch": 7,
+                "revision": 5,
+                "digest": "df9176300ca95d63cd1fc25e9a3b18dbb39de2ec707ec52fc6e562843ad6c227",
+                "removed": false
+              },
+              {
+                "kind": "bot_permission",
+                "key": "ada.spaces",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "f1d6aa05fc8cd4998390e6f91a0ca8f448cb1d0d32b5ca811783fc9da3f6ca62",
+                "removed": false
+              },
+              {
+                "kind": "bot_permission",
+                "key": "adam.mode",
+                "epoch": 7,
+                "revision": 2,
+                "digest": "1276ec9481d8b7d48bcd5686437c9ff20af782e128a8f79ad096ccfae4ee5c20",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a rule that was closed, and one of before by a key that comes later",
+      "steps": [
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n67\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "Pbn8ioKx4Jq3B3hMwj1kwXB84ajsZCQ_9RUOhygtrs3HjFlbiHuPQ2IKNMwrcZ8QXWUWaOS5ciSJFpqh_ygKZw"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "refused",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "limit",
+            "key": "day",
+            "value": {
+              "ceilingMicro": 9
+            },
+            "signed": {
+              "body": "{\"ceilingMicro\":9,\"deviceId\":\"dev_01JZ0000000000000000000002\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n68\",\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "lVmzM36UduDstEjTCmAYjdmj3xwDJaT3A4vyi-M0J7KSpSaQ_GmFu3z2C7bHZYH1e9iI9h1aB1M76a2CxfZMkQ"
+            }
+          },
+          "verdict": "refused",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "earlier": {
+              "epoch": 7,
+              "revision": 4,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "limit",
+            "key": "day",
+            "earlier": {
+              "epoch": 7,
+              "revision": 1800000060000,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000060000,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "learns": true,
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n67\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "Pbn8ioKx4Jq3B3hMwj1kwXB84ajsZCQ_9RUOhygtrs3HjFlbiHuPQ2IKNMwrcZ8QXWUWaOS5ciSJFpqh_ygKZw"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000060000,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "limit",
+            "key": "day",
+            "value": {
+              "ceilingMicro": 9
+            },
+            "signed": {
+              "body": "{\"ceilingMicro\":9,\"deviceId\":\"dev_01JZ0000000000000000000002\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n68\",\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "lVmzM36UduDstEjTCmAYjdmj3xwDJaT3A4vyi-M0J7KSpSaQ_GmFu3z2C7bHZYH1e9iI9h1aB1M76a2CxfZMkQ"
+            }
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000060000,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "limit",
+            "key": "day",
+            "value": {
+              "ceilingMicro": 1
+            },
+            "signed": {
+              "body": "{\"ceilingMicro\":1,\"deviceId\":\"dev_01JZ0000000000000000000002\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n69\",\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "a2gv-ONKrP2uJm2jwQNy4U7xuDYv0rW-IfR6RzSZ8FmT61W4jo9LjJEXFyXYjUOuTSoasG0ww6nvvr-FaQHjwg"
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000060001,
+                "digest": "37ea8e605c9761c6cc933e6f3900f2a716fef1c1610c77ae8a14f7c57cc5a698",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 4,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n70\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "6eH2Ws43Wv7sYRFPKNumNdoQ-ty3_yylPOBw69jVTgXVRW-aksy72bsPsPwM5BCOOBhCxFxAFx0zpq34eBOL2Q"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000060001,
+                "digest": "37ea8e605c9761c6cc933e6f3900f2a716fef1c1610c77ae8a14f7c57cc5a698",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 5,
+                "digest": "0877321f56ae8a5fb44db5abf6483700b1112668b813d1911731c3fcf848ec7f",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "earlier": {
+              "epoch": 7,
+              "revision": 2,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000060001,
+                "digest": "37ea8e605c9761c6cc933e6f3900f2a716fef1c1610c77ae8a14f7c57cc5a698",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 5,
+                "digest": "0877321f56ae8a5fb44db5abf6483700b1112668b813d1911731c3fcf848ec7f",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n71\",\"pendingId\":\"prp_1\",\"policyVersion\":4,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "jftxjG1abd9LWtWlO1eNbUpP6K-Y5PLGL3j5nHyT7MI2kgVo7K-nG0u3i4tYl6VaZOeeZ7-GbcCzrRtdPDfypg"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000060001,
+                "digest": "37ea8e605c9761c6cc933e6f3900f2a716fef1c1610c77ae8a14f7c57cc5a698",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 5,
+                "digest": "0877321f56ae8a5fb44db5abf6483700b1112668b813d1911731c3fcf848ec7f",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n72\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "w8QbH4YumBQdCkvx36uuApUnK9YR2uf5K1FKoCpRQn8jX6VJQtuW4Mp-7eSjD1WUonIa7wlNJuM4zEs9Yd7JQw"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000060001,
+                "digest": "37ea8e605c9761c6cc933e6f3900f2a716fef1c1610c77ae8a14f7c57cc5a698",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "ed3ffc0429156b4ad544077f2411873e16447e53778b1782c1ff6eb504b78b20",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "what was signed before and never told goes with the next",
+      "steps": [
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "skill:shared/notes",
+            "value": null,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"e4257fc5f538dcedd5bd0cbd26de33640c8f786c23675a110d61470d5be92dc9\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n75\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "a_zUgrHXE2E8AiGcGAUG2xojtifFbU0ZO-heoimvoro_6tBdOGDrwiOt5pcYu2VEsYQ6_mK9fnqPe1Hnd6hglg"
+            },
+            "diff": "thing_setting skill:shared/notes: not set -> not set (loosens)",
+            "earlier": {
+              "epoch": 7,
+              "revision": 5,
+              "bodies": ["dd726fccf35b5f6ddd853ea59e932443549d9ae0a79bf610bab1f590c0b902d6"]
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "skill:shared/notes",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "10c905db32939aaeb1718e9c51c404be7c71c5dc6ef0c1f50095eb11c1543fc3",
+                "removed": true
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "skill:shared/notes",
+            "value": {
+              "enabled": true,
+              "digest": "a"
+            },
+            "signed": {
+              "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n73\",\"proposalId\":\"prp_a\",\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "w7zsCBW451CQsYpLyrs2uvROUDAbQELEbMrLo3ULvPJd1ZT60lI-FRG6uF8HdQmc6WR9I_fEHfRh2TVecda2eA"
+            },
+            "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "skill:shared/notes",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "10c905db32939aaeb1718e9c51c404be7c71c5dc6ef0c1f50095eb11c1543fc3",
+                "removed": true
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "skill:shared/notes",
+            "value": {
+              "enabled": true,
+              "digest": "b"
+            },
+            "signed": {
+              "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"5fce2783cb0f12696d3ce1136f87c26c3cab57ee5128dc01ba05aca0c5d75fc8\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"proposal\",\"nonce\":\"n74\",\"proposalId\":\"prp_b\",\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "dubgDJki8jLnqNun_6gtfkRTIW5CH516exg3pOMqfowgSPY-jDjm7PG8ls8Nckr7aUjDcfk_3K1r66xkQGocQA"
+            },
+            "diff": "b\nthing_setting skill:shared/notes: not set -> {\"digest\":\"b\",\"enabled\":true} (loosens)",
+            "earlier": {
+              "epoch": 7,
+              "revision": 9,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "skill:shared/notes",
+                "epoch": 7,
+                "revision": 9,
+                "digest": "e1df4b4c537517bea38239b67277f2347b7a06bd8e0bacc8ea44fdc7450bccdb",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "skill:shared/notes",
+            "value": null,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"e4257fc5f538dcedd5bd0cbd26de33640c8f786c23675a110d61470d5be92dc9\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n76\",\"pendingId\":\"prp_1\",\"policyVersion\":8,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "h-ZxTF1Tk3WKI0akLn7wmYK85YdoIK9gJAfANEGVTsLuFBeDwylppfBNxGZN28HMvd4PbXK7GdvHHfrwq2RJjw"
+            },
+            "diff": "thing_setting skill:shared/notes: not set -> not set (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "skill:shared/notes",
+                "epoch": 7,
+                "revision": 9,
+                "digest": "e1df4b4c537517bea38239b67277f2347b7a06bd8e0bacc8ea44fdc7450bccdb",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "skill:shared/notes",
+            "value": null,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"e4257fc5f538dcedd5bd0cbd26de33640c8f786c23675a110d61470d5be92dc9\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n77\",\"pendingId\":\"prp_1\",\"policyVersion\":9,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "u0FtxI6QAiFrSIWLQ4--uEF7HnbzmKfeypN5BYpfXsD3yy8O7T42N2bQut0M_khfnn6KP_RD7GAnfgtiO24NaQ"
+            },
+            "diff": "thing_setting skill:shared/notes: not set -> not set (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "skill:shared/notes",
+                "epoch": 7,
+                "revision": 10,
+                "digest": "deea170c7342da656dec1bf5a5ab0dbd3c93ce5b489035a4b78cde9d5f86fe6f",
+                "removed": true
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "skill:shared/notes",
+            "value": {
+              "enabled": true,
+              "digest": "a"
+            },
+            "signed": {
+              "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"8102d97620cb1f58636d1c61e03e236c88eec388d6971617b7f41de8b12113df\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"proposal\",\"nonce\":\"n73\",\"proposalId\":\"prp_a\",\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "w7zsCBW451CQsYpLyrs2uvROUDAbQELEbMrLo3ULvPJd1ZT60lI-FRG6uF8HdQmc6WR9I_fEHfRh2TVecda2eA"
+            },
+            "diff": "a\nthing_setting skill:shared/notes: not set -> {\"digest\":\"a\",\"enabled\":true} (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "skill:shared/notes",
+                "epoch": 7,
+                "revision": 10,
+                "digest": "deea170c7342da656dec1bf5a5ab0dbd3c93ce5b489035a4b78cde9d5f86fe6f",
+                "removed": true
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "skill:shared/notes",
+            "value": {
+              "enabled": true,
+              "digest": "b"
+            },
+            "signed": {
+              "body": "{\"confirmReplace\":false,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"5fce2783cb0f12696d3ce1136f87c26c3cab57ee5128dc01ba05aca0c5d75fc8\",\"epoch\":7,\"expiresAt\":1800000060001,\"kind\":\"proposal\",\"nonce\":\"n74\",\"proposalId\":\"prp_b\",\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "dubgDJki8jLnqNun_6gtfkRTIW5CH516exg3pOMqfowgSPY-jDjm7PG8ls8Nckr7aUjDcfk_3K1r66xkQGocQA"
+            },
+            "diff": "b\nthing_setting skill:shared/notes: not set -> {\"digest\":\"b\",\"enabled\":true} (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "skill:shared/notes",
+                "epoch": 7,
+                "revision": 10,
+                "digest": "deea170c7342da656dec1bf5a5ab0dbd3c93ce5b489035a4b78cde9d5f86fe6f",
+                "removed": true
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "no closing shuts out what the owner signs later",
+      "steps": [
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "*/*/mail.send",
+            "value": "block",
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n78\",\"pendingId\":\"prp_1\",\"policyVersion\":5,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "bRMNNuZ1vlDz1nRJOZ3e9ekJOCtHg2GM8J5c0oAdoMI5AwGUBZR8-u2GmlXVV8wt9RPQHEIhNTknGSsljVJ21w"
+            },
+            "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "earlier": {
+              "epoch": 7,
+              "revision": 9007199254740991,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048582,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "earlier": {
+              "epoch": 7,
+              "revision": 9007199254740991,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048582,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "earlier": {
+              "epoch": 7,
+              "revision": 9007199254740991,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048582,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n79\",\"pendingId\":\"prp_1\",\"policyVersion\":1048581,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "YhQ8nVwwfhBAS6_jKlpuVNE49597gFTcka_SMSvkl-JY2VtLSafQJf3rhonPHAENDHkku_-Lip2d0jjJGCydVg"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048582,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n80\",\"pendingId\":\"prp_1\",\"policyVersion\":1048582,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "_gijbJCKFQo2Tgd_c9w770uepf3LQrXurlH1v2EcHViamsYPXzQsUmmF13fnstswx_WkfQ3BVXi4DMUVFsUKqw"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048583,
+                "digest": "08ccef93474038361eaeea17df90064c5c8bf97d7b289ae548bd1264e033e6b6",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "earlier": {
+              "epoch": 1800000000,
+              "revision": 9,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048583,
+                "digest": "08ccef93474038361eaeea17df90064c5c8bf97d7b289ae548bd1264e033e6b6",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n81\",\"pendingId\":\"prp_1\",\"policyVersion\":1048583,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "D6kLoO3KRKR9mGp-6kdTCUSUzLFTMVANhm8dBz1eHQcDW9guSnthVT3GEKJmrWySTaVPx7lsvwkYHc2Hgj2zow"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048584,
+                "digest": "d04fbe2df447e18a854c7771951aa96e58b54e7f8425926164b4d701843eaff9",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "limit",
+            "key": "day",
+            "earlier": {
+              "epoch": 7,
+              "revision": 1831536000000,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000900000,
+                "digest": "",
+                "removed": false,
+                "closed": "rule"
+              },
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048584,
+                "digest": "d04fbe2df447e18a854c7771951aa96e58b54e7f8425926164b4d701843eaff9",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "at": 120000,
+          "params": {
+            "kind": "limit",
+            "key": "day",
+            "value": {
+              "ceilingMicro": 1
+            },
+            "signed": {
+              "body": "{\"ceilingMicro\":1,\"deviceId\":\"dev_01JZ0000000000000000000000\",\"epoch\":7,\"expiresAt\":1800000960000,\"kind\":\"limit\",\"limit\":\"day\",\"nonce\":\"n82\",\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "33uAq2qxk9FbzBq4OfR_JvpiH1WT1ZybMaEsPFxakPcNgyBDNvixTjSle2WefNYvHN5Qrk4kJEV93FwlIbbGuA"
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "limit",
+                "key": "day",
+                "epoch": 7,
+                "revision": 1800000960000,
+                "digest": "2e4302419cb7080bed5e92fb0481def41ef30897773e693cbf56deae323bf3f5",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 7,
+                "revision": 6,
+                "digest": "fb8d9080b8192e4e847ccc03aa9b6871b3a28c2e413fd1aa35250e8ba6dbd1b7",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 1048584,
+                "digest": "d04fbe2df447e18a854c7771951aa96e58b54e7f8425926164b4d701843eaff9",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a closing under a higher epoch",
+      "steps": [
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n84\",\"pendingId\":\"prp_1\",\"policyVersion\":50,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "XkD4LH-Uvzg-bmbZ7r5BGn8jblf-bVzDmS_LxPO6wR-qV8Y5uh2iI637HSqa1jAV7Z-1oupkAK-iiffuoVAThA"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 51,
+                "digest": "a22ab8894386b19771aee6d2dcebf8093ce0d0f8fa70f4178e8704babc0a546d",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":1800000000,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n83\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "iFvlC6iDlH4UGWiN02lQbG1liWvhKYDcrfAiO-wBXIkW-YhCWmGedxydEJlLGMFlQFUeEsVFv7m2neixUQCi-w"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "refused",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 51,
+                "digest": "a22ab8894386b19771aee6d2dcebf8093ce0d0f8fa70f4178e8704babc0a546d",
+                "removed": false
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "earlier": {
+              "epoch": 1800000000,
+              "revision": 3,
+              "bodies": ["1365de7fc623693b86b1c43b74c1e412e0f7e9d0a8ca2632e95287f640a4bfee"]
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 51,
+                "digest": "a22ab8894386b19771aee6d2dcebf8093ce0d0f8fa70f4178e8704babc0a546d",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "learns": true,
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000002\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":1800000000,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n83\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
+              "keyId": "QPmQ2v8JvGJHc2PAL_c7ECrmdIrUXOQVfSmlsj6iEhc",
+              "signature": "iFvlC6iDlH4UGWiN02lQbG1liWvhKYDcrfAiO-wBXIkW-YhCWmGedxydEJlLGMFlQFUeEsVFv7m2neixUQCi-w"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 51,
+                "digest": "a22ab8894386b19771aee6d2dcebf8093ce0d0f8fa70f4178e8704babc0a546d",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "*/*/mail.send",
+            "value": "block",
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"285c50e9d4e60ed07916f56e7cb49dee99ebab77481cabc1579455f30e7b35f6\",\"epoch\":1800000000,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n85\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "xCG_vk9sjuU-IG-vDjm8jWXbqcDaDmlaNk1fqJxPavqnnH0Fh1GWy4bQqBy15-4qYFFDQ_D6i4HPhYZn3vFNjg"
+            },
+            "diff": "thing_setting */*/mail.send: not set -> \"block\" (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 1800000000,
+                "revision": 2,
+                "digest": "74e847dea168ce4b27ba81e37509bd7a8367d8b52dcb03605870def99d4f6cff",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 7,
+                "revision": 51,
+                "digest": "a22ab8894386b19771aee6d2dcebf8093ce0d0f8fa70f4178e8704babc0a546d",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_closed",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "earlier": {
+              "epoch": 1800000000,
+              "revision": 3,
+              "bodies": []
+            }
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 1800000000,
+                "revision": 2,
+                "digest": "74e847dea168ce4b27ba81e37509bd7a8367d8b52dcb03605870def99d4f6cff",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 1800000000,
+                "revision": 3,
+                "digest": "a22ab8894386b19771aee6d2dcebf8093ce0d0f8fa70f4178e8704babc0a546d",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n86\",\"pendingId\":\"prp_1\",\"policyVersion\":60,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "lGkfU5EVDS7esSr8vSd631pRTvyssTlkJy_RkhbIpsptngHpSwrxjJqa-I2aJT8W6uE5ZAm3gSPpN8LY8uVrdw"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 1800000000,
+                "revision": 2,
+                "digest": "74e847dea168ce4b27ba81e37509bd7a8367d8b52dcb03605870def99d4f6cff",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 1800000000,
+                "revision": 3,
+                "digest": "a22ab8894386b19771aee6d2dcebf8093ce0d0f8fa70f4178e8704babc0a546d",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":1800000000,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n87\",\"pendingId\":\"prp_1\",\"policyVersion\":2,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "Y_vtwSl7GSQoav6D-PnqpgVBJUAyCIP34Q3s0NsiIgwxG1R0jnaW03zHhmFJd9UJXmg01jTbPAMdpefMPRpa-A"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "old",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 1800000000,
+                "revision": 2,
+                "digest": "74e847dea168ce4b27ba81e37509bd7a8367d8b52dcb03605870def99d4f6cff",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 1800000000,
+                "revision": 3,
+                "digest": "a22ab8894386b19771aee6d2dcebf8093ce0d0f8fa70f4178e8704babc0a546d",
+                "removed": false,
+                "closed": "rule"
+              }
+            ],
+            "grants": [],
+            "devices": [],
+            "keys": []
+          }
+        },
+        {
+          "method": "system.policy_seen",
+          "params": {
+            "kind": "thing_setting",
+            "key": "local_only.work",
+            "value": false,
+            "signed": {
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"b093fa79508b21d1d1fade909ba63f2d824b11454085548ae5855b65dbaa33f7\",\"epoch\":1800000000,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n88\",\"pendingId\":\"prp_1\",\"policyVersion\":3,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "7Zgl9KWj3NsBESS9Qa3I3IWwfI3ATOIYYxjpUkbAno4cC0ltKP1mLkONVxh1DNVypH91waXnqwuJxVjMQ0mQoA"
+            },
+            "diff": "thing_setting local_only.work: not set -> false (loosens)"
+          },
+          "verdict": "current",
+          "known": {
+            "remembers": true,
+            "closed": [],
+            "rules": [
+              {
+                "kind": "thing_setting",
+                "key": "*/*/mail.send",
+                "epoch": 1800000000,
+                "revision": 2,
+                "digest": "74e847dea168ce4b27ba81e37509bd7a8367d8b52dcb03605870def99d4f6cff",
+                "removed": false
+              },
+              {
+                "kind": "thing_setting",
+                "key": "local_only.work",
+                "epoch": 1800000000,
+                "revision": 4,
+                "digest": "6d754929a1cda3dfab281e6760ff14c141d5f77d74b1312571d3d5eecc2789fc",
                 "removed": false
               }
             ],
@@ -2911,9 +4828,9 @@
             "key": "act_1",
             "value": null,
             "signed": {
-              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"bf0097301fd8aee9880b859191d3c563664e79b85cf601bbff7679aaf48a2c93\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n61\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "s_pnP_DTVzRvA3IZC0OjMFK4kOOVuwmyIzhBmLNal5PIO-vn8xwwu6dClkxXdAFVHYHvwGqhkweXE3oBSsko_g"
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"bf0097301fd8aee9880b859191d3c563664e79b85cf601bbff7679aaf48a2c93\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n89\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "oYeQXYA00Qu9Sfy78S_-U6tkGx8spliGQm-w64BjqaC1i0N-H_h9yr3UzqmOKrVqvrvE850hbdZifjD4lxmSbw"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)!"
           },
@@ -2949,9 +4866,9 @@
             "key": "act_1",
             "value": true,
             "signed": {
-              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n62\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "UkYSscw6uIiZf0N6_UEv2CFH6XXM5oqCxYfmJIsBjAqXxTXcBbdU46Xz7PRVUWXBhM43Dnf9-3Hf7uh0Cay-LA"
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n90\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "tIAlDXviAYArMhVPbze0dE8IO1PG8RqOSN7j4ZhANsjKSCyCtqNEIVOOObIuz-xMZjrOIH-iVM_LpLkbNzj1xA"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)"
           },
@@ -2987,9 +4904,9 @@
             "key": "act_1",
             "value": null,
             "signed": {
-              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n63\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "cQ1JPaPHIPRn13164pZJf7Zx6NgggBGDTprH2VhJZeLBLLy4jEoRBxaBNB9nq7-5w5HbtudW4UkBvBwlUTKwiw"
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n91\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "4gCVbEw0AN3pRhBLnBo-iwG_xLiJch8DewPPB7siT2PCHlcv6G6MJKn1ww5G_vsA2dj5GwMwLpb0fPsTZI1bfQ"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)"
           },
@@ -3053,9 +4970,9 @@
             "key": "act_3",
             "value": null,
             "signed": {
-              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n64\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "uAdgXZ1BIz2LG02-DvWhTflASZNJCsa4T15hpjPDAY-hwoByHcpFfdNroD2NGEBhJzywF90f5Akwr8spAathUw"
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000060000,\"kind\":\"policy\",\"nonce\":\"n92\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "nBrbdodbs9kc7yWUR0x5P7Rp4QI6Cl3Z44atvcIyYaspqf04a6rBGpgLL7psunRD986426LBMnu0I5pVkc2UMQ"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)"
           },
@@ -3091,9 +5008,9 @@
             "key": "act_3",
             "value": null,
             "signed": {
-              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n65\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "rZURStsWDeeS-mTj5xj6vG8aRobI3Md3N806WhqxDkpiNfDtKC71qAjnCdyp1o5aJTW_URCI0Y585PER3TfA4Q"
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"032120b65cca752db45f5ec84b14dfe159cc33da75b02655924b84631f0b4c21\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n93\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "vQ75UPZW1FbY0hgdVOcJndAFQuGYjjOOVbu85tfvcZ8WjEqGNmbv5H28pDmQ8BrvPpo_4jBfyUuvjE_x_myUPA"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"a@b.example\"} (loosens)"
           },
@@ -3156,9 +5073,9 @@
             "key": "act_4",
             "value": null,
             "signed": {
-              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"52cff95daebb57691d2b03fd275f121e196d9b57e67f1525c092de4898b4db26\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n66\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "x9TWIyp9FmhG1IeUiX5e7u0hAGLChgCpEvmAjGJt9R6tHkyretAQCgqlIVFxvHmz3xMgJVUi9h7APNSBfMXFiw"
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"52cff95daebb57691d2b03fd275f121e196d9b57e67f1525c092de4898b4db26\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n94\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "45o7-Urx_MqqgqyJJVhTZkHu-44paKKyAx8l1kmZfLV0TGhqLcP9oteE1QbDYlrjAuyiUfvRpY1agSEppmHvfA"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to {\"handle\":\"b@b.example\"} (loosens)"
           },
@@ -3194,9 +5111,9 @@
             "key": "act_4",
             "value": null,
             "signed": {
-              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"84d6abda7f52a49f17b3f14c3df029365744c6c2c63fb6de61f92380f58e053a\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n67\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "dOdUeKqHwlA0QnIj9-CCapYXXiyo26CeSB0ow5stySYTcYEDel6G27PptdbBLotUaAl_Pdvwa4BQxQMUbba18Q"
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"84d6abda7f52a49f17b3f14c3df029365744c6c2c63fb6de61f92380f58e053a\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n95\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "pkHO55haNjXZNb2qvIotB99K3B8ZfNbDO_63Fb2eGE61blVIxoXQqjU2T8wsbLNzyADpBKumKgSknFyfluBtDA"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to someone whose details are gone (act_1) (loosens)"
           },
@@ -3232,9 +5149,9 @@
             "key": "act_4",
             "value": null,
             "signed": {
-              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"6733b68cccedc0650604ddc11f3463403eeb2fb3828b52786c308c2a9fc4e066\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n68\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
-              "keyId": "Xisq31ZmTb6E2z1AyLvxc-j-rhBI0uQSf8IcNsEhOKU",
-              "signature": "C1QxYK-xjUbJ2JACanVEYQ_il_AKsteYdKOs9XHErSKDxj7n6c3QkhHjx1-FlxGNOcovVONGYv_qKeZkTORgsQ"
+              "body": "{\"deviceId\":\"dev_01JZ0000000000000000000000\",\"diffDigest\":\"6733b68cccedc0650604ddc11f3463403eeb2fb3828b52786c308c2a9fc4e066\",\"epoch\":7,\"expiresAt\":1800000180000,\"kind\":\"policy\",\"nonce\":\"n96\",\"pendingId\":\"prp_1\",\"policyVersion\":1,\"v\":1}",
+              "keyId": "QOBUIO9crTdIaVeoRnHG7HM8VC4_w90jicp2ZPNFHkQ",
+              "signature": "zxOHGNlUcqoTgA-ysz6rknueJwmbfyM8zcGeo7h7cnBqXGueEbVBVJrexScEZyOCv0pYwKrDA_BqkunHEPukMg"
             },
             "diff": "No longer \"Never\": ada may ask again for mail.send to someone whose details are gone (act_4) (loosens)"
           },

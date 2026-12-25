@@ -419,7 +419,7 @@ test('host_rules.silent: what takes away holds at once and is told later, what g
   await x.p.clock.advance(1000);
   await assert.rejects(raise(x.p, 'day', 10_000_000), silent);
   await assert.rejects(raise(x.p, 'month', 1), silent, 'without one no money goes out, so the first gives');
-  await raise(x.p, 'day', 1_000_000);
+  await assert.rejects(raise(x.p, 'day', 1_000_000), codeIs('timeout'), 'it is not said to count');
   assert.equal(dayOf(x.p), null, 'nothing at all goes out before it answers');
   // A kill on top of it loses nothing.
   await x.restart();
@@ -483,4 +483,54 @@ test('host_rules.forgotten: an older Xinu Host dropped its memory, and the owner
   assert.deepEqual(x.p.auditRows('policy').filter(({ body }) => 'hostForgot' in body).length, 1);
   await x.restart();
   assert.equal(x.p.cards('notice').filter((c) => c.body['code'] === 'rules_told_anew').length, 1);
+});
+
+test('host_rules.full_disk: a failure that cannot be written down ends no later question', async (t) => {
+  const x = await withHost(t);
+  const store = x.p.f.store;
+  assert.ok(store !== null);
+  const real = store.tx.bind(store);
+  store.tx = () => {
+    throw new Error('the disk is full');
+  };
+  x.mac.down = true;
+  await x.ask();
+  store.tx = real;
+  x.mac.down = false;
+  const { asked } = x.mac;
+  await x.p.clock.advance(30_000);
+  await rest();
+  assert.ok(x.mac.asked > asked, 'it asks again by itself');
+  await x.sign('thing_setting', KEY, 'allow');
+  assert.equal(x.counts('thing_setting', KEY), 'allow');
+});
+
+test('host_rules.nobody_yet: no app reads "Saved" for what gives something before Xinu Host has answered', async (t) => {
+  const x = await withHost(t);
+  x.mac.down = true;
+  await x.restart();
+  // Without a setting everything is allowed, so this gives nothing more. It counts for nothing all the same.
+  await assert.rejects(x.sign('thing_setting', KEY, 'allow'), codeIs('timeout'));
+  await x.sign('thing_setting', '*/*/fixture_other.do', 'block');
+  x.mac.down = false;
+  await x.ask();
+  assert.equal(x.counts('thing_setting', KEY), 'allow');
+});
+
+test('host_rules.forgotten: the owner is told of it also when a kill comes after the first word', async (t) => {
+  const x = await withHost(t);
+  await x.sign('thing_setting', KEY, 'allow');
+  x.memory.forget();
+  const seen = x.memory.seen.bind(x.memory);
+  x.memory.seen = (rule) => {
+    seen(rule);
+    throw new Error('killed');
+  };
+  await x.restart();
+  assert.equal(x.memory.known().remembers, true);
+  x.memory.seen = seen;
+  await x.restart();
+  const notices = x.p.cards('notice').filter((c) => c.body['code'] === 'rules_told_anew');
+  assert.equal(notices.length, 1);
+  assert.equal(x.p.auditRows('policy').filter(({ body }) => 'hostForgot' in body).length, 1);
 });

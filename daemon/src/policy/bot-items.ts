@@ -20,7 +20,7 @@ export function putBotItems(
   o: { newId: () => string; at: number; deviceId: string; signed: KeptSignature | null },
 ): void {
   for (const { key, value } of items) {
-    if (o.signed !== null) noteSigned(t, { kind: 'bot_permission', key, value }, o.signed.body);
+    const kept = o.signed === null ? null : noteSigned(t, { kind: 'bot_permission', key, value }, o.signed);
     t.prepare(
       "DELETE FROM policy_items WHERE kind = 'bot_permission' AND key = ? AND state = 'in_force'",
     ).run([key]);
@@ -29,7 +29,7 @@ export function putBotItems(
        VALUES (?, 'bot_permission', ?, ?, 'in_force', ?, ?, ?)`,
     ).run([
       ...[o.newId(), key, JSON.stringify(value), o.deviceId],
-      ...[o.signed === null ? null : JSON.stringify(o.signed), o.at],
+      ...[kept === null ? null : JSON.stringify(kept), o.at],
     ]);
   }
 }

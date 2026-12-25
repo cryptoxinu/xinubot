@@ -98,7 +98,10 @@ export function closedValue(kind: string, key: string): Json | undefined {
   }
 }
 
-/** The rules that Xinu Host knows to be in force, that are not in the database, and that somebody must miss there. */
+/**
+ * The rules that Xinu Host knows to be in force, that are not in the database, and that somebody must miss there. A word
+ * that still waits says the same of a rule that was closed.
+ */
 export function missingRules(
   r: Reader,
   of?: { kind: string; key?: string },
@@ -106,28 +109,20 @@ export function missingRules(
   return (
     r
       .prepare(
-        `SELECT h.kind, h.key, h.closed FROM host_rules h
-       WHERE h.removed = 0 AND h.kind = ifnull(?, h.kind) AND h.key = ifnull(?, h.key) AND NOT EXISTS (
+        `SELECT h.kind, h.key, h.closed FROM (
+         SELECT kind, key, closed FROM host_rules WHERE removed = 0
+         UNION SELECT w.kind, w.key, 'rule' FROM policy_items w
+           WHERE w.state = 'pending' AND w.signature IS NULL
+             AND NOT EXISTS (SELECT 1 FROM host_rules k WHERE k.kind = w.kind AND k.key = w.key)) h
+       WHERE h.kind = ifnull(?, h.kind) AND h.key = ifnull(?, h.key) AND NOT EXISTS (
          SELECT 1 FROM policy_items i WHERE i.kind = h.kind AND i.key = h.key AND i.state = 'in_force')
        ORDER BY h.kind, h.key`,
       )
       .all([of?.kind ?? null, of?.key ?? null])
-      // Of a bot that is gone nobody misses anything, also when another has its name now.
-      .filter((x) => x['closed'] !== 'bot' || isListOfFirst(String(x['key'])))
+      // Of a bot that is gone nobody misses anything, also when another has its name now. The first one has the most
+      // when nothing is said of it, so what the owner said last of that one is missed always.
+      .filter((x) => x['closed'] !== 'bot' || String(x['key']).startsWith(`${FIRST_BOT}.`))
       .map((x) => ({ kind: String(x['kind']), key: String(x['key']) }))
-      .filter(({ kind, key }) => closedValue(kind, key) !== undefined && isWanted(r, kind, key))
+      .filter(({ kind, key }) => closedValue(kind, key) !== undefined)
   );
-}
-
-/** What was signed for a bot goes with the bot, all of it at once. Only the first one has something when nothing is there. */
-function isWanted(r: Reader, kind: string, key: string): boolean {
-  if (kind !== 'bot_permission' || isListOfFirst(key)) return true;
-  const bot = key.slice(0, key.indexOf('.'));
-  const signed = r
-    .prepare(
-      `SELECT 1 AS n FROM policy_items WHERE kind = 'bot_permission' AND substr(key, 1, ?) = ? AND state = 'in_force'
-         AND signature IS NOT NULL LIMIT 1`,
-    )
-    .get([bot.length + 1, `${bot}.`]);
-  return signed !== undefined;
 }

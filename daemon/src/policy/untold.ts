@@ -1,9 +1,9 @@
-import type { Json, PolicyClosed, PolicyRule, RefusedForGood } from '@xinu/proto';
+import type { ActionContent, Json, PolicyClosed, PolicyRule, RefusedForGood } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { heardFrom } from './host-view.ts';
-import { isTold } from './closed.ts';
+import { earlierIn, isTold } from './earlier.ts';
 import type { KeptSignature } from './signed-items.ts';
 
 /** One thing that Xinu Host has to hear of. */
@@ -44,7 +44,10 @@ function rules(r: Reader): Untold[] {
       text(x, 'kind') as Exclude<PolicyRule['kind'], 'denial'>,
       text(x, 'key'),
     ];
-    if (x['signature'] === null) return [{ id, say: { closed: { kind, key } } }];
+    if (x['signature'] === null) {
+      const [earlier] = reading(() => earlierIn(JSON.parse(text(x, 'value')) as Json));
+      return [{ id, say: { closed: { kind, key, ...(earlier === undefined ? {} : { earlier }) } } }];
+    }
     return reading(() => {
       if (isTold(r, kind, key, x['signature'])) return null;
       const signed = signedIn(text(x, 'signature'));
@@ -54,13 +57,22 @@ function rules(r: Reader): Untold[] {
   });
 }
 
-function signedIn(kept: string): Pick<PolicyRule, 'signed' | 'diff' | 'action'> | null {
-  const { body, keyId, signature, diff, action } = (JSON.parse(kept) ?? {}) as Partial<KeptSignature>;
+function signedIn(kept: string): Pick<PolicyRule, 'signed' | 'diff' | 'action' | 'earlier'> | null {
+  const {
+    body,
+    keyId,
+    signature,
+    diff,
+    action,
+    earlier: said,
+  } = (JSON.parse(kept) ?? {}) as Partial<Record<keyof KeptSignature, Json>>;
   if (typeof body !== 'string' || typeof keyId !== 'string' || typeof signature !== 'string') return null;
+  const earlier = earlierIn(said);
   return {
     signed: { body, keyId, signature },
     ...(typeof diff === 'string' ? { diff } : {}),
-    ...(action === undefined ? {} : { action }),
+    ...(action === undefined ? {} : { action: action as unknown as ActionContent }),
+    ...(earlier === null ? {} : { earlier }),
   };
 }
 
@@ -81,7 +93,7 @@ const GONE = 'gone';
 export const goneSubject = (sha256: string): string => canonicalJson({ kind: GONE, sha256 });
 /** The digest in such a place, or null for a subject that is still there. */
 function goneDigest(subject: string): string | null {
-  const { kind, sha256 } = JSON.parse(subject) as { kind?: Json; sha256?: Json };
+  const { kind, sha256 } = (JSON.parse(subject) ?? {}) as { kind?: Json; sha256?: Json };
   return kind === GONE && typeof sha256 === 'string' ? sha256 : null;
 }
 const subjectSha256 = (id: string, subject: string): string =>
@@ -91,7 +103,42 @@ const subjectSha256 = (id: string, subject: string): string =>
 export function isAbout(id: string, subject: string, those: ReadonlySet<string>): boolean {
   const gone = goneDigest(subject);
   if (gone === null) return those.has(canonicalJson(JSON.parse(subject) as Json));
-  return [...those].some((s) => sha256Hex(`${id}\n${s}`) === gone);
+  return isDigestOf(id, gone, those);
+}
+const isDigestOf = (id: string, sha256: string, those: ReadonlySet<string>): boolean =>
+  [...those].some((s) => sha256Hex(`${id}\n${s}`) === sha256);
+
+/** The id of the "Never" that stops this action, by the rows and by what Xinu Host keeps where nobody can change it. */
+export function refusalFor(
+  r: Reader,
+  o: { tool: string; operation: string; bot: string },
+  those: ReadonlySet<string>,
+): string | null {
+  const row = r
+    .prepare(
+      `SELECT id, subject FROM denials WHERE tool = ? AND operation = ? AND (bot IS NULL OR bot = ?) ORDER BY id`,
+    )
+    .all([o.tool, o.operation, o.bot])
+    .find((x) => isAbout(text(x, 'id'), text(x, 'subject'), those));
+  if (row !== undefined) return text(row, 'id');
+  const kept = r
+    .prepare("SELECT key, value FROM host_closed WHERE kind = 'denial' AND value IS NOT NULL ORDER BY key")
+    .all()
+    .find((x) => {
+      const {
+        tool,
+        operation,
+        bot = o.bot,
+        subjectSha256: sha,
+      } = JSON.parse(text(x, 'value')) as RefusedForGood;
+      return (
+        tool === o.tool &&
+        operation === o.operation &&
+        bot === o.bot &&
+        isDigestOf(text(x, 'key'), sha, those)
+      );
+    });
+  return kept === undefined ? null : text(kept, 'key');
 }
 
 /** The words for whom a refusal is about, in the text that takes it back. */
@@ -106,6 +153,13 @@ export function blankDenial(t: Tx, id: string): void {
   t.prepare(`UPDATE denials SET subject = ?, reason = '${NEVER}' WHERE id = ?`).run([subject, id]);
 }
 
+/** What a row refuses, in the words in which Xinu Host keeps it. */
+export const refusedIn = (row: Row): RefusedForGood => ({
+  ...{ tool: text(row, 'tool'), operation: text(row, 'operation') },
+  subjectSha256: subjectSha256(text(row, 'id'), text(row, 'subject')),
+  ...(row['bot'] === null ? {} : { bot: text(row, 'bot') }),
+});
+
 function denials(r: Reader): Untold[] {
   const rows = r
     .prepare(
@@ -115,15 +169,11 @@ function denials(r: Reader): Untold[] {
     .all();
   return rows.flatMap((x): Untold[] => {
     const id = text(x, 'id');
-    const { bot } = x;
-    const value: RefusedForGood = {
-      ...{ tool: text(x, 'tool'), operation: text(x, 'operation') },
-      subjectSha256: subjectSha256(id, text(x, 'subject')),
-      ...(bot === null ? {} : { bot: String(bot) }),
-    };
+    const isNew = x['is_new'] === 1;
+    const refused = reading(() => (isNew ? refusedIn(x) : null));
     const lifted = reading(() => signedIn(text(x, 'reason')));
     return [
-      ...(x['is_new'] === 1 ? [{ id, say: { closed: { kind: 'denial' as const, key: id, value } } }] : []),
+      ...refused.map((value) => ({ id, say: { closed: { kind: 'denial' as const, key: id, value } } })),
       ...lifted.map((signed) => ({
         id: `${LIFT}${id}`,
         say: { seen: { kind: 'denial' as const, key: id, value: null, ...signed } },

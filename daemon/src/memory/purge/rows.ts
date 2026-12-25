@@ -38,6 +38,7 @@ export interface Others {
   contact(t: Tx, account: string, handle: string): void;
   grant(t: Tx, id: string): void;
   denial(t: Tx, id: string): void;
+  rule(t: Tx, id: string): void;
   vaultItem(t: Tx, id: string): void;
 }
 
@@ -260,7 +261,9 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   {
     ...{ name: 'policy_items.value policy_items.signature', table: 'policy_items', kind: 'setting' },
     ...{ ids: 'pol:', key: 'x.id', at: 'x.created_at' },
-    remove: 'DELETE FROM policy_items WHERE id = :key',
+    remove: (t, keys) => {
+      for (const k of keys) o.rule(t, k);
+    },
   },
   {
     // What a change of a model would give back holds the part of a bot's file as it stood.

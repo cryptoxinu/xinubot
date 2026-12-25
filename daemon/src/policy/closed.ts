@@ -1,8 +1,8 @@
-import type { Reader } from '../engine/rows.ts';
+import type { SignedEarlier } from '@xinu/proto';
 import { epochOf } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { FIRST_BOT, heardFrom, hostRule } from './host-view.ts';
-import { digestIn } from './signed-items.ts';
+import { earlierOf, isTold } from './earlier.ts';
+import { FIRST_BOT, heardFrom } from './host-view.ts';
 
 /** The key under which everything that was signed for a bot is closed at once. */
 const allOf = (bot: string): string => `${bot}.*`;
@@ -12,7 +12,9 @@ const allOf = (bot: string): string => `${bot}.*`;
  * this word it would go on taking the row of before for the newest when somebody puts it back.
  */
 export function closeRule(t: Tx, kind: string, key: string): void {
-  if (!leaves(t, kind, key, 'key = ?', [key])) return;
+  if (leaves(t, kind, key, 'key = ?', [key])) markClosed(t, kind, key);
+}
+function markClosed(t: Tx, kind: string, key: string): void {
   t.prepare(
     `INSERT INTO host_rules (kind, key, epoch, revision, digest, removed, told, closed) VALUES (?, ?, ?, 0, '', 0, 0, 'rule')
      ON CONFLICT (kind, key) DO UPDATE SET removed = 0, told = 0, closed = ifnull(closed, 'rule')`,
@@ -55,23 +57,49 @@ function leaves(t: Tx, kind: string, key: string, isOf: string, of: (string | nu
     return false;
   }
   const rows = t
-    .prepare(`SELECT id, key, signature FROM policy_items WHERE kind = ? AND ${isOf} AND state = 'in_force'`)
+    .prepare(
+      `SELECT id, key, value, signature, state FROM policy_items WHERE kind = ? AND ${isOf}
+       ORDER BY created_at, rowid`,
+    )
     .all(all);
-  for (const { id, key: of, signature } of rows)
+  const earlier = earlierOf(t, kind, rows);
+  for (const { id, key: of, signature } of rows.filter((x) => x['state'] === 'in_force'))
     t.prepare(
       signature !== null && !isTold(t, kind, String(of), signature)
         ? "UPDATE policy_items SET state = 'pending' WHERE id = ?"
         : 'DELETE FROM policy_items WHERE id = ?',
     ).run([id ?? null]);
-  t.prepare(
-    `INSERT OR REPLACE INTO policy_items (id, kind, key, value, state, created_at)
-     VALUES (?, ?, ?, 'null', 'pending', (SELECT ifnull(max(created_at), 0) FROM policy_items))`,
-  ).run([`closed:${kind}:${key}`, kind, key]);
+  leaveWord(t, kind, key, earlier);
   return true;
 }
+/** Each closing has a word of its own: one that comes while Xinu Host answers the last is told as well. */
+function leaveWord(t: Tx, kind: string, key: string, earlier: SignedEarlier): void {
+  t.prepare(
+    `INSERT INTO policy_items (id, kind, key, value, state, created_at) VALUES ('closed:' || hex(randomblob(16)),
+       ?, ?, ?, 'pending', (SELECT ifnull(max(created_at), 0) FROM policy_items))`,
+  ).run([kind, key, JSON.stringify(earlier)]);
+}
 
-/** Whether Xinu Host has said of this very signature that it is the newest of its rule. */
-export function isTold(r: Reader, kind: string, key: string, signature: unknown): boolean {
-  const rule = hostRule(r, kind, key);
-  return rule?.told === true && rule.closed === null && rule.digest === digestIn(signature);
+/**
+ * For a purge: the rule goes with what it says, and does not wait for Xinu Host. Of one that it knows, it goes on saying
+ * that something was signed there. Of one that it has not heard of, a word stays that says no more than that, so what
+ * counted before it does not come back.
+ */
+export function purgeRule(t: Tx, id: string): void {
+  const row = t.prepare('SELECT * FROM policy_items WHERE id = ?').get([id]);
+  if (row === undefined) return;
+  const { signature } = row;
+  const [kind, key] = [String(row['kind']), String(row['key'])];
+  // Such a word holds nothing of the owner.
+  if (signature === null && row['state'] === 'pending') return;
+  const all = t
+    .prepare(
+      'SELECT id, value, signature FROM policy_items WHERE kind = ? AND key = ? ORDER BY created_at, rowid',
+    )
+    .all([kind, key]);
+  t.prepare('DELETE FROM policy_items WHERE id = ?').run([id]);
+  const isNewest = all.at(-1)?.['id'] === id;
+  if (signature === null || !isNewest || heardFrom(t) === 'nobody' || isTold(t, kind, key, signature)) return;
+  leaveWord(t, kind, key, earlierOf(t, kind, all));
+  markClosed(t, kind, key);
 }

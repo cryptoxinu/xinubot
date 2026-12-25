@@ -11,12 +11,12 @@ export function putSkillSetting(
   item: { key: string; value: Json },
   o: { id: string; at: number; deviceId: string; signed: KeptSignature },
 ): void {
-  noteSigned(t, { kind: 'thing_setting', ...item }, o.signed.body);
+  const kept = noteSigned(t, { kind: 'thing_setting', ...item }, o.signed);
   t.prepare("DELETE FROM policy_items WHERE kind = 'thing_setting' AND key = ? AND state = 'in_force'").run([
     item.key,
   ]);
   t.prepare(
     `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
      VALUES (?, 'thing_setting', ?, ?, 'in_force', ?, ?, ?)`,
-  ).run([o.id, item.key, JSON.stringify(item.value), o.deviceId, JSON.stringify(o.signed), o.at]);
+  ).run([o.id, item.key, JSON.stringify(item.value), o.deviceId, JSON.stringify(kept), o.at]);
 }

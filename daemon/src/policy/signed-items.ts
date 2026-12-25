@@ -1,4 +1,4 @@
-import type { ActionContent, Json, OwnerLimit, OwnerSigned } from '@xinu/proto';
+import type { ActionContent, Json, OwnerLimit, OwnerSigned, SignedEarlier } from '@xinu/proto';
 import {
   actionDigest,
   canonicalJson,
@@ -9,6 +9,7 @@ import {
 import { type Reader, epochOf, findRun, isActive } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { sameJson } from './case.ts';
+import { SIGNS_RULES, type SignedBody, revisionOf, untoldBefore } from './earlier.ts';
 import {
   DEFAULT_UNDO_SECONDS,
   FIRST_BOT,
@@ -35,6 +36,8 @@ export interface KeptSignature extends Pick<OwnerSigned, 'body' | 'keyId' | 'sig
   diff: string;
   /** Of a bot that the owner made by approving an action: that action. Its text is `diff`. */
   action?: ActionContent;
+  /** What was signed for this rule before it, when Xinu Host had not heard of all of that. */
+  earlier?: SignedEarlier;
 }
 
 /**
@@ -196,14 +199,6 @@ const saysLimit = (body: OwnerLimit, i: Stored): boolean =>
 /** How the text begins with which the owner is asked for a new bot. */
 export const newBotLine = (slug: string): string => `A new bot: ${slug}\n`;
 
-const SIGNS_RULES = ['policy', 'limit', 'proposal', 'approval'] as const;
-type SignedBody = ReturnType<typeof parseSignedBody<(typeof SIGNS_RULES)[number]>>;
-/**
- * The body of a limit names no version of the policy, and no two are signed at one time. What a bot begins with comes
- * before every change of it.
- */
-const revisionOf = (b: SignedBody): number =>
-  b.kind === 'limit' ? b.expiresAt : b.kind === 'policy' ? b.policyVersion + 1 : 0;
 function saysSo(body: SignedBody, kept: KeptSignature, i: Stored): boolean {
   if (body.kind === 'limit') return saysLimit(body, i);
   if (i.kind === 'limit' || !kept.diff.split('\n').some((line) => saysItem(line, i))) return false;
@@ -227,10 +222,16 @@ function saysSo(body: SignedBody, kept: KeptSignature, i: Stored): boolean {
 /**
  * In the transaction that puts a rule in force, or takes it away, by a signature that the owner has given just now, and
  * before the row of the earlier one goes: from here on it is the newest in this process. Xinu Host is told after the
- * commit, and what it says then takes its place.
+ * commit, and what it says then takes its place. Gives what the row has to keep of the signature.
  */
-export function noteSigned(t: Tx, i: { kind: string; key: string; value: Json }, body: string): void {
+export function noteSigned<T extends { body: string }>(
+  t: Tx,
+  i: { kind: string; key: string; value: Json },
+  given: T,
+): T & { earlier?: SignedEarlier } {
+  const { body } = given;
   const signed = parseSignedBody(body, SIGNS_RULES);
+  const earlier = untoldBefore(t, i.kind, i.key);
   const last = hostRule(t, i.kind, i.key);
   const now = effective(t, i.kind, i.key);
   // Of two that it has not heard of, the first may have let more happen already.
@@ -244,21 +245,13 @@ export function noteSigned(t: Tx, i: { kind: string; key: string; value: Json },
     ...[i.kind, i.key, signed.epoch, revisionOf(signed), sha256Hex(body), i.value === null ? 1 : 0],
     before === undefined ? null : JSON.stringify(before),
   ]);
+  return earlier === undefined ? given : { ...given, earlier };
 }
 /** What a rule comes down to at this moment; undefined when it is as if nothing were set. */
 export function effective(r: Reader, kind: string, key: string): Json | undefined {
   if (kind !== 'limit') return countingValue(r, kind, key);
   const item = findItem(r, kind, key);
   return item === null || (isWidening(key) && item.trust !== 'in_force') ? undefined : (item.value as Json);
-}
-/** The digest of the body that a row keeps, as Xinu Host works it out; null when there is none to read. */
-export function digestIn(signature: unknown): string | null {
-  try {
-    const { body } = JSON.parse(String(signature)) as Partial<KeptSignature>;
-    return typeof body === 'string' ? sha256Hex(body) : null;
-  } catch {
-    return null;
-  }
 }
 
 const SYSTEM_LIMITS = ['day', 'month', 'unattended_day'];

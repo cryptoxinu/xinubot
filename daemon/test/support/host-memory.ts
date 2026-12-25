@@ -7,6 +7,7 @@ import type {
   PolicyRule,
   PolicyVerdict,
   RefusedForGood,
+  SignedEarlier,
 } from '@xinu/proto';
 import {
   actionDigest,
@@ -17,6 +18,9 @@ import {
 } from '@xinu/proto/signing';
 
 const DAY_MS = 24 * 60 * 60_000;
+/** How long a text without a version is kept in mind that the daemon only names. */
+const NAMED_MS = 30 * DAY_MS;
+const EPOCH_SKEW = 86_400;
 const LIMIT_AHEAD_MS = 15 * 60_000;
 const TOP_VERSION = 2 ** 40;
 const VERSION_LEAP = 2 ** 20;
@@ -35,7 +39,10 @@ interface Key {
 }
 interface Newest extends KnownRule {
   begun: Map<string, number>;
+  /** Nothing up to it is newer, as the daemon said when it took something away. `revision` is what the owner signed. */
+  floor?: number;
 }
+const topOf = (x: Newest): number => Math.max(x.revision, x.floor ?? 0);
 
 /** What Xinu Host remembers of keys, grants and rules, as `HelperState.swift` and `PolicyRules.swift` do. It outlives a daemon. */
 export class HostMemory {
@@ -73,7 +80,7 @@ export class HostMemory {
 
   known(): PolicyKnown {
     const rules = [...this.rules.values()].map((x) => ({
-      ...{ kind: x.kind, key: x.key, epoch: x.epoch, revision: x.revision },
+      ...{ kind: x.kind, key: x.key, epoch: x.epoch, revision: topOf(x) },
       ...{ digest: x.digest, removed: x.removed },
       ...(x.closed === undefined ? {} : { closed: x.closed }),
     }));
@@ -91,7 +98,7 @@ export class HostMemory {
     };
   }
 
-  closed({ kind, key, value }: PolicyClosed): Verdict {
+  closed({ kind, key, value, earlier }: PolicyClosed): Verdict {
     const name = `${kind} ${key}`;
     if (kind === 'folder' || kind === 'denial') {
       if (this.closedOnes.has(name)) return 'current';
@@ -103,27 +110,55 @@ export class HostMemory {
       this.remembers = true;
       return 'current';
     }
-    const rule = this.rules.get(name);
-    if (kind === 'bot_permission' && key.endsWith('.*')) {
+    this.remembers = true;
+    const isBot = kind === 'bot_permission' && key.endsWith('.*');
+    if (isBot) {
       for (const [n, x] of this.rules)
         if (!x.removed && n.startsWith(name.slice(0, -1))) this.rules.set(n, { ...x, closed: 'bot' });
-    } else if (rule !== undefined)
-      this.rules.set(name, { ...rule, removed: false, closed: rule.closed ?? 'rule' });
-    else {
-      if ([...this.rules.values()].filter((x) => x.digest === '').length >= MOST_CLOSED) return 'refused';
-      this.rules.set(name, {
-        ...{ kind, key, epoch: this.epoch ?? 0, revision: 0, digest: '', removed: false },
-        ...{ closed: 'rule', begun: new Map() },
-      });
+      if (earlier === undefined) return 'current';
     }
-    this.remembers = true;
+    const rule = this.rules.get(name);
+    const isFull = [...this.rules.values()].filter((x) => x.digest === '').length >= MOST_CLOSED;
+    if (rule === undefined && isFull) return 'refused';
+    const now: Newest = rule ?? {
+      ...{ kind, key, epoch: this.epoch ?? 0, revision: 0, digest: '', removed: false, begun: new Map() },
+    };
+    const closed = now.closed ?? (isBot ? 'bot' : 'rule');
+    this.rules.set(name, { ...this.#after(now, earlier), removed: isBot, closed });
     return 'current';
+  }
+
+  /** The same rule, with nothing before it that the daemon says was signed earlier. */
+  #after(rule: Newest, earlier: SignedEarlier | undefined): Newest {
+    const begun = this.#named(rule.begun, earlier?.bodies ?? []);
+    const e = this.#numbers(rule.kind, earlier);
+    if (e === null || e.epoch < rule.epoch) return { ...rule, begun };
+    const same = e.epoch === rule.epoch ? rule : { ...rule, epoch: e.epoch, revision: 0, floor: 0 };
+    return { ...same, floor: Math.max(same.floor ?? 0, e.revision), begun };
+  }
+  /** Held to what can be true: under an epoch in which the owner signed something, and no version that leaps. */
+  #numbers(kind: string, earlier: SignedEarlier | undefined): { epoch: number; revision: number } | null {
+    const [own, now] = [this.epoch, this.now()];
+    if (earlier === undefined || own === null) return null;
+    const { epoch, revision } = earlier;
+    const signed = [...this.rules.values()].filter((x) => x.digest !== '');
+    if (epoch < own || epoch > Math.max(own, ...signed.map((x) => x.epoch))) return null;
+    const its = signed.filter((x) => x.kind !== 'limit' && x.epoch === epoch);
+    const newest = Math.max(0, ...its.map((x) => x.revision));
+    const most = kind === 'limit' ? now + LIMIT_AHEAD_MS : Math.min(TOP_VERSION, newest + VERSION_LEAP);
+    return { epoch, revision: Math.min(revision, most) };
+  }
+  #named(begun: ReadonlyMap<string, number>, bodies: readonly string[]): Map<string, number> {
+    let room = MOST_CLOSED - [...this.rules.values()].reduce((n, x) => n + x.begun.size, 0);
+    const all = new Map(begun);
+    for (const digest of bodies) if (!all.has(digest) && room-- > 0) all.set(digest, this.now() + NAMED_MS);
+    return all;
   }
 
   seen(rule: PolicyRule, now = this.now()): Verdict {
     const s = this.#signed(rule);
     const own = this.epoch;
-    if (own === null || s === null || s.epoch < own || s.epoch > Math.max(own, now / 1000 + 86_400))
+    if (own === null || s === null || s.epoch < own || s.epoch > Math.max(own, now / 1000 + EPOCH_SKEW))
       return 'refused';
     if (!this.#isInRange(rule, s, now)) return 'refused';
     const name = `${rule.kind} ${rule.key}`;
@@ -133,20 +168,24 @@ export class HostMemory {
     }
     const before = this.rules.get(name);
     if (before?.digest === s.digest) return before.closed === undefined ? 'current' : 'old';
-    const isSameEpoch = before?.epoch === s.epoch;
+    const gone =
+      rule.kind === 'bot_permission'
+        ? this.rules.get(`${rule.kind} ${rule.key.split('.', 1)[0] ?? ''}.*`)
+        : undefined;
+    const all = [before, gone].filter((x) => x !== undefined);
     const limit = now - DAY_MS;
-    const begun = new Map([...(isSameEpoch ? before.begun : [])].filter(([, end]) => end > limit));
-    let revision = s.revision ?? 0;
-    if (before !== undefined && s.epoch < before.epoch) return 'old';
-    if (before !== undefined && isSameEpoch) {
-      if (s.revision === null) {
-        if (begun.has(s.digest) || s.expiresAt <= limit) return 'old';
-        revision = before.revision;
-      } else if (revision <= before.revision) return 'old';
-    }
+    const isNamed = all.some((x) => (x.begun.get(s.digest) ?? 0) > limit);
+    if (isNamed || all.some((x) => s.epoch < x.epoch)) return 'old';
+    const same = all.filter((x) => x.epoch === s.epoch);
+    const top = Math.max(0, ...same.map(topOf));
+    if (same.length > 0 && (s.revision === null ? s.expiresAt <= limit : s.revision <= top)) return 'old';
+    const e = this.#numbers(rule.kind, rule.earlier);
+    const kept = new Map([...(before?.begun ?? [])].filter(([, end]) => end > limit));
+    const begun = this.#named(kept, rule.earlier?.bodies ?? []);
     if (s.revision === null) begun.set(s.digest, s.expiresAt);
     this.rules.set(name, {
-      ...{ kind: rule.kind, key: rule.key, epoch: s.epoch, revision, digest: s.digest },
+      ...{ kind: rule.kind, key: rule.key, epoch: s.epoch, digest: s.digest },
+      revision: s.revision ?? Math.max(top, e?.epoch === s.epoch ? e.revision : 0),
       ...{ removed: rule.value === null, begun },
     });
     this.remembers = true;
@@ -160,7 +199,7 @@ export class HostMemory {
       );
     if (kind === 'denial') return s.expiresAt >= (this.closedOnes.get(`denial ${key}`)?.at ?? 0);
     const known = [...this.rules.values()].filter((x) => x.kind !== 'limit' && x.epoch === s.epoch);
-    const newest = Math.max(0, ...known.map((x) => x.revision));
+    const newest = Math.max(0, ...known.map(topOf));
     return (s.revision ?? 0) <= Math.min(TOP_VERSION, newest + VERSION_LEAP);
   }
 

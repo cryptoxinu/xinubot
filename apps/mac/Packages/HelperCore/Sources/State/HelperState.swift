@@ -38,10 +38,15 @@ public struct HelperState: Codable, Sendable, Equatable {
     /// The digest of the signed body.
     public var digest: String
     public var removed: Bool
-    /// The bodies without a version that were in force here, with their end, so that none of them comes back.
+    /// The bodies without a version that were in force here, with their end, and those that the daemon named as earlier,
+    /// so that none of them comes back.
     public var begun: [String: Int]?
     /// It was taken away without a signature, alone or with its bot, so this body never counts again.
     public var closed: KnownRule.Closed?
+    /// Nothing up to it is newer, as the daemon said when it took something away. `revision` is what the owner signed.
+    public var floor: Int?
+
+    var top: Int { max(revision, floor ?? 0) }
   }
 
   /// A folder that was closed, or a "Never" of the owner.

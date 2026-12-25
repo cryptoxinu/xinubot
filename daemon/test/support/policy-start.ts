@@ -182,6 +182,8 @@ export async function policyStart(
     bots?: (() => BotRecord[]) | 'real';
     /** The real tools: `wire` provides the labels, and these modules bring what it calls. */
     tools?: (dir: DataDir) => DaemonModule[];
+    /** Modules that need the folder and nothing of the tools. */
+    beside?: (dir: DataDir) => DaemonModule[];
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t);
@@ -241,6 +243,7 @@ export async function policyStart(
       ...(o.bots === 'real' && o.tools === undefined ? [{ module: workspaces }] : []),
       ...(o.more ?? []),
       ...(o.tools?.(f.dir) ?? []),
+      ...(o.beside?.(f.dir) ?? []),
     ]);
     await rest();
   };

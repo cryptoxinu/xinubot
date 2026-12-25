@@ -517,6 +517,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "PolicyRule": PolicyRule.self,
   "PolicyVerdict": PolicyVerdict.self,
   "PolicyClosed": PolicyClosed.self,
+  "SignedEarlier": SignedEarlier.self,
   "RefusedForGood": RefusedForGood.self,
   "ClosedThing": ClosedThing.self,
   "KnownRule": KnownRule.self,

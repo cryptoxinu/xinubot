@@ -26,10 +26,12 @@ export const HOST_TABLES = `
     PRIMARY KEY (kind, key)
   ) STRICT;
   -- The folders that were closed and the refusals for good that it was told of. taken = 0: it did not keep that one.
+  -- value: what a refusal stops (RefusedForGood).
   CREATE TEMP TABLE host_closed (
     kind TEXT NOT NULL,
     key TEXT NOT NULL,
     taken INTEGER NOT NULL,
+    value TEXT,
     PRIMARY KEY (kind, key)
   ) STRICT;
 `;

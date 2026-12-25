@@ -102,15 +102,16 @@ private struct Spy: NamespaceHandling {
     for one in cases {
       let host = try TestHost()
       #expect(script["start"] == .integer(Int64(host.clock.now().millis)))
-      try host.state.change { state in
-        state.epoch = 7
-        for key in script["keys"]!.items!.map(\.fields) {
+      func learn(_ key: [String: JSONValue]) throws {
+        try host.state.change { state in
           let device = key["deviceId"]!.text!
           state.devices[device] = .init(name: "a", kind: "phone", signPub: key["pub"]!.text!)
           state.keys[key["keyId"]!.text!] = .init(
             deviceId: device, pub: key["pub"]!.text!, state: .active, way: .host)
         }
       }
+      try host.state.change { $0.epoch = 7 }
+      for key in script["keys"]!.items!.map(\.fields) { try learn(key) }
       #expect(script["epoch"] == .integer(7))
       let wire = Wire(host.service)
       try await wire.greet()
@@ -121,6 +122,7 @@ private struct Spy: NamespaceHandling {
           host.clock.advance(Double(millis - passed) / 1000)
           passed = millis
         }
+        if step["learns"] != nil { try learn(script["late"]!.fields) }
         let answer = try await wire.call(step["method"]!.text!, step["params"]!)
         #expect(answer.object("result")["verdict"] == step["verdict"], at)
         let known = try await wire.call("system.policy_known", .object([:]))

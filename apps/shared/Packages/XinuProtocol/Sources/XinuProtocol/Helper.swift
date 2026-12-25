@@ -511,7 +511,7 @@ public struct DeviceEnrolParams: Codable, Sendable, Equatable {
   }
 }
 
-/// A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null.
+/// A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told.
 public struct PolicyRule: Codable, Sendable, Equatable {
   public var kind: Kind
   public var key: String
@@ -519,14 +519,16 @@ public struct PolicyRule: Codable, Sendable, Equatable {
   public var signed: OwnerSigned
   public var diff: String?
   public var action: ActionContent?
+  public var earlier: SignedEarlier?
 
-  public init(kind: Kind, key: String, value: JSONValue, signed: OwnerSigned, diff: String? = nil, action: ActionContent? = nil) {
+  public init(kind: Kind, key: String, value: JSONValue, signed: OwnerSigned, diff: String? = nil, action: ActionContent? = nil, earlier: SignedEarlier? = nil) {
     self.kind = kind
     self.key = key
     self.value = value
     self.signed = signed
     self.diff = diff
     self.action = action
+    self.earlier = earlier
   }
 
   public enum Kind: OpenEnum {
@@ -602,16 +604,18 @@ public struct PolicyVerdict: Codable, Sendable, Equatable {
   }
 }
 
-/// What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value.
+/// What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value.
 public struct PolicyClosed: Codable, Sendable, Equatable {
   public var kind: Kind
   public var key: String
   public var value: RefusedForGood?
+  public var earlier: SignedEarlier?
 
-  public init(kind: Kind, key: String, value: RefusedForGood? = nil) {
+  public init(kind: Kind, key: String, value: RefusedForGood? = nil, earlier: SignedEarlier? = nil) {
     self.kind = kind
     self.key = key
     self.value = value
+    self.earlier = earlier
   }
 
   public enum Kind: OpenEnum {
@@ -651,6 +655,19 @@ public struct PolicyClosed: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version.
+public struct SignedEarlier: Codable, Sendable, Equatable {
+  public var epoch: Int
+  public var revision: Int
+  public var bodies: [Sha256]
+
+  public init(epoch: Int, revision: Int, bodies: [Sha256]) {
+    self.epoch = epoch
+    self.revision = revision
+    self.bodies = bodies
   }
 }
 

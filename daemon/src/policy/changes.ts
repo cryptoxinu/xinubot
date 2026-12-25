@@ -8,7 +8,7 @@ import type {
 } from '@xinu/proto';
 import { isLocalOnlyKey } from './settings.ts';
 import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
-import { type Reader, epochOf, meta } from '../engine/rows.ts';
+import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -20,6 +20,7 @@ import { type RulesFile, settleEntries } from './file-state.ts';
 import type { LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
+import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
 import { loosenedBy } from './loosens.ts';
 import { checkMinted, putGrant } from './minting.ts';
@@ -71,8 +72,6 @@ export interface ChangeParts {
   bots: Bots;
   grants: () => Grants;
 }
-
-export const policyVersion = (r: Reader): number => Number(meta(r, 'policy_version') ?? 0);
 
 /** Changes of the policy (rules 20, 28, 33 and 34). Nothing is in force before the owner has signed exactly that. */
 export class PolicyChanges {
@@ -447,9 +446,10 @@ export class PolicyChanges {
       if (signed !== null) liftDenial(t, key, signed);
       return;
     }
+    let kept = signed;
     if (signed === null) closeRule(t, kind, key);
     else {
-      noteSigned(t, item, signed.body);
+      kept = noteSigned(t, item, signed);
       // Of what waited to be told this takes the place, but for a removal without a signature, which comes before it.
       t.prepare(
         `DELETE FROM policy_items WHERE kind = ? AND key = ? AND (state = 'in_force' OR signature IS NOT NULL)`,
@@ -463,7 +463,7 @@ export class PolicyChanges {
       ).run([
         ...[`${this.#o.newId('prp')}`, kind, key, JSON.stringify(value)],
         ...[value === null ? 'pending' : 'in_force', deviceId],
-        signed === null ? null : JSON.stringify(signed),
+        kept === null ? null : JSON.stringify(kept),
         this.#o.clock.now(),
       ]);
     applierOf(kind, key)?.fn(t, { ...item });

@@ -22,7 +22,8 @@ import type { Logger } from '../log.ts';
 import type { AuditSink, CallContext, Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Row, Tx } from '../store/index.ts';
-import { type PolicyChanges, policyVersion } from './changes.ts';
+import type { PolicyChanges } from './changes.ts';
+import { policyVersion } from './earlier.ts';
 import { checkGrant, readGrant } from './grants.ts';
 import { folderPlace } from './registries.ts';
 import type { Renewal } from './renewal.ts';
@@ -119,7 +120,7 @@ export function mountPolicy(o: RouteParts): void {
       if (newest !== null && newest.epoch === epoch && newest.revision >= expiresAt)
         throw new XinuError('conflict', 'a newer limit was signed already; try it again in a moment');
       if (!isLower(t, key, ceilingMicro)) requireHost(t);
-      noteSigned(t, { kind: 'limit', key, value: { ceilingMicro } }, body.authority.body);
+      noteSigned(t, { kind: 'limit', key, value: { ceilingMicro } }, body.authority);
       t.prepare("DELETE FROM policy_items WHERE kind = 'limit' AND key = ? AND state = 'in_force'").run([
         key,
       ]);

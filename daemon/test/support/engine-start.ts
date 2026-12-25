@@ -422,7 +422,7 @@ export function signed(t: Tx, item: { kind: string; key: string; value: Json; at
       ? signLimit(ownerOf(t), { key, ...(value as { ceilingMicro: number }), epoch, at })
       : signItem(ownerOf(t), { ...item, epoch });
   putItem(t, { ...item, signature });
-  noteSigned(t, item, (JSON.parse(signature) as { body: string }).body);
+  noteSigned(t, item, JSON.parse(signature) as { body: string });
 }
 
 /** The device that signs what the owner sets, and that the database has enrolled. */

@@ -8,13 +8,17 @@ import type { PolicyTest } from './policy-start.ts';
 /** A Xinu Host beside the real policy, that checks and remembers as the real one does. */
 export function hostBeside() {
   const memory = new HostMemory();
-  /** `down`: nothing is answered. `once`: only this many of the next calls are not. */
-  const mac = { down: false, once: 0, asked: 0 };
+  /**
+   * `down`: nothing is answered. `once`: only this many of the next calls are not. `late`: what is answered arrives after
+   * this.
+   */
+  const mac = { down: false, once: 0, asked: 0, late: null as Promise<void> | null };
   const answer = <T>(give: () => T): Promise<T> => {
     mac.asked += 1;
     if (mac.down || mac.once-- > 0) return Promise.reject(new Error('no answer'));
     mac.once = 0;
-    return Promise.resolve(give());
+    const said = give();
+    return mac.late === null ? Promise.resolve(said) : mac.late.then(() => said);
   };
   const policyHost: PolicyHost = {
     known: () => answer(() => memory.known()),

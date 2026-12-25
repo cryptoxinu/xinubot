@@ -3417,7 +3417,7 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
-/** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. */
+/** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */
 export interface PolicyRule {
   kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "denial";
   key: string;
@@ -3425,6 +3425,7 @@ export interface PolicyRule {
   signed: OwnerSigned;
   diff?: string;
   action?: ActionContent;
+  earlier?: SignedEarlier;
 }
 
 /** current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here, or beyond what is kept here. */
@@ -3432,11 +3433,19 @@ export interface PolicyVerdict {
   verdict: "current" | "old" | "refused";
 }
 
-/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
+/** What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value. */
 export interface PolicyClosed {
   kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "folder" | "denial";
   key: string;
   value?: RefusedForGood;
+  earlier?: SignedEarlier;
+}
+
+/** All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version. */
+export interface SignedEarlier {
+  epoch: number;
+  revision: number;
+  bodies: Sha256[];
 }
 
 /** subjectSha256: the SHA-256 of the key, a line break and the text of the subject as the daemon keeps it, so that a purge of the daemon leaves nobody's name here. bot: without one it is every bot. */

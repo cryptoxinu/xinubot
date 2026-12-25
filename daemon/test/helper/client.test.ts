@@ -56,16 +56,22 @@ async function lines(helper: FakeHelper) {
 }
 
 void test('fake-parity: the fake remembers rules as Xinu Host does', async () => {
+  interface Key {
+    deviceId: string;
+    keyId: string;
+    pub: string;
+  }
   interface Script {
     start: number;
     epoch: number;
-    keys: { deviceId: string; keyId: string; pub: string }[];
+    keys: Key[];
+    late: Key;
     cases: {
       name: string;
-      steps: { method: string; at?: number; params: Json; verdict?: string; known: Json }[];
+      steps: { method: string; at?: number; learns?: true; params: Json; verdict?: string; known: Json }[];
     }[];
   }
-  const { start, epoch, keys, cases } = JSON.parse(
+  const { start, epoch, keys, late, cases } = JSON.parse(
     readFileSync(join(import.meta.dirname, 'rules.json'), 'utf8'),
   ) as Script;
   assert.ok(cases.length > 15);
@@ -76,8 +82,9 @@ void test('fake-parity: the fake remembers rules as Xinu Host does', async () =>
     memory.now = () => now;
     const call = await lines(new FakeHelper({ fixtures: {}, memory }));
     await call('system.health', { schemaVersion: 1 });
-    for (const [i, { method, at, params, verdict, known }] of steps.entries()) {
+    for (const [i, { method, at, learns, params, verdict, known }] of steps.entries()) {
       if (at !== undefined) now = start + at;
+      if (learns) memory.trust(late, epoch);
       const { result } = await call(method, params);
       assert.equal(result?.['verdict'], verdict, `${name}, step ${i}`);
       assert.deepEqual((await call('system.policy_known', {})).result, known, `${name}, step ${i}`);
