@@ -13,6 +13,7 @@ import { placeRestore } from '../../src/restore/place.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
+import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
 import { owner, signed } from './engine-start.ts';
@@ -94,6 +95,8 @@ export interface WholeDaemon {
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
+  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
+  signIn(): void;
   /**
    * The yes of the owner on the phone, or on another device, for the one action that waits, or for the card shown. Gives
    * the run of the first.
@@ -108,8 +111,6 @@ export interface WholeDaemon {
    * the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
   asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
-  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
-  signIn(): void;
 }
 
 /** A provider that is asked in the place of the script, and what it may cost in a day. */
@@ -164,6 +165,14 @@ export async function wholeDaemon(
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
     secrets?: Record<string, string>;
+    /** The version of Xinu Host, what it does with an update, and how the origin of a release is proven. */
+    update?: {
+      version: string;
+      fixtures: FixtureMap;
+      proves: ProvenanceCheck;
+      free?: () => Promise<number>;
+      trialMs?: number;
+    };
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
@@ -222,7 +231,8 @@ export async function wholeDaemon(
   });
   const before = macs.get(root);
   const mac = new FakeHelper({
-    fixtures: o.fixtures ?? {},
+    fixtures: { ...o.fixtures, ...o.update?.fixtures },
+    ...(o.update === undefined ? {} : { appVersion: o.update.version }),
     ...(before === undefined ? {} : { memory: before }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
@@ -280,7 +290,15 @@ export async function wholeDaemon(
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
+      ...shipped(
+        {
+          ...{ dir, redactor, address, ...(web === undefined ? {} : { web }) },
+          ...(o.update === undefined ? {} : { proves: o.update.proves }),
+          ...(o.update?.free === undefined ? {} : { freeForUpdate: o.update.free }),
+          ...(o.update?.trialMs === undefined ? {} : { trialMs: o.update.trialMs }),
+        },
+        () => link,
+      )
         .filter((e) => e.module.name !== o.without)
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };

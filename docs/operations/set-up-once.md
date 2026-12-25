@@ -26,9 +26,23 @@ or its browser, and Xinu Bot cannot read theirs. You set this up once. After tha
    firewall is on.
 2. **Create a user for Xinu Bot.** A **standard** user, not an administrator. Give it a long password and keep that in
    your password manager. Do not sign this user in to an Apple Account or to iCloud.
-3. **Install as administrator.** From your administrator account, install Xinu Host with `scripts/install-mac.sh`, and
-   Google Chrome from its maker into the folder Applications. The installer asks for the administrator password. That is
-   on purpose: Xinu Bot's own user cannot replace the app.
+3. **Install as administrator.** Sign in to your administrator account and put Google Chrome from its maker into the
+   folder Applications. Then download the four files of the newest release into one new folder: `Xinu-Host.dmg`,
+   `Xinu-Host.dmg.sigstore.json`, `release.json` and `Xinu-Install.tar.gz`. Open Terminal, go to that folder and type this,
+   with the name of the user from step 2 in the place of `botuser`:
+
+   ```
+   tar -xf Xinu-Install.tar*
+   "Xinu Install/scripts/install-mac.sh" --dry-run --account botuser Xinu-Host.dmg
+   "Xinu Install/scripts/install-mac.sh" --account botuser Xinu-Host.dmg
+   ```
+
+   The first run of the installer makes every check, says what it would change and changes nothing. The second one fetches
+   the reader once (2.7 GB, the model that looks for passwords in what is written to a bot), asks for the administrator
+   password and installs. A fetch that was cut off goes on when you run it again; `--reader <file>` takes a copy from a disk.
+   The password is asked for on purpose: Xinu Bot's own user cannot replace the app.
+   Never copy a newer build over the app in its folder, with `ditto` or `cp -R`: run the installer of that version, which
+   lays a new one in its place.
 4. **Sign in as Xinu Bot's user, once.** Open Xinu Host. It leads you through two things:
    - starting by itself when this user signs in;
    - the permissions it lists, one "Grant" click each.
@@ -62,6 +76,6 @@ a running Xinu Bot knows. If that is not acceptable, Xinu Bot needs a Mac of its
 
 | When | What you do |
 |---|---|
-| A new version comes out | Quit Xinu Host, then install the new one as in step 3 |
+| A new version is offered | Confirm it on the phone with Face ID. Xinu Host then installs it by itself. When it says that its installer is older than the app, repeat step 3 once |
 | Someone becomes an administrator of the Mac | Xinu Bot reports it. Confirm the new list on the phone, or remove the rights |
 | You replace the Mac | There is no restore yet: you begin on the new one from nothing. The page `loss-export-retirement.md` says what to end on the old one |

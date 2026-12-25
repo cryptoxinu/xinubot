@@ -19,7 +19,7 @@ export interface RestoreSteps {
   replayed(done: Replayed, purges: readonly { n: number; id: string }[]): Promise<void>;
   /** The ledger could not be gone through. */
   failed(e: unknown): void;
-  /** The backup, after a run that worked or failed: with one that worked the claim is written, and the restore ends. */
+  /** The backup, after a run that worked or failed: with one that worked the claim is written, and a restore ends. */
   ran(done: RunResult | null, why?: string): Promise<void>;
   /** A first set under the new epoch is still to be made. */
   owesSet(): boolean;
@@ -51,6 +51,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       files.writeReport(host.store.readTx((r) => reportOf(r, { journal, found, replayed: done, purges })));
       FAULT: await faultAt('after_restore_replayed');
       files.moved('replayed');
+      endRollback();
     },
     failed(e) {
       if (files.journal() !== null) files.failed(e);
@@ -58,11 +59,13 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
     async ran(done, why) {
       const j = files.journal();
       const report = files.report<RestoreReport>();
-      if (j === null || report === null || !isPast(j, 'replayed')) return;
+      if (report === null || !steps.owesSet()) return;
       const checks = report.checks.filter((c) => c.name !== 'first_set');
       const first = { name: 'first_set', ok: done !== null, ...(why === undefined ? {} : { detail: why }) };
       files.writeReport({ ...report, checks: [...checks, first] });
       if (done === null) return;
+      if (files.owesSet()) files.oweSet(false);
+      if (j === null) return;
       FAULT: await faultAt('before_restore_claimed');
       files.moved('claimed');
       FAULT: await faultAt('after_restore_claimed');
@@ -73,10 +76,21 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
     },
     owesSet: () => {
       const j = files.journal();
-      return j !== null && isPast(j, 'replayed');
+      return j === null ? files.owesSet() : isPast(j, 'replayed');
     },
     heldSets: () => host.store.readTx((r) => heldSets(r, host.clock.now())),
   };
+
+  /**
+   * The data is back and the ledger has been gone through, so a rollback is over, and the next update or way back is free
+   * (R-542). A restore on a new Mac goes on until its first set is made.
+   */
+  function endRollback(): void {
+    const j = files.journal();
+    if (j?.kind !== 'rollback' || !isPast(j, 'replayed')) return;
+    files.oweSet(true);
+    files.done();
+  }
 
   /** Until the owner lets the system go on, there is a report to read. */
   function state(): string {
@@ -119,6 +133,7 @@ export function restoreModule(o: { dir: DataDir }): DaemonModule {
       );
     },
     async reconcile() {
+      endRollback();
       const j = files.journal();
       if (j === null || isPast(j, 'committed')) return;
       try {

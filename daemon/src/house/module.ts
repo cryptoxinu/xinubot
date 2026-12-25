@@ -8,6 +8,7 @@ import { registerFacts } from '../policy/index.ts';
 import { registerTurnHandler } from '../runtime/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
 import { namedOfHouse } from './disowned.ts';
 import { House } from './house.ts';
@@ -105,6 +106,13 @@ function build(h: Host, host: HostSide): House {
   h.extend('toolRegistry', (r) =>
     r.register(houseTool({ house, talk, store, labels: () => h.port('labels') })),
   );
+  h.extend('updates', (u) =>
+    u.onAgain('house', async (refs) => {
+      await h.need('house');
+      if (refs.includes(ALL)) return void (await house.removeAll());
+      for (const ref of refs) await goesAgain(house, store(), ref);
+    }),
+  );
   h.extend('devices', (d) => d.onDisowned(namedOfHouse));
   registerFacts('house', '*', []);
   registerKnownLines('house', knownNames);
@@ -119,6 +127,17 @@ function build(h: Host, host: HostSide): House {
     Promise.try(() => store().tx((t) => keepHouseSmall(t, clock.now()))),
   );
   return house;
+}
+
+/** The owner took it out of his home after the copy that this data comes from (R-542). It may be gone here already. */
+async function goesAgain(house: House, store: Store, ref: string): Promise<void> {
+  try {
+    await house.leave(ref);
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'not_found') return;
+    throw e;
+  }
+  store.tx((t) => house.forget(t, ref));
 }
 
 /** The names of the rooms and their order in `home/`, where he can read them and see what they were. */

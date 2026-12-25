@@ -135,7 +135,7 @@ the logs are public and show a variable as it is. The unsigned build knows neith
    never left the Keychain. What changed in them since the snapshot (a pause, a removal, a newer sign-in) is noted in
    the journal first and holds after it (R-134, L34 rule 42). Automations and grants still wait for the owner's
    signature. The owner accepts L34's report with local authentication, which gives the helper the new epoch, and the
-   clients resynchronise. The app says from when data is lost. A rollback always starts paused.
+   clients resynchronise. The app says from when on the newer data is put aside, and how much that is (R-542). A rollback always starts paused.
 9. `previous/snapshot/` holds everything the owner had. A purge deletes it at once, and it goes in any case when its
    time is up. After that a rollback across a schema change needs a backup.
 10. **Release workflows.** The two signing jobs run only on the protected tag, after manual approval in the `release`

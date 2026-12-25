@@ -300,6 +300,66 @@ public struct LeaseChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.
+public struct UpdateState: Codable, Sendable, Equatable {
+  public var state: State
+  public var at: Millis
+  public var version: String?
+  public var reason: String?
+
+  public init(state: State, at: Millis, version: String? = nil, reason: String? = nil) {
+    self.state = state
+    self.at = at
+    self.version = version
+    self.reason = reason
+  }
+
+  public enum State: OpenEnum {
+    case checking
+    case verified
+    case installing
+    case trial
+    case good
+    case wentBack
+    case waitsForOwner
+    case refused
+    case rescue
+    case unknown(String)
+
+    public static let known: [Self] = [.checking, .verified, .installing, .trial, .good, .wentBack, .waitsForOwner, .refused, .rescue]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "checking": self = .checking
+      case "verified": self = .verified
+      case "installing": self = .installing
+      case "trial": self = .trial
+      case "good": self = .good
+      case "went_back": self = .wentBack
+      case "waits_for_owner": self = .waitsForOwner
+      case "refused": self = .refused
+      case "rescue": self = .rescue
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .checking: "checking"
+      case .verified: "verified"
+      case .installing: "installing"
+      case .trial: "trial"
+      case .good: "good"
+      case .wentBack: "went_back"
+      case .waitsForOwner: "waits_for_owner"
+      case .refused: "refused"
+      case .rescue: "rescue"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct HealthChanged: Codable, Sendable, Equatable {
   public var component: String
   public var state: String
@@ -631,6 +691,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case viewChanged(ViewChanged)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
+    case updateState(UpdateState)
     case withheld(Withheld)
     case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
@@ -675,6 +736,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .viewChanged: "view.changed"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
+      case .updateState: "update.state"
       case .withheld: "withheld"
       case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
@@ -740,6 +802,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
+    case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
@@ -792,6 +855,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
+    case .updateState(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)
     case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)

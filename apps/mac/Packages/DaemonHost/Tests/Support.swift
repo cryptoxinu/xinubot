@@ -34,7 +34,7 @@ func shell(_ script: String, log: Lines = Lines()) throws -> Launcher {
   // It lives as long as the launcher does.
   let scratch = try Scratch()
   return Launcher(
-    plan: { LaunchPlan(program: "/bin/sh", arguments: ["-c", script], data: scratch.url) },
+    plan: { _ in LaunchPlan(program: "/bin/sh", arguments: ["-c", script], data: scratch.url) },
     log: { log.add($0) })
 }
 
@@ -100,8 +100,11 @@ final class StubLauncher: DaemonLaunching {
   init(obeys: Set<Int32> = [SIGTERM, SIGKILL]) { self.obeys = obeys }
   var count: Int { made.withLock { $0.count } }
   var last: StubDaemon { made.withLock { $0.last! } }
-  func launch() throws -> any RunningDaemon {
-    made.withLock { all in
+  /// Which of its daemons were started only to say what is wrong.
+  let rescues = Mutex<[Bool]>([])
+  func launch(rescues: Bool) throws -> any RunningDaemon {
+    self.rescues.withLock { $0.append(rescues) }
+    return made.withLock { all in
       let (pid, table) = (Int32(100_000 + all.count), table)
       table.rows.withLock { $0[pid] = .init(start: 1, group: pid, obeys: []) }
       let one = StubDaemon(pid: pid, obeys: obeys) { table.rows.withLock { $0[pid] = nil } }

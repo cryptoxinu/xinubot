@@ -6826,6 +6826,77 @@ the environment of another program with the rules of the shell (LK-10). Measured
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
 
+**R-542. After any single failure of an update the server comes up again by itself.** The owner is usually far from that
+Mac, so nothing in an update may end with a build that nobody can start. An audit of L86 found six ways to such an end
+(UP-1 to UP-6). It changes L33's rules 5 to 9 and 20, and R-334.
+
+1. **A build is good only after the bots have worked on it for ten minutes.** They start as soon as its parts are ready.
+   A fall in that time leads back like one before it. Time in which the owner has everything paused does not count. A build
+   that was good and later falls five times in ten minutes also gives way to the one before, for as long as that is kept and
+   can read the data (point 15).
+2. **The copy of the data that the way back needs is held by the update.** A purge in that time takes the content out of
+   everything that Xinu Bot works with and leaves the copy; a notice says so. The copy goes when the update is over. If the
+   data comes back from it, the ledger takes the same things out of it again.
+3. **When the daemon falls too often it is started only to say what is wrong.** It answers `POST /hello` and `GET /update`
+   for the devices that are paired, on a small database of its own, changes nothing of the owner's data, and gives every
+   other route `conflict` with the reason `update_waits`. After 10 minutes, then 20, 40 and 60, it is started as usual again.
+4. **The program of root does not give up.** It writes down what comes next, does it, and tries again with a growing pause,
+   also after each start, until one of the two builds runs. When neither does, the new one lies in place and says what is
+   wrong, and the one before is tried again after 10 minutes, then after twice that, up to 4 hours. A disk without room
+   gives up a file that is kept for this.
+5. **A build that an administrator has installed by hand is never replaced.** It is known by its folder, not by its version,
+   and it ends the watch and the way back. An app that is missing is not such a build (point 18). Nobody writes a build over
+   the app in its own folder, with `ditto` or `cp -R`: the installer lays a new folder in its place.
+6. **The login item is checked before Xinu Host closes:** when the update is ordered, before the install, and before a way
+   back that changes the build. Without it the update does not start, and the page says what to do.
+7. **The signature is checked when the update is ordered, before anything is fetched.** From then on the digest in it
+   counts, for one install and at most 24 hours. A slow line is never called a forgery.
+8. **A way back never loosens.** Every "Never", ended permission, retired key and removed device is put back from the memory
+   of Xinu Host (SEC-293), every purge from the ledger. A signed rule that is missing in the older data is closed until it is
+   signed again. What the version before cannot read is named on the sheet before the owner signs: messages, drafts, what the bots
+   learned, and what a bot was only told to forget or to keep to itself.
+9. **What the page offers is there.** A way back is offered only while Xinu Host says that the build lies there. The page
+   says when it last looked for a release, looks when it is opened, and after two weeks without a look says that it does
+   not know.
+10. **The bots go on during the backup.** They stand still for the copy on this Mac and the change alone, the devices hear a
+    new time when the one that they were told is over, and a run that waits for the owner's yes goes on with it afterwards.
+11. **The copy holds every folder of the data that a way back has to return.** `daemon/src/update/folders.ts` is the one list.
+    Each path of the data folder stands in it, as held or as left out with the reason, and a test fails for one that does
+    not. Whoever adds a folder decides it there. What is sealed is copied sealed, and a key is never copied: it stays
+    where it is, in the older data too. A build that writes a held folder in a new form ships a migration, if need be an empty
+    one, as by that alone it is known that the build before cannot read it.
+12. **A way back that returns the older data loses nothing of the newer.** The database, the files, `home/` and each held folder
+    go whole to `previous/aside/<id>/`, and stay until the owner deletes them on the page. No time, no update and no purge
+    does that. A purge marks them, and a notice says that they may still hold what was removed. They are not in a backup.
+13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
+    aside. What the older build cannot count in a newer database is left out, never shown as none.
+
+14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
+    never by a value: a device of the home, the whole house, and a message out of which a value went into the vault, which
+    then goes for good (R-545). The part that owns the kind does it, and is asked each hour until it is done, as a device
+    can be out of reach. What could not be read in the newer data is said in the notice.
+15. **A way back that costs the owner data is the last step, never the first.** Where the build before cannot read the data of
+    now, a build that was good stays, says what is wrong (point 3) and is started as usual again after 10 minutes. It gives way
+    only when that has failed too. While the one before then waits for the owner's word, the page offers "Try [version] again"
+    beside the way back: that costs nothing, so it needs a tap and no signature.
+16. **"Stop" and "Quit Xinu Host" are no fall.** While the job is switched off, as "Stop" leaves it, the time of the trial
+    stands still and nothing is opened. Before an orderly quit Xinu Host tells the program of root, and the time stands still
+    until it is there again, after a new login or after a new start of the Mac. A crash tells nobody, so it still counts.
+17. **Only a fall counts as one.** A daemon that ends as it was told to takes its start off the count. The count begins at
+    nought when the build has worked for its time, and when it lies there because neither build would run.
+18. **An app that is missing is put back.** The kept build is never deleted then. After five minutes it goes into the empty
+    place, and never over something that has come there meanwhile. After a "Stop" nothing is put there.
+19. **What lies in place is started also when the next step cannot be written down,** as on a full disk.
+20. **A way back ends by itself.** Its restore is over once the ledger has been gone through (`replayed`). The first backup of
+    what came back is asked for apart from it, as a Mac without a backup disk never makes one. The next update is free at once.
+21. **One signature is enough for a way back.** The build before does not wait for a second one when the owner has signed the
+    change of builds: that it runs is the proof that Xinu Host agreed.
+22. **What was purged during the trial may still stand in the newer data that goes aside,** when the newer build fell before the
+    purge was through. That data is then marked from the start, and the notice of point 12 says so.
+
+Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts`, `aside.test.ts`, `taken.test.ts`,
+`again.test.ts` and `after-back.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`, `SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
+
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
 told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the
 site says so". Lane L42e builds and measures it; every lane holds it.

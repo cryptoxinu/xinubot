@@ -45,6 +45,6 @@ struct FakeCode: CodeChecking {
 let testConfig = HostConfig([
   "XinuTeam": "TEAM", "CFBundleIdentifier": "test.host", "XinuDaemonId": "test.daemon",
   "XinuClientId": "test.client", "XinuAgentLabel": "test.host.agent",
-  "XinuOfferService": "test.offer",
+  "XinuOfferService": "test.offer", "XinuPlaceId": "test.place",
   "CFBundleShortVersionString": "1.0",
 ])!

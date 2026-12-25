@@ -169,6 +169,19 @@ export class RestoreFiles {
     this.#put('report', r);
   }
 
+  /**
+   * The first set of what a rollback has returned is still to be made. This is no part of its journal: on a Mac without a
+   * place for backups there is never such a set, and nothing may wait for that.
+   */
+  owesSet(): boolean {
+    return existsSync(this.#at('first-set'));
+  }
+  oweSet(owes: boolean): void {
+    if (owes) return this.#put('first-set', { v: 1 });
+    rmSync(this.#at('first-set'), { force: true });
+    flushFolder(dirname(this.staging));
+  }
+
   /** Every plain copy that is not in its place yet. */
   emptyStaging(): void {
     rmSync(this.staging, { recursive: true, force: true });

@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
 import { markCancelled } from './fence.ts';
-import { findRun, isActive, runsWhere } from './rows.ts';
+import { findRun, isActive, isPausedForUpdate, runsWhere } from './rows.ts';
 import { type End, endRun, endWork } from './run-end.ts';
 import { stopMessage } from './stop-words.ts';
 import type { Run } from './types.ts';
@@ -21,7 +21,10 @@ export function cancelRun(e: Engine, runId: string, by: string): { ended: Promis
   return { ended: finishStops(e, stopped) };
 }
 
-/** Every run at work or waiting with what is below it, as a pause does. Any other queued one stays where it is. */
+/**
+ * Every run at work or waiting with what is below it, as a pause does. Any other queued one stays where it is. In the pause
+ * of an update so does one that waits for the owner: nobody has stopped it, and it goes on with the owner's answer.
+ */
 export async function cancelActive(e: Engine, by: string): Promise<void> {
   await finishStops(
     e,
@@ -57,10 +60,14 @@ export function cancelTree(e: Engine, t: Tx, run: Run, by: string): Stopped[] {
 
 /** As `cancelActive`, in the caller's transaction. */
 export function cancelAll(e: Engine, t: Tx, by: string): Stopped[] {
-  const begun = e.activeRuns(t).filter((r) => r.state !== 'queued');
+  const keeps = isPausedForUpdate(t);
+  const begun = e.activeRuns(t).filter((r) => r.state !== 'queued' && !(keeps && waitsForAnswer(r)));
   const all = new Map(begun.flatMap((run) => [...activeBelow(t, run), run]).map((r) => [r.id, r]));
   return [...all.values()].map((run) => cancelOne(e, t, run, { state: 'cancelled', reason: by }));
 }
+
+/** The computer that an owner has taken over does not outlive this process, but every other wait lies in the store. */
+const waitsForAnswer = (r: Run): boolean => r.state === 'needs_owner' && r.needs !== 'owner_takeover';
 
 function cancelOne(e: Engine, t: Tx, run: Run, end: End): Stopped {
   e.queue.forget(run.id);

@@ -91,7 +91,9 @@ struct SigningPage: View {
           now: workspace.now)
       }
     case .renewal(let grants): RenewalPage(grants: grants, bots: bots, now: workspace.now())
-    case .owner(let body, let change): OwnerPage(request: body, change: change)
+    case .owner(let body, let change):
+      OwnerPage(
+        request: body, change: change, warning: OwnerWords.warning(body, now: workspace.now()))
     }
   }
 }
@@ -289,10 +291,13 @@ private struct RenewalPage: View {
 private struct OwnerPage: View {
   let request: OwnerBody
   let change: String?
+  /// What it costs.
+  let warning: String?
 
   var body: some View {
     SheetQuestion(question: OwnerWords.title(request) + "?")
     Facts { ForEach(OwnerWords.fields(request)) { SignedFact($0) } }.padding(.top, Space.s)
+    if let warning { SheetWarning("\(warning)") }
     if let change { DiffView(diff: change).padding(.top, Space.s) }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")

@@ -413,6 +413,18 @@ export interface OwnerRelease {
   digest: string;
 }
 
+/** Back to the kept build before. dataFrom: what came after that time is lost with it, as the owner was shown. */
+export interface OwnerRollback {
+  v: 1;
+  kind: "rollback";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  version: string;
+  dataFrom?: number;
+}
+
 export interface OwnerDevice {
   v: 1;
   kind: "device";
@@ -431,7 +443,7 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | OwnerHouseRemove | OwnerHouseNoHeat;
 
 export interface PairingOffer {
   v: 1;
@@ -1703,6 +1715,14 @@ export interface LeaseChanged {
   lease: LeaseRecord;
 }
 
+/** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
+export interface UpdateState {
+  state: "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue";
+  at: Millis;
+  version?: string;
+  reason?: string;
+}
+
 export interface HealthChanged {
   component: string;
   state: string;
@@ -2177,6 +2197,59 @@ export interface HelloAnswer {
   protocol: ProtocolRange;
   refused?: "client_too_old" | "daemon_too_old";
   signature: string;
+}
+
+export interface UpdateCurrent {
+  version: string;
+  commit: string;
+}
+
+export interface UpdateOffer {
+  version: string;
+  commit: string;
+  digest: string;
+  notes: string;
+}
+
+/** What came since the copy of the data was made. Without a field nobody can count that kind. house: devices of the home. devices: paired ones. */
+export interface UpdateAdded {
+  messages?: number;
+  files?: number;
+  vault?: number;
+  house?: number;
+  devices?: number;
+}
+
+/** The newer data that a way back has put aside, whole, until the owner deletes it. holdsPurged: the owner has purged something since, which may still stand in it. */
+export interface UpdateAside {
+  id: string;
+  at: Millis;
+  from?: string;
+  dataFrom?: Millis;
+  added: UpdateAdded;
+  size: number;
+  holdsPurged?: boolean;
+}
+
+/** The kept build before. dataFrom: going back puts aside what came after it, and added counts that. */
+export interface UpdatePrevious {
+  version: string;
+  until: Millis;
+  dataFrom?: Millis;
+  added?: UpdateAdded;
+}
+
+/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+export interface UpdateStatus {
+  current: UpdateCurrent;
+  available?: UpdateOffer;
+  previous?: UpdatePrevious;
+  state?: UpdateState;
+  checkedAt?: Millis;
+  ways: "ready" | "no_updater" | "no_source";
+  updater?: string;
+  again?: string;
+  aside?: UpdateAside[];
 }
 
 /** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
@@ -3469,6 +3542,47 @@ export interface DeviceEnrolParams {
   offer: PairingOffer;
 }
 
+/** Xinu Host in release.json. sha256 is that of the disk image. */
+export interface ReleaseEntry {
+  bundleId: string;
+  version: string;
+  build: number;
+  commit: string;
+  sha256: string;
+  size: number;
+  minMacos: string;
+  schemaVersion?: number;
+  notes?: string;
+}
+
+/** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. */
+export interface UpdateOrderParams {
+  authority: OwnerSigned;
+  release: ReleaseEntry;
+}
+
+/** The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest. */
+export interface UpdateBuildParams {
+  digest: string;
+}
+
+export interface UpdateBackParams {
+  authority: OwnerSigned;
+}
+
+/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. again: the newer build, which is still kept while the one before waits. */
+export interface UpdateSeen {
+  state: "none" | "staged" | "placing" | "watching" | "good" | "returned" | "rescue" | "back";
+  updater: boolean;
+  updaterVersion?: string;
+  repository: string;
+  from?: string;
+  to?: string;
+  reason?: string;
+  previous?: string;
+  again?: string;
+}
+
 /** A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told. */
 export interface PolicyRule {
   kind: "thing_setting" | "text_rule" | "limit" | "provider_entry" | "bot_permission" | "denial";
@@ -4265,6 +4379,7 @@ export type EventFrame =
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
+  | (EventFields & { type: "update.state"; payload: UpdateState })
   | (EventFields & { type: "withheld"; payload: Withheld })
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
   | (EventFields & { type: "vault.saved"; payload: VaultSaved })
@@ -4333,6 +4448,7 @@ export interface EventPayloads {
   "view.changed": ViewChanged;
   "system.paused": PausedOrResumed;
   "system.resumed": PausedOrResumed;
+  "update.state": UpdateState;
   "withheld": Withheld;
   "house.changed": HouseChanged;
   "vault.saved": VaultSaved;
@@ -4348,7 +4464,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","update.state","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
@@ -4470,6 +4586,11 @@ export const ROUTES = {
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /update": {"method":"GET","path":"/update","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -4517,6 +4638,12 @@ export interface HelperParams {
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
   "system.device_enrol": DeviceEnrolParams;
+  "system.update.state": Nothing;
+  "system.update.order": UpdateOrderParams;
+  "system.update.verify": UpdateBuildParams;
+  "system.update.install": UpdateBuildParams;
+  "system.update.back": UpdateBackParams;
+  "system.update.again": Nothing;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
@@ -4610,6 +4737,12 @@ export interface HelperResults {
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;
   "system.device_enrol": StoredResult;
+  "system.update.state": UpdateSeen;
+  "system.update.order": Done;
+  "system.update.verify": Done;
+  "system.update.install": Done;
+  "system.update.back": Done;
+  "system.update.again": Done;
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;

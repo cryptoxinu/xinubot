@@ -35,6 +35,8 @@ const write = (file: string, text: string): string => {
   return file;
 };
 
+const WHO = { team: 'TEAM', prefix: 'org.example', repository: 'example/xinubot' };
+
 /** An app as Xcode leaves it, and small files in the place of everything that goes into it. */
 function lab(t: TestContext, o: { program?: string } = {}) {
   const root = scratchDir(t);
@@ -48,13 +50,14 @@ function lab(t: TestContext, o: { program?: string } = {}) {
   const app = join(root, 'Xinu Host.app');
   const info = {
     ...{ CFBundleExecutable: 'Xinu Host', CFBundlePackageType: 'APPL' },
-    ...namedKeys({ team: '', prefix: 'dev.example.xinubot' }),
+    ...namedKeys({ team: '', prefix: 'dev.example.xinubot', repository: '' }),
   };
   write(join(app, 'Contents/Info.plist'), JSON.stringify(info));
   write(join(app, 'Contents/PkgInfo'), 'APPL????');
   write(join(app, 'Contents/Resources/loss-export-retirement.md'), '# The page');
   write(join(app, 'Contents/Library/LaunchAgents/agent.plist'), '');
-  for (const name of ['Xinu Host', 'xinu-link', 'xinu-stop']) program(join(app, 'Contents/MacOS', name));
+  for (const name of ['Xinu Host', 'xinu-link', 'xinu-place', 'xinu-stop'])
+    program(join(app, 'Contents/MacOS', name));
 
   const dist = join(root, 'dist');
   for (const name of ['xinud.mjs', 'xinu.mjs', 'migrations/1.sql', 'licences/packages.txt'])
@@ -148,16 +151,22 @@ test('host-app: the check names each file that is too few, too many, another one
 test('host-app: nothing is signed when the daemon is not the one that was built', (t) => {
   const { app, folder } = lab(t);
   writeFileSync(join(folder, 'xinud.mjs'), 'another');
-  const who = { team: 'TEAM', prefix: 'dev.example.other', certificate: '-', timestamp: false };
+  const who = {
+    team: 'TEAM',
+    prefix: 'dev.example.other',
+    repository: '',
+    certificate: '-',
+    timestamp: false,
+  };
   assert.throws(() => signApp(app, who), /not the one that was built: changed: xinud\.mjs/);
 });
 
 test('host-app: every name of the builder has its value when the app is signed', () => {
-  const o = { team: 'TEAM', prefix: 'org.example' };
-  assert.deepEqual(namedKeys(o), {
+  assert.deepEqual(namedKeys(WHO), {
     ...{ CFBundleIdentifier: 'org.example.host', XinuAgentLabel: 'org.example.host.agent' },
     ...{ XinuClientId: 'org.example.client', XinuDaemonId: 'org.example.daemon' },
     ...{ XinuGroup: 'TEAM.org.example', XinuOfferService: 'TEAM.org.example.offer', XinuTeam: 'TEAM' },
+    ...{ XinuPlaceId: 'org.example.place', XinuRepository: 'example/xinubot' },
   });
   // What Xcode writes into a build with names of its own is the same.
   const config = readFileSync(join(ROOT, 'apps/mac/Config/Identity.xcconfig'), 'utf8');
@@ -170,7 +179,7 @@ test('host-app: every name of the builder has its value when the app is signed',
 
 test('host-app: signing puts the names into the app and its job', mac, (t) => {
   const { app } = lab(t);
-  nameApp(app, { team: 'TEAM', prefix: 'org.example' });
+  nameApp(app, WHO);
   const read = (file: string): Record<string, unknown> =>
     JSON.parse(
       execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents', file)], {
@@ -192,7 +201,7 @@ test('host-app: every program is signed, and only a try-out may load libraries o
     });
   const signed = (file: string): string =>
     execFileSync('/bin/sh', ['-c', '/usr/bin/codesign -dv "$1" 2>&1', 'sh', file], { encoding: 'utf8' });
-  const o = { team: 'TEAM', prefix: 'org.example', certificate: '-', timestamp: false };
+  const o = { ...WHO, certificate: '-', timestamp: false };
   const server = join(folder, 'embedder/llama-server');
   signApp(app, { ...o, trial: true });
   assert.match(rights(server), /disable-library-validation/);

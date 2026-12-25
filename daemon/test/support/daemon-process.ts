@@ -27,6 +27,7 @@ export async function startDaemon(
     data: string;
     helper?: Omit<FakeHelperOptions, 'stream'>;
     main?: string;
+    args?: string[];
     env?: NodeJS.ProcessEnv;
     /** Without it, a free one. */
     port?: number;
@@ -36,7 +37,7 @@ export async function startDaemon(
 ): Promise<DaemonProcess> {
   const port = o.port ?? (await freePort());
   const runtime = ['--import', VENDOR_HERE, ...(o.runtime ?? [])];
-  const args = [...runtime, o.main ?? MAIN, '--data', o.data, '--port', String(port)];
+  const args = [...runtime, o.main ?? MAIN, '--data', o.data, '--port', String(port), ...(o.args ?? [])];
   const child = spawn(process.execPath, args, {
     stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
     env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },

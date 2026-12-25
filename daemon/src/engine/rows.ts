@@ -76,12 +76,18 @@ export const runsWhere = (r: Reader, where: string, p: readonly (string | number
   r.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY id`).all(p).map(runOf);
 
 export const EXPECTED_BACK = 'expected_back_at';
+/** Whose word the present pause is: a device, `host`, or a part of the daemon. */
+export const PAUSED_BY = 'paused_by';
 export function meta(r: Reader, key: string): string | null {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);
   return row === undefined ? null : String(row['value']);
 }
 export const epochOf = (r: Reader): number => Number(meta(r, 'epoch'));
 export const isPaused = (r: Reader): boolean => meta(r, 'paused') !== '0';
+/** Those who pause it to change the build, and let go of it again by themselves. */
+export const OF_AN_UPDATE: ReadonlySet<string> = new Set(['update', 'rollback']);
+export const isPausedForUpdate = (r: Reader): boolean =>
+  isPaused(r) && OF_AN_UPDATE.has(meta(r, PAUSED_BY) ?? '');
 
 /**
  * When the Mac is expected back after the pause that stands: what devices get as `nextExpectedAt` until then (R-332).

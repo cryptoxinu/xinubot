@@ -22,10 +22,15 @@ import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
 import { claudePlanModule } from './runtime/claude-plan/index.ts';
 import { skillsModule } from './skills/module.ts';
-import type { DataDir } from './store/datadir.ts';
+import { type DataDir, dataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
+import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
+import { updateModule } from './update/module.ts';
+import type { ProvenanceCheck } from './update/provenance.ts';
+import { waitsForWord } from './update/release.ts';
+import { OPEN_IN_RESCUE, inRescue, rescueModule } from './update/rescue.ts';
 import { vaultModule } from './vault/module.ts';
 import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
@@ -47,39 +52,110 @@ export const modules = (o: {
   web?: Pick<WebOptions, 'net' | 'ca'>;
   /** Only a test gives it: its server on this Mac stands for one of a vendor. */
   models?: Pick<ModelsOptions, 'vendorHere'>;
+  /** Only a test gives it: who proves its made-up releases. */
+  proves?: ProvenanceCheck;
+  /** Only a test gives it: the bytes that are free on the disk. */
+  freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: how long the bots work on a new build before it is good. */
+  trialMs?: number;
+  /** A newer build has changed the database and did not come up: this one waits for the owner's word (L86). */
+  waits?: Waits;
+}): ModuleEntry[] => {
+  const entries: ModuleEntry[] = [
+    { module: storeModule(o) },
+    { module: restoreModule({ dir: o.dir }), whenPaused: true },
+    { module: helperModule(o), whenPaused: true },
+    { module: modelsModule(o.models) },
+    // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
+    { module: modelControlModule() },
+    { module: agentLoopModule() },
+    // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
+    { module: claudePlanModule() },
+    { module: botsModule({ dir: o.dir }), whenPaused: true },
+    { module: coreToolsModule({ folder: o.dir.root }) },
+    { module: coreShellModule({ folder: o.dir.root }) },
+    // A switch on the wall and its tile stay in step while the bots are paused.
+    ...(o.waits === undefined ? [{ module: houseModule({ dir: o.dir }), whenPaused: true as const }] : []),
+    { module: skillsModule({ folder: o.dir.root }) },
+    { module: webModule({ folder: o.dir.root, ...o.web }) },
+    // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
+    { module: policyModule({ dir: o.dir }), whenPaused: true },
+    // A send that is under way has two seconds, and then its receipt is written.
+    { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
+    // The ledger is that of the data folder itself, also while the rest works on a copy of it.
+    {
+      module: ledgerModule(o.waits === undefined ? o : { dir: dataDir(o.waits.root), isCopy: true }),
+      whenPaused: true,
+    },
+    // Of the copy of a daemon that waits nothing is purged, as its line in the ledger would end the way back, and a backup
+    // of it would take the place of the newest one.
+    ...(o.waits === undefined
+      ? [
+          // Behind the ledger, which knows at a start what a purge that was cut off has written there.
+          { module: purgeModule({ dir: o.dir }), whenPaused: true as const },
+          { module: memoryModule({ dir: o.dir }) },
+          { module: backupModule({ dir: o.dir }), whenPaused: true as const },
+        ]
+      : []),
+    { module: vaultModule(), whenPaused: true },
+    { module: viewsModule(), whenPaused: true },
+    // Nothing grows old in the copy of a daemon that waits.
+    ...(o.waits === undefined
+      ? [{ module: retentionModule({ dir: o.dir }), whenPaused: true as const }]
+      : []),
+    {
+      module: updateModule({
+        ...{ dir: o.dir, waits: o.waits ?? null, shutdown: o.shutdown, judged },
+        version: () => o.link().health.appVersion,
+        ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+        ...(o.proves === undefined ? {} : { proves: o.proves }),
+        ...(o.freeForUpdate === undefined ? {} : { free: o.freeForUpdate }),
+        ...(o.trialMs === undefined ? {} : { trialMs: o.trialMs }),
+      }),
+      whenPaused: true,
+    },
+    {
+      module: gatewayModule({
+        // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.
+        listener: waysIn({ run: join(o.waits?.root ?? o.dir.root, 'run'), address: o.address }),
+        release: BUILD_KIND === 'release',
+        ...(o.waits === undefined ? {} : { only: { routes: OPEN_WHILE_WAITING, why: waitsForWord } }),
+      }),
+    },
+  ];
+  /**
+   * What works during a pause, and in the trial of a new build everything, but for the part that judges, and the house: a
+   * hub that is off undoes no update.
+   */
+  function judged(inTrial: boolean): string[] {
+    return entries.flatMap(({ whenPaused, module: { name } }) =>
+      (inTrial || whenPaused === true) && name !== 'update' && name !== 'house' ? [name] : [],
+    );
+  }
+  return entries;
+};
+
+/** The few parts that say what is wrong when the others do not come up (R-542). `root`: the data folder itself. */
+export const rescueModules = (o: {
+  root: string;
+  dir: DataDir;
+  redactor: Redactor;
+  address: Address | null;
+  link: () => HelperLink;
+  shutdown: () => void;
+  parts: () => Health[];
 }): ModuleEntry[] => [
-  { module: storeModule(o) },
-  { module: restoreModule({ dir: o.dir }), whenPaused: true },
+  { module: storeModule(o), whenPaused: true },
   { module: helperModule(o), whenPaused: true },
-  { module: modelsModule(o.models) },
-  // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04.
-  { module: modelControlModule() },
-  { module: agentLoopModule() },
-  // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
-  { module: claudePlanModule() },
-  { module: botsModule({ dir: o.dir }), whenPaused: true },
-  { module: coreToolsModule({ folder: o.dir.root }) },
-  { module: coreShellModule({ folder: o.dir.root }) },
-  // A switch on the wall and its tile stay in step while the bots are paused.
-  { module: houseModule({ dir: o.dir }), whenPaused: true },
-  { module: skillsModule({ folder: o.dir.root }) },
-  { module: webModule({ folder: o.dir.root, ...o.web }) },
-  // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
-  { module: policyModule({ dir: o.dir }), whenPaused: true },
-  // A send that is under way has two seconds, and then its receipt is written.
-  { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
-  { module: ledgerModule({ dir: o.dir }), whenPaused: true },
-  // Behind the ledger, which knows at a start what a purge that was cut off has written there.
-  { module: purgeModule({ dir: o.dir }), whenPaused: true },
-  { module: memoryModule({ dir: o.dir }) },
-  { module: backupModule({ dir: o.dir }), whenPaused: true },
-  { module: vaultModule(), whenPaused: true },
-  { module: viewsModule(), whenPaused: true },
-  { module: retentionModule({ dir: o.dir }), whenPaused: true },
+  { module: rescueModule({ root: o.root, version: () => o.link().health.appVersion }), whenPaused: true },
   {
     module: gatewayModule({
-      listener: waysIn({ run: join(o.dir.root, 'run'), address: o.address }),
-      release: BUILD_KIND === 'release',
+      ...{
+        listener: waysIn({ run: join(o.root, 'run'), address: o.address }),
+        release: BUILD_KIND === 'release',
+      },
+      only: { routes: OPEN_IN_RESCUE, why: inRescue },
     }),
+    whenPaused: true,
   },
 ];
