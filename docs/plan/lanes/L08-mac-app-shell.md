@@ -141,7 +141,7 @@ protocol AuthorityVerifying {                          // L18a, L18b and L23 cal
 | Approval | Expiry, digest, decision offered | Expiry, digest equal to the recomputed one, `decision` not `never`, body kind `approval` |
 | Grant | State, uses, limits, age for helper-gated ones | `acceptsGrant`; `issuedAt` within the grant age of 07 section 11; `notAfter`; tool, operation, binding and subject equal the content's; its own use count against `maxUses`; not in its revoked list |
 | Operation and machine | Steps 1 to 3 of the policy again; pause | `content.tool` and `.operation` equal the operation called; `content.machine` is this machine; its switch is on |
-| Revocation | Database state | Only what `device_revoked`, `key_retired` and `grant_revoked` told it (accepted risk 17), and what the owner revoked in Xinu Host |
+| Revocation | Database state | Only what `device_revoked`, `key_retired` and `grant_revoked` told it (accepted risk 17), and what the owner revoked in Xinu Host. `policy_known` gives all of it back, and the daemon ends in its database what has ended here. A rule that went without a signature, a closed folder and a "Never" come with `policy_closed`, at most 2,000 of each; more are refused, and the daemon keeps them alone |
 
 Refusals are typed: `bad_signature`, `approval_mismatch`, `approval_expired`, `stale_epoch`, `device_revoked`,
 `conflict` (used before), `policy_blocked` (grant not accepted or revoked), `permission_missing`, `host_locked`. Each
@@ -157,7 +157,9 @@ holds `desktop/` for L29's act journal and nothing else from this lane.
 
 **Stop command:** `/Applications/Xinu Host.app/Contents/MacOS/xinu-stop`, no arguments. Exit 0 only when
 everything of this account was seen to have ended; 1 when something is left or not known, or when Xinu Bot runs in
-another account only. What was stopped goes to the output, a warning to the error output, also beside a 0. **Release verification:** `scripts/verify-release.sh <app or disk image>`, for Xinu Host or the Mac chat app, exit
+another account only. It ends what is recorded, wherever that copy of Xinu Host was started from, and turns off the login
+job of that copy. A copy without a record is named with its folder and never signalled. `xinu stop` runs the command of
+the copy that is recorded and alive, and the one in the usual place when there is none. What was stopped goes to the output, a warning to the error output, also beside a 0. **Release verification:** `scripts/verify-release.sh <app or disk image>`, for Xinu Host or the Mac chat app, exit
 0 only when every check of rule 27 passes.
 
 ## Behaviour
