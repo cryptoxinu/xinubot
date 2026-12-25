@@ -10,7 +10,7 @@
   },
   "scripts": {
     "postinstall": "node tools/src/fetch-tools.ts",
-    "lint": "eslint . && prettier --check \"**/*.{ts,js}\"",
+    "lint": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js . && prettier --check \"**/*.{ts,js}\"",
     "format": "prettier --write \"**/*.{ts,js}\"",
     "typecheck": "pnpm -r typecheck",
     "test": "node tools/src/run-tests.ts",
