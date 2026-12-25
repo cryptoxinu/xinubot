@@ -160,12 +160,13 @@ export async function backupLab(t: TestContext): Promise<BackupLab> {
     readBack: (mode: 'light' | 'drill' = 'drill', set = lab.sets().at(-1) ?? '') =>
       lab.runner.lend(async (trial) => {
         const { blobs } = await manifestOf(trial.place, set);
-        const tried: Tried = { set, opened: [], bad: [], broken: false };
+        const tried: Tried = { set, opened: [], bad: [], unread: [], broken: false };
         for (const b of mode === 'light' ? trial.choose(blobs) : blobs) {
           const to = join(trial.folder, 'file');
           rmSync(to, { force: true });
-          if (await opens(trial.place, b, to)) tried.opened.push(b.plain);
-          else tried.bad.push(b.stored);
+          const how = await opens(trial.place, b, to);
+          if (how === 'right') tried.opened.push(b.plain);
+          else tried[how === 'unread' ? 'unread' : 'bad'].push(b.stored);
         }
         await h.store.snapshotInto(join(trial.folder, 'db'));
         await trial.noted(tried, join(trial.folder, 'db'));
