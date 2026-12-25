@@ -82,33 +82,41 @@ struct RoomsList: View {
   @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
-    LazyVStack(alignment: .leading, spacing: 0) {
-      Text(verbatim: model.sentence).font(Compat.isPhone ? Letters.heading : Letters.title)
-        .foregroundStyle(Tint.ink)
-        // At the largest letters the whole sentence would fill the page before the first room.
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, Self.words).padding(.top, Space.l)
-        .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.sentence")
-      if let part = model.unconfirmed {
-        CheckAgain(model: model, part: part)
-          .padding(.horizontal, Self.words).padding(.top, Space.m)
+    if Compat.isPhone {
+      LazyVStack(alignment: .leading, spacing: 0) { content }
+    } else {
+      // In the window one grid holds all rooms, so there is nothing to draw later, and a guess at its height is wrong.
+      VStack(alignment: .leading, spacing: 0) { content }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+  }
+
+  @ViewBuilder private var content: some View {
+    Text(verbatim: model.sentence).font(Compat.isPhone ? Letters.heading : Letters.title)
+      .foregroundStyle(Tint.ink)
+      // At the largest letters the whole sentence would fill the page before the first room.
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, Self.words).padding(.top, Space.l)
+      .accessibilityAddTraits(.isHeader).accessibilityIdentifier("rooms.sentence")
+    if let part = model.unconfirmed {
+      CheckAgain(model: model, part: part)
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
+    if let left = model.left {
+      Pill(left.short, .pale, id: "rooms.adding") { model.isAdding = true }
+        .padding(.horizontal, Self.words).padding(.top, Space.m)
+    }
+    if model.hasDevices {
+      if Compat.isPhone { ForEach(model.rooms) { room($0) } } else { wide }
+      Text(verbatim: model.countLine).font(Letters.small).foregroundStyle(Tint.text2)
+        .frame(maxWidth: .infinity).padding(.top, Space.xl)
+        .accessibilityIdentifier("rooms.count")
+    } else if model.isKnown {
+      Pill("Add a device", symbol: "plus", size: .regular, id: "rooms.first") {
+        model.isAdding = true
       }
-      if let left = model.left {
-        Pill(left.short, .pale, id: "rooms.adding") { model.isAdding = true }
-          .padding(.horizontal, Self.words).padding(.top, Space.m)
-      }
-      if model.hasDevices {
-        if Compat.isPhone { ForEach(model.rooms) { room($0) } } else { wide }
-        Text(verbatim: model.countLine).font(Letters.small).foregroundStyle(Tint.text2)
-          .frame(maxWidth: .infinity).padding(.top, Space.xl)
-          .accessibilityIdentifier("rooms.count")
-      } else if model.isKnown {
-        Pill("Add a device", symbol: "plus", size: .regular, id: "rooms.first") {
-          model.isAdding = true
-        }
-        .padding(.horizontal, Self.words).padding(.top, Space.page)
-      }
+      .padding(.horizontal, Self.words).padding(.top, Space.page)
     }
   }
 
