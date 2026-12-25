@@ -93,9 +93,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PATCH /house/rooms/{id}': 'refused',
   'PATCH /house/groups/{id}': 'refused',
   'PATCH /house/candidates/{id}': 'refused',
-  // No part serves these yet. The lane that does decides, and takes back or names what it lets through.
+  // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
+  // No part serves these yet. The lane that does decides, and takes back or names what it lets through.
   'POST /entities/{id}/merge': 'refused',
   'POST /entities/{id}/split': 'refused',
   'POST /entities/{id}/voice': 'refused',

@@ -38,6 +38,8 @@ struct ShownFile: Sendable, Equatable {
   var size: Int?
   /// The owner signs it: nothing of its name is cut, and a missing size is said.
   var isSigned = false
+  /// It was damaged on the host and no backup had a good copy. A good one that turns up takes the mark away.
+  var isLost = false
 
   init(name: String, blob: Sha256, size: Int? = nil) {
     fullName = name
@@ -48,8 +50,14 @@ struct ShownFile: Sendable, Equatable {
     self.size = size
   }
 
-  init(_ card: FileCard) { self.init(name: card.name, blob: card.blob) }
-  init(_ block: AttachmentBlock) { self.init(name: block.name, blob: block.blob, size: block.size) }
+  init(_ card: FileCard) {
+    self.init(name: card.name, blob: card.blob)
+    isLost = card.lost == true
+  }
+  init(_ block: AttachmentBlock) {
+    self.init(name: block.name, blob: block.blob, size: block.size)
+    isLost = block.lost == true
+  }
   /// Only what is signed is shown. What a download holds is no word about what the owner agrees to.
   init(_ signed: SignedAttachment) {
     self.init(name: signed.name, blob: signed.sha256, size: signed.size)
@@ -62,6 +70,7 @@ struct ShownFile: Sendable, Equatable {
 
   /// Its kind and size, in one line.
   var facts: String {
+    if isLost { return "This file was lost" }
     let size = size.map { Int64($0).formatted(.byteCount(style: .file)) }
     return [kindWords, size ?? (isSigned ? "Size unknown" : nil)].compactMap(\.self)
       .joined(separator: " · ")
@@ -111,7 +120,9 @@ struct FileRow: View {
       }
       .accessibilityElement(children: .combine)
       Spacer(minLength: 0)
-      if isLoading {
+      if file.isLost {
+        EmptyView()
+      } else if isLoading {
         ProgressView().frame(minWidth: Size.touch, minHeight: Size.touch)
       } else {
         Menu {

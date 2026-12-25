@@ -239,7 +239,7 @@ export class Devices implements DeviceService {
   revokeIn(t: Tx, deviceId: string, by: string): void {
     const d = this.find(t, deviceId);
     if (d === null) throw new XinuError('not_found', 'no such device');
-    if (d.revoked) return;
+    if (d.revoked) return this.#endForGood(t, d, by);
     const now = this.#h().clock.now();
     const rows = t
       .prepare('SELECT key_id, state FROM approval_keys WHERE device_id = ? ORDER BY created_at')
@@ -279,14 +279,46 @@ export class Devices implements DeviceService {
     return { ...gone, lines: this.#takers.flatMap((fn) => fn(t, gone)) };
   }
 
+  /**
+   * One that a restore alone has revoked may pair again. The owner says here that it will not: from now on the ledger
+   * names it (L34, S2). For any other it is there already.
+   */
+  #endForGood(t: Tx, d: Device, by: string): void {
+    const ledger = this.#h().optional('ledgerPort');
+    if (ledger === null || ledger.revoked(d.id, '')) return;
+    const keyIds = t
+      .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
+      .all([d.id])
+      .map((r) => String(r['key_id']));
+    ledger.deviceRevoked(t, d.id, keyIds);
+    if (ledger.proof(d.id) === null) throw new Error('the ledger has no line for the device it just noted');
+    const entry = this.#entry({ kind: 'device', id: d.id, refs: keyIds });
+    this.tell(t, d.id, 'revoked', { kind: 'revoke', by, entry });
+  }
+
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {
     this.#h().store.tx((t) =>
       this.dropIn(t, { deviceId, keyId, by, ...(hostInstalled ? { hostInstalled } : {}) }),
     );
   }
 
+  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void {
+    const { deviceId, key } = o;
+    if (key === undefined) {
+      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, 'ledger');
+      return;
+    }
+    const known = t
+      .prepare('SELECT 1 FROM approval_keys WHERE key_id = ? AND device_id = ?')
+      .get([key.id, deviceId]);
+    if (known !== undefined) this.dropIn(t, { deviceId, keyId: key.id, by: 'ledger', why: key.why });
+  }
+
   /** Rule 31: ends an approval key for good and keeps the device. */
-  dropIn(t: Tx, o: { deviceId: string; keyId: string; by: string; hostInstalled?: true }): void {
+  dropIn(
+    t: Tx,
+    o: { deviceId: string; keyId: string; by: string; hostInstalled?: true; why?: 'dropped' | 'replaced' },
+  ): void {
     const { deviceId, keyId, by } = o;
     const row = t
       .prepare('SELECT state FROM approval_keys WHERE key_id = ? AND device_id = ?')
@@ -298,7 +330,7 @@ export class Devices implements DeviceService {
       t.prepare('UPDATE devices SET host_installed = 1 WHERE id = ?').run([deviceId]);
     }
     if (row['state'] === 'retired') return;
-    this.#retire(t, deviceId, keyId, 'dropped');
+    this.#retire(t, deviceId, keyId, o.why ?? 'dropped');
     this.tell(t, deviceId, 'approval_key_dropped', {
       kind: 'revoke',
       by,

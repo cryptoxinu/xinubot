@@ -10,6 +10,7 @@ import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
+import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
@@ -245,7 +246,15 @@ export class Worker implements RunWorker {
     const { startedAt } = current;
     if (this.#p.store().readTx((r) => heardStranger(r, ctx.run.threadId, startedAt)))
       return this.#open(ctx, 'purge', null);
-    return this.#wasQuiet(ctx.run, current) ? this.#open(ctx, 'idle', current) : current;
+    return this.#isOfBefore(current) || this.#wasQuiet(ctx.run, current)
+      ? this.#open(ctx, 'idle', current)
+      : current;
+  }
+
+  /** A restore ends every session: the files and the tools that its prefix names may be others now (L34, rule 24). */
+  #isOfBefore(session: Session): boolean {
+    const at = this.#p.store().readTx(restoredAt);
+    return at > 0 && session.startedAt <= at;
   }
 
   /** The owner writes again after a quiet time, and nothing else is under way in the thread. */

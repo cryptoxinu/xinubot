@@ -25,6 +25,9 @@ export interface SqlDriver {
   transaction<T>(fn: () => T): T;
   /** Inside a transaction: when `fn` throws, what it wrote is undone and the transaction goes on. */
   savepoint<T>(fn: () => T): T;
-  /** A consistent copy, made in steps of `pages`, while this connection goes on working. */
-  copyTo(path: string, pages: number): Promise<void>;
+  /**
+   * A consistent copy, made in steps of `pages`, while this connection goes on working. `goOn` is asked after each step;
+   * on a no the copy ends with an error.
+   */
+  copyTo(path: string, pages: number, goOn?: () => boolean): Promise<void>;
 }

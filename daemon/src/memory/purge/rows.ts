@@ -320,6 +320,14 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     remove: `UPDATE imports SET source_blob = NULL, report = '{}', state = iif(state = 'reading', 'failed', state)
              WHERE id = :key`,
   },
+  // What set an automation off: an event from outside, with its words.
+  {
+    ...{ name: 'occurrences.event_blob', table: 'occurrences', kind: 'event', ids: 'occ_', key: 'x.id' },
+    ...{ at: 'x.created_at', blobs: ['event_blob'] },
+    goes: `SELECT id AS ref FROM occurrences
+             WHERE run_id IN (SELECT run_id FROM messages WHERE id IN ${REFS})`,
+    remove: 'UPDATE occurrences SET event_blob = NULL WHERE id = :key',
+  },
   {
     ...{ name: 'accounts.label accounts.config', table: 'accounts', kind: 'account', ids: 'acc_' },
     ...{ key: 'x.id', at: 'x.created_at' },

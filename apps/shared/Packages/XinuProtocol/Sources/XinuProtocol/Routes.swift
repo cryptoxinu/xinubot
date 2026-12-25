@@ -333,12 +333,14 @@ public struct BackupSet: Codable, Sendable, Equatable {
   public var at: Millis
   public var kept: Bool
   public var stale: Bool
+  public var damaged: Int?
 
-  public init(name: String, at: Millis, kept: Bool, stale: Bool) {
+  public init(name: String, at: Millis, kept: Bool, stale: Bool, damaged: Int? = nil) {
     self.name = name
     self.at = at
     self.kept = kept
     self.stale = stale
+    self.damaged = damaged
   }
 }
 
@@ -349,16 +351,20 @@ public struct BackupStatus: Codable, Sendable, Equatable {
   public var lastDrillAt: Millis?
   public var drillDueAt: Millis?
   public var sets: [BackupSet]
+  public var filesLost: Int?
+  public var filesToPutBack: Int?
   public var destination: String
   public var ledger: String
 
-  public init(state: String, lastGoodAt: Millis? = nil, lastTestAt: Millis? = nil, lastDrillAt: Millis? = nil, drillDueAt: Millis? = nil, sets: [BackupSet], destination: String, ledger: String) {
+  public init(state: String, lastGoodAt: Millis? = nil, lastTestAt: Millis? = nil, lastDrillAt: Millis? = nil, drillDueAt: Millis? = nil, sets: [BackupSet], filesLost: Int? = nil, filesToPutBack: Int? = nil, destination: String, ledger: String) {
     self.state = state
     self.lastGoodAt = lastGoodAt
     self.lastTestAt = lastTestAt
     self.lastDrillAt = lastDrillAt
     self.drillDueAt = drillDueAt
     self.sets = sets
+    self.filesLost = filesLost
+    self.filesToPutBack = filesToPutBack
     self.destination = destination
     self.ledger = ledger
   }

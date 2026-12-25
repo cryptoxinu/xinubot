@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { forget, item } from '../support/capture-lab.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import type { MemoryLedgerEntry } from '../../src/ports.ts';
+import { NOBODY } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 
 const SHEET = 'bots/primary/memory/work/MEMORY.md';
@@ -25,6 +26,7 @@ test('forget.sticks: gone at once from what is recalled, from the files, and fro
   const x = await memoryStart(t, {
     extend: (h) =>
       h.provide('revocationLedger', {
+        ...NOBODY,
         append: (e) => Promise.resolve(lines.push(e)),
         proof: () => {
           throw new Error('nothing is proved here');

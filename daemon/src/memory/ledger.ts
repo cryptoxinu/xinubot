@@ -282,22 +282,21 @@ export class Ledger {
     if (now !== null && !this.same(t, there.value, now.value)) this.#p.replaced?.(t, there, now);
     return { status: 'applied', id, replaced: there.id };
   }
-  /** The owner takes an end back: what was, holds again just as it was. A row that was replaced stays, so it is a copy. */
-  restore(t: Tx, was: string, now: string): Kept {
+  /**
+   * The owner takes an end back: what was, holds again just as it was, and what had taken its place stands beside it. A
+   * row that was replaced stays, so both are copies.
+   */
+  restore(t: Tx, was: string, now: string): { back: string; beside: string | null } {
     const [old, there] = [this.read(t, was), this.read(t, now)];
     if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
       throw new XinuError('conflict', 'it has changed since');
     if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
-    const { kind, scope, space, subject, predicate, value, reason, due, validFrom, origin, labels } = old;
-    const { sensitive, knownTo, knownBy, unsure, vaultRef, source } = old;
-    const f: NewFact = {
-      ...{ kind, scope, space, subject, predicate, value, validFrom, origin, labels, sensitive },
-      ...{ knownTo, knownBy, unsure, source: source ?? '' },
-      ...(reason === null ? {} : { reason }),
-      ...(due === null ? {} : { due }),
-      ...(vaultRef === null ? {} : { vaultRef }),
-    };
-    return this.#succeed(t, there, f, Math.max(validFrom, there.validFrom));
+    // What the owner has had forgotten in between does not come back beside it.
+    const isGone = there.value === NONE_VALUE || this.isHidden(t, there.id);
+    const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
+    if (isGone) return { back: id, beside: null };
+    const next = asNew(there);
+    return { back: id, beside: this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null) };
   }
 
   /** The other names of its subject and the words for its day, for the index alone. */
@@ -584,3 +583,16 @@ const sameList = (a: readonly string[] | null, b: readonly string[] | null): boo
 const spaceLabel = (space: string): Labels => ({
   ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
 });
+
+/** The content of a row, for a row of its own. */
+function asNew(f: Fact): NewFact {
+  const { kind, scope, space, subject, predicate, value, reason, due, validFrom, origin, labels } = f;
+  const { sensitive, knownTo, knownBy, unsure, vaultRef, source } = f;
+  return {
+    ...{ kind, scope, space, subject, predicate, value, validFrom, origin, labels, sensitive },
+    ...{ knownTo, knownBy, unsure, source: source ?? '' },
+    ...(reason === null ? {} : { reason }),
+    ...(due === null ? {} : { due }),
+    ...(vaultRef === null ? {} : { vaultRef }),
+  };
+}

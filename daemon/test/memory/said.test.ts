@@ -194,9 +194,12 @@ test('dose.once: a new amount takes the place of the old one when the owner says
     await s.say(s.chat({ bot: 'one' }), text);
     assert.equal(values(s).length, 2, text);
     const [card, ...more] = s.cards().filter((c) => c.state === 'open');
-    assert.deepEqual([card?.body['options'], more], [[`medication, ${before}`, 'Something new'], []], text);
-    await s.tap(card?.id ?? '', `medication, ${before}`);
-    before = `${/\d+ mg/.exec(text)?.[0] ?? ''} Quokkaril`;
+    const [is = '', was = ''] = [text, before].map((x) => /\d+ mg/.exec(x)?.[0]);
+    const yes = `Yes, ${is} instead of ${was}`;
+    assert.deepEqual([card?.body['options'], more], [[yes, 'Keep both'], []], text);
+    await s.tap(card?.id ?? '', yes);
+    assert.equal(s.notices().at(-1)?.body['text'], `Quokkaril is now ${is}, not ${was}.`);
+    before = `${is} Quokkaril`;
     assert.deepEqual(values(s), [before], text);
   }
   // Another bot is shown nothing of it, so its reading names no row: both stay, and the owner says.
@@ -209,6 +212,7 @@ test('dose.once: a new amount takes the place of the old one when the owner says
   assert.ok(!JSON.stringify(card).includes('25'), 'nor does the card tell it');
   await s.tap(card?.id ?? '', (card?.body['options'] as string[])[0] ?? '');
   assert.deepEqual(values(s), ['30 mg Quokkaril']);
+  assert.equal(s.notices().at(-1)?.body['text'], 'Changed: the medication known to another bot.');
 });
 
 test('dose.which: an amount that can be of two medicines is asked about, and the card tells no other bot what they are', async (t) => {
@@ -226,9 +230,9 @@ test('dose.which: an amount that can be of two medicines is asked about, and the
       continue;
     }
     assert.deepEqual(card?.body['options'], [
-      ...['medication, 5 mg Quokkaril', 'medication, 50 mg Wombatol', 'Something new'],
+      ...['Quokkaril: 10 mg instead of 5 mg', 'Wombatol: 10 mg instead of 50 mg', 'Keep all of them'],
     ]);
-    await s.tap(card?.id ?? '', 'medication, 5 mg Quokkaril');
+    await s.tap(card?.id ?? '', 'Quokkaril: 10 mg instead of 5 mg');
     assert.deepEqual(values(s), ['50 mg Wombatol', '10 mg Quokkaril']);
   }
 });

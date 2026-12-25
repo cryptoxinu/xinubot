@@ -48,12 +48,13 @@ export function takeBackMemory(
     ),
   ].filter((id) => !p.ledger.isHidden(t, id));
   const theirs = new Set(learnt);
-  const again = learnt.filter((id) => holdsAgain(t, p.ledger, id, theirs)).length;
   const gone = forgottenBy(t, deeds, said);
   const view = p.home().view(t);
   const files = view === null ? [] : linesGone(t, view, [...theirs]).map((f) => f.path);
   const refs = [...said, ...theirs];
   if (refs.length > 0) p.forgetter.begin(t, refs, NOT_ME, { said: false });
+  // Only now, as what is forgotten does not come back beside the one that holds again.
+  const again = learnt.filter((id) => holdsAgain(t, p.ledger, id, theirs)).length;
   return [
     ...(theirs.size === 0 ? [] : [`Forgotten: ${count(theirs.size)} that memory had learnt from it.`]),
     ...(again === 0 ? [] : [`Known as before: ${count(again)} that it had changed.`]),

@@ -45,7 +45,7 @@ export function messageParts(
     if (b.type === 'view_action') return [tapPart(b, about)];
     const labels = unionLabels(about, FILE);
     const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
-    return PICTURES.has(b.mediaType)
+    return PICTURES.has(b.mediaType) && b.lost !== true
       ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
       : [line];
   });
