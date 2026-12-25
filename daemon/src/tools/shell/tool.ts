@@ -169,6 +169,9 @@ export function shellTool(p: ShellParts): Tool {
     name: 'shell',
     description: `Run a bash command (with ${interpreters(p.developer)}). It reads and writes your workspace, reads \`folders\` named by id, and has no network.`,
     load: 'always',
+    // It can hold a secret that no pattern knows. What the owner approved on a card still says it, and the note of the work
+    // names what ran in the words of the model.
+    forgets: ['command'],
     operations: {
       run: {
         effect,

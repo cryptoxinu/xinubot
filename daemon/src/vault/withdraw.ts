@@ -8,7 +8,7 @@ import { type Swap, findsOf, inTheirs, isMarked, isSaid, swapped } from '../reda
 import type { Clock, Redactor } from '../ports.ts';
 import { threadUpdated } from '../runtime/session.ts';
 import type { BlobStore, CardContent, EventRow, Row, SqlDriver, Store, Tx } from '../store/index.ts';
-import { readBlob } from '../tools/stored.ts';
+import { heldBy, readBlob } from '../tools/stored.ts';
 import { type Source, sourceId } from './items.ts';
 
 /*
@@ -50,8 +50,8 @@ interface Blob {
 interface NewBlob extends Blob {
   data: Uint8Array;
   about: { mediaType: string; origin: Origin; labels: Labels };
-  /** The whole of a long result, which the blob names. */
-  full?: { from: string; to: string; data: Uint8Array; about: NewBlob['about'] };
+  /** The whole texts of what was cut in it, which the blob names and keeps. */
+  wholes: { from: string; to: string; data: Uint8Array; about: NewBlob['about'] }[];
 }
 /** What was read and worked out before the transaction, as files are read apart from it. */
 interface Withdrawal {
@@ -348,21 +348,21 @@ export class Withdrawals {
     let next = swapped(value, swaps, { owner: inTheirs(swaps, was) });
     if (isObject(next) && isObject(value) && isObject(value['call']))
       next = { ...next, call: swapped(value['call'], call) };
-    let full: NewBlob['full'];
-    const result = isObject(value) ? value['result'] : undefined;
-    const from = isObject(result) ? result['full'] : undefined;
-    if (typeof from === 'string') {
+    const wholes: NewBlob['wholes'] = [];
+    for (const from of new Set(isObject(value) ? heldBy(value) : [])) {
+      const about = aboutOf(from);
+      if (!about.mediaType.startsWith('text/')) continue;
       const whole = new TextDecoder().decode(await readBlob(blobs(), from));
       const clean = swapped(whole, swaps);
-      if (clean !== whole) {
-        const data = new TextEncoder().encode(clean);
-        full = { from, to: sha256Hex(data), data, about: aboutOf(from) };
-        next = JSON.parse(JSON.stringify(next).replaceAll(from, full.to)) as Json;
-      }
+      if (clean === whole) continue;
+      const data = new TextEncoder().encode(clean);
+      const to = sha256Hex(data);
+      wholes.push({ from, to, data, about });
+      next = JSON.parse(JSON.stringify(next).replaceAll(from, to)) as Json;
     }
     if (isSame(next, value)) return null;
     // What a provider keeps of its own thoughts is closed to us, so it goes with the words that it may repeat.
-    return { ...b, data: encode(withoutThoughts(next)), about: aboutOf(b.sha256), ...(full && { full }) };
+    return { ...b, data: encode(withoutThoughts(next)), about: aboutOf(b.sha256), wholes };
   }
 
   /** Gives the numbers of the events that say something else now. */
@@ -370,10 +370,10 @@ export class Withdrawals {
     const { blobs, actions } = this.#p;
     if (seenOf(blobsIn(t, w.threads, w.from), actionsIn(t, w.threads, w.from)) !== w.seen) throw again();
     for (const b of w.blobs) {
-      if (b.full !== undefined) {
-        blobs().putIn(t, b.full.data, b.full.about);
-        blobs().addRef(t, b.full.to);
-        blobs().dropNow(t, b.full.from);
+      for (const x of b.wholes) {
+        blobs().putIn(t, x.data, x.about);
+        blobs().addRef(t, x.to);
+        blobs().dropNow(t, x.from);
       }
       const { sha256 } = blobs().putIn(t, b.data, b.about);
       blobs().addRef(t, sha256);

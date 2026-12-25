@@ -120,7 +120,7 @@ export function putState(o: Open, s: { key: string; value: Json | null; deviceId
   const words = checkItem(JSON.stringify(value));
   // The new references first, so that a blob in both values is never without one.
   for (const sha of blobsOf(value)) addRef(o.db, sha);
-  for (const sha of blobsOf(old?.value ?? null)) dropRef(o.db, sha);
+  for (const sha of blobsOf(old?.value ?? null)) dropRef(o, sha);
   o.db
     .prepare(
       `INSERT INTO owner_state (key, value, rev, state_seq, device_id, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)

@@ -99,7 +99,7 @@ export class FakeStepStore implements StepStore {
   blob(step: StoredStep, labels: Labels): JsonBlob {
     const sha256 = `blob-${(this.#n += 1)}`;
     this.written.push({ step, labels, sha256 });
-    return { sha256, put: () => undefined };
+    return { sha256, ready: () => Promise.resolve(), put: () => undefined };
   }
   swap(): void {
     // The fake Tx carries nothing; the blob is already recorded by `blob`.

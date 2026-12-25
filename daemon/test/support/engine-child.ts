@@ -22,6 +22,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { Mutations, type RouteInput, mount } from '../../src/routes.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import { type OpenedStore, type Tx, openStore } from '../../src/store/index.ts';
+import { withoutHost } from './without-host.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { serviceAt } from './counting-service.ts';
@@ -373,7 +374,7 @@ const daemon = await start({
       const lock = takeWriterLock(dir);
       return () => lock.release();
     },
-    store: () => (store = openStore({ dir, clock, redactor, log, openDriver: mortal.open })),
+    store: () => (store = withoutHost(openStore({ dir, clock, redactor, log, openDriver: mortal.open }))),
     serve: () => undefined,
   },
 });

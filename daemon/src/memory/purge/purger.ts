@@ -471,7 +471,9 @@ export class DataPurger implements Purger {
       ]);
       const about = { tombstoneId: id, now: clock.now(), digest };
       for (const p of this.#mine()) if (p.table !== 'events') removeRows(t, p, { ...about, refs });
-      removeBlobs(t, blobs(), (sha) => files.has(blobRef(digest, sha)), id);
+      removeBlobs(t, blobs(), (sha) => files.has(blobRef(digest, sha)), {
+        ...{ tombstoneId: id, log: this.#p.log() },
+      });
       // The last ones, as each change before may have written one more.
       const events = this.#rows.filter((p) => p.table === 'events');
       const seqs = [...new Set([...refs, ...this.#later(t, refs, digest)])].filter((x) =>

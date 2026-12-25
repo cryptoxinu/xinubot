@@ -1,5 +1,6 @@
 import Foundation
 import HelperCore
+import Synchronization
 import Testing
 
 @testable import DaemonHost
@@ -210,5 +211,29 @@ import Testing
     #expect(try read("daemon.log") == "third\n")
     #expect(try read("daemon.1.log") == "second\n")
     #expect(fileFacts(scratch.url.appending(path: "daemon.log").path())?.mode == 0o600)
+  }
+
+  @Test func aNewOneBeginsAfterThreeDays() throws {
+    let scratch = try Scratch()
+    let now = Mutex(Date())
+    let later = { (days: Double) in now.withLock { $0 += days * 24 * 60 * 60 } }
+    let begin = { DaemonLog(folder: scratch.url, now: { now.withLock { $0 } }) }
+    let read = { (name: String) in
+      try String(contentsOf: scratch.url.appending(path: name), encoding: .utf8)
+    }
+    let log = begin()
+    log.write(Data("first\n".utf8))
+    later(2)
+    log.write(Data("second\n".utf8))
+    #expect(try read("daemon.log") == "first\nsecond\n")
+    later(2)
+    log.write(Data("third\n".utf8))
+    #expect(try read("daemon.log") == "third\n")
+    #expect(try read("daemon.1.log") == "first\nsecond\n")
+    // A host that starts again goes by the age of the file.
+    later(4)
+    begin().write(Data("fourth\n".utf8))
+    #expect(try read("daemon.log") == "fourth\n")
+    #expect(try read("daemon.1.log") == "third\n")
   }
 }

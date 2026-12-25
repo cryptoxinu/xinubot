@@ -87,17 +87,18 @@ type Place = 'content' | 'form' | 'number' | 'record';
 const STEP: Record<keyof StoredStep, Place> = {
   ...{ v: 'number', sessionId: 'form', ref: 'record', input: 'record', through: 'number', notes: 'content' },
   ...{ alone: 'number', output: 'record', reason: 'form', aside: 'form', size: 'record' },
+  ...{ holds: 'form', expired: 'number' },
 };
 const CALL: Record<keyof StoredCall | keyof StoredCall['call'], Place> = {
   ...{ v: 'number', callId: 'form', call: 'record', wait: 'record', result: 'record', late: 'form' },
-  ...{ name: 'form', operation: 'form', args: 'content' },
+  ...{ name: 'form', operation: 'form', args: 'content', left: 'form' },
 };
 const RESULT: Record<keyof StoredResult, Place> = {
   ...{ content: 'record', isError: 'number', origin: 'form', labels: 'record', code: 'form' },
-  ...{ unsupported: 'record', full: 'form' },
+  ...{ unsupported: 'record', full: 'form', holds: 'form' },
 };
 const OPENING: Record<keyof Opening, Place> = {
-  ...{ v: 'number', notes: 'content', words: 'record', entries: 'record' },
+  ...{ v: 'number', notes: 'content', words: 'record', entries: 'record', holds: 'form' },
 };
 
 test('content.steps: the same for what a run keeps of its steps', async () => {

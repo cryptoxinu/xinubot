@@ -1,6 +1,7 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
+import { ONLY_OWN_PROCESSES } from '../tools/shell/profile.ts';
 
 /** What the build names: the program, and the file of the model with its digest. */
 export interface ModelFiles {
@@ -26,7 +27,8 @@ export function profileFor(p: { program: string; file: string; socket: string; g
     '(version 1)',
     '(deny default)',
     '(import "system.sb")',
-    '(allow process-info* sysctl-read)',
+    '(allow sysctl-read)',
+    ...ONLY_OWN_PROCESSES,
     `(allow process-exec* (literal ${text(p.program)}))`,
     `(allow file-read* (subpath ${text(dirname(p.program))}) (literal ${text(p.file)}) (literal "/"))`,
     `(allow file-read* file-write* (literal ${text(p.socket)}))`,

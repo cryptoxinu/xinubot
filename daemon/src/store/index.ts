@@ -10,6 +10,7 @@ import type { SqlDriver, Statement } from './driver.ts';
 import { openDatabase } from './driver-node-sqlite.ts';
 import { type EventQuery, type NewEvent, append, readEvents } from './events.ts';
 import { compact } from './fts.ts';
+import { HOST_TABLES } from './host-tables.ts';
 import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 export { THREAD_OF_PROPOSAL } from './inbox.ts';
 import {
@@ -139,6 +140,7 @@ const SETTINGS = [
   // What a row held before is overwritten, not only given up.
   ['secure_delete', 'ON', 1],
   ['recursive_triggers', 'ON', 1],
+  ['temp_store', 'MEMORY', 2],
 ] as const;
 
 function applySettings(db: SqlDriver): void {
@@ -182,6 +184,7 @@ export function openStore(o: StoreOptions): OpenedStore {
   try {
     applySettings(db);
     const { from, to } = migrate(db, o.migrations ?? shippedMigrations(), o.clock.now());
+    db.exec(HOST_TABLES);
     db.transaction(() => {
       const first = db.prepare(
         'INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
