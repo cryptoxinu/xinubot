@@ -62,6 +62,12 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /models/everyone/preview': 'own',
   'POST /models/everyone/apply': 'back',
   'POST /models/everyone/undo': 'named',
+  // What Automatic may take, and the sign-ins that cost money, are the owner's alone.
+  'POST /models/automatic': 'refused',
+  'POST /models/allow': 'refused',
+  'POST /models/doors/{id}': 'refused',
+  'POST /models/sign-ins/{id}': 'refused',
+  'DELETE /models/sign-ins/{id}': 'refused',
   // What is known.
   'POST /memory/facts': 'kept',
   'POST /memory/audience': 'back',

@@ -234,6 +234,40 @@ export function ownMessage(
 }
 const FULL_VOICE = new Set(['phone', 'mac']);
 
+/** What waits for the next answer in a thread, or has gone to this run already. */
+export interface SaidTo {
+  /** Of each message what the owner typed or spoke themselves, on a phone or a Mac, oldest first. */
+  own: string[];
+  /** What comes with them: `untrusted` as soon as one word of another hand or a file is there. */
+  labels: Labels;
+  hasPicture: boolean;
+}
+export function saidTo(r: Reader, threadId: string, runId?: string): SaidTo {
+  const rows = r
+    .prepare(
+      `SELECT m.role, m.blocks, m.origin, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+       WHERE m.thread_id = ?1 AND m.role <> 'bot' AND ((m.role = 'owner' AND m.run_id IS NULL) OR m.run_id = ?2)
+         AND ${FROM_OWNER} ORDER BY m.id`,
+    )
+    .all([threadId, runId ?? null]);
+  const parts = rows.flatMap(ownersParts);
+  const own = rows.flatMap((row): string[] => {
+    if (row['role'] !== 'owner' || row['origin'] !== 'owner' || !FULL_VOICE.has(String(row['kind'])))
+      return [];
+    const texts = blocksOf(row).flatMap((b) => (b.type === 'text' ? [withoutStrange(b)] : []));
+    return texts.length === 0 ? [] : [texts.join('\n').trim()];
+  });
+  return { own, labels: labelsOfParts(parts), hasPicture: parts.some((p) => p.block.type === 'image') };
+}
+function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
+  let [text, at] = ['', 0];
+  for (const { start, end } of strangeIn(b)) {
+    text += b.text.slice(at, start);
+    at = end;
+  }
+  return text + b.text.slice(at);
+}
+
 /**
  * What the owner wrote after `after` that a run has taken and no model has read, because the run ended first. The next
  * one begins with it, oldest first. The word that stopped a run is no message to a model; what the run had taken in is

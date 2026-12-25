@@ -1,0 +1,232 @@
+import type {
+  AutomaticFamily,
+  AutomaticState,
+  ModelPickerAnswer,
+  PickerGroup,
+  PickerModel,
+  PickerModelNot,
+} from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import type { KnownKind, ModelFacts, PerMillion, Standing } from '../models/facts.ts';
+import { byVersion } from '../models/families.ts';
+import type { ContextPolicy, ModelControl, Skipped } from '../models/types.ts';
+import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
+import type { Clock } from '../ports.ts';
+import { contextPolicy } from '../runtime/provider-check.ts';
+import type { Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
+import { NOTHING_SAID, type AskSize } from './ask.ts';
+import { USUAL, decide } from './automatic.ts';
+import { gather, planOut } from './automatic-facts.ts';
+import { PLAIN, outWords, shownName } from './automatic-words.ts';
+import { type BoundsChange, changeBounds, familyId, readBounds, todayOf } from './bounds.ts';
+import { sameRef, signInNames, speaksFor } from './labels.ts';
+import type { Resolver } from './resolver.ts';
+import type { Resolved, Where } from './types.ts';
+
+export interface PickerParts {
+  clock: Clock;
+  control: () => ModelControl;
+  facts: () => ModelFacts;
+  resolver: Resolver;
+}
+
+/** The groups that stand first, in this order; the others follow by their names. */
+const FIRST: readonly string[] = ['claude', 'openai', 'ambient'];
+const capital = (s: string): string => s.replace(/^./, (c) => c.toUpperCase());
+const rank = (s: Strength | null): number => (s === null ? -1 : STRENGTHS.indexOf(s));
+/** Micro-dollars for a usual answer. Undefined: nothing is paid by the answer, or nobody knows. */
+const usual = (p: PerMillion | null): number | undefined =>
+  p === null ? undefined : Math.round((USUAL.input * p.input + USUAL.output * p.output) / 1_000_000);
+
+/** All that the picker shows for one place. */
+export function pickerOf(r: Reader, o: PickerParts, where: Where): ModelPickerAnswer {
+  const policy = contextPolicy(NONE, where.space);
+  const resolved = o.resolver.resolve(r, 'talk', where, { policy });
+  const known = o.facts().all();
+  return {
+    now: nowWords(resolved, known),
+    space: where.space,
+    automatic: automaticOf(r, o, where, resolved.mode === 'automatic'),
+    groups: groupsOf(r, o, { known, resolved, policy, space: where.space }),
+  };
+}
+
+/** Before anything is asked, "it is an ordinary question" would speak of a question that nobody has put yet. */
+const nowWords = (a: Resolved, known: readonly KnownKind[]): string =>
+  a.automatic?.because === PLAIN && a.now !== undefined
+    ? `Automatic takes ${shownName(known, a.now)} for an ordinary question.`
+    : a.why;
+
+function groupsOf(
+  r: Reader,
+  o: PickerParts,
+  x: { known: readonly KnownKind[]; resolved: Resolved; policy: ContextPolicy; space: string },
+): PickerGroup[] {
+  const { known, resolved, policy, space } = x;
+  const names = signInNames(r);
+  const time = { now: o.clock.now(), zone: ownerZone(r) };
+  const modelOf = (k: KnownKind, group: readonly KnownKind[]): PickerModel => {
+    const answerMicro = usual(k.price);
+    const isOneOfSeveral = group.some((b) => b !== k && b.ref.model === k.ref.model);
+    const signIn = isOneOfSeveral && k.ref.profile !== undefined ? names.get(k.ref.profile) : undefined;
+    const skipped = o.control().choices([k.ref], policy)[0]?.skipped;
+    const not = notNow(k, {
+      skipped,
+      plan: planOut(o.control(), k),
+      standing: o.facts().standing(k.ref, space),
+      space,
+      time,
+    });
+    return {
+      ...{ ref: k.ref, name: k.name, paid: k.isPlan ? 'plan' : 'use' },
+      ...(k.goodFor === null ? {} : { goodFor: k.goodFor }),
+      ...(k.strength === null ? {} : { strength: k.strength }),
+      ...(signIn === undefined ? {} : { signIn }),
+      ...(answerMicro === undefined ? {} : { answerMicro }),
+      isNewest: isNewest(k, group),
+      isChosen: resolved.mode !== 'automatic' && resolved.chosen.some((c) => speaksFor(c, k.ref)),
+      answersNow: resolved.now !== undefined && sameRef(resolved.now, k.ref),
+      seesPictures: k.info.capabilities.includes('images'),
+      ...(not === null ? {} : { not }),
+    };
+  };
+  const place = (v: string): number => (FIRST.includes(v) ? FIRST.indexOf(v) : FIRST.length);
+  return [...new Set(known.map((k) => k.vendor.id))]
+    .map((vendor) => {
+      const own = known.filter((k) => k.vendor.id === vendor).toSorted(inOrder);
+      const isPaid = (is: boolean): boolean => own.some((k) => k.isPlan === is);
+      return {
+        ...{ vendor, name: own[0]?.vendor.name ?? capital(vendor) },
+        paid: [...(isPaid(true) ? (['plan'] as const) : []), ...(isPaid(false) ? (['use'] as const) : [])],
+        models: own.map((k) => modelOf(k, own)),
+      };
+    })
+    .toSorted((a, b) => place(a.vendor) - place(b.vendor) || a.name.localeCompare(b.name, 'en'));
+}
+/** The most able first, of those the newest, and what is on the plan before what is paid by use. */
+const inOrder = (a: KnownKind, b: KnownKind): number =>
+  rank(b.strength) - rank(a.strength) ||
+  byVersion(a.ref.model, b.ref.model) ||
+  Number(b.isPlan) - Number(a.isPlan) ||
+  (a.name < b.name ? -1 : 1);
+const isNewest = (k: KnownKind, all: readonly KnownKind[]): boolean =>
+  k.family === null ||
+  !all.some(
+    (x) =>
+      x.family === k.family && x.ref.profile === k.ref.profile && byVersion(x.ref.model, k.ref.model) < 0,
+  );
+
+/** Why the yes for every model of the sign-in does not cover this one, and what helps. */
+const UNCOVERED: Readonly<Record<NonNullable<Standing['why']>, PickerModelNot>> = {
+  no_yes: { text: '', help: 'allow' },
+  odd_name: { text: 'Its name has characters that no model needs' },
+  other_place: { text: 'Its sign-in leads to another place than the one that you allowed', help: 'allow' },
+  top: { text: 'One of the dearest: it needs a yes of its own', help: 'allow' },
+  price_unknown: { text: 'Its price is not known', help: 'price' },
+  dearer: { text: 'It costs more than you allowed for every model', help: 'allow' },
+  once_dearer: { text: 'It has cost more than you allowed for every model', help: 'allow' },
+  own_terms: { text: 'Its conditions can differ from those of the others', help: 'allow' },
+};
+
+function notNow(
+  k: KnownKind,
+  o: {
+    skipped: Skipped | undefined;
+    plan: ReturnType<typeof planOut>;
+    standing: Standing;
+    space: string;
+    time: { now: number; zone: string };
+  },
+): PickerModelNot | null {
+  const { skipped, plan, standing, space, time } = o;
+  if (skipped?.why === 'policy') {
+    if (skipped.detail.includes('listens on a port of this Mac'))
+      return { text: 'It answers on an open port of this Mac, so it gets public things only' };
+    const why = standing.yes === null ? UNCOVERED[standing.why ?? 'no_yes'] : UNCOVERED.no_yes;
+    return why.text === '' ? { ...why, text: `${capital(space)} may not use it yet` } : why;
+  }
+  if (skipped?.why === 'price') return UNCOVERED.price_unknown;
+  if (skipped?.why === 'auth') return { text: 'Needs you to sign in again', help: 'sign_in' };
+  if (plan === 'gone') return { text: 'Needs you to sign in', help: 'sign_in' };
+  const out = skipped ?? plan;
+  if (out === null) return null;
+  if (out.why === 'auth') return { text: 'Needs you to sign in again', help: 'sign_in' };
+  return {
+    text: capital(outWords(out, time)),
+    ...(out.until === undefined ? {} : { until: out.until }),
+  };
+}
+
+/** Automatic, what it would take, and what holds it, as the owner's screen for its bounds shows it. */
+export function automaticOf(r: Reader, o: PickerParts, where: Where, isChosen: boolean): AutomaticState {
+  const bounds = readBounds(r);
+  const today = todayOf(r, bounds, o.clock.now());
+  return {
+    ...{ isChosen, words: wordsOf(r, o, where), families: familiesOf(r, o, where.space) },
+    ...(bounds.askFirst === null ? {} : { askFirst: bounds.askFirst }),
+    ...(today.carefulFrom === null ? {} : { carefulFromMicro: today.carefulFrom }),
+    ...(today.dayLimit === null ? {} : { dayLimitMicro: today.dayLimit }),
+    ...{ carefulIsPreset: today.isPreset, isCareful: today.isCareful, strongToday: today.isLifted },
+  };
+}
+
+/** Which model small, ordinary and hard things go to here, by the rule itself and not by a second one. */
+function wordsOf(r: Reader, o: PickerParts, { space }: Where): string {
+  const seen = gather(r, o, 'talk', { space });
+  const first = (size: AskSize): string | null => {
+    if (seen === null) return null;
+    const facts = { ...seen.facts, ask: { ...NOTHING_SAID, size } };
+    const ref = decide(facts, seen.candidates, seen.bounds.askFirst)?.chain[0];
+    return ref === undefined ? null : shownName(seen.known, ref);
+  };
+  const [small, middle, strong] = [first('light'), first('plain'), first('hard')];
+  if (small === null || middle === null || strong === null)
+    return 'There is no model yet that it may take here.';
+  if (small === middle && middle === strong) return `Everything goes to ${small}.`;
+  if (small === middle) return `Small and ordinary things go to ${small}, hard ones to ${strong}.`;
+  if (middle === strong) return `Small things go to ${small}, all others to ${strong}.`;
+  return `Small things go to ${small}, ordinary ones to ${middle}, hard ones to ${strong}.`;
+}
+
+/** What Automatic may take or not. One that the space may not use at all is none of its affairs, but for the dearest. */
+function familiesOf(r: Reader, o: PickerParts, space: string): AutomaticFamily[] {
+  const { off } = readBounds(r);
+  const facts = o.facts();
+  const all = facts.all().toSorted(inOrder);
+  return [...new Set(all.map(familyId))].flatMap((id): AutomaticFamily[] => {
+    const own = all.filter((k) => familyId(k) === id && k.strength !== null);
+    const standings = own.map((k) => ({ k, ...facts.standing(k.ref, space) }));
+    const [newest] = standings;
+    if (newest === undefined) return [];
+    const { k } = newest;
+    const strength = k.strength ?? 'top';
+    const isTop = strength === 'top';
+    if (!isTop && standings.every((s) => s.yes === null)) return [];
+    const isSigned = !isTop || standings.some((s) => s.forAutomatic);
+    const answerMicro = usual(own.find((x) => x.price !== null)?.price ?? null);
+    return [
+      {
+        ...{ id, vendor: k.vendor.id, name: k.name, strength },
+        ...(k.goodFor === null ? {} : { goodFor: k.goodFor }),
+        ...(answerMicro === undefined ? {} : { answerMicro }),
+        ...{ isOn: isSigned && !off.has(id), needsSignature: !isSigned },
+        ...(isTop ? { ref: k.ref } : {}),
+      },
+    ];
+  });
+}
+
+/** Refuses what names nothing that is there: a switch that does nothing would look like one that works. */
+export function setBounds(t: Tx, o: PickerParts, c: BoundsChange): void {
+  const known = o.facts().all();
+  const [ids, before] = [new Set(known.map(familyId)), readBounds(t).off];
+  const stray = [...(c.on ?? []), ...(c.off ?? [])].find((id) => !ids.has(id) && !before.has(id));
+  if (stray !== undefined)
+    throw new XinuError('invalid_argument', `there is no such kind of model: ${stray}`, { field: 'off' });
+  if (c.askFirst != null && !known.some((k) => k.vendor.id === c.askFirst))
+    throw new XinuError('invalid_argument', 'no sign-in is at this company', { field: 'askFirst' });
+  changeBounds(t, c, o.clock.now());
+}

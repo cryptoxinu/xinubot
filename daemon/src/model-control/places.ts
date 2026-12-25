@@ -13,7 +13,7 @@ import { threadUpdated } from '../runtime/session.ts';
 import type { Tx } from '../store/index.ts';
 import { HEADROOM_PCT } from './balanced.ts';
 import { sameModel } from './labels.ts';
-import type { Place, Role, Selection } from './types.ts';
+import { AUTOMATIC, type Place, type Role, type Selection } from './types.ts';
 
 /** What stands at a place. `writing`: the switch of a talk to the model for writing (`PUT /threads/{id}/model`). */
 export type Stored = Selection | 'writing' | null;
@@ -37,9 +37,14 @@ const fileOf = (slug: string): string => `bots/${slug}/BOT.yaml`;
 const ownOf = (s: Selection | null): OwnChoice | null =>
   s === null
     ? null
-    : { refs: s.refs, balanced: s.mode === 'balanced' ? (s.headroomPct ?? HEADROOM_PCT) : null };
-const selectionOf = ({ refs, balanced }: OwnChoice): Selection =>
-  balanced === null ? { refs, mode: 'fixed' } : { refs, mode: 'balanced', headroomPct: balanced };
+    : {
+        ...{ refs: s.refs, balanced: s.mode === 'balanced' ? (s.headroomPct ?? HEADROOM_PCT) : null },
+        ...(s.mode === 'automatic' ? { automatic: true as const } : {}),
+      };
+function selectionOf({ refs, balanced, automatic }: OwnChoice): Selection {
+  if (automatic === true) return AUTOMATIC;
+  return balanced === null ? { refs, mode: 'fixed' } : { refs, mode: 'balanced', headroomPct: balanced };
+}
 
 /** One model of a choice for a space, in the entry of its provider. */
 interface InEntry {
@@ -51,6 +56,10 @@ interface InEntry {
   balanced?: number;
 }
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** In the place of its models, for a role that is left to Automatic. */
+const LEFT = 'automatic';
+const isLeft = (value: JsonObject, role: Role): boolean =>
+  isObject(value['chosen']) && value['chosen'][role] === LEFT;
 /** `chosen` of an entry. The owner signs it, and what does not have this form names nothing. */
 const chosenIn = (value: Json, role: Role): InEntry[] => {
   const all = isObject(value) && isObject(value['chosen']) ? value['chosen'][role] : undefined;
@@ -178,7 +187,13 @@ export class Places {
   /** What the owner signs so that a space has this choice: its entries, each with its part of it. */
   ofSpaceItems(r: Reader, space: string, role: Role, choice: Selection | null): Json[] {
     const entries = signedEntries(r, space);
-    const parts = new Map<string, InEntry[]>();
+    const parts = new Map<string, InEntry[] | typeof LEFT>();
+    if (choice?.mode === 'automatic') {
+      const [first] = entries;
+      if (first === undefined)
+        throw new XinuError('provider_not_allowed', `${space} has allowed no model yet`, { space });
+      parts.set(first.slug, LEFT);
+    }
     for (const [place, ref] of (choice?.refs ?? []).entries()) {
       const own = entries.find(({ slug, value }) => slug === ref.provider && names(value, ref));
       if (own === undefined)
@@ -190,12 +205,13 @@ export class Places {
         ...(profile === undefined ? {} : { profile }),
         ...(balanced === null ? {} : { balanced }),
       };
-      parts.set(own.slug, [...(parts.get(own.slug) ?? []), part]);
+      const there = parts.get(own.slug);
+      parts.set(own.slug, [...(Array.isArray(there) ? there : []), part]);
     }
     return entries.flatMap(({ slug, value }): Json[] => {
       const before = isObject(value['chosen']) ? value['chosen'] : {};
       const { [role]: had, ...others } = before;
-      const part = parts.get(slug) as Json[] | undefined;
+      const part = parts.get(slug) as Json | undefined;
       if (JSON.stringify(had) === JSON.stringify(part)) return [];
       const chosen = { ...others, ...(part === undefined ? {} : { [role]: part }) };
       return [{ kind: 'provider_entry', key: `${space}/${slug}`, value: { ...value, chosen } }];
@@ -212,17 +228,21 @@ function signedEntries(r: Reader, space: string): { slug: string; value: JsonObj
     signed.has(`${space}/${slug}`) && isObject(value) && value['kind'] === 'model' ? [{ slug, value }] : [],
   );
 }
+/** By its name, or as one of all that a sign-in offers. Whether that covers it was asked before (`checkChoice`). */
 const names = (value: JsonObject, ref: ModelRef): boolean =>
-  Array.isArray(value['models']) &&
-  value['models'].some(
-    (m) =>
-      isObject(m) &&
-      typeof m['model'] === 'string' &&
-      sameModel({ provider: ref.provider, model: m['model'] }, ref),
-  );
+  isObject(value['everyModel']) ||
+  (Array.isArray(value['models']) &&
+    value['models'].some(
+      (m) =>
+        isObject(m) &&
+        typeof m['model'] === 'string' &&
+        sameModel({ provider: ref.provider, model: m['model'] }, ref),
+    ));
 
 function ofSpace(r: Reader, space: string, role: Role): Selection | null {
-  const all = signedEntries(r, space)
+  const entries = signedEntries(r, space);
+  if (entries.some(({ value }) => isLeft(value, role))) return AUTOMATIC;
+  const all = entries
     .flatMap(({ slug, value }) => chosenIn(value, role).map((m) => ({ slug, ...m })))
     .sort((a, b) => a.place - b.place);
   if (all.length === 0) return null;

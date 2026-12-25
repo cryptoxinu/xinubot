@@ -6,8 +6,11 @@ export type Said =
       kind: 'change';
       scope: 'thread' | 'bot' | 'space' | 'everyone';
       role: Role;
-      /** `other`: not the one of now. `any`: they want to choose. Else the words of a name. */
-      target: 'other' | 'any' | { name: string };
+      /**
+       * `other`: not the one of now. `any`: they want to choose. `automatic`: the daemon is to choose. Else the words of
+       * a name.
+       */
+      target: 'other' | 'any' | 'automatic' | { name: string };
       /**
        * What says that a model is meant: the command or the word itself; a sentence as it is said of models (`switch
        * to`, `for everyone`); or nothing but the name.
@@ -31,6 +34,7 @@ const SCOPES = [
   [/ (?:in|for) (?:this|the whole) space$/, 'space'],
   [/ (?:in|for) (?:this|our) (?:talk|chat|thread|conversation)$/, 'thread'],
   [/ (?:here|now|from now on|instead|please)$/, null],
+  [/ for this(?: one)?$/, null],
 ] as const;
 const ROLES = [
   [
@@ -45,6 +49,9 @@ const ROLES = [
 const CHANGE =
   /^(?:use|take|go with|try|switch(?: over)? to|change(?: over)? to|move to|change (?:the |your )?models? to) (.+)$/;
 const SWITCHES = /^(?:switch|change|move)/;
+/** That the choice is left to the bot. The word model has to be there, for a bot decides many things. */
+const LEAVES =
+  /^(?:let (?:the bot|it|yourself|the bots) (?:decide|choose|pick) (?:the|which) models?(?: to use)?|(?:you )?(?:decide|choose|pick) the models?(?: yourself)?|(?:change|switch|set) (?:the |your )?models? to auto(?:matic)?)$/;
 const YES =
   /^(?:yes|yep|yeah|ok|okay|sure|do it|go ahead|yes,? (?:please|do it|do that|go ahead)|please do|confirm|apply(?: it)?)$/;
 const NO =
@@ -120,8 +127,11 @@ function change(said: string, isCommand: boolean): Said | null {
   const { rest, scope, role } = parts(said);
   const of = { kind: 'change', scope, role, isCommand } as const;
   if (/^(?:change|switch) (?:the |your )?models?$/.test(rest)) return { ...of, target: 'any', by: 'word' };
+  if (LEAVES.test(rest)) return { ...of, target: 'automatic', by: 'word' };
   const wanted = CHANGE.exec(rest)?.[1];
   if (wanted === undefined) return null;
+  if (/^(?:the )?auto(?:matic)?(?: models?| mode)?$/.test(wanted))
+    return { ...of, target: 'automatic', by: isCommand || / model/.test(rest) ? 'word' : 'form' };
   if (/^(?:the |an)?other models?$/.test(wanted) || (isCommand && /^(?:the )?other(?: one)?$/.test(wanted)))
     return { ...of, target: 'other', by: 'word' };
   if (/^(?:a |some )?(?:different|new) models?$/.test(wanted)) return { ...of, target: 'other', by: 'word' };
@@ -131,7 +141,7 @@ function change(said: string, isCommand: boolean): Said | null {
     .replace(/ models?$/, '');
   if (name === '') return null;
   const isWord = isCommand || name !== wanted.replace(/^the /, '') || / models? to /.test(rest);
-  const isForm = SWITCHES.test(rest) || scope !== 'thread';
+  const isForm = SWITCHES.test(rest) || scope !== 'thread' || / for this(?: one)?$/.test(said);
   return { ...of, target: { name }, by: isWord ? 'word' : isForm ? 'form' : 'name' };
 }
 

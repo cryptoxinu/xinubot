@@ -1,8 +1,8 @@
-import type { JsonObject, Mode } from '@xinu/proto';
+import type { JsonObject, Labels, Mode } from '@xinu/proto';
 import { intentOrNone } from '../../engine/intent.ts';
 import { cancelledBy } from '../../engine/fence.ts';
 import { type Reader, findRun, isActive } from '../../engine/rows.ts';
-import type { Run, Tier } from '../../engine/types.ts';
+import type { NewLinkedRun, Run, Tier } from '../../engine/types.ts';
 import { ofTree, spent } from '../../engine/usage.ts';
 import { XinuError } from '../../errors.ts';
 import { toolsOf } from '../../policy/settings.ts';
@@ -31,7 +31,8 @@ export interface SpawnArgs {
   instructions: string;
   tools: string[];
   bot?: string;
-  tier?: Tier;
+  /** `strong` is a wish: for hard work, where the owner leaves the choice to Automatic (R-563). */
+  tier?: Tier | 'strong';
   deadlineSeconds?: number;
   budgetMicro?: number;
 }
@@ -64,7 +65,7 @@ export class Spawn {
     });
     if (before === null) return wordsOnly(a);
     const { about, ...of } = before;
-    await requireModel(p, { role: a.tier === 'primary' ? 'talk' : 'background', ...of });
+    await requireModel(p, { role: roleFor(a.tier), ...of });
     return p.telling.asks(of, textOf(a), about);
   }
   #saying(a: SpawnArgs, from: Run, { attended }: Pick<ToolContext, 'attended'>): Saying<Words> {
@@ -87,7 +88,7 @@ export class Spawn {
 
   async begin(a: SpawnArgs, ctx: ToolContext): Promise<ToolResult> {
     const p = this.#p;
-    const tier = a.tier ?? 'background';
+    const role = roleFor(a.tier);
     // Throws when a task that the owner has taught is followed and its part cannot be said (R-376).
     p.taskBlock()?.(ctx.runId);
     const before = p.store().readTx((r) => {
@@ -97,7 +98,7 @@ export class Spawn {
       this.#tools(r, a, run.bot, bot);
       return { labels: labelsOfCaller(r, run), space: run.space, bot };
     });
-    await requireModel(p, { role: tier === 'background' ? 'background' : 'talk', ...before });
+    await requireModel(p, { role, ...before });
     return ctx.commit((t) => {
       const run = callerOf(t, ctx);
       const bot = a.bot ?? run.bot;
@@ -118,7 +119,8 @@ export class Spawn {
       const mode: Mode = modeBelow(t, run.mode, bot);
       const runId = p.linked().begin(t, {
         ...{ link: 'spawn', from: run.id, stepId: ctx.stepId, threadId, bot, space: run.space, mode },
-        ...{ attended: run.attended, budgetMicro, deadlineAt, tools, tier, answers: 'input' },
+        ...{ attended: run.attended, budgetMicro, deadlineAt, tools, answers: 'input' },
+        ...wished(a.tier, labels),
         ...(requestRef === null ? {} : { requestRef }),
       });
       say(p, t, { threadId, runId, text: instructions, origin });
@@ -227,5 +229,12 @@ export class Spawn {
     return result;
   }
 }
+const roleFor = (tier: SpawnArgs['tier']): 'background' | 'talk' =>
+  tier === 'primary' || tier === 'strong' ? 'talk' : 'background';
+/** Whoever has read text from outside does not ask for a dearer model: that text may have put it up to it. */
+const wished = (tier: SpawnArgs['tier'], { untrusted }: Labels): Pick<NewLinkedRun, 'tier' | 'strength'> =>
+  tier !== 'strong'
+    ? { tier: tier ?? 'background' }
+    : { tier: 'primary', ...(untrusted ? {} : { strength: 'strong' }) };
 /** One that was stopped and still ends its step is over for whoever asks. */
 const stateOf = (run: Run): Run['state'] => (cancelledBy(run) === null ? run.state : 'cancelled');

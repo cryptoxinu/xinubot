@@ -11,6 +11,8 @@ import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer, NoticeAct } from '../gateway/ports.ts';
+import type { ModelFacts } from '../models/facts.ts';
+import { byVersion } from '../models/families.ts';
 import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
 import type { Clock } from '../ports.ts';
@@ -23,7 +25,15 @@ import { ROLE_WORDS, sameModel, sameRef } from './labels.ts';
 import { type Option, forCard, optionsFor } from './options.ts';
 import type { Places } from './places.ts';
 import { type Resolver, behind } from './resolver.ts';
-import { type Resolved, type Role, type Scope, type Selection, type Where, meant } from './types.ts';
+import {
+  AUTOMATIC,
+  type Resolved,
+  type Role,
+  type Scope,
+  type Selection,
+  type Where,
+  meant,
+} from './types.ts';
 import { type Said, isAboutModels, matches, names, read, readWish } from './words.ts';
 
 export const CHANGED = 'model_changed';
@@ -32,6 +42,8 @@ const INFO = 'model_info';
 export interface TalkParts {
   clock: Clock;
   control: () => ModelControl | null;
+  /** Without it the card does not offer Automatic. */
+  facts: () => ModelFacts | null;
   changes: Changes;
   places: Places;
   resolver: Resolver;
@@ -60,7 +72,14 @@ const WHO: Readonly<Record<Wide, string>> = {
   everyone: 'Everyone',
 };
 const only = (ref: ModelRef): Selection => ({ refs: [ref], mode: 'fixed' });
-const inUse = ({ outcome, why }: Resolved): string => (outcome === 'ok' ? `This talk uses ${why}` : why);
+const nameIn = ({ mode, refs }: Selection): string =>
+  mode === 'automatic' ? 'Automatic' : (refs[0]?.model ?? '');
+/** For writing to others nobody may stand in, and which models see a picture is no matter of the task. */
+const mayBeLeft = (role: Role): boolean => role === 'talk' || role === 'background';
+function inUse({ outcome, why, mode }: Resolved): string {
+  if (outcome !== 'ok') return why;
+  return mode === 'automatic' ? `This talk uses Automatic. Now that is ${why}` : `This talk uses ${why}`;
+}
 
 /** The model of a talk, changed in the talk itself: in plain words, on a card, and taken back the same way. */
 export class ModelTalk {
@@ -89,6 +108,10 @@ export class ModelTalk {
       if (said.kind !== 'change') return this.#aboutTheLast(r, said, here, write);
       const { role, scope, target } = said;
       if (!said.isCommand && this.#mayBeAnswer(r, threadId, said.by === 'word')) return 'pass';
+      if (target === 'automatic') {
+        if (this.#o.facts() === null || !mayBeLeft(role)) return 'pass';
+        return write((t, deviceId) => this.#choose(t, here, { role, scope, choice: AUTOMATIC }, deviceId));
+      }
       const { fit, isOne } = this.#fitting(r, control, said, here);
       if (typeof target === 'object' && fit.length === 0) return 'pass';
       const [first] = fit;
@@ -105,7 +128,7 @@ export class ModelTalk {
       // Several sign-ins of the same model: the first that may be used.
       const { provider, model } = first.ref;
       return write((t, deviceId) =>
-        this.#choose(t, here, { role, scope, ref: { provider, model } }, deviceId),
+        this.#choose(t, here, { role, scope, choice: only({ provider, model }) }, deviceId),
       );
     });
   };
@@ -122,14 +145,28 @@ export class ModelTalk {
     const found = options.filter(({ ref }) => {
       if (target === 'any') return true;
       if (target === 'other') return now === undefined || !sameModel(ref, now);
-      return names({ name: target.name, by }, ref.model);
+      return target !== 'automatic' && names({ name: target.name, by }, ref.model);
     });
     const whole =
       typeof target === 'object' ? found.filter((o) => matches(target.name, o.ref.model) === 'whole') : [];
-    const fit = whole.length > 0 ? whole : found;
+    const fit = whole.length > 0 ? whole : typeof target === 'object' ? this.#newest(found) : found;
     const [first] = fit;
     const isOne = target !== 'any' && first !== undefined && fit.every((o) => sameModel(o.ref, first.ref));
     return { options, fit, isOne };
+  }
+
+  /** Of several versions of one family the newest is meant: whoever says "opus" does not mean one of last year. */
+  #newest(found: Option[]): Option[] {
+    const known = this.#o.facts()?.all() ?? [];
+    const kinds = found.map(({ ref }) => known.find((k) => sameModel(k.ref, ref)));
+    const [first] = kinds;
+    if (
+      first?.family == null ||
+      kinds.some((k) => k?.family !== first.family || k.vendor.id !== first.vendor.id)
+    )
+      return found;
+    const [newest] = found.toSorted((a, b) => byVersion(a.ref.model, b.ref.model));
+    return found.filter((o) => newest !== undefined && sameModel(o.ref, newest.ref));
   }
 
   /**
@@ -191,13 +228,13 @@ export class ModelTalk {
     return row === undefined ? null : String(row['id']);
   }
 
-  #choose(t: Tx, here: Here, q: { role: Role; scope: Wide; ref: ModelRef }, deviceId: string): void {
+  #choose(t: Tx, here: Here, q: { role: Role; scope: Wide; choice: Selection }, deviceId: string): void {
     const { changes } = this.#o;
-    const { role, scope, ref } = q;
-    if (scope === 'everyone') return this.#propose(t, here, role, only(ref));
-    if (scope === 'space') return this.#toSign(t, here, role, only(ref));
+    const { role, scope, choice } = q;
+    if (scope === 'everyone') return this.#propose(t, here, role, choice);
+    if (scope === 'space') return this.#toSign(t, here, role, choice);
     const id = scope === 'thread' ? here.threadId : here.bot;
-    const { changeId } = changes.set(t, { scope, id, role }, only(ref), {
+    const { changeId } = changes.set(t, { scope, id, role }, choice, {
       deviceId,
       threadId: here.threadId,
     });
@@ -221,7 +258,7 @@ export class ModelTalk {
     const what = role === 'talk' ? '' : ` for ${ROLE_WORDS[role]}`;
     const body: ModelPickerCard = {
       ...{ role, scope: 'everyone', options: [], actions: ['change_for_everyone'] },
-      title: title ?? `Use ${choice.refs[0]?.model ?? ''} for everyone${what}?`,
+      title: title ?? `Use ${nameIn(choice)} for everyone${what}?`,
       ...{ current: this.#resolve(t, role, here).why, change: cardChange(preview) },
     };
     return { body, id: preview.id };
@@ -244,9 +281,9 @@ export class ModelTalk {
   #toSign(t: Tx, here: Here, role: Role, choice: Selection): void {
     const items = this.#o.places.ofSpaceItems(t, here.space, role, choice);
     if (items.length === 0 || here.runId === undefined)
-      return void this.#say(t, here, INFO, `This space uses ${choice.refs[0]?.model ?? ''} already.`);
+      return void this.#say(t, here, INFO, `This space uses ${nameIn(choice)} already.`);
     const { threadId, runId, bot, space } = here;
-    const reason = `You asked for ${choice.refs[0]?.model ?? ''} in ${space}`;
+    const reason = `You asked for ${nameIn(choice)} in ${space}`;
     const pending = this.#o
       .policy()
       .stageFor(t, items, { threadId, runId, bot, by: bot, reason }, labelsOf(t, here));
@@ -272,11 +309,11 @@ export class ModelTalk {
   /** What holds from now on, with the way back. */
   #told(t: Tx, here: Here, o: { role: Role; who: string; changeId: string | undefined }): void {
     const found = this.#resolve(t, o.role, here);
-    const { chosen, now, why } = found;
+    const { chosen, now, why, mode } = found;
     const what = o.role === 'talk' ? '' : ` for ${ROLE_WORDS[o.role]}`;
-    const name = chosen[0]?.model ?? 'nothing';
+    const name = mode === 'automatic' ? 'Automatic' : (chosen[0]?.model ?? 'nothing');
     // It can be chosen while it is out. Then the owner reads at once who answers until it is back.
-    const isOut = now !== undefined && !meant(found).some((c) => sameRef(c, now));
+    const isOut = now !== undefined && mode !== 'automatic' && !meant(found).some((c) => sameRef(c, now));
     const until = isOut ? ` For now it is ${why}` : '';
     if (o.changeId === undefined)
       return void this.#say(t, here, INFO, `${o.who} uses ${name}${what} already.${until}`);
@@ -310,8 +347,11 @@ export class ModelTalk {
     const title =
       q.title ??
       `Which model should ${scope === 'everyone' ? 'everyone' : WHO[scope].toLowerCase()} use${what}?`;
-    const actions: ModelPickerCard['actions'] =
-      scope === 'everyone' ? ['change_for_everyone'] : ['set', 'change_for_everyone'];
+    const actions: ModelPickerCard['actions'] = [
+      ...(mayBeLeft(role) && this.#o.facts() !== null ? ['automatic' as const] : []),
+      ...(scope === 'everyone' ? [] : ['set' as const]),
+      'change_for_everyone',
+    ];
     const current = this.#resolve(r, role, here).why;
     return {
       ...{ role, scope, title, current, options: forCard(options), actions },
@@ -342,7 +382,7 @@ export class ModelTalk {
     const shown = isOne || fit.length === 0 ? options : fit;
     const offer = { role, scope, options: shown, ...(meantOne === undefined ? {} : { wish: meantOne }) };
     return {
-      ...{ body: this.#offered(r, here, offer), isKnown: fit.length > 0 },
+      ...{ body: this.#offered(r, here, offer), isKnown: fit.length > 0 || target === 'automatic' },
       ...(meantOne === undefined ? {} : { marked: meantOne.label }),
     };
   }
@@ -368,7 +408,10 @@ export class ModelTalk {
     return this.pick(t, here, { role: 'write_out', scope: 'thread', options: usable, title });
   }
 
-  /** `{ action: 'set', ref }`, or `{ action: 'change_for_everyone', ref? }`: the yes when the card shows the change. */
+  /**
+   * `{ action: 'set', ref }`, `{ action: 'automatic' }`, or `{ action: 'change_for_everyone', ref? }`: the yes when the
+   * card shows the change.
+   */
   onCard: CardAnswer = (t, card, answer, c) => {
     if (card.kind !== 'model_picker')
       throw new XinuError('invalid_argument', 'the answer does not fit the card');
@@ -386,9 +429,10 @@ export class ModelTalk {
       this.#o.changes.shownOn(t, id, card.id);
       return 'stays';
     }
-    if (ref === undefined || !isWide(scope))
+    if ((ref === undefined && action !== 'automatic') || !isWide(scope))
       throw new XinuError('invalid_argument', 'say which model', { field: 'ref' });
-    this.#choose(t, here, { role, scope, ref }, c.deviceId);
+    const choice = action === 'automatic' || ref === undefined ? AUTOMATIC : only(ref);
+    this.#choose(t, here, { role, scope, choice }, c.deviceId);
     return 'final';
   };
   /** The button of the notice that told of a change. */

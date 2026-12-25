@@ -810,9 +810,10 @@ public struct MessageRecord: Codable, Sendable, Equatable {
   public var runId: RunId?
   public var origin: Origin
   public var chips: [VaultChip]?
+  public var answeredBy: AnsweredBy?
   public var createdAt: Millis
 
-  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, createdAt: Millis) {
+  public init(id: MessageId, threadId: ThreadId, role: Role, source: Source, blocks: [MessageBlock], deviceId: DeviceId? = nil, clientOpId: ClientOpId? = nil, runId: RunId? = nil, origin: Origin, chips: [VaultChip]? = nil, answeredBy: AnsweredBy? = nil, createdAt: Millis) {
     self.id = id
     self.threadId = threadId
     self.role = role
@@ -823,6 +824,7 @@ public struct MessageRecord: Codable, Sendable, Equatable {
     self.runId = runId
     self.origin = origin
     self.chips = chips
+    self.answeredBy = answeredBy
     self.createdAt = createdAt
   }
 
@@ -881,6 +883,44 @@ public struct MessageRecord: Codable, Sendable, Equatable {
       case .automation: "automation"
       case .bot: "bot"
       case .system: "system"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Which model Automatic took for an answer, and why, as one quiet line under it (R-563). offer strong_today: the money of today allows only small models, and one tap lifts that until the day ends.
+public struct AnsweredBy: Codable, Sendable, Equatable {
+  public var provider: String
+  public var model: String
+  public var name: String
+  public var line: String
+  public var offer: Offer?
+
+  public init(provider: String, model: String, name: String, line: String, offer: Offer? = nil) {
+    self.provider = provider
+    self.model = model
+    self.name = name
+    self.line = line
+    self.offer = offer
+  }
+
+  public enum Offer: OpenEnum {
+    case strongToday
+    case unknown(String)
+
+    public static let known: [Self] = [.strongToday]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "strong_today": self = .strongToday
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .strongToday: "strong_today"
       case .unknown(let value): value
       }
     }

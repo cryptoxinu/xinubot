@@ -11,6 +11,7 @@ import {
   type PlanRuntime,
   type Wire,
 } from './types.ts';
+import { SHIPPED, type VendorList, modelsOfPlan } from './vendor-list.ts';
 
 /** One sign-in at a provider: a row of `accounts` of kind `provider`, with `config.provider` as its settings. */
 export type Profile = EndpointProfile | PlanProfile;
@@ -77,7 +78,7 @@ export function onThisMachine(address: string): boolean {
 }
 
 /** `https`, or `http` to this machine. No user, query or fragment, so that nothing secret hides in an address. */
-function checkedAddress(address: string): string {
+export function checkedAddress(address: string): string {
   const u = URL.parse(address) ?? bad('the base address is not an address');
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && isLoopback(u.href)))
     bad('the base address must be https, or http on this machine');
@@ -107,7 +108,7 @@ interface AccountRow {
   binding: number;
 }
 
-function readProfile(row: AccountRow): Profile {
+function readProfile(row: AccountRow, list: VendorList): Profile {
   const c: Partial<Record<keyof ConfiguredProvider | keyof ConfiguredPlan, unknown>> =
     (row.config as { provider?: object } | null)?.provider ?? {};
   const { slug, kind, wire, baseUrl, socket, auth = 'api_key', keyName, models = [], allowance = null } = c;
@@ -125,8 +126,10 @@ function readProfile(row: AccountRow): Profile {
     if (more.length > 0) return bad(`a plan sign-in holds no ${more.join(', ')}`);
     const runtime = PLAN_RUNTIMES.find((r) => r === c.runtime);
     if (runtime === undefined) return bad('there is no such program for a plan sign-in');
-    if (signIn.models.length === 0) return bad('a plan sign-in needs the models that it offers');
-    return { ...signIn, kind, runtime };
+    // One that was added from the apps names none: it offers what its vendor publishes, until its program says more.
+    const offered = signIn.models.length > 0 ? signIn.models : modelsOfPlan(list, runtime);
+    if (offered.length === 0) return bad('a plan sign-in needs the models that it offers');
+    return { ...signIn, models: offered, kind, runtime };
   }
   if (kind !== undefined && kind !== 'endpoint') return bad('there is no such kind of sign-in');
   if (typeof wire !== 'string' || !WIRES.includes(wire)) return bad('there is no such wire format');
@@ -148,16 +151,18 @@ function readProfile(row: AccountRow): Profile {
 }
 
 /** What a request to it reaches: an address, or the program of a plan. */
-const placeOf = (p: Profile): string =>
+const reachOf = (p: Profile): string =>
   p.kind === 'plan_login' ? `plan:${p.runtime}` : `${p.wire} ${p.socket ?? p.baseUrl}`;
 /** Reads the profiles from the database each time, so that a change counts from the next attempt. */
 export class Profiles {
   readonly #store: () => Store;
   readonly #released: readonly Wire[];
+  readonly #list: VendorList;
 
-  constructor(store: () => Store, released: readonly Wire[]) {
+  constructor(store: () => Store, released: readonly Wire[], list: VendorList = SHIPPED) {
     this.#store = store;
     this.#released = released;
+    this.#list = list;
   }
 
   read(): { profiles: Profile[]; faults: { profile: string; why: string }[] } {
@@ -175,15 +180,18 @@ export class Profiles {
       const id = String(row['id']);
       try {
         const config = JSON.parse(String(row['config'])) as Json;
-        const p = readProfile({
-          ...{ id, config, paused: row['paused'] === 1, state: String(row['state']) },
-          ...{ rev: Number(row['rev']), binding: Number(row['binding']) },
-        });
+        const p = readProfile(
+          {
+            ...{ id, config, paused: row['paused'] === 1, state: String(row['state']) },
+            ...{ rev: Number(row['rev']), binding: Number(row['binding']) },
+          },
+          this.#list,
+        );
         if (p.kind === 'endpoint' && !this.#released.includes(p.wire))
           bad(`the adapter for ${p.wire} is not released`);
         // One slug is one bill: prices, credit and use are kept by it.
         const first = profiles.find((x) => x.provider === p.provider);
-        if (first !== undefined && placeOf(first) !== placeOf(p))
+        if (first !== undefined && reachOf(first) !== reachOf(p))
           bad(`${p.provider} already stands for another address, so this one needs a slug of its own`);
         profiles.push(p);
       } catch (e) {

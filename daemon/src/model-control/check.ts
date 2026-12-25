@@ -7,13 +7,14 @@ import { contextPolicy } from '../runtime/provider-check.ts';
 import { NONE } from '../tools/labels.ts';
 import { HEADROOM_PCT } from './balanced.ts';
 import { sameRef } from './labels.ts';
-import type { Place, Role, Scope, Selection } from './types.ts';
+import { AUTOMATIC, type Place, type Role, type Scope, type Selection } from './types.ts';
 
 /** As many as the file of a bot takes. */
 const MAX_REFS = 10;
 
 /** The same choice in one form, so that two that say the same are the same. */
 export function tidy({ refs, mode, headroomPct = HEADROOM_PCT }: Selection): Selection {
+  if (mode === 'automatic' && refs.length === 0) return AUTOMATIC;
   return {
     refs: refs.map(({ provider, model, profile }) => ({
       ...{ provider, model },
@@ -88,7 +89,14 @@ function spacesOf(r: Reader, o: Checks, { scope, id }: Place): string[] {
 }
 
 /** Refuses what nobody could use there. What only cannot be used now is a choice like any other. */
-export function checkChoice(r: Reader, o: Checks, place: Place, { refs }: Selection): void {
+export function checkChoice(r: Reader, o: Checks, place: Place, { refs, mode }: Selection): void {
+  if (mode === 'automatic') {
+    if (refs.length > 0)
+      throw new XinuError('invalid_argument', 'Automatic chooses itself, so nothing is named', {
+        field: 'refs',
+      });
+    return;
+  }
   if (refs.length === 0 || refs.length > MAX_REFS)
     throw new XinuError('invalid_argument', `a choice names 1 to ${MAX_REFS} models`, { field: 'refs' });
   if (refs.some((x, i) => refs.findIndex((y) => sameRef(x, y)) < i))

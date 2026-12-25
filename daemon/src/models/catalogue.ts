@@ -8,9 +8,10 @@ import { type Breakers, profileKey } from './breakers.ts';
 import type { Health } from './health.ts';
 import { type FoundModel, type StatedPrice, fetchCatalogue } from './listing.ts';
 import { NO_PRICE, OLD_MS, type PriceBook, type PriceSet } from './prices.ts';
+import { planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
-import type { ModelEntry, ModelInfo } from './types.ts';
+import type { ConfiguredModel, ModelEntry, ModelInfo } from './types.ts';
 import { type VendorList, ageOfLimits, knownModels, publishedPrices } from './vendor-list.ts';
 
 const FETCH_MS = 10_000;
@@ -28,6 +29,27 @@ export type Lookup =
 /** The provider said that it has no such model. One object for each time it did. */
 export interface Denial {
   at: number;
+}
+
+/** What a model of a plan is taken to hold when neither its program nor our list says it. */
+const UNSAID = { contextTokens: 128_000, maxOutputTokens: 16_000 };
+/** What the owner's settings name; for a plan what its program says, once it has said something. */
+function configured(p: Profile): ConfiguredModel[] {
+  const said = p.kind === 'plan_login' ? (planDoors.get(p.runtime)?.models(p.profile) ?? []) : [];
+  if (said.length === 0) return p.models;
+  return said.map(({ id, efforts, takesImages, contextTokens, maxOutputTokens }) => {
+    const known = p.models.find((m) => m.id === id);
+    return {
+      ...{ id, efforts },
+      contextTokens: contextTokens ?? known?.contextTokens ?? UNSAID.contextTokens,
+      maxOutputTokens: maxOutputTokens ?? known?.maxOutputTokens ?? UNSAID.maxOutputTokens,
+      capabilities: [
+        ...(takesImages ? (['images'] as const) : []),
+        ...(efforts.length > 0 ? (['reasoning'] as const) : []),
+        ...(known?.capabilities ?? []).filter((c) => c !== 'images' && c !== 'reasoning'),
+      ],
+    };
+  });
 }
 
 interface Listed {
@@ -63,6 +85,8 @@ interface CatalogueOptions {
   list: VendorList;
   filter: Pick<PolicyFilter, 'outdated'>;
   key: (p: EndpointProfile) => Promise<string | null>;
+  /** Its list was read with the key that it has now. */
+  onRead?: (p: EndpointProfile) => void;
 }
 
 export class Catalogue {
@@ -164,6 +188,7 @@ export class Catalogue {
       );
       this.#listed.set(key, { models: new Map(found.map((m) => [m.id, m])), at: clock.now() });
       this.#failures.delete(key);
+      this.#o.onRead?.(p);
       this.#o
         .log()
         .info('models.catalogue', { provider: p.provider, profile: p.profile, models: found.length });
@@ -311,7 +336,7 @@ export class Catalogue {
 
   /** From the owner's settings first, then the provider's catalogue, then the published list. */
   #entry(p: Profile, id: string, verified: boolean): ModelEntry | null {
-    const set = p.models.find((m) => m.id === id);
+    const set = configured(p).find((m) => m.id === id);
     const models = this.#listed.get(profileKey(p))?.models;
     const found = models?.get(id) ?? (models === undefined ? undefined : this.#dated(models, id));
     const plan = p.kind === 'plan_login';
@@ -355,7 +380,10 @@ export class Catalogue {
   /** What one profile offers. */
   modelsOf(p: Profile): ModelInfo[] {
     const listed = this.#listed.get(profileKey(p))?.models;
-    const ids = new Set([...p.models.map((m) => m.id), ...(listed?.keys() ?? [])]);
+    // Until its own list could be read, the one that ships says what the vendor offers.
+    const { clock, list } = this.#o;
+    const shipped = p.kind === 'plan_login' ? [] : knownModels(list, p, clock.now()).map((m) => m.id);
+    const ids = new Set([...configured(p).map((m) => m.id), ...(listed?.keys() ?? shipped)]);
     return [...ids].flatMap((id): ModelInfo[] => {
       const found = this.lookup(p, id);
       if (found.state !== 'ok') return [];

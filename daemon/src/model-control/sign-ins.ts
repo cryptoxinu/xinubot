@@ -1,0 +1,413 @@
+import type { ModelDoor, ModelDoorRequest, ModelSignIn } from '@xinu/proto';
+import type { Roster } from '../bots/roster.ts';
+import { deleteRow, findRow, insertRow } from '../connections/rows.ts';
+import type { Reader } from '../engine/rows.ts';
+import { countBy, shownTo } from '../engine/usage.ts';
+import { monthOf, ownerZone } from '../engine/zone.ts';
+import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
+import type { idMaker } from '../ids.ts';
+import { everyModelIn, placeOf } from '../models/every-model.ts';
+import type { ModelFacts } from '../models/facts.ts';
+import { vendorName } from '../models/names.ts';
+import { type PlanDoor, planDoors } from '../models/plan-door.ts';
+import { OWN_ADDRESS, checkedAddress } from '../models/profiles.ts';
+import { type ModelControl, PLAN_RUNTIMES, type PlanRuntime, type Wire } from '../models/types.ts';
+import type { Vendor } from '../models/vendor-list.ts';
+import { itemsInForce } from '../policy/signed-items.ts';
+import type { AuditSink, Clock } from '../ports.ts';
+import type { Tx } from '../store/index.ts';
+import { dollars } from './automatic-words.ts';
+import { reasonOf, timeWords } from './labels.ts';
+import type { Places } from './places.ts';
+import { ROLES } from './types.ts';
+
+export interface SignInParts {
+  clock: Clock;
+  newId: ReturnType<typeof idMaker>;
+  control: () => ModelControl;
+  facts: () => ModelFacts;
+  roster: () => Roster | null;
+  places: Places;
+  helper: () => Pick<Helper, 'call'>;
+  audit: () => AuditSink | null;
+}
+/** What stood in the way when a sign-in was looked at just now, by its id. */
+export type Looked = ReadonlyMap<string, XinuError>;
+
+/** A sign-in belongs to the installation, and each space says whether it may use it. The row has to stand somewhere. */
+const HOME_SPACE = 'personal';
+const ADDRESS_DOOR = 'address';
+const EXTRA_USE =
+  'Is paid extra use switched off in that account? Then this plan never costs more than its price. Only you can see that setting.';
+
+interface Row {
+  id: string;
+  label: string;
+  isPaused: boolean;
+  waitsForKey: boolean;
+  slug: string;
+  runtime: PlanRuntime | null;
+  auth: string;
+  keyName: string;
+}
+const COLUMNS =
+  "SELECT id, label, paused, state, config FROM accounts WHERE kind = 'provider' AND state <> 'removing'";
+function rowOf(x: Record<string, unknown>): Row {
+  const { provider = {} } = JSON.parse(String(x['config'])) as { provider?: Record<string, unknown> };
+  const [id, slug] = [String(x['id']), String(provider['slug'] ?? '')];
+  const isPlan = provider['kind'] === 'plan_login';
+  return {
+    ...{ id, slug, label: String(x['label']), isPaused: x['paused'] === 1 },
+    waitsForKey: x['state'] === 'needs_sign_in',
+    runtime: isPlan ? (PLAN_RUNTIMES.find((r) => r === provider['runtime']) ?? null) : null,
+    auth: isPlan ? 'plan' : String(provider['auth'] ?? 'api_key'),
+    keyName: String(provider['keyName'] ?? `provider.${slug}.${id}`),
+  };
+}
+const rowsOf = (r: Reader): Row[] => r.prepare(`${COLUMNS} ORDER BY created_at, id`).all([]).map(rowOf);
+function rowAt(r: Reader, id: string): Row {
+  const x = r.prepare(`${COLUMNS} AND id = ?`).get([id]);
+  if (x === undefined) throw new XinuError('not_found', 'there is no such sign-in');
+  return rowOf(x);
+}
+
+/** A way to a new sign-in, and what stands behind it. */
+type Way = ModelDoor & { vendor?: Vendor; runtime?: PlanRuntime };
+
+/** The sign-ins at the companies of the models, from the apps: how each stands, the ways to a new one, and its end. */
+export class SignIns {
+  readonly #o: SignInParts;
+
+  constructor(o: SignInParts) {
+    this.#o = o;
+  }
+
+  /** Asks those that wait for a key once more, as it can have been handed over since. */
+  async look(ids: readonly string[]): Promise<Looked> {
+    const facts = this.#o.facts();
+    const looked = await Promise.all(
+      ids.map(async (id): Promise<[string, XinuError][]> => {
+        try {
+          await facts.look(id);
+          return [];
+        } catch (e) {
+          return [[id, e instanceof XinuError ? e : new XinuError('provider_error', 'it did not answer')]];
+        }
+      }),
+    );
+    return new Map(looked.flat());
+  }
+  waiting = (r: Reader): string[] => rowsOf(r).flatMap((x) => (x.waitsForKey && !x.isPaused ? [x.id] : []));
+
+  list(r: Reader, deviceId: string, looked: Looked): ModelSignIn[] {
+    return rowsOf(r).map((x) => this.#view(r, x, deviceId, looked));
+  }
+  view(r: Reader, id: string, deviceId: string, looked: Looked = new Map()): ModelSignIn {
+    return this.#view(r, rowAt(r, id), deviceId, looked);
+  }
+
+  #view(r: Reader, x: Row, deviceId: string, looked: Looked): ModelSignIn {
+    const { clock } = this.#o;
+    const facts = this.#o.facts();
+    const profile = facts.signIn(x.id);
+    const at = profile !== null && !('fault' in profile) ? profile : null;
+    const vendor = facts.vendorOf(x.id);
+    const own = facts.vendors().find((v) => x.runtime !== null && v.plans?.includes(x.runtime));
+    const month = monthOf(clock.now(), ownerZone(r));
+    const used = countBy(r, 'u.profile', { ...shownTo(deviceId), period: month }).find((u) => u.key === x.id);
+    const monthMicro = used?.costMicro ?? 0;
+    const door = x.runtime === null ? undefined : planDoors.get(x.runtime);
+    const how =
+      x.runtime === null
+        ? this.#ofKey(r, x, at === null ? (profile as { fault: string } | null) : null, monthMicro, looked)
+        : this.#ofPlan(r, x, door, own?.planSharedWith);
+    const models = at === null ? 0 : this.#o.control().models(x.id).length;
+    return {
+      ...{ id: x.id, label: x.label },
+      vendor: vendor?.id ?? own?.id ?? x.slug,
+      vendorName: vendor?.name ?? own?.name ?? vendorName(x.slug),
+      paid: x.runtime === null ? 'use' : 'plan',
+      ...(x.isPaused ? { state: 'paused', text: 'Paused' } : how),
+      ...(models === 0 ? {} : { models }),
+      ...(x.runtime === null ? { monthMicro } : { extraUseAsk: EXTRA_USE }),
+      ...(door === undefined ? {} : { trainingAsk: door.training.ask, trainingWhere: door.training.where }),
+      spaces: this.#spaces(r, x),
+      usedBy: this.#usedBy(r, x),
+      ...(x.auth === 'api_key' ? { keyName: x.keyName } : {}),
+    };
+  }
+
+  #ofKey(
+    r: Reader,
+    x: Row,
+    bad: { fault: string } | null,
+    monthMicro: number,
+    looked: Looked,
+  ): Pick<ModelSignIn, 'state' | 'text'> {
+    if (bad !== null) return { state: 'failed', text: `Its settings are no good: ${bad.fault}` };
+    const refused = { state: 'lost', text: 'The key was refused. Hand over another one' } as const;
+    const silent = { state: 'failed', text: 'Its address does not answer' } as const;
+    if (x.waitsForKey) {
+      const code = looked.get(x.id)?.code;
+      if (code === 'provider_auth') return refused;
+      return code === undefined || code === 'not_found'
+        ? { state: 'needs_key', text: 'Waits for its key' }
+        : code === 'invalid_argument'
+          ? { state: 'lost', text: 'This is no key but a sign-in of a program. Hand over an API key' }
+          : silent;
+    }
+    const control = this.#o.control();
+    const state = control.profiles().find((p) => p.profile === x.id);
+    if (state?.state === 'sign_in_lost') return refused;
+    if (state?.state === 'quota' || state?.state === 'cooling') {
+      const until = state.until === undefined ? '' : `. Back ${this.#when(r, state.until)}`;
+      const why = reasonOf({ why: state.state, detail: '' }).replace(/^./, (c) => c.toUpperCase());
+      return {
+        state: 'limit',
+        text: `${why}${until}`,
+        ...(state.until === undefined ? {} : { fullAgainAt: state.until }),
+      };
+    }
+    const health = control.health().find((h) => h.component === `${x.slug}/${x.id}#catalogue`);
+    if (health?.state === 'unverified' && control.models(x.id).length === 0) return silent;
+    return { state: 'works', text: monthMicro === 0 ? 'Works' : `Works. ${dollars(monthMicro)} this month` };
+  }
+
+  #ofPlan(
+    r: Reader,
+    { id }: Row,
+    door: PlanDoor | undefined,
+    sharedWith: string | undefined,
+  ): Partial<ModelSignIn> & Pick<ModelSignIn, 'state' | 'text'> {
+    if (door === undefined) return { state: 'failed', text: 'This version has no program for this plan' };
+    const { step: program, reason } = door.program();
+    if (program === 'installing') return { state: 'getting_ready', text: 'Getting ready' };
+    if (program === 'failed')
+      return {
+        state: 'failed',
+        text: `Its program could not be put in place: ${reason ?? 'no reason was given'}`,
+      };
+    const s = door.signIn(id);
+    switch (s.step) {
+      case 'signed_out':
+        return { state: 'signed_out', text: 'Nobody is signed in' };
+      case 'failed':
+        return { state: 'failed', text: `The sign-in did not work: ${s.reason}` };
+      case 'lost':
+        return { state: 'lost', text: `Signed out ${this.#when(r, s.since)}. Sign in again` };
+      case 'waiting': {
+        const { step: _, ...what } = s;
+        return { state: 'waiting', text: 'Waits for you to sign in', ...what };
+      }
+      case 'signed_in': {
+        const { step: _, ...who } = s;
+        const room = door.room(id);
+        if (room === null) return { state: 'works', text: 'Signed in', ...who };
+        const usedPct = Math.min(100, Math.max(0, Math.round(room.usedPct)));
+        const { fullAgainAt } = room;
+        const again = fullAgainAt === undefined ? '' : `, full again ${this.#when(r, fullAgainAt)}`;
+        const shared = sharedWith === undefined ? '' : `, shared with ${sharedWith}`;
+        const left = usedPct === 100 ? 'At its limit' : `Signed in. ${100 - usedPct} % left`;
+        return {
+          ...{
+            ...who,
+            usedPct,
+            state: usedPct === 100 ? 'limit' : 'works',
+            text: `${left}${again}${shared}`,
+          },
+          ...(fullAgainAt === undefined ? {} : { fullAgainAt }),
+        };
+      }
+    }
+  }
+  #when = (r: Reader, at: number): string => timeWords(at, this.#o.clock.now(), ownerZone(r));
+
+  /** The spaces whose signed entry lets them use it. */
+  #spaces(r: Reader, x: Row): string[] {
+    return itemsInForce(r, 'provider_entry').flatMap(({ key, value, trust }) => {
+      const [space = '', slug] = key.split('/');
+      const v = value as { kind?: unknown; profiles?: Record<string, unknown> } | null;
+      if (slug !== x.slug || trust !== 'in_force' || v?.kind !== 'model') return [];
+      const said = v.profiles?.[x.id];
+      return said === true || (said === undefined && space === HOME_SPACE) ? [space] : [];
+    });
+  }
+  /** The bots that have chosen a model of it for themselves. */
+  #usedBy(r: Reader, x: Row): string[] {
+    const { places } = this.#o;
+    const isIts = (ref: { provider: string; profile?: string }): boolean =>
+      ref.provider === x.slug && (ref.profile === undefined || ref.profile === x.id);
+    return (this.#o.roster()?.all(r) ?? []).flatMap((b) => {
+      const chosen = ROLES.map((role) => places.read(r, { scope: 'bot', id: b.slug, role }));
+      const refs = chosen.flatMap((c) => (c === null || c === 'writing' ? [] : c.refs));
+      return b.state === 'active' && refs.some(isIts) ? [b.file?.name ?? b.slug] : [];
+    });
+  }
+
+  doors = (): ModelDoor[] =>
+    this.#ways().map(({ id, name, asks, address }) => ({
+      id,
+      name,
+      asks,
+      ...(address === undefined ? {} : { address }),
+    }));
+  #ways(): Way[] {
+    const vendors = this.#o.facts().vendors();
+    const ofVendors = vendors.flatMap((vendor): Way[] => {
+      const { address } = vendor;
+      const name = vendor.name ?? vendorName(vendor.wire);
+      const plans = planDoors.keys().filter((runtime) => vendor.plans?.includes(runtime));
+      return [
+        ...plans.map((runtime): Way => ({
+          id: `${runtime}-plan`,
+          name: `${name} plan`,
+          asks: ['plan'],
+          vendor,
+          runtime,
+        })),
+        {
+          ...{ id: `${vendor.id ?? vendor.wire}-key`, name: `${name} key`, vendor },
+          ...(address === undefined ? { asks: ['key'] } : { asks: ['key', 'address'], address }),
+        },
+      ];
+    });
+    return [...ofVendors, { id: ADDRESS_DOOR, name: 'Another address', asks: ['address', 'name', 'key'] }];
+  }
+
+  /** Makes the sign-in. It waits for its key, or for the owner at the vendor. */
+  open(t: Tx, doorId: string, q: Pick<ModelDoorRequest, 'label' | 'address' | 'withoutKey'>): string {
+    const { clock, newId, audit } = this.#o;
+    const way = this.#ways().find((w) => w.id === doorId);
+    if (way === undefined) throw new XinuError('not_found', 'there is no such way to a model');
+    const label = q.label?.trim() ?? '';
+    const provider =
+      way.runtime === undefined ? this.#keyed(t, way, q, label) : this.#plan(t, way, way.runtime);
+    const needsKey = way.runtime === undefined && q.withoutKey !== true;
+    const names = new Set(rowsOf(t).map((x) => x.label));
+    const id = newId('acc');
+    insertRow(t, clock, {
+      ...{ id, space: HOME_SPACE, kind: 'provider', connection: null, config: { provider } },
+      label: label === '' ? free(way.name, names, ' ') : label,
+      ...(needsKey ? {} : { state: 'ok' as const }),
+    });
+    audit()?.append(t, { kind: 'sign_in', body: { account: id, service: provider.slug, added: true } });
+    return id;
+  }
+  #plan(t: Tx, { vendor }: Way, runtime: PlanRuntime): { slug: string; kind: string; runtime: string } {
+    const slug = this.#slugFor(t, slugOf(vendor), `plan:${runtime}`, 'plan');
+    return { slug, kind: 'plan_login', runtime };
+  }
+  #keyed(
+    t: Tx,
+    { id, vendor, address: preset }: Way,
+    { address: asked, withoutKey }: Pick<ModelDoorRequest, 'address' | 'withoutKey'>,
+    label: string,
+  ): { slug: string; wire: Wire; baseUrl?: string; auth: string } {
+    if (asked !== undefined && vendor !== undefined && preset === undefined)
+      throw new XinuError('invalid_argument', 'the address of this company is known', { field: 'address' });
+    const given = asked?.trim() ?? preset;
+    if (id === ADDRESS_DOOR && (given === undefined || label === ''))
+      throw new XinuError('invalid_argument', 'another address needs the address and a name', {
+        field: given === undefined ? 'address' : 'label',
+      });
+    if (withoutKey === true && id !== ADDRESS_DOOR)
+      throw new XinuError('invalid_argument', 'this company asks for a key', { field: 'withoutKey' });
+    const wire = vendor?.wire ?? 'openai_compatible';
+    const baseUrl = given === undefined ? undefined : checkedAddress(given);
+    const slug = this.#slugFor(
+      t,
+      vendor === undefined ? slugFrom(label) : slugOf(vendor),
+      baseUrl ?? OWN_ADDRESS[wire],
+    );
+    return {
+      ...{ slug, wire, auth: withoutKey === true ? 'none' : 'api_key' },
+      ...(baseUrl === undefined ? {} : { baseUrl }),
+    };
+  }
+
+  /**
+   * One slug is one bill and one address, and an entry that the owner signed for a slug speaks of the place that it had
+   * then. So a new sign-in shares the slug of one at the same place, and never takes over an entry of one that is gone.
+   */
+  #slugFor(t: Tx, base: string, place: string | undefined, second?: string): string {
+    const facts = this.#o.facts();
+    const rows = rowsOf(t);
+    const at = (id: string): string | null => {
+      const p = facts.signIn(id);
+      return p === null || 'fault' in p ? null : placeOf(p);
+    };
+    const entries = itemsInForce(t, 'provider_entry').map(({ key, value }) => ({
+      slug: key.split('/')[1],
+      value,
+    }));
+    const isFree = (slug: string): boolean => {
+      const same = rows.filter((x) => x.slug === slug);
+      if (same.length > 0) return same.every((x) => at(x.id) === place);
+      return entries.filter((e) => e.slug === slug).every(({ value }) => isOnlyFor(value, place));
+    };
+    const names = [base, ...(second === undefined ? [] : [`${base}-${second}`])];
+    const first = names.find(isFree);
+    if (first !== undefined) return first;
+    const last = names.at(-1) ?? base;
+    for (let n = 2; ; n++) if (isFree(`${last}-${n}`)) return `${last}-${n}`;
+  }
+
+  /** `start`, `cancel` or `sign_out` at the program of a plan, which alone knows what a sign-in is. */
+  async act(
+    r: <T>(fn: (r: Reader) => T) => T,
+    id: string,
+    act: 'start' | 'cancel' | 'sign_out',
+  ): Promise<void> {
+    const { runtime } = r((x) => rowAt(x, id));
+    const door = runtime === null ? undefined : planDoors.get(runtime);
+    if (door === undefined)
+      throw new XinuError(
+        'unsupported',
+        runtime === null ? 'a key has no sign-in to begin' : 'nothing here can use this plan',
+      );
+    if (act === 'start') await door.start(id);
+    else if (act === 'cancel') await door.cancel(id);
+    else await door.signOut(id);
+  }
+
+  /** Before the row goes: the key is deleted, or the program signs out. Then nobody can use it any more. */
+  async end(r: <T>(fn: (r: Reader) => T) => T, id: string): Promise<void> {
+    const { row, isShared } = r((x) => {
+      const own = rowAt(x, id);
+      return { row: own, isShared: rowsOf(x).some((y) => y.id !== id && y.keyName === own.keyName) };
+    });
+    if (row.runtime !== null) {
+      const door = planDoors.get(row.runtime);
+      if (door !== undefined && door.signIn(id).step !== 'signed_out') await door.signOut(id);
+    } else if (row.auth === 'api_key' && !isShared)
+      await this.#o.helper().call('system.secret_delete', { name: row.keyName });
+  }
+  remove(t: Tx, id: string): void {
+    const { slug } = rowAt(t, id);
+    const account = findRow(t, id);
+    if (account !== null) deleteRow(t, account);
+    this.#o.audit()?.append(t, { kind: 'sign_in', body: { account: id, service: slug, removed: true } });
+  }
+}
+
+/** Whether an entry gives nothing to any other place than this one. */
+function isOnlyFor(value: unknown, place: string | undefined): boolean {
+  const v = value as { everyModel?: Record<string, unknown> } | null;
+  const places = Object.keys(v?.everyModel ?? {}).flatMap((id) => everyModelIn(value, id)?.at ?? []);
+  return places.length > 0 && places.every((at) => at === place);
+}
+/** Under this name the prices and the bill of a company are kept. */
+const slugOf = (v: Vendor | undefined): string =>
+  v === undefined || v.wire === 'openai_compatible' ? (v?.id ?? 'provider') : v.wire;
+const slugFrom = (label: string): string =>
+  label
+    .toLowerCase()
+    .replaceAll(/[^a-z0-9]+/g, '-')
+    .replace(/^-+/, '')
+    .slice(0, 40)
+    .replace(/-+$/, '') || 'provider';
+function free(name: string, taken: ReadonlySet<string>, mark: string): string {
+  if (!taken.has(name)) return name;
+  for (let n = 2; ; n++) if (!taken.has(`${name}${mark}${n}`)) return `${name}${mark}${n}`;
+}

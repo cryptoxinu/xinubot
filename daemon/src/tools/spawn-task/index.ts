@@ -29,7 +29,7 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
             instructions: { ...TEXT, maxLength: 4_000 },
             tools: { type: 'array', minItems: 1, maxItems: 40, items: { ...TEXT, maxLength: 120 } },
             bot: TEXT,
-            tier: { type: 'string', enum: ['background', 'primary'] },
+            tier: { type: 'string', enum: ['background', 'primary', 'strong'] },
             deadlineSeconds: { type: 'integer', minimum: 30, maximum: 3_600 },
           },
           ['title', 'instructions', 'tools'],

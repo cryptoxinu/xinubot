@@ -31,14 +31,14 @@ export interface RouteParts {
   changes: Changes;
 }
 
-const ok = (response: object): { status: number; response: Json } => ({
+export const ok = (response: object): { status: number; response: Json } => ({
   status: 200,
   response: response as Json,
 });
-const HOME_SPACE = 'personal';
+export const HOME_SPACE = 'personal';
 
 /** Where the choice at this place would count. */
-function whereOf(r: Reader, roster: Roster | null, { scope, id }: Place, space?: string): Where {
+export function whereOf(r: Reader, roster: Roster | null, { scope, id }: Place, space?: string): Where {
   const threadId = scope === 'thread' ? id : scope === 'message' ? messageAt(r, id)?.threadId : undefined;
   const thread = threadId === undefined ? null : threadAt(r, threadId);
   if (threadId !== undefined && thread !== null)

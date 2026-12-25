@@ -55,6 +55,8 @@ export interface Run {
   linkTools?: string[];
   /** Which model of its bot it uses; `primary` when absent. */
   tier?: Tier;
+  /** That the bot asked for a strong model for this part of the work. It counts only with Automatic, inside its bounds. */
+  strength?: 'strong';
   /** What the owner asked for, as every send for it names it. */
   requestRef?: string;
   /** Of a run below another one: the call that waits for it reads how it ended, or an input tells it. */
@@ -277,6 +279,7 @@ export interface NewLinkedRun {
   deadlineAt?: number;
   tools?: string[];
   tier?: Tier;
+  strength?: 'strong';
   requestRef?: string;
   answers?: 'call' | 'input';
 }

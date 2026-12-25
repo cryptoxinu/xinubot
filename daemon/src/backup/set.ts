@@ -39,7 +39,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'told_facts',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
-  ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],
+  ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The envelopes go as they are: neither a set nor its test can open one.

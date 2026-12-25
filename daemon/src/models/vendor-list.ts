@@ -1,8 +1,8 @@
 import shipped from '../../data/vendor-models.json' with { type: 'json' };
 import { EXPIRED_MS, NO_PRICE, OLD_MS, type PriceSet } from './prices.ts';
-import type { EndpointProfile } from './profiles.ts';
+import type { EndpointProfile, Profile } from './profiles.ts';
 import type { Early } from './wire.ts';
-import type { Capability, Effort, Wire } from './types.ts';
+import type { Capability, ConfiguredModel, Effort, PlanRuntime, Wire } from './types.ts';
 
 interface Dollars {
   input: number;
@@ -18,6 +18,8 @@ export interface KnownModel {
   capabilities: Capability[];
   efforts: Effort[];
   cacheMinTokens?: number;
+  /** Its conditions are not those of the vendor's other models, so nobody allows it without naming it. */
+  ownTerms?: boolean;
   prices: (Dollars & { validFrom?: string; steps?: (Dollars & { above: number })[] })[];
 }
 /** When a person last read these pages, and which. */
@@ -25,9 +27,29 @@ interface Checked {
   on: string;
   sources: string[];
 }
-type Vendor = {
+/** From least to most able. `top` is dear, and nothing takes it by itself. */
+export const STRENGTHS = ['small', 'middle', 'strong', 'top'] as const;
+export type Strength = (typeof STRENGTHS)[number];
+/** The models of a vendor that share a word of their name. */
+export interface Family {
+  word: string;
+  strength: Strength;
+  /** For the owner, in a few words. */
+  goodFor: string;
+}
+export type Vendor = {
   wire: Wire;
   hosts: string[];
+  id?: string;
+  /** What the owner calls it. */
+  name?: string;
+  /** The programs that use a plan of this vendor. */
+  plans?: string[];
+  /** Where else the owner uses up the limit of that plan. */
+  planSharedWith?: string;
+  /** Its base address, where the wire format does not say it. */
+  address?: string;
+  families?: Family[];
   unbilled?: Unbilled;
   /** For context windows, output limits, capabilities and levels of effort. */
   limitsFrom: Checked;
@@ -59,6 +81,19 @@ type Place = Pick<EndpointProfile, 'wire' | 'baseUrl'>;
 /** What a vendor publishes holds at its own address only: a proxy may have other limits and charge something else. */
 const vendorOf = (l: VendorList, p: Place): Vendor | undefined =>
   l.vendors.find((v) => v.wire === p.wire && v.hosts.includes(new URL(p.baseUrl).host));
+
+/** The vendor behind a sign-in: by its address, or by the program that uses its plan. */
+export const vendorAt = (l: VendorList, p: Profile): Vendor | undefined =>
+  p.kind === 'plan_login' ? l.vendors.find((v) => v.plans?.includes(p.runtime)) : vendorOf(l, p);
+
+/** What the vendor offers on its plan, as far as the list knows how much each takes. */
+export const modelsOfPlan = (l: VendorList, runtime: PlanRuntime): ConfiguredModel[] =>
+  (l.vendors.find((v) => v.plans?.includes(runtime))?.models ?? []).flatMap(
+    ({ id, contextTokens, maxOutputTokens, capabilities, efforts }) =>
+      contextTokens === undefined || maxOutputTokens === undefined
+        ? []
+        : [{ id, contextTokens, maxOutputTokens, capabilities, efforts }],
+  );
 
 const expired = (checkedAt: number, now: number): boolean => now - checkedAt > EXPIRED_MS;
 

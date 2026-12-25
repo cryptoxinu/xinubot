@@ -9,6 +9,7 @@ import type { IdPrefix } from '../ids.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
+import type { AnsweredBy } from '../store/messages.ts';
 import { unionLabels } from '../store/tx.ts';
 import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
@@ -134,7 +135,10 @@ export class Worker implements RunWorker {
           look: () => reader.look(),
           take: (t) => reader.take(t),
         });
-        const end = await this.#show(turn, screen, progress, (e) => this.#answered(ctx, e, { talk, vision }));
+        const end = await this.#show(turn, screen, progress, {
+          answered: (e) => this.#answered(ctx, e, { talk, vision }),
+          by: (e) => this.#by(ctx, e, talk),
+        });
         if (end.type === 'waiting')
           return { state: 'needs_owner', needs: end.needs, ref: end.ref, until: end.expiresAt };
         if (end.reason === 'interrupted') return { state: 'failed', reason: 'interrupted' };
@@ -157,7 +161,10 @@ export class Worker implements RunWorker {
     turn: AsyncIterable<RuntimeEvent>,
     screen: Screen | null,
     progress: Progress,
-    answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>,
+    tell: {
+      answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>;
+      by: (e: Extract<RuntimeEvent, { type: 'answer' }>) => AnsweredBy | undefined;
+    },
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
     for await (const e of turn) {
@@ -171,10 +178,10 @@ export class Worker implements RunWorker {
           screen?.again();
           break;
         case 'answer':
-          screen?.end();
+          screen?.end(tell.by(e));
           break;
         case 'answered':
-          await answered(e);
+          await tell.answered(e);
           break;
         case 'tool':
           if (e.phase === 'started') {
@@ -194,6 +201,21 @@ export class Worker implements RunWorker {
       }
     }
     throw new XinuError('provider_error', 'the turn had no end');
+  }
+
+  /** What the message keeps of who gave it. An answer never fails for the lack of that. */
+  #by(
+    ctx: RunContext,
+    { ref, passed = [] }: Extract<RuntimeEvent, { type: 'answer' }>,
+    { chain, automatic }: Picked,
+  ): AnsweredBy | undefined {
+    if (ref === undefined) return undefined;
+    try {
+      return this.#p.choice()?.answeredBy({ ref, passed, chain, ...(automatic && { automatic }) });
+    } catch (e) {
+      this.#p.log().error('runtime.answered_by', e, { run: ctx.run.id });
+      return undefined;
+    }
   }
 
   /** It is told or kept when it was not the model that the owner chose. The answer stands, whatever becomes of that. */

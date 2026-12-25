@@ -278,7 +278,8 @@ export class Changes {
     return { steps, lines, digest: sha256Hex(canonicalJson(facts as unknown as Json)) };
   }
   /** Why none of these can be used in a space, when that does not pass by itself. */
-  #blocked({ refs }: Selection, space: string): string | null {
+  #blocked({ refs, mode }: Selection, space: string): string | null {
+    if (mode === 'automatic') return null;
     const seen = this.#o.control().choices(refs, contextPolicy(NONE, space));
     const [one] = seen;
     if (one?.skipped === undefined || seen.some((c) => !LASTING.includes(c.skipped?.why ?? 'cooling')))
@@ -346,6 +347,7 @@ const changeOf = (row: Row) => ({
   ...(row['thread_id'] === null ? {} : { threadId: String(row['thread_id']) }),
 });
 const modelsOf = (c: Selection | undefined): string | null => {
+  if (c?.mode === 'automatic') return 'Automatic';
   const names = [...new Set(c?.refs.map((r) => r.model))];
   if (c === undefined || names.length === 0) return null;
   return c.mode === 'balanced' && names.length > 1 ? `${names.join(' and ')} by turns` : (names[0] ?? null);

@@ -61,12 +61,16 @@ export const reasonOf = (s: Pick<Skipped, 'why' | 'detail'>): string =>
       : REASONS[s.why];
 
 /** `at 14:05`, with the day when it is another one. */
-export function timeWords(at: number, now: number, zone: string): string {
-  const day = (n: number): string => new Date(n).toLocaleDateString('en-CA', { timeZone: zone });
+export const timeWords = (at: number, now: number, zone: string): string =>
+  `${dayOf(at, zone) === dayOf(now, zone) ? 'at' : 'on'} ${clockWords(at, now, zone)}`;
+const dayOf = (at: number, zone: string): string =>
+  new Date(at).toLocaleDateString('en-CA', { timeZone: zone });
+/** `14:05`, or `3 May at 14:05`. */
+export function clockWords(at: number, now: number, zone: string): string {
   const time = new Date(at).toLocaleTimeString('en-GB', {
     ...{ timeZone: zone, hour: '2-digit', minute: '2-digit' },
   });
-  if (day(at) === day(now)) return `at ${time}`;
+  if (dayOf(at, zone) === dayOf(now, zone)) return time;
   const date = new Date(at).toLocaleDateString('en-GB', { timeZone: zone, day: 'numeric', month: 'long' });
-  return `on ${date} at ${time}`;
+  return `${date} at ${time}`;
 }

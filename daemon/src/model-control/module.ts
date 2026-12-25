@@ -4,17 +4,22 @@ import type { Reader } from '../engine/rows.ts';
 import { onCardAnswer, onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import type { ContextPolicy, ModelControl } from '../models/types.ts';
+import type { ModelFacts } from '../models/facts.ts';
+import type { ContextPolicy, ModelControl, ModelRef, Skipped } from '../models/types.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
+import type { AnsweredBy } from '../store/messages.ts';
+import { answeredBy } from './automatic-words.ts';
 import { Changes } from './changes.ts';
 import { registerModelCard } from './for-bots.ts';
 import { Places } from './places.ts';
 import { Resolver } from './resolver.ts';
+import { mountPickerRoutes } from './picker-routes.ts';
 import { mountRoutes } from './routes.ts';
+import { SignIns } from './sign-ins.ts';
 import { type Answered, noteStandIn } from './stand-in.ts';
 import { CHANGED, ModelTalk } from './talk.ts';
-import type { Resolved, Role, Where } from './types.ts';
+import type { ByAutomatic, Resolved, Role, Where } from './types.ts';
 
 /** What the lane gives to the rest of the daemon. */
 export interface ModelChoice {
@@ -22,6 +27,13 @@ export interface ModelChoice {
   resolve(role: Role, where: Where, policy?: ContextPolicy): Resolved;
   /** Tells the owner of a talk, or keeps with the run, when another model answered than the one that was chosen. */
   answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: Answered): void;
+  /** What a talk keeps with an answer: who gave it, and for one of Automatic's the line under it (R-563). */
+  answeredBy(a: {
+    ref: ModelRef;
+    passed: readonly Skipped[];
+    chain: readonly ModelRef[];
+    automatic?: ByAutomatic;
+  }): AnsweredBy;
   /** For writing to other people: a card that asks which model may take over. Gives its id. */
   askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
 }
@@ -43,9 +55,10 @@ export function modelControlModule(): DaemonModule {
       const control = (): ModelControl => h.port('modelControl');
       const maybeControl = (): ModelControl | null => h.optional('modelControl');
       const roster = () => h.optional('roster');
+      const facts = (): ModelFacts | null => h.optional('modelFacts');
       const policy = () => h.port('policyChanges');
       const places = new Places({ clock, home: () => h.optional('homeRepo'), roster });
-      const resolver = new Resolver({ clock, places, roster, control: maybeControl });
+      const resolver = new Resolver({ clock, places, roster, control: maybeControl, facts });
       const changes = new Changes({
         clock,
         newId: idMaker(clock),
@@ -55,7 +68,7 @@ export function modelControlModule(): DaemonModule {
         control,
         policy,
       });
-      const talk = new ModelTalk({ clock, control: maybeControl, changes, places, resolver, policy });
+      const talk = new ModelTalk({ clock, control: maybeControl, facts, changes, places, resolver, policy });
 
       h.provide('modelChoice', {
         resolve: (role, where, given) =>
@@ -63,10 +76,23 @@ export function modelControlModule(): DaemonModule {
             resolver.resolve(r, role, where, given === undefined ? {} : { policy: given }),
           ),
         answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
+        answeredBy: (a) => answeredBy(facts()?.all() ?? [], a),
         askForWriting: (t, a) => talk.askForWriting(t, a),
       });
 
       mountRoutes({ clock, control, roster, places, resolver, changes });
+      const need = (): ModelFacts => h.port('modelFacts');
+      const signIns = new SignIns({
+        ...{ clock, newId: idMaker(clock), control, facts: need, roster, places },
+        helper: () => h.port('helper'),
+        audit: () => h.optional('audit'),
+      });
+      mountPickerRoutes({
+        ...{ clock, control, facts: need, resolver, signIns, policy },
+        checks: { control, roster },
+        store: () => h.store,
+        log: () => h.log,
+      });
       registerTurnHandler('model-control', 10, talk.answer);
       onCardAnswer('model_picker', talk.onCard);
       registerModelCard({ store: () => h.store, talk });
