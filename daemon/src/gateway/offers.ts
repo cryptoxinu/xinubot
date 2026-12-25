@@ -155,6 +155,7 @@ export class Offers {
         this.clearNote(t, n.deviceId);
       }
     });
+    this.#h().optional('trust')?.changed();
   }
 
   noted(r: Pick<SqlDriver, 'prepare'>, deviceId: string): boolean {

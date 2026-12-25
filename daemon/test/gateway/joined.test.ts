@@ -61,8 +61,10 @@ test('joined.flood: a tap on the summary shows what waited behind it', async (t)
     for (let i = 0; i < 12; i++)
       asks.push(await p.propose(w.ctx, send(reply(p.mail, `thread-${i}`), `Text ${i}`)));
     assert.equal(p.cards('approval').length, 10);
-    const [notice] = p.cards('notice');
-    assert.equal(notice?.body['code'], 'approval_flood');
+    const flood = (): ReturnType<typeof p.cards>[number] | undefined =>
+      p.cards('notice').find((c) => c.body['code'] === 'approval_flood');
+    const notice = flood();
+    assert.ok(notice !== undefined);
     await w.end({
       ...{ state: 'needs_owner', needs: 'approval', ref: asks[10]?.action?.id ?? '' },
       until: p.clock.now() + 60_000,
@@ -70,7 +72,7 @@ test('joined.flood: a tap on the summary shows what waited behind it', async (t)
 
     await phone.answer(notice.id, { action: 'ack' });
     await rest();
-    assert.equal(p.cards('notice')[0]?.state, 'resolved');
+    assert.equal(flood()?.state, 'resolved');
     assert.deepEqual(
       p.cards('approval').map((c) => c.body['actionId']),
       asks.map((a) => a.action?.id),
