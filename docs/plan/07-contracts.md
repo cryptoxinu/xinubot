@@ -506,7 +506,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `consult_bot` | A | read: `consult` | per_result: the labels of the peer | L14 |
 | `spawn_task` | A | read: `check`. internal_write: `spawn`, `message`, `stop` | per_result: the labels of the child | L14 |
 | `skill` | deferred | read: `load`. internal_write: `teach` (13.19). The index of skills and the line beside a message say how to call it, so no search comes first | per_result: untrusted when the skill is third-party | L27, L89a |
-| `tool_search` | A | read: `search` | per_result: untrusted when a hit holds the vendor's own text of a server added by address; none for a shipped entry, which carries the project's descriptions (R-115) | L05 |
+| `tool_search` | A | read: `search` | per_result: untrusted when a hit has `vendorText`, text that nobody has signed; none for a shipped entry (R-115) and for tools of a connector, which are found only as the owner signed them (R-539) | L05 |
 | `tool_call` | A | as the target operation: `call` | as the target tool | L05 |
 | `tracker` | deferred | read: `query`. internal_write: `upsert`, `remove`, `define` | per_result; private | L24 |
 | `house` | deferred | read: `find`, `read`, `explain`. external_effect, or internal_write by parts: `act` (internal_write where it means more than 8 parts and only puts the card "Do it" before the owner). external_effect: `scene`. Both on parts named by id, with their kinds and classes from the rows. internal_write: `name`, `room`, `group`, `runs`, `save` (a scene), `rule` (answers `not_built` until L92b) | per_result: untrusted when it holds a name that a device gave itself | L92a |
