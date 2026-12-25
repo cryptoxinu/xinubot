@@ -27,7 +27,7 @@ for (const [point, answers] of [
   ['before_terminal_commit', 1],
 ] as const)
   test(`stand_in.killed ${point}: the answer of the second model and its one line are there once`, async (t) => {
-    const parent = realpathSync(mkdtempSync(join(tmpdir(), 'xinu-stand-in-')));
+    const parent = realpathSync(mkdtempSync(join(tmpdir(), 'xs-')));
     mkdirSync(join(parent, 'shared'));
     const i = new Installation(t, parent, 'A');
     t.after(async () => {

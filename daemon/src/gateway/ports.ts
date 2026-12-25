@@ -13,6 +13,7 @@ import type {
   HouseNow,
   Json,
   JsonObject,
+  LinkPlace,
   MandateSelection,
   MissedEntry,
   OwnerBody,
@@ -43,16 +44,45 @@ export interface IdentityKey {
  * its own signature, in any installation.
  */
 export interface Listener {
-  /** What a pairing code gives as the place of this daemon. */
-  readonly address: string;
+  /** What a pairing code gives as the place of this daemon where no link is there, or null when only the link leads here. */
+  readonly address: string | null;
   /** The names under which a request may come, for its `Host`. */
   readonly names: readonly string[];
-  /** The port on this Mac, for Xinu Host. */
+  /** The port on this Mac, for Xinu Host. 0 without one. */
   readonly port: number;
   /** Hands over each connection from now on. Resolves when it takes them, and throws when it cannot. */
-  open(take: (c: Duplex) => void, failed: (e: Error) => void): Promise<void>;
+  open(take: (c: Duplex, from?: Door) => void, failed: (e: Error) => void): Promise<void>;
+  /** Opens or closes the door for whoever holds nothing but a pairing code. A listener without one has no such door. */
+  pairing?(open: boolean): void;
   /** Takes no more. Those that were handed over stay with the gateway. */
   close(): void;
+}
+
+/** What a listener says of a connection that did not come in under its own `names`. */
+export interface Door {
+  names: readonly string[];
+  /** It came with the link key of the open pairing code, which reaches the routes of pairing and nothing else. */
+  pairingOnly: boolean;
+}
+
+/** Who may call over the link (R-352). */
+export interface LinkAdmission {
+  /** The link keys of the enrolled devices, and that of the open pairing code. */
+  keys(): string[];
+  /** The one of them that belongs to the open code, or null. */
+  codeKey(): string | null;
+  /** Called after each commit, or step of a pairing, that changed the list. */
+  changed(fn: () => void): void;
+}
+/** L88a: who may call. `gone` has the daemon's signed word for each device that was revoked. */
+export interface LinkList {
+  devices: string[];
+  code?: string;
+  gone?: { key: string; word: string }[];
+}
+/** L88a: who starts `xinu-link`, and so passes the list on to it. */
+export interface LinkHost {
+  admit(list: LinkList): Promise<void>;
 }
 
 /** Built in L08. `confirm` is true once its key is active. */
@@ -73,8 +103,11 @@ export interface PairingHost {
 }
 
 export interface PairingService {
-  /** `pairingId` names this one attempt, before and after its claim. */
-  begin(): { pairingId: string; code: string; qr: string; expiresAt: number };
+  /**
+   * `pairingId` names this one attempt, before and after its claim. `link`: where the new device finds this Mac over
+   * the link. Without it the code names the port, where there is one.
+   */
+  begin(link?: LinkPlace): { pairingId: string; code: string; qr: string; expiresAt: number };
   /** Ends the attempt with this id, begun or claimed or from an offer. Any other id changes nothing. */
   cancel(pairingId: string): void;
   /** A Mac that is known keeps its `deviceId`; each of its offers is an attempt of its own. */
@@ -276,6 +309,8 @@ declare module '../host.ts' {
     pauseSwitch: PauseSwitch;
     // Of later lanes. A route that needs one answers `unsupported` until it is there.
     pairingHost: PairingHost;
+    linkAdmission: LinkAdmission;
+    linkHost: LinkHost;
     secretCarrier: SecretCarrier;
     decision: DecisionPort;
     hostApproval: HostApproval;
