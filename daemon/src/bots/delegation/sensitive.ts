@@ -3,6 +3,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { Stems } from '../../memory/retrieve/stems.ts';
 import { HIDDEN, plain } from '../../memory/tombstones.ts';
+import { NeverBegun } from '../../tools/limits.ts';
 import type { ActionFacts, ToolContext } from '../../tools/types.ts';
 import { type Kept, type Says, gradesOf, withoutOwn } from './comparison.ts';
 import { allowedBy } from './ordered.ts';
@@ -203,10 +204,15 @@ export class Telling {
       )
       .get([stepId]);
     if (Number(yes?.['at'] ?? 0) > this.#keptSince(r, from.threadId, to)) return;
-    throw new XinuError(
-      'policy_blocked',
-      `the owner has said since that this stays from ${to.bot}, so it was not told (reason sensitive)`,
-      { reason: 'sensitive' },
+    // With its reason, as "it was not done" alone would make the bot try it again.
+    throw new NeverBegun(
+      new XinuError(
+        'policy_blocked',
+        `the owner has said since that this stays from ${to.bot} (reason sensitive)`,
+        {
+          reason: 'sensitive',
+        },
+      ),
     );
   }
 
