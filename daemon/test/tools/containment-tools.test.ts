@@ -163,6 +163,8 @@ test('containment.canary_without_an_answer', ON_MAC, async (t) => {
   const w = await x.p.atWork();
   const notices = (): Json[] =>
     x.p.cards('notice').flatMap((c) => (c.state === 'open' ? [c.body['code'] ?? null] : []));
+  // The module begins with the first call.
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
   for (let n = 0; n < 100 && notices().length === 0; n++) await wait(50);
   assert.deepEqual(notices(), ['sandbox_not_tried'], 'and not that it does not hold');
   refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
@@ -182,7 +184,10 @@ test('containment.canary_found_a_hole_the_second_time', ON_MAC, async (t) => {
   const answers = [[UNFINISHED], ['network', UNFINISHED]];
   const x = await coreTools(t, { againMs: 50, canary: () => Promise.resolve(answers.shift() ?? []) });
   const w = await x.p.atWork();
+  refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
   for (let n = 0; n < 100 && answers.length > 0; n++) await wait(50);
+  assert.equal(answers.length, 0, 'it was not tried again');
+  // Long enough for each of the later tries, had there been any.
   await wait(1000);
   refusedWith(await run(x, w, 'touch ran'), 'sandbox_unavailable', /Nothing was run/);
   const open = x.p.cards('notice').filter((c) => c.state === 'open');
