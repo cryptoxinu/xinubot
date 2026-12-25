@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import type { HouseActAnswer } from '@xinu/proto';
 import type { HouseEvent } from '@xinu/proto/house';
 import { simulatedHouse } from '../../../fakes/house/index.ts';
@@ -116,7 +118,14 @@ test('house.idle: with 40 devices that rest, nobody asks them anything, and the 
 });
 
 test('house.idle: a still day in xinud asks no device and no model, and 40 parts take under 10 MB (rule 33)', async (t) => {
-  const { heapUsed } = process.memoryUsage();
+  // What is kept, and not what the tests before this one have left to be cleared up.
+  setFlagsFromString('--expose-gc');
+  const gc = runInNewContext('gc') as () => void;
+  const held = (): number => {
+    gc();
+    return process.memoryUsage().heapUsed / 1024 / 1024;
+  };
+  const before = held();
   const h = await fakeHouse(t, {
     has(d) {
       for (let i = 1; i <= 40; i++)
@@ -126,8 +135,8 @@ test('house.idle: a still day in xinud asks no device and no model, and 40 parts
   h.driver.asked.length = 0;
   const rows = h.log_().length;
   await h.clock.advance(24 * 3_600_000);
+  const kept = held() - before;
   assert.deepEqual([h.driver.asked, h.log_().length - rows, h.host.starts], [[], 0, 1]);
-  const kept = (process.memoryUsage().heapUsed - heapUsed) / 1024 / 1024;
   t.diagnostic(`${kept.toFixed(1)} MB`);
   assert.ok(kept <= 10, `${kept} MB`);
 });

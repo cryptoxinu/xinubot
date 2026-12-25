@@ -11,7 +11,7 @@ import { type JournalLine, journalText } from './notes.ts';
 import type { Capture, OwnerWords, Teaching } from './pass/capture.ts';
 import type { Result } from './pass/apply.ts';
 import { isTombstoned } from './tombstones.ts';
-import type { Audience, AudienceCause, Kept, Key, NewFact, OpenLoop, SpaceContext } from './types.ts';
+import type { Audience, AudienceCause, Kept, Key, NewFact, OpenLoop, Reader, SpaceContext } from './types.ts';
 
 export type LoopSink = (
   ctx: Pick<SpaceContext, 'space' | 'bot' | 'threadId'>,
@@ -37,13 +37,21 @@ export interface MemoryService {
   isTombstoned(f: Key & { value: string }): boolean;
   /** In `wire` only, and one of each. */
   onLoops(sink: LoopSink): void;
-  onTeaching(sink: (t: Tx, m: Teaching) => void): void;
+  /**
+   * What teaches is handed over with its place, in the transaction of the audit row, and memory keeps nothing of it.
+   * `elsewhere`: the places of a message that were given another home before the pass read it.
+   */
+  onTeaching(
+    sink: (t: Tx, m: Teaching) => void,
+    elsewhere?: (r: Reader, messageId: string) => { start: number; end: number }[],
+  ): void;
   onOwnerWords(sink: (t: Tx, m: OwnerWords) => void): void;
 }
 
 export interface Listeners {
   loops: LoopSink | null;
   teaching: ((t: Tx, m: Teaching) => void) | null;
+  elsewhere: ((r: Reader, messageId: string) => { start: number; end: number }[]) | null;
   ownerWords: ((t: Tx, m: OwnerWords) => void) | null;
 }
 
@@ -135,8 +143,12 @@ export class Memory implements MemoryService {
   onLoops(sink: LoopSink): void {
     this.#listen('loops', sink);
   }
-  onTeaching(sink: (t: Tx, m: Teaching) => void): void {
+  onTeaching(
+    sink: (t: Tx, m: Teaching) => void,
+    elsewhere?: (r: Reader, messageId: string) => { start: number; end: number }[],
+  ): void {
     this.#listen('teaching', sink);
+    if (elsewhere !== undefined) this.#listen('elsewhere', elsewhere);
   }
   onOwnerWords(sink: (t: Tx, m: OwnerWords) => void): void {
     this.#listen('ownerWords', sink);

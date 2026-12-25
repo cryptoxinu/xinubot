@@ -31,6 +31,8 @@ targets:
     platform: macOS
     sources:
       - App
+      # One icon for both Mac apps; the drawings are in docs/design/app-icon.
+      - ../shared/Icon/Mac.xcassets
       # The page that the window "Print" fills in.
       - path: ../../docs/operations/loss-export-retirement.md
         buildPhase: resources
@@ -54,6 +56,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: $(XINU_HOST_ID)
         PRODUCT_NAME: Xinu Host
         PRODUCT_MODULE_NAME: XinuHost
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         INFOPLIST_FILE: Config/Info.plist
         ENABLE_HARDENED_RUNTIME: YES
     postBuildScripts:
