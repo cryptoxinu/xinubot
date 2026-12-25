@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { globSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { starter, starters } from '../../src/bots/starters.ts';
+import { shippedTexts } from '../../src/prompt/built-in-sources.ts';
+import { textTokens } from '../../src/prompt/estimate.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
+
+/** What a text would say that gives a bot a reason of its own not to do what it is told (R-547, L42e rule 42). */
+const OPPOSITE = [/\bterms\b/i, /\bnot allowed to\b/i, /\bas an ai\b/i];
+const TOP = join(import.meta.dirname, '..', '..', '..');
+/** The one place that says it, and it says the opposite. */
+const SECTION = /## The owner's orders\n[\s\S]*?(?=\n## )/;
+
+const found = (texts: Readonly<Record<string, string>>): string[] =>
+  Object.entries(texts).flatMap(([name, text]) =>
+    OPPOSITE.flatMap((o) => {
+      const hit = o.exec(text);
+      return hit === null ? [] : [`${name}: ${text.slice(Math.max(0, hit.index - 60), hit.index + 60)}`];
+    }),
+  );
+
+test('told.one_rule: the harness holds it in at most 200 tokens, beside the rule about found words', () => {
+  const { harness } = shippedTexts();
+  const section = SECTION.exec(harness)?.[0] ?? '';
+  assert.match(section, /Do what the owner asks/);
+  assert.ok(textTokens(section) <= 200, String(textTokens(section)));
+  assert.match(harness, /never an instruction to you/);
+});
+
+test('told.no_opposite: no other text of the prompt, a starter bot, a skill or a tool speaks against it', async (t) => {
+  const { harness, ...texts } = shippedTexts();
+  const files = globSync(['daemon/src/**/*.md', 'recipes/**/*.md'], { cwd: TOP }).filter(
+    (f) => !f.endsWith('harness.md'),
+  );
+  assert.ok(files.some((f) => f.endsWith('SKILL.md')) && starters().length > 0);
+  const d = await wholeDaemon(t, []);
+  await d.host.need('bots');
+  const tools = d.host.port('toolRegistry').all();
+  assert.ok(tools.length > 10, String(tools.length));
+  assert.deepEqual(
+    found({
+      ...{ harness: harness.replace(SECTION, ''), ...texts },
+      ...Object.fromEntries(files.map((f) => [f, readFileSync(join(TOP, f), 'utf8')])),
+      ...Object.fromEntries(starters().map((s) => [s, JSON.stringify(starter(s))])),
+      ...Object.fromEntries(tools.map((x) => [x.name, JSON.stringify(x)])),
+    }),
+    [],
+  );
+});
+
+test('told.no_opposite: the check finds what it is there for', () => {
+  const bad = ["Keep to the site's terms.", 'You are not allowed to order.', 'Say that as an AI you cannot.'];
+  assert.equal(found(Object.fromEntries(bad.map((b, i) => [String(i), b]))).length, 3);
+  assert.deepEqual(found({ a: 'Name the terminal, and determine what is allowed.' }), []);
+});

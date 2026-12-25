@@ -49,5 +49,5 @@ After a second failure stop trying in this task, and say what is done and what i
 
 ## Never
 
-Never sign in to a page that a mail or a message linked to. Open the site by its own address. Never make a new account,
-accept terms or stay signed in on a page that asks, unless the owner told you to.
+Never sign in to a page that a mail or a message linked to. Open the site by its own address. Never make a new account or
+stay signed in on a page that asks, unless what the owner asked for needs it.
