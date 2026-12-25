@@ -121,7 +121,26 @@
           .dynamicTypeSize(look.size))
       renderer.proposedSize = ProposedViewSize(width: width, height: nil)
       renderer.scale = 1
-      return renderer.cgImage
+      // The first pictures of a cold simulator run out of time while it builds its shaders, and come back empty.
+      for _ in 0..<8 {
+        if let image = renderer.cgImage.flatMap(drawn) { return image }
+      }
+      return nil
+    }
+
+    /// The picture as pixels, or nil when nothing was drawn: the canvas covers all of it, so no corner is clear.
+    private static func drawn(_ image: CGImage) -> CGImage? {
+      guard
+        let context = CGContext(
+          data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+          bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+      else { return nil }
+      context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+      guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self), pixels[3] == 255 else {
+        return nil
+      }
+      return context.makeImage()
     }
 
     /// Bot text must not be able to look like the sheet, so its colour may not appear anywhere on a card.
