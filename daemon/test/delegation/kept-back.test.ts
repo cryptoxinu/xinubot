@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { type DelegationTest, consult, handoff, slowly } from '../support/delegation-lab.ts';
 import { says } from '../support/loop-lab.ts';
 import { DEVICE } from '../support/temp-store.ts';
-import { ASKED, NONE, STRETCHES, goes, lab } from './back-lab.ts';
+import { ASKED, NONE, SHOWN, STRETCHES, goes, lab } from './back-lab.ts';
 
 const FIND = consult('research', 'Find three stretches for lower back pain.');
 const kept = (x: DelegationTest) =>
@@ -44,7 +44,7 @@ const alone = async (x: DelegationTest): Promise<{ asked: number; leftOut: numbe
 test('kept_back.everywhere: a yes on a card ends in every chat, and for a run that nobody watches', async (t) => {
   const x = await lab(t);
   assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), ASKED);
-  assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), NONE, 'the yes holds');
+  assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), SHOWN, 'the yes holds');
   assert.deepEqual(await alone(x), { asked: 0, leftOut: 0, told: true }, 'and for a run alone');
   await saysTo(x, x.chat(), 'My back is no longer a matter for Research. Keep Research out of it.');
   assert.deepEqual(kept(x), ['work/research/all']);
@@ -56,8 +56,8 @@ test('kept_back.everywhere: an order given in one chat ends with what is said in
   const x = await lab(t);
   const chat = x.chat();
   const post = consult('post', 'Which letters are about lower back pain?');
-  assert.deepEqual(await goes(x, chat, STRETCHES, FIND), NONE);
-  assert.deepEqual(await goes(x, chat, 'Ask Post for letters about lower back pain.', post), NONE);
+  assert.deepEqual(await goes(x, chat, STRETCHES, FIND), SHOWN);
+  assert.deepEqual(await goes(x, chat, 'Ask Post for letters about lower back pain.', post), SHOWN);
   await saysTo(x, x.chat(), 'I would prefer that Research hears nothing more of my back.');
   assert.deepEqual(await goes(x, chat, 'And more?', FIND, null), ASKED);
   assert.deepEqual(await goes(x, chat, 'And more letters?', post), NONE, 'Post was not meant');
@@ -72,9 +72,45 @@ test('kept_back.everywhere: a word about somebody else ends nothing in other cha
     'Don’t tell Ines that we come by train.',
     'The page does not say what it costs.',
     'Do not say anything to my wife about the present.',
+    'My sister stays with me until Sunday.',
+    'Ich habe eine Frage für dich.',
+    'Write to Tom: this stays between us.',
+    'Have Research book a table for Friday, but don’t tell Ines.',
   ])
     await saysTo(x, x.chat(), said);
-  assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), NONE);
+  assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), SHOWN);
+});
+
+test('kept_back.everywhere: "the mail bot" is a bot, and so every bot is meant', async (t) => {
+  const x = await lab(t);
+  assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND), ASKED);
+  await saysTo(x, x.chat(), 'Don’t tell the mail bot about my back.');
+  assert.deepEqual(kept(x), ['work//all']);
+  assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND, null), ASKED);
+});
+
+test('kept_back.spaces: a word about a bot holds for it in every space, also in the chat where it was said', async (t) => {
+  const give = handoff('research', { title: 'Stretches', body: 'For lower back pain.', space: 'personal' });
+  /** What crosses is asked about anyway. Whether the card says that something sensitive is in it. */
+  const isTold = async (x: DelegationTest, chat: string): Promise<boolean> => {
+    x.forget();
+    x.plays('primary', give, says('Done.'), says('It is there.'));
+    await x.talk(chat, 'Go on.');
+    const [asked, ...more] = x.asks();
+    assert.equal(more.length, 0);
+    assert.equal(asked?.target['crosses'], true);
+    x.decide(asked.id, 'once');
+    await x.quiet();
+    return asked.target['tells'] === true;
+  };
+  for (const said of ["Don't tell Research about my back.", 'What I said about my back stays between us.']) {
+    const x = await lab(t);
+    const chat = x.chat();
+    assert.equal(await isTold(x, chat), true);
+    assert.equal(await isTold(x, chat), false, 'the yes holds');
+    await saysTo(x, chat, said);
+    assert.equal(await isTold(x, chat), true, said);
+  }
 });
 
 test('kept_back.everywhere: what was pasted takes nothing back', async (t) => {
@@ -83,7 +119,7 @@ test('kept_back.everywhere: what was pasted takes nothing back', async (t) => {
   const pasted = [
     { type: 'text' as const, text: 'Never tell Research about it.', inputKind: 'pasted' as const },
   ];
-  assert.deepEqual(await goes(x, x.chat(), pasted, FIND), NONE);
+  assert.deepEqual(await goes(x, x.chat(), pasted, FIND), SHOWN);
   assert.deepEqual(kept(x), []);
 });
 
@@ -148,7 +184,7 @@ test('kept_back.for_good: no number of newer messages and no restart brings an o
   await x.crash();
   assert.deepEqual(await goes(x, chat, 'Go on.', FIND, null), ASKED, 'in that chat');
   assert.deepEqual(await goes(x, x.chat(), 'Go on.', FIND, null), ASKED, 'in another one');
-  assert.deepEqual(await goes(x, x.chat(), STRETCHES, FIND), NONE, 'a newer order is a yes again');
+  assert.deepEqual(await goes(x, x.chat(), STRETCHES, FIND), SHOWN, 'a newer order is a yes again');
 });
 
 test('kept_back.for_good: what was said while nobody listened is found at the start', async (t) => {
