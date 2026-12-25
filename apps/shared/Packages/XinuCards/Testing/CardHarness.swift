@@ -99,12 +99,12 @@
       view.isBounded = false
       // The same space around it as on its own screen.
       let framed = view.padding(look.full ? Space.page : 0)
-      guard let (image, scale) = picture(framed, look) else {
+      guard let (image, drawn) = picture(framed, look) else {
         return ["\(fixture.name) (\(look.name)): no picture"]
       }
       var problems: [String] = []
-      if CGFloat(image.width) > width * scale + 1 {
-        problems.append("\(fixture.name) (\(look.name)): \(image.width) wide")
+      if drawn > width + 1 {
+        problems.append("\(fixture.name) (\(look.name)): \(drawn) wide")
       }
       if image.height < 20 { problems.append("\(fixture.name) (\(look.name)): empty") }
       // Only the engine makes an approval, and its row points to the sheet with the app's own mark.
@@ -114,14 +114,16 @@
       return problems
     }
 
-    /// With its scale: a card that is too long to be drawn is drawn smaller.
-    static func picture(_ view: some View, _ look: Look) -> (image: CGImage, scale: CGFloat)? {
+    /// With the width of the view, for a card that is too long to be drawn has a smaller picture.
+    static func picture(_ view: some View, _ look: Look) -> (image: CGImage, width: CGFloat)? {
       let renderer = ImageRenderer(
         content: view.background(Tint.canvas).environment(\.colorScheme, look.scheme)
           .dynamicTypeSize(look.size))
       renderer.proposedSize = ProposedViewSize(width: width, height: nil)
       renderer.scale = 1
-      return renderer.whole.map { ($0, renderer.scale) }
+      var size = CGSize.zero
+      renderer.render { drawn, _ in size = drawn }
+      return renderer.whole.map { ($0, size.width) }
     }
 
     /// Bot text must not be able to look like the sheet, so its colour may not appear anywhere on a card.

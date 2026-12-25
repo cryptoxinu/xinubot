@@ -142,6 +142,6 @@ import Testing
   /// The system gives an empty picture for it and says nothing.
   @Test func whatIsTooLongIsDrawnSmaller() throws {
     let image = try #require(picture(Color.red.frame(width: 40, height: 25_000)))
-    #expect((16_000...16_384).contains(image.height))
+    #expect((7_990...8_001).contains(image.height))
   }
 }
