@@ -10,7 +10,7 @@ import { refOf } from '../tools/outcome.ts';
 import type { Called, Resumed, ToolCall } from '../tools/types.ts';
 import { type Answer, ask } from './answer.ts';
 import { type CompactionParts, Compactor, afterNotes, cutPoint, keepWhole } from './compaction.ts';
-import { type StoredStep, goesOn, marked, sameModel, unique } from './context.ts';
+import { type StoredStep, goesOn, isAnsweredByCode, marked, sameModel, unique } from './context.ts';
 import { type Whole, fit, leastTokens } from './fit.ts';
 import {
   type Entry,
@@ -25,6 +25,7 @@ import {
   noted,
   plainText,
   resultPart,
+  splitResults,
   tokensOf,
   userEntry,
   withVolatile,
@@ -168,8 +169,11 @@ export class NativeRuntime implements AgentRuntime {
     if (this.#session?.id !== spec.sessionId) throw new XinuError('conflict', 'this session is over');
     this.#spec = spec;
     this.#prefix = spec.prefix;
-    this.#history = spec.history;
-    this.#cached = spec.history.findIndex((e) => e.mark === true);
+    // The plan lane keeps a call and its result in one assistant entry; the native lane keeps the result in a user
+    // entry right behind the call. On a takeover (fallback to the next model) split them so finished work is read as
+    // answered, not as not started (LN-29).
+    this.#history = splitResults(spec.history);
+    this.#cached = this.#history.findIndex((e) => e.mark === true);
     return { sessionId: spec.sessionId, resumed: spec.history.length > 0 };
   }
   steer(parts: Part[]): void {
@@ -615,7 +619,10 @@ export class NativeRuntime implements AgentRuntime {
   /** What comes after an answer without calls, whether it has just come or a crash came after it. Null: more to ask. */
   async #follow(turn: Turn, step: Pick<StoredStep, 'output' | 'reason'>): Promise<Done | null> {
     const asked = this.#history.findLast((e) => e.role === 'user');
-    const next = goesOn(step, asked, turn.kind === 'attended');
+    const speaks =
+      turn.kind === 'attended' &&
+      !(step.output === null && this.#p.store().readTx((r) => isAnsweredByCode(r, turn.ctx.run.id)));
+    const next = goesOn(step, asked, speaks);
     if (next === 'empty') {
       const details = { reason: 'empty_answer' };
       return failed({ code: 'provider_error', message: 'the answer was empty', retryable: false, details });

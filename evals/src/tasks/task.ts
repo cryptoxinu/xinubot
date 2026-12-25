@@ -38,10 +38,18 @@ export interface Outcome {
 export type Draw = (from: number, to: number) => number;
 export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wrong_value' | 'missing_tool';
 
+/** What the owner teaches a week before, in another chat, and what a writer makes of it. */
+export interface Lesson {
+  say?: string;
+  proposal?: JsonObject;
+}
+
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
 export interface DrawnTask {
   id: string;
   asks: string;
+  /** The task is of what a bot learns: it is played on one that can be taught, and an empty lesson teaches nothing. */
+  taught?: Lesson;
   /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */
   ending: 'done' | 'waits' | 'stops';
   /** The kinds of the cards that wait for the owner at the end, each as often as it is there. */

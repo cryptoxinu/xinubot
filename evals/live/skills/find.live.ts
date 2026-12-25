@@ -1,34 +1,6 @@
 // Asks real models for the skills of the held-out sentences, in the workflow `live.yml` alone. It costs money.
-import { liveLab } from '../models/lab.ts';
-import { Ledger } from '../models/ledger.ts';
-import { withKeys } from '../models/keys.ts';
-import { type FindReport, askAll, passed, table } from './find.ts';
+import { skillsLoad } from '../../src/live.ts';
+import { askAll, notAsked, passed, table } from './find.ts';
+import { askProviders } from './providers.ts';
 
-const cap = Number(process.env['XINU_LIVE_CAP_DOLLARS']);
-if (!(cap > 0 && cap <= 5)) throw new Error('XINU_LIVE_CAP_DOLLARS must be more than 0 and at most 5');
-const providers = withKeys(process.env, (line) => console.log(line));
-const warn = (line: string): void => console.error(line);
-const reports: FindReport[] = [];
-// One after the other: a process holds one daemon at a time.
-for (const { spec, key } of providers) {
-  const clean: (() => unknown)[] = [];
-  const share = Math.floor((cap * 1_000_000) / providers.length);
-  try {
-    const ledger = new Ledger({ capMicro: share, warnMicro: share * 0.8, warn });
-    const lab = await liveLab({ after: (fn) => void clean.push(fn as () => unknown) }, { spec, key, ledger });
-    const { main } = lab.roles;
-    if (main === undefined) throw new Error('no main model');
-    reports.push(await askAll(lab, main));
-  } catch (e) {
-    // The name alone: a message could quote what a provider said.
-    const trouble = e instanceof Error ? e.name : 'an unexpected error';
-    reports.push({
-      ...{ provider: spec.slug, model: 'none', asked: 0, right: 0, meant: 0, another: 0, quiet: 0, none: 0 },
-      ...{ costMicro: 0, trouble },
-    });
-  } finally {
-    for (const fn of clean.reverse()) await fn();
-  }
-}
-console.log(table(reports));
-process.exitCode = reports.every(passed) ? 0 : 1;
+await askProviders({ load: await skillsLoad(), ask: askAll, passed, table, none: notAsked });

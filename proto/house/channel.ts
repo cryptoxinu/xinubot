@@ -63,7 +63,7 @@ export interface Paired {
 export type State = HouseState & { part: PartId };
 export interface Reach {
   device: DeviceId;
-  state: HouseReach;
+  state: Exclude<HouseReach, 'lost'>;
   since: number;
 }
 /** What was heard and is only counted. */
