@@ -6,6 +6,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { locksText } from '../../src/vault/rekey.ts';
 import type { FakeVault } from '../support/fake-vault.ts';
 import { live, rowsOf } from '../support/lived.ts';
+import { until } from '../support/scripted-client.ts';
 import { filesIn, finds } from '../support/spellings.ts';
 import { PairOfKeys } from '../support/vault-keys.ts';
 import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
@@ -166,6 +167,119 @@ test('rekey: a value that comes while Xinu Host is just taking the new key opens
   );
   assert.equal(x.items().find((i) => i.id === harbour.id)?.state, 'in_force');
   assert.equal((await x.open(harbour.id))['password'], 'sparrow-tin-95');
+});
+
+/** Xinu Host takes the next new key, and its answer never arrives. Gives what the phone had signed. */
+async function lostAnswer(
+  x: VaultLab,
+  next: { body: Parameters<typeof x.phone.own>[0] },
+): Promise<OwnerSigned> {
+  const { vault } = x.mac;
+  const real = vault.rekey.bind(vault);
+  vault.rekey = (s) => {
+    real(s);
+    throw new Error('the answer is lost');
+  };
+  const signed = x.phone.own(next.body);
+  await assert.rejects(post(x, signed));
+  vault.rekey = real;
+  assert.equal(isWaiting(x), true);
+  return signed;
+}
+const isWaiting = (x: VaultLab): boolean =>
+  x.g.rows("SELECT 1 FROM meta WHERE key = 'vault_rekey'").length > 0;
+
+for (const how of ['removed', 'undone'])
+  test(`rekey.item_gone: an item that is ${how} while the new key waits does not hold it up`, async (t) => {
+    const x = await vaultLab(t);
+    const { cabin, office, threadId } = await twoItems(x);
+    const { messageId } = await x.say(threadId, HARBOUR);
+    const harbour = x.items().find((i) => i.plain['network'] === 'GreyHeron')?.id ?? '';
+    const next = await x.prepareRekey();
+    const signed = await lostAnswer(x, next);
+    if (how === 'removed') await x.phone.change('POST', `/vault/items/${harbour}/forget`);
+    else await x.phone.change('POST', `/vault/items/${harbour}/put-back`, { messageId });
+
+    await post(x, signed);
+    assert.equal(isWaiting(x), false);
+    assert.deepEqual(
+      openedBy(x.mac.vault, versions(x), [x.owner, next.owner]),
+      versions(x).map(() => [1]),
+    );
+    assert.ok(versions(x).length >= 3);
+    assert.equal((await x.open(cabin))['password'], 'birch-lane-52');
+    assert.equal((await x.open(office))['password'], 'fjord-lamp-31');
+    // And the key can be changed again.
+    const last = await x.rekey();
+    assert.deepEqual(
+      openedBy(x.mac.vault, versions(x), [next.owner, last]),
+      versions(x).map(() => [1]),
+    );
+  });
+
+test('rekey.no_lock: a version without a lock for the new key is never lost, and then no lock is changed', async (t) => {
+  const x = await vaultLab(t);
+  const { cabin } = await twoItems(x);
+  const next = await x.prepareRekey();
+  const signed = await lostAnswer(x, next);
+  x.g.host.store.tx((tx) =>
+    tx.prepare('UPDATE vault_versions SET next_owner = NULL WHERE item_id = ?').run([cabin]),
+  );
+  await assert.rejects(post(x, signed));
+  assert.deepEqual(
+    openedBy(x.mac.vault, versions(x), [x.owner, next.owner]),
+    versions(x).map(() => [0]),
+  );
+});
+
+test('rekey.finishes_alone: a new key whose answer was lost is in force soon after, without a start or a tap', async (t) => {
+  const x = await vaultLab(t);
+  const { cabin, threadId } = await twoItems(x);
+  const next = await x.prepareRekey();
+  await lostAnswer(x, next);
+  await x.say(threadId, HARBOUR);
+  await x.g.clock.advance(3000);
+  await until(() => !isWaiting(x) && x.items().every((i) => i.state === 'in_force'), 'the new key');
+  assert.deepEqual(
+    openedBy(x.mac.vault, versions(x), [x.owner, next.owner]),
+    versions(x).map(() => [1]),
+  );
+  assert.equal((await x.open(cabin))['password'], 'birch-lane-52');
+});
+
+test('rekey.finishes_first: the next change of the key ends the one that waits, and then goes through', async (t) => {
+  const x = await vaultLab(t);
+  await twoItems(x);
+  const next = await x.prepareRekey();
+  await lostAnswer(x, next);
+  const last = await x.rekey();
+  assert.deepEqual(
+    openedBy(x.mac.vault, versions(x), [x.owner, next.owner, last]),
+    versions(x).map(() => [2]),
+  );
+});
+
+test('rekey.nobody_left: a new key whose only device is revoked while it waits takes the vault from no other one', async (t) => {
+  const x = await vaultLab(t);
+  const { cabin } = await twoItems(x);
+  const mac = await x.add('mac');
+  const chip = new PairOfKeys();
+  const { deviceId: forDevice, ...its } = x.owner.letIn(mac.id, chip.pub);
+  const authority = x.phone.own({ kind: 'vault_device', ownerPub: x.owner.pub, forDevice, ...its });
+  await x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
+  await lostAnswer(x, await x.prepareRekey());
+  await mac.change('POST', `/devices/${x.phone.id}/revoke`);
+  await x.g.host.port('vault').settle();
+  assert.equal(isWaiting(x), false);
+
+  const own = vaultOwner(mac, x.mac.vault, { owner: x.owner, chip });
+  assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
+  const last = await own.rekey();
+  assert.deepEqual(
+    openedBy(x.mac.vault, versions(x), [x.owner, last]),
+    versions(x).map(() => [1]),
+  );
+  assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
 });
 
 test('rekey: when no device opens the vault any more, a new key begins it again, and what is closed stays there', async (t) => {

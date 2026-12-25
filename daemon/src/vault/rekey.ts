@@ -5,7 +5,8 @@ import { metaOf, putMeta } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
-import { addWrap, isOpened, ownerKeyOf, wrapFor } from './setup.ts';
+import { isOpened } from './asks.ts';
+import { PAPER, addWrap, openers, ownerKeyOf, wrapFor } from './setup.ts';
 
 /*
  * Another key of the owner takes the place of the one in force. A device opens the lock of each version with the old key
@@ -133,25 +134,42 @@ export function noteRekey(t: Tx, body: Rekey, signed: OwnerSigned, o: Parts): 'w
   return 'waits';
 }
 
-/** Xinu Host has the new key, so every lock for the old one goes, and with it all that the old key opened. */
+/**
+ * Whether the key that waits may take the place of the old one. The devices it was made for can be gone by now, and it
+ * takes the vault from nobody who opens it for a key that no device has.
+ */
+export const opensNext = (r: Reader): boolean =>
+  openers(r, 'waiting').length > 0 ||
+  (openers(r).length === 0 &&
+    r.prepare("SELECT 1 FROM vault_keys WHERE recipient = ? AND state = 'waiting'").get([PAPER]) !==
+      undefined);
+
+/**
+ * Xinu Host has the new key, so every lock for the old one goes, and with it all that the old key opened. A version that
+ * was removed or undone since the owner signed is missing and needs none. One that is there without a new lock would be
+ * lost, so then nothing changes. With no items signed for, nobody opened the old key, and what it closed stays closed.
+ */
 export function finishRekey(t: Tx, body: Rekey, o: Parts): void {
-  const former = ownerKeyOf(t);
   if (waitingRekey(t)?.body.ownerPub !== body.ownerPub) return;
-  if (former !== null) {
+  if (!opensNext(t)) return dropRekey(t, body, o.clock.now());
+  let items = 0;
+  if (body.items > 0) {
     const { changes } = t
       .prepare(
         `UPDATE vault_versions SET envelope = json_set(envelope, '$.owner', json(next_owner)), next_owner = NULL
          WHERE json_extract(envelope, '$.owner.key') = ? AND json_extract(next_owner, '$.key') = ?`,
       )
-      .run([keyIdOf(former.pub), keyIdOf(body.ownerPub)]);
-    if (changes !== body.items) throw new Error('a version of the vault has no lock for the new key');
+      .run([keyIdOf(body.former), keyIdOf(body.ownerPub)]);
+    items = Number(changes);
+    if (versionsOf(t, body.former).length > 0)
+      throw new Error('a version of the vault has no lock for the new key');
   }
   t.prepare('DELETE FROM vault_keys WHERE owner_pub <> ?').run([body.ownerPub]);
   t.prepare("UPDATE vault_keys SET state = 'in_force' WHERE owner_pub = ? AND state = 'waiting'").run([
     body.ownerPub,
   ]);
   dropStaged(t, o.clock.now());
-  o.audit.append(t, { kind: 'vault', body: { what: 'rekeyed', by: body.deviceId, items: body.items } });
+  o.audit.append(t, { kind: 'vault', body: { what: 'rekeyed', by: body.deviceId, items } });
 }
 
 /** Xinu Host has said a clear no, so the old key and its locks stay as they were. */

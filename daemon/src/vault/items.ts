@@ -16,10 +16,10 @@ import { idMaker } from '../ids.ts';
 import type { AuditSink, Clock, PurgeEntry } from '../ports.ts';
 import { type KeptWords, sentenceOf } from '../redact/kept.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
+import { isOpened } from './asks.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { mayWrite } from './rekey.ts';
-import { isOpened } from './setup.ts';
 import { atMost } from './text.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;

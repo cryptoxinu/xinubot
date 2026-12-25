@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type {
   CardLimit,
   OwnerBody,
@@ -205,23 +206,25 @@ function tell(t: Tx, item: string): void {
  */
 export function noteChoice(t: Tx, w: Wanted, o: Parts): void {
   if (w.signed === undefined) return write(t, w, 'closing', o);
-  t.prepare("UPDATE vault_items SET choice_state = 'asked' WHERE id = ? AND choice_state = 'held'").run([
-    w.item,
-  ]);
+  t.prepare(
+    `UPDATE vault_items SET choice_asked = ?, choice_state = iif(choice_state = 'held', 'asked', choice_state)
+     WHERE id = ?`,
+  ).run([w.count, w.item]);
 }
 
 /**
  * Writes that the choice holds at Xinu Host, with what that sealed anew. A signed one only when nothing else was chosen
- * since: the later word of the owner counts, and Xinu Host has that too.
+ * since: the later word of the owner counts, and Xinu Host has that too. An answer that comes after a newer signed choice
+ * was asked for says nothing of that one: the row keeps its mark, and `settle` or the newer answer ends it.
  */
 export function writeChoice(t: Tx, w: Wanted, held: VaultChooseResult, o: Parts): void {
   const row = itemRow(t, w.item);
   const count = Number(row['choice_count']);
   if (w.signed !== undefined) {
-    if (count !== w.count - 1 || (w.choice === 'always' && Number(row['version']) !== w.version))
-      throw changed();
+    if (count !== w.count - 1 || (w.choice === 'always' && !isAsSigned(t, w))) throw changed();
     write(t, w, 'held', o);
-  } else if (count <= w.count) {
+  } else if (Number(row['choice_asked']) > w.count) return;
+  else if (count <= w.count) {
     t.prepare("UPDATE vault_items SET choice_state = 'held', choice_count = ? WHERE id = ?").run([
       ...[w.count, w.item],
     ]);
@@ -232,6 +235,12 @@ export function writeChoice(t: Tx, w: Wanted, held: VaultChooseResult, o: Parts)
       ...[JSON.stringify(held.hostWrap), w.item, w.version],
     ]);
   if (w.closes.length > 0) writeSettled(t, w.closes, held.items);
+}
+
+/** The way in for Xinu Host opens the envelope that the device saw. One that was sealed anew since then has another key. */
+function isAsSigned(t: Tx, w: Wanted): boolean {
+  const version = Number(itemRow(t, w.item)['version']);
+  return version === w.version && isDeepStrictEqual(envelopeOf(t, w.item, w.version), w.call.envelope);
 }
 
 /** The items whose choice Xinu Host may not hold yet, those that were removed among them. */
@@ -245,7 +254,8 @@ export const unsettled = (r: Reader): { item: string; isGone: boolean }[] =>
 export function again(r: Reader, item: string): Wanted {
   const row = itemRow(r, item);
   const [choice, scope] = [choiceOf(r, row), scopeOf(row)];
-  const count = Math.max(1, Number(row['choice_count']));
+  // Not below a signed choice that Xinu Host may have taken without its answer coming back.
+  const count = Math.max(1, Number(row['choice_count']), Number(row['choice_asked']));
   const closes = toClose(r, item, choice);
   return {
     ...{ item, version: Number(row['version']), choice, count, scope, closes },

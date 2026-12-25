@@ -4,9 +4,10 @@ import { parseVaultAsk, verifySignature } from '@xinu/proto/signing';
 import { metaOf, putMeta } from '../backup/claim.ts';
 import { epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
 import type { Clock } from '../ports.ts';
 import type { SqlDriver, Store, Tx } from '../store/index.ts';
-import { PAPER, canApprove, dropWrap, isPoint, lockOf } from './setup.ts';
+import { PAPER, canApprove, dropWrap, isPoint, lockOf, openers } from './setup.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -87,4 +88,16 @@ export function paperIs(r: Reader): 'ready' | 'waits' | 'none' | null {
   const known = metaOf(r, HOST_PAPER);
   if (known === null || known === '') return known === null ? null : 'none';
   return lockOf(r, PAPER)?.key === keyIdOf(known) ? 'ready' : 'waits';
+}
+
+/**
+ * Whether somebody opens what is sealed for the owner's key: a device, or the paper key of now. One that was replaced and
+ * never let in opens nothing, and while nobody knows which one holds, nothing is closed for it.
+ */
+export const isOpened = (r: Reader): boolean => openers(r).length > 0 || paperIs(r) === 'ready';
+
+/** Which paper key Xinu Host has now, where no device opens the vault and all hangs on the paper. */
+export async function checkPaper(store: Store, helper: Helper | null, clock: Clock): Promise<void> {
+  if (helper === null || !store.readTx((r) => openers(r).length === 0 && lockOf(r, PAPER) !== null)) return;
+  noteHost(store, await helper.call('vault.keys', {}), clock.now());
 }

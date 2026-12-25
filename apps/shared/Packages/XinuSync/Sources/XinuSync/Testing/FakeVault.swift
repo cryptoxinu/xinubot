@@ -81,6 +81,9 @@
 
     mutating func setUp(_ signed: OwnerVaultSetup) throws {
       if ownerPub == signed.ownerPub {
+        guard signed.wraps.allSatisfy({ wraps[$0.deviceId]?.vaultPub == $0.vaultPub }) else {
+          throw Refusal(.needsDevice)
+        }
         hostOwner = ownerPub
         return
       }

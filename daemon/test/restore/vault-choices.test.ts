@@ -96,11 +96,15 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   assert.deepEqual(its?.chips?.map((c) => c.item).toSorted(), [one, two].toSorted());
 
   const phone = await pairAgain(d, was.phone);
+  await resume(phone);
+  // Under its new id nothing is sealed for it yet, and it is told so.
+  const shut = await listed(phone);
+  assert.deepEqual([shut.opens, shut.setUp], [false, true]);
+  await assert.rejects(vaultOwner(phone, vault, old).setUp(), { code: 'needs_device' });
   // The device keeps its id once it is paired again with the key that it had (L88a).
   d.host.store.tx((tx) =>
     tx.prepare('UPDATE vault_keys SET recipient = ? WHERE recipient = ?').run([phone.id, was.phone.id]),
   );
-  await resume(phone);
   const owner = vaultOwner(phone, vault, old);
   const before = await listed(phone);
   assert.deepEqual(

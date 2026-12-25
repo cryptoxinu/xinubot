@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, VaultEnvelope } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
+import { textOf } from '../support/fake-vault.ts';
 import { PairOfKeys } from '../support/vault-keys.ts';
 import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
 import { askOf, vaultOwner } from '../support/vault-owner.ts';
@@ -117,4 +118,44 @@ test('restore.paper_only: what no device had yet comes back on another Mac with 
   await x.mac.call('daemon.vault_opened', {});
   assert.deepEqual(states(), ['in_force']);
   assert.equal((await x.open(x.items()[0]?.id ?? ''))['password'], 'quillmast7');
+});
+
+test('restore.paper_replaced: once only a paper key that was replaced opens the vault, a new secret waits for the new one', async (t) => {
+  const x = await vaultLab(t);
+  const { vault } = x.mac;
+  await x.setUp();
+  const [old, fresh] = [new PairOfKeys(), new PairOfKeys()];
+  vault.recoveryPub = old.pub;
+  await x.letPaperIn();
+  const next = await x.add('mac');
+  await next.change('POST', `/devices/${x.phone.id}/revoke`);
+  // Nobody told the daemon that there is another paper key now.
+  vault.recoveryPub = fresh.pub;
+  await next.send(x.g.thread(), WIFI);
+  assert.deepEqual(
+    x.items().map((i) => i.state),
+    ['provisional'],
+  );
+  await x.g.host.port('vault').settle();
+  const [item] = x.items();
+  assert.ok(item !== undefined);
+  assert.equal(item.state, 'provisional');
+  assert.equal(item.fields()['password'], 'quillmast7', 'this Mac still opens it');
+  const [row] = x.g.rows('SELECT envelope FROM vault_versions');
+  const { recovery } = JSON.parse(String(row?.['envelope'])) as VaultEnvelope;
+  assert.doesNotThrow(() => fresh.open(textOf(recovery)), 'and so does the new paper key');
+  assert.equal((await next.call('GET', '/vault/items'))['paper'], 'waits');
+});
+
+test('keys.set_up_again: a device that is not let in hears so, and not that all is well', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  await x.setUp();
+  const mac = await x.add('mac');
+  const its = vaultOwner(mac, x.mac.vault, { owner: x.owner, chip: new PairOfKeys() });
+  await assert.rejects(its.setUp(), { code: 'needs_device' });
+  assert.equal((await mac.call('GET', '/vault/items'))['opens'], false);
+  // The phone has another key in its chip now, which nothing is sealed for.
+  const other = vaultOwner(x.phone, x.mac.vault, { owner: x.owner, chip: new PairOfKeys() });
+  await assert.rejects(other.setUp(), { code: 'needs_device' });
 });

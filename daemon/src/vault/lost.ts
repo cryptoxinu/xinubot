@@ -1,6 +1,7 @@
 import { putNotice } from '../engine/health.ts';
 import type { FirstMessage, HandlerAnswer } from '../runtime/turn-handlers.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
+import { paperIs } from './asks.ts';
 import { PAPER, hadKey, openers, ownerKeyOf, wrapFor } from './setup.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -94,7 +95,7 @@ function lostWords(r: Reader, found: readonly Device[], kind: Kind | null): stri
     return `Which one? ${list(here.map((d) => `“${d.name}”`))} are paired. “Open” leads to where you remove the lost one and give your vault a new key. ${NOTHING_YET}`;
   if (gone !== undefined) return whatOpens(r, gone);
   const last =
-    ownerKeyOf(r) !== null && openers(r).length === 0 && wrapFor(r, PAPER) !== null
+    ownerKeyOf(r) !== null && openers(r).length === 0 && wrapFor(r, PAPER) !== null && paperIs(r) !== 'waits'
       ? ' Your recovery key, typed at your Mac, opens the vault for a new one.'
       : '';
   return `No other ${word} of yours is paired here, so there is nothing to remove.${last}`;

@@ -60,19 +60,16 @@ export const holdersOf = (r: Reader): VaultHolder[] =>
       ...{ recipient: String(x['recipient']), vaultPub: String(x['vault_pub']), proof: String(x['proof']) },
     }));
 
-/** The devices that open the vault now: each approves, and holds the owner's key that is in force. */
-export const openers = (r: Reader): string[] =>
+/** The devices that open the vault now, or with the key that waits: each approves, and holds that key of the owner. */
+export const openers = (r: Reader, key: 'in_force' | 'waiting' = 'in_force'): string[] =>
   r
     .prepare(
       `SELECT v.recipient FROM vault_keys v JOIN devices d ON d.id = v.recipient
        JOIN approval_keys k ON k.device_id = d.id
-       WHERE v.state = 'in_force' AND d.state = 'enrolled' AND k.state = 'active' ORDER BY v.recipient`,
+       WHERE v.state = ? AND d.state = 'enrolled' AND k.state = 'active' ORDER BY v.recipient`,
     )
-    .all()
+    .all([key])
     .map((x) => String(x['recipient']));
-
-/** Whether somebody opens what is sealed for the owner's key: a device, or the paper of the owner. */
-export const isOpened = (r: Reader): boolean => openers(r).length > 0 || wrapFor(r, PAPER) !== null;
 
 /** Whether a device that is gone had the key that the vault still has. Nothing but a new key takes that back from it. */
 export const hadKey = (r: Reader, deviceId: string): boolean =>
@@ -119,11 +116,20 @@ export function noteSetup(t: Tx, body: Setup, clock: Clock): void {
   const now = ownerKeyOf(t);
   if (now !== null && now.pub !== body.ownerPub)
     throw new XinuError('conflict', 'The vault is set up already.');
-  if (now !== null) return;
-  if (metaOf(t, 'vault_rekey') !== null)
-    throw new XinuError('conflict', 'The key of the vault is just changing. Try again.');
   if (!body.wraps.some((w) => w.deviceId === body.deviceId))
     throw new XinuError('invalid_argument', 'the device that sets the vault up must be able to open it');
+  if (now !== null) {
+    // A repeat, or a Mac that has no key of the owner yet. Nothing here can tell whether a new wrap opens anything, so a
+    // device that is not let in hears it, and not that all is well.
+    if (!body.wraps.every((w) => isPoint(w.vaultPub) && lockOf(t, w.deviceId)?.key === keyIdOf(w.vaultPub)))
+      throw new XinuError(
+        'needs_device',
+        'The vault is set up, but this device cannot open it yet. Let it in from a device that can, or type your recovery key at your Mac.',
+      );
+    return;
+  }
+  if (metaOf(t, 'vault_rekey') !== null)
+    throw new XinuError('conflict', 'The key of the vault is just changing. Try again.');
   for (const w of body.wraps) addWrap(t, w, { pub: body.ownerPub, generation: 1, state: 'waiting', clock });
 }
 

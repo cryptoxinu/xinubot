@@ -247,6 +247,8 @@ export function mountVaultItems(p: Parts): void {
           return wanted(t, item, body, signedAs(c, 'vault_choice'));
         });
     },
+    // Xinu Host holds it, and the row does not say so.
+    undo: () => h().port('vault').settleSoon(),
     handle(t, _, c, prepared) {
       const { want, held } = prepared as Chosen;
       // Without an answer of Xinu Host the row is marked as closing, and that is what the owner sees.

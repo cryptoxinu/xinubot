@@ -14,13 +14,13 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
-import { asksIn, noteAsk, noteHost } from './asks.ts';
+import { asksIn, checkPaper, noteAsk, noteHost } from './asks.ts';
 import { type Wanted, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import { type Rename, forgetAgain, forgottenIn, keptWords, leftOpen, rename, writeSettled } from './items.ts';
 import { lostAnswer } from './lost.ts';
-import { dropRekey, finishRekey, noteRekey, sealsFor, waitingRekey } from './rekey.ts';
+import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
 import {
   dropDevice,
   dropSetup,
@@ -44,12 +44,17 @@ export interface VaultPort {
    * it as well. Without a key of the owner it does nothing.
    */
   settle(): Promise<void>;
+  /** The same in a moment, for what Xinu Host may hold otherwise than the rows say. */
+  settleSoon(): void;
   /**
    * The owner's key, once Xinu Host has checked who signed it (R-314). The wraps of it are kept first, so that no key is
    * ever in use that no device holds.
    */
   setUp(body: Setup, signed: OwnerSigned): Promise<void>;
-  /** Another key of the owner for everything in the vault (rule 33). A stop in between is finished at the next start. */
+  /**
+   * Another key of the owner for everything in the vault (rule 33). What a stop or a lost answer leaves is finished by
+   * `settle`.
+   */
   rekey(body: Rekey, signed: OwnerSigned): Promise<void>;
   /** What the owner wants of one item, from the row to Xinu Host. `writeChoice` ends it. */
   choose(by: string, read: (t: Tx) => Wanted): Promise<Chosen>;
@@ -115,11 +120,20 @@ export function vaultModule(): DaemonModule {
     });
   }
 
-  /** The choices first: which versions this Mac may still open hangs on them. */
+  /**
+   * A key that waits first, as nothing is sealed meanwhile. Then the choices: which versions this Mac may still open hangs
+   * on them.
+   */
   async function settle(): Promise<void> {
-    await choices.settle();
-    await settleVersions();
+    try {
+      await inTurn(finishWaiting);
+    } finally {
+      await lookAtPaper();
+      await choices.settle();
+      await settleVersions();
+    }
   }
+  const lookAtPaper = (): Promise<void> => checkPaper(host.store, host.optional('helper'), host.clock);
 
   /** Each start tries all of them again, so what this Mac cannot open now is sealed once it can. */
   async function settleVersions(): Promise<void> {
@@ -188,6 +202,8 @@ export function vaultModule(): DaemonModule {
   }
 
   async function keysFor(nonce: string): Promise<VaultWord> {
+    // A device begins a change of the key with this, and it can begin none while another one waits.
+    await tryFinish();
     const asks = host.store.readTx(asksIn).map((x) => x.ask);
     const { said } = (await askKeys({ nonce, ...(asks.length === 0 ? {} : { asks }) })) ?? {};
     if (said === undefined) throw away();
@@ -195,6 +211,8 @@ export function vaultModule(): DaemonModule {
   }
 
   async function letIn(deviceId: string): Promise<void> {
+    // Or the paper would bring the old key back to Xinu Host.
+    await tryFinish();
     const ask = host.store.readTx(asksIn).find((x) => x.deviceId === deviceId)?.ask;
     const lock = host.store.readTx(paperLock);
     const helper = host.optional('helper');
@@ -220,8 +238,18 @@ export function vaultModule(): DaemonModule {
     await settle();
   }
 
+  /** One change of the key at a time, or two would ask Xinu Host for the same. */
+  let turn: Promise<unknown> = Promise.resolve();
+  function inTurn(work: () => Promise<void>): Promise<void> {
+    const run = turn.then(work);
+    turn = run.catch(() => undefined);
+    return run;
+  }
+
   async function rekey(body: Rekey, signed: OwnerSigned): Promise<void> {
     if (host.optional('helper') === null) throw away();
+    // The one before may only have lost its answer. A repeat of the same is done with it.
+    await finishWaiting();
     if (host.store.tx((t) => noteRekey(t, body, signed, parts())) === 'done') return;
     FAULT: fault('vault.rekey_noted');
     await takeOver({ body, signed });
@@ -238,6 +266,7 @@ export function vaultModule(): DaemonModule {
       // Only a clear no: after any other failure Xinu Host may have the new key already.
       if (e instanceof XinuError && REFUSED.has(e.code))
         host.store.tx((t) => dropRekey(t, body, host.clock.now()));
+      else later(WAITS[0]);
       throw e;
     }
     if (keys.ownerPub !== body.ownerPub) throw away();
@@ -249,11 +278,22 @@ export function vaultModule(): DaemonModule {
     });
   }
 
-  /** Whether a new key waits, which a stop has left so. It ends with one of the two in force. */
-  async function finishWaiting(ownerPub: string | undefined): Promise<void> {
+  /** Whether a new key waits, which a stop or a lost answer has left so. It ends with one of the two in force. */
+  async function finishWaiting(): Promise<void> {
     const waiting = host.store.readTx(waitingRekey);
     if (waiting === null) return;
-    if (ownerPub === waiting.body.ownerPub) host.store.tx((t) => finishRekey(t, waiting.body, parts()));
+    if (!host.store.readTx(opensNext)) {
+      host.store.tx((t) => dropRekey(t, waiting.body, host.clock.now()));
+      host.log.info('vault.rekey_dropped', {});
+      return;
+    }
+    const keys = await askKeys();
+    if (keys === null) throw away();
+    if (keys.ownerPub === waiting.body.ownerPub)
+      host.store.tx((t) => {
+        finishRekey(t, waiting.body, parts());
+        sayWhoOpens(t);
+      });
     else
       await takeOver(waiting).catch((e: unknown) => {
         if (host.store.readTx(waitingRekey) !== null) throw e;
@@ -261,11 +301,18 @@ export function vaultModule(): DaemonModule {
       });
   }
 
+  /** The same where the work at hand goes on without it. */
+  async function tryFinish(): Promise<void> {
+    await inTurn(finishWaiting).catch((e: unknown) => {
+      host.log.error('vault.rekey_waits', e);
+      later(WAITS[0]);
+    });
+  }
+
   /** A start looks which key Xinu Host has, as the daemon can have stopped before it wrote that down. */
   async function sameKey(): Promise<void> {
-    const keys = await askKeys();
-    if (keys === null) return;
-    await finishWaiting(keys.ownerPub);
+    if (host.optional('helper') === null) return;
+    await inTurn(finishWaiting);
     const { ownerPub } = (await askKeys()) ?? {};
     if (ownerPub === undefined) {
       // A new Mac has no key of the owner until a device gives it, and the devices of before are paired again first.
@@ -301,8 +348,13 @@ export function vaultModule(): DaemonModule {
         }),
       );
       h.provide('vault', {
-        ...{ settle, setUp, rekey, keysFor, letIn },
-        choose: (by, read) => choices.choose(by, read),
+        ...{ settle, setUp, keysFor, letIn },
+        settleSoon: () => later(WAITS[0]),
+        rekey: (body, signed) => inTurn(() => rekey(body, signed)),
+        async choose(by, read) {
+          await lookAtPaper().catch((e: unknown) => h.log.error('vault.keys_failed', e));
+          return choices.choose(by, read);
+        },
         removed: (item) => choices.removed(item),
         ask(t, deviceId, ask) {
           const isSetUp = ownerKeyOf(t) !== null;

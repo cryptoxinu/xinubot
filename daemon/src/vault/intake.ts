@@ -16,6 +16,7 @@ import { sitesIn } from '../policy/named-sites.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { PLACEHOLDERS, placeholder } from '../redact/patterns.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
+import { checkPaper } from './asks.ts';
 import { type TextRange, put, standIn } from './chip.ts';
 import { type Earlier, earlier } from './earlier.ts';
 import { readingOf } from './file-text.ts';
@@ -273,6 +274,7 @@ export class Intake {
     const sealed: VaultSealed[] = [];
     try {
       if (helper === null) throw unavailable();
+      await checkPaper(this.#o.store(), helper, clock);
       for (const items of inCalls(parts)) {
         const ownerPub = this.#o.store().readTx(sealsFor);
         const answer = await helper.call('vault.seal', {

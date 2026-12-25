@@ -180,6 +180,87 @@ test('choice.last_word: "Ask me" wins against an "Always" that is under way, in 
   }
 });
 
+for (const isLost of [true, false])
+  test(`choice.late_answer: the answer to "Ask me" comes after a newer "Always" ${isLost ? 'that lost its own' : 'that holds'}, and the list says what Xinu Host does`, async (t) => {
+    const { x, id } = await ready(t);
+    await always(x, id);
+    const { vault } = x.mac;
+    const real = vault.choose.bind(vault);
+    let release = (): void => undefined;
+    let isAsked = false;
+    vault.choose = (p) => {
+      const held = real(p);
+      if (p.owner === undefined) {
+        isAsked = true;
+        return new Promise((ok) => {
+          release = () => ok(held);
+        }) as never;
+      }
+      if (isLost) throw new Error('the answer is lost');
+      return held;
+    };
+    const ask = x.choose(id, 'ask', null);
+    await until(() => isAsked, 'the "Ask me" at Xinu Host');
+    if (isLost) await assert.rejects(always(x, id));
+    else await always(x, id);
+    release();
+    await ask;
+    vault.choose = real;
+
+    if (isLost) {
+      // Nobody says that it is closed while Xinu Host holds "Always".
+      assert.equal(vault.chosen.get(id)?.choice, 'always');
+      assert.equal((await itemOf(x, id))?.closing, true);
+      await x.g.clock.advance(3000);
+      await until(() => vault.chosen.get(id)?.choice === 'ask', '"Ask me" at Xinu Host');
+      await until(
+        () => x.g.rows("SELECT 1 FROM vault_items WHERE choice_state <> 'held'").length === 0,
+        'the row',
+      );
+    }
+    const item = await itemOf(x, id);
+    assert.deepEqual([item?.choice, item?.closing], [isLost ? 'ask' : 'always', undefined]);
+    assert.equal(vault.chosen.get(id)?.choice, item?.choice);
+    // "Always" has its way in, and "Ask me" has none, also for the next value.
+    assert.equal(wrapIn(x) !== null, !isLost);
+    assert.equal((await x.open(id))['password'], 'quillmast7');
+    await x.say(x.g.thread(), 'the wifi password at the cabin is quillmast8');
+    const wraps = x.g.rows('SELECT host_wrap FROM vault_versions').map((v) => v['host_wrap'] !== null);
+    assert.deepEqual(
+      wraps,
+      wraps.map(() => !isLost),
+    );
+  });
+
+test('choice.sealed_anew: a way in for an envelope that was sealed anew meanwhile is not written as "Always"', async (t) => {
+  const { x, id } = await ready(t);
+  await always(x, id);
+  const { vault } = x.mac;
+  const real = vault.choose.bind(vault);
+  // Xinu Host does not hear "Ask me" yet, so its way in is there until the row is brought to it.
+  vault.choose = () => {
+    throw new Error('it does not answer');
+  };
+  await x.choose(id, 'ask', null);
+  vault.choose = (p) => {
+    const held = real(p);
+    // While the answer is on its way, the versions that nobody chose "Always" for are closed.
+    if (p.owner !== undefined)
+      return x.g.host
+        .port('vault')
+        .settle()
+        .then(() => held) as never;
+    return held;
+  };
+  await assert.rejects(always(x, id), { code: 'conflict' });
+  await x.g.clock.advance(3000);
+  await until(() => vault.chosen.get(id)?.choice === 'ask', '"Ask me" at Xinu Host');
+  const item = await itemOf(x, id);
+  assert.equal(item?.choice, 'ask');
+  assert.equal(wrapIn(x), null);
+  assert.equal((await x.open(id))['password'], 'quillmast7');
+});
+
 test('choice.closing: while Xinu Host is away the list says that it is still closing, and the tap goes through', async (t) => {
   const { x, id } = await ready(t);
   await always(x, id);
