@@ -123,7 +123,7 @@ export function readAct(said: string, a: ActAround): ActReading | null {
 const ALL = any('all (?:of you|bots)|every bot|all my bots|everyone|everybody|general(?: rule)?|überall');
 const taskOf = (a: ActAround): string | null =>
   a.last === 'task' || a.last === 'task_rule' ? a.recent : null;
-/** Where a rule lives that nothing names. The rules that are there have the last word (`teach/find.ts`). */
+/** Where a rule lives that nothing names. The rules that are there have the last word (`teach/keep.ts`). */
 const ruleHome = (said: string, a: ActAround): Home =>
   a.named !== null
     ? 'task_rule'

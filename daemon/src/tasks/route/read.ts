@@ -4,6 +4,7 @@ import type { Home } from '../schema/types.ts';
 import { type Act, readAct, spelled } from './acts.ts';
 import * as cue from './cues.ts';
 import { spokenPlainly } from './spoken.ts';
+import { bare, certain, goesOn, isDoubtful } from './sure.ts';
 
 /** A task as far as a sentence can mean it. */
 export interface KnownTask {
@@ -20,11 +21,23 @@ export interface Around {
   recent?: string | null;
   /** The home of what was taught or changed last in this thread. Without it, that of `recent`. */
   last?: Home | null;
+  /** Nothing was said or done since that, so "undo that" can mean nothing else. */
+  fresh?: boolean;
+  /** The rules that hold, of the tasks, of this bot and of all bots. */
+  rules?: readonly KnownRule[];
+}
+export interface KnownRule {
+  home: Extract<Home, 'task_rule' | 'bot_rule' | 'all_bots_rule'>;
+  task?: string;
+  words: string;
 }
 export interface Reading {
   /** Where the sentence belongs, or null: a question, a request for once, small talk. */
   home: Home | null;
-  /** False where the words alone do not settle it: then the model that answers decides, in the turn it runs anyway. */
+  /**
+   * True only where one closed form takes the whole sentence (`sure.ts`). Otherwise `home` is a guess to begin with, and
+   * the model that answers decides, in the turn it runs anyway.
+   */
   sure: boolean;
   /** The task that is meant, for `task_rule` and for a `task` that is there already. */
   task?: string;
@@ -85,12 +98,42 @@ const doesSomething = (said: string, opener: RegExpExecArray | null): boolean =>
 export function readSentence(sentence: string, around: Around = {}): Reading {
   const to = addressedTo(sentence, around.tasks ?? []);
   if (to !== null) return changeOf(sentence.slice(to.start), around, to.task);
+  const guess = guessed(sentence, around);
+  const sure = certain(sentence, around);
+  // Two readers that know nothing of each other have to come to the same.
+  if (sure !== null && sure.home === guess.home && sure.act === guess.act) return sure;
+  return guess.home === null && isNothing(sentence) ? NONE : { ...guess, sure: false };
+}
+/** Where the words speak for, by the weight of what they hold. It is right most of the time, and never acted on alone. */
+function guessed(sentence: string, around: Around): Reading {
   const reading = readingOf(sentence, around);
   const isRule = reading.home === 'bot_rule' || reading.home === 'all_bots_rule';
   return isRule && reading.act === undefined && cue.SETTING.test(spokenPlainly(sentence).replace(TAG, ''))
-    ? { ...reading, sure: false, setting: true }
+    ? { ...reading, setting: true }
     : reading;
 }
+/** A plain question, and the few words that people say beside the matter: nothing in them can be meant for good. */
+const isNothing = (sentence: string): boolean => {
+  const said = bare(sentence);
+  if (
+    /^(?:|never ?mind|go on|well done|good (?:morning|night|evening|job|work|idea)|sounds good|thanks a lot|perfect|great|cool|nice|yes|no|yep|nope)$/u.test(
+      said,
+    )
+  )
+    return true;
+  const hasCue = [
+    cue.STANDING,
+    cue.ASKING,
+    cue.METHOD,
+    cue.NEXT_TIME,
+    cue.ALL_BOTS,
+    cue.SCHEDULE,
+    cue.REMIND,
+  ];
+  return (
+    QUESTION.test(said) && ![...hasCue, cue.TELL_WHEN, cue.MANNER, cue.CHANGES].some((c) => c.test(said))
+  );
+};
 function readingOf(sentence: string, around: Around): Reading {
   const plain = spokenPlainly(sentence).replace(TAG, '');
   const said = plain.replace(POLITE, '').replace(/\?+$/u, '');
@@ -174,13 +217,20 @@ function addressedTo(words: string, tasks: readonly KnownTask[]): { task: string
 }
 /** What is said to a task by its name is meant for it, unless it is talk, a question, a secret or a time. */
 function changeOf(sentence: string, around: Around, task: string): Reading {
-  const r = readSentence(sentence, { ...around, recent: task, last: 'task' });
-  if (r.act !== undefined || r.home === 'vault' || r.home === 'routine') return r;
+  const r = guessed(sentence, { ...around, recent: task, last: 'task' });
+  if (r.act !== undefined) return { ...r, sure: r.act === 'rename' && CALL_IT.test(bare(sentence)) };
+  if (r.home === 'vault' || r.home === 'routine') return { ...r, sure: false };
   // "Thanks!" alone is a tag without a sentence before it.
   const said = ` ${spokenPlainly(sentence)}`.replace(TAG, '').trim();
   if (said === '' || /\?\s*$/u.test(sentence) || cue.TALK.test(said)) return NONE;
-  return r.home === 'task' ? { ...r, task } : at('task_rule', true, task);
+  return {
+    home: r.home === 'task' ? 'task' : 'task_rule',
+    sure: !isDoubtful(sentence, bare(sentence)),
+    task,
+  };
 }
+const CALL_IT =
+  /^(?:call|rename) it (?:to )?(?!(?:back|off|a|an|when|if|to|and|now|then)(?![\p{L}]))[\p{L}\p{N}&'-]+(?: (?!(?:and|then|when|if|to|instead)(?![\p{L}]))[\p{L}\p{N}&'-]+){0,3}$/u;
 
 /** "In the trip search", "for my trip search". */
 const isSaidOf = (said: string, t: KnownTask): boolean =>
@@ -389,6 +439,8 @@ export function readWords(words: string, around: Around = {}): ReadStatement[] {
     const joins = last?.home === 'task' && words.slice(last.end, s.start).trim() === '';
     if (joins && reading.home !== 'vault' && reading.act === undefined && belongsToTask(said, reading)) {
       last.end = s.end;
+      // "Find me a flight." after it can be a step and can be what is wanted now: the model that answers knows.
+      last.sure &&= goesOn(s.text);
       continue;
     }
     if (reading.home === null) continue;
@@ -398,6 +450,7 @@ export function readWords(words: string, around: Around = {}): ReadStatement[] {
   return out;
 }
 const belongsToTask = (said: string, r: Reading): boolean => {
+  if (forOnce(said) || /\?$/u.test(said)) return false;
   if (r.home === 'all_bots_rule' || r.home === 'routine') return false;
   if (r.home === 'bot_rule') return !cue.MANNER.test(said) || cue.THIS_JOB.test(said);
   if (r.home === 'memory') return GOES_ON.test(said) && tells(said);
