@@ -12,7 +12,8 @@ enum PlaceFault {
     .toolFailed, "not_as_written", "the place for backups does not hold what was written there")
   static let unreadable = make(
     .toolFailed, "destination_unreadable",
-    "the place for backups cannot be read or written right now")
+    "this disk could not be read or written. Connect it again, or look for a question of macOS on this Mac's screen"
+  )
   static let silent = make(
     .timeout, "destination_silent",
     "this disk does not answer. macOS may be asking for permission on this Mac's screen")

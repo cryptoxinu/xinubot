@@ -116,7 +116,7 @@ struct RestoreView: View {
   private func line(_ stop: RestoreFlow.Stop) -> String {
     if stop.files.isEmpty { return stop.line }
     return stop.files.contains { $0.unread == true }
-      ? "They may well be whole. Connect the disk again, or look for a question of macOS on this screen."
+      ? "\(stop.files.count == 1 ? "It" : "They") may well be whole. Connect the disk again, or look for a question of macOS on this screen."
       : "Everything else in this backup is whole."
   }
 

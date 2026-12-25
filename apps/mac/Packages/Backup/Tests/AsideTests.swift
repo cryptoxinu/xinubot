@@ -187,10 +187,9 @@ private let new = "home/new.md"
     try bench.parts.aside.giveUp(at: bench.clock.now())
     var after = try picture(bench)
     let left = after.files.filter { $0.key.contains("-restored/") }
-    #expect(
-      Set(left.keys.map { $0.split(separator: "/", maxSplits: 3).last }) == [
-        "xinu.db", new,
-      ])
+    let names = Set(
+      left.keys.compactMap { $0.split(separator: "/", maxSplits: 3).last.map(String.init) })
+    #expect(names == ["xinu.db", new])
     for name in left.keys { after.files[name] = nil }
     #expect(after == before)
     let kept = try #require(bench.parts.aside.kept().first)
