@@ -15,6 +15,9 @@ public enum PlaceFault: String, Error, Codable, Sendable {
   case power
   case running = "update_running"
   case noPrevious = "no_previous"
+  case byHand = "by_hand"
+  case signatureLate = "signature_late"
+  case noLoginItem = "no_login_item"
 
   public var failure: HelperFailure {
     let (code, text): (ErrorCode, String) =
@@ -31,6 +34,9 @@ public enum PlaceFault: String, Error, Codable, Sendable {
       case .power: (.toolFailed, "the Mac went off in the middle")
       case .running: (.conflict, "an update is under way")
       case .noPrevious: (.notFound, "there is no build to go back to")
+      case .byHand: (.conflict, "somebody has installed another build at the Mac")
+      case .signatureLate: (.badSignature, "the signature came too late")
+      case .noLoginItem: (.unsupported, "macOS does not start Xinu Host at login")
       }
     return HelperFailure(code, text, details: ["reason": .string(rawValue)])
   }
@@ -39,7 +45,12 @@ public enum PlaceFault: String, Error, Codable, Sendable {
 /// Where the change of builds stands.
 public struct Placement: Codable, Sendable, Equatable {
   public enum State: String, Codable, Sendable {
-    case none, staged, placing, watching, good, back
+    case none, staged, placing, watching, good
+    /// The one before lies there again and is awaited.
+    case returned
+    /// Neither came up. The new one lies there, and the one before is tried again.
+    case rescue
+    case back
   }
   public var state: State
   public var from: String?
@@ -47,16 +58,22 @@ public struct Placement: Codable, Sendable, Equatable {
   public var reason: PlaceFault?
   /// The version of the build that lies there for the way back.
   public var previous: String?
+  /// The version that lies in its place and has yet to say whether it is good.
+  public var awaits: String?
+  /// The version of the program that says this. It changes only when an administrator installs it.
+  public var updater: String?
 
   public init(
     _ state: State, from: String? = nil, to: String? = nil, reason: PlaceFault? = nil,
-    previous: String? = nil
+    previous: String? = nil, awaits: String? = nil, updater: String? = nil
   ) {
     self.state = state
     self.from = from
     self.to = to
     self.reason = reason
     self.previous = previous
+    self.awaits = awaits
+    self.updater = updater
   }
 }
 
@@ -69,7 +86,10 @@ public protocol Placing: Sendable {
   /// Puts the build with this digest in place, starts it, and goes back by itself unless it is called good.
   func place(_ digest: String) async throws
   func back(to version: String) async throws
+  /// It works, so the time in which it has to say so begins again.
+  func alive(_ version: String) async throws
   func good(_ version: String) async throws
+  /// It does not come up, or came up once and does not any more. The other build is put in place while there is one.
   func failed(_ version: String, _ why: PlaceFault) async throws
 }
 
@@ -82,6 +102,7 @@ public struct NoPlacer: Placing {
   }
   public func place(_ digest: String) async throws { throw PlaceFault.updaterMissing }
   public func back(to version: String) async throws { throw PlaceFault.updaterMissing }
+  public func alive(_ version: String) async throws { throw PlaceFault.updaterMissing }
   public func good(_ version: String) async throws { throw PlaceFault.updaterMissing }
   public func failed(_ version: String, _ why: PlaceFault) async throws {
     throw PlaceFault.updaterMissing

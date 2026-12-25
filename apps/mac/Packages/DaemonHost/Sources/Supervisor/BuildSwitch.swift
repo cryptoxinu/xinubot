@@ -5,6 +5,11 @@ import XinuProtocol
 /// Changes the build of this app when the desk has the owner's word, and judges a build that was just put in place.
 public struct BuildSwitch: Sendable {
   static let glance: Double = 1
+  static let seldom: Double = 10
+  static let longest: Double = 15 * 60
+  /// How long a build that is back may be silent.
+  static let restoreLasts: Double = 30 * 60
+  static let mostTries = 12
   /// The row of the daemon that says how the parts of a new build are.
   static let row = "update"
 
@@ -12,16 +17,19 @@ public struct BuildSwitch: Sendable {
   private let placer: any Placing
   private let clock: any HostClock
   private let version: String
+  /// Whether the daemon still has what the build before needs.
+  private let hasWayBack: @Sendable () -> Bool
   private let leave: @Sendable () async -> Void
 
   public init(
     core: HostCore, placer: any Placing, clock: any HostClock, version: String,
-    leave: @escaping @Sendable () async -> Void
+    hasWayBack: @escaping @Sendable () -> Bool, leave: @escaping @Sendable () async -> Void
   ) {
     self.core = core
     self.placer = placer
     self.clock = clock
     self.version = version
+    self.hasWayBack = hasWayBack
     self.leave = leave
   }
 
@@ -42,13 +50,15 @@ public struct BuildSwitch: Sendable {
     await leave()
   }
 
-  enum Verdict: Equatable { case good, failed, open }
+  enum Verdict: Equatable { case good, alive, failed, open }
 
   static func verdict(_ view: HostView) -> Verdict {
     switch view.state {
     case .serving:
       switch view.status?.components?.first(where: { $0.component == row })?.state {
       case "ok": .good
+      // The bots work on it, but not yet for long enough. Or it needs the owner's word for the data.
+      case "trial", "waits_for_owner": .alive
       case "failed": .failed
       default: .open
       }
@@ -59,26 +69,57 @@ public struct BuildSwitch: Sendable {
     }
   }
 
-  /// Until it is known how this build is. For one that was not just put in place it ends at once.
+  /// Says how this build is for as long as somebody asks: while it is new, while it is back, and also after it was good,
+  /// as long as there is one to go back to. For any other build it ends at once.
   public func judge() async {
+    var (quiet, tries, missing) = (0.0, 0, 0)
     while !Task.isCancelled {
+      var pause = Self.glance
       do {
         let now = try await placer.placement()
-        guard now.state == .watching, now.to == version else { return }
-        switch Self.verdict(await core.look()) {
-        case .good: return try await placer.good(version)
-        case .failed:
-          await core.supervisor.stop()
-          try await placer.failed(version, .notGood)
-          return await leave()
-        case .open: break
+        missing = 0
+        let isAwaited = now.awaits == version
+        let isKept = now.state == .good && now.to == version && now.previous != nil
+        guard isAwaited || isKept || now.state == .placing || now.state == .staged else { return }
+        if isAwaited || isKept {
+          let verdict = Self.verdict(await core.look())
+          quiet = verdict == .open ? quiet + Self.glance : 0
+          switch verdict {
+          case .good where isAwaited: try await placer.good(version)
+          case .alive where isAwaited: try await placer.alive(version)
+          // The data comes back out of its copy, which takes as long as it takes.
+          case .open where now.state == .returned && quiet < Self.restoreLasts:
+            try await placer.alive(version)
+          // In a rescue it stays, and says what is wrong. The other one is tried again from outside.
+          case .failed where now.state != .rescue && (isAwaited || hasWayBack()):
+            if await makesWay(after: tries) { return }
+            tries += 1
+          default: break
+          }
         }
+        if !isAwaited { pause = Self.seldom }
       } catch PlaceFault.updaterMissing {
-        return
+        // Nobody has installed it, or it is just being started again.
+        missing += 1
+        if missing == Self.mostTries { return }
+        pause = Self.seldom
       } catch {
         // It did not answer, and is asked again.
       }
-      guard (try? await clock.sleep(seconds: Self.glance)) != nil else { return }
+      guard (try? await clock.sleep(seconds: pause)) != nil else { return }
     }
+  }
+
+  /// This build ends for the other one. When nobody puts that in its place this one goes on, and is given longer each time.
+  private func makesWay(after tries: Int) async -> Bool {
+    await core.supervisor.stop()
+    if (try? await placer.failed(version, .notGood)) != nil {
+      await leave()
+      return true
+    }
+    await core.supervisor.start()
+    _ = try? await clock.sleep(
+      seconds: min(Self.seldom * Double(1 << min(tries, 10)), Self.longest))
+    return false
   }
 }

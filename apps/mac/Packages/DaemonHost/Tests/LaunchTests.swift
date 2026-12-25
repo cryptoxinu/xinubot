@@ -64,6 +64,8 @@ import Testing
         "--disable-sigusr1", "/a/xinud.mjs", "--port", "1025", "--name", "mac.example.net",
         "--data", "/v/a b",
       ])
+    let rescue = LaunchPlan(files: files, data: data, address: address, rescues: true)
+    #expect(rescue.arguments == release.arguments + ["--rescue"])
     // The daemon refuses any other option, so both sides must agree.
     var root = URL(filePath: #filePath)
     for _ in 0..<6 { root.deleteLastPathComponent() }
@@ -80,7 +82,7 @@ import Testing
       /bin/sh -c 'for d in "$HOME" "$TMPDIR" "$XDG_CACHE_HOME"; do echo x > "$d/mark" && cd "$d" && /bin/pwd -P; done' >&2
       """
     let plan = LaunchPlan(program: "/bin/sh", arguments: ["-c", script], data: scratch.url)
-    let daemon = try Launcher(plan: { plan }, log: { log.add($0) }).launch()
+    let daemon = try Launcher(plan: { _ in plan }, log: { log.add($0) }).launch()
     #expect(await daemon.ended() == DaemonExit(code: 0))
     let root = scratch.url.resolvingSymlinksInPath().path(percentEncoded: false)
     let places = log.text.split(separator: "\n").map(String.init)
@@ -124,7 +126,7 @@ import Testing
   @Test func whatIsNotThereIsNotStarted() throws {
     let scratch = try Scratch()
     let plan = LaunchPlan(program: "/no/such/program", arguments: [], data: scratch.url)
-    #expect(throws: LaunchFault.self) { try Launcher(plan: { plan }, log: { _ in }).launch() }
+    #expect(throws: LaunchFault.self) { try Launcher(plan: { _ in plan }, log: { _ in }).launch() }
   }
 }
 

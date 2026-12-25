@@ -23,6 +23,7 @@ private final class StubPlacer: Placing {
   }
   func place(_ digest: String) async throws {}
   func back(to version: String) async throws {}
+  func alive(_ version: String) async throws {}
   func good(_ version: String) async throws {}
   func failed(_ version: String, _ why: PlaceFault) async throws {}
 }
@@ -34,7 +35,10 @@ private struct Bench {
   let phone = TestDevice("A")
   let folder: URL
   let made = Made()
-  final class Made: Sendable { let changes = Mutex<[UpdateDesk.Change]>([]) }
+  final class Made: Sendable {
+    let changes = Mutex<[UpdateDesk.Change]>([])
+    let startsAtLogin = Mutex(true)
+  }
   let image = Data("a build".utf8)
   var release: ReleaseEntry
 
@@ -46,12 +50,13 @@ private struct Bench {
       bundleId: "org.example.host", version: "1.1.0", build: 2,
       commit: String(repeating: "c", count: 40), sha256: sha256Hex(image), size: image.count,
       minMacos: "27.0")
+    let made = made
     desk = UpdateDesk(
       .init(
         state: host.state, placer: placer, clock: host.clock, version: "1.0.0",
         bundleId: "org.example.host", repository: "example/xinubot", staging: folder,
+        startsAtLogin: { made.startsAtLogin.withLock { $0 } },
         macos: { .init(majorVersion: 27, minorVersion: 1, patchVersion: 0) }))
-    let made = made
     desk.changes { change in made.changes.withLock { $0.append(change) } }
     try host.add(phone)
     try image.write(to: folder.appending(path: release.sha256))
@@ -82,10 +87,16 @@ private struct Bench {
   }
 
   /// Why it was refused; nil when it was not.
-  func verify(_ authority: OwnerSigned, _ release: ReleaseEntry? = nil) async -> String? {
+  func order(_ authority: OwnerSigned, _ release: ReleaseEntry? = nil) async -> String? {
     await why(
-      .systemUpdateVerify,
-      UpdateVerifyParams(authority: authority, release: release ?? self.release))
+      .systemUpdateOrder,
+      UpdateOrderParams(authority: authority, release: release ?? self.release))
+  }
+  func verify() async -> String? {
+    await why(.systemUpdateVerify, UpdateBuildParams(digest: release.sha256))
+  }
+  func install() async -> String? {
+    await why(.systemUpdateInstall, UpdateBuildParams(digest: release.sha256))
   }
   func why(_ method: HelperMethod, _ params: some Encodable) async -> String? {
     do {
@@ -101,16 +112,28 @@ private struct Bench {
   @Test func aBuildThatTheOwnerSignedForIsHandedOverAndPlacedOnce() async throws {
     let b = try Bench()
     defer { b.end() }
-    #expect(await b.verify(try b.word()) == nil)
+    #expect(await b.order(try b.word()) == nil)
+    #expect(b.placer.staged.withLock { $0.isEmpty })
+    #expect(await b.verify() == nil)
     #expect(b.placer.staged.withLock { $0 } == [b.image])
-    #expect(
-      await b.why(.systemUpdateInstall, UpdateInstallParams(digest: b.release.sha256)) == nil)
+    #expect(await b.install() == nil)
     #expect(b.made.changes.withLock { $0 } == [.place(digest: b.release.sha256)])
     // One word, one install.
-    #expect(
-      await b.why(.systemUpdateInstall, UpdateInstallParams(digest: b.release.sha256))
-        == "not_signed")
+    #expect(await b.install() == "not_signed")
     #expect(b.made.changes.withLock { $0.count } == 1)
+  }
+
+  /// The word lives for minutes and the download may take hours: what counts then is the digest (R-542).
+  @Test func aSlowLineCostsNoWord() async throws {
+    let b = try Bench()
+    defer { b.end() }
+    #expect(await b.order(try b.word()) == nil)
+    b.host.clock.advance(10 * 60 * 60)
+    #expect(await b.verify() == nil)
+    b.host.clock.advance(60 * 60)
+    #expect(await b.install() == nil)
+    let late = try b.word({ $0.expiresAt = b.host.clock.millis() })
+    #expect(await b.order(late) == "signature_late")
   }
 
   /// `update.signed_only`, as the helper sees it: the daemon may say what it likes.
@@ -118,13 +141,13 @@ private struct Bench {
     let b = try Bench()
     defer { b.end() }
     let used = try b.word()
-    #expect(await b.verify(used) == nil)
+    #expect(await b.order(used) == nil)
+    #expect(await b.verify() == nil)
     b.placer.staged.withLock { $0 = [] }
     var words: [OwnerSigned] = [
       used, try b.word(by: b.phone.sign), try b.word({ $0.version = "1.2.0" }),
       try b.word({ $0.commit = String(repeating: "d", count: 40) }),
       try b.word({ $0.digest = String(repeating: "d", count: 64) }), try b.word({ $0.epoch = 6 }),
-      try b.word({ $0.expiresAt = b.host.clock.millis() }),
       try b.word({ $0.deviceId = "dev_other" }),
       try b.backWord("1.1.0"),
     ]
@@ -132,17 +155,17 @@ private struct Bench {
     other.body += " "
     words.append(other)
     for (n, word) in words.enumerated() {
-      #expect(await b.verify(word) == "not_signed", "word \(n)")
+      #expect(await b.order(word) == "not_signed", "word \(n)")
+      #expect(await b.verify() == "not_signed", "word \(n)")
     }
     var chat = b.release
     chat.bundleId = "org.example.client"
-    #expect(await b.verify(try b.word(), chat) == "not_signed")
+    #expect(await b.order(try b.word(), chat) == "not_signed")
     try b.host.service.enrolment.deviceRevoked(b.phone.id, keyIds: [])
-    #expect(await b.verify(try b.word()) == "not_signed")
+    #expect(await b.order(try b.word()) == "not_signed")
+    #expect(await b.verify() == "not_signed")
     #expect(b.placer.staged.withLock { $0.isEmpty })
-    #expect(
-      await b.why(.systemUpdateInstall, UpdateInstallParams(digest: b.release.sha256))
-        == "not_signed")
+    #expect(await b.install() == "not_signed")
     #expect(b.made.changes.withLock { $0.isEmpty })
   }
 
@@ -154,17 +177,18 @@ private struct Bench {
       ("1.1", "x", "macos_old"), ("1.1-beta", "27.0", "not_newer"),
     ] {
       (b.release.version, b.release.minMacos) = (version, macos)
-      #expect(await b.verify(try b.word()) == reason, "\(version) \(macos)")
+      #expect(await b.order(try b.word()) == reason, "\(version) \(macos)")
     }
     (b.release.version, b.release.minMacos) = ("1.1", "27.1")
     b.release.sha256 = "../\(b.release.sha256)"
     // No signed body holds such a digest.
-    #expect(await b.verify(try b.word()) == "not_signed")
+    #expect(await b.order(try b.word()) == "not_signed")
     b.release.sha256 = String(repeating: "e", count: 64)
-    #expect(await b.verify(try b.word()) == "wrong_digest")
+    #expect(await b.order(try b.word()) == nil)
+    #expect(await b.verify() == "wrong_digest")
     try FileManager.default.createSymbolicLink(
       at: b.folder.appending(path: b.release.sha256), withDestinationURL: b.folder)
-    #expect(await b.verify(try b.word()) == "wrong_digest")
+    #expect(await b.verify() == "wrong_digest")
     #expect(b.placer.staged.withLock { $0.isEmpty })
   }
 
@@ -173,16 +197,18 @@ private struct Bench {
     defer { b.end() }
     let word = try b.word()
     b.placer.fails.withLock { $0 = .updaterMissing }
-    #expect(await b.verify(word) == "updater_missing")
+    #expect(await b.order(word) == "updater_missing")
     let none = try await b.desk.answer(.systemUpdateState, .object([:])).fields
     #expect(none["updater"] == .bool(false))
     #expect(none["repository"]?.text == "example/xinubot")
     b.placer.fails.withLock { $0 = nil }
-    #expect(await b.verify(word) == nil)
+    #expect(await b.order(word) == nil)
     b.placer.fails.withLock { $0 = .badSignature }
-    #expect(await b.verify(try b.word()) == "bad_signature")
+    #expect(await b.verify() == "bad_signature")
+    #expect(await b.install() == "not_signed")
     b.placer.now.withLock {
-      $0 = .init(.back, from: "1.0.0", to: "1.1.0", reason: .notGood, previous: "0.9.0")
+      $0 = .init(
+        .back, from: "1.0.0", to: "1.1.0", reason: .notGood, previous: "0.9.0", updater: "7")
     }
     let seen = try fromJSON(
       UpdateSeen.self, try await b.desk.answer(.systemUpdateState, .object([:])))
@@ -190,7 +216,7 @@ private struct Bench {
       seen
         == .init(
           state: .back, updater: true, repository: "example/xinubot", from: "1.0.0", to: "1.1.0",
-          reason: "not_good", previous: "0.9.0"))
+          reason: "not_good", previous: "0.9.0", updaterVersion: "7"))
   }
 
   @Test func aSignedWayBackLeadsToTheBuildThatIsKeptAndOnlyThere() async throws {
@@ -283,8 +309,15 @@ private struct Bench {
         case "revoke":
           try b.host.service.enrolment.deviceRevoked(b.phone.id, keyIds: [])
           continue
-        case "install":
-          method = .systemUpdateInstall
+        case "wait":
+          guard case .integer(let seconds)? = step["seconds"] else { throw CancellationError() }
+          b.host.clock.advance(Double(seconds))
+          continue
+        case "login":
+          b.made.startsAtLogin.withLock { $0 = step["on"] == .bool(true) }
+          continue
+        case "verify", "install":
+          method = call == "verify" ? .systemUpdateVerify : .systemUpdateInstall
           params = .object(["digest": step["digest"] ?? .string(b.release.sha256)])
         default:
           let words = step.object("word")
@@ -294,7 +327,7 @@ private struct Bench {
             method = .systemUpdateBack
             params = try jsonValue(UpdateBackParams(authority: word))
           } else {
-            method = .systemUpdateVerify
+            method = .systemUpdateOrder
             let laid = entry.merging(step.object("release")) { $1 }
             params = .object(["authority": try jsonValue(word), "release": .object(laid)])
           }

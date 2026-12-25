@@ -22,10 +22,12 @@ public final class UpdateDesk: Sendable {
     public var repository: String
     /// `update/staging` in the data folder.
     public var staging: URL
+    /// Whether macOS starts Xinu Host at login. Only then does anything start it after a change of builds (R-542).
+    public var startsAtLogin: @Sendable () async -> Bool
     public var macos: @Sendable () -> OperatingSystemVersion
     public init(
       state: StateBox, placer: any Placing, clock: any HostClock, version: String, bundleId: String,
-      repository: String, staging: URL,
+      repository: String, staging: URL, startsAtLogin: @escaping @Sendable () async -> Bool,
       macos: @escaping @Sendable () -> OperatingSystemVersion = {
         ProcessInfo.processInfo.operatingSystemVersion
       }
@@ -37,6 +39,7 @@ public final class UpdateDesk: Sendable {
       self.bundleId = bundleId
       self.repository = repository
       self.staging = staging
+      self.startsAtLogin = startsAtLogin
       self.macos = macos
     }
   }
@@ -44,9 +47,21 @@ public final class UpdateDesk: Sendable {
   /// How long after a signed way back the daemon may come with a higher epoch.
   static let returnLasts = 24 * 60 * 60 * 1000
 
+  /// How long a word counts for the build that it names, while that is on its way here. The word itself lives for
+  /// minutes; the digest in it does not change, however slow the line is.
+  static let orderLasts = 24 * 60 * 60 * 1000
+
+  private struct Order {
+    let release: ReleaseEntry
+    let keyId: String
+    let until: Int
+    /// Its image was checked and lies ready.
+    var isReady = false
+  }
+
   let parts: Parts
-  /// The digest of the build that was signed for and is ready. It is gone with this process: then the owner signs again.
-  private let cleared = Mutex<String?>(nil)
+  /// The build that the owner has signed for. It is gone with this process: then the owner signs again.
+  private let ordered = Mutex<Order?>(nil)
   private let onChange = Mutex<(@Sendable (Change) -> Void)?>(nil)
 
   public init(_ parts: Parts) { self.parts = parts }
@@ -60,10 +75,12 @@ public final class UpdateDesk: Sendable {
     do {
       switch method {
       case .systemUpdateState: return try jsonValue(try await seen())
+      case .systemUpdateOrder:
+        try await order(try fromJSON(UpdateOrderParams.self, params))
       case .systemUpdateVerify:
-        try await verify(try fromJSON(UpdateVerifyParams.self, params))
+        try await verify(try fromJSON(UpdateBuildParams.self, params).digest)
       case .systemUpdateInstall:
-        try install(try fromJSON(UpdateInstallParams.self, params).digest)
+        try await install(try fromJSON(UpdateBuildParams.self, params).digest)
       case .systemUpdateBack:
         try await back(try fromJSON(UpdateBackParams.self, params).authority)
       default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
@@ -83,14 +100,15 @@ public final class UpdateDesk: Sendable {
     }
     return UpdateSeen(
       state: UpdateSeen.State(rawValue: now.state.rawValue), updater: true,
-      repository: parts.repository, from: now.from, to: now.to, reason: now.reason?.rawValue,
-      previous: now.previous)
+      updaterVersion: now.updater, repository: parts.repository, from: now.from, to: now.to,
+      reason: now.reason?.rawValue, previous: now.previous)
   }
 
-  private func verify(_ p: UpdateVerifyParams) async throws {
+  private func order(_ p: UpdateOrderParams) async throws {
+    ordered.withLock { $0 = nil }
     // A Mac that cannot take it loses no signature.
     _ = try await parts.placer.placement()
-    cleared.withLock { $0 = nil }
+    try await needsLogin()
     guard case .release(let body) = try owner(p.authority, .release) else {
       throw PlaceFault.notSigned
     }
@@ -102,19 +120,42 @@ public final class UpdateDesk: Sendable {
       ReleaseVersion(parts.version).map({ $0 < new }) ?? false
     else { throw PlaceFault.notNewer }
     guard Self.runs(on: parts.macos(), r.minMacos) else { throw PlaceFault.oldMacos }
-    let image = try open(r.sha256)
-    defer { try? image.close() }
-    try await parts.placer.stage(r, image: image)
-    cleared.withLock { $0 = r.sha256 }
+    let until = parts.clock.millis() + Self.orderLasts
+    ordered.withLock { $0 = Order(release: r, keyId: p.authority.keyId, until: until) }
   }
 
-  private func install(_ digest: String) throws {
-    let isCleared = cleared.withLock { cleared in
-      defer { cleared = nil }
-      return cleared == digest
-    }
-    guard isCleared else { throw PlaceFault.notSigned }
+  private func verify(_ digest: String) async throws {
+    ordered.withLock { $0?.isReady = false }
+    let release = try taken(digest).release
+    let image = try open(release.sha256)
+    defer { try? image.close() }
+    try await parts.placer.stage(release, image: image)
+    ordered.withLock { if $0?.release == release { $0?.isReady = true } }
+  }
+
+  private func install(_ digest: String) async throws {
+    defer { ordered.withLock { $0 = nil } }
+    guard try taken(digest).isReady else { throw PlaceFault.notSigned }
+    try await needsLogin()
     try begin(.place(digest: digest))
+  }
+
+  /// The order for this digest, while it counts and the one who gave it may give one.
+  private func taken(_ digest: String) throws -> Order {
+    let (now, state) = (parts.clock.millis(), parts.state.now)
+    return try ordered.withLock { ordered in
+      guard let order = ordered, order.release.sha256 == digest,
+        (try? AuthorityVerifier.key(order.keyId, state)) != nil
+      else { throw PlaceFault.notSigned }
+      guard now < order.until else {
+        ordered = nil
+        throw PlaceFault.signatureLate
+      }
+      return order
+    }
+  }
+  private func needsLogin() async throws {
+    guard await parts.startsAtLogin() else { throw PlaceFault.noLoginItem }
   }
 
   private func back(_ authority: OwnerSigned) async throws {
@@ -124,6 +165,7 @@ public final class UpdateDesk: Sendable {
     }
     let isHere = body.version == parts.version
     guard isHere || now.previous == body.version else { throw PlaceFault.noPrevious }
+    if !isHere { try await needsLogin() }
     if body.dataFrom != nil {
       // The data of before comes back under a new epoch, and the owner has just signed for it.
       let until = parts.clock.millis() + Self.returnLasts
@@ -147,9 +189,10 @@ public final class UpdateDesk: Sendable {
         case .owner(let body)? = try? parseSignedBody(signed.body, expected: [kind]),
         let about = Self.common(body), about.deviceId == key.deviceId
       else { throw PlaceFault.notSigned }
-      guard about.epoch == state.epoch, about.expiresAt > now else { throw PlaceFault.notSigned }
       let name = "\(signed.keyId) \(about.nonce)"
-      guard state.used[name] == nil else { throw PlaceFault.notSigned }
+      guard about.epoch == state.epoch, state.used[name] == nil else { throw PlaceFault.notSigned }
+      // It is the owner's, and nobody has done wrong.
+      guard about.expiresAt > now else { throw PlaceFault.signatureLate }
       state.used[name] = .init(
         expiresAt: about.expiresAt, digest: sha256Hex(signed.body), operation: "update")
       return body

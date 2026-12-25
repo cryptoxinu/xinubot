@@ -699,6 +699,9 @@ private struct OfferCase {
     let c = try OfferCase()
     let mac = c.host.mac
     let active = try jsonValue(PairingConfirmed(state: .active))
+    // The lock is seen before or after the answer. A daemon that lives always answers a cancel; only one that is gone
+    // does not, and then nobody waits for its last word either.
+    try c.host.daemon.on(.daemonPairingCancel, Done(ok: true))
     c.host.daemon.on(.daemonPairingConfirm) { _ in
       mac.lock()
       return active

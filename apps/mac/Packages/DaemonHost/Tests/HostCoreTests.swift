@@ -7,7 +7,7 @@ import XinuProtocol
 
 @testable import DaemonHost
 
-private final class Memory: SecretVault, StateStorage {
+final class Memory: SecretVault, StateStorage {
   private let items = Mutex<[String: Data]>([:])
   func read(_ name: String) throws -> Data? { items.withLock { $0[name] } }
   func write(_ name: String, _ value: Data) throws { items.withLock { $0[name] = value } }
@@ -17,7 +17,7 @@ private final class Memory: SecretVault, StateStorage {
   func save(_ data: Data) throws { try write("state", data) }
 }
 
-private struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, OwnerPrompts {
+struct Quiet: MacFacts, SleepBlocking, Notifying, Permissions, CommandRunner, OwnerPrompts {
   var yes = true
   func session() -> SessionState {
     SessionState(loggedIn: true, onConsole: true, locked: false, displayOn: true, lidClosed: nil)

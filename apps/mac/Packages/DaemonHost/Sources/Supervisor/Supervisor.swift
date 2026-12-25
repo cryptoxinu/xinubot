@@ -48,12 +48,17 @@ public enum HostCondition: Sendable, Equatable {
   case notOurs
 }
 
-/// Starts the daemon, starts it again when it falls, and gives up after the fifth time (rule 4).
+/// Starts the daemon, and starts it again when it falls. After the fifth time it is started only to say what is wrong, for
+/// a while that grows, and then as usual again (rule 4 and R-542): what made it fall may be over, and nobody sits at this
+/// Mac to press "Try again".
 public actor Supervisor {
-  /// Contracts, section 11: the fifth start within ten minutes is the last.
+  /// Contracts, section 11: the fifth start within ten minutes is the last one for a while.
   static let mostStarts = 5
   static let window: Double = 10 * 60
   static let busyPause: Double = 10
+  /// How long it only says what is wrong: this, then twice that, up to the longest.
+  static let rescueLasts: Double = 10 * 60
+  static let longestRescue: Double = 60 * 60
   /// The way the daemon ends when another program holds its port or its data folder.
   static let busy: Int32 = 75
   static let orderly: Double = 10
@@ -99,6 +104,14 @@ public actor Supervisor {
   private var daemon: (any RunningDaemon)?
   private var starts: [Date] = []
   private var isEnding = false
+  /// How often in a row it fell too often.
+  private var rescues = 0
+  /// While it only says what is wrong.
+  private var rescue: Rescue?
+  private struct Rescue {
+    var isOver = false
+    var pause: Task<Void, Never>?
+  }
   public private(set) var condition = HostCondition.stopped {
     didSet { if condition != oldValue { for one in watchers.values { one.yield(condition) } } }
   }
@@ -119,8 +132,13 @@ public actor Supervisor {
 
   /// Starts it, also after it stayed down: "Try again" counts from the beginning.
   public func start() {
-    guard loop == nil, !parts.run.isStopped else { return }
-    starts = []
+    guard !parts.run.isStopped else { return }
+    if rescue != nil, !isEnding {
+      rescues = 0
+      Task { await self.endRescue() }
+    }
+    guard loop == nil else { return }
+    (starts, rescues) = ([], 0)
     isEnding = false
     loop = Task {
       await self.supervise()
@@ -133,12 +151,9 @@ public actor Supervisor {
   public func stop() async {
     isEnding = true
     guard let loop else { return }
+    rescue?.pause?.cancel()
     if let daemon {
-      let parts = parts
-      let asked = Task { await parts.askToEnd() }
-      let hasEnded = await end(daemon, patience: Self.orderly)
-      asked.cancel()
-      guard hasEnded else {
+      guard await endInOrder(daemon) else {
         condition = .down("Xinu Bot could not be ended.")
         return
       }
@@ -149,15 +164,26 @@ public actor Supervisor {
     condition = .stopped
   }
 
+  private func endInOrder(_ daemon: any RunningDaemon) async -> Bool {
+    let parts = parts
+    let asked = Task { await parts.askToEnd() }
+    defer { asked.cancel() }
+    return await end(daemon, patience: Self.orderly)
+  }
+
+  private var mayRun: Bool { !isEnding && !Task.isCancelled && !parts.run.isStopped }
+  private func isOurs() async -> Bool {
+    if parts.isOurs() { return true }
+    condition = .notOurs
+    await parts.notify(
+      "security", "A part of Xinu Bot does not match its signature. It was not started.")
+    return false
+  }
+
   private func supervise() async {
-    while !isEnding && !Task.isCancelled && !parts.run.isStopped {
+    while mayRun {
       condition = .starting
-      guard parts.isOurs() else {
-        condition = .notOurs
-        await parts.notify(
-          "security", "A part of Xinu Bot does not match its signature. It was not started.")
-        return
-      }
+      guard await isOurs() else { return }
       let now = parts.clock.now()
       starts = starts.filter { now.timeIntervalSince($0) < Self.window } + [now]
       let ended = await runOnce()
@@ -170,17 +196,54 @@ public actor Supervisor {
         continue
       }
       let end = parts.clock.now()
+      if end.timeIntervalSince(now) >= Self.window { rescues = 0 }
       starts.removeAll { end.timeIntervalSince($0) >= Self.window }
       if starts.count >= Self.mostStarts {
         let why = Self.reason(ended)
         condition = .down(why)
-        await parts.notify("daemon_down", why)
-        return
+        // It is said once, not each time that it was tried again.
+        if rescues == 0 { await parts.notify("daemon_down", why) }
+        rescues += 1
+        guard await sayWhatIsWrong() else { return }
+        starts = []
+        continue
       }
       condition = .retrying
       let pause = Double(1 << max(0, starts.count - 1))
       guard (try? await parts.clock.sleep(seconds: pause)) != nil else { return }
     }
+  }
+
+  /// It answers the devices of the owner, and does nothing else. False when nothing may be started after it.
+  private func sayWhatIsWrong() async -> Bool {
+    if isEnding { return false }
+    let clock = parts.clock
+    let lasts = min(Self.rescueLasts * Double(1 << min(rescues - 1, 10)), Self.longestRescue)
+    rescue = Rescue()
+    let time = Task {
+      guard (try? await clock.sleep(seconds: lasts)) != nil else { return }
+      await self.endRescue()
+    }
+    defer {
+      time.cancel()
+      rescue = nil
+    }
+    while mayRun, rescue?.isOver == false {
+      guard await isOurs() else { return false }
+      _ = await runOnce(rescues: true)
+      guard mayRun, rescue?.isOver == false else { break }
+      // Also this one may fall, on a disk that is full for example.
+      let pause = Task { _ = try? await clock.sleep(seconds: Self.busyPause) }
+      rescue?.pause = pause
+      await pause.value
+    }
+    return mayRun
+  }
+  private func endRescue() async {
+    guard rescue != nil else { return }
+    rescue?.isOver = true
+    rescue?.pause?.cancel()
+    if let daemon { _ = await endInOrder(daemon) }
   }
 
   private enum Run {
@@ -189,12 +252,12 @@ public actor Supervisor {
     case ended(DaemonExit)
   }
 
-  private func runOnce() async -> Run {
+  private func runOnce(rescues: Bool = false) async -> Run {
     // Without its record Stop would not find a process, so then it does not run.
     let unrecorded =
       "Xinu Host could not write down what it runs, which Stop needs. Is the disk full?"
     guard parts.isRecorded() else { return .refused(unrecorded) }
-    guard let daemon = try? parts.launcher.launch() else {
+    guard let daemon = try? parts.launcher.launch(rescues: rescues) else {
       return .refused("Xinu Bot could not be started.")
     }
     self.daemon = daemon

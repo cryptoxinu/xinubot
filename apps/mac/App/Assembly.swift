@@ -3,6 +3,7 @@ import DaemonHost
 import Foundation
 import HelperCore
 import Placer
+import ServiceManagement
 
 /// Puts the app together from its real parts. A lane that owns a namespace adds its handler here.
 struct Assembly {
@@ -23,6 +24,8 @@ struct Assembly {
     /// Nil for a service without a name.
     var offerService: String?
     var placer: any Placing = NoPlacer()
+    /// Whether macOS starts this app at login: the login item is allowed, and launchd has its job.
+    var startsAtLogin: @Sendable () async -> Bool = { false }
     /// Ends this app, whose build is about to be another one.
     var leave: @Sendable () async -> Void = {}
 
@@ -39,6 +42,13 @@ struct Assembly {
         PlacerClient(
           service: config.placeService, requirement: config.place.requirement, clock: SystemClock())
         ?? NoPlacer()
+      startsAtLogin = { [launchd] in
+        guard SMAppService.agent(plistName: HostConfig.agentFile).status == .enabled else {
+          return false
+        }
+        // Launchd that does not answer now is asked again by the one who puts the build in place.
+        return await launchd.isLoaded(config.agentLabel) != false
+      }
       leave = { await MainActor.run { NSApp.terminate(nil) } }
     }
   }
@@ -75,7 +85,8 @@ struct Assembly {
       .init(
         state: state, placer: outside.placer, clock: clock, version: config.version,
         bundleId: config.hostId, repository: config.repository,
-        staging: data.appending(path: "update/staging")))
+        staging: data.appending(path: "update/staging"),
+        startsAtLogin: outside.startsAtLogin))
     let service = HelperService(
       .init(
         state: state, secrets: Secrets(vault: outside.vault), mac: mac, sleep: SystemSleepBlock(),
@@ -84,9 +95,9 @@ struct Assembly {
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
         updates: desk))
     let log = DaemonLog(folder: data.appending(path: "logs"))
-    let plan = { @Sendable in
+    let plan = { @Sendable rescues in
       LaunchPlan(
-        files: files, data: data, address: monitor.addressForStart())
+        files: files, data: data, address: monitor.addressForStart(), rescues: rescues)
     }
     let core = HostCore(
       .init(
@@ -99,7 +110,9 @@ struct Assembly {
         }, notices: notices, labels: [config.agentLabel]))
     builds = BuildSwitch(
       core: core, placer: outside.placer, clock: clock, version: config.version,
-      leave: outside.leave)
+      hasWayBack: { [kept = data.appending(path: "update/kept.json")] in
+        FileManager.default.fileExists(atPath: path(kept))
+      }, leave: outside.leave)
     let builds = builds
     desk.changes { change in Task { await builds.make(change) } }
     model = HostModel(core: core, available: Set(handlers.keys))
