@@ -45,15 +45,22 @@ struct Paragraphs: View {
   let text: String
   /// How many are shown, each with a few lines. Nil shows everything.
   let limit: Int?
+  /// Hears whether any of the text is not shown.
+  var onCut: (Bool) -> Void = { _ in }
   private static let lines = 8
 
   var body: some View {
     let all = Self.split(text)
+    let isShorter = limit.map { all.count > $0 } ?? false
     VStack(alignment: .leading, spacing: Space.paragraph + Space.hair) {
       ForEach(Array(all.prefix(limit ?? all.count).enumerated()), id: \.offset) { _, part in
         Text(MarkedText.attributed(part)).lineLimit(limit == nil ? nil : Self.lines)
           .fixedSize(horizontal: false, vertical: true)
       }
+    }
+    .backgroundPreferenceValue(Text.LayoutKey.self) { layouts in
+      let isCut = isShorter || layouts.contains { $0.layout.isTruncated }
+      Color.clear.onChange(of: isCut, initial: true) { onCut(isCut) }
     }
   }
 
@@ -87,7 +94,7 @@ struct DiffView: View {
     }
 
     var body: some View {
-      Text(MarkedText.attributed(line.isEmpty ? " " : line)).font(Letters.code)
+      Text(MarkedText.attributed(line.isEmpty ? " " : line)).exactly().font(Letters.code)
         .foregroundStyle(line.hasPrefix("-") ? Tint.danger : Tint.ink)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Space.m)

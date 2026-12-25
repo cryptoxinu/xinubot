@@ -3,13 +3,17 @@ import QuickLookThumbnailing
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuSync
 
 /// What was drawn of a file. It is never shown for another one that takes its place in the same view.
 struct DrawnFile {
   var blob: Sha256?
   var image: Image?
+  /// The size of a file that is loaded only when the owner taps "Open" or "Save".
+  var tooLarge: Int?
 
   func image(of file: ShownFile) -> Image? { blob == file.blob && !file.isLost ? image : nil }
+  func size(of file: ShownFile) -> Int? { blob == file.blob ? tooLarge : nil }
 }
 
 extension View {
@@ -17,13 +21,15 @@ extension View {
   /// again when there is one.
   func draws(
     _ file: ShownFile, from stage: Stage, into drawn: Binding<DrawnFile>,
-    _ draw: @escaping () async -> Image?
+    _ draw: @escaping () async throws -> Image?
   ) -> some View {
     task(id: "\(file.blob) \(stage.host.link.isLive) \(file.isLost)") {
-      guard !file.isLost, drawn.wrappedValue.image(of: file) == nil, let image = await draw(),
-        !Task.isCancelled
-      else { return }
-      drawn.wrappedValue = DrawnFile(blob: file.blob, image: image)
+      guard !file.isLost, drawn.wrappedValue.image(of: file) == nil else { return }
+      var next = DrawnFile(blob: file.blob)
+      do { next.image = try await draw() } catch {
+        next.tooLarge = (error as? AnswerTooLarge)?.size
+      }
+      if !Task.isCancelled { drawn.wrappedValue = next }
     }
   }
 }
@@ -32,10 +38,10 @@ extension View {
 /// the app itself.
 @MainActor
 enum FirstPage {
-  static func draw(_ file: ShownFile, stage: Stage, scale: CGFloat) async -> Image? {
-    guard file.hasPages, let data = try? await stage.host.blob(file.blob),
-      let url = try? await stage.host.viewerCopy(data, named: file.name)
-    else { return nil }
+  static func draw(_ file: ShownFile, stage: Stage, scale: CGFloat) async throws -> Image? {
+    guard file.hasPages else { return nil }
+    let data = try await stage.host.unaskedBlob(file.blob)
+    let url = try await stage.host.viewerCopy(data, named: file.name)
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let request = QLThumbnailGenerator.Request(
       fileAt: url, size: CGSize(width: Size.document, height: Size.document * 2), scale: scale,

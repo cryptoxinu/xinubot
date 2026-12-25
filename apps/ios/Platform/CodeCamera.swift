@@ -1,6 +1,7 @@
 @preconcurrency import AVFoundation
 import Look
 import SwiftUI
+import XinuFeatures
 
 /// Reads QR codes with the camera and nothing else: no picture is kept, and there is no way to paste a code.
 struct CodeCamera: View {
@@ -30,10 +31,10 @@ struct CodeCamera: View {
         if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
       }
     }
-    // Inside the frame that waits for the code.
-    .padding(.horizontal, Space.xxl * 2 + Space.page)
+    .padding(.horizontal, Space.xxl)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .background(Tint.camera)
+    .preference(key: CameraRefused.self, value: true)
   }
 }
 

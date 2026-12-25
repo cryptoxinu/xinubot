@@ -22,6 +22,8 @@ public protocol StageHost: AnyObject {
   func keep(state: JSONObject, of view: ViewId) async
   /// The newest revision that the daemon told of, now and at every change.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
+  /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
+  func unaskedBlob(_ sha: Sha256) async throws -> Data
   /// A file of its own for the viewer of the system, for as long as that is open.
   func viewerCopy(_ data: Data, named name: String) async throws -> URL
   func browse(_ url: URL) async -> Bool

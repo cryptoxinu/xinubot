@@ -61,6 +61,25 @@ import XinuCompat
     #expect(act.symbol.map(Compat.symbolExists) ?? (act == .stop))
   }
 
+  /// A white page behind the camera is the worst that can lie under its words.
+  @MainActor @Test func wordsOverTheCameraAreReadable() {
+    let white = Mix(0xFF_FFFF)
+    let black = Mix(0)
+    let ground = Mix(Tint.cameraBlockInk).over(
+      black.over(white, Viewfinder.shade), Tint.cameraBlockPart)
+    #expect(white.contrast(ground) >= 4.5)
+    #expect(white.over(ground, Tint.onCameraLinePart).contrast(ground) >= 4.5)
+  }
+
+  /// The words of a message on its way: the whole bubble is pale.
+  @Test(arguments: [false, true]) func aMessageOnItsWayIsReadable(inTheDark isDark: Bool) {
+    func value(_ pair: Tint.Pair) -> Mix { Mix(isDark ? pair.dark : pair.light) }
+    let page = value(.canvas)
+    let (words, bubble) = (value(.canvas), value(.ink))
+    #expect(
+      words.over(page, Fade.waiting).contrast(bubble.over(page, Fade.waiting)) >= 4.5)
+  }
+
   /// Text has 4.5 to 1 on every ground it can lie on, in both modes.
   @Test(arguments: [false, true]) func textIsReadable(inTheDark isDark: Bool) {
     typealias Pair = Tint.Pair

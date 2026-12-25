@@ -46,7 +46,7 @@ public struct LinkSheet: View {
     .sheetLook()
   }
 
-  public static func words(_ warning: WebLink.Warning) -> LocalizedStringKey {
+  public static func words(_ warning: WebLink.Warning) -> LocalizedStringResource {
     switch warning {
     case .mixedScripts: "This name mixes alphabets. One of its letters may pass for another."
     case .otherScript: "This name uses letters outside the Latin alphabet."

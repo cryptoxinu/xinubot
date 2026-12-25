@@ -169,6 +169,8 @@ import XinuSync
     let drawn = DrawnFile(blob: file("a").blob, image: Image(systemName: "doc"))
     #expect(drawn.image(of: file("a")) != nil)
     #expect(drawn.image(of: file("b")) == nil && drawn.image(of: file("a", isLost: true)) == nil)
+    let large = DrawnFile(blob: file("a").blob, tooLarge: 60_000_000)
+    #expect(large.size(of: file("a")) == 60_000_000 && large.size(of: file("b")) == nil)
   }
 
   @Test func aSignatureNeedsALiveLink() {
@@ -219,6 +221,19 @@ import XinuSync
     static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
       EmptyView()
     }
+  }
+
+  /// Beside another device or a refusal nobody can say that it was done.
+  @Test func anApprovalWasAnswered() {
+    #expect(Words.done(Samples().card(Samples().approval(), state: .resolved)) == "Answered")
+    #expect(Words.done(Samples().card(Samples.draft(state: .discarded))) == "Discarded")
+  }
+
+  /// A file that is too large to be loaded unasked still says what it is.
+  @Test func aFileThatWaitsSaysItsSize() {
+    let file = ShownFile(FileCard(blob: "aa", name: "Harbour plans.pdf", preview: "3 pages"))
+    #expect(file.facts == "PDF · 3 pages")
+    #expect(file.waiting(31_000_000).facts == "PDF · 31 MB")
   }
 
   @Test func timesOfATripAreThoseOfThePlace() {

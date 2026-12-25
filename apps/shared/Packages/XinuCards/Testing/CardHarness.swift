@@ -99,8 +99,7 @@
       view.isBounded = false
       // The same space around it as on its own screen.
       let framed = view.padding(look.full ? Space.page : 0)
-      // A busy simulator sometimes has no surface to draw on. A card that cannot be drawn fails twice.
-      guard let image = picture(framed, look) ?? picture(framed, look) else {
+      guard let image = picture(framed, look) else {
         return ["\(fixture.name) (\(look.name)): no picture"]
       }
       var problems: [String] = []
@@ -123,28 +122,7 @@
           .dynamicTypeSize(look.size))
       renderer.proposedSize = ProposedViewSize(width: width, height: nil)
       renderer.scale = 1
-      // The first pictures of a cold simulator run out of time while it builds its shaders, and come back empty.
-      for _ in 0..<8 {
-        if let image = renderer.cgImage.flatMap(drawn) { return image }
-      }
-      return nil
-    }
-
-    /// The picture as pixels, or nil when nothing was drawn. The canvas covers all of it but for a row at the edge, which
-    /// stays clear where a height is no whole number, so the middle of a side tells.
-    private static func drawn(_ image: CGImage) -> CGImage? {
-      guard
-        let context = CGContext(
-          data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
-          bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-      else { return nil }
-      context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-      let middle = image.height / 2 * context.bytesPerRow
-      guard let pixels = context.data?.assumingMemoryBound(to: UInt8.self),
-        pixels[middle + 3] == 255
-      else { return nil }
-      return context.makeImage()
+      return renderer.whole
     }
 
     /// The canvas and nothing on it, however high. A row at the edge may be clear, so what is not opaque does not count.
@@ -285,6 +263,8 @@
         $0.finish()
       }
     }
+
+    public func unaskedBlob(_ sha: Sha256) async throws -> Data { try await blob(sha) }
 
     /// The harness never opens the viewer.
     public func viewerCopy(_ data: Data, named name: String) async throws -> URL {

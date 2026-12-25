@@ -163,5 +163,13 @@ public struct Viewfinder: View {
   private static let height: CGFloat = 380.5 / 852
   private static let arm: CGFloat = 60
   private static let stroke: CGFloat = 4
-  private static let shade = 0.45
+  static let shade = 0.45
+}
+
+extension View {
+  /// Words over the picture of the camera. They are read also over a white page in the sun.
+  public func overCamera() -> some View {
+    padding(.horizontal, Space.l).padding(.vertical, Space.m)
+      .background(Tint.cameraBlock, in: .rect(cornerRadius: Corner.card))
+  }
 }

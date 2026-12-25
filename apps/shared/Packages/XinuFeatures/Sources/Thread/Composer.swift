@@ -16,7 +16,6 @@ struct Composer: View {
   let kept: CGFloat
   let openThread: (ThreadId) -> Void
   let didSend: () -> Void
-  @State private var isFocused = false
   @State private var sent = 0
   @State private var picksPhotos = false
   @State private var picksFiles = false
@@ -87,12 +86,12 @@ struct Composer: View {
       if !model.attachments.isEmpty { files }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
-          text: $model.text, isFocused: $isFocused, label: String(localized: "Ask \(botName)"),
+          text: $model.text, label: String(localized: "Ask \(botName)"),
           maxLines: Size.fieldLines, onChange: model.edited, onSubmit: send
         )
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
-            Text("Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
+            Text(exactly: "Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
               .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
         }
@@ -117,12 +116,7 @@ struct Composer: View {
         .keyboardShortcut(".", modifiers: .command)
       }
       if model.offersSend {
-        if model.text.isEmpty, model.attachments.isEmpty, !model.canSend, Compat.isPhone {
-          // The keyboard brings the dictation of the system, so this opens it.
-          button(.dictate, "Dictate", id: "composer.dictate") { isFocused = true }
-        } else {
-          button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
-        }
+        button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
       }
     }
     .padding(.bottom, (Size.field - Size.fieldButton) / 2)

@@ -91,15 +91,16 @@ private struct ApprovalRow: View {
 
   @ViewBuilder private func act(_ approval: VerifiedApproval) -> some View {
     let content = approval.content
-    Text(ActionWords.question(content)).font(Letters.question)
+    Text(ActionWords.question(content)).exactly().font(Letters.question)
       .accessibilityAddTraits(.isHeader)
     if let place = ActionWords.place(content.target) {
-      Text(MarkedText.attributed(place.words)).font(Letters.message.medium).lineLimit(2).exactly()
+      Text(MarkedText.attributed(place.words)).font(Letters.message.medium).exactly()
+        .lineLimit(textSize.isAccessibilitySize ? nil : 2)
     }
     if let words = ActionWords.excerpt(approval.payloadText) {
       HStack(spacing: Space.m) {
         Tile(ActionWords.symbol(content), isSmall: true)
-        Text(MarkedText.attributed(words)).font(Letters.second)
+        Text(MarkedText.attributed(words)).exactly().font(Letters.second)
           .lineLimit(textSize.isAccessibilitySize ? nil : 3)
       }
       .padding(.top, Space.m)

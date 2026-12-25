@@ -13,11 +13,21 @@ public struct CodeScanner {
   }
 }
 
+/// The camera of the platform says with it that it may not look.
+public struct CameraRefused: PreferenceKey {
+  public static let defaultValue = false
+  public static func reduce(value: inout Bool, nextValue: () -> Bool) {
+    value = value || nextValue()
+  }
+}
+
 public struct PairingScreen: View {
   private let pairing: Pairing
   private let scanner: CodeScanner
   private let close: () -> Void
   private let remove: () -> Void
+  /// Then the camera says what helps, and there is no code to look for.
+  @State private var isRefused = false
   @Environment(\.colorScheme) private var scheme
 
   /// `remove` ends the present pairing with everything it left on this device.
@@ -36,7 +46,7 @@ public struct PairingScreen: View {
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .animation(Motion.calm(Motion.settle), value: pairing.step)
       .safeAreaBar(edge: .top, spacing: 0) {
-        HeaderBar {
+        HeaderBar(isOverPicture: pairing.step == .scan) {
           RoundButton(
             "Cancel", pairing.step == .scan ? "xmark" : "chevron.left", id: "pairing.cancel",
             action: close)
@@ -53,7 +63,7 @@ public struct PairingScreen: View {
 
   @ViewBuilder private var step: some View {
     switch pairing.step {
-    case .scan: hint
+    case .scan: if isRefused { Color.clear } else { hint }
     case .claiming:
       Steps {
         Hero(.app, state: .working, title: Text("Checking that this is your Mac"))
@@ -87,9 +97,12 @@ public struct PairingScreen: View {
       scanner.view { text in
         Task { await pairing.scanned(text, deviceName: Compat.deviceName) }
       }
-      .accessibilityLabel("Camera, looking for the code")
-      Viewfinder()
+      .onPreferenceChange(CameraRefused.self) { isRefused = $0 }
+      if !isRefused {
+        Viewfinder().accessibilityElement().accessibilityLabel("Camera, looking for the code")
+      }
     }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.scan")
   }
 
   private var hint: some View {
@@ -99,12 +112,11 @@ public struct PairingScreen: View {
           .accessibilityAddTraits(.isHeader)
         Text("Xinu Host › Pair a phone").font(Letters.message).foregroundStyle(Tint.onCameraLine)
       }
-      .multilineTextAlignment(.center).padding(.horizontal, Space.xl)
+      .multilineTextAlignment(.center).overCamera().padding(.horizontal, Space.xl)
       .frame(maxWidth: .infinity)
     }
     .ignoresSafeArea()
     .allowsHitTesting(false)
-    .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.scan")
   }
 
   private func match(_ digits: String) -> some View {

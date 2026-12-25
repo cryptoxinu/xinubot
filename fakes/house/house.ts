@@ -60,6 +60,7 @@ export async function simulatedHouse({ keep }: { keep?: string } = {}): Promise<
   const devices: MatterDevice[] = [];
   const others = announcer(hub);
   let count = 0;
+  let closed: Promise<void> | null = null;
   const device: SimulatedHouse['device'] = async (name, o = {}) => {
     // Counted before it is made: two that are made at once are two, with a code of its own each.
     const nth = ++count;
@@ -101,7 +102,11 @@ export async function simulatedHouse({ keep }: { keep?: string } = {}): Promise<
       await made.node.start();
       return made;
     },
-    async close() {
+    close: () => (closed ??= end()),
+  };
+
+  async function end(): Promise<void> {
+    try {
       await Promise.all(devices.map((d) => d.close()));
       const all = devices.map((d, i) => [
         String(i + 1),
@@ -109,8 +114,10 @@ export async function simulatedHouse({ keep }: { keep?: string } = {}): Promise<
       ]);
       if (keep !== undefined)
         writeFileSync(keep, toJson(Object.fromEntries(all) as SupportedStorageTypes), { mode: 0o600 });
+    } finally {
+      // Also when a device does not end well: a socket that stays open keeps its program from ending.
       await others.close();
       await hub.close();
-    },
-  };
+    }
+  }
 }

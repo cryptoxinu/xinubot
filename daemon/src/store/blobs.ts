@@ -273,7 +273,17 @@ export class FileBlobStore implements BlobStore {
    */
   async sweep(olderThanMs: number): Promise<number> {
     for (const sha256 of this.#unnamed.keys()) this.#finish(sha256);
-    const before = this.#clock.now() - olderThanMs;
+    const now = this.#clock.now();
+    const before = now - olderThanMs;
+    // Of a clock that was ahead: its day begins now, or it would stay until that time has come.
+    this.#store().tx((t) => {
+      openOf(t)
+        .db.prepare(
+          `UPDATE blobs SET created_at = min(created_at, ?1), let_go_at = min(let_go_at, ?1)
+           WHERE refs = 0 AND (created_at > ?1 OR let_go_at > ?1)`,
+        )
+        .run([now]);
+    });
     let gone = 0;
     for (let last = SLICE; last === SLICE; gone += last) {
       last = this.#sweepRows(before);

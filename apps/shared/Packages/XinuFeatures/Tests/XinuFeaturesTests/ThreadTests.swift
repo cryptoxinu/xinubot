@@ -259,6 +259,38 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     #expect(model.problem != nil)
   }
 
+  /// The store is asked what it holds, and before its answer is there the next key comes and is saved.
+  @Test func aLateAnswerOfTheStoreTakesNoKeyAway() async throws {
+    let (_, workspace) = try await open()
+    let id = try #require(try await first("poppy", workspace))
+    let model = ThreadModel(id, workspace: workspace)
+    let store = workspace.store
+    let (answers, answer) = AsyncStream<Void>.makeStream()
+    var (isHeld, held) = (false, 0)
+    model.readComposer = {
+      let composer = try await store.composer(id)
+      guard isHeld, !composer.dirty, composer.text.text == "message" else { return composer }
+      (isHeld, held) = (false, held + 1)
+      for await _ in answers { break }
+      return composer
+    }
+    let follow = running(model)
+    defer { follow.cancel() }
+    try await eventually("loaded") { model.isLoaded }
+    isHeld = true
+    model.text = "message"
+    try await eventually("the store answers what was typed until now") { held == 1 }
+    model.text = "message "
+    try await eventually("the key is saved") {
+      try await store.composer(id).text.text == "message "
+    }
+    answer.yield()
+    for _ in 0..<200 {
+      await Task.yield()
+      try #require(model.text == "message ")
+    }
+  }
+
   // MARK: What was typed before
 
   private func typed(_ text: String) -> UnsentText {

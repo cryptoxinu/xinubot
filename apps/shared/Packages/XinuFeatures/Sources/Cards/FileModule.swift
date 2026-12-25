@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import XinuCards
 import XinuProtocol
+import XinuSync
 
 public enum FileModule: CardModule {
   public static let kind = CardKind.file
@@ -31,10 +32,13 @@ public enum FileModule: CardModule {
 struct FileView: View {
   let file: ShownFile
   let stage: Stage
+  /// A picture is shown as itself by who holds this view, so its page is not drawn too.
+  var hasPage = true
   @State private var drawn = DrawnFile()
   @Environment(\.displayScale) private var displayScale
 
   var body: some View {
+    let file = drawn.size(of: file).map(file.waiting) ?? file
     Group {
       if let page = drawn.image(of: file) {
         PagePreview(page: page) { FileRow(file: file, stage: stage) }
@@ -44,7 +48,7 @@ struct FileView: View {
       }
     }
     .draws(file, from: stage, into: $drawn) {
-      await FirstPage.draw(file, stage: stage, scale: displayScale)
+      hasPage ? try await FirstPage.draw(file, stage: stage, scale: displayScale) : nil
     }
   }
 }
@@ -85,6 +89,13 @@ struct ShownFile: Sendable, Equatable {
   init(_ signed: SignedAttachment) {
     self.init(name: signed.name, blob: signed.sha256, size: signed.size)
     isSigned = true
+  }
+
+  /// Too large to be loaded unasked. Its size says why there is no page, and what a tap costs.
+  func waiting(_ size: Int) -> Self {
+    var file = self
+    (file.size, file.note) = (size, nil)
+    return file
   }
 
   private var type: UTType? { UTType(filenameExtension: (name as NSString).pathExtension) }
@@ -146,7 +157,7 @@ struct FileRow: View {
   var body: some View {
     HStack(spacing: Space.m) {
       FileWords(
-        MarkedText.attributed(file.title), name: file.name, line: file.facts,
+        MarkedText.attributed(file.title), name: file.name, line: MarkedText.attributed(file.facts),
         isWhole: file.isSigned)
       if file.isLost {
         EmptyView()

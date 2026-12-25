@@ -22,7 +22,7 @@ struct BotRow: View {
           VStack(alignment: .leading, spacing: Space.hair) {
             name
             time
-            LineOfBot(line: line).lineLimit(2)
+            LineOfBot(line: line, lines: 2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -31,7 +31,7 @@ struct BotRow: View {
               name.frame(maxWidth: .infinity, alignment: .leading)
               time
             }
-            LineOfBot(line: line).lineLimit(1)
+            LineOfBot(line: line)
           }
         }
       }
@@ -103,9 +103,10 @@ struct PinnedBot: View {
         VStack(spacing: Space.xs) {
           Text(verbatim: entry.face.name).font(Letters.small.medium).foregroundStyle(Tint.ink)
             .minimumScaleFactor(textSize.isAccessibilitySize ? Fade.shrinkName : 1)
-          LineOfBot(line: line, font: Letters.caption)
+            .lineLimit(lines).exactly()
+          LineOfBot(line: line, font: Letters.caption, lines: lines)
         }
-        .lineLimit(textSize > .large ? 2 : 1).multilineTextAlignment(.center)
+        .multilineTextAlignment(.center)
       }
       .frame(maxWidth: .infinity)
       .contentShape(.rect)
@@ -113,16 +114,22 @@ struct PinnedBot: View {
     .buttonStyle(RowStyle())
     .botLabel(entry, state: state, line: line, time: nil)
   }
+
+  private var lines: Int { textSize > .large ? 2 : 1 }
 }
 
 private struct LineOfBot: View {
   let line: RosterModel.Line
   var font = Letters.second
+  var lines = 1
 
   var body: some View {
-    Text(verbatim: line.words)
+    Text(verbatim: line.words).exactly()
       .font(line.rank == .needs ? font.semibold : font)
       .foregroundStyle(line.rank == .plain ? Tint.text2 : Tint.ink)
+      // What needs the owner gets a second line, and what an address stands in as many as it takes.
+      .lineLimit(line.isWhole ? nil : line.rank == .needs ? max(lines, 2) : lines)
+      .fixedSize(horizontal: false, vertical: line.isWhole)
       .contentTransition(.opacity)
   }
 }

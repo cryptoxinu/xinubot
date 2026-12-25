@@ -298,6 +298,21 @@ private func notice(
     #expect(Words.disabled(.answer(.init(action: "ack")), CardStatus(link: .noInternet)) == nil)
   }
 
+  /// The card does not say how the owner decided, and what was refused was not done.
+  @Test func whatWasAskedIsAnsweredAndNeverDone() throws {
+    let samples: [CardRecord.Body] = [
+      .question(QuestionCard(prompt: "Shall I?", options: ["Yes", "No"], allowFreeText: false)),
+      .signIn(SignInCard(accountId: "me@example.com", reason: "expired")),
+      .grantRenewal(GrantRenewalCard(grants: [], dueAt: 0)),
+    ]
+    for body in samples {
+      var card = notice(state: .resolved)
+      card.body = body
+      #expect(Words.done(card) == "Answered")
+    }
+    #expect(Words.done(notice(state: .resolved)) == "Done")
+  }
+
   @Test func theHarnessFindsFaultsAndPassesGoodCards() {
     let fixtures = [
       CardHarness.Fixture("short", notice()),
