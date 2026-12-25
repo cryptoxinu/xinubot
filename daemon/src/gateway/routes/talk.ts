@@ -70,11 +70,9 @@ export function mountTalk(p: Parts): void {
       return { status: 202, response, blind: isBlind(taken) };
     },
     after(r, c) {
-      const { store } = h();
       const engine = h().port('engine');
-      if (!r.stops) engine.notify(r.threadId);
-      else if (store.readTx((t) => visibleRun(t, r.runId, c.deviceId)).active)
-        engine.cancel(r.runId, c.deviceId);
+      if (r.stops) engine.cancel(r.runId, c.deviceId);
+      else engine.notify(r.threadId);
     },
     present: (_, { messageId, runId, seq }) => ({ messageId, runId, seq }),
   });
@@ -96,7 +94,8 @@ export function mountTalk(p: Parts): void {
       const runId = params['id'] ?? '';
       const threadId = steered(t, runId, c.deviceId);
       const accepted = words.accept(t, c, { clientOpId: body.clientOpId, threadId }, taken);
-      const response = { ...accepted, runId, threadId, stops: false };
+      // One that another run began leaves it to the next run, which the client is then told of.
+      const response = { ...accepted, threadId, stops: false };
       return { status: 202, response, blind: isBlind(taken) };
     },
     after: (r) => h().port('engine').steer(r.runId, r.messageId),
@@ -110,9 +109,8 @@ export function mountTalk(p: Parts): void {
       return { status: 202, response: { runId } };
     },
     after(r, c) {
-      const { store } = h();
-      if (!store.readTx((t) => visibleRun(t, r.runId, c.deviceId)).active) return;
-      h().port('engine').cancel(r.runId, c.deviceId);
+      const engine = h().port('engine');
+      if (engine.underWay(r.runId)) engine.cancel(r.runId, c.deviceId);
     },
   });
 }

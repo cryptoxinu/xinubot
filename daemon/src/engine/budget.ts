@@ -7,6 +7,7 @@ import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { putNotice } from './health.ts';
+import { isBelow, isNews } from './links.ts';
 import { findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
@@ -33,7 +34,15 @@ export interface Limit {
   ceiling: number;
   /** Of a limit of one run: what is told of it stays with those who may see that thread (R-127). */
   threadId?: string;
+  /** What a run below another one was given: that one hears of its end, and the owner is not asked to raise it. */
+  isPart?: boolean;
 }
+
+/** What this run may spend: what it was given, or what the owner has raised that to. */
+export const runLimit = (r: Reader, run: Run): number =>
+  Math.max(run.budgetMicro, ceilingOf(r, `run:${run.id}`) ?? 0);
+const above = (r: Reader, run: Run): Run | null =>
+  run.id === run.rootId || run.parentId === undefined ? null : findRun(r, run.parentId);
 
 /** The limits of the whole system, as far as the owner has set them. */
 export function systemLimits(r: Reader, day: Period, month: Period): Limit[] {
@@ -74,15 +83,12 @@ export class Budgets implements Budget {
   #limits(r: Reader, run: Run, at: number, quiet = false): Limit[] {
     const { day, month } = this.#periods(r, at);
     const found: Limit[] = [];
-    for (
-      let up: Run | null = quiet ? null : run;
-      up !== null;
-      up = up.parentId === undefined ? null : findRun(r, up.parentId)
-    ) {
-      const raised = ceilingOf(r, `run:${up.id}`);
+    for (let up: Run | null = quiet ? null : run; up !== null; up = above(r, up)) {
+      // What tells of an end has nothing of its own: it goes on with the money of its root.
+      if (isNews(up)) continue;
       found.push({
-        ...{ name: 'run', scope: `run:${up.id}`, money: ofTree(up.id) },
-        ...{ ceiling: Math.max(up.budgetMicro, raised ?? 0), threadId: up.threadId },
+        ...{ name: 'run', scope: `run:${up.id}`, money: ofTree(up.id), ceiling: runLimit(r, up) },
+        ...{ threadId: up.threadId, ...(isBelow(up) ? { isPart: true } : {}) },
       });
     }
     const root = readRun(r, run.rootId);
@@ -133,6 +139,7 @@ export class Budgets implements Budget {
       const refused = {
         ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
+        ...(l.isPart === undefined ? {} : { isPart: true }),
       };
       const most = quiet && !isUnattended(l.name) ? l.ceiling * (1 - LEFT_BY_QUIET) : l.ceiling;
       if (now + amount > most) return refused;
@@ -366,13 +373,13 @@ export class Budgets implements Budget {
   #warn(t: Tx, run: Run, quiet: boolean): void {
     for (const l of this.#limits(t, run, this.#e.clock.now(), quiet)) {
       const now = spent(t, l.money);
-      if (l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
+      if (l.isPart === true || l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
     }
   }
 
   #reached(t: Tx, run: Run, no: Refused): void {
-    if (!this.#tell(t, 'budget.reached', no)) return;
+    if (no.isPart === true || !this.#tell(t, 'budget.reached', no)) return;
     const what = WORDS[no.limit];
     const actions: NoticeAction[] = no.scope.startsWith(UNREAD) ? ['ack'] : ['raise', 'ack'];
     putNotice(t, {
@@ -441,7 +448,7 @@ export function credit(
   };
 }
 
-type Refused = Refusal & Pick<Limit, 'scope' | 'threadId'>;
+type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'isPart'>;
 const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';
