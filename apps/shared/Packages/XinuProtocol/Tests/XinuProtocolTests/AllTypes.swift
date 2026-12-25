@@ -613,6 +613,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "LossItem": LossItem.self,
   "LossList": LossList.self,
   "BackupConfigureParams": BackupConfigureParams.self,
+  "BackupLetGoParams": BackupLetGoParams.self,
+  "RestoreDrillParams": RestoreDrillParams.self,
   "BackupKeepParams": BackupKeepParams.self,
   "RecipeVoice": RecipeVoice.self,
   "RecipeLook": RecipeLook.self,
