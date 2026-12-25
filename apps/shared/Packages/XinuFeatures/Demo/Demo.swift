@@ -70,13 +70,15 @@
       public static let goesAway = Trouble(rawValue: 512)
       /// The first list never comes, as over a very slow line.
       public static let slowList = Trouble(rawValue: 1024)
+      /// Another device is let in while the app is open.
+      public static let newDevice = Trouble(rawValue: 2048)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
-        "slow-list": .slowList,
+        "slow-list": .slowList, "new-device": .newDevice,
       ]
 
       public init(_ text: String) {
@@ -157,6 +159,16 @@
             try? await Task.sleep(for: .milliseconds(700))
             daemon.unreachable = .hostSilent
             daemon.cut()
+          }
+        }
+        if trouble.contains(.newDevice) {
+          Task {
+            // Whoever is there at the first look is no news.
+            while !daemon.seen.contains(where: { $0.path == "/devices" }) {
+              try? await Task.sleep(for: .milliseconds(20))
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            daemon.enrol(other: "dev_kitchen", name: "Kitchen iPhone")
           }
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]

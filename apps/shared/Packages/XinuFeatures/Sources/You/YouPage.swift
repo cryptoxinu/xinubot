@@ -42,7 +42,7 @@ struct YouPage: View {
 
   private var needs: String {
     switch roster.needsCount {
-    case 0: "Nothing waits"
+    case 0: workspace.newDevices.isEmpty ? "Nothing waits" : "A new device was added"
     case 1: "1 thing waits"
     case let count: "\(count) things wait"
     }

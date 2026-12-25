@@ -22,6 +22,8 @@ public struct Identity: Codable, Sendable, Equatable {
   public var previews: Bool?
   /// The other devices that the owner knows about. Nil until this one looked for the first time.
   public var knownDevices: [DeviceId]?
+  /// When the others came, until the owner says whether they know them.
+  public var arrivals: [DeviceId: Millis]?
   /// The pairing before a restore of the Mac, until its store goes on under this one.
   public var formerPairing: PairingId?
 

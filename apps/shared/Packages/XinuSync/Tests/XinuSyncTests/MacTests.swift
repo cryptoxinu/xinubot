@@ -90,11 +90,16 @@ import XinuStore
 
     await daemon.enrol(other: "dev_3", name: "Another phone")
     try await eventually("asked") { workspace.newDevices.map(\.id) == ["dev_3"] }
+    let came = try #require(workspace.arrival(of: "dev_3"))
+    #expect(abs(came.timeIntervalSinceNow) < 60)
+    #expect(workspace.arrival(of: "dev_2") == nil)
     await workspace.close()
     let again = try await device.relaunched().open()
     try await eventually("asked again") { again.newDevices.map(\.id) == ["dev_3"] }
+    #expect(again.arrival(of: "dev_3") == came)
     try again.know("dev_3")
     #expect(again.newDevices.isEmpty)
+    #expect(try device.identities.identity()?.arrivals == [:])
     await again.checkDevices()
     #expect(again.newDevices.isEmpty)
   }

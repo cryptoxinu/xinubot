@@ -76,6 +76,9 @@ extension Workspace {
     }
   }
 
+  /// When a new device came. Nil when this one only found it in the list.
+  public func arrival(of device: DeviceId) -> Date? { arrivals[device].map(Date.init(millis:)) }
+
   /// "It was me", or it is gone.
   public func know(_ id: DeviceId) throws {
     try remember((knownDevices ?? []) + [id])

@@ -25,7 +25,13 @@ struct InboxScreen: View {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
           if model.workspace.link == .paused { paused }
-          if cards.isEmpty, textSize.isAccessibilitySize {
+          ForEach(newDevices, id: \.id) { device in
+            newDevice(device)
+            if device.id != newDevices.last?.id || !cards.isEmpty {
+              Hairline().padding(.horizontal, Space.page)
+            }
+          }
+          if isQuiet, textSize.isAccessibilitySize {
             nothing.padding(.top, Space.l)
             if !model.earlier.isEmpty { earlier }
           }
@@ -33,14 +39,14 @@ struct InboxScreen: View {
             block(card)
             if card.id != cards.last?.id { Hairline().padding(.horizontal, Space.page) }
           }
-          if !cards.isEmpty, !model.earlier.isEmpty { earlier.padding(.top, Space.xl) }
+          if !isQuiet, !model.earlier.isEmpty { earlier.padding(.top, Space.xl) }
         }
         .padding(.top, -Space.s).padding(.bottom, Space.xxl)
       }
       .swipeActionsContainer()
     }
     .overlay {
-      if cards.isEmpty, !textSize.isAccessibilitySize {
+      if isQuiet, !textSize.isAccessibilitySize {
         VStack(spacing: 0) {
           nothing.padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
             .frame(maxHeight: .infinity)
@@ -77,6 +83,8 @@ struct InboxScreen: View {
   }
 
   private var cards: [CardRecord] { model.needs }
+  private var newDevices: [DeviceRecord] { model.workspace.newDevices }
+  private var isQuiet: Bool { cards.isEmpty && newDevices.isEmpty }
 
   /// The page says "Paused" when the Mac says so, and not before. Without a connection there is no button: a tap that
   /// waits would be a promise.
@@ -118,6 +126,25 @@ struct InboxScreen: View {
   }
 
   // MARK: One thing
+
+  /// No bot asks about it, so it is no card. The answer stands on the page of the devices.
+  private func newDevice(_ device: DeviceRecord) -> some View {
+    Button {
+      go(.device)
+    } label: {
+      ListRow(
+        Text(MarkedText.attributed(device.name)), line: Text("New device. Was this you?")
+      ) {
+        Tile(device.kind == .phone ? "iphone" : "display")
+      } end: {
+        if let time = model.workspace.arrival(of: device.id) {
+          Text(verbatim: Words.when(time, now: model.workspace.now()))
+        }
+      }
+    }
+    .buttonStyle(RowStyle())
+    .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.newdevice")
+  }
 
   @ViewBuilder private func block(_ card: CardRecord) -> some View {
     let bot = model.face(of: card.threadId)

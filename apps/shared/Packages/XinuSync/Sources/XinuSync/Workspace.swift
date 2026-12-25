@@ -64,6 +64,7 @@ public final class Workspace {
   public private(set) var auditNote: AuditNote?
   /// Devices that came since this one looked last, until the owner says whether they know them.
   public internal(set) var newDevices: [DeviceRecord] = []
+  var arrivals: [DeviceId: Millis]
   @ObservationIgnored private let session: any SessionGuard
   @ObservationIgnored private let links: any LinkOpener
   @ObservationIgnored private let clock: any Clock<Duration>
@@ -88,6 +89,7 @@ public final class Workspace {
       notifier: platform.notifier,
       showsWords: { (try? identities.identity())??.previews == true })
     auditNote = identity.auditNote
+    arrivals = identity.arrivals ?? [:]
     session = platform.session
     links = platform.links
     notices = platform.notifier
@@ -116,6 +118,8 @@ public final class Workspace {
       let threads = (try? await store.threadsWithUnsentText()) ?? []
       await ownerState?.resume(threads)
     }
+    // It is told once, also to an app that was only woken.
+    news.onArrival = { [weak self] in self?.note($0, cameAt: $1) }
     if isInFront {
       await engine.whenLive { [weak self] in await self?.registerForPush() }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
@@ -252,7 +256,22 @@ public final class Workspace {
   }
 
   var knownDevices: [DeviceId]? { get throws { try identities.identity()?.knownDevices } }
-  func remember(_ devices: [DeviceId]) throws { try change { $0.knownDevices = devices } }
+  func remember(_ devices: [DeviceId]) throws {
+    let left = arrivals.filter { !devices.contains($0.key) }
+    try change {
+      $0.knownDevices = devices
+      $0.arrivals = left
+    }
+    arrivals = left
+  }
+
+  /// Nothing is asked about a device that the owner knows, as when it comes with new keys.
+  private func note(_ device: DeviceId, cameAt time: Millis) {
+    guard (try? knownDevices)?.contains(device) != true else { return }
+    arrivals[device] = time
+    // When this cannot be kept, the row stands there without its time after the next start.
+    try? change { $0.arrivals = arrivals }
+  }
 
   // MARK: The log
 

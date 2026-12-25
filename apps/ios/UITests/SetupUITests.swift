@@ -103,6 +103,23 @@ final class SetupUITests: DemoCase {
     XCTAssertEqual(fact("faces"), 1)
   }
 
+  /// A device that somebody let in is told also before the first talk, where no card can stand.
+  func testANewDevice() {
+    start("empty", trouble: "new-device")
+    see("alarm.newdevice")
+    tap("roster.you")
+    tap("you.needs")
+    see("inbox.newdevice")
+    picture("inbox-newdevice")
+    tap("inbox.newdevice")
+    see("newdevice.remove")
+    tap("newdevice.know")
+    isGone("newdevice")
+    tap("header.back")
+    isGone("inbox.newdevice")
+    seeText("Your bots will ask here when something does.")
+  }
+
   func testWhatIsSpent() {
     start("talks")
     touch("roster.you")

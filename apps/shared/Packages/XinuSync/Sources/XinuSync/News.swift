@@ -10,6 +10,7 @@ public final class News {
   /// Permissions, and changes that wait for a signature.
   public private(set) var rules = 0
   @ObservationIgnored var onDevices: (() -> Void)?
+  @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
   func take(_ events: [EventFrame]) {
     for event in events {
@@ -17,7 +18,10 @@ public final class News {
       case .healthChanged: health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
       case .grantChanged, .proposalCreated, .proposalResolved, .homeChanged: rules += 1
-      case .deviceChanged, .deviceEnrolled: onDevices?()
+      case .deviceChanged: onDevices?()
+      case .deviceEnrolled(let new):
+        onArrival?(new.device.id, event.at)
+        onDevices?()
       default: break
       }
     }
