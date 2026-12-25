@@ -6763,6 +6763,32 @@ said no. Settled:
 
 Tests: `under_question.*`, `newcomer.purge`, `named.*`, `disowned.*`, `house.disowned`, `forget.not_me`.
 
+**R-541. While the owner is still asked about a device, none of its words and none of its signatures allows anything.**
+Sharpens R-530, whose table let such a device sign a yes, a rule or a higher limit that the tap took back later. By
+then the mail was sent. Settled:
+
+1. A yes to a card or a proposal, a rule, a limit and every other signed act of such a device are refused with
+   `policy_blocked`, `details.reason` `not_yours_yet` and the line that names where the owner answers: "First say on
+   your other device that this Mac is yours. Open “Needs you” on your phone". Its "no" and its stop count, as they only
+   make things safer. The check stands where a signature is looked at (`requireTheirs`), so no route can forget it.
+   Only the offer of a further device may carry its signature: that one is asked about as well.
+2. Xinu Host holds the same: a key that another device enrolled signs nothing there until `system.device_vouched`.
+3. A secret that is there is not replaced by it. A new one waits aside at Xinu Host, where no operation reads it, comes
+   into use with "It was me", and is deleted with "This was not me".
+4. A run that has heard such a device, by a message or an answer on a card, asks before each effect outside, whatever
+   the owner has allowed without asking (`device_cap`), as runs from a command line do (R-264). Reading, thinking and
+   answering in the talk go on. Of a device that was never the owner's this stays so until the chat is reset.
+5. The question reaches the owner without a talk: it opens the first one with the primary bot. A device that was paired
+   at Xinu Host is held up by nothing, but what it does while its question is open is noted for the card like the rest.
+6. "This was not me" outlives the database. Its line in the ledger names every device of that tap, and an older copy or a
+   restored set does the whole tap again. An open question passes to the device that is paired next when none of those
+   that were asked is left.
+7. It does not hold against a daemon that is taken over: that one could say `device_vouched` itself, and Xinu Host then
+   trusts a key that the owner's own device had signed in. What the owner never let in counts there in no case.
+
+Tests: `unanswered.*`, `again.*`, `newcomer.no_thread`, `newcomer.no_talk`, `newcomer.passed_on`, `named.paired`,
+`ledger.not_me`, `proposal.not_yours_yet`, and in HelperCore `device-enrol`, `secrets` and `policy-rules`.
+
 **R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of
 the environment of another program with the rules of the shell (LK-10). Measured on macOS 27.3 (26C62, Apple silicon):
 
