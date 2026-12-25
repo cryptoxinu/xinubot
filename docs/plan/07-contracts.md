@@ -821,6 +821,8 @@ interface ConnectionView { id: string; service: string; space: string; label: st
   deadlines: { kind: 'choice' | 'consent' | 'code' | 'sign_in' | 'grant'; at: number }[];
   lastSync?: number; bots: string[]; can: { reads: string[]; asks: string[] }; canAdd?: string[];
   pendingId?: string;      // the change of the rules that waits for the owner's signature, a connector's (L28a)
+  leadsTo?: string;        // reason 'moved': the host that the address sends on to; nothing went there
+  address?: string;        // of a server that never worked, so that the owner can put it right; none when it holds a secret
   settings?: string;       // the key of its rules in GET /policy, such as mcp:tasks
   own?: ServiceView;       // what this row is, when no service of the list describes it
   parts?: { id: string; service: string; name: string; words: string; paused: boolean; reason?: string }[] }
@@ -1886,10 +1888,12 @@ Each is added to the schema by its lane, not before.
 | `McpHub.directory(() => readonly Listed[])` | L36b, in `wire` | The services of our own list. `Listed` is `{entry, group, signIn: 'oauth' or 'key', server, aliases?, note?, can?, keyPage?, removeBy?, signInLasts?}`; the service id of the row is the id of the entry. An issuer that differs from the entry's is `issuer_changed`, and no other address is tried |
 | `ConnectionSource.begin(definition, {service, space, label?})` | L36a | What was pasted, read before the row is made; null for a service of our own list. Gives `config`, `made(t, a)` and `undo()` |
 | `ConnectionDescriptor.waits(r, a)`, `settings(a)`, `revoke(a, c, registration)` | L36a | The change that waits; the key of the rules; the end of an access, with the registration of this program for a service that wants to see it |
-| `PolicyChanges.offer(t, about, items)`, `offered(r, about)` | L06 | One change for each thing, renewed when what it says changes and taken away with an empty list. "Not now" holds for a day |
+| `PolicyChanges.offer(t, about, items, account?)`, `offered(r, about)` | L06 | One change for each thing, renewed when what it says changes and taken away with an empty list. "Not now" holds for a day. Of those that are out of date the last alone is kept. `account`: whose words stand in it, so that they go with "Also forget what was read there" |
+| `ServerTools.sourceOf(r, name)`, `wordsOf(r, ref)`; `ServerWords` | L06, given by L28a | How the labels name what a server has told, `<account>/<server>/<binding>`; and what the owner is shown of it: label, host, who is signed in, `listed` |
+| `ConnectionReason`: `no_server`, `moved`, `bad_answer`, `folder_closed`, `files_changed`, `interrupted` | L36a | Why a server that was added does not work. `next` is left out when there is nothing to sign or type |
 | `ChangeRule.words(r, item, all)` | L06 | Lines that stand indented below the item, in the text that is signed |
 | `ToolWait {needs: 'sign_in', accountId}` | L05 | A call that waits for the sign-in of one account and goes on with it |
-| `connector_changed.<server>`, `connector_stopped.<server>`, `connector_files_changed.<server>` | cards of kind `notice` | The app finds the connector by the code. One is open at a time, and at most one a day is made |
+| `connector_changed.<server>`, `connector_stopped.<server>`, `connector_files_changed.<server>`, `connector_restless.<server>` | cards of kind `notice` | The app finds the connector by the code. One is open at a time, and at most one a day is made; each pause of a restless one is told |
 
 ## 14. Installations on one host
 
