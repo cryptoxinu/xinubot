@@ -396,6 +396,32 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
   }
 
+  /// At the start of the app the sheet is there before the way to the Mac is.
+  @Test func aChangeOfTheRulesWaitsForTheLink() async throws {
+    let (demo, workspace) = try await open(.empty)
+    await demo.daemon.turn {
+      $0.unreachable = .noInternet
+      $0.cut()
+    }
+    try await eventually("the link is gone") { !workspace.link.isLive }
+    let model = SigningModel(
+      SigningItem(request: .owner(Samples.rules), card: nil), workspace: workspace
+    ) {}
+    await model.load()
+    guard case .loading = model.content else {
+      Issue.record("it gave up without a link")
+      return
+    }
+    await demo.daemon.turn { $0.unreachable = nil }
+    try await eventually("the link is back") { workspace.link.isLive }
+    await model.linkChanged()
+    guard case .owner(_, let change?, _) = model.content else {
+      Issue.record("it does not show the change")
+      return
+    }
+    #expect(change == Samples.diff)
+  }
+
   @Test func automationsAreNamedWithTheirDigests() {
     let items = [
       AutomationRef(

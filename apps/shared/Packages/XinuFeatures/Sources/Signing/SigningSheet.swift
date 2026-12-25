@@ -48,6 +48,7 @@ struct SigningSheet: View {
     .tint(Tint.ink)
     .interactiveDismissDisabled(model.isSigning)
     .task { await model.run() }
+    .task(id: workspace.link.isLive) { await model.linkChanged() }
     #if DEBUG
       .onChange(of: model.approval != nil, initial: true) { _, isThere in
         guard isThere, opensAtStart?.hasSuffix(".always") == true else { return }

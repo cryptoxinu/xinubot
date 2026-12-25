@@ -46,6 +46,8 @@ final class SigningModel {
   /// The card as it is shown, and as the store has it now.
   @ObservationIgnored private var card: CardRecord?
   @ObservationIgnored private var newest: CardRecord??
+  /// What gets signed is read from the Mac, and there was no way to it.
+  @ObservationIgnored private var waitsForLink = false
 
   init(_ item: SigningItem, workspace: Workspace, close: @escaping () -> Void) {
     self.item = item
@@ -143,6 +145,13 @@ final class SigningModel {
     }
   }
 
+  /// A sheet can be open before the way to the Mac is, as at the start of the app. What it could not read it reads now.
+  func linkChanged() async {
+    guard waitsForLink, workspace.link.isLive else { return }
+    waitsForLink = false
+    await load()
+  }
+
   /// The change that a suggestion makes, only when it is the one whose digest gets signed.
   private func change(of body: OwnerBody) -> String? {
     guard case .proposal(let proposal) = body, case .proposal(let card)? = card?.body,
@@ -153,6 +162,7 @@ final class SigningModel {
 
   /// A change of the rules as the daemon has it now, only when its text is the one whose digest gets signed.
   private func showChange(_ policy: OwnerPolicy) async {
+    let wasLive = workspace.link.isLive
     do {
       let all = try await workspace.policy().pending
       guard let change = all.first(where: { $0.pendingId == policy.pendingId }) else {
@@ -164,7 +174,14 @@ final class SigningModel {
       let text = ChangeText(change, digest: policy.diffDigest)
       let isConnector = text?.parts.contains { ConnectorKey($0.item) != nil } == true
       show(.owner(.policy(policy), change: change.diff, connector: isConnector ? text : nil))
-    } catch { refuse(Words.problem(error)) }
+    } catch {
+      guard workspace.link.isLive else {
+        waitsForLink = true
+        return
+      }
+      // The way came while it was asked, and nobody will say so again.
+      if wasLive { refuse(Words.problem(error)) } else { await showChange(policy) }
+    }
   }
 
   // MARK: Reading
