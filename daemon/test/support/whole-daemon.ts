@@ -1,3 +1,4 @@
+import './not-the-owners.ts';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';

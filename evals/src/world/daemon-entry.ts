@@ -3,6 +3,7 @@
  * parts. It is a program of its own, so nothing here can come into what the owner runs. The test talks to it over the
  * channel that Node gives a child, for what no owner can do: move the time, and start a run that no message began.
  */
+import '../../../daemon/test/support/not-the-owners.ts';
 import { strays } from '../../../daemon/test/support/no-network.ts';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';

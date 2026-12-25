@@ -54,6 +54,9 @@ export function withoutTests(files: readonly string[], ran: readonly string[]): 
   return [...new Set(files.map(owner))].filter((p) => !seen.has(p));
 }
 
+/** Refuses every test the folders and the Trash of whoever runs it. */
+const GUARD = join(ROOT, 'daemon/test/support/not-the-owners.ts');
+
 /** Runs the files with an empty temporary directory of their own; anything left in it is a failure. */
 export function runTests(
   root: string,
@@ -80,7 +83,15 @@ export function runTests(
           `--test-reporter-destination=${ran}`,
         ],
       ];
-      const all = ['--test', `--test-timeout=${ONE_TEST_MS}`, ...flags, ...reporters, ...only, ...some];
+      const all = [
+        '--test',
+        `--import=${GUARD}`,
+        `--test-timeout=${ONE_TEST_MS}`,
+        ...flags,
+        ...reporters,
+        ...only,
+        ...some,
+      ];
       const { status, error } = spawnSync(process.execPath, all, {
         ...{ cwd: root, stdio, env, timeout: limitMs, killSignal: 'SIGINT' },
       });

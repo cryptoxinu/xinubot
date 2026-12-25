@@ -13,6 +13,8 @@ rule wins and the difference is reported as a change request.
    anything that crosses a process boundary. End-to-end journeys for what the owner will actually do.
 4. **Synthetic data only.** No owner data in the repository. Fixtures are invented people, companies and messages.
 5. **Clean up.** Every temporary directory comes from the framework's helper and is removed on teardown.
+   No test reaches the Trash, Documents, Desktop or Downloads of whoever runs it, nor their own Xinu Bot:
+   `daemon/test/support/not-the-owners.ts` refuses it and lets the file fail (`owners.*`).
 6. **A failing test is fixed in the code** unless the test is wrong. No skipping to get green.
 7. **Live checks are separate.** Enforcement is tested hermetically. Quality is scored live. A live score never stands
    in for a hermetic test, and a hermetic test never claims to show quality. Every check runs in one of three places:
