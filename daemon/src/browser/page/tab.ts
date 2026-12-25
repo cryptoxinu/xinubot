@@ -18,6 +18,7 @@ import type { FormAsks, PageFacts } from '../lookup.ts';
 import { commitsIn, kindOf, sumsIn } from '../lookup-words.ts';
 import type { ChallengeSeen, FormFacts, FormField } from '../types.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
+import { type RefusalSeen, refusalIn } from './refusals.ts';
 import { Guard, type GuardRules } from './guard.ts';
 import {
   type RawAsk,
@@ -71,6 +72,7 @@ interface Look {
   /** What it asks and says as a whole. */
   page: PageFacts;
   challenge: ChallengeSeen | null;
+  refusal: RefusalSeen | null;
   /** Something stands there that the outline does not hold. */
   hasUnread: boolean;
   /** The references of frames of a challenge. */
@@ -96,6 +98,8 @@ export interface Seen {
   nextOffset?: number;
   frames?: { ref: string; origin: string }[];
   challenge?: ChallengeSeen;
+  /** The site has sent the browser away. */
+  refusal?: RefusalSeen;
   /** What the reader of the outline has to know of it. */
   note?: string;
 }
@@ -280,6 +284,7 @@ export class Tab {
       ...(nextOffset === undefined ? {} : { nextOffset }),
       ...(frames.length === 0 ? {} : { frames: frames.map(([ref, origin]) => ({ ref, origin })) }),
       ...(look.challenge === null ? {} : { challenge: look.challenge }),
+      ...(look.refusal === null ? {} : { refusal: look.refusal }),
       ...(look.hasUnread ? { note: UNREAD } : {}),
     };
   }
@@ -330,9 +335,10 @@ export class Tab {
     const rows = lines
       .filter((l) => l.frame === null || !guarded.has(l.frame))
       .map((line) => ({ line, text: shown(clean(line, known.get(line.ref ?? ''))) }));
+    const challenge = this.#challengeIn(frames, guarded, documents.said);
     return {
-      ...{ id: randomUUID(), known, rows, money, page: about, guarded, hasUnread },
-      challenge: this.#challengeIn(frames, guarded, documents.said),
+      ...{ id: randomUUID(), known, rows, money, page: about, guarded, hasUnread, challenge },
+      refusal: challenge === null ? refusalIn(this.#status(), documents.said[0]?.text ?? '') : null,
       frames: new Map([...frames].flatMap(([ref, f]) => (f === null ? [] : [[ref, originOf(f.url())]]))),
     };
   }

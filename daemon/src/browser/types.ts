@@ -1,6 +1,7 @@
 import type { Labels } from '@xinu/proto';
 
 import type { BrowserAct, ControlClass, PaymentFacts, SiteRule } from './classify.ts';
+import type { RefusalSeen } from './page/refusals.ts';
 
 export type { BrowserAct, ControlClass, SiteRule };
 
@@ -46,6 +47,8 @@ export interface Snapshot {
   /** Frames of another origin whose elements are in the outline. */
   frames?: { ref: string; origin: string }[];
   challenge?: ChallengeSeen;
+  /** The site has sent the browser away, and is over for this run (R-547). */
+  refusal?: RefusalSeen;
   /** What the reader of the outline has to know of it: a part of the page is closed to every reader. */
   note?: string;
 }

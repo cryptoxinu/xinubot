@@ -113,6 +113,8 @@ async function ask(p: RungParts, q: Question, at: Place, leaving: () => void): P
     leaving();
     const seen = await browser.visit(tab, at.url, { signal: q.opts.signal });
     if (seen.challenge !== undefined) throw new SourceFailure(null, 'it asks whether a person is there');
+    if (seen.refusal !== undefined)
+      throw new SourceFailure(null, `it answered ${seen.refusal.status ?? 'that it gets too many requests'}`);
     const read = async (page: PageView): Promise<RawHit[]> => {
       const { page: chrome } = page;
       for (let left = COMES_MS; ; left -= STEP_MS) {

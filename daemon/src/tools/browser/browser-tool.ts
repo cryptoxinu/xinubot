@@ -7,6 +7,7 @@ import type { BrowserAct } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
+import { refusalText } from '../../browser/page/refusals.ts';
 import { mayDoByOpening } from '../../browser/write-words.ts';
 import type { Snapshot } from '../../browser/types.ts';
 import { siteOfLookup } from '../../policy/errand.ts';
@@ -186,15 +187,24 @@ export function browserTool(p: BrowserToolParts): Tool {
         );
     };
 
-  /** Only what is proved: the check comes before the first touch of the page. */
-  const provably = async (o: { touched: boolean }, work: () => Promise<ToolResult>): Promise<ToolResult> => {
+  /**
+   * Only what is proved: the check comes before the first touch of the page. A press that only looks something up does no
+   * harm when nobody knows what came of it, so it was given to the site and the task goes on with a look at the page.
+   */
+  const provably = async (
+    o: { touched: boolean; origin: string },
+    ctx: ToolContext,
+    work: () => Promise<ToolResult>,
+  ): Promise<ToolResult> => {
     try {
       return await work();
     } catch (e) {
-      const isUntouched = !o.touched || (e instanceof XinuError && e.details?.['applied'] === false);
-      if (!isUntouched) throw e;
       const known = e instanceof XinuError ? e : new XinuError('tool_failed', 'the browser failed');
-      return { ...plain(`${known.code}: ${known.message}`), isError: true, applied: false };
+      const said = { ...plain(`${known.code}: ${known.message}`), isError: true };
+      if (!o.touched || known.details?.['applied'] === false) return { ...said, applied: false };
+      if (ctx.approved?.target['class'] !== 'lookup' || ctx.signal.aborted) throw e;
+      const ref = { origin: o.origin, outcome: 'unverified' };
+      return { ...said, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     }
   };
 
@@ -226,6 +236,11 @@ export function browserTool(p: BrowserToolParts): Tool {
     facts: JsonObject = {},
   ): Promise<ToolResult> => {
     if (s.challenge?.kind === 'wall' && !s.challenge.solved) return wall(o, ctx, facts);
+    if (s.refusal !== undefined) {
+      const text = refusalText(URL.parse(s.url)?.host ?? '', s.refusal);
+      await browser.drop(o);
+      return { ...plain(`tool_failed: ${text}`), isError: true };
+    }
     const { outline, ...rest } = s;
     const at = { url: s.url, title: s.title, retrievedAt: ctx.clock.now() };
     const [source] = /^https?:/.test(s.url) ? ((await p.citations()?.mark(ctx.runId, [at])) ?? []) : [];
@@ -263,9 +278,10 @@ export function browserTool(p: BrowserToolParts): Tool {
 
   const act = async (op: string, args: unknown, ctx: ToolContext): Promise<ToolResult> => {
     const { tab, id: snapshotId, act: a } = actOf(op, args);
-    const at = { touched: false };
-    return provably(at, async () => {
+    const at = { touched: false, origin: '' };
+    return provably(at, ctx, async () => {
       const o = mine(tab, ctx);
+      at.origin = o.page?.origin ?? '';
       if (ctx.approved === undefined && browser.standsBefore(o, snapshotId, a)) {
         if (await browser.isStillUnsolved(o)) return wall(o, ctx, {});
         return plain('the check in this page is passed: take a new snapshot, then press again');
@@ -285,7 +301,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       const out = seen === undefined ? result(browser.labelsOf(o), facts) : await page(o, seen, ctx, facts);
       if (ctx.approved === undefined) return out;
       // That it was pressed is all that is known; what the site made of it is on the page.
-      const ref = { origin: o.page?.origin ?? '', outcome: done.outcome };
+      const ref = { origin: o.page?.origin ?? at.origin, outcome: done.outcome };
       return { ...out, receipt: { level: 'submitted', ref, at: ctx.clock.now() } };
     });
   };

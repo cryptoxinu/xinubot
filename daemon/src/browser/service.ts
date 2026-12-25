@@ -19,6 +19,7 @@ import { ChromePages } from './chrome-pages.ts';
 import type { BrowserAct, SiteRule } from './classify.ts';
 import { TabFiles } from './files.ts';
 import { endForbidden, ensureSite } from './new-site.ts';
+import { type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
 import { Running } from './running.ts';
 import { type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
@@ -104,6 +105,8 @@ export class Browser implements BrowserService {
   readonly #withAds = new Set<string>();
   /** Origins without encryption that the owner has allowed, for each tab. */
   readonly #plain = new Map<string, Set<string>>();
+  /** What the sites that sent this browser away have answered, for each run (R-547). */
+  readonly #refused = new Map<string, Map<string, RefusalSeen>>();
   #rules: ((runId: string, origin: string) => SiteRule | null) | null = null;
   #planned: ((runId: string, origin: string, text: string) => boolean) | null = null;
   #isReady = false;
@@ -386,6 +389,8 @@ export class Browser implements BrowserService {
     const host = URL.parse(url)?.host ?? '';
     if (this.challenges.isTooMany(o.runId, host))
       throw new XinuError('challenge', 'this site asked for a person three times, so it is not opened again');
+    const refusal = this.#refused.get(o.runId ?? '')?.get(host);
+    if (refusal !== undefined) throw new XinuError('tool_failed', refusalText(host, refusal));
     return this.#in(
       o,
       async (page) => {
@@ -396,12 +401,18 @@ export class Browser implements BrowserService {
     );
   }
   async #seen(o: OpenTab, page: PageView, at: { scope?: string; offset?: number } = {}): Promise<Snapshot> {
-    const seen = await page.snapshot(at);
+    const { refusal, ...seen } = await page.snapshot(at);
     o.title = seen.title;
     const { reopened } = o;
     o.reopened = false;
     this.#changed();
-    return { ...seen, tab: o.id, ...(reopened ? { reopened: true } : {}) };
+    // Where the owner is signed in, 403 is the answer for one page that is not theirs.
+    const isOver = refusal !== undefined && (o.as === 'public' || refusal.status !== 403);
+    if (isOver && o.runId !== null) {
+      const ofRun = this.#refused.get(o.runId) ?? new Map<string, RefusalSeen>();
+      this.#refused.set(o.runId, ofRun.set(URL.parse(seen.url)?.host ?? '', refusal));
+    }
+    return { ...seen, tab: o.id, ...(reopened ? { reopened: true } : {}), ...(isOver ? { refusal } : {}) };
   }
   look(o: OpenTab, at: { scope?: string; offset?: number; signal?: AbortSignal } = {}): Promise<Snapshot> {
     const { signal } = at;
@@ -617,6 +628,7 @@ export class Browser implements BrowserService {
     try {
       const isActive = ACTIVE.includes(state as never);
       if (!isActive) this.files.forget(runId);
+      if (!isActive) this.#refused.delete(runId);
       for (const o of this.tabs.ofRun(runId)) {
         if (!isActive) void this.drop(o).catch((e: unknown) => this.#p.failed('browser.close', e));
         else if (needs === 'approval' && o.pin === null)

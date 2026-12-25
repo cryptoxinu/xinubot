@@ -1,4 +1,5 @@
 import type { BrowserOptions } from '../../src/browser/module.ts';
+import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import type { TestContext } from 'node:test';
 import type { ApprovalBody, ApprovalCard, JsonObject } from '@xinu/proto';
@@ -96,7 +97,7 @@ export interface WholeDaemon {
   /** Sends a message from the phone and waits until its run rests. */
   ask(threadId: string, text: string): Promise<string>;
   /** The yes of the owner on the phone, for the one action that waits, or for the card shown. Gives the run of the first. */
-  approve(shown?: ApprovalCard): Promise<string>;
+  approve(shown?: ApprovalCard, decision?: 'once' | 'task' | 'always'): Promise<string>;
   stop(): Promise<void>;
   /**
    * Ends what runs here, and starts the real program as a process of its own on the same folder, port, keys and model, so
@@ -342,17 +343,26 @@ export async function wholeDaemon(
       db.close();
     }
   };
-  const yes = async (card: ApprovalCard, digest: string): Promise<void> => {
+  const yes = async (card: ApprovalCard, digest: string, decision: ApprovalBody['decision']): Promise<void> => {
     const { actionId, epoch, expiresAt, policyVersion } = card;
     const said: ApprovalBody = {
-      ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once', expiresAt, epoch, policyVersion },
+      ...{ v: 1, kind: 'approval', actionId, digest, decision, expiresAt, epoch, policyVersion },
       ...{ deviceId: phone.id, nonce: phone.nonce() },
     };
-    const body = canonicalJson(said as unknown as JsonObject);
     if (phone.approve === null) throw new Error('this device cannot approve');
-    const { keyId } = phone.approve;
-    const authority = { kind: 'approval', body, keyId, signature: phone.approve.sign(body) };
-    await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
+    const key = phone.approve;
+    const signed = (kind: 'approval' | 'grant', given: object): JsonObject => {
+      const body = canonicalJson(given as JsonObject);
+      return { kind, body, keyId: key.keyId, signature: key.sign(body) };
+    };
+    const grant = decision === 'once' ? undefined : (card.grant ?? assert.fail('the card offers no grant'));
+    const [run] = rows('SELECT run_id FROM actions WHERE id = ?', actionId);
+    const ofTask = decision === 'task' ? { scope: 'task', runId: String(run?.['run_id']) } : {};
+    const own = { deviceId: phone.id, nonce: phone.nonce(), issuedAt: clock.now() };
+    await phone.change('POST', `/actions/${actionId}/decision`, {
+      ...{ decision, authority: signed('approval', said) },
+      ...(grant === undefined ? {} : { grant: signed('grant', { ...grant, ...ofTask, ...own }) }),
+    });
   };
   const x: WholeDaemon = {
     ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
@@ -394,9 +404,9 @@ export async function wholeDaemon(
     async ask(threadId, text) {
       return x.settled((await phone.send(threadId, text))['runId'] as string);
     },
-    async approve(shown) {
+    async approve(shown, decision = 'once') {
       if (shown !== undefined) {
-        await yes(shown, sha256Hex(shown.digestInput));
+        await yes(shown, sha256Hex(shown.digestInput), decision);
         return '';
       }
       const [card] = rows(
@@ -404,7 +414,7 @@ export async function wholeDaemon(
          WHERE c.kind = 'approval' AND c.state = 'open'`,
       );
       if (card === undefined) throw new Error('nothing waits for a yes');
-      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']));
+      await yes(JSON.parse(String(card['body'])) as ApprovalCard, String(card['digest']), decision);
       return String(card['run_id']);
     },
     async asProcess(env = {}) {

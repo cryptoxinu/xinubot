@@ -1,42 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import type { Browser } from '../../src/browser/service.ts';
-import { refIn, testChrome } from '../support/browser-lab.ts';
+import { refIn } from '../support/browser-lab.ts';
+import { acts, browser, cards, says, started } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
-import { type FixtureWeb, page, startFixtureWeb } from '../support/fixture-web.ts';
+import { page, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { textOf } from '../support/loop-lab.ts';
-import type { ScriptEvent, Turn } from '../support/scripted-provider/script.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const SHOP = 'https://shop.example.com';
-const says = (text: string, ...before: ScriptEvent[]): Turn => ({
-  events: [...before, { text }, { stop: 'end' }],
-});
-const browser = (args: JsonObject): Turn => ({
-  events: [{ tool_call: { name: 'browser', args } }, { stop: 'tool_calls' }],
-});
-/** An act of a model that reads what the page looked like last. */
-const acts = (d: () => WholeDaemon, action: (outline: string) => JsonObject): Turn => ({
-  get events() {
-    const seen = textOf(d().script.seen.at(-1)).replaceAll('\\"', '"').replaceAll('\\n', '\n');
-    const last = (name: string): string =>
-      [...seen.matchAll(new RegExp(`"${name}":"([^"]+)"`, 'g'))].at(-1)?.[1] ??
-      assert.fail(`no ${name} in ${seen}`);
-    const outline = seen.slice(seen.lastIndexOf('[page '));
-    const at = { tab: last('tab'), snapshotId: last('snapshotId') };
-    return browser({ op: 'act', ...at, action: action(outline) }).events;
-  },
-});
-const started = async (t: Parameters<typeof wholeDaemon>[0], web: FixtureWeb, turns: Turn[]) => {
-  const d = await wholeDaemon(t, turns, { web, browser: testChrome(web) });
-  assert.equal(await d.host.need('browser'), 'ready');
-  return d;
-};
-const cards = (d: WholeDaemon, kind: string) =>
-  d.rows('SELECT id, state FROM cards WHERE kind = ? ORDER BY id', kind);
-
 test(
   'daemon.browser: a message leads to a form that is filled in, and is sent after the yes on the phone',
   { skip: noChrome },
