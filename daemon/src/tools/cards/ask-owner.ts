@@ -96,7 +96,7 @@ export function askOwnerTool(o: { store: () => Store }): Tool {
         return Promise.resolve({ origin: 'system', content: facts({ cardId, status: 'expired' }) });
       const note =
         by === 'owner_message'
-          ? 'The owner wrote a message instead; it follows. If it does not answer the question, answer it first and then ask again if you still need to know.'
+          ? 'It got no answer. What the owner did instead follows. If it does not answer the question, answer it first and then ask again if you still need to know.'
           : undefined;
       return Promise.resolve({
         origin: 'system',

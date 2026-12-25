@@ -31,6 +31,7 @@ import {
   type Seen,
   type Turn,
 } from './scripted-provider/script.ts';
+import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 // No test of the loop pulls the plug, and waiting for the disk is three quarters of their time.
 fs.fsyncSync = () => undefined;
@@ -193,6 +194,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     };
   };
   const vendors = modelsModule({
+    ...STANDS_FOR_VENDORS,
     list: { vendors: [] },
     load: server === null ? load : loadAdapter,
   });

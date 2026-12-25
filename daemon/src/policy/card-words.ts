@@ -21,6 +21,8 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   other_space: 'This looks into an account of another space.',
   unattended_cap: 'Nobody was there, so this asks.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
+  device_cap:
+    'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
   'tight.untrusted': 'This run has read something from outside that you did not write.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',

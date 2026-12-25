@@ -2,6 +2,7 @@ import { statfs } from 'node:fs/promises';
 import { availableParallelism, loadavg } from 'node:os';
 import type { SendTarget } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { takeBackRuns } from './disowned.ts';
 import type { DaemonModule } from '../host.ts';
 import type { AuditSink, EngineControl } from '../ports.ts';
 import type { DispatchGate } from '../policy/types.ts';
@@ -128,6 +129,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('quotas', e.quotas);
       h.provide('actionPurge', e.purge);
       registerArchive(() => e);
+      h.extend('devices', (d) => d.onDisowned((t, gone) => takeBackRuns(e, t, gone)));
     },
     reconcile() {
       wired().reconcile();

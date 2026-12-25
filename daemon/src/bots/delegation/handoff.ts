@@ -228,7 +228,7 @@ function requireSame(x: Parcel, { approved }: Pick<ToolContext, 'approved'>): vo
 function forwardedIn(r: Reader, run: Run, named: string): Forwarded {
   const row = r
     .prepare(
-      `SELECT m.id, m.blocks, d.kind FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+      `SELECT m.id, m.blocks, d.kind, d.is_owners FROM messages m LEFT JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ?1 AND m.role = 'owner' AND (m.id = ?2 OR (?2 = 'last' AND m.run_id = ?3))
        ORDER BY m.n DESC LIMIT 1`,
     )
@@ -247,8 +247,8 @@ function forwardedIn(r: Reader, run: Run, named: string): Forwarded {
   );
   return {
     ...{ id, text: textOf(blocks), labels: labelsOfParts(messageParts(blocks)) },
-    // A program can write as a command line (R-264), so there is no telling whose words those are.
-    isPure: own && (row['kind'] === 'phone' || row['kind'] === 'mac'),
+    // A program can write as a command line (R-264), and a device that another one let in may not be theirs (R-541).
+    isPure: own && row['is_owners'] === 1 && (row['kind'] === 'phone' || row['kind'] === 'mac'),
   };
 }
 const textOf = (blocks: readonly MessageBlock[]): string =>

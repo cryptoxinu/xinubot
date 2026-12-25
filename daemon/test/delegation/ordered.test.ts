@@ -80,6 +80,16 @@ test('ordered.own_words: only as much as the owner has said, and only in words o
     assert.deepEqual(await goes(x, x.chat(), said, find, null), ASKED, said);
 });
 
+test('ordered.not_theirs: what a device writes that may not be the owner’s allows nothing', async (t) => {
+  const x = await lab(t);
+  const find = consult('research', 'Find three stretches for lower back pain.');
+  x.tx((tx) => tx.prepare("UPDATE devices SET let_in_by = 'dev_other' WHERE id = ?").run([DEVICE]));
+  assert.deepEqual(await goes(x, x.chat(), STRETCHES, find, null), ASKED);
+  // The owner has said that it is theirs.
+  x.tx((tx) => tx.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([x.clock.now(), DEVICE]));
+  assert.deepEqual(await goes(x, x.chat(), STRETCHES, find, null), NONE);
+});
+
 test('ordered.no_order: a message that names the bot and the thing and is no order to it asks', async (t) => {
   const x = await lab(t);
   const find = consult('research', 'Find three stretches for lower back pain.');

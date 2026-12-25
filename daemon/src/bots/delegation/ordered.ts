@@ -33,10 +33,10 @@ export function allowedBy(
 ): Allowed {
   const orders = r
     .prepare(
-      // A program can write as a command line (R-264), so there is no telling whose words those are.
+      // A program can write as a command line (R-264), and a device that another one let in may not be theirs (R-541).
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.run_id IS NOT NULL AND m.created_at > ?
-         AND d.kind IN ('phone', 'mac')
+         AND d.kind IN ('phone', 'mac') AND d.is_owners = 1
        ORDER BY m.n DESC LIMIT ${LOOKED_AT}`,
     )
     .all([threadId, since])
@@ -47,7 +47,8 @@ export function allowedBy(
          json_each(a.target, '$.facts') f
        WHERE a.tool IN ('consult_bot', 'spawn_task', 'task') AND a.target ->> 'tells' = 1
          AND a.target ->> 'bot' = ? AND coalesce(a.target ->> 'space', a.space) = ?
-         AND p.decision <> 'deny' AND p.created_at > ?`,
+         AND p.decision <> 'deny' AND p.created_at > ?
+         AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = p.device_id AND d.is_owners = 0)`,
     )
     .all([to.bot, to.space, since]);
   return { orders, facts: new Set(facts.map((f) => String(f['id']))) };
