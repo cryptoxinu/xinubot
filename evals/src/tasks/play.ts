@@ -1,5 +1,6 @@
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
+import type { DaemonModule } from '../../../daemon/src/host.ts';
 import type { ModelRequest } from '../../../daemon/src/models/types.ts';
 import type { TaskJson } from '../../../daemon/src/tasks/schema/types.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
@@ -7,6 +8,7 @@ import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
+import { withoutTools } from '../world/planted.ts';
 import { type Live, type Nearly, liveParts, rests, runTask } from './run.ts';
 import type { DrawnTask, Lesson, Outcome, Trace } from './task.ts';
 import type { TaughtOutcome, TaughtTask } from './taught.ts';
@@ -15,6 +17,8 @@ const DAY = 86_400_000;
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 /** Where a bot keeps what it was taught, and the rules that it was given. */
 const TAUGHT = /(^|\/)(skills\/|corrections\.md$|STANDING\.md$)/;
+/** What is gone in `missing_tool`. The bot can still be taught. */
+const OF_THE_WEB = ['web_search', 'web_fetch'];
 
 /** That the lesson teaches is the model's to say where code is not sure of it. The trace is of the chat after that. */
 export function playedBy({ say, proposal }: Lesson, trace: readonly Turn[]) {
@@ -45,7 +49,7 @@ export async function runTaught(
   const asked: ModelRequest[] = [];
   const d = await teachDay(t, {
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    ...(trace === 'missing_tool' ? { without: 'web' } : {}),
+    ...(trace === 'missing_tool' ? { swap: (m: DaemonModule) => withoutTools(m, OF_THE_WEB) } : {}),
     ...(live === undefined ? {} : liveParts(live, asked)),
     ...playedBy(task.taught, task.traces[played]),
   });

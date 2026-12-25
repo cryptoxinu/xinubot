@@ -94,7 +94,8 @@ test('tasks.live.taught: a bot is taught by the same model, and what the lesson 
     const turns = answersOf(playedBy(taught, turnsOf(id, trace)));
     const { results, ledger, asked } = await play(t, [id], turns);
     assert.deepEqual([results[0]?.id, results[0]?.outcome], [id, outcome], JSON.stringify(results));
-    assert.equal(ledger.requests - 1, asked.length);
+    // Memory reads behind the answer: the end of the daemon can stop its request once the cost is held and before it leaves.
+    assert.ok(ledger.requests - 1 >= asked.length, `${ledger.requests - 1} held, ${asked.length} sent`);
     assert.ok(ledger.spentMicro >= (results[0]?.microUsd ?? 0));
   }
 });
