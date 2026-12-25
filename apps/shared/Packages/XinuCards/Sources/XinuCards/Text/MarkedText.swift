@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuProtocol
 
@@ -42,7 +43,7 @@ public enum MarkedText {
       case .plain(let text): result += AttributedString(text)
       case .mark(let name):
         var mark = AttributedString("[\(name)]")
-        mark.foregroundColor = Tint.bad
+        mark.foregroundColor = Tint.danger
         mark.font = .body.monospaced().bold()
         result += mark
       }

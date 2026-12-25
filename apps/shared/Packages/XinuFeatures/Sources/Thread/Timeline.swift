@@ -1,4 +1,5 @@
-import Foundation
+import Look
+import SwiftUI
 import XinuCards
 import XinuProtocol
 import XinuStore
@@ -9,7 +10,7 @@ import XinuVerify
 enum TimelineRow: Equatable, Identifiable {
   /// A pause in the talk: the day, or the hour.
   case moment(Millis)
-  case message(MessageRecord, startsTurn: Bool)
+  case message(MessageRecord)
   /// What an event says about the message above it.
   case line(MessageId, Int, MessageLine)
   case card(CardRecord)
@@ -22,7 +23,7 @@ enum TimelineRow: Equatable, Identifiable {
     switch self {
     case .moment(let at): "at \(at)"
     // The same id before and after the daemon took it, so the bubble stays where it is.
-    case .message(let message, _): message.clientOpId ?? message.id
+    case .message(let message): message.clientOpId ?? message.id
     case .line(let message, let n, _): "line \(n) \(message)"
     case .card(let card): card.id
     case .waiting(let item): item.id
@@ -31,7 +32,60 @@ enum TimelineRow: Equatable, Identifiable {
   }
 }
 
+/// A row with the space above it.
+struct TimelineItem: Equatable, Identifiable {
+  let row: TimelineRow
+  let space: CGFloat
+  /// A line stands below the bubble that it is about, on the owner's side or on the bot's.
+  var isOwners = false
+  var id: String { row.id }
+
+  /// The live words when they belong to this row.
+  @MainActor func own(_ live: LiveText?) -> LiveText? {
+    if let live, case .message(let message) = row, message.id == live.id { live } else { nil }
+  }
+}
+
 enum Timeline {
+  /// Things of one sender stand close together. Another one, or a line of the app, gets more room.
+  static func spaced(_ rows: [TimelineRow]) -> [TimelineItem] {
+    var last: Side?
+    return rows.map { row in
+      // It belongs to the message above it, and what comes next follows that message.
+      if case .line = row {
+        return TimelineItem(row: row, space: Space.tight, isOwners: last == .owner)
+      }
+      let side = side(row)
+      defer { last = side }
+      let space = last.map { space(after: $0, before: side) } ?? 0
+      // A card belongs to the words above it, whoever said them.
+      if case .card = row { return TimelineItem(row: row, space: min(space, Space.sender)) }
+      return TimelineItem(row: row, space: space)
+    }
+  }
+
+  enum Side { case owner, bot, app }
+
+  static func space(after last: Side, before next: Side) -> CGFloat {
+    if next == .app { return Space.card + Space.sender }
+    if last == .app { return Space.m + Space.sender }
+    return last == next ? Space.sender : Space.turn
+  }
+
+  static func side(_ row: TimelineRow) -> Side {
+    switch row {
+    case .moment, .ended, .line: .app
+    case .card: .bot
+    case .waiting: .owner
+    case .message(let message):
+      switch message.role {
+      case .owner: .owner
+      case .bot, .peer: .bot
+      default: .app
+      }
+    }
+  }
+
   private static let pause: Millis = 60 * 60 * 1000
 
   static func rows(
@@ -41,22 +95,21 @@ enum Timeline {
     let cards = Dictionary(content.cards.map { ($0.id, $0) }) { $1 }
     var loose = content.cards.filter { !named.contains($0.id) }[...]
     var rows: [TimelineRow] = []
-    var last: (at: Millis, role: MessageRecord.Role)?
+    var last: Millis?
     for message in content.messages {
       while let card = loose.first, order(card.id) < order(message.id) {
         rows.append(.card(card))
         loose.removeFirst()
       }
-      if last.map({ message.createdAt - $0.at > pause }) ?? true {
+      if last.map({ message.createdAt - $0 > pause }) ?? true {
         rows.append(.moment(message.createdAt))
-        last = nil
       }
       if message.blocks.contains(where: { if case .card = $0 { false } else { true } }) {
-        rows.append(.message(message, startsTurn: last?.role != message.role))
+        rows.append(.message(message))
       }
       rows += (lines[message.id] ?? []).enumerated().map { .line(message.id, $0, $1) }
       rows += cardIds(message).compactMap { cards[$0].map(TimelineRow.card) }
-      last = (message.createdAt, message.role)
+      last = message.createdAt
     }
     rows += loose.map(TimelineRow.card)
     if let run = content.run, saysEnd(run) { rows.append(.ended(run)) }
