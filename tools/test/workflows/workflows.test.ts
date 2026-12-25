@@ -41,11 +41,11 @@ ${p.job ?? ''}
     steps:${p.steps ?? CHECKOUT}
 ${HISTORY}
 `;
-const MANUAL = '\n  workmacdispatch:';
+const MANUAL = '\n  workflow_dispatch:';
 const SECRET = '\n      - env:\n          K: ${{ secrets.KEY }}\n        run: ./go';
 const cron = (...at: string[]): string =>
   `
-  workmacdispatch:
+  workflow_dispatch:
   schedule:${at
     .map(
       (c) => `
@@ -100,7 +100,7 @@ const bad: [string, string, Parts, string][] = [
     'permissions-not-read-only',
   ],
   ['pull_request_target', 'ci.yml', { on: '[pull_request_target]' }, 'forbidden-trigger'],
-  ['workmacrun', 'ci.yml', { on: '\n  workmacrun:\n    workflows: [ci]' }, 'forbidden-trigger'],
+  ['workflow_run', 'ci.yml', { on: '\n  workflow_run:\n    workflows: [ci]' }, 'forbidden-trigger'],
   // Anybody can comment, and the run would have the cache of main.
   ['a comment', 'other.yml', { on: '\n  issue_comment:' }, 'forbidden-trigger'],
   ['an issue', 'other.yml', { on: '[push, issues]' }, 'forbidden-trigger'],
@@ -311,7 +311,7 @@ test('workflows.table: composite actions and reusable workflows are checked too'
   assert.deepEqual(checkAll(tree), [{ rule: 'history-not-scanned', file: '.github/workflows/ci.yml' }]);
   put('.github/workflows/ci.yml', flow());
   put('.github/actions/deep/er/action.yaml', 'runs:\n  using: composite\n  steps:\n    - uses: a/b@v1\n');
-  put('.github/workflows/shared.yaml', flow({ on: '\n  workmaccall:', ...uses('a/b@v1') }));
+  put('.github/workflows/shared.yaml', flow({ on: '\n  workflow_call:', ...uses('a/b@v1') }));
   put(
     '.github/workflows/caller.yml',
     flow().replace(/ {4}runs-on[\s\S]*/, '    uses: a/b/.github/workflows/x.yml@main\n'),
