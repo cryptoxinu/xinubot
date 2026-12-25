@@ -85,6 +85,13 @@
         case "connections_closed": state.outcome = .closed
         // A sign-in was lost, and the owner closes the window as well.
         case "connections_lost": (state.rows, state.outcome) = (rows, .closed)
+        // A second sign-in at Google failed, and may still be listed there.
+        case "connections_left":
+          state.rows = rows
+          state.rows[0].note =
+            "An unfinished sign-in may still be listed at Google. Ending it there can end this connection too."
+          state.rows[0].noteWhere =
+            "Open myaccount.google.com, then Security, then your connections, and choose Xinu Bot."
         case "connections_choice":
           state.rows = rows
           state.outcome = .choice(.otherAccount, shown: "alex@example.com", takenIn: nil)

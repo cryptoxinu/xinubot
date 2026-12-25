@@ -127,3 +127,42 @@ import Testing
         page.padding(12), "talk-\(size == .large ? "usual" : "largest")", size: size))
   }
 }
+
+@MainActor @Suite struct WholePictureTests {
+  private func picture(_ view: some View) -> CGImage? {
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 1
+    return renderer.whole
+  }
+
+  @Test func anEmptyPictureIsNone() {
+    #expect(picture(Color.clear.frame(width: 40, height: 40)) == nil)
+  }
+
+  /// The system gives an empty picture for it and says nothing. The colours show that every part is in its place.
+  @Test func whatIsVeryLongIsDrawnInFull() throws {
+    let colours: [Color] = [.red, .green, .blue, .yellow, .black]
+    let image = try #require(
+      picture(
+        VStack(spacing: 0) {
+          ForEach(colours, id: \.self) { $0.frame(width: 40, height: 5_000) }
+        }))
+    #expect(image.width == 40 && image.height == 25_000)
+    let bytes = try #require(image.dataProvider?.data as Data?)
+    func pixel(_ y: Int) -> [UInt8] {
+      Array(bytes[(y * image.bytesPerRow)..<(y * image.bytesPerRow + 4)])
+    }
+    for part in 0..<5 {
+      let middle = pixel(part * 5_000 + 2_500)
+      #expect(pixel(part * 5_000 + 10) == middle && pixel(part * 5_000 + 4_990) == middle)
+      #expect(middle[3] == 255 && (part == 0 || middle != pixel(part * 5_000 - 10)))
+    }
+  }
+
+  /// A page has no ground of its own, so a part of it can be bare and is drawn all the same.
+  @Test(arguments: [2_000.4, 4_099.8, 5_000]) func aLongPageWithABareEndIsLookedAt(height: CGFloat)
+  {
+    let page = Text(verbatim: "Sage").frame(height: height, alignment: .top)
+    #expect(AddedHyphens.look(at: page).texts == 1)
+  }
+}

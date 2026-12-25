@@ -2515,6 +2515,7 @@ export interface ConnectionView {
   parts?: ConnectionPart[];
   on?: string;
   note?: string;
+  noteWhere?: string;
 }
 
 export interface ServicePart {

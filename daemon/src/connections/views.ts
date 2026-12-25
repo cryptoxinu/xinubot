@@ -17,7 +17,7 @@ import {
 } from './registry.ts';
 import { allRows, isRoot, partRows, stateOf } from './rows.ts';
 import type { Account, ConnectionDescriptor, ConnectionReason, SetupGuide, Suite } from './types.ts';
-import { leftAtService, nameOf, removeByOf } from './words.ts';
+import { leftAtService, nameOf, removeByOf, whereToEnd } from './words.ts';
 
 /** So long the page says what may be left at the service. What nobody renews ends by itself in the meantime. */
 const LEFT_MS = 30 * 24 * 60 * 60_000;
@@ -129,7 +129,7 @@ export class Views {
       ...(on === undefined ? {} : { on }),
       ...(c.left === undefined || this.#clock.now() - c.left > LEFT_MS || words === 'removing'
         ? {}
-        : { note: leftAtService(nameOf(a), removeByOf(a)) }),
+        : noteOf(a)),
       ...(suite === undefined
         ? {}
         : {
@@ -250,6 +250,13 @@ function canOf(all: readonly ConnectionDescriptor[], rows?: readonly Account[]):
   const has = rows?.map((a) => stateOf(a).service);
   const those = all.filter((d) => has?.includes(d.id) ?? true);
   return { reads: those.flatMap((d) => d.can.reads), asks: those.flatMap((d) => d.can.asks) };
+}
+function noteOf(a: Account): Pick<ConnectionView, 'note' | 'noteWhere'> {
+  const removeBy = removeByOf(a);
+  return {
+    note: leftAtService(nameOf(a)),
+    ...(removeBy === undefined ? {} : { noteWhere: whereToEnd(removeBy) }),
+  };
 }
 const viewOfGuide = (g: SetupGuide): NonNullable<ServiceView['guide']> => ({
   ...{ id: g.id, name: g.name, ownedBy: g.ownedBy },

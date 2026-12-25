@@ -2045,8 +2045,9 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var parts: [ConnectionPart]?
   public var on: String?
   public var note: String?
+  public var noteWhere: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -2070,6 +2071,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.parts = parts
     self.on = on
     self.note = note
+    self.noteWhere = noteWhere
   }
 
   public enum Words: OpenEnum {

@@ -217,7 +217,7 @@ is asked. No code, address, scope name or file name appears in any of them.
 | Before the first account at work, where the suite has a `workNote` | "For a work account your administrator will probably have to allow this first." | "Continue", "Copy request", "Not now" |
 | The window was closed and no answer came | "The sign-in was not finished." | "Try again", "My organisation did not allow it", "Not now" |
 | Works | "{parts that work} work. Last looked at {time}." For example "Mail and calendar work." | "Check now" |
-| A sign-in that failed may be left at the service (rule 49) | Beside the state: "A sign-in that was not finished may still be listed at {s}, and ending it there may end this connection too: {removeBy}." | none |
+| A sign-in that failed may be left at the service (rule 49) | Beside the state: "An unfinished sign-in may still be listed at {s}. Ending it there can end this connection too." After the tap, in the place of the button: "{removeBy}." | "Where to find it", small |
 | Guide step | "Step {n} of {m}. {say}", where {say} is first what the owner sees and then the one thing to press, with the names on the page in quotation marks, and, when checked, "Done". For an administrator: "Your administrator has to allow this. Send them this request." | "Open {s}", "Paste", "Choose file", "Check", "Copy request" |
 | Part not allowed, or not certain | "{s} did not allow {part}. The rest works." On a repeat: "{s} did not allow {part} this time. Nothing was changed." "Xinu Bot could not tell whether {s} allows {part}. {part} stays off." | "Allow at {s}", "Check again" |
 | A new part; a part removed | "{s} can do {part} too." "{part} removed. {s} still lists that access until you remove the whole connection." | "Add {part}"; none |
