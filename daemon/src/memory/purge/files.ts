@@ -1,10 +1,14 @@
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, truncateSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
+import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
+import { filesBelow } from '../../store/datadir.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
-import { readBlob } from '../../tools/stored.ts';
+import { letGoIn } from '../../store/purge.ts';
+import { heldBy, readBlob } from '../../tools/stored.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import type { Digest } from './rows.ts';
@@ -61,9 +65,45 @@ export async function searchBlobs(
   return found;
 }
 
+/** The sessions of a conversation (?1) that go back to a moment (?2) or beyond. */
+const HAD = `WITH had AS (
+  SELECT s.id, s.observation_blob, s.started_at FROM sessions s WHERE s.thread_id = ?1 AND s.from_seq <= ifnull((
+    SELECT max(seq) FROM events WHERE thread_id = ?1 AND at <= ?2), 0))`;
+
+/**
+ * What these uses of a tool have written: the call with its result, and the call as it stood while it waited, which
+ * nothing names any more. A model writes the call, so it can say what goes in words of its own.
+ */
+function callsOf(r: Reader, stepIds: readonly string[]): string[] {
+  const steps = r
+    .prepare(
+      `SELECT started_at, ended_at, result_blob FROM steps
+       WHERE id IN ${REFS} AND kind = 'tool' AND result_blob IS NOT NULL ORDER BY started_at`,
+    )
+    .all([JSON.stringify(stepIds)]);
+  const [first] = steps;
+  if (first === undefined) return [];
+  const drafts = r
+    .prepare(
+      `SELECT sha256, created_at FROM blobs WHERE refs = 0 AND origin = 'agent' AND media_type = 'application/json'
+         AND created_at >= ? ORDER BY created_at`,
+    )
+    .all([first['started_at'] ?? 0]);
+  // Both in the order of time: a draft is of one of them when a step that had begun by then had not ended.
+  let [next, until] = [0, 0];
+  const waited = drafts.filter((d) => {
+    const at = Number(d['created_at']);
+    for (; Number(steps[next]?.['started_at'] ?? Infinity) <= at; next += 1)
+      until = Math.max(until, Number(steps[next]?.['ended_at'] ?? Infinity));
+    return at <= until;
+  });
+  return [...steps.map((s) => String(s['result_blob'])), ...waited.map((d) => String(d['sha256']))];
+}
+
 /**
  * The files that go with these rows: what a named row alone has, and what a model wrote down in each conversation after
- * it had read the item, since that can say the same in other words. The conversation goes on from its messages.
+ * it had read the item, with the tools it used, since that can say the same in other words. The conversation goes on
+ * from its messages.
  */
 export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly string[]): string[] {
   const ids = JSON.stringify(refs);
@@ -80,16 +120,23 @@ export function blobsWith(r: Reader, refs: readonly string[], ofRows: readonly s
   );
   const read = conversations(r, refs).flatMap(({ threadId, since }) =>
     all(
-      `WITH had AS (
-         SELECT s.id, s.observation_blob, s.started_at FROM sessions s WHERE s.thread_id = ?1 AND s.from_seq <= ifnull((
-           SELECT max(seq) FROM events WHERE thread_id = ?1 AND at <= ?2), 0))
+      `${HAD}
        SELECT result_blob AS sha FROM steps WHERE session_id IN (SELECT id FROM had) AND started_at >= ?2
          AND result_blob IS NOT NULL
        UNION SELECT observation_blob FROM had WHERE started_at >= ?2 AND observation_blob IS NOT NULL`,
       [threadId, since],
     ),
   );
-  return [...new Set([...alone, ...read])];
+  const calls = conversations(r, refs).flatMap(({ threadId, since }) =>
+    all(
+      `${HAD}
+       SELECT id AS sha FROM steps WHERE kind = 'tool' AND started_at >= ?2
+         AND run_id IN (SELECT run_id FROM steps WHERE session_id IN (SELECT id FROM had))`,
+      [threadId, since],
+    ),
+  );
+  const acted = all(`SELECT step_id AS sha FROM actions WHERE id IN ${REFS}`, [ids]);
+  return [...new Set([...alone, ...read, ...callsOf(r, [...calls, ...acted])])];
 }
 
 /** Where a model has read the items, and since when. */
@@ -106,15 +153,33 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
     .map((x) => ({ threadId: String(x['thread_id']), since: Number(x['since']) }));
 }
 
-/** Deletes the files, and says so in the rows that name them. */
+/**
+ * Deletes the files, and says so in the rows that name them. What a step or the opening of a session has kept beside its
+ * own file, the whole of a long text or a picture, goes with that, unless something else has it too.
+ */
 export function removeBlobs(
   t: Tx,
-  blobs: Pick<BlobStore, 'erase'>,
+  blobs: Pick<BlobStore, 'erase' | 'readNow'>,
   goes: (sha256: string) => boolean,
-  tombstoneId: string,
+  { tombstoneId, log }: { tombstoneId: string; log: Pick<Logger, 'error'> },
 ): void {
   const gone = `purged:${tombstoneId}`;
+  const beside = t
+    .prepare(
+      `SELECT result_blob AS sha FROM steps WHERE result_blob IS NOT NULL
+       UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL`,
+    )
+    .all()
+    .map((x) => String(x['sha']))
+    .filter(goes)
+    .flatMap((sha) => besideOf(blobs, sha, log));
   blobs.erase(t, goes);
+  for (const sha of beside) letGoIn(t, sha);
+  const left = t
+    .prepare('SELECT sha256 FROM blobs WHERE refs = 0 AND sha256 IN (SELECT value FROM json_each(?))')
+    .all([JSON.stringify(beside)]);
+  const alone = new Set(left.map((x) => String(x['sha256'])));
+  if (alone.size > 0) blobs.erase(t, (sha) => alone.has(sha));
   for (const [table, column] of [
     ['steps', 'result_blob'],
     ['sessions', 'prefix_blob'],
@@ -127,6 +192,20 @@ export function removeBlobs(
     for (const { sha } of names.filter((x: Row) => goes(String(x['sha'])))) set.run([gone, sha ?? null]);
   }
 }
+
+/** A file that is damaged says nothing of what is beside it, and goes all the same. */
+function besideOf(blobs: Pick<BlobStore, 'readNow'>, sha256: string, log: Pick<Logger, 'error'>): string[] {
+  const bytes = blobs.readNow(sha256);
+  if (bytes === null) return [];
+  try {
+    if (sha256Hex(bytes) !== sha256) throw new Error('the file of a step is damaged');
+    return heldBy(JSON.parse(Buffer.from(bytes).toString('utf8')) as Kept);
+  } catch (e) {
+    log.error('purge.step_file', e);
+    return [];
+  }
+}
+type Kept = Parameters<typeof heldBy>[0];
 
 // -- home/ and its history
 
@@ -218,12 +297,10 @@ export const FOLDERS: readonly FolderPlace[] = [
 /** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
 export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
 
-function* filesIn(root: string, folder: string): Generator<string> {
-  const at = join(root, folder);
-  if (!existsSync(at)) return;
-  for (const e of readdirSync(at, { recursive: true, withFileTypes: true }))
-    if (e.isFile()) yield join(e.parentPath, e.name);
-}
+const filesIn = (root: string, folder: string): string[] =>
+  existsSync(join(root, folder))
+    ? filesBelow(join(root, folder)).flatMap((f) => (f.isFile ? [f.path] : []))
+    : [];
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
 

@@ -1,9 +1,21 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ActionState } from '@xinu/proto';
+import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { earlierCopies } from '../../src/policy/duplicates.ts';
+import { registerFacts } from '../../src/policy/registries.ts';
 import type { PlaceItem, PurgePlace } from '../../src/ports.ts';
 import { item } from '../support/capture-lab.ts';
 import { columnsWith, traces } from '../support/canary.ts';
@@ -11,7 +23,9 @@ import { allowed, atWork } from '../support/engine-start.ts';
 import { FakeLedger } from '../support/fake-ledger.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { crashAt, reasonOf, settled } from '../support/race.ts';
-import { says } from '../support/loop-lab.ts';
+import { calls, filler, says } from '../support/loop-lab.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
+import { fakeTool } from '../support/tool-start.ts';
 
 const SAID = 'Orla Quist rents the boathouse at quokkatown.';
 const NOTE = 'bots/primary/notes/orla.md';
@@ -151,6 +165,49 @@ test('purge.derivatives: a row, a round and a tool answer that came from a messa
   assert.ok(!/Orla Quist rents|hut by/.test(request));
   assert.equal(x.sessions(thread).length, first + 1);
   assert.equal(x.count("SELECT count(*) FROM sessions WHERE reason = 'purge'"), 1);
+});
+
+test('purge.held: what a tool answer keeps beside itself goes with it, and what another chat has too stays there', async (t) => {
+  let pictures: string[] = [];
+  let saw = '';
+  const camera = fakeTool('camera', {
+    read: {
+      does: () => ({
+        origin: 'system',
+        content: [
+          { type: 'text', text: `${saw} ${filler(20_000, saw.slice(0, 4))}` },
+          ...pictures.map((blob) => ({ type: 'image' as const, blob, mediaType: 'image/png' })),
+        ],
+      }),
+    },
+  });
+  const x = await memoryStart(t, {
+    tools: [camera],
+    extend: () => registerFacts('camera', '*', []),
+  });
+  const about = { mediaType: 'image/png', origin: 'agent', labels: NO_LABELS } as const;
+  const [mine, both] = ['mine', 'both'].map((bytes) =>
+    x.tx((tx) => x.port('blobs').putIn(tx, Buffer.from(bytes), about).sha256),
+  ) as [string, string];
+  const look = calls({ name: 'camera', args: { op: 'read' } });
+  const other = x.chat();
+  [pictures, saw] = [[both], 'A field.'];
+  await x.tell(other, 'What do you see?', look, says('A field.'));
+  const thread = x.chat();
+  [pictures, saw] = [[mine, both], SAID];
+  await x.tell(thread, SAID, look, says('She is.'));
+  const refs = (sha: string): number =>
+    x.count('SELECT ifnull(sum(refs), -1) FROM blobs WHERE sha256 = ?', sha);
+  assert.deepEqual([refs(mine), refs(both)], [1, 2]);
+  const long = x.count('SELECT count(*) FROM blobs WHERE size > 20000 AND refs > 0');
+  const message = x.store.readTx((r) =>
+    String(r.prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner'").get([thread])?.['id']),
+  );
+
+  await purge(x, [message]);
+  assert.deepEqual([refs(mine), refs(both)], [-1, 1]);
+  assert.equal(x.count('SELECT count(*) FROM blobs WHERE size > 20000 AND refs > 0'), long - 1);
+  assert.ok(!readdirSync(join(x.dir.root, 'blobs')).includes(mine));
 });
 
 test('purge.settled: the line about a debt that was paid back goes with the debt, and its undo with it', async (t) => {
@@ -406,6 +463,23 @@ test('purge.ledger_seam: an older copy gets the same treatment, by the whole lin
   );
 });
 
+test('purge.never: the words of a "Never" go, and it refuses as before', async (t) => {
+  const { x } = await told(t);
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO denials (id, tool, operation, subject, bot, reason, created_at)
+         VALUES ('act_1', 'mail', 'send', ?, NULL, 'never', 0)`,
+      )
+      .run([canonicalJson({ handle: 'orla@quokkatown.example' })]),
+  );
+  await purge(x, ['den:act_1']);
+  assert.equal(x.count("SELECT count(*) FROM denials WHERE id = 'act_1' AND reason = 'never'"), 1);
+  assert.equal(x.count("SELECT count(*) FROM denials WHERE subject LIKE '%quokkatown%'"), 0);
+  const whom = `act_1\n${canonicalJson({ handle: 'orla@quokkatown.example' })}`;
+  assert.equal(x.count(`SELECT count(*) FROM denials WHERE subject ->> 'sha256' = '${sha256Hex(whom)}'`), 1);
+});
+
 const DERIVED = 'pic_01JZ0000000000000000000000';
 /** A place of another lane: descriptions of pictures, each made from a message. */
 function pictures(of: () => string) {
@@ -553,4 +627,42 @@ test('forget.after_restore: what was forgotten after the copy was made is hidden
   const audits = x.count('SELECT count(*) FROM memory_audit');
   for (const e of all.slice(-1)) await x.port('purger').reapply(e);
   assert.equal(x.count('SELECT count(*) FROM memory_audit'), audits);
+});
+
+test('purge.damaged: a step file that nobody can read any more stops no purge (OA-5)', async (t) => {
+  const { x, message, thread } = await told(t);
+  const steps = x.store
+    .readTx((r) =>
+      r
+        .prepare(
+          `SELECT s.result_blob AS sha FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE r.thread_id = ? AND s.result_blob IS NOT NULL`,
+        )
+        .all([thread]),
+    )
+    .map((s) => join(x.dir.root, 'blobs', String(s['sha'])));
+  assert.ok(steps.length > 0);
+  for (const path of steps) truncateSync(path, statSync(path).size - 2);
+  await purge(x, [message]);
+  assert.deepEqual(steps.filter(existsSync), []);
+  assert.ok(x.f.lines.some((line) => line.includes('purge.step_file')));
+});
+
+test('purge.links: a link in a workspace or in logs/ leads a purge to no file of the owner (OA-2)', async (t) => {
+  const { x, message } = await told(t);
+  const outside = join(x.dir.root, 'house', 'documents');
+  mkdirSync(join(outside, 'deep'), { recursive: true });
+  const files = [join(outside, 'lease.txt'), join(outside, 'deep', 'lease.txt')];
+  for (const path of files) writeFileSync(path, SAID);
+  mkdirSync(join(x.dir.root, 'workspaces', 'run_1'));
+  const own = join(x.dir.root, 'workspaces', 'run_1', 'copy.txt');
+  writeFileSync(own, SAID);
+  for (const folder of ['workspaces/run_1', 'logs']) symlinkSync(outside, join(x.dir.root, folder, 'link'));
+  const found = (await x.port('purger').card([message])).places.map((p) => p.ref);
+  await purge(x, [message, ...found]);
+  assert.equal(existsSync(own), false);
+  assert.deepEqual(
+    files.map((path) => readFileSync(path, 'utf8')),
+    [SAID, SAID],
+  );
 });
