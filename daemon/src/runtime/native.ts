@@ -634,9 +634,15 @@ export class NativeRuntime implements AgentRuntime {
     const answer =
       held.by === 'provider' || output === null ? null : plainText(output.parts.map((p) => p.block));
     const order = orderIn(this.#history);
-    return judge(this.#p, {
-      ...{ ctx, stepId: held.stepId, chain, policy: this.#policy(turn), order, answer },
-    });
+    try {
+      return await judge(this.#p, {
+        ...{ ctx, stepId: held.stepId, chain, policy: this.#policy(turn), order, answer },
+      });
+    } catch (e) {
+      // Whoever could not judge it changes nothing: the answer is there.
+      this.#p.log().error('runtime.judge', e, { run: ctx.run.id });
+      return null;
+    }
   }
   #hasDeclined(r: ModelRef): boolean {
     return this.#declined.some((d) => isSameModel(d, r));
