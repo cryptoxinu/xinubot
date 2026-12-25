@@ -1,7 +1,8 @@
 import type { NoticeAction } from '@xinu/proto';
 import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
-import { actionsWhere } from './rows.ts';
+import { findSpec } from './registry.ts';
+import { actionsWhere, isBlanked } from './rows.ts';
 import type { Action, Labels } from './types.ts';
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
@@ -116,6 +117,18 @@ export function dropUnknown(t: Tx, actionId: string): void {
     .prepare("SELECT id FROM cards WHERE action_id = ? AND kind = 'notice' AND state = 'open'")
     .all([actionId]);
   for (const c of open) t.updateCard(String(c['id']), { state: 'resolved', resolvedBy: null });
+}
+/** Whether it is still being found out what came of it. Once that was tried in vain, a card says so. */
+export function isLookedUp(r: Pick<Tx, 'prepare'>, a: Action): boolean {
+  if (a.state !== 'unconfirmed' || isBlanked(a) || findSpec(a.tool, a.operation)?.lookup === undefined)
+    return false;
+  const inVain = r
+    .prepare(
+      `SELECT 1 AS n FROM cards
+       WHERE action_id = ? AND kind = 'notice' AND json_extract(body, '$.code') = 'outcome_unknown' LIMIT 1`,
+    )
+    .get([a.id]);
+  return inVain === undefined;
 }
 /** Unknown results that are still to be looked up. The card of a purged one is its purger's. */
 export const unknownActions = (t: Pick<Tx, 'prepare'>): Action[] =>
