@@ -244,6 +244,19 @@ test('leaks: the author of a commit, and the name, message and tagger of a tag',
   );
 });
 
+test('leaks: a line that comes again is told at each place, also beside lines that were read before', (t) => {
+  const repo = scratchRepo(t);
+  repo.write('a.md', `first\n${PRIVATE_ADDRESS}`);
+  const first = repo.commit('feat: add');
+  repo.write('a.md', `first\nsecond\n${PRIVATE_ADDRESS}\nfirst\n${PRIVATE_ADDRESS}`);
+  repo.write('b.md', `second\n${PRIVATE_ADDRESS}`);
+  const next = repo.commit('feat: more');
+  const at = (file: string, line: number, commit: string): object => ({ rule: 'email', file, line, commit });
+  const expected = [at('a.md', 2, first), at('a.md', 3, next), at('a.md', 5, next), at('b.md', 2, next)];
+  assert.deepEqual(scanCommits(repo.dir, ['HEAD']), expected);
+  assert.deepEqual(scanCommits(repo.dir, ['HEAD']), expected, 'and again in the same process');
+});
+
 test('leaks.clean: a version is read once under the same rules, and one with a find is told each time', (t) => {
   const repo = scratchRepo(t);
   const rules = join(repo.dir, 'rules.txt');
