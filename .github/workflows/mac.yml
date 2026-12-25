@@ -3,7 +3,9 @@ name: mac
 on:
   push:
     branches: [main]
+  # A draft takes none of the account's five Macs: they run once it is marked ready. Back to a draft, it frees them.
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
 permissions:
   contents: read
@@ -43,7 +45,7 @@ jobs:
 
   host:
     needs: changes
-    if: needs.changes.outputs.changed == 'true'
+    if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
@@ -66,7 +68,7 @@ jobs:
 
   phone:
     needs: changes
-    if: needs.changes.outputs.changed == 'true'
+    if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 40
     strategy:
@@ -91,7 +93,7 @@ jobs:
 
   shared:
     needs: changes
-    if: needs.changes.outputs.changed == 'true'
+    if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 60
     # Each package on the Mac and in a simulator: one after the other they took more than forty minutes.
@@ -145,7 +147,7 @@ jobs:
 
   daemon:
     needs: changes
-    if: needs.changes.outputs.changed == 'true'
+    if: needs.changes.outputs.changed == 'true' && github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 40
     steps:
@@ -169,9 +171,15 @@ jobs:
     steps:
       - env:
           CHANGED: ${{ needs.changes.outputs.changed }}
+          DRAFT: ${{ github.event.pull_request.draft == true }}
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          echo "changed: $CHANGED; $RESULTS"
+          echo "changed: $CHANGED; draft: $DRAFT; $RESULTS"
+          # GitHub takes a skipped check for one that passed. This one runs always, and a draft that was not tried is red.
+          if [ "$DRAFT" = true ] && [ "$CHANGED" != false ]; then
+            echo '::error::a draft is not tried on a Mac; mark the pull request as ready for review'
+            exit 1
+          fi
           for result in $RESULTS; do
             [ "$result" = success ] || { [ "$CHANGED" = false ] && [ "$result" = skipped ]; } || exit 1
           done
