@@ -36,6 +36,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'memory_due',
   // Since when the owner keeps something from a bot: without it an old yes would hold again.
   'kept_back',
+  'told_facts',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
   // Which sentences have taught something: without it a restore would teach or ask them again.
   ...['taught', 'task_runs'],

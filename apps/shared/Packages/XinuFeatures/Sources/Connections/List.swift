@@ -9,7 +9,8 @@ import XinuVerify
 /// own: all of it is drawn from what the daemon says of it (rules 1 and 2).
 enum ConnectionsSurface: Surface {
   nonisolated static let id = "connections"
-  /// With `account` it opens that connection, and with `repair` it does at once what the card asks for.
+  /// With `account` it opens that connection, and with `repair` it does at once what the card asks for. With `thing` it
+  /// opens the connector that this key of the rules belongs to.
   nonisolated static func repairing(_ account: AccountId) -> [String: String] {
     ["account": account, "repair": "yes"]
   }
@@ -19,10 +20,11 @@ enum ConnectionsSurface: Surface {
   {
     if let host = context.stage.host as? any ConnectionsHost {
       let model = ConnectionsModel(host: host)
-      if let account = parameters["account"] {
+      if parameters["account"] != nil || parameters["thing"] != nil {
         OpenedConnection(
-          flow: ConnectionFlow(.detail, id: account, model: model, stage: context.stage),
-          repairs: parameters["repair"] != nil)
+          flow: ConnectionFlow(
+            .detail, id: parameters["account"], model: model, stage: context.stage),
+          thing: parameters["thing"], repairs: parameters["repair"] != nil)
       } else {
         ConnectionsPage(model: model, stage: context.stage)
       }
@@ -71,13 +73,15 @@ private struct Shown: Identifiable {
 /// One connection on its own, opened from its card.
 private struct OpenedConnection: View {
   @State var flow: ConnectionFlow
+  var thing: String?
   let repairs: Bool
 
   var body: some View {
     ConnectionSheet(flow: flow)
       .task {
         await flow.model.load()
-        if repairs { await flow.repair() }
+        if let row = flow.model.row(ruledBy: thing) { flow.show(account: row.id) }
+        if repairs || (thing != nil && flow.row?.pendingId != nil) { await flow.repair() }
         await flow.model.follow()
       }
   }
@@ -194,7 +198,10 @@ private struct ConnectedRow: View {
   private var act: LocalizedStringResource? {
     switch row.words {
     case .needsYou: ConnectionWords.repair(row.reason)
-    case .notFinished: "Continue"
+    case .notFinished:
+      ConnectionWords.ofServers.contains(row.reason ?? "")
+        ? ConnectionWords.repair(row.reason) : "Continue"
+    case .working where row.pendingId != nil: "Look"
     case .working where row.ends(within: 3, of: model.host.now()) != nil: "Sign in"
     default: nil
     }
