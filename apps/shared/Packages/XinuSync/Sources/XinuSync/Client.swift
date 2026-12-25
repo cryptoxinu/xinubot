@@ -113,7 +113,8 @@ public final class Client {
       platform: platform, store: store, identity: identity, transport: transport, clock: clock,
       now: now, onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) },
-      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) })
+      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
+      onLink: { [weak self] in await self?.heard($0, for: identity.keys) })
     // A wipe may have begun while the store was opened.
     guard isPresent(identity.keys) else {
       await workspace.close()
@@ -282,6 +283,15 @@ public final class Client {
   }
 
   private func gaveSecret(_ keys: KeyRef) { note(keys) { $0.gaveSecret = true } }
+
+  private func heard(_ link: LinkView, for keys: KeyRef) {
+    note(keys) {
+      $0.link = link
+      if case .link(let place) = $0.place, !link.relays.isEmpty {
+        $0.place = .link(LinkPlace(id: place.id, relays: link.relays))
+      }
+    }
+  }
 
   private func note(_ keys: KeyRef, _ change: (inout Identity) -> Void) {
     guard isPresent(keys), let record = try? identities.load(), var identity = record.identity

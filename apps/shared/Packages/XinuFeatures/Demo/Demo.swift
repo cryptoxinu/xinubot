@@ -93,6 +93,16 @@
     public let links = TestLinks()
     private static let device = "dev_01JZ0000000000000000000001"
 
+    private static let relays = LinkView(
+      choice: .auto, rev: 1,
+      relays: [
+        LinkRelay(kind: .free, url: "https://free.example.net/"),
+        LinkRelay(kind: .own, url: "https://relay.example.net/"),
+      ], freeOn: true, ownOn: true, spent: false,
+      spend: LinkSpend(
+        month: "2026-12", bytes: 3_200_000_000, limit: 20_000_000_000, most: 40_000_000_000,
+        cents: 108, moreCents: 50), billDay: 12)
+
     nonisolated private static let otherPlace = HostPlace.name("other.example.net")
 
     public init(
@@ -133,6 +143,7 @@
       case .card(let kind): await DemoTalks(daemon).show(kind, all: false)
       case .cards(let kind): await DemoTalks(daemon).show(kind, all: true)
       }
+      await daemon.quietly(link: Self.relays)
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in

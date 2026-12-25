@@ -7,6 +7,7 @@ import XinuSync
 struct MacPage: View {
   let workspace: Workspace
   let roster: RosterModel
+  let go: (Place) -> Void
 
   var body: some View {
     let trouble = LinkWords(workspace.link)
@@ -23,6 +24,14 @@ struct MacPage: View {
           Hero(
             face, state: .done, title: Text("Everything works"),
             line: Text("Your Mac is connected, and what you see here is up to date."))
+        }
+        if let view = workspace.connection.view {
+          PageCards {
+            PageCard(
+              "point.topleft.down.to.point.bottomright.curvepath", "Connection",
+              line: ConnectionWords(workspace, view).card, id: "mac.connection"
+            ) { go(.connection) }
+          }
         }
       }
     } buttons: {

@@ -1,0 +1,172 @@
+import Foundation
+import Observation
+import XinuProtocol
+import XinuSecurity
+
+/// Which relay may carry what finds no direct way, and the owner's choice between them (R-353 to R-355, R-363). The
+/// choice is one for the installation: the daemon keeps it, and each device follows by itself.
+@MainActor @Observable
+public final class Connection {
+  public enum Failure: Error, Equatable {
+    /// Nothing was changed. What was open is open still.
+    case noAnswer(LinkRelay.Kind)
+    /// Somebody else changed it a moment ago, and `view` has what holds now.
+    case changedMeanwhile
+    case notLive
+    /// The daemon says why not.
+    case refused(String)
+  }
+
+  /// How long the daemon may take to prove itself over the new way (R-354).
+  static let trial: Duration = .seconds(5)
+
+  /// What the daemon said last. Nil before that, and with a daemon that knows no relays.
+  public private(set) var view: LinkView?
+  /// What carries the bytes now. Nil for a host that is found by a name.
+  public private(set) var way: LinkWay?
+  /// The choice that is being tried.
+  public private(set) var trying: LinkChoice?
+
+  /// The Mac's own key of the link. A relay of one's own lets nobody else be a host. It is no secret.
+  public let hostKey: LinkKey?
+
+  @ObservationIgnored private let engine: SyncEngine
+  @ObservationIgnored private let line: (any RelayedTransport)?
+  @ObservationIgnored private let clock: any Clock<Duration>
+  /// Writes down what the daemon said, so that the next start finds the host, and can ask the owner without it.
+  @ObservationIgnored private let keep: @Sendable (LinkView) async -> Void
+  @ObservationIgnored private var plan: LinkPlan?
+  @ObservationIgnored private var watching: Task<Void, Never>?
+
+  init(
+    engine: SyncEngine, transport: any Transport, identity: Identity, clock: any Clock<Duration>,
+    keep: @escaping @Sendable (LinkView) async -> Void
+  ) {
+    self.engine = engine
+    line = transport as? any RelayedTransport
+    self.clock = clock
+    self.keep = keep
+    way = line?.way
+    if case .link(let place) = identity.place { hostKey = place.id } else { hostKey = nil }
+    view = identity.link
+    if let view { follow(view) }
+  }
+
+  func open() async {
+    await engine.whenLinkChanges { [weak self] view in await self?.heard(view) }
+    await engine.whenLive { [weak self] in await self?.read() }
+    guard let changes = line?.wayChanges else { return }
+    watching = Task { [weak self] in
+      for await way in changes { self?.way = way }
+    }
+  }
+
+  func close() { watching?.cancel() }
+
+  // MARK: What holds
+
+  /// The daemon's present word. It counts whatever was known before, for a restored one begins again.
+  func read() async {
+    guard let data = try? await engine.read("/link"),
+      let view = try? JSONDecoder().decode(LinkView.self, from: data)
+    else { return }
+    await take(view)
+  }
+
+  /// An event may be an old one that is read late. Before the first answer it says nothing: that comes at once.
+  private func heard(_ view: LinkView) async {
+    if let known = self.view, view.rev >= known.rev { await take(view) }
+  }
+
+  private func take(_ view: LinkView) async {
+    guard self.view != view else { return }
+    self.view = view
+    follow(view)
+    await keep(view)
+  }
+
+  private func follow(_ view: LinkView) {
+    let plan = LinkPlan(choice: view.choice, relays: view.relays)
+    // A host that is on no relay yet says nothing of where it is found.
+    guard let line, !view.relays.isEmpty, plan != self.plan else { return }
+    self.plan = plan
+    line.follow(plan)
+  }
+
+  // MARK: The owner's word
+
+  /// The new way is dialled beside the old one and has to lead to the daemon first. The choice itself goes over it, so
+  /// both ends have used it before it counts (R-354).
+  public func choose(_ choice: LinkChoice) async throws {
+    guard let view else { throw Failure.notLive }
+    guard trying == nil, choice != view.choice else { return }
+    trying = choice
+    defer { trying = nil }
+    let body: JSONObject = [
+      "choice": .string(choice.rawValue), "rev": .integer(Int64(view.rev)),
+    ]
+    switch choice {
+    case .own: try await send("PUT /link/choice", body, over: .own)
+    case .free: try await send("PUT /link/choice", body, over: .free)
+    default: try await send("PUT /link/choice", body, over: nil)
+    }
+  }
+
+  /// 10 GB more over our relay, for this month alone. When nothing is left there, the question goes over the free relay
+  /// and nothing else does (R-363).
+  public func allowMore() async throws {
+    guard let view, let spend = view.spend else { throw Failure.notLive }
+    let body: JSONObject = [
+      "month": .string(spend.month), "rev": .integer(Int64(view.rev)),
+    ]
+    try await send("POST /link/more", body, over: await engine.isLive ? nil : .free)
+  }
+
+  /// Whether this device gets through to the host over that relay now.
+  public func leads(over kind: LinkRelay.Kind) async -> Bool {
+    guard let other = apart(kind) else { return false }
+    defer { other.close() }
+    return (try? await engine.greet(over: other, within: Self.trial, clock)) != nil
+  }
+
+  private func apart(_ kind: LinkRelay.Kind) -> (any Transport)? {
+    guard let line, let view,
+      let plan = LinkPlan(choice: view.choice, relays: view.relays).only(kind)
+    else { return nil }
+    return line.apart(plan)
+  }
+
+  private func send(
+    _ route: String, _ body: JSONObject, over kind: LinkRelay.Kind?
+  ) async throws {
+    let known = view?.rev
+    let mutation = Mutation(kind: .other, route: route, body: body)
+    let data: Data
+    do {
+      if let kind, line != nil {
+        guard let other = apart(kind) else { throw Failure.noAnswer(kind) }
+        defer { other.close() }
+        do { try await engine.greet(over: other, within: Self.trial, clock) } catch {
+          throw Failure.noAnswer(kind)
+        }
+        data = try await engine.now(mutation, over: other)
+      } else {
+        data = try await engine.now(mutation)
+      }
+    } catch DaemonError.refused(let body) where body.code == .conflict {
+      await read()
+      if view?.rev != known { throw Failure.changedMeanwhile }
+      throw Failure.refused(body.message)
+    } catch let failure as Failure { throw failure } catch {
+      // It may have been carried out, and only its answer was lost.
+      await read()
+      throw Failure.notLive
+    }
+    guard let new = try? JSONDecoder().decode(LinkView.self, from: data) else {
+      throw DaemonError.unreadable
+    }
+    await take(new)
+    // Without a line there was nothing to keep, and the new plan leads somewhere.
+    if await !engine.isLive { await engine.retry() }
+  }
+}

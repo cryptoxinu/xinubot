@@ -21,6 +21,8 @@ public struct Identity: Codable, Sendable, Equatable {
   public var hostSignPub: String?
   /// The daemon has the secret by which this device will know it again after a restore.
   public var gaveSecret: Bool?
+  /// What the daemon said last of the relays and the owner's choice between them.
+  public var link: LinkView?
 
   public init(place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
     self.place = place
@@ -31,7 +33,7 @@ public struct Identity: Codable, Sendable, Equatable {
   }
 
   private enum CodingKeys: String, CodingKey {
-    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, hostSignPub, gaveSecret
+    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash, hostSignPub, gaveSecret, link
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -52,6 +54,7 @@ public struct Identity: Codable, Sendable, Equatable {
     auditHash = try values.decodeIfPresent(String.self, forKey: .auditHash)
     hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
     gaveSecret = try values.decodeIfPresent(Bool.self, forKey: .gaveSecret)
+    link = try values.decodeIfPresent(LinkView.self, forKey: .link)
   }
 
   public var pairing: PairingId { keys.pairing }

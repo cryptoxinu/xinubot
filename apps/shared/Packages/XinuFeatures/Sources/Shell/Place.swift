@@ -12,6 +12,8 @@ public enum Place: Hashable, Sendable {
   case inbox
   case you
   case mac
+  case connection
+  case ownRelay
   case device
 }
 
@@ -84,6 +86,8 @@ struct PhoneShell: View {
       case "inbox": return .inbox
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
+      case "connection": return .connection
+      case "relay": return .ownRelay
       case "device": return .device
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
@@ -94,7 +98,8 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac",
+    /// "connection", "relay", "device",
     /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
@@ -123,7 +128,9 @@ struct PlaceView: View {
     case .inbox: InboxScreen(model: roster, stage: stage, go: go)
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
-    case .mac: MacPage(workspace: workspace, roster: roster)
+    case .mac: MacPage(workspace: workspace, roster: roster, go: go)
+    case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
+    case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace)
     }
   }

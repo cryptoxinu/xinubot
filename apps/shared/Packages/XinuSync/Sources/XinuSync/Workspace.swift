@@ -38,6 +38,7 @@ public final class Workspace {
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
+  public let connection: Connection
   public let deviceId: DeviceId
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
@@ -62,7 +63,8 @@ public final class Workspace {
     clock: any Clock<Duration>, now: @escaping @Sendable () -> Date,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
-    onSecret: @escaping @Sendable () async -> Void
+    onSecret: @escaping @Sendable () async -> Void,
+    onLink: @escaping @Sendable (LinkView) async -> Void
   ) throws {
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
@@ -82,6 +84,8 @@ public final class Workspace {
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
       notifier: platform.notifier, live: live, clock: clock, onEpoch: onEpoch,
       onRevoked: onRevoked)
+    connection = Connection(
+      engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
       identity.gaveSecret == true
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
@@ -103,6 +107,7 @@ public final class Workspace {
         await secret.give(to: engine)
       }
     }
+    await connection.open()
     let states = await engine.state
     watching = [
       Task { [weak self] in
@@ -127,6 +132,7 @@ public final class Workspace {
 
   func close() async {
     for task in watching { task.cancel() }
+    connection.close()
     idling?.cancel()
     await engine.stop()
     await engine.daemon.transport.close()

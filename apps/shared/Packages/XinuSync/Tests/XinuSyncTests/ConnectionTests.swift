@@ -1,0 +1,253 @@
+import Foundation
+import Synchronization
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuSigning
+import XinuVerify
+
+@testable import XinuSync
+
+private let free = LinkRelay(kind: .free, url: "https://free.example/")
+private let own = LinkRelay(kind: .own, url: "https://own.example/")
+
+/// Two relays in front of one fake daemon. A relay can be dead, and each request is noted with the one that it took.
+private final class FakeLine: RelayedTransport {
+  final class Net: Sendable {
+    let dead = Mutex<Set<LinkRelay.Kind>>([])
+    let log = Mutex<[String]>([])
+    let plans = Mutex<[LinkPlan]>([])
+    let rests = Mutex(0)
+    func kill(_ kinds: Set<LinkRelay.Kind>) { dead.withLock { $0 = kinds } }
+    /// "own PUT /v1/link/choice"
+    func took(_ line: String) -> Bool { log.withLock { $0.contains(line) } }
+  }
+
+  let net: Net
+  private let base: any Transport
+  private let isApart: Bool
+  private let plan: Mutex<LinkPlan>
+  private let ways = Mutex<[AsyncStream<LinkWay>.Continuation]>([])
+
+  init(_ base: any Transport, _ net: Net, _ plan: LinkPlan, isApart: Bool = false) {
+    self.base = base
+    self.net = net
+    self.isApart = isApart
+    self.plan = Mutex(plan)
+  }
+
+  private var relay: LinkRelay? {
+    let dead = net.dead.withLock { $0 }
+    return plan.withLock { $0.ways }.first { !dead.contains($0.kind) }
+  }
+  var way: LinkWay {
+    switch relay?.kind {
+    case .own: .own
+    case .free: .free
+    default: .none
+    }
+  }
+  var wayChanges: AsyncStream<LinkWay> {
+    let (stream, one) = AsyncStream.makeStream(of: LinkWay.self)
+    one.yield(way)
+    ways.withLock { $0.append(one) }
+    return stream
+  }
+  func follow(_ new: LinkPlan) {
+    plan.withLock { $0 = new }
+    net.plans.withLock { $0.append(new) }
+    let way = way
+    for one in ways.withLock({ $0 }) { one.yield(way) }
+  }
+  func apart(_ plan: LinkPlan) -> any Transport { FakeLine(base, net, plan, isApart: true) }
+
+  var path: PathState { .open }
+  var pathChanges: AsyncStream<PathState> { base.pathChanges }
+  func rested() { net.rests.withLock { $0 += 1 } }
+
+  private func take(_ request: WireRequest) async throws {
+    guard let relay else {
+      // Beside the line nobody says at once that a relay is dead.
+      if isApart { try await Task.sleep(for: .seconds(60)) }
+      throw TransportError.unreachable
+    }
+    net.log.withLock {
+      $0.append("\(isApart ? "" : "line ")\(relay.kind.rawValue) \(request.method) \(request.path)")
+    }
+  }
+  func send(_ request: WireRequest) async throws -> WireAnswer {
+    try await take(request)
+    return try await base.send(request)
+  }
+  func open(_ request: WireRequest) async throws -> any Socket {
+    try await take(request)
+    return try await base.open(request)
+  }
+}
+
+private func link(
+  _ choice: LinkChoice = .auto, rev: Int = 3, relays: [LinkRelay] = [free, own],
+  freeOn: Bool = true,
+  ownOn: Bool = true, spent: Bool = false
+) -> LinkView {
+  LinkView(
+    choice: choice, rev: rev, relays: relays, freeOn: freeOn, ownOn: ownOn, spent: spent,
+    spend: LinkSpend(
+      month: "2026-12", bytes: spent ? 21_000_000_000 : 1_000_000_000, limit: 20_000_000_000,
+      most: 40_000_000_000, cents: 95, moreCents: 50))
+}
+
+extension Workspace {
+  fileprivate func setRelay(_ url: String?, billDay: Int? = nil) async throws {
+    let body = OwnerLinkRelay(
+      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", url: url, billDay: billDay)
+    try await submit(.linkRelay(body), reason: "Use your own relay")
+  }
+}
+
+@MainActor @Suite("link.switch") struct ConnectionTests {
+  let daemon = FakeDaemon()
+  private let net = FakeLine.Net()
+  private let host = LinkKeys.publicKey(of: LinkKeys.newSecret())!
+
+  private func line() -> FakeLine {
+    FakeLine(daemon.transport, net, LinkPlan(relays: [free]))
+  }
+
+  private func device(_ id: DeviceId = "dev_1") async throws -> Device {
+    try await Device(
+      daemon, id: id, clock: ContinuousClock(),
+      place: .link(LinkPlace(id: host, relays: [free])), way: line())
+  }
+
+  @Test("the relays and the choice come from the daemon, and are here at the next start")
+  func learnsAndKeeps() async throws {
+    await daemon.set(link: link(.own))
+    let device = try await device()
+    let workspace = try await device.open()
+    try await eventually("it knows") { workspace.connection.view == link(.own) }
+    #expect(net.plans.withLock { $0.last } == LinkPlan(choice: .own, relays: [free, own]))
+    try await eventually("the way in use") { workspace.connection.way == .own }
+    try await eventually("kept") { try device.identities.identity()?.link == link(.own) }
+    #expect(
+      try device.identities.identity()?.place == .link(LinkPlace(id: host, relays: [free, own])))
+    await workspace.close()
+    net.plans.withLock { $0 = [] }
+    // Nobody answers, and it still dials what the owner chose.
+    await daemon.turn { $0.unreachable = .hostSilent }
+    let again = device.relaunched(way: line())
+    await again.client.start()
+    guard case .open(let later) = again.client.phase else { throw CancellationError() }
+    #expect(later.connection.view?.choice == .own)
+    #expect(net.plans.withLock { $0 } == [LinkPlan(choice: .own, relays: [free, own])])
+    await later.close()
+  }
+
+  @Test("link.changed: a choice on one device is the other's within a moment")
+  func reachesTheOthers() async throws {
+    await daemon.set(link: link())
+    let phone = try await device().open()
+    let mac = try await device("dev_2").open()
+    try await eventually("both know") { mac.connection.view != nil && phone.connection.view != nil }
+    try await phone.connection.choose(.own)
+    #expect(phone.connection.view?.choice == .own && phone.connection.trying == nil)
+    try await eventually("the other follows") { mac.connection.view?.choice == .own }
+    // The greeting and the choice took the new way, beside the line that stays open.
+    #expect(net.took("own POST /v1/hello") && net.took("own PUT /v1/link/choice"))
+    #expect(phone.link.isLive && mac.link.isLive)
+    await phone.close()
+    await mac.close()
+  }
+
+  @Test("a relay that does not answer within five seconds changes nothing")
+  func deadRelay() async throws {
+    await daemon.set(link: link())
+    let workspace = try await device().open()
+    try await eventually("it knows") { workspace.connection.view != nil }
+    net.kill([.own])
+    let start = ContinuousClock.now
+    await #expect(throws: Connection.Failure.noAnswer(.own)) {
+      try await workspace.connection.choose(.own)
+    }
+    #expect(start.duration(to: .now) < .seconds(9))
+    #expect(workspace.connection.view == link() && workspace.connection.trying == nil)
+    #expect(workspace.link.isLive)
+    #expect(await daemon.link == link())
+    await workspace.close()
+  }
+
+  @Test("what the daemon refuses is said, and a choice of somebody else a moment ago is shown")
+  func refusals() async throws {
+    await daemon.set(link: link(ownOn: false))
+    let workspace = try await device().open()
+    try await eventually("it knows") { workspace.connection.view != nil }
+    await #expect(throws: Connection.Failure.self) { try await workspace.connection.choose(.own) }
+    #expect(workspace.connection.view?.choice == .auto)
+    // The other device was quicker, and its event was lost.
+    await daemon.quietly(link: link(.free, rev: 9))
+    await #expect(throws: Connection.Failure.changedMeanwhile) {
+      try await workspace.connection.choose(.own)
+    }
+    #expect(workspace.connection.view == link(.free, rev: 9))
+    await workspace.close()
+  }
+
+  @Test("R-363: when only ours may carry and its month is used up, the free relay takes the answer")
+  func spent() async throws {
+    await daemon.set(link: link(.own))
+    let device = try await device()
+    let workspace = try await device.open()
+    try await eventually("it knows") { workspace.connection.view != nil }
+    await daemon.quietly(link: link(.own, rev: 4, spent: true))
+    await workspace.connection.read()
+    net.kill([.own])
+    await daemon.cut()
+    try await eventually("no way") { !workspace.link.isLive }
+    try await workspace.connection.allowMore()
+    #expect(net.took("free POST /v1/link/more"))
+    #expect(workspace.connection.view?.spend?.limit == 30_000_000_000)
+    #expect(workspace.connection.view?.spent == false)
+    #expect(!workspace.link.isLive, "nothing else goes over it")
+    try await workspace.connection.choose(.free)
+    try await eventually("the free relay carries everything now") { workspace.link.isLive }
+    #expect(net.took("free PUT /v1/link/choice"))
+    await workspace.close()
+  }
+
+  @Test("a new relay needs the approval key, and the choice goes back to automatic")
+  func ownRelay() async throws {
+    await daemon.set(link: link(.free, relays: [free]))
+    let workspace = try await device().open()
+    try await eventually("it knows") { workspace.connection.view != nil }
+    #expect(await !workspace.connection.leads(over: .own))
+    #expect(workspace.connection.hostKey == host)
+    try await workspace.setRelay(own.url, billDay: 12)
+    try await eventually("it is known here") { workspace.connection.view?.relays == [free, own] }
+    #expect(workspace.connection.view?.choice == .auto && workspace.connection.view?.billDay == 12)
+    #expect(await workspace.connection.leads(over: .own))
+    try await workspace.setRelay(nil)
+    try await eventually("it is gone") { workspace.connection.view?.relays == [free] }
+    await workspace.close()
+  }
+
+  @Test("a daemon without relays is as before")
+  func olderDaemon() async throws {
+    let device = try await Device(daemon, id: "dev_1")
+    let workspace = try await device.open()
+    await workspace.connection.read()
+    #expect(workspace.connection.view == nil && workspace.connection.way == nil)
+    await #expect(throws: Connection.Failure.notLive) {
+      try await workspace.connection.choose(.free)
+    }
+    await workspace.close()
+  }
+
+  @Test("an app that is put away lets its line rest")
+  func rests() async throws {
+    let workspace = try await device().open()
+    await workspace.pauseSync()
+    #expect(net.rests.withLock { $0 } == 1)
+    await workspace.close()
+  }
+}

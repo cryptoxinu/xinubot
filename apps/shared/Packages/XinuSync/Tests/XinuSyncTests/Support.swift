@@ -89,10 +89,12 @@ struct Device {
   let client: Client
   private let daemon: FakeDaemon
   private let clock: any Clock<Duration>
+  private let way: (any Transport)?
 
   init(
     _ daemon: FakeDaemon, id: DeviceId, mirror: any MirrorVault = MemoryVault(),
-    clock: any Clock<Duration> = QuickClock()
+    clock: any Clock<Duration> = QuickClock(), place: HostPlace = .name("mac.example.net"),
+    way: (any Transport)? = nil
   ) async throws {
     vault = SoftwareVault()
     keys = KeyRef(with: daemon.publicKey)
@@ -101,32 +103,33 @@ struct Device {
     await daemon.enrol(id, signPub: signer.publicKey, approvePub: approval.publicKey)
     identities = MemoryIdentityStore(
       Identity(
-        place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: id, epoch: 1,
-        keys: keys))
+        place: place, daemonPub: daemon.publicKey, deviceId: id, epoch: 1, keys: keys))
+    self.way = way
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock
-    client = Self.app(daemon, vault, mirror, notifier, session, identities, clock)
+    client = Self.app(way ?? daemon.transport, vault, mirror, notifier, session, identities, clock)
   }
 
-  private init(_ before: Device) {
+  private init(_ before: Device, _ way: (any Transport)?) {
+    self.way = way
     (vault, keys, identities) = (before.vault, before.keys, before.identities)
     (daemon, mirror, clock) = (before.daemon, before.mirror, before.clock)
-    client = Self.app(daemon, vault, mirror, notifier, session, identities, clock)
+    client = Self.app(way ?? daemon.transport, vault, mirror, notifier, session, identities, clock)
   }
 
   /// The app was ended and starts again.
-  func relaunched() -> Device { Device(self) }
+  func relaunched(way: (any Transport)? = nil) -> Device { Device(self, way ?? self.way) }
 
   private static func app(
-    _ daemon: FakeDaemon, _ vault: SoftwareVault, _ mirror: any MirrorVault,
+    _ way: any Transport, _ vault: SoftwareVault, _ mirror: any MirrorVault,
     _ notifier: TestNotifier, _ session: TestSession, _ identities: MemoryIdentityStore,
     _ clock: any Clock<Duration>
   ) -> Client {
     Client(
       platform: Platform(
         keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session),
-      identities: identities, transport: { _, _ in daemon.transport }, clock: clock)
+      identities: identities, transport: { _, _ in way }, clock: clock)
   }
 
   /// Starts the app and waits until its link is live.
