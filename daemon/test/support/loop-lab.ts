@@ -55,7 +55,7 @@ const SETTLE_MS = 60_000;
 const PORT = 1_001;
 
 /** What the daemon asks about an answer is no request of the test. */
-const asksJudge = ({ messages }: ModelRequest): boolean =>
+export const asksJudge = ({ messages }: ModelRequest): boolean =>
   messages.some((m) => m.content.some((b) => b.type === 'text' && b.text.includes('</answer>')));
 
 /** The id of the n-th sign-in at a provider; the first is the one in use when none is named. */

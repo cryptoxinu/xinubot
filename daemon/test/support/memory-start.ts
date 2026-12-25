@@ -18,7 +18,7 @@ import type { Tool } from '../../src/tools/types.ts';
 import { namedIn } from './capture-lab.ts';
 import { RECIPE } from './bots-start.ts';
 import { rest, signed } from './engine-start.ts';
-import { type LoopTest, loopLab, says } from './loop-lab.ts';
+import { type LoopTest, asksJudge, loopLab, says } from './loop-lab.ts';
 import { FakeEmbedder } from './memory-lab.ts';
 import type { Turn } from './scripted-provider/script.ts';
 import { DEVICE, NO_LABELS, tempRoot } from './temp-store.ts';
@@ -103,7 +103,7 @@ export async function memoryStart(
       h.extend('modelClient', (c) => {
         const stream = c.stream.bind(c);
         c.stream = (req, signal) =>
-          req.output === undefined ? stream(req, signal) : written(lab.x, passes, req);
+          req.output === undefined || asksJudge(req) ? stream(req, signal) : written(lab.x, passes, req);
       });
       o.extend?.(h);
     },
