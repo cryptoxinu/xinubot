@@ -21,7 +21,7 @@ after pairing, a backup carries the vault, a restore brings it back, and a lost 
 | Slice | Phase | Needs | Behaviour rules | Files | Tests | Gate |
 |---|---|---|---|---|---|---|
 | L81a, keys, list, item, showing, the choice, the masked form | 2 | L80a, L09b, L35a, L08 | 1 to 27 | all but those of L81b | first table | "Gate, L81a" |
-| L81b, backup, restore, a lost device, a new key | 2 | L81a, L34 | 28 to 36 | `daemon/src/vault/restore.ts`, `HelperCore/Vault/{Recover,Rewrap}.swift`, `Vault/Recover*.swift` | second table | "Gate, L81b" |
+| L81b, backup, restore, a lost device, a new key | 2 | L81a, L34 | 28 to 37 | `daemon/src/vault/restore.ts`, `HelperCore/Vault/{Recover,Rewrap}.swift`, `Vault/Recover*.swift` | second table | "Gate, L81b" |
 
 ## Read first
 
@@ -33,6 +33,29 @@ Only these. Do not load the rest of the plan.
 - `01-product.md` section 1.2 and the UI rules of 4.7; "Interfaces" of L09b (secure entry, `ApprovalSigner`), L25
   (`ScreenState`, design tokens), L35a (`KeyVault`, the lock of rule 11), L34 (the recovery key, `backup.key`)
 - `spike-results/E15.md`
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+This part is for L81b; L81a has not started.
+
+| Fact | Where | What follows |
+|---|---|---|
+| The vault's rows are tables of the one database: `vault_items`, `vault_versions`, `vault_files`, `vault_kept`, `vault_takes`. A value is in none of them, only its envelope | `proto/schema/store.json`, `daemon/src/vault/items.ts` | Rule 28 is true of the built store without a line of code: a set that copies the database copies the vault, sealed. L81b adds only the recovery way in |
+| "Forget" is built: the route, the helper's `vault.forget`, and the removal of an item's rows | `POST /vault/items/{id}/forget`, `daemon/src/vault/items.ts` (`forget`) | Rule 34 does not build a second removal. It adds the names of the backup sets that still hold the item, which only L34 knows |
+| The helper seals and settles with a key of the host that never leaves it | `vault.seal`, `vault.settle` in `proto/schema/helper.json` | Rule 30 follows from it: on another host those wraps open nothing. `set.sealed_twice` proves it against the built helper's fake |
+| A device that is revoked is told to the helper in the same step | `system.device_revoked` | Rule 32 hangs the loss of the wrap on that built call |
+| Backup, the recovery key and the drill are not merged (L34), and neither are the vault's keys and screens (L81a) | | L81b opens after both |
+
+The rules 28 to 36 are right as they stand. Rule 37 is new.
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| The recovery key, typed from paper by him, in L34's drill | Gate of L81b | The drill is run with a test key, and the gate says that his paper was not tried |
+| His Face ID once after a restore, for the items that were on "Always" | After any restore | They stay on "Ask me", which loses nothing |
+| Nothing else. Nothing of this slice asks him to choose a setting | | |
 
 ## In scope
 
@@ -181,6 +204,11 @@ forms": three segments, one sentence under them that changes with the segment, a
     plain text, and one line that says where it was written.
 36. `docs/operations/loss-export-retirement.md` gains the vault's lines: what a lost phone, a lost Mac and a lost
     host can open, and what to do.
+37. **Said to a bot.** "I lost my phone" is answered by a `notice` whose action `open` opens the page for a lost
+    device with that device named, where revoking and "Change the vault's key" are his signed acts on a device
+    he still holds. The sentence revokes nothing and changes no key, and no bot has a tool that does. "What can
+    somebody open with my old phone?" is answered by code from the device's row: its wraps, its state, and the
+    lines of rule 36.
 
 ## Files
 
@@ -219,6 +247,8 @@ daemon/src/vault/{routes,choice,setup}.ts    daemon/src/vault/restore.ts (L81b) 
 | `revoke.wrap_gone` (ST-206) | integration | A revoked device gets no envelope and has no wrap; a re-key leaves no old wrap |
 | `rekey.interrupted` | integration | A kill at any item: every item opens with exactly one of the two keys, and the next start finishes |
 | `set.sealed_twice` | integration | A set opened with the test key holds no value, and its host wraps open nothing with another host key |
+| `lost.said` | integration | Rule 37: the sentence gives one `notice` that opens the page with the device named; no device is revoked and no key changes; a scripted model finds no tool that does either; the question is answered from the row |
+| `daemon.vault_restore` | whole daemon | The daemon as `modules.ts` starts it, with the fake helper: three items are sealed, two set to "Always"; a set is made and restored into a new data folder under a helper with another host key; all three are listed, none is released without the device, and one card names the two; after one signature they are on "Always" again; a device revoked in between is refused its envelope; "Forget" on one item names the set that still holds it |
 
 ## Gate
 

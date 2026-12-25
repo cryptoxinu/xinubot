@@ -8,6 +8,7 @@ const FOLDERS = [
   ...[
     'blobs',
     'home',
+    'house',
     'workspaces',
     'quarantine',
     'extensions',
