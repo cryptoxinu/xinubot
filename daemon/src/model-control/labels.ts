@@ -1,4 +1,5 @@
 import type { Reader } from '../engine/rows.ts';
+import { NOT_IN_PLAN } from '../models/plan-door.ts';
 import type { ModelRef, Skipped } from '../models/types.ts';
 import { sameModel as sameRef } from '../runtime/context.ts';
 import type { From, Role } from './types.ts';
@@ -54,11 +55,13 @@ const REASONS: Readonly<Record<Skipped['why'], string>> = {
   failed: 'did not answer',
 };
 export const reasonOf = (s: Pick<Skipped, 'why' | 'detail'>): string =>
-  s.why === 'unsupported' && s.detail.includes('pictures')
-    ? 'cannot see pictures'
-    : s.why === 'unsupported' && s.detail.includes('program of its vendor')
-      ? 'cannot be used in this kind of work'
-      : REASONS[s.why];
+  s.why === 'model' && s.detail === NOT_IN_PLAN
+    ? `is ${NOT_IN_PLAN}`
+    : s.why === 'unsupported' && s.detail.includes('pictures')
+      ? 'cannot see pictures'
+      : s.why === 'unsupported' && s.detail.includes('program of its vendor')
+        ? 'cannot be used in this kind of work'
+        : REASONS[s.why];
 
 /** `at 14:05`, with the day when it is another one. */
 export const timeWords = (at: number, now: number, zone: string): string =>

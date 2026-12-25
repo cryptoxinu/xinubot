@@ -89,8 +89,8 @@ those in use.
 
 ## 4. In the talk
 
-- Under the last message of a run that Automatic answered, and under no other of the same run: one quiet line in the small letters, `answeredBy` of the message:
-  "Opus 5.6, because this is hard work". A tap opens the picker. With a fixed choice there is none.
+- Under the last message of a run that Automatic answered, and under no other of the same run: one quiet line in the
+  small letters, `answeredBy` of the message: "Opus 5.6, because this is hard work". A tap opens the picker. With a fixed choice there is none.
 - When only small models are left because of money, the line says so: "Haiku 5.5, because today's spending has reached
   $6.00". Under hard work a button stands at its end, "Use the strong model today anyway" (`offer: "strong_today"`,
   `POST /models/automatic` with `strongToday: true`). It lifts "careful from" until the day ends; the limit of the day

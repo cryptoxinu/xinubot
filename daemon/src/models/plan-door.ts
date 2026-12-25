@@ -21,7 +21,11 @@ export interface PlanModel {
   takesImages: boolean;
   contextTokens?: number;
   maxOutputTokens?: number;
+  /** The vendor has refused it to this plan. It stays in the list with that reason, and nothing takes it. */
+  notInPlan?: true;
 }
+/** What a model says that the plan of its sign-in does not hold. */
+export const NOT_IN_PLAN = 'not in your plan';
 
 export type ModelsOfPlan = (profile: string) => PlanModel[];
 
@@ -40,6 +44,10 @@ export interface PlanDoor {
   start(profile: string): Promise<void>;
   /** Gives up one that waits. */
   cancel(profile: string): Promise<void>;
+  /**
+   * Ends what runs with it, and takes away all that is kept of it. Called whenever a sign-in is taken away, also when
+   * nobody is signed in as far as `signIn` knows. When it throws, it is called again.
+   */
   signOut(profile: string): Promise<void>;
   models: ModelsOfPlan;
   /** Null: the program has not said. */

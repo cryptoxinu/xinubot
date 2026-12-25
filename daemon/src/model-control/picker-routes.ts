@@ -53,7 +53,7 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
 
   mount<RouteInput<ModelAllowRequest>, Json>('POST /models/allow', {
     handle(t, { body: q }, c) {
-      const items = allowItems(t, p.facts(), q);
+      const items = allowItems(t, p.facts(), q, p.clock.now());
       return ok(items.length === 0 ? {} : { pendingId: p.policy().stage(t, items, c.deviceId).pendingId });
     },
   });
@@ -94,7 +94,6 @@ export function mountPickerRoutes(p: PickerRouteParts): void {
   });
 
   mount<RouteInput, Json>('DELETE /models/sign-ins/{id}', {
-    prepare: ({ params }) => signIns.end(read, params['id'] ?? ''),
     handle(t, { params }) {
       signIns.remove(t, params['id'] ?? '');
       return ok({});

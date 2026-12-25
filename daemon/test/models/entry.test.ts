@@ -41,8 +41,11 @@ test('entry.with: what the owner says of one sign-in is put into the entry, and 
     ...{ kind: 'plan_login', runtime: 'claude', provider: 'cloud', profile: ID, models: [] },
     ...{ allowance: null, paused: false, signInLost: false, rev: 1, binding: 1 },
   };
-  const onPlan = entryWith(undefined, plan, 'personal', { models: [], every: true, noExtraUse: true });
-  assert.deepEqual(onPlan['billing'], { plan: true, overage: false, account: ID });
+  const onPlan = entryWith(undefined, plan, 'personal', { models: [], every: true, noExtraUseAt: 7 });
+  const said = { plan: true, overage: false, account: ID, at: 7 };
+  assert.deepEqual(onPlan['billing'], said);
+  const later = entryWith(onPlan, plan, 'personal', { models: ['one'] });
+  assert.deepEqual(later['billing'], said, 'a yes to something else is no new word about what is paid');
   assert.deepEqual(onPlan['everyModel'], { [ID]: { at: 'plan:claude', outputUpTo: 30 } });
 });
 

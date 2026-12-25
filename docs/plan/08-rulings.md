@@ -7101,6 +7101,17 @@ allowed, and the line says so. Before anything private goes to a plan the owner 
 entry of the space, that training on content is switched off there. Taking a sign-in away stops its
 use at once and deletes its key; what it cost stays counted.
 
+`POST /models/doors/{id}` is the one way in which a sign-in is made, a plan's as well, and `DELETE /models/sign-ins/{id}`
+the one way in which it goes; L39 and L32 build none. A plan that was begun and at which nobody has signed in is gone on
+with, so a repeat, a second tap or a crash in the middle makes one account. The daemon writes its settings, and a request
+that brings a key or an address is refused. Each plan has a slug of its own, so what the owner signs of one account ("paid
+extra use is off", with the account and the time of that word) is never overwritten by another, and a later signature for
+something else carries the old time along. A plan is used only when it is signed and its program says that somebody is
+signed in. A sign-in goes the way of every account, through Connections (rules 24 and 45 of L36): nothing uses it from the
+tap on, its program is told to sign out whatever it said last, and the row stays until that has worked, also over a
+restart. What is left of an account whose row is gone is cleared up by the program's own lane. A model
+that the vendor refuses to a plan stays in the picker as "Not in your plan" (`PlanModel.notInPlan`), and nothing takes it.
+
 **"Every model of this sign-in".** The owner said "all the models", and one Face ID for each new one is too much. So a
 signed entry may hold, beside its list `models`, the field `everyModel`: for a sign-in the place that it reaches (`at`:
 its address, or the program of its plan) and the dearest output that it covers (`outputUpTo`, 30 dollars for a million

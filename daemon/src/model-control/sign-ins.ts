@@ -1,11 +1,11 @@
 import type { ModelDoor, ModelDoorRequest, ModelSignIn } from '@xinu/proto';
 import type { Roster } from '../bots/roster.ts';
-import { deleteRow, findRow, insertRow } from '../connections/rows.ts';
+import { changeRow, insertRow } from '../connections/rows.ts';
+import type { Connections } from '../connections/service.ts';
 import type { Reader } from '../engine/rows.ts';
 import { countBy, shownTo } from '../engine/usage.ts';
 import { monthOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
-import type { Helper } from '../helper/client.ts';
 import type { idMaker } from '../ids.ts';
 import { everyModelIn, placeOf } from '../models/every-model.ts';
 import type { ModelFacts } from '../models/facts.ts';
@@ -29,11 +29,14 @@ export interface SignInParts {
   facts: () => ModelFacts;
   roster: () => Roster | null;
   places: Places;
-  helper: () => Pick<Helper, 'call'>;
+  connections: () => Pick<Connections, 'remove'>;
   audit: () => AuditSink | null;
 }
 /** What stood in the way when a sign-in was looked at just now, by its id. */
 export type Looked = ReadonlyMap<string, XinuError>;
+
+/** The steps of a plan at which nobody is signed in. One that was lost is somebody's, and stays what it is. */
+const NOBODY_YET: ReadonlySet<string> = new Set(['signed_out', 'waiting', 'failed']);
 
 /** A sign-in belongs to the installation, and each space says whether it may use it. The row has to stand somewhere. */
 const HOME_SPACE = 'personal';
@@ -41,7 +44,7 @@ const ADDRESS_DOOR = 'address';
 const EXTRA_USE =
   'Is paid extra use switched off in that account? Then this plan never costs more than its price. Only you can see that setting.';
 
-interface Row {
+export interface Row {
   id: string;
   label: string;
   isPaused: boolean;
@@ -53,7 +56,7 @@ interface Row {
 }
 const COLUMNS =
   "SELECT id, label, paused, state, config FROM accounts WHERE kind = 'provider' AND state <> 'removing'";
-function rowOf(x: Record<string, unknown>): Row {
+export function rowOf(x: Record<string, unknown>): Row {
   const { provider = {} } = JSON.parse(String(x['config'])) as { provider?: Record<string, unknown> };
   const [id, slug] = [String(x['id']), String(provider['slug'] ?? '')];
   const isPlan = provider['kind'] === 'plan_login';
@@ -65,7 +68,8 @@ function rowOf(x: Record<string, unknown>): Row {
     keyName: String(provider['keyName'] ?? `provider.${slug}.${id}`),
   };
 }
-const rowsOf = (r: Reader): Row[] => r.prepare(`${COLUMNS} ORDER BY created_at, id`).all([]).map(rowOf);
+export const rowsOf = (r: Reader): Row[] =>
+  r.prepare(`${COLUMNS} ORDER BY created_at, id`).all([]).map(rowOf);
 function rowAt(r: Reader, id: string): Row {
   const x = r.prepare(`${COLUMNS} AND id = ?`).get([id]);
   if (x === undefined) throw new XinuError('not_found', 'there is no such sign-in');
@@ -122,7 +126,13 @@ export class SignIns {
       x.runtime === null
         ? this.#ofKey(r, x, at === null ? (profile as { fault: string } | null) : null, monthMicro, looked)
         : this.#ofPlan(r, x, door, own?.planSharedWith);
-    const models = at === null ? 0 : this.#o.control().models(x.id).length;
+    const models =
+      at === null
+        ? 0
+        : this.#o
+            .control()
+            .models(x.id)
+            .filter((m) => m.notInPlan !== true).length;
     return {
       ...{ id: x.id, label: x.label },
       vendor: vendor?.id ?? own?.id ?? x.slug,
@@ -275,12 +285,22 @@ export class SignIns {
     return [...ofVendors, { id: ADDRESS_DOOR, name: 'Another address', asks: ['address', 'name', 'key'] }];
   }
 
-  /** Makes the sign-in. It waits for its key, or for the owner at the vendor. */
+  /**
+   * The one way in which a sign-in is made, a plan's as well (R-563). It waits for its key, or for the owner at the
+   * vendor. A plan that was begun and at which nobody has signed in yet is gone on with: neither a second tap nor an
+   * answer that got lost makes another account.
+   */
   open(t: Tx, doorId: string, q: Pick<ModelDoorRequest, 'label' | 'address' | 'withoutKey'>): string {
     const { clock, newId, audit } = this.#o;
     const way = this.#ways().find((w) => w.id === doorId);
     if (way === undefined) throw new XinuError('not_found', 'there is no such way to a model');
     const label = q.label?.trim() ?? '';
+    if (way.runtime !== undefined && (q.address !== undefined || q.withoutKey !== undefined))
+      throw new XinuError('invalid_argument', 'a plan has a name and nothing else', {
+        field: q.address === undefined ? 'withoutKey' : 'address',
+      });
+    const begun = way.runtime === undefined ? undefined : this.#begun(t, way.runtime, label);
+    if (begun !== undefined) return begun;
     const provider =
       way.runtime === undefined ? this.#keyed(t, way, q, label) : this.#plan(t, way, way.runtime);
     const needsKey = way.runtime === undefined && q.withoutKey !== true;
@@ -294,8 +314,27 @@ export class SignIns {
     audit()?.append(t, { kind: 'sign_in', body: { account: id, service: provider.slug, added: true } });
     return id;
   }
+  #begun(r: Reader, runtime: PlanRuntime, label: string): string | undefined {
+    const door = planDoors.get(runtime);
+    return rowsOf(r).find(
+      (x) =>
+        x.runtime === runtime &&
+        !x.isPaused &&
+        (label === '' || label === x.label) &&
+        NOBODY_YET.has(door?.signIn(x.id).step ?? ''),
+    )?.id;
+  }
+  /**
+   * A slug for each plan alone, as what the owner signs of a plan (that nothing is paid beside it) speaks of one account,
+   * and two accounts in one entry would overwrite each other's.
+   */
   #plan(t: Tx, { vendor }: Way, runtime: PlanRuntime): { slug: string; kind: string; runtime: string } {
-    const slug = this.#slugFor(t, slugOf(vendor), `plan:${runtime}`, 'plan');
+    const taken = new Set([
+      ...rowsOf(t).map((x) => x.slug),
+      ...itemsInForce(t, 'provider_entry').map(({ key }) => key.split('/')[1] ?? ''),
+    ]);
+    const base = slugOf(vendor);
+    const slug = taken.has(base) ? free(`${base}-plan`, taken, '-') : base;
     return { slug, kind: 'plan_login', runtime };
   }
   #keyed(
@@ -330,7 +369,7 @@ export class SignIns {
    * One slug is one bill and one address, and an entry that the owner signed for a slug speaks of the place that it had
    * then. So a new sign-in shares the slug of one at the same place, and never takes over an entry of one that is gone.
    */
-  #slugFor(t: Tx, base: string, place: string | undefined, second?: string): string {
+  #slugFor(t: Tx, base: string, place: string | undefined): string {
     const facts = this.#o.facts();
     const rows = rowsOf(t);
     const at = (id: string): string | null => {
@@ -346,11 +385,8 @@ export class SignIns {
       if (same.length > 0) return same.every((x) => at(x.id) === place);
       return entries.filter((e) => e.slug === slug).every(({ value }) => isOnlyFor(value, place));
     };
-    const names = [base, ...(second === undefined ? [] : [`${base}-${second}`])];
-    const first = names.find(isFree);
-    if (first !== undefined) return first;
-    const last = names.at(-1) ?? base;
-    for (let n = 2; ; n++) if (isFree(`${last}-${n}`)) return `${last}-${n}`;
+    if (isFree(base)) return base;
+    for (let n = 2; ; n++) if (isFree(`${base}-${n}`)) return `${base}-${n}`;
   }
 
   /** `start`, `cancel` or `sign_out` at the program of a plan, which alone knows what a sign-in is. */
@@ -371,23 +407,15 @@ export class SignIns {
     else await door.signOut(id);
   }
 
-  /** Before the row goes: the key is deleted, or the program signs out. Then nobody can use it any more. */
-  async end(r: <T>(fn: (r: Reader) => T) => T, id: string): Promise<void> {
-    const { row, isShared } = r((x) => {
-      const own = rowAt(x, id);
-      return { row: own, isShared: rowsOf(x).some((y) => y.id !== id && y.keyName === own.keyName) };
-    });
-    if (row.runtime !== null) {
-      const door = planDoors.get(row.runtime);
-      if (door !== undefined && door.signIn(id).step !== 'signed_out') await door.signOut(id);
-    } else if (row.auth === 'api_key' && !isShared)
-      await this.#o.helper().call('system.secret_delete', { name: row.keyName });
-  }
+  /**
+   * Nothing uses it from here on. Connections takes it away as it does every account, goes on with that after a restart,
+   * and calls what `signInSource` gives it.
+   */
   remove(t: Tx, id: string): void {
-    const { slug } = rowAt(t, id);
-    const account = findRow(t, id);
-    if (account !== null) deleteRow(t, account);
-    this.#o.audit()?.append(t, { kind: 'sign_in', body: { account: id, service: slug, removed: true } });
+    rowAt(t, id);
+    // To Connections a row that never worked holds nothing. A key that was refused stands at Xinu Host all the same.
+    changeRow(t, this.#o.clock, id, { connection: { inForce: 1 } });
+    this.#o.connections().remove(t, id);
   }
 }
 

@@ -11,6 +11,7 @@ import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { KnownKind, ModelFacts, PerMillion, Standing } from '../models/facts.ts';
 import { byVersion } from '../models/families.ts';
+import { NOT_IN_PLAN } from '../models/plan-door.ts';
 import type { ContextPolicy, ModelControl, Skipped } from '../models/types.ts';
 import { STRENGTHS, type Strength } from '../models/vendor-list.ts';
 import type { Clock } from '../ports.ts';
@@ -149,10 +150,10 @@ function notNow(
     return why.text === '' ? { ...why, text: `${capital(space)} may not use it yet` } : why;
   }
   if (skipped?.why === 'price') return UNCOVERED.price_unknown;
-  if (skipped?.why === 'auth') return { text: 'Needs you to sign in again', help: 'sign_in' };
   if (plan === 'gone') return { text: 'Needs you to sign in', help: 'sign_in' };
   const out = skipped ?? plan;
   if (out === null) return null;
+  if (out.why === 'model' && out.detail === NOT_IN_PLAN) return { text: capital(NOT_IN_PLAN) };
   if (out.why === 'auth') return { text: 'Needs you to sign in again', help: 'sign_in' };
   return {
     text: capital(outWords(out, time)),

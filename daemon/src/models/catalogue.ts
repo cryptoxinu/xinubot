@@ -45,12 +45,12 @@ const ASSUMED_CONTEXT = 128_000;
 const ASSUMED_OUTPUT: Readonly<Record<Strength, number>> = {
   ...{ small: 8_000, middle: 16_000, strong: 16_000, top: 16_000 },
 };
-type Offered = ConfiguredModel & Pick<ModelInfo, 'assumed'>;
+type Offered = ConfiguredModel & Pick<ModelInfo, 'assumed' | 'notInPlan'>;
 /** What the owner's settings name; for a plan what its program says, once it has said something. */
 function configured(p: Profile, list: VendorList): Offered[] {
   const said = p.kind === 'plan_login' ? (planDoors.get(p.runtime)?.models(p.profile) ?? []) : [];
   if (said.length === 0) return p.models;
-  return said.map(({ id, efforts, takesImages, contextTokens, maxOutputTokens }) => {
+  return said.map(({ id, efforts, takesImages, contextTokens, maxOutputTokens, notInPlan }) => {
     const known = p.models.find((m) => m.id === id);
     const [context, output] = [
       contextTokens ?? known?.contextTokens,
@@ -65,6 +65,7 @@ function configured(p: Profile, list: VendorList): Offered[] {
       contextTokens: context ?? ASSUMED_CONTEXT,
       maxOutputTokens: output ?? ASSUMED_OUTPUT[familyOf(vendorAt(list, p), id)?.strength ?? 'middle'],
       ...(assumed.length === 0 ? {} : { assumed }),
+      ...(notInPlan === undefined ? {} : { notInPlan }),
       capabilities: [
         ...(takesImages ? (['images'] as const) : []),
         ...(efforts.length > 0 ? (['reasoning'] as const) : []),
@@ -380,6 +381,7 @@ export class Catalogue {
     return {
       ...{ provider: p.provider, model: id, contextTokens, maxOutputTokens, capabilities, efforts, verified },
       ...(set?.assumed === undefined ? {} : { assumed: set.assumed }),
+      ...(set?.notInPlan === undefined ? {} : { notInPlan: set.notInPlan }),
       // A plan is paid already: its turns are counted and cost nothing more.
       priced: plan || this.#o.prices.priced({ provider: p.provider, model: id }),
       structured: found?.structured ?? (!plan && p.wire !== 'openai_compatible'),
@@ -410,10 +412,8 @@ export class Catalogue {
     return [...ids].flatMap((id): ModelInfo[] => {
       const found = this.lookup(p, id);
       if (found.state !== 'ok') return [];
-      const { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts, assumed } =
-        found.entry;
-      const info = { provider, model, contextTokens, maxOutputTokens, capabilities, priced, efforts };
-      return [{ ...info, ...(assumed === undefined ? {} : { assumed }) }];
+      const { verified: _, cache: __, structured: ___, ...info } = found.entry;
+      return [info];
     });
   }
 }

@@ -1,4 +1,5 @@
 import { onBotRemoved } from '../bots/ends.ts';
+import { registerConnectionSource } from '../connections/registry.ts';
 import type { RunContext } from '../engine/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { onCardAnswer, onNoticeAction } from '../gateway/mount.ts';
@@ -16,6 +17,7 @@ import { Places } from './places.ts';
 import { Resolver } from './resolver.ts';
 import { mountPickerRoutes } from './picker-routes.ts';
 import { mountRoutes } from './routes.ts';
+import { signInSource } from './sign-in-source.ts';
 import { SignIns } from './sign-ins.ts';
 import { type Answered, noteStandIn } from './stand-in.ts';
 import { CHANGED, ModelTalk } from './talk.ts';
@@ -84,7 +86,7 @@ export function modelControlModule(): DaemonModule {
       const need = (): ModelFacts => h.port('modelFacts');
       const signIns = new SignIns({
         ...{ clock, newId: idMaker(clock), control, facts: need, roster, places },
-        helper: () => h.port('helper'),
+        connections: () => h.port('connections'),
         audit: () => h.optional('audit'),
       });
       mountPickerRoutes({
@@ -93,6 +95,10 @@ export function modelControlModule(): DaemonModule {
         store: () => h.store,
         log: () => h.log,
       });
+      registerConnectionSource(
+        'provider',
+        signInSource({ store: () => h.store, helper: () => h.port('helper') }),
+      );
       registerTurnHandler('model-control', 10, talk.answer);
       onCardAnswer('model_picker', talk.onCard);
       registerModelCard({ store: () => h.store, talk });

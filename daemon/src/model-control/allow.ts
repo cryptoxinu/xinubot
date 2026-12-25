@@ -10,7 +10,12 @@ import { signedItem } from '../policy/signed-items.ts';
  * What the owner signs so that these spaces may use a sign-in: one entry for each, whole, with what stands in it already.
  * Empty: all of it is in force.
  */
-export function allowItems(r: Reader, facts: ModelFacts, q: Omit<ModelAllowRequest, 'clientOpId'>): Json[] {
+export function allowItems(
+  r: Reader,
+  facts: ModelFacts,
+  q: Omit<ModelAllowRequest, 'clientOpId'>,
+  now: number,
+): Json[] {
   const { profile, spaces, every, models = [], automatic, trainsNot, noExtraUse } = q;
   const wrong = (why: string, field: string): never => {
     throw new XinuError('invalid_argument', why, { field });
@@ -30,7 +35,7 @@ export function allowItems(r: Reader, facts: ModelFacts, q: Omit<ModelAllowReque
     ...(every === undefined ? {} : { every }),
     ...(automatic === undefined ? {} : { automatic }),
     ...(trainsNot === undefined ? {} : { trainsNot }),
-    ...(noExtraUse === undefined ? {} : { noExtraUse }),
+    ...(noExtraUse === true ? { noExtraUseAt: now } : {}),
   };
   return [...new Set(spaces)].flatMap((space): Json[] => {
     const key = `${space}/${p.provider}`;

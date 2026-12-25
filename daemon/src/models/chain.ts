@@ -3,6 +3,7 @@ import { XinuError } from '../errors.ts';
 import { type Breakers, type Hold, profileKey } from './breakers.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Health } from './health.ts';
+import { NOT_IN_PLAN, planDoors } from './plan-door.ts';
 import type { PolicyFilter } from './policy-filter.ts';
 import type { PriceBook } from './prices.ts';
 import type { EndpointProfile, Profile, Profiles } from './profiles.ts';
@@ -61,6 +62,12 @@ const HELD: Record<Hold['cause'], ['quota' | 'cooling', string]> = {
   vendor: ['cooling', 'its vendor is out of capacity'],
 };
 
+/** What the row of a plan says can be from before a restore. Its program knows who is signed in. */
+export function isSignedOut(p: Profile): boolean {
+  const door = p.kind === 'plan_login' ? planDoors.get(p.runtime) : undefined;
+  return door === undefined ? p.signInLost : door.signIn(p.profile).step !== 'signed_in';
+}
+
 interface ChainOptions {
   profiles: Profiles;
   breakers: Breakers;
@@ -106,13 +113,14 @@ export class Chain {
       return skip('auth', fault?.why ?? 'there is no such profile in use');
     }
     if (p.paused) return skip('paused', 'the owner has paused it');
-    if (p.signInLost) return skip('auth', 'it needs a new sign-in');
+    if (isSignedOut(p)) return skip('auth', 'it needs a new sign-in');
     if (req !== undefined && p.kind === 'plan_login')
       return skip('unsupported', 'a plan is used by the program of its vendor alone');
     const found = catalogue.lookup(p, ref.model);
     if (found.state === 'retired') return skip('model', found.detail);
     if (found.state === 'unknown') return skip('model', `nothing is known about ${ref.model} there`);
     const { entry } = found;
+    if (entry.notInPlan === true) return skip('model', NOT_IN_PLAN);
     const lacks = req === undefined || p.kind === 'plan_login' ? null : lacking(p, entry, req);
     if (lacks !== null) return skip('unsupported', lacks);
     const hold = breakers.hold(p);

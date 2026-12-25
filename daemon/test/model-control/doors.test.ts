@@ -1,9 +1,19 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ModelSignIn } from '@xinu/proto';
-import { type PlanDoor, type PlanSignIn, registerPlanDoor } from '../../src/models/plan-door.ts';
+import {
+  type PlanDoor,
+  type PlanModel,
+  type PlanSignIn,
+  registerPlanDoor,
+} from '../../src/models/plan-door.ts';
+import { itemsInForce } from '../../src/policy/signed-items.ts';
+import { contextPolicy } from '../../src/runtime/provider-check.ts';
+import { NONE } from '../../src/tools/labels.ts';
+import { until } from '../support/engine-start.ts';
 import { accountId } from '../support/sign-in.ts';
-import { doors } from '../support/three-models.ts';
+import { cardAbout, letIn } from '../support/strangers.ts';
+import { doors, picker } from '../support/three-models.ts';
 import { SECOND, sign } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -33,7 +43,7 @@ test('doors.key: a key is handed to Xinu Host and never to a route, works once i
   assert.equal(d.rows('SELECT state FROM accounts WHERE id = ?', made.id)[0]?.['state'], 'ok');
 
   await d.phone.change('DELETE', `/models/sign-ins/${made.id}`, {});
-  assert.equal(d.mac.secrets.has(made.keyName), false, 'the key is gone from the Mac');
+  await until('the key is gone from the Mac', () => !d.mac.secrets.has(made.keyName ?? ''));
   assert.equal(
     (await doors(d)).signIns.some((s) => s.id === made.id),
     false,
@@ -169,9 +179,262 @@ test('doors.plan: what the program of a plan says is what the page shows, and no
   assert.deepEqual(await text(), ['getting_ready', 'Getting ready']);
   program = { step: 'ready' };
   await d.phone.change('DELETE', `/models/sign-ins/${made.id}`, {});
-  assert.deepEqual(done, ['start', 'cancel', 'sign_out'], 'a sign-in that goes is signed out first');
+  await until('its program signs out', () => done.length === 3);
+  assert.deepEqual(done, ['start', 'cancel', 'sign_out']);
   assert.deepEqual(
     (await doors(d)).signIns.filter((s) => s.paid === 'plan'),
     [],
   );
+});
+
+/** The program of a plan, whose word on the sign-in the test sets. It is asked for nothing else. */
+class Program {
+  readonly done: string[] = [];
+  readonly signIns = new Map<string, PlanSignIn>();
+  models: PlanModel[] = [];
+  /** It cannot sign out. */
+  isStuck = false;
+
+  with = { without: ['claude-plan'], rules: () => registerPlanDoor(this.#door()) };
+  #door(): PlanDoor {
+    const act = (what: string, id: string, next: PlanSignIn): Promise<void> => {
+      this.done.push(`${what} ${id}`);
+      if (this.isStuck) return Promise.reject(new Error('it does not answer'));
+      this.signIns.set(id, next);
+      return Promise.resolve();
+    };
+    return {
+      ...{ runtime: 'claude', program: () => ({ step: 'ready' }), install: () => undefined },
+      signIn: (id) => this.signIns.get(id) ?? { step: 'signed_out' },
+      start: (id) => act('start', id, { step: 'waiting', userCode: 'ABCD-1234' }),
+      cancel: (id) => act('cancel', id, { step: 'signed_out' }),
+      signOut: (id) => act('sign_out', id, { step: 'signed_out' }),
+      ...{ models: () => this.models, room: () => null, training: { ask: '', where: '' } },
+    };
+  }
+}
+const plans = (d: WholeDaemon): string[] =>
+  d
+    .rows("SELECT id, config FROM accounts WHERE kind = 'provider' ORDER BY id")
+    .flatMap((r) => (String(r['config']).includes('plan_login') ? [String(r['id'])] : []));
+
+test('doors.once: a repeat, a second tap, two taps at once and a crash in the middle make one account of a plan', async (t) => {
+  const program = new Program();
+  let d = await wholeDaemon(t, [], program.with);
+  const same = { clientOpId: 'the-same-tap' };
+  const first = await open(d, 'claude-plan', same);
+  assert.equal(
+    (await open(d, 'claude-plan', same)).id,
+    first.id,
+    'the answer got lost, and it is asked again',
+  );
+  const taps = await Promise.all([open(d, 'claude-plan'), open(d, 'claude-plan')]);
+  assert.deepEqual(
+    taps.map((x) => x.id),
+    [first.id, first.id],
+  );
+  const mac = await letIn(d, d.phone);
+  await assert.rejects(
+    mac.change('POST', '/models/doors/claude-plan', {}),
+    'it is not known to be the owner’s',
+  );
+  await d.thread();
+  await d.phone.answer(cardAbout(d, mac), { action: 'ack' });
+  await Promise.all([open(d, 'claude-plan'), mac.change('POST', '/models/doors/claude-plan', {})]);
+  assert.deepEqual(plans(d), [first.id], 'two devices at once');
+  // The daemon ends between the account and the sign-in, and the owner taps once more.
+  await d.stop();
+  d = await wholeDaemon(t, [], { ...program.with, root: d.root });
+  assert.equal((await open(d, 'claude-plan')).id, first.id);
+  await d.phone.change('POST', `/models/sign-ins/${first.id}`, { act: 'start' });
+  assert.deepEqual(
+    [(await open(d, 'claude-plan')).state, plans(d)],
+    ['waiting', [first.id]],
+    'the page of a sign-in that waits comes back',
+  );
+  program.signIns.set(first.id, { step: 'failed', reason: 'the code ran out' });
+  assert.equal((await open(d, 'claude-plan')).id, first.id);
+
+  // Somebody is signed in there, so the next one is another account.
+  for (const step of [{ step: 'signed_in' }, { step: 'lost', since: 0 }] as const) {
+    program.signIns.set(first.id, step);
+    const other = await open(d, 'claude-plan');
+    assert.notEqual(other.id, first.id, step.step);
+    assert.equal(other.label, 'Claude plan 2');
+    await d.phone.change('DELETE', `/models/sign-ins/${other.id}`, {});
+  }
+  await until('the others are gone', () => plans(d).length === 1);
+});
+
+test('doors.end: a plan that is taken away is signed out whatever its program said last, and until that has worked', async (t) => {
+  const program = new Program();
+  let d = await wholeDaemon(t, [], program.with);
+  const steps: PlanSignIn[] = [
+    { step: 'signed_out' },
+    { step: 'signed_in' },
+    { step: 'waiting' },
+    { step: 'lost', since: 0 },
+    { step: 'failed', reason: 'no' },
+  ];
+  // Whichever route is asked, it is the same way out.
+  for (const route of ['/models/sign-ins', '/accounts'])
+    for (const step of steps) {
+      const { id } = await open(d, 'claude-plan');
+      program.signIns.set(id, step);
+      program.done.length = 0;
+      await d.phone.change('DELETE', `${route}/${id}`, {});
+      assert.equal(
+        (await doors(d)).signIns.some((x) => x.id === id),
+        false,
+        'it is gone for the owner at once',
+      );
+      await until(`${route} ${step.step}`, () => plans(d).length === 0);
+      assert.deepEqual(program.done, [`sign_out ${id}`], step.step);
+    }
+
+  // The program does not answer, then the daemon ends. After the next start it is signed out all the same.
+  const { id } = await open(d, 'claude-plan');
+  program.signIns.set(id, { step: 'signed_in' });
+  program.done.length = 0;
+  program.isStuck = true;
+  await d.phone.change('DELETE', `/models/sign-ins/${id}`, {});
+  await until('the first try', () => program.done.length === 1);
+  await assert.rejects(d.phone.change('DELETE', `/models/sign-ins/${id}`, {}), { code: 'not_found' });
+  assert.deepEqual(plans(d), [id], 'the row stays until nothing of the account is left');
+  await d.stop();
+  program.isStuck = false;
+  d = await wholeDaemon(t, [], { ...program.with, root: d.root });
+  await until('it goes on after a start', () => plans(d).length === 0);
+  assert.deepEqual(program.signIns.get(id), { step: 'signed_out' });
+});
+
+test('doors.key_end: a key that was refused goes from the Mac too, and one that another sign-in uses stays', async (t) => {
+  const d = await wholeDaemon(t, [], { signIns: [SECOND] });
+  const address = d.server.baseUrl('openai_compatible');
+  const [one, two] = [
+    await open(d, 'address', { ...GATEWAY, address }),
+    await open(d, 'address', { label: 'My gateway 2', address }),
+  ];
+  d.server.catalogue = 401;
+  const name = one.keyName ?? '';
+  d.mac.secrets.set(name, 'a-refused-key-of-the-test');
+  assert.equal((await at(d, one.id)).state, 'lost');
+  d.store.tx((x) =>
+    x
+      .prepare("UPDATE accounts SET config = json_set(config, '$.provider.keyName', ?) WHERE id = ?")
+      .run([name, two.id]),
+  );
+  const isThere = (id: string): boolean => d.rows('SELECT 1 FROM accounts WHERE id = ?', id).length > 0;
+  await d.phone.change('DELETE', `/models/sign-ins/${two.id}`, {});
+  await until('the second is gone', () => !isThere(two.id));
+  assert.equal(d.mac.secrets.has(name), true);
+  await d.phone.change('DELETE', `/models/sign-ins/${one.id}`, {});
+  await until('the first is gone', () => !isThere(one.id));
+  assert.equal(d.mac.secrets.has(name), false);
+});
+
+test('doors.settings: the daemon writes the settings of a plan, and a request that brings any is refused', async (t) => {
+  const d = await wholeDaemon(t, [], new Program().with);
+  for (const body of [
+    { address: 'https://models.example/v1' },
+    { withoutKey: true },
+    { key: 'a-key-of-the-test' },
+    { token: 'a-token-of-the-test' },
+  ])
+    await assert.rejects(open(d, 'claude-plan', body as Record<string, string | boolean>), {
+      code: 'invalid_argument',
+    });
+  assert.deepEqual(plans(d), []);
+  const { id } = await open(d, 'claude-plan');
+  const [row] = d.rows('SELECT config FROM accounts WHERE id = ?', id);
+  assert.deepEqual(JSON.parse(String(row?.['config'])), {
+    provider: { slug: 'anthropic', kind: 'plan_login', runtime: 'claude' },
+  });
+});
+
+test('doors.two_plans: what the owner signs of one account of a plan says nothing of another, and stays as it was', async (t) => {
+  const program = new Program();
+  const d = await wholeDaemon(t, [], program.with);
+  const signFor = async (): Promise<string> => {
+    const { id } = await open(d, 'claude-plan');
+    program.signIns.set(id, { step: 'signed_in' });
+    const yes = { profile: id, spaces: ['personal'], every: true, trainsNot: true, noExtraUse: true };
+    await d.phone.change('POST', '/models/allow', yes);
+    await sign(d);
+    return id;
+  };
+  const said = (): unknown[] =>
+    d.store.readTx((r) =>
+      itemsInForce(r, 'provider_entry').flatMap(({ value }) => {
+        const { billing } = value as { billing?: { account: string } };
+        return billing === undefined ? [] : [billing.account];
+      }),
+    );
+  const first = await signFor();
+  assert.deepEqual(said(), [first]);
+  const second = await signFor();
+  assert.deepEqual(new Set(said()), new Set([first, second]));
+  // One that comes after an account that is gone takes over nothing that was signed for that one.
+  await d.phone.change('DELETE', `/models/sign-ins/${first}`, {});
+  await until('it is gone', () => plans(d).length === 1);
+  const third = await open(d, 'claude-plan');
+  assert.deepEqual(third.spaces, []);
+});
+
+test('doors.unsigned: a plan with somebody signed in answers nothing before the owner has signed its entry', async (t) => {
+  const program = new Program();
+  const model = { efforts: [], takesImages: false, contextTokens: 200_000, maxOutputTokens: 16_000 };
+  program.models = [
+    { ...model, id: 'big' },
+    { ...model, id: 'refused', notInPlan: true },
+  ];
+  const d = await wholeDaemon(t, [], program.with);
+  await d.host.need('bots');
+  const { id } = await open(d, 'claude-plan');
+  const shown = async () => {
+    const { groups } = await picker(d, 'scope=everyone&space=personal');
+    const own = groups.flatMap((g) => g.models).filter((m) => m.ref.profile === id);
+    return new Map(own.map((m) => [m.ref.model, m]));
+  };
+  const allowed = async (): Promise<string[]> => {
+    const refs = [...(await shown()).values()].map((m) => m.ref);
+    return d.host
+      .port('allowedChain')(refs, contextPolicy(NONE, 'personal'))
+      .map((r) => r.model);
+  };
+  assert.deepEqual((await at(d, id)).spaces, []);
+  program.signIns.set(id, { step: 'signed_in' });
+  assert.deepEqual((await shown()).get('big')?.not, { text: 'Personal may not use it yet', help: 'allow' });
+  assert.deepEqual(await allowed(), []);
+
+  const yes = { profile: id, spaces: ['personal'], every: true, trainsNot: true, noExtraUse: true };
+  await d.phone.change('POST', '/models/allow', yes);
+  assert.deepEqual(await allowed(), [], 'what is only asked for holds nothing');
+  await sign(d);
+  assert.deepEqual((await at(d, id)).spaces, ['personal']);
+  assert.equal((await allowed()).includes('big'), true);
+  const after = await shown();
+  assert.equal(after.get('big')?.not, undefined);
+  assert.deepEqual(after.get('refused')?.not, { text: 'Not in your plan' });
+  assert.equal((await at(d, id)).models, 1, 'what the plan does not hold is not counted');
+  const [skipped] = d.host
+    .port('modelControl')
+    .choices([after.get('refused')?.ref ?? assert.fail()], contextPolicy(NONE, 'personal'));
+  assert.equal(skipped?.skipped?.why, 'model', 'nothing takes it');
+
+  // Signed, and nobody signed in: it is as closed as the other way round.
+  const why = (): string | undefined =>
+    d.host
+      .port('modelControl')
+      .choices([after.get('big')?.ref ?? assert.fail()], contextPolicy(NONE, 'personal'))[0]?.skipped?.why;
+  assert.equal(why(), undefined);
+  for (const step of ['signed_out', 'waiting'] as const) {
+    program.signIns.set(id, { step });
+    assert.equal(why(), 'auth', step);
+    assert.deepEqual((await shown()).get('big')?.not, { text: 'Needs you to sign in', help: 'sign_in' });
+  }
+  // A restore marks every account as signed out. Once somebody has signed in again, the program is believed.
+  d.store.tx((x) => x.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE id = ?").run([id]));
+  program.signIns.set(id, { step: 'signed_in' });
+  assert.equal(why(), undefined);
 });

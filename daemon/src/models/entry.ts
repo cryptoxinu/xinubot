@@ -34,8 +34,8 @@ export interface Allowed {
   automatic?: boolean;
   /** The owner has seen that the vendor does not train on what it is sent. */
   trainsNot?: boolean;
-  /** The same, of a plan: that nothing is paid beside it. */
-  noExtraUse?: boolean;
+  /** The same, of a plan: when the owner said that nothing is paid beside it. */
+  noExtraUseAt?: number;
 }
 /** The entry of a space with this in it. */
 export function entryWith(before: unknown, p: Profile, space: string, a: Allowed): JsonObject {
@@ -66,8 +66,11 @@ export function entryWith(before: unknown, p: Profile, space: string, a: Allowed
     models: marked,
     ...(Object.keys(everyModel).length === 0 ? {} : { everyModel }),
     ...(p.kind === 'endpoint' && p.socket !== undefined ? { socket: p.socket } : {}),
-    // The form in which the runtime of a plan reads it (L39).
-    ...(a.noExtraUse === true ? { billing: { plan: true, overage: false, account: p.profile } } : {}),
+    // The form in which the runtime of a plan reads it (L39). `at` tells a new word of the owner from an entry that is
+    // signed again for something else and carries the old one along.
+    ...(a.noExtraUseAt === undefined
+      ? {}
+      : { billing: { plan: true, overage: false, account: p.profile, at: a.noExtraUseAt } }),
   };
 }
 
