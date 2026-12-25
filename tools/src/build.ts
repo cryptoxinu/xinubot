@@ -6,7 +6,12 @@ import { build } from 'esbuild';
 import type { BuildKind } from '../../daemon/src/build-info.ts';
 import { ROOT, isMain } from './lib.ts';
 
-const PROGRAMS = [
+interface Program {
+  entry: string;
+  out: string;
+}
+/** What the owner runs. */
+export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
   { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
@@ -59,10 +64,14 @@ function currentCommit(): string {
   }
 }
 
-export async function buildBundles(o: { kind: BuildKind; outDir: string }): Promise<void> {
+export async function buildBundles(o: {
+  kind: BuildKind;
+  outDir: string;
+  programs?: readonly Program[];
+}): Promise<void> {
   const commit = currentCommit();
   await Promise.all(
-    PROGRAMS.map(({ entry, out }) =>
+    (o.programs ?? PROGRAMS).map(({ entry, out }) =>
       build({
         entryPoints: [join(ROOT, entry)],
         outfile: join(o.outDir, out),

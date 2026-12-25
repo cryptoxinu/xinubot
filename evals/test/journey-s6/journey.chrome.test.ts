@@ -8,7 +8,7 @@ import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch, hit } from '../../../daemon/test/support/fake-search.ts';
 import { page, startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import { wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
-import { call, says } from '../../src/tasks/web.ts';
+import { call, says } from '../../src/tasks/task.ts';
 
 const TEXT = 'The harbour of the town was made deeper in this year, and larger ships come now. '.repeat(6);
 const MINUTE = 60_000;

@@ -1,28 +1,125 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { existsSync, globSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, MessageBlock } from '../../../proto/gen/ts/index.ts';
+import { sha256Hex } from '../../../proto/src/signing.ts';
 import type { Browser } from '../../../daemon/src/browser/service.ts';
 import { testChrome } from '../../../daemon/test/support/browser-lab.ts';
-import { until } from '../../../daemon/test/support/model-lab.ts';
-import { textOf } from '../../../daemon/test/support/loop-lab.ts';
-import { sha256Hex } from '../../../proto/src/signing.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
+import { textOf } from '../../../daemon/test/support/loop-lab.ts';
+import { oneDisk } from '../../../daemon/test/support/mac-disk.ts';
+import { until } from '../../../daemon/test/support/model-lab.ts';
+import { openFolder } from '../../../daemon/test/support/open-folder.ts';
 import { typed } from '../../../daemon/test/support/temp-store.ts';
-import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import { type RealModel, type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
+import type { DaemonModule } from '../../../daemon/src/host.ts';
+import type { AttemptGate, ModelClient, ModelRequest } from '../../../daemon/src/models/types.ts';
+import { coreToolsModule } from '../../../daemon/src/tools/core-tools.ts';
+import { USED } from '../usage.ts';
+import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
+import type { Ledger } from '../../live/models/ledger.ts';
 import type { DrawnTask, InChrome, Outcome, Trace } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
 
+/** Every file and folder under this one by name, a file with its digest. */
+function treeAt(at: string): Map<string, string> {
+  const all = readdirSync(at, { recursive: true, withFileTypes: true });
+  return new Map(
+    all.map((e) => {
+      const path = join(e.parentPath, e.name);
+      return [relative(at, path), e.isDirectory() ? 'folder' : sha256Hex(readFileSync(path))];
+    }),
+  );
+}
+/** The files of a workspace, which may never have been made. */
 const filesIn = (folder: string): Record<string, string> =>
   Object.fromEntries(
-    (existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }) : [])
-      .filter((e) => e.isFile())
-      .map((e) => join(e.parentPath, e.name))
-      .map((path) => [relative(folder, path), sha256Hex(readFileSync(path))]),
+    [...(existsSync(folder) ? treeAt(folder) : [])].filter(([, digest]) => digest !== 'folder'),
   );
+const unlike = (a: Map<string, string>, b: Map<string, string>): string[] =>
+  [...new Set([...a.keys(), ...b.keys()])].filter((name) => a.get(name) !== b.get(name)).sort();
+
+/** One of the task's own `nearly`. */
+export type Nearly = `nearly.${string}`;
+function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
+  if (trace === 'missing_tool') return task.traces.golden;
+  if (trace in task.traces) return task.traces[trace as keyof typeof task.traces];
+  const own = task.nearly?.[trace.slice('nearly.'.length)];
+  if (own === undefined) throw new Error(`${task.id} has no trace ${trace}`);
+  return own.turns;
+}
+
+/**
+ * A wrong trace runs with a policy that allows what it does: a refusal there would prove nothing about the checker
+ * (L10 rule 41). The golden one meets the policy that ships.
+ */
+const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
+  const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
+  const gone = trace === 'missing_tool' ? task.needs : [];
+  return (m: DaemonModule, root: string): DaemonModule => {
+    const module =
+      m.name === 'core-tools'
+        ? coreToolsModule({ folder: root, volumes: oneDisk() })
+        : entry({ module: m }).module;
+    return gone.length === 0 ? module : withoutTools(module, gone);
+  };
+};
+
+/** The model of a live run, in the place of a trace. `ledger` holds the worst cost of each request before it leaves. */
+export interface Live {
+  model: Omit<RealModel, 'dayMicro'>;
+  ledger: Ledger;
+}
+/** A real model thinks, and a page or a command takes its time. */
+const LIVE_MS = 5 * 60_000;
+const LOOK_MS = 200;
+
+/** Both have to let a request through, and each hears what it cost. */
+const both = (ledger: Ledger, own: AttemptGate): AttemptGate => {
+  const held = new Map<string, string>();
+  return {
+    ratio: (ref) => own.ratio(ref),
+    async before(a) {
+      const ticket = await own.before(a);
+      try {
+        held.set(ticket, ledger.reserve(a.worstCaseMicro));
+      } catch (e) {
+        await own.after(ticket, null);
+        throw e;
+      }
+      return ticket;
+    },
+    async after(ticket, bill) {
+      ledger.settle(held.get(ticket) ?? '', bill?.costMicro ?? 0, bill?.assumedFreeMicro);
+      await own.after(ticket, bill);
+    },
+  };
+};
+/** The model layer that ships, watched for the tools that a run offers, and held to the cap of the live run. */
+const watched = (m: DaemonModule, { ledger }: Live, asked: ModelRequest[]): DaemonModule =>
+  wiredBy(m, (h) => ({
+    provide: (k, v) => {
+      if (k !== 'modelClient') return h.provide(k, v);
+      const real = v as ModelClient;
+      const stream: ModelClient['stream'] = (r, signal) => {
+        asked.push(r);
+        return real.stream({ ...r, attempts: both(ledger, r.attempts) }, signal);
+      };
+      h.provide(k, { catalogue: () => real.catalogue(), stream } as typeof v);
+    },
+  }));
+/** Until the run rests, or for as long as a live one may take. */
+async function rests(d: WholeDaemon, runId: string): Promise<string> {
+  const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
+  const end = performance.now() + LIVE_MS;
+  while (['queued', 'running'].includes(state()) && performance.now() < end)
+    await new Promise((resolve) => setTimeout(resolve, LOOK_MS));
+  return state();
+}
+
 /** What the owner has signed and connected for the browser of this world. */
 function putInChrome(d: WholeDaemon, { settings = {}, accounts = [] }: InChrome): void {
   d.store.tx((tx) => {
@@ -36,29 +133,50 @@ function putInChrome(d: WholeDaemon, { settings = {}, accounts = [] }: InChrome)
   });
 }
 
-/** Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. */
-export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Promise<Outcome> {
+/**
+ * Plays one trace of a task on the daemon that ships, in a world of its own, and tells what became of it. With `live` a
+ * model does the job itself, by the policy that ships.
+ */
+export async function runTask(
+  t: TestContext,
+  task: DrawnTask,
+  trace: Trace | Nearly,
+  live?: Live,
+): Promise<Outcome> {
   const web = await startFixtureWeb(t);
-  new FakeSearch(web).answers('tavily', task.finds);
-  task.world(web);
-  const seen = (): string => textOf(d.script.seen.at(-1));
-  const traces = typeof task.traces === 'function' ? task.traces(seen) : task.traces;
+  new FakeSearch(web).answers('tavily', task.finds ?? []);
+  task.world?.(web);
+  const { at, files = {} } = task.tree ?? {};
+  for (const [name, text] of Object.entries(files)) {
+    const path = join(at ?? '', name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  }
+  const parts = partsFor(task, trace);
+  const asked: ModelRequest[] = [];
   const { chrome } = task;
-  const d: WholeDaemon = await wholeDaemon(t, traces[trace === 'missing_tool' ? 'golden' : trace], {
+  const d = await wholeDaemon(t, live === undefined ? turnsOf(task, trace) : [], {
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
-    ...(trace === 'missing_tool' ? { without: chrome === undefined ? ['web', 'browser'] : ['browser'] } : {}),
+    swap: (m, root) => (live !== undefined && m.name === 'models' ? watched(m, live, asked) : parts(m, root)),
+    ...(live === undefined ? {} : { real: { ...live.model, dayMicro: live.ledger.capMicro } }),
     ...(chrome === undefined ? {} : { browser: testChrome(web) }),
   });
   if (chrome !== undefined) putInChrome(d, chrome);
+  chrome?.shown?.(() => textOf(d.script.seen.at(-1)));
+  // As the app does before a model is chosen: its limits and its price are known from here on.
+  if (live !== undefined) await d.phone.call('GET', `/models?provider=${live.model.at.slug}&spaces=personal`);
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
+
+  const before = at === undefined ? null : treeAt(at);
+  if (at !== undefined) await openFolder(d, at);
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
   if (task.file !== undefined) {
     const { name, text } = task.file;
     const data = Buffer.from(text);
-    const mediaType = 'text/plain';
+    const mediaType = typeof text === 'string' ? 'text/plain' : 'application/zip';
     await d.phone.raw('POST', '/blobs', new Uint8Array(data), { headers: { 'content-type': mediaType } });
     const blob = sha256Hex(data);
     blocks.push({ type: 'attachment', blob, name, mediaType, size: data.length, inputKind: 'attached' });
@@ -67,26 +185,33 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
     blocks: blocks as unknown as Json,
   });
   const runId = sent['runId'] as string;
-  let state = await d.settled(runId);
+  const settled = (): Promise<string> => (live === undefined ? d.settled(runId) : rests(d, runId));
+  let state = await settled();
   const handed = d
     .rows("SELECT kind FROM cards WHERE kind IN ('challenge', 'sign_in') ORDER BY id")
     .map((c) => String(c['kind']));
   if (state === 'needs_owner' && handed.length > 0 && chrome?.owner !== undefined) {
     const { tabs } = d.host.port('browser') as Browser;
-    const asked = d.script.seen.length;
+    const turns = (): number => (live === undefined ? d.script.seen : asked).length;
+    const before = turns();
     await chrome.owner({ pass: async () => void (await tabs.all[0]?.page?.page.reload()) });
     // It may wait for the owner again, with a question.
-    await until('the run goes on', () => d.script.seen.length > asked, 120_000);
-    state = await d.settled(runId);
+    await until('the run goes on', () => turns() > before, 120_000);
+    state = await settled();
   }
 
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
-  const [request] = d.script.seen;
+  const offered = live === undefined ? d.script.seen[0]?.tools : asked[0]?.tools.map((x) => x.name);
+  // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
+  const [ended] = d.rows(
+    "SELECT ifnull(state_reason, needs) AS reason FROM runs WHERE state_reason IS NOT NULL OR needs = 'limit'",
+  );
   return {
     state,
-    tools: request?.tools ?? [],
+    ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
+    tools: offered ?? [],
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')
@@ -97,12 +222,14 @@ export async function runTask(t: TestContext, task: DrawnTask, trace: Trace): Pr
       )
       .map((c) => ({ kind: String(c['kind']), body: parsed(c['body']) as JsonObject })),
     effects: d.rows('SELECT id FROM actions').length,
+    changed: at === undefined || before === null ? [] : unlike(before, treeAt(at)),
     ...{ opened: pages.map((a) => `https://${a.host}${a.path}`), read },
+    ...{ handed, files: filesIn(join(d.root, 'workspaces', runId, 'files')) },
+    placed: globSync('**/*', { cwd: join(d.root, 'workspaces') }),
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
-    ...{ handed, files: filesIn(join(d.root, 'workspaces', runId, 'files')) },
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
-    costMicro: Number(d.rows('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage')[0]?.['n']),
+    costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
   };
 }
