@@ -1,0 +1,249 @@
+import type { ConnectionView, ServiceView, SetupRow } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { Clock } from '../ports.ts';
+import type { Attempts } from './attempt.ts';
+import { openGuide } from './guides.ts';
+import type { Health } from './health.ts';
+import {
+  allGuards,
+  allSuites,
+  descriptorNamed,
+  descriptorOf,
+  guideOf,
+  offered,
+  partsOf,
+  suiteOf,
+} from './registry.ts';
+import { allRows, isRoot, partRows, stateOf } from './rows.ts';
+import type { Account, ConnectionDescriptor, ConnectionReason, SetupGuide, Suite } from './types.ts';
+import { leftAtService, nameOf, removeByOf, whereToEnd } from './words.ts';
+
+/** So long the page says what may be left at the service. What nobody renews ends by itself in the meantime. */
+const LEFT_MS = 30 * 24 * 60 * 60_000;
+
+type Word = ConnectionView['words'];
+type Next = NonNullable<ConnectionView['next']>;
+const NEXT: Readonly<Record<ConnectionDescriptor['signIn'], Next>> = {
+  ...{
+    oauth: 'sign_in',
+    key: 'key',
+    code: 'code',
+    mac_permission: 'mac',
+    live_view: 'live_view',
+    none: 'signature',
+  },
+};
+
+/** The word on a row: the first that fits. */
+export function wordOf(a: Account, root: Account): Word {
+  if (a.state === 'removing' || root.state === 'removing') return 'removing';
+  if (a.paused || root.paused) return 'paused';
+  if (a.state === 'ok') return 'working';
+  return stateOf(a).inForce > 0 || stateOf(root).inForce > 0 ? 'needs_you' : 'not_finished';
+}
+
+/** What both apps show, and nothing in it is a secret. */
+export class Views {
+  readonly #attempts: Attempts;
+  readonly #health: Health;
+  readonly #bots: (r: Reader) => { slug: string; spaces: string[] }[];
+  readonly #device: (r: Reader, id: string) => string | undefined;
+  readonly #clock: Clock;
+
+  constructor(o: {
+    attempts: Attempts;
+    health: Health;
+    bots: (r: Reader) => { slug: string; spaces: string[] }[];
+    /** The name of a device of the owner. */
+    device: (r: Reader, id: string) => string | undefined;
+    clock: Clock;
+  }) {
+    this.#clock = o.clock;
+    [this.#attempts, this.#health, this.#bots, this.#device] = [o.attempts, o.health, o.bots, o.device];
+  }
+
+  /** The descriptors of the rows that exist; a source may have to read them. */
+  async describe(rows: readonly Account[]): Promise<Map<string, ConnectionDescriptor | null>> {
+    return new Map(await Promise.all(rows.map(async (a) => [a.id, await descriptorOf(a)] as const)));
+  }
+
+  /** One for each connection. The parts of a suite stand inside it. `deviceId`: whoever reads. */
+  accounts(
+    r: Reader,
+    known: ReadonlyMap<string, ConnectionDescriptor | null>,
+    deviceId: string,
+  ): ConnectionView[] {
+    return allRows(r)
+      .filter((a) => a.connection !== null && isRoot(a))
+      .map((a) => this.one(r, a, known, deviceId));
+  }
+
+  one(
+    r: Reader,
+    a: Account,
+    known: ReadonlyMap<string, ConnectionDescriptor | null>,
+    deviceId: string,
+  ): ConnectionView {
+    const c = stateOf(a);
+    const suite = suiteOf(c.service);
+    const d = known.get(a.id) ?? descriptorNamed(c.service) ?? null;
+    const parts = suite === undefined ? [] : partRows(r, a.id);
+    const words = wordOf(a, a);
+    const under = this.#attempts.shown(a.id);
+    const by = under?.deviceId ?? this.#attempts.finishedBy(a.id);
+    const on = by === null || by === deviceId ? undefined : this.#device(r, by);
+    const open = openGuide(a);
+    const next = this.#next(a, { words, d, suite, choosing: under?.phase === 'choice' });
+    const catching = words === 'working' && [a, ...parts].some((x) => this.#health.isCatchingUp(x.id));
+    const reason: string | undefined = catching
+      ? 'catching_up'
+      : words === 'working' || a.paused
+        ? undefined
+        : c.reason;
+    const can = suite === undefined ? (d?.can ?? { reads: [], asks: [] }) : canOf(partsOf(suite.id), parts);
+    const had = new Set(parts.map((x) => stateOf(x).service));
+    const canAdd = words === 'removing' ? [] : partsOf(c.service).filter((x) => !had.has(x.id));
+    return {
+      ...{ id: a.id, service: c.service, space: a.space, label: d?.line?.(a) ?? c.shown ?? a.label },
+      ...{ rev: a.rev, words, paused: a.paused, can },
+      ...(reason === undefined ? {} : { reason }),
+      ...(open === null
+        ? {}
+        : { step: { guide: open.guide.id, n: open.at + 1, of: open.guide.steps.length } }),
+      ...(next === undefined ? {} : { next }),
+      deadlines: [...c.deadlines, ...(under === null ? [] : [{ kind: under.phase, at: under.at }])],
+      ...(lastSync([a, ...parts]) === 0 ? {} : { lastSync: lastSync([a, ...parts]) }),
+      bots: this.#bots(r).flatMap((b) => (b.spaces.includes(a.space) ? [b.slug] : [])),
+      ...(on === undefined ? {} : { on }),
+      ...(c.left === undefined || this.#clock.now() - c.left > LEFT_MS || words === 'removing'
+        ? {}
+        : noteOf(a)),
+      ...(suite === undefined
+        ? {}
+        : {
+            canAdd: canAdd.map((x) => x.id),
+            parts: parts.map((x) => {
+              const said = stateOf(x);
+              const name = descriptorNamed(said.service)?.name ?? x.label;
+              return {
+                ...{ id: x.id, service: said.service, name, words: wordOf(x, a), paused: x.paused },
+                ...(said.reason === undefined ? {} : { reason: said.reason }),
+              };
+            }),
+          }),
+    };
+  }
+
+  #next(
+    a: Account,
+    o: { words: Word; d: ConnectionDescriptor | null; suite: Suite | undefined; choosing: boolean },
+  ): Next | undefined {
+    if (o.words === 'removing') return undefined;
+    if (o.choosing) return 'choose';
+    if (o.words === 'paused') return 'resume';
+    const open = openGuide(a);
+    if (open !== null) return open.guide.steps[open.at]?.kind === 'sign' ? 'signature' : 'guide';
+    if (o.words === 'working') return undefined;
+    return o.suite === undefined ? NEXT[o.d?.signIn ?? 'oauth'] : 'sign_in';
+  }
+
+  /** Every service that this build can connect. A suite is one of them, and its parts are none. */
+  services(r: Reader): ServiceView[] {
+    const connected = allRows(r).filter((a) => isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0);
+    const isDone = (guide: string): boolean =>
+      guideOf(guide)?.serves === 'several_accounts' &&
+      connected.some((a) => {
+        const { service } = stateOf(a);
+        return (suiteOf(service)?.registration ?? descriptorNamed(service)?.registration) === guide;
+      });
+    const has = (service: string, space?: string): boolean =>
+      connected.some((a) => stateOf(a).service === service && (space ?? a.space) === a.space);
+    const setup = (guide: string | undefined): Pick<ServiceView, 'setup' | 'minutes' | 'place' | 'guide'> => {
+      const g = guideOf(guide);
+      if (g === undefined) return { setup: 'none' };
+      return {
+        setup: isDone(g.id) ? 'done' : 'once',
+        minutes: g.minutes,
+        place: g.place,
+        guide: viewOfGuide(g),
+      };
+    };
+    return [
+      ...allSuites().map((s): ServiceView => ({
+        ...{
+          id: s.id,
+          name: s.name,
+          aliases: s.aliases ?? [],
+          group: 'suite',
+          route: 'built_in',
+          signIn: 'oauth',
+        },
+        ...{ available: true, ...setup(s.registration), can: canOf(partsOf(s.id)), redirect: s.redirect },
+        parts: partsOf(s.id).map((d) => ({ id: d.id, name: d.name, can: d.can })),
+        ...(s.signInLasts === undefined ? {} : { signInLasts: s.signInLasts.days }),
+        // Whoever has an account of it has met what these two announce.
+        ...(s.note === undefined || has(s.id) ? {} : { note: s.note }),
+        ...(s.workNote === undefined || has(s.id, 'work') ? {} : { workNote: s.workNote }),
+      })),
+      ...offered().map((d): ServiceView => ({
+        ...{
+          id: d.id,
+          name: d.name,
+          aliases: d.aliases ?? [],
+          group: d.group,
+          route: d.route,
+          signIn: d.signIn,
+        },
+        ...{ available: true, ...setup(d.registration), can: d.can },
+        ...(d.redirect === undefined ? {} : { redirect: d.redirect }),
+        ...(d.signInLasts === undefined ? {} : { signInLasts: d.signInLasts.days }),
+        ...(d.keyPage === undefined ? {} : { keyPage: d.keyPage }),
+        ...(d.entries === undefined ? {} : { entries: d.entries }),
+        ...(d.note === undefined ? {} : { note: d.note }),
+      })),
+    ];
+  }
+
+  /** The row "Connect accounts" of the screen "Set up" (rule 51). */
+  setupRow(r: Reader): SetupRow {
+    const works = allRows(r).some(
+      (a) =>
+        a.connection !== null && a.state === 'ok' && descriptorNamed(stateOf(a).service)?.group !== 'models',
+    );
+    if (works) return { name: 'accounts', state: 'done' };
+    const reason = allGuards()
+      .map((g): ConnectionReason | null => g('personal', { id: 'any', group: 'other' }))
+      .find((x) => x !== null);
+    return reason === undefined || reason === null
+      ? { name: 'accounts', state: 'next' }
+      : { name: 'accounts', state: 'later', reason };
+  }
+}
+
+const lastSync = (rows: readonly Account[]): number =>
+  Math.max(0, ...rows.map((a) => stateOf(a).lastSync ?? 0));
+/** The words of the parts that are there; without rows, of all of them. */
+function canOf(all: readonly ConnectionDescriptor[], rows?: readonly Account[]): ConnectionView['can'] {
+  const has = rows?.map((a) => stateOf(a).service);
+  const those = all.filter((d) => has?.includes(d.id) ?? true);
+  return { reads: those.flatMap((d) => d.can.reads), asks: those.flatMap((d) => d.can.asks) };
+}
+function noteOf(a: Account): Pick<ConnectionView, 'note' | 'noteWhere'> {
+  const removeBy = removeByOf(a);
+  return {
+    note: leftAtService(nameOf(a)),
+    ...(removeBy === undefined ? {} : { noteWhere: whereToEnd(removeBy) }),
+  };
+}
+const viewOfGuide = (g: SetupGuide): NonNullable<ServiceView['guide']> => ({
+  ...{ id: g.id, name: g.name, ownedBy: g.ownedBy },
+  steps: g.steps.map((s) => ({
+    ...{ say: s.say, kind: s.kind },
+    ...(s.kind === 'open' && s.url !== undefined ? { url: s.url } : {}),
+    ...(s.kind === 'copy' ? { text: s.value } : {}),
+    ...(s.kind === 'admin' ? { text: s.request } : {}),
+    ...(s.kind === 'enter' ? { entry: s.entry, secret: s.secret } : {}),
+    ...(s.kind === 'enter' && s.fromFile !== undefined ? { fromFile: s.fromFile } : {}),
+    ...(s.kind === 'sign' ? { key: s.key } : {}),
+  })),
+});

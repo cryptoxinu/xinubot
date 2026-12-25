@@ -1,5 +1,7 @@
 import type { JsonObject, Labels } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import { SPACE_NAMES } from '../bots/names.ts';
+import { depthOf } from '../engine/links.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
 import type { Action } from '../engine/types.ts';
 import { handleOf, recipientsOf, sendTargetOf } from './case.ts';
 import { isFirstContact } from './contacts-sent.ts';
@@ -131,6 +133,9 @@ export function wordsFor(
   return {
     summary: [
       `${nameOf(a.tool)}: ${nameOf(a.operation)}.`,
+      ...givenBy(r, a),
+      ...crossingOf(a.target),
+      ...tellingOf(a.target),
       ...peopleIn(receivers),
       ...(o.text === null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
@@ -143,6 +148,29 @@ export function wordsFor(
     ...disclosureOf(a),
   };
 }
+
+/** Of an action that a run below another one wants: who acts, for whom, and where the work began (L14, rule 9). */
+function givenBy(r: Reader, a: Action): string[] {
+  const run = findRun(r, a.runId);
+  if (run === null || depthOf(run) === 0) return [];
+  const above = run.parentId === undefined ? null : findRun(r, run.parentId);
+  const by = above === null ? '' : `, for ${nameOf(above.bot)} (${above.id})`;
+  return [`Asked by ${nameOf(run.bot)} (${run.id})${by}. The work began with ${run.rootId}.`];
+}
+/** Of what goes to a bot in the other space: from where to where. */
+function crossingOf(target: JsonObject): string[] {
+  const { fromSpace, space, bot } = target;
+  if (target['crosses'] !== true || typeof fromSpace !== 'string' || typeof space !== 'string') return [];
+  const named = (s: string): string => SPACE_NAMES[s] ?? nameOf(s);
+  const to = typeof bot === 'string' ? ` to ${nameOf(bot)}` : '';
+  return [`This goes from ${named(fromSpace)}${to} in ${named(space)}.`];
+}
+
+/** Of words for a bot that hold something it may not know yet (R-526). */
+const tellingOf = ({ tells, bot }: JsonObject): string[] =>
+  tells === true && typeof bot === 'string'
+    ? [`This tells ${nameOf(bot)} something sensitive that it has not been told.`]
+    : [];
 
 /** What a run has read from outside, for every card that asks the owner for a yes. Empty when there is nothing. */
 export function taintIn(
