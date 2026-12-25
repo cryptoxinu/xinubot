@@ -5,7 +5,7 @@ import { newKey } from '@xinu/proto/keys';
 import { putMeta } from '../../src/backup/claim.ts';
 import { proofHolds } from '../../src/gateway/identity.ts';
 import type { IdentityKey } from '../../src/gateway/ports.ts';
-import { proofBodyOf } from '../../src/ledger/entries.ts';
+import { idOf, proofBodyOf } from '../../src/ledger/entries.ts';
 import { identityOf } from '../support/fake-gateway.ts';
 import { rest } from '../support/engine-start.ts';
 import { type LedgerLab, LedgerPlace, ledgerLab } from '../support/ledger-lab.ts';
@@ -145,6 +145,26 @@ test('ledger.first_start: a ledger that never was is built from the database, wi
   assert.equal(x.ledger.state(), 'ok');
   assert.deepEqual([x.meta('ledger_n'), x.ledger.head()], ['3', 3]);
   assert.equal(x.meta('ledger_rebuilt'), null, 'nothing was lost, so old sets may go as ever');
+});
+
+test('ledger.unusable: a row that makes no line keeps the daemon neither down nor paused, and the others stand', async (t) => {
+  const x = await ledgerLab(t);
+  await x.purger.purge(TOMB(1), [x.message('gone')], x.p.clock.now());
+  await x.p.crash((db) => {
+    db.prepare("INSERT INTO meta (key, value, created_at) VALUES ('fake_tomb:0', ?, 0)").run(
+      JSON.stringify({ v: 1, kind: 'forget', tombstoneId: TOMB(2), at: 1 }),
+    );
+    db.exec("DELETE FROM meta WHERE key LIKE 'ledger_%'");
+    rmSync(x.path);
+  });
+  const ids = (): string[] => x.lines().map(idOf);
+  assert.deepEqual(ids(), [TOMB(1)], 'also where the whole file is made again');
+  await x.p.crash(() => undefined);
+  assert.deepEqual(
+    [ids(), x.ledger.state(), isPaused(x)],
+    [[TOMB(1)], 'ok', false],
+    'and where a line is only added',
+  );
 });
 
 test('ledger.union: a torn end, a shortened, a changed and a lost file all heal, and no number is used twice', async (t) => {

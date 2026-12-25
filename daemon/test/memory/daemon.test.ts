@@ -173,7 +173,7 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
     );
   };
   const both = (name: string): RegExp =>
-    new RegExp(`not settled: "10 mg" since (\\S+) or "5 mg ${name}" since (\\S+)\\. Tell each`);
+    new RegExp(`not settled: "10 mg(?: ${name})?" since (\\S+) or "5 mg ${name}" since (\\S+)\\. Tell each`);
   /** What a new talk is given of a dose: the lines that name it, and whether each says that it is not settled. */
   const dose = async (name: string): Promise<{ lines: string[]; open: boolean[] }> => {
     const lines = (await say(d, `What is my ${name} dose?`)).split('\n').filter((l) => l.includes(name));
@@ -226,6 +226,15 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   await tap(0);
   const settled = await dose('lisinopril');
   assert.deepEqual([settled.open, settled.lines.join().includes('5 mg')], [[false], false]);
+
+  // The line about it has an undo: both hold again, and the question is back.
+  const [line] = d.rows(
+    "SELECT id, body FROM cards WHERE body ->> 'code' = 'memory_settled' ORDER BY rowid DESC LIMIT 1",
+  );
+  assert.match(String(line?.['body']), /Lisinopril is now 10 mg, not 5 mg\./);
+  await d.phone.answer(String(line?.['id']), { action: 'undo' });
+  assert.deepEqual((await dose('lisinopril')).open, [true, true]);
+  assert.deepEqual(question().options, ['Yes, 10 mg instead of 5 mg', 'Keep both']);
 });
 
 test('daemon.vault: what goes to the vault is in no memory, also when the owner gives it there later', async (t) => {

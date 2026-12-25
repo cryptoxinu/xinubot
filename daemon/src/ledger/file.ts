@@ -27,6 +27,12 @@ import {
 
 /** What stands before the first line. */
 const NONE = '0'.repeat(64);
+/** Refuses what could not be read again: it would leave a file that every later start calls broken. */
+function rawOf(n: number, prev: string, { entry, proof }: NewLine): string {
+  const raw = JSON.stringify({ n, prev, ...entry, ...(proof === undefined ? {} : { proof }) });
+  if (readLine(raw) === null) throw new Error(`a line of the kind ${entry.kind} lacks what it needs`);
+  return raw;
+}
 const hashOf = (line: string): string => createHash('sha256').update(line).digest('hex');
 
 /** `torn`: the last line was cut off by a crash, and is dropped. `broken`: something in the middle is not as written. */
@@ -114,6 +120,14 @@ export class LedgerFile {
     this.#last = hashOf(raw);
   }
 
+  static fits(line: NewLine): boolean {
+    try {
+      return rawOf(1, NONE, line) !== '';
+    } catch {
+      return false;
+    }
+  }
+
   /** Every line of a file that is broken which can still be read, wherever it stands. */
   static salvage(path: string): OldLine[] {
     if (!existsSync(path)) return [];
@@ -185,10 +199,9 @@ export class LedgerFile {
   }
 
   /** It is on the disk when this returns. */
-  add({ entry, proof }: NewLine): number {
+  add(added: NewLine): number {
     const n = Math.max(this.head(), this.#floor) + 1;
-    const line = { n, prev: this.#last, ...entry, ...(proof === undefined ? {} : { proof }) } as LedgerLine;
-    const raw = JSON.stringify(line);
+    const raw = rawOf(n, this.#last, added);
     const fresh = !existsSync(this.#path);
     if (fresh) mkdirSync(dirname(this.#path), { recursive: true, mode: 0o700 });
     const fd = openSync(this.#path, 'a', 0o600);
@@ -203,7 +216,7 @@ export class LedgerFile {
       closeSync(fd);
     }
     if (fresh) syncFolder(dirname(this.#path));
-    this.#took(line, raw, this.#size, Buffer.byteLength(raw) + 1);
+    this.#took({ n, prev: this.#last, ...added.entry }, raw, this.#size, Buffer.byteLength(raw) + 1);
     return n;
   }
 
@@ -224,8 +237,8 @@ export class LedgerFile {
     numbered.sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
     let [prev, last] = [NONE, 0];
     const raws: string[] = [];
-    const put = (n: number, { entry, proof }: OldLine): void => {
-      const raw = JSON.stringify({ n, prev, ...entry, ...(proof === undefined ? {} : { proof }) });
+    const put = (n: number, line: OldLine): void => {
+      const raw = rawOf(n, prev, line);
       raws.push(`${raw}\n`);
       [prev, last] = [hashOf(raw), n];
     };

@@ -36,7 +36,7 @@ import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
 import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
-import { type ReviewParts, note, offerSharing, review } from './review.ts';
+import { RealDays, type ReviewParts, note, offerSharing, review } from './review.ts';
 import { keepRound } from './rounds.ts';
 import { type Listeners, Memory, type MemoryService } from './service.ts';
 import { sheet } from './sheet.ts';
@@ -308,8 +308,12 @@ function build(h: Host, o: MemoryOptions) {
   const reviewed = (): ReviewParts => ({
     ...{ home: home(), roster: h.port('roster'), proposals: h.port('proposals'), ledger },
   });
-  registerSystemJob('memory-review', 'daily@08:00', () =>
-    Promise.try(() => store().tx((t) => review(t, reviewed(), clock.now()))),
+  const REVIEW = 'memory-review';
+  const days = new RealDays(clock);
+  registerSystemJob(REVIEW, 'daily@08:00', () =>
+    Promise.try(() => {
+      if (days.isOrdinary()) store().tx((t) => review(t, reviewed(), clock.now()));
+    }),
   );
 
   // -- The memory sheet
@@ -445,15 +449,19 @@ function build(h: Host, o: MemoryOptions) {
       await givenToVault();
       if (!attempt.live()) return;
       s.tx((t) => {
+        const last = t.prepare('SELECT last_run_at AS at FROM system_jobs WHERE name = ?').get([REVIEW])?.[
+          'at'
+        ];
+        days.startFrom(typeof last === 'number' ? last : clock.now());
         readFiles(t);
         documents.tidy(t);
-        // Rounds of runs that ended while nobody listened.
+        // Rounds of runs that ended while nobody listened, counted from the last one and not from today: a stop can be long.
         const missed = t
           .prepare(
-            `SELECT r.id FROM runs r WHERE r.ended_at > ? AND NOT EXISTS (
+            `SELECT r.id FROM runs r WHERE r.ended_at > min(?, (SELECT max(ended_at) FROM runs)) - ? AND NOT EXISTS (
                SELECT 1 FROM chunks c WHERE c.kind = 'round' AND c.file_sha = r.id) ORDER BY r.id`,
           )
-          .all([clock.now() - REDO_MS]);
+          .all([clock.now(), REDO_MS]);
         for (const { id } of missed) keepRound(t, { runId: String(id), newId, now: clock.now() });
       });
       const lost = s.readTx((r) => {

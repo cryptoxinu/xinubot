@@ -6,6 +6,7 @@ import type { Roster } from '../bots/roster.ts';
 import { readSharing } from '../bots/space-files.ts';
 import { noticeThread } from '../engine/health.ts';
 import { XinuError } from '../errors.ts';
+import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Ledger } from './ledger.ts';
@@ -17,7 +18,37 @@ const DAY = 86_400_000;
 /** Contracts, section 11, and R-274. */
 export const UNWANTED_MS = 30 * DAY;
 const OFFER_MS = 7 * DAY;
+const JUMP_MS = 2 * DAY;
+/** From one run at eight to the next, also when an hour of the night is left out. */
+const A_DAY_MS = 22 * 3_600_000;
 const TIMES = 3;
+
+/** Tells days that passed from a time of day that was set: what goes after 30 days goes by days that passed. */
+export class RealDays {
+  readonly #clock: Clock;
+  #seen: { at: number; elapsed: number };
+  /** After a jump: until when nothing goes. */
+  #until = 0;
+
+  constructor(clock: Clock) {
+    this.#clock = clock;
+    this.#seen = { at: clock.now(), elapsed: clock.elapsed() };
+  }
+
+  /** At a start: when the last run was. Nobody can say what passed since, so after a long stop one run is left out. */
+  startFrom(at: number): void {
+    this.#seen = { at, elapsed: this.#clock.elapsed() };
+  }
+
+  /** Whether the time of day has moved as far as time has passed, and has done so for a day. Asked once in each run. */
+  isOrdinary(): boolean {
+    const now = { at: this.#clock.now(), elapsed: this.#clock.elapsed() };
+    const ahead = now.at - this.#seen.at - (now.elapsed - this.#seen.elapsed);
+    this.#seen = now;
+    if (ahead >= JUMP_MS) this.#until = now.elapsed + A_DAY_MS;
+    return now.elapsed >= this.#until;
+  }
+}
 
 export interface ReviewParts {
   home: HomeRepo;
