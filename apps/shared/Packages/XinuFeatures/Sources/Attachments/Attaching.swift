@@ -3,32 +3,53 @@ import UniformTypeIdentifiers
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 
-/// The picture as it was picked, for a tile whose copy goes unless the owner says otherwise.
-struct Original: Equatable {
-  let block: AttachmentBlock
-  let copy: AttachmentBlock
+/// A file on its way into the composer.
+struct Reading: Identifiable, Equatable {
+  enum State {
+    /// The message waits for it.
+    case awaited
+    /// It took too long, or failed after that. The message can go without it.
+    case late
+    /// The owner asked for it once more. The message still does not wait.
+    case again
+  }
+
+  let id = UUID()
+  /// It came from the photos, where one can lie in iCloud.
+  let isPhoto: Bool
+  var state = State.awaited
 }
 
 /// What the owner adds to a message. Until they send it, it stays on this device (rule 7).
-extension ThreadModel {
+extension ComposerState {
   /// So many files go with one message (R-182).
   static let mostFiles = 30
 
-  /// One after the other, in the order they were picked, so thirty photos are never in memory together.
+  /// The message waits for so many files.
+  var attaching: Int { readings.count { $0.state == .awaited } }
+  var room: Int { max(0, Self.mostFiles - attachments.count - readings.count) }
+
+  /// One after the other, in the order they were picked, so thirty photos are never in memory together. It returns when
+  /// each is here or has taken too long. A late one comes in by itself.
   func take(_ items: [PickedItem]) async {
-    let room = max(0, Self.mostFiles - attachments.count - attaching)
-    let taken = items.prefix(room)
+    // What stands in the store comes into the field first, or the files would be there twice.
+    await hydrate()
+    let taken = items.prefix(room).map { (item: $0, reading: Reading(isPhoto: $0.isPhoto)) }
+    readings += taken.map(\.reading)
     var troubles: [String] = []
-    if items.count > room { troubles.append("One message takes \(Self.mostFiles) files at most.") }
-    attaching += taken.count
+    if items.count > taken.count {
+      troubles.append("One message takes \(Self.mostFiles) files at most.")
+    }
     var unread = 0
-    for item in taken {
-      do { try await take(item.load()) } catch let error as WorkspaceError {
-        troubles.append(Words.problem(error))
-      } catch { unread += 1 }
-      attaching -= 1
+    for (item, reading) in taken where readings.contains(reading) {
+      switch await read(item, as: reading.id) {
+      case .none: break
+      case .words(let words): troubles.append(words)
+      case .unread: unread += 1
+      }
     }
     if unread > 0 {
       troubles.append(
@@ -42,23 +63,79 @@ extension ThreadModel {
     if !words.isEmpty { problem = words }
   }
 
-  private func take(_ file: PickedFile) async throws {
-    if let copy = await Preparation.copy(of: file) {
-      let block = try await workspace.attach(
-        copy.data, name: copy.name, mediaType: Preparation.Prepared.mediaType)
+  private enum Trouble {
+    case words(String)
+    case unread
+  }
+
+  /// Waits for the file, but not for longer than `patience`.
+  private func read(_ item: PickedItem, as id: Reading.ID) async -> Trouble? {
+    let (isOver, over) = AsyncStream<Trouble?>.makeStream()
+    let work = Task {
+      let trouble = await bring(item, as: id)
+      over.yield(trouble)
+      over.finish()
+    }
+    works[id] = (item, work)
+    let clock = Task { [patience] in
+      guard (try? await patience()) != nil, !Task.isCancelled else { return }
+      change(id, to: .late)
+      over.finish()
+    }
+    defer { clock.cancel() }
+    for await trouble in isOver { return trouble }
+    return nil
+  }
+
+  /// What went wrong is told to who waits. A late one that fails stays where it is, to be tried again.
+  private func bring(_ item: PickedItem, as id: Reading.ID) async -> Trouble? {
+    var trouble: Trouble?
+    do {
+      let file = try await item.load()
+      try Task.checkCancellation()
+      try await take(file, as: id)
+    } catch let error as WorkspaceError {
+      trouble = .words(Words.problem(error))
+    } catch { trouble = .unread }
+    guard !Task.isCancelled else { return nil }
+    switch (readings.first { $0.id == id }?.state ?? .awaited, trouble) {
+    case (.awaited, _), (_, nil): end(id)
+    case (_, .words(let words)):
+      end(id)
+      problem = words
+    case (_, .unread): change(id, to: .late)
+    }
+    return trouble
+  }
+
+  private func take(_ file: PickedFile, as id: Reading.ID) async throws {
+    let ready = await Preparation.of(file) { [workspace] in
+      try await workspace.viewerCopy($0, named: $1)
+    }
+    guard ready.isPicture || !file.isPhoto else { throw PickedItem.Unreadable() }
+    let whole = PickedFile(data: file.data, name: file.name, type: ready.type)
+    let block: AttachmentBlock
+    if let copy = ready.copy {
+      block = try await keep(copy)
       // One that is too large to be sent goes as its copy, and there is nothing to choose.
       if file.data.count <= Workspace.largestFile, file.data != copy.data {
-        let whole = try await keep(file)
-        originals[block.blob] = Original(block: whole, copy: block)
-        originals[whole.blob] = originals[block.blob]
+        try await know(
+          PickedOriginal(original: try await keep(whole), copy: block, hasPlace: ready.hasPlace))
       }
-      add(block)
-      if file.isLive { leftOut = "The moving part of a live photo is not sent." }
-    } else if file.isPhoto {
-      throw PickedItem.Unreadable()
     } else {
-      add(try await keep(file))
+      block = try await keep(whole)
+      if ready.hasPlace {
+        try await know(PickedOriginal(original: block, copy: nil, hasPlace: true))
+      }
     }
+    if Task.isCancelled {
+      forgetFiles([block])
+      throw CancellationError()
+    }
+    // In one step for whoever looks: it waits no longer, and it is there.
+    end(id)
+    try await add(block)
+    if file.isLive { leftOut = "The moving part of a live photo is not sent." }
   }
 
   private func keep(_ file: PickedFile) async throws -> AttachmentBlock {
@@ -67,7 +144,34 @@ extension ThreadModel {
       mediaType: file.type.preferredMIMEType ?? "application/octet-stream")
   }
 
-  private func add(_ block: AttachmentBlock) { replaceFiles(attachments + [block]) }
+  private func know(_ picked: PickedOriginal) async throws {
+    try await workspace.store.keepOriginal(picked)
+    originals[picked.original.blob] = picked
+    if let copy = picked.copy { originals[copy.blob] = picked }
+  }
+
+  private func change(_ id: Reading.ID, to state: Reading.State) {
+    guard let at = readings.firstIndex(where: { $0.id == id }) else { return }
+    readings[at].state = state
+  }
+
+  private func end(_ id: Reading.ID) {
+    readings.removeAll { $0.id == id }
+    works[id] = nil
+  }
+
+  /// One more try for a file that did not come. The message goes on without it.
+  func readAgain(_ id: Reading.ID) {
+    guard let (item, old) = works[id] else { return }
+    old.cancel()
+    change(id, to: .again)
+    Task { _ = await read(item, as: id) }
+  }
+
+  func stopReading(_ id: Reading.ID) {
+    works[id]?.work.cancel()
+    end(id)
+  }
 
   /// The same file can be there twice, so it is its place that counts.
   func remove(at index: Int) {
@@ -79,34 +183,43 @@ extension ThreadModel {
     forgetFiles([gone])
   }
 
-  func hasOriginal(at index: Int) -> Bool {
-    attachments.indices.contains(index) && originals[attachments[index].blob] != nil
+  private func picked(at index: Int) -> PickedOriginal? {
+    attachments.indices.contains(index) ? originals[attachments[index].blob] : nil
   }
+
+  func hasOriginal(at index: Int) -> Bool { picked(at: index)?.copy != nil }
 
   func isOriginal(at index: Int) -> Bool {
-    hasOriginal(at: index)
-      && originals[attachments[index].blob]?.block.blob == attachments[index].blob
+    hasOriginal(at: index) && picked(at: index)?.original.blob == attachments[index].blob
   }
 
-  /// With the place it was taken and all that the camera noted, as the owner asked for it.
+  /// The original of this one tells where it was taken.
+  func hasPlace(at index: Int) -> Bool { picked(at: index)?.hasPlace == true }
+
+  /// It tells so as it goes now.
+  func goesWithPlace(at index: Int) -> Bool {
+    hasPlace(at: index) && picked(at: index)?.original.blob == attachments[index].blob
+  }
+
+  /// As the owner picked it, with all that the camera noted.
   func send(original: Bool, at index: Int) {
-    guard hasOriginal(at: index), let both = originals[attachments[index].blob] else { return }
+    guard let both = picked(at: index), let copy = both.copy else { return }
     var files = attachments
-    files[index] = original ? both.block : both.copy
+    files[index] = original ? both.original : copy
     replaceFiles(files)
   }
 
-  /// The copies on this device that nothing names any more. What a message that waits names stays.
+  /// The copies on this device that nothing names any more. What a message that waits names stays, and so does the
+  /// other one of a picture and its copy.
   func forgetFiles(_ blocks: [AttachmentBlock]) {
+    // One that is read now may be the same. What stays for its sake goes at the next start.
+    guard readings.count(where: { $0.state != .late }) == 0 else { return }
     let still = Set(attachments.map(\.blob))
     var names: Set<Sha256> = []
     for block in blocks {
-      guard let both = originals[block.blob] else {
-        if !still.contains(block.blob) { names.insert(block.blob) }
-        continue
-      }
-      guard !still.contains(both.block.blob), !still.contains(both.copy.blob) else { continue }
-      names.formUnion([both.block.blob, both.copy.blob])
+      let both = originals[block.blob].map { [$0.original.blob, $0.copy?.blob].compactMap(\.self) }
+      let all = both ?? [block.blob]
+      if still.isDisjoint(with: all) { names.formUnion(all) }
     }
     for name in names { originals[name] = nil }
     guard !names.isEmpty else { return }

@@ -114,7 +114,8 @@
       let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       defer { try? FileManager.default.removeItem(at: folder) }
       let code = try await server.code()
-      await #expect(processExitsWith: .signal(SIGKILL)) { [path = folder.path, code] in
+      await #expect(processExitsWith: .signal(SIGKILL)) {
+        [path = folder.path as String, code = code as String] in
         try await sendUntilKilled(URL(filePath: path), code)
       }
 
@@ -293,7 +294,8 @@
   }
 
   /// Goes in five parts.
-  private let largeFile = Data((0..<24_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 9) })
+  private let largeFile = Data(
+    (0..<24_000_000).map { UInt8(truncatingIfNeeded: ($0 &* 31 >> 9) ^ ($0 >> 20)) })
 
   /// What the Keychain holds of a real app.
   private struct KeptPairing: Codable {

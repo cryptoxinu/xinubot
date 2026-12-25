@@ -7,6 +7,8 @@ public struct AttachedTile: View {
     case picture(Image)
     case file(name: String, mime: String)
     case waits
+    /// It takes too long. A tap tries again.
+    case late
   }
 
   private let face: Face
@@ -37,6 +39,16 @@ public struct AttachedTile: View {
         .background(Tint.fillSoft)
       case .waits:
         ProgressView().frame(width: Size.attached, height: Size.attached).background(Tint.fillSoft)
+      case .late:
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text("Not here yet").foregroundStyle(Tint.text2)
+          Label("Try again", systemImage: "arrow.clockwise").foregroundStyle(Tint.ink)
+        }
+        .font(Letters.small).lineLimit(1).minimumScaleFactor(0.7)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        .padding(.leading, Space.s).padding(.trailing, Space.xl)
+        .frame(width: Size.attachedWide, height: Size.attached, alignment: .leading)
+        .background(Tint.fillSoft)
       }
     }
     .clipped(to: .attached)
@@ -56,6 +68,7 @@ public struct AttachedTile: View {
 public struct RemoveMark: View {
   private let name: String
   private let action: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(_ name: String, action: @escaping () -> Void) {
     self.name = name
@@ -63,11 +76,12 @@ public struct RemoveMark: View {
   }
 
   public var body: some View {
-    Button(action: action) {
+    let side = textSize.isAccessibilitySize ? Size.removeMarkLargest : Size.removeMark
+    return Button(action: action) {
       Image(systemName: "xmark").font(Letters.chevron)
-        .dynamicTypeSize(...DynamicTypeSize.large)
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .foregroundStyle(Tint.onInk)
-        .frame(width: Size.removeMark, height: Size.removeMark)
+        .frame(width: side, height: side)
         .background(Tint.ink, in: .circle)
         .padding(Space.xs)
         .frame(width: Size.removeTouch, height: Size.removeTouch, alignment: .topTrailing)

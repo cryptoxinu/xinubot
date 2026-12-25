@@ -46,12 +46,17 @@ public struct PickedItem: Sendable {
   struct Unreadable: Error {}
 
   let load: @MainActor @Sendable () async throws -> PickedFile
+  /// From the photos, where one may lie in iCloud and take its time.
+  let isPhoto: Bool
 
-  public init(load: @escaping @MainActor @Sendable () async throws -> PickedFile) {
+  public init(
+    isPhoto: Bool = false, load: @escaping @MainActor @Sendable () async throws -> PickedFile
+  ) {
+    self.isPhoto = isPhoto
     self.load = load
   }
 
-  public init(_ file: PickedFile) { self.init { file } }
+  public init(_ file: PickedFile) { self.init(isPhoto: file.isPhoto) { file } }
 
   /// From the file panel, which names files where they lie.
   init(url: URL) { self.init { try await Self.read(url) } }
@@ -65,7 +70,7 @@ public struct PickedItem: Sendable {
     let types = photo.supportedContentTypes
     let isLive = types.contains { $0.conforms(to: .livePhoto) }
     let isFilm = !isLive && types.contains { $0.conforms(to: .movie) }
-    self.init {
+    self.init(isPhoto: true) {
       if isFilm {
         guard let film = try await photo.loadTransferable(type: Film.self) else {
           throw Unreadable()

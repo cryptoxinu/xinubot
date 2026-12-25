@@ -101,6 +101,7 @@ extension Store {
       for table in [
         "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
         "actions", "history", "outbox", "ledger", "composer", "uploads",
+        "originals",
       ] { try db.execute(sql: "DELETE FROM \(table)") }
       try db.execute(
         sql: """
@@ -208,7 +209,7 @@ extension Store {
       ])
     if let op = message.clientOpId {
       // The daemon's own copy takes the place of the one that waited here.
-      try removeWaiting(where: "client_op_id = ?", [op], db)
+      try removeWaiting(where: "client_op_id = ?", [op], areSent: true, db)
     }
   }
 
@@ -287,7 +288,12 @@ extension Store {
       try db.execute(
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE seq = ?", arguments: [seq])
     }
+    guard !refs.isEmpty else { return }
+    // The daemon names a file in words of its own, for its digest would still tell what it was. So the files are those
+    // that the rows here name.
+    var gone: Set<String> = []
     for ref in refs {
+      gone.formUnion(try filesNamed(where: ref, db))
       for (table, column) in [
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
@@ -302,9 +308,42 @@ extension Store {
       try db.execute(
         sql: "DELETE FROM owner_state WHERE key = ? OR key = ?",
         arguments: ["unsent:\(ref)", "read:\(ref)"])
-      try db.execute(sql: "DELETE FROM uploads WHERE sha256 = ?", arguments: [ref])
-      files.drop(ref)
     }
+    gone.formUnion(try gone.flatMap { try partners(of: $0, db) })
+    let named = try filesNamed(where: nil, db)
+    let free = gone.subtracting(named)
+    for sha in free {
+      try db.execute(sql: "DELETE FROM uploads WHERE sha256 = ?", arguments: [sha])
+    }
+    try forgetOriginals(free, db)
+    db.afterNextTransaction { [files, gone] _ in files.purge(gone: gone, named: named) }
+  }
+
+  /// The digests in what belongs to this id, or in all that is here, each with the other one of a picture and its copy.
+  private func filesNamed(where ref: String?, _ db: Database) throws -> Set<String> {
+    var names: Set<String> = []
+    for (columns, filter) in [
+      ("json, NULL FROM messages", "id = ?1 OR thread_id = ?1"),
+      ("json, NULL FROM cards", "id = ?1 OR thread_id = ?1"),
+      ("json, NULL FROM drafts", "id = ?1 OR card_id = ?1"),
+      ("json, other FROM composer", "thread_id = ?1"),
+      ("body, NULL FROM outbox", "thread_id = ?1 OR card_id = ?1 OR client_op_id = ?1"),
+    ] {
+      let rows = try Row.fetchCursor(
+        db, sql: "SELECT \(columns)" + (ref == nil ? "" : " WHERE \(filter)"),
+        arguments: ref.map { [$0] } ?? [])
+      while let row = try rows.next() {
+        for case let text? in [row[0] as String?, row[1]] {
+          // A digest stands between two quotation marks.
+          for word in text.split(separator: "\"") where word.utf8.count == 64 {
+            if word.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
+              names.insert(String(word))
+            }
+          }
+        }
+      }
+    }
+    return names.union(try names.flatMap { try partners(of: $0, db) })
   }
 
   /// After a restore nothing goes out by itself, and a decision never again.

@@ -186,8 +186,8 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let found = try await lab.text(blob).text.split(separator: "\n").map(String.init)
     #expect(found == names.map { "Tree \($0) stands here" })
     let (copy, bytes) = try await lab.convert(blob)
-    #expect(copy.height == 1568 && (1500...1568).contains(copy.width))
-    // Four columns: the top stands on the left, and the end on the right.
+    #expect(copy.height == 1568 && (1450...1568).contains(copy.width))
+    // Three columns: the top stands on the left, and the end on the right.
     let start = colour(bytes, 350, 10)
     #expect(start.red > 0.8 && start.blue < 0.3)
     let image = NSBitmapImageRep(data: bytes)!

@@ -47,6 +47,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | `POST /secrets/{name}` is built; the name `vault` is answered by L81a | `proto/schema/routes.json` | Every way in of this lane ends there (SEC-329). The field `sort` is new with L84a |
 | The redactor knows a sign-in code as `one_time_code` and masks it for store, provider and log | `daemon/src/redact/` | "Keep" is never offered on one (R-310); rule 21 for links stands beside it |
 | A tool says what it cannot do yet in a typed way (`Unsupported`, `needs_you`) | `daemon/src/tools/types.ts` | Rule 28: `vault read` on an item whose switch is off answers so, and one card opens the switch |
+| A file that is picked, taken, scanned, pasted or dropped in a talk comes in at one place, `ComposerState.take(_:as:)`. It holds the bytes in memory, before a copy is made or stored. The state belongs to the talk, so no screen need be there | `apps/shared/Packages/XinuFeatures/Sources/Attachments/Attaching.swift` | A check of cards and passwords on the device, before Send, stands there. What it has to say to the owner goes into the same state, as `leftOut` does |
 | The apps' vault screens (L81a), the fill and its use log (L82), mail (L20a) and the phone's share extension (L25) are not merged | | L84a and L84b start after them and read their code then |
 
 ## What only the owner can give

@@ -126,8 +126,10 @@ extension Store {
   /// Takes copies away that no message and no unsent text needs: the original of a picture that goes as a copy, or a
   /// file that was removed again.
   public func dropUnnamed(_ names: some Sequence<Sha256> & Sendable) async throws {
-    try await db.read { [files] db in
-      for sha in names where try !isNamed(sha, db) { files.dropOwn(sha) }
+    try await db.write { [files] db in
+      let free = try names.filter { try !isNamed($0, db) }
+      free.forEach(files.dropOwn)
+      try forgetOriginals(free, db)
     }
   }
 

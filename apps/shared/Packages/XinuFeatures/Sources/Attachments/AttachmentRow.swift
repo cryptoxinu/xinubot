@@ -5,48 +5,49 @@ import XinuProtocol
 
 /// What goes with the message, each with a mark that takes it away again.
 struct AttachmentRow: View {
-  let model: ThreadModel
+  let composer: ComposerState
   @State private var end = ScrollPosition(edge: .trailing)
 
   var body: some View {
     ScrollView(.horizontal) {
-      // Not a lazy one: there are twelve at most, and VoiceOver names those out of view too.
+      // Not a lazy one: there are thirty at most, and VoiceOver names those out of view too.
       HStack(spacing: Space.s) {
-        ForEach(Array(model.attachments.enumerated()), id: \.offset) { index, file in
-          AttachmentTile(file: file, index: index, model: model)
+        ForEach(Array(composer.attachments.enumerated()), id: \.offset) { index, file in
+          AttachmentTile(file: file, index: index, composer: composer)
         }
-        ForEach(0..<model.attaching, id: \.self) { _ in
-          AttachedTile(.waits).accessibilityLabel("Adding a file")
-        }
+        ForEach(composer.readings) { ReadingTile(reading: $0, composer: composer) }
       }
     }
     .frame(height: Size.attached)
     .scrollIndicators(.hidden)
     .scrollPosition($end)
     // The newest one is in view.
-    .onChange(of: model.attachments.count) { old, new in
+    .onChange(of: composer.attachments.count) { old, new in
       if new > old { end.scrollTo(edge: .trailing) }
     }
     .clipped(to: .attached)
     .padding(.top, Space.m)
     .accessibilityElement(children: .contain)
-    .accessibilityLabel(Text("\(model.attachments.count) files"))
+    .accessibilityLabel(Text("\(composer.attachments.count) files"))
     .accessibilityIdentifier("composer.files")
   }
 }
 
-private struct AttachmentTile: View {
+struct AttachmentTile: View {
   let file: AttachmentBlock
   let index: Int
-  let model: ThreadModel
+  let composer: ComposerState
   @State private var image: Image?
 
   var body: some View {
     Group {
-      if model.hasOriginal(at: index) {
+      if composer.hasOriginal(at: index) {
         Menu {
-          Toggle("Send original", systemImage: "camera.aperture", isOn: original)
-          Button("Remove", systemImage: "trash", role: .destructive) { model.remove(at: index) }
+          Toggle(isOn: original) {
+            Label("Send original", systemImage: "camera.aperture")
+            if composer.hasPlace(at: index) { Text(Self.withPlace) }
+          }
+          Button("Remove", systemImage: "trash", role: .destructive) { composer.remove(at: index) }
         } label: {
           tile
         }
@@ -57,12 +58,12 @@ private struct AttachmentTile: View {
       }
     }
     .accessibilityLabel(Text(file.name))
-    .accessibilityValue(isOriginal ? Text("Original") : Text(verbatim: ""))
+    .accessibilityValue(state)
     .accessibilityIdentifier("composer.file.\(index)")
-    .overlay(alignment: .topTrailing) { RemoveMark(file.name) { model.remove(at: index) } }
+    .overlay(alignment: .topTrailing) { RemoveMark(file.name) { composer.remove(at: index) } }
     .task(id: file.blob) {
       image = nil
-      guard ShownFile(file).isPicture, let data = await model.workspace.ownFile(file.blob)
+      guard ShownFile(file).isPicture, let data = await composer.workspace.ownFile(file.blob)
       else { return }
       image = await Compat.picture(data, longest: Int(Size.attached) * 3)
     }
@@ -74,8 +75,46 @@ private struct AttachmentTile: View {
       isOriginal: isOriginal)
   }
 
-  private var isOriginal: Bool { model.isOriginal(at: index) }
+  static let withPlace: LocalizedStringKey = "The place where it was taken goes along."
+
+  private var state: Text {
+    switch (isOriginal, composer.goesWithPlace(at: index)) {
+    case (true, true): Text("Original, with the place where it was taken")
+    case (true, false): Text("Original")
+    case (false, true): Text("With the place where it was taken")
+    case (false, false): Text(verbatim: "")
+    }
+  }
+
+  private var isOriginal: Bool { composer.isOriginal(at: index) }
   private var original: Binding<Bool> {
-    Binding(get: { isOriginal }, set: { model.send(original: $0, at: index) })
+    Binding(get: { isOriginal }, set: { composer.send(original: $0, at: index) })
+  }
+}
+
+/// A file that is on its way. One that takes too long can be asked for again, and each can be let go.
+private struct ReadingTile: View {
+  let reading: Reading
+  let composer: ComposerState
+
+  var body: some View {
+    Group {
+      if reading.state == .late {
+        Button {
+          composer.readAgain(reading.id)
+        } label: {
+          AttachedTile(.late)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("composer.late")
+      } else {
+        AttachedTile(.waits).accessibilityLabel("Adding a file")
+      }
+    }
+    .overlay(alignment: .topTrailing) {
+      RemoveMark(String(localized: "the file that is not here yet")) {
+        composer.stopReading(reading.id)
+      }
+    }
   }
 }

@@ -8,7 +8,8 @@ import XinuSync
 
 /// Where the owner writes. The field, the files that go with it, and one button that sends or stops.
 struct Composer: View {
-  @Bindable var model: ThreadModel
+  let model: ThreadModel
+  @Bindable var composer: ComposerState
   let botName: String
   /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
   /// here it would depend on the very gap that is made of it.
@@ -21,22 +22,25 @@ struct Composer: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if let other = model.other { offer(other) }
+      if let other = composer.other { offer(other) }
       TimelineView(.periodic(from: .now, by: 5)) { context in
         if model.offersNewThread(at: context.date) { newThread }
       }
       .fixedSize(horizontal: false, vertical: true)
-      if let problem = model.problem {
+      if let problem = composer.problem {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("composer.problem")
       }
-      if let leftOut = model.leftOut {
-        Text(leftOut).font(Letters.small).foregroundStyle(Tint.text2)
-          .accessibilityIdentifier("composer.left_out")
+      if let leftOut = composer.leftOut { note(Text(leftOut), id: "composer.left_out") }
+      if composer.attachments.indices.contains(where: composer.goesWithPlace) {
+        note(Text(AttachmentTile.withPlace), id: "composer.place")
+      }
+      if let late = composer.readings.first(where: { $0.state == .late }) {
+        note(Self.late(isPhoto: late.isPhoto), id: "composer.late_note")
       }
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
-          AddMenu(model: model)
+          AddMenu(composer: composer)
           field
         }
       }
@@ -63,16 +67,29 @@ struct Composer: View {
 
   // MARK: Parts
 
+  /// Something about the files that the owner should know before Send.
+  private func note(_ words: Text, id: String) -> some View {
+    words.font(Letters.small).foregroundStyle(Tint.text2).accessibilityIdentifier(id)
+  }
+
+  private static func late(isPhoto: Bool) -> Text {
+    isPhoto
+      ? Text("A photo is not here yet. It may still be in iCloud. You can send without it.")
+      : Text("A file is not here yet. You can send without it.")
+  }
+
   private var field: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      if !model.attachments.isEmpty || model.attaching > 0 { AttachmentRow(model: model) }
+      if !composer.attachments.isEmpty || !composer.readings.isEmpty {
+        AttachmentRow(composer: composer)
+      }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
-          text: $model.text, label: String(localized: "Ask \(botName)"),
-          maxLines: Size.fieldLines, onChange: model.edited, onSubmit: send, onFiles: take
+          text: $composer.text, label: String(localized: "Ask \(botName)"),
+          maxLines: Size.fieldLines, onChange: composer.edited, onSubmit: send, onFiles: take
         )
         .overlay(alignment: .topLeading) {
-          if model.text.isEmpty {
+          if composer.text.isEmpty {
             Text(exactly: "Ask \(botName)").font(Letters.message).foregroundStyle(Tint.text2)
               .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
@@ -83,15 +100,21 @@ struct Composer: View {
       }
     }
     .padding(.leading, Corner.menu)
-    .padding(.trailing, (Size.field - Size.fieldButton) / 2)
+    .padding(.trailing, rim)
     .floating(.field)
     .outlined(.field, isUnderDrop)
+  }
+
+  /// Between the round buttons and the edge of the field.
+  private var rim: CGFloat {
+    textSize.isAccessibilitySize
+      ? (Size.fieldLargest - Size.fieldButtonLargest) / 2 : (Size.field - Size.fieldButton) / 2
   }
 
   /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
   private var actions: some View {
     // The circles are smaller than what a finger hits, and that must not touch either.
-    HStack(spacing: Size.field - Size.fieldButton + Space.m) {
+    HStack(spacing: 2 * rim + Space.m) {
       if model.canStop {
         button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
           Task { await model.stop() }
@@ -99,10 +122,10 @@ struct Composer: View {
         .keyboardShortcut(".", modifiers: .command)
       }
       if model.offersSend {
-        button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
+        button(.send, "Send", id: "composer.send", isReady: composer.canSend, act: send)
       }
     }
-    .padding(.bottom, (Size.field - Size.fieldButton) / 2)
+    .padding(.bottom, rim)
   }
 
   private func button(
@@ -131,9 +154,9 @@ struct Composer: View {
       Text("You also wrote this on another device").font(Letters.small).foregroundStyle(Tint.text2)
       Text(Composition.offered(other)).font(Letters.second).lineLimit(3)
       HStack(spacing: Space.s) {
-        WordButton("Use this", .ink, id: "composer.other.use") { model.settle(useOther: true) }
+        WordButton("Use this", .ink, id: "composer.other.use") { composer.settle(useOther: true) }
         WordButton("Keep mine", id: "composer.other.keep") {
-          model.settle(useOther: false)
+          composer.settle(useOther: false)
         }
       }
     }
@@ -145,16 +168,16 @@ struct Composer: View {
   // MARK: Acting
 
   private func send() {
-    guard model.canSend else { return }
+    guard composer.canSend else { return }
     sent += 1
     didSend()
-    Task { await model.send() }
+    Task { await composer.send() }
   }
 
   /// Pasted or dropped.
   private func take(_ providers: [NSItemProvider]) {
     let items = providers.map { PickedItem($0) }
     guard !items.isEmpty else { return }
-    Task { await model.take(items) }
+    Task { await composer.take(items) }
   }
 }

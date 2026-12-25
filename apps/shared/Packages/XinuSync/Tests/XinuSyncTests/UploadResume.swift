@@ -42,8 +42,9 @@ import XinuStore
     await workspace.close()
   }
 
-  /// Twelve megabytes that go in three parts.
-  private static let large = Data((0..<12_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 7) })
+  /// Twelve megabytes that go in three parts, each with other bytes.
+  private static let large = Data(
+    (0..<12_000_000).map { UInt8(truncatingIfNeeded: ($0 &* 31 >> 7) ^ ($0 >> 20)) })
 
   private func partsOfLarge() -> [Sha256] {
     stride(from: 0, to: Self.large.count, by: Store.partSize).map {
@@ -70,7 +71,8 @@ import XinuStore
     #expect(await daemon.taken.sorted() == partsOfLarge().sorted())
     #expect(await daemon.line.begun == 4)
     #expect(await daemon.blob(file.blob) == Self.large)
-    #expect(await daemon.uploads == 1 && daemon.parts.isEmpty, "no part is left")
+    #expect(await daemon.uploads == 1)
+    #expect(await daemon.parts.isEmpty, "no part is left")
     try await eventually("nothing waits") { try await workspace.store.outbox().isEmpty }
     await workspace.close()
   }

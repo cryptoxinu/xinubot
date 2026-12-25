@@ -150,6 +150,16 @@ public actor OwnerState: OwnerStateStore {
   /// Kept on this device at once, and put to the daemon a second after typing stops.
   public func type(_ text: UnsentText, in thread: ThreadId) async {
     try? await store.type(text, in: thread)
+    putSoon(thread)
+  }
+
+  /// A file that was read, for what is unsent there now.
+  public func add(_ file: AttachmentBlock, in thread: ThreadId) async throws {
+    try await store.add(file, in: thread)
+    putSoon(thread)
+  }
+
+  private func putSoon(_ thread: ThreadId) {
     pauses[thread]?.cancel()
     pauses[thread] = Task { [clock, typingPause] in
       try? await clock.sleep(for: typingPause)

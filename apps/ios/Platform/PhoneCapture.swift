@@ -4,6 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import VisionKit
 import XinuFeatures
+import XinuSync
 
 /// The camera and the scanner of the system, for the plus of the composer. Both make something for one message and keep
 /// nothing in the photo library.
@@ -87,17 +88,23 @@ private struct PhotoCamera: UIViewControllerRepresentable {
       _ picker: UIImagePickerController,
       didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
     ) {
-      guard let photo = info[.originalImage] as? UIImage,
-        let data = photo.jpegData(compressionQuality: PhotoCamera.quality)
-      else { return hand([]) }
-      hand([PickedItem(PickedFile(data: data, name: "Photo.jpg", type: .jpeg, isPhoto: true))])
+      guard let photo = info[.originalImage] as? UIImage else { return hand([]) }
+      hand([PickedItem(isPhoto: true) { try await PhotoCamera.file(photo) }])
     }
 
     func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { hand([]) }
   }
 
   /// The copy that is sent is made from this, so it keeps nearly all of the photo.
-  private static let quality = 0.95
+  nonisolated private static let quality = 0.95
+
+  /// Beside the main actor, for a photo of many points takes a while.
+  @concurrent nonisolated private static func file(_ photo: UIImage) async throws -> PickedFile {
+    guard let data = photo.jpegData(compressionQuality: quality) else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    return PickedFile(data: data, name: "Photo.jpg", type: .jpeg, isPhoto: true)
+  }
 }
 
 /// Some pages of paper become one PDF, which goes as it is.
@@ -119,10 +126,10 @@ private struct PaperScanner: UIViewControllerRepresentable {
     func documentCameraViewController(
       _ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan
     ) {
-      let pages = (0..<scan.pageCount).map(scan.imageOfPage)
-      guard !pages.isEmpty else { return hand([]) }
+      guard scan.pageCount > 0 else { return hand([]) }
+      let scanned = Scanned(scan: scan)
       hand([
-        PickedItem { PickedFile(data: await paper(pages), name: "Scan.pdf", type: .pdf) }
+        PickedItem { PickedFile(data: await paper(scanned), name: "Scan.pdf", type: .pdf) }
       ])
     }
 
@@ -135,14 +142,35 @@ private struct PaperScanner: UIViewControllerRepresentable {
   }
 }
 
-/// Each page is as large as its picture, and the pictures lie in it as JPEGs, so that ten pages are a few megabytes.
-@concurrent private func paper(_ pages: [UIImage]) async -> Data {
+/// The scanner is closed when its pages are read, and nobody else holds them.
+private struct Scanned: @unchecked Sendable {
+  let scan: VNDocumentCameraScan
+}
+
+/// Each page is as large as its picture, and the pictures lie in it as JPEGs, so that ten pages are a few megabytes. One
+/// page is drawn after the other, so they are never in memory together. A paper that is too large to be sent is made
+/// once more with smaller pages, for the owner cannot scan it again.
+@concurrent private func paper(_ scanned: Scanned) async -> Data {
+  let whole = paper(scanned.scan, share: 1, quality: 0.7)
+  return whole.count <= Workspace.largestFile
+    ? whole : paper(scanned.scan, share: 0.6, quality: 0.5)
+}
+
+nonisolated private func paper(
+  _ scan: VNDocumentCameraScan, share: CGFloat, quality: CGFloat
+) -> Data {
   UIGraphicsPDFRenderer(bounds: .zero).pdfData { context in
-    for page in pages {
-      let small = page.jpegData(compressionQuality: 0.7).flatMap(UIImage.init(data:)) ?? page
-      let whole = CGRect(origin: .zero, size: small.size)
-      context.beginPage(withBounds: whole, pageInfo: [:])
-      small.draw(in: whole)
+    for index in 0..<scan.pageCount {
+      autoreleasepool {
+        let page = scan.imageOfPage(at: index)
+        let size = CGSize(width: page.size.width * share, height: page.size.height * share)
+        let drawn = share == 1 ? page : page.preparingThumbnail(of: size) ?? page
+        let small =
+          drawn.jpegData(compressionQuality: quality).flatMap(UIImage.init(data:)) ?? drawn
+        let whole = CGRect(origin: .zero, size: small.size)
+        context.beginPage(withBounds: whole, pageInfo: [:])
+        small.draw(in: whole)
+      }
     }
   }
 }

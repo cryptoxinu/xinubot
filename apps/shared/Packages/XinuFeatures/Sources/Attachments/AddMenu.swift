@@ -6,7 +6,7 @@ import XinuCompat
 
 /// The plus of the composer: every way to add something to a message.
 struct AddMenu: View {
-  let model: ThreadModel
+  let composer: ComposerState
   @Environment(\.attachmentSources) private var sources
   @State private var picksPhotos = false
   @State private var picksFiles = false
@@ -28,7 +28,7 @@ struct AddMenu: View {
           picksPhotos = true
           return
         }
-        Task { await model.take(stand()) }
+        Task { await composer.take(stand()) }
       }
       if let scanner = sources.scanner {
         Button("Scan a paper", systemImage: "doc.viewfinder") {
@@ -40,11 +40,11 @@ struct AddMenu: View {
       RoundLabel("Add", "plus")
     }
     .buttonStyle(.plain)
-    .disabled(room == 0)
+    .disabled(composer.room == 0)
     .accessibilityIdentifier("composer.add")
     // What was filmed goes as a file, which no bot can watch yet.
     .photosPicker(
-      isPresented: $picksPhotos, selection: $photos, maxSelectionCount: max(1, room),
+      isPresented: $picksPhotos, selection: $photos, maxSelectionCount: max(1, composer.room),
       selectionBehavior: .ordered, matching: .any(of: [.images, .videos]),
       preferredItemEncoding: .current
     )
@@ -66,10 +66,8 @@ struct AddMenu: View {
     }
   }
 
-  private var room: Int { ThreadModel.mostFiles - model.attachments.count - model.attaching }
-
   private func take(_ items: [PickedItem]) {
     guard !items.isEmpty else { return }
-    Task { await model.take(items) }
+    Task { await composer.take(items) }
   }
 }

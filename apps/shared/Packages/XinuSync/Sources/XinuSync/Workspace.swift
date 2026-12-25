@@ -57,6 +57,7 @@ public final class Workspace {
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
   @ObservationIgnored private var idling: Task<Void, Never>?
+  @ObservationIgnored private var talks: [ThreadId: AnyObject] = [:]
 
   init(
     platform: Platform, store: Store, identity: Identity, transport: any Transport,
@@ -125,7 +126,17 @@ public final class Workspace {
     idling?.cancel()
     await engine.stop()
     await uploads.stop()
+    talks = [:]
     try? store.close()
+  }
+
+  /// What belongs to a talk and to no screen, such as the text that is written and the files that are read for it. There
+  /// is one for each talk, as long as this workspace is open.
+  public func state<State: AnyObject>(of talk: ThreadId, _ make: () -> State) -> State {
+    if let known = talks[talk] as? State { return known }
+    let new = make()
+    talks[talk] = new
+    return new
   }
 
   func pauseSync() async { await engine.stop() }
@@ -214,22 +225,11 @@ public final class Workspace {
       blob: sha, name: name, mediaType: mediaType, size: data.count, inputKind: "attached")
   }
 
-  /// A file that waits here to be sent. A large one is read beside the main actor.
+  /// A file that is on this device. A large one is read beside the main actor.
   @concurrent nonisolated public func ownFile(_ sha: Sha256) async -> Data? { store.file(sha) }
 
   /// Takes the copies of files away that nothing here names any more.
   public nonisolated func forget(_ files: [Sha256]) async { try? await store.dropUnnamed(files) }
-
-  /// The same for a file of another app, which is not read when it is too large.
-  @concurrent nonisolated public func attach(
-    contentsOf url: URL, name: String, mediaType: String
-  ) async throws -> AttachmentBlock {
-    let isOpen = url.startAccessingSecurityScopedResource()
-    defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
-    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
-    guard size ?? 0 <= Self.largestFile else { throw WorkspaceError.tooLarge }
-    return try await attach(Data(contentsOf: url), name: name, mediaType: mediaType)
-  }
 
   public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
     let answer = try await now(
@@ -271,9 +271,10 @@ public final class Workspace {
 
   private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
     if let data = store.file(sha) { return data }
+    let purges = store.purges
     let data = try await engine.read("/blobs/\(sha)", isUnasked: isUnasked)
     guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
-    try? store.keepSeenFile(data, as: sha)
+    try? store.keepSeenFile(data, as: sha, since: purges)
     return data
   }
 

@@ -113,6 +113,13 @@ public final class Store: Sendable {
       try db.execute(
         sql: "CREATE TABLE uploads (sha256 TEXT PRIMARY KEY, at INTEGER NOT NULL)")
     }
+    migrator.registerMigration("originals") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE originals (sha256 TEXT PRIMARY KEY, copy TEXT, json TEXT NOT NULL);
+          CREATE INDEX originals_copy ON originals (copy);
+          """)
+    }
     return migrator
   }
 }

@@ -10,8 +10,8 @@ public protocol Outbox: Sendable {
   /// "Send again", and the tap on an item from before a restore.
   func resend(_ id: String) async throws
   func discard(_ id: String) async throws
-  /// Takes a message out that has not begun to leave, and leaves its files for the composer. False when it was too late.
-  func takeBack(_ id: String) async throws -> Bool
+  /// Takes a message that has not begun to leave back into the composer. False when it was too late.
+  func takeBack(_ id: String, into thread: ThreadId) async throws -> Bool
 }
 
 struct StoreOutbox: Outbox {
@@ -39,8 +39,8 @@ struct StoreOutbox: Outbox {
     Task { await engine.flush() }
   }
 
-  func takeBack(_ id: String) async throws -> Bool {
-    let isBack = try await store.takeBack(id)
+  func takeBack(_ id: String, into thread: ThreadId) async throws -> Bool {
+    let isBack = try await store.takeBack(id, into: thread)
     if isBack { Task { await engine.flush() } }
     return isBack
   }

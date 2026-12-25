@@ -161,13 +161,15 @@ private func readable(_ width: Int, _ height: Int) -> Int {
 private func columns(_ image: CGImage) throws -> CGImage {
   let (side, gap, lap) = (Double(MediaLimits.modelSide), 16.0, 48.0)
   let (width, height) = (Double(image.width), Double(image.height))
-  var (count, column, scale) = (1.0, side, 1.0)
-  repeat {
-    count += 1
-    column = ((side - (count - 1) * gap) / count).rounded(.down)
-    scale = min(1, column / width)
-  } while lap + count * (side - lap) < height * scale && column > 64
-  column = min(column, width)
+  // As many columns as leave the words largest.
+  var (count, scale) = (1.0, 0.0)
+  for more in 1...12 {
+    let n = Double(more)
+    let fits = min(
+      (side - (n - 1) * gap) / n / width, (lap + n * (side - lap)) / height, 1)
+    if fits > scale { (count, scale) = (n, fits) }
+  }
+  let column = max(1, (width * scale).rounded(.down))
   let context = try canvas(Int(count * column + (count - 1) * gap), Int(side))
   context.setFillColor(CGColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1))
   context.fill(CGRect(x: 0, y: 0, width: Double(context.width), height: side))

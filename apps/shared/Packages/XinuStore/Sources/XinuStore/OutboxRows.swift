@@ -81,6 +81,18 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
   public var blocks: [MessageBlock] { mutation.blocks }
   /// The files that it owns, by digest.
   public var files: [Sha256] { mutation.files }
+  /// As it stood in the composer.
+  public var unsent: UnsentText {
+    var words = ComposerText.empty.text
+    for block in blocks {
+      switch block {
+      case .text(let text): (words.text, words.ranges) = (text.text, text.ranges ?? [])
+      case .attachment(let file): words.attachments.append(file)
+      default: break
+      }
+    }
+    return words
+  }
 }
 
 public enum OutboxError: Error, Equatable { case full }
@@ -128,13 +140,16 @@ extension Store {
       guard waiting < (isUrgent ? OutboxLimits.urgent : OutboxLimits.items) else {
         throw OutboxError.full
       }
-      let isCleared = composer != nil && composer?.thread == mutation.threadId
+      // The daemon clears its copy of the text with the message. One that waits for its files can take a day, and until
+      // then another device would offer words that were sent. So this device puts the empty text itself.
+      let isCleared = composer?.thread == mutation.threadId && mutation.files.isEmpty
       try put(mutation, id: id, at: now, namesRevision: isCleared, db)
       if let composer {
         try emptyComposer(composer.thread, of: composer.text, isCleared: isCleared, db)
       }
+      let names = try mutation.files.flatMap { [$0] + (try partners(of: $0, db)) }
+      db.afterNextTransaction { [files] _ in names.forEach(files.settle) }
     }
-    mutation.files.forEach(files.settle)
   }
 
   private func put(
@@ -276,14 +291,16 @@ extension Store {
     try await db.write { try removeWaiting(where: "client_op_id = ?", [id], $0) }
   }
 
-  /// Takes a message back that no try has begun to send. Its files stay for the composer, which gets them next. False
-  /// when it may be with the daemon already.
-  public func takeBack(_ id: String) async throws -> Bool {
-    try await db.write { [files] db in
+  /// Takes a message back that no try has begun to send, and puts it into the composer in the same step, before what is
+  /// there. So it is always in one of the two places. False when it may be with the daemon already.
+  public func takeBack(_ id: String, into thread: ThreadId) async throws -> Bool {
+    try await db.write { db in
       let filter = "client_op_id = ? AND kind = 'message' AND state = 'queued'"
-      let items = try XinuStore.outbox(db, where: filter, [id])
-      guard let item = items.first else { return false }
-      item.files.forEach(files.freshen)
+      guard let item = try XinuStore.outbox(db, where: filter, [id]).first else { return false }
+      var composer = try XinuStore.composer(thread, db)
+      composer.text = composer.text.after(item.unsent)
+      composer.dirty = true
+      try putComposer(composer, thread, db)
       try removeWaiting(where: filter, [id], db)
       return true
     }

@@ -23,6 +23,17 @@ extension UnsentText {
   /// As other devices see it.
   public var withoutFiles: UnsentText { UnsentText(text: text, ranges: ranges, attachments: []) }
 
+  /// With earlier words before it.
+  public func after(_ earlier: UnsentText) -> UnsentText {
+    let lead = earlier.text.isEmpty || text.isEmpty ? earlier.text : earlier.text + "\n"
+    let offset = lead.utf16.count
+    return UnsentText(
+      text: lead + text,
+      ranges: earlier.ranges
+        + ranges.map { TextRange(start: $0.start + offset, end: $0.end + offset, kind: $0.kind) },
+      attachments: earlier.attachments + attachments)
+  }
+
   /// The words of another device over what is here. The files that were picked here stay.
   func taking(_ words: UnsentText) -> UnsentText {
     UnsentText(
@@ -109,6 +120,14 @@ extension Store {
     try await change(thread) {
       guard $0.text != text else { return }
       $0.text = text
+      $0.dirty = true
+    }
+  }
+
+  /// A file that was read goes to what stands here now, whoever wrote it. It takes no word away.
+  public func add(_ file: AttachmentBlock, in thread: ThreadId) async throws {
+    try await change(thread) {
+      $0.text.attachments.append(file)
       $0.dirty = true
     }
   }

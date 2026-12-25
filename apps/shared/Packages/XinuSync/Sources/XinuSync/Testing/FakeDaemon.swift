@@ -491,7 +491,7 @@
         return data
       case ("POST", "blobs", 2) where words[1] == "parts":
         let sha = sha256Hex(body)
-        parts[sha] = body
+        self.parts[sha] = body
         taken.append(sha)
         return try json(BlobAnswer(sha256: sha, size: body.count))
       case ("POST", "blobs", 2):
@@ -500,13 +500,13 @@
           return try json(BlobAnswer(sha256: request.sha256, size: whole.count))
         }
         let whole = try request.parts.reduce(into: Data()) { whole, part in
-          guard let data = parts[part] ?? blobs[part] else { throw refusal(.notFound) }
+          guard let data = self.parts[part] ?? blobs[part] else { throw refusal(.notFound) }
           whole.append(data)
         }
         guard sha256Hex(whole) == request.sha256, whole.count == request.size else {
           throw refusal(.invalidArgument)
         }
-        for part in request.parts { parts[part] = nil }
+        for part in request.parts { self.parts[part] = nil }
         blobs[request.sha256] = whole
         return try json(BlobAnswer(sha256: request.sha256, size: whole.count))
       case ("POST", "blobs", _):

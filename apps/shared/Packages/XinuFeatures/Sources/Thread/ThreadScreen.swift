@@ -55,8 +55,11 @@ public struct ThreadScreen: View {
       // Not `safeAreaBar`: that one belongs to the scroll view, and while the talk scrolls by itself the system drops
       // every touch on it. One tap on Send in four did nothing while the banner came and went.
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        Composer(model: model, botName: bot.name, kept: kept, openThread: openThread) { toEnd() }
-          .background { fade }
+        Composer(
+          model: model, composer: model.composer, botName: bot.name, kept: kept,
+          openThread: openThread
+        ) { toEnd() }
+        .background { fade }
       }
       .background(Tint.canvas)
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
@@ -288,7 +291,7 @@ private struct TimelineRowView: View {
       if let live {
         LiveWords(live: live, bot: bot)
       } else {
-        MessageView(message: message, stage: stage, quote: model.quote)
+        MessageView(message: message, stage: stage, quote: model.composer.quote)
       }
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .card(let card):
@@ -302,7 +305,7 @@ private struct TimelineRowView: View {
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
         isLive: model.workspace.link.isLive, shares: model.workspace.shares
-      ) { Task { await model.takeBack(item) } }
+      ) { Task { await model.composer.takeBack(item) } }
     case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }
   }

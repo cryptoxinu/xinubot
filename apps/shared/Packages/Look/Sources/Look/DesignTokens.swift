@@ -96,6 +96,7 @@ public enum Size {
   public static let field: CGFloat = Compat.isPhone ? 44 : 36
   public static let fieldLargest: CGFloat = 64
   public static let fieldButton: CGFloat = Compat.isPhone ? 34 : 28
+  public static let fieldButtonLargest: CGFloat = 48
   public static let fieldLines = 6
   /// What the system keeps at the bottom is higher than this only when the keyboard is there.
   public static let keyboard: CGFloat = 80
@@ -127,6 +128,7 @@ public enum Size {
   public static let attached: CGFloat = 64
   public static let attachedWide: CGFloat = 164
   public static let removeMark: CGFloat = 20
+  public static let removeMarkLargest: CGFloat = 28
   /// What a finger hits of the mark. It leaves the middle of the tile free, where a tap means the file itself.
   public static let removeTouch: CGFloat = attached / 2
 

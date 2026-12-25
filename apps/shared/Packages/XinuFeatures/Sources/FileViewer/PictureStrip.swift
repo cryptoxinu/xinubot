@@ -12,10 +12,7 @@ struct PictureStrip: View {
   let files: [ShownFile]
   let stage: Stage
   var isOwners = false
-  @State private var opened: URL?
-  /// What the viewer shows, in the order of the pictures. It is made for a tap and goes when the viewer closes.
-  @State private var copies: [URL] = []
-  @State private var opening: Int?
+  @State private var viewer = PictureViewer()
 
   var body: some View {
     Group {
@@ -35,8 +32,8 @@ struct PictureStrip: View {
         .accessibilityLabel(Text("\(files.count) pictures"))
       }
     }
-    .quickLookPreview($opened, in: copies)
-    .onChange(of: opened) { _, new in if new == nil { close() } }
+    .quickLookPreview($viewer.opened, in: viewer.copies)
+    .onChange(of: viewer.opened) { _, new in if new == nil { viewer.close() } }
     .accessibilityIdentifier("pictures")
   }
 
@@ -47,39 +44,14 @@ struct PictureStrip: View {
   private func picture(_ index: Int, height: CGFloat) -> some View {
     PictureView(
       file: files[index], stage: stage, height: height, isAlone: files.count == 1,
-      isOpening: opening == index
-    ) { open(index) }
-  }
-
-  private func open(_ index: Int) {
-    guard opening == nil else { return }
-    opening = index
-    Task {
-      defer { opening = nil }
-      do {
-        // The one that was tapped has to be there. Another one that cannot be reached now is left out.
-        let tapped = try await copy(files[index])
-        var all: [URL] = []
-        for other in files.indices {
-          if other == index {
-            all.append(tapped)
-          } else if let url = try? await copy(files[other]) {
-            all.append(url)
-          }
+      isOpening: viewer.opening == index
+    ) {
+      Task {
+        do { try await viewer.open(index, of: files, from: stage.host) } catch {
+          stage.problem = Words.problem(error)
         }
-        copies = all
-        opened = tapped
-      } catch { stage.problem = Words.problem(error) }
+      }
     }
-  }
-
-  private func copy(_ file: ShownFile) async throws -> URL {
-    try await stage.host.viewerCopy(try await stage.host.blob(file.blob), named: file.name)
-  }
-
-  private func close() {
-    for url in copies { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-    copies = []
   }
 }
 

@@ -28,10 +28,21 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
 
 /// What a picture is made into on the device before anything of it can leave (rule 3).
 @Suite struct AttachPrepare {
+  private func ready(
+    _ data: Data, _ type: UTType, name: String = "IMG_1.HEIC"
+  ) async -> Preparation.Ready {
+    await Preparation.of(PickedFile(data: data, name: name, type: type)) { data, name in
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try data.write(to: folder.appending(path: name))
+      return folder.appending(path: name)
+    }
+  }
+
   private func prepared(
     _ data: Data, _ type: UTType, name: String = "IMG_1.HEIC"
-  ) async throws -> Preparation.Prepared {
-    try #require(await Preparation.copy(of: PickedFile(data: data, name: name, type: type)))
+  ) async throws -> PickedFile {
+    try #require(await ready(data, type, name: name).copy)
   }
 
   @Test(arguments: [UTType.jpeg, .heic, .png, .tiff])
@@ -78,8 +89,91 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
   @Test func whatIsNoPictureIsNotTouched() async {
     let svg = Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)
     for (data, type) in [(svg, UTType.svg), (Data("hello".utf8), .png), (Data(), .jpeg)] {
-      #expect(await Preparation.copy(of: PickedFile(data: data, name: "x", type: type)) == nil)
+      let made = await ready(data, type, name: "x")
+      #expect(made.copy == nil && !made.isPicture && !made.hasPlace)
     }
+  }
+
+  /// What a file is, its bytes say. A photo with another ending would go with its place, and nobody would know.
+  @Test(arguments: ["IMG_1", "IMG_1.jpg_large", "IMG_1.bin", "IMG_1.pdf"])
+  func aPhotoWithAnotherEndingLosesItsPlace(_ name: String) async throws {
+    let type = UTType(filenameExtension: (name as NSString).pathExtension) ?? .data
+    let made = await ready(DemoPictures.photo(1), type, name: name)
+    #expect(made.type == .jpeg && made.hasPlace)
+    let copy = try #require(made.copy)
+    #expect(copy.name == "IMG_1.jpg")
+    #expect(try about(copy.data)[kCGImagePropertyGPSDictionary] == nil)
+    let elsewhere = await ready(
+      DemoPictures.photo(1, notes: .init(hasPlace: false)), type, name: name)
+    #expect(!elsewhere.hasPlace)
+  }
+
+  /// A fax or a paper from an office scanner goes with all of its pages.
+  @Test func aTIFFOfThreePagesBecomesAPaperOfThree() async throws {
+    let made = await ready(DemoPictures.pages(3, type: .tiff), .tiff, name: "Fax.tiff")
+    let copy = try #require(made.copy)
+    #expect(copy.name == "Fax.pdf" && copy.type == .pdf && !made.hasPlace)
+    let paper = try #require(
+      CGDataProvider(data: copy.data as CFData).flatMap { CGPDFDocument($0) })
+    #expect(paper.numberOfPages == 3)
+    for page in 1...3 {
+      // 400 by 300 dots, which is 200 by 150 points at 144 dots to the inch.
+      #expect(paper.page(at: page)?.getBoxRect(.mediaBox).size == CGSize(width: 200, height: 150))
+    }
+  }
+
+  /// It goes as it moves, without the remarks that are in it.
+  @Test func aMovingPictureKeepsAllItsFrames() async throws {
+    let plain = DemoPictures.pages(3, type: .gif)
+    let bare = await ready(plain, .gif, name: "wave.gif")
+    #expect(bare.isPicture && (bare.copy == nil || (bare.copy?.data.count ?? 0) < plain.count))
+    var noted = plain
+    noted.insert(contentsOf: [0x21, 0xfe, 6] + Array("secret".utf8) + [0], at: headOf(gif: plain))
+    let copy = try #require(await ready(noted, .gif, name: "wave.gif").copy)
+    #expect(copy.name == "wave.gif" && copy.type == .gif)
+    #expect(copy.data.range(of: Data("secret".utf8)) == nil)
+    let source = try #require(CGImageSourceCreateWithData(copy.data as CFData, nil))
+    #expect(CGImageSourceGetCount(source) == 3)
+    for frame in 0..<3 { #expect(CGImageSourceCreateImageAtIndex(source, frame, nil) != nil) }
+    // It still runs for ever.
+    #expect(copy.data.range(of: Data("NETSCAPE2.0".utf8)) != nil)
+    #expect(Preparation.withoutNotes(gif: noted.prefix(noted.count / 2)) == nil)
+  }
+
+  private func headOf(gif: Data) -> Int {
+    let flags = gif[10]
+    return 13 + (flags & 0x80 == 0 ? 0 : 3 << (Int(flags & 7) + 1))
+  }
+
+  /// A chat in one long screenshot keeps the width of the phone, so its words can still be read.
+  @Test func aLongScreenshotKeepsAWidthThatCanBeRead() async throws {
+    let long = DemoPictures.photo(1, width: 1290, height: 12_000, type: .png)
+    let after = try about(try await prepared(long, .png, name: "Chat.png").data)
+    #expect(after[kCGImagePropertyPixelWidth] as? Int == 1290)
+    #expect(after[kCGImagePropertyPixelHeight] as? Int == 12_000)
+    #expect(Preparation.side(4000, 3000) == 2048 && Preparation.side(300, 200) == 300)
+    // Across too. It is bounded by its dots in all, and by what a JPEG can hold.
+    #expect(Preparation.side(20_000, 1000) == 17_888)
+    #expect((64_999...65_000).contains(Preparation.side(100, 90_000)))
+    for (width, height) in [(1290, 40_000), (3000, 30_000), (9000, 1290)] {
+      let side = Double(Preparation.side(width, height))
+      let share = side / Double(max(width, height))
+      #expect(Double(width) * share * Double(height) * share <= 16_010_000)
+    }
+  }
+
+  /// A film goes as it is, but for its place.
+  @Test func aFilmLosesItsPlace() async throws {
+    let film = try await DemoPictures.film(hasPlace: true)
+    #expect(film.range(of: Data("+12.5000+045.5000/".utf8)) != nil)
+    let made = await ready(film, .quickTimeMovie, name: "IMG_7.MOV")
+    let copy = try #require(made.copy)
+    #expect(made.hasPlace && !made.isPicture && copy.name == "IMG_7.MOV")
+    #expect(copy.data.range(of: Data("+12.5000+045.5000/".utf8)) == nil)
+    #expect(copy.data.count > film.count / 2)
+    let plain = await ready(
+      try await DemoPictures.film(hasPlace: false), .quickTimeMovie, name: "IMG_8.MOV")
+    #expect(plain.copy == nil && !plain.hasPlace)
   }
 }
 
@@ -118,7 +212,7 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     }
     #expect(await demo.daemon.messages.count <= before + 2)
     #expect(await demo.daemon.taken.count == 12)
-    #expect(model.attachments.isEmpty && model.originals.isEmpty)
+    #expect(model.attachments.isEmpty && model.composer.originals.isEmpty)
   }
 
   @Test func thirtyIsTheMost() async throws {

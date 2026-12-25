@@ -70,6 +70,28 @@
       draw(1, width: width, height: height, clear: true).map { write($0, .png, [:]) } ?? Data()
     }
 
+    /// Several pictures in one file: the pages of a fax, or a picture that moves.
+    public static func pages(_ count: Int, type: UTType) -> Data {
+      let data = NSMutableData()
+      guard
+        let file = CGImageDestinationCreateWithData(data, type.identifier as CFString, count, nil)
+      else { return Data() }
+      let about: [CFString: Any] =
+        type == .gif
+        ? [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]]
+        : [kCGImagePropertyDPIWidth: 144, kCGImagePropertyDPIHeight: 144]
+      if type == .gif {
+        CGImageDestinationSetProperties(
+          file,
+          [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFLoopCount: 0]] as CFDictionary)
+      }
+      for number in 0..<count {
+        guard let page = draw(number, width: 400, height: 300, clear: false) else { return Data() }
+        CGImageDestinationAddImage(file, page, about as CFDictionary)
+      }
+      return CGImageDestinationFinalize(file) ? data as Data : Data()
+    }
+
     private static func write(_ image: CGImage, _ type: UTType, _ about: [CFString: Any]) -> Data {
       let data = NSMutableData()
       guard
