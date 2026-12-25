@@ -33,7 +33,9 @@ extension LinkState {
   var isOutOfReach: Bool {
     switch self {
     case .live, .connecting, .tooOld, .clock: false
-    case .noInternet, .hostSilent, .notVerified, .daemonDown, .paused, .revoked: true
+    case .noInternet, .signInPage, .unreachable, .hostSilent, .notListed, .notVerified, .daemonDown,
+      .paused, .revoked:
+      true
     }
   }
 }

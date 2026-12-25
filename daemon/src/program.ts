@@ -18,7 +18,8 @@ import { emptyTemp, useOwnTemp } from './store/temp.ts';
 
 export interface ProgramOptions {
   dir: DataDir;
-  address: Address;
+  /** Null: no port at all, only the sockets in the data folder (R-351). */
+  address: Address | null;
   /** Only the program of the evals gives these two: a clock that it can move, and parts beside those that ship. */
   clock?: Clock;
   entries?: (shipped: ModuleEntry[]) => ModuleEntry[];
@@ -74,7 +75,7 @@ export async function runProgram(o: ProgramOptions): Promise<void> {
     steps: {
       guard: async () => {
         if (BUILD_KIND === 'release') checkRuntime(process);
-        await checkPort(address.port);
+        if (address !== null) await checkPort(address.port);
         openDataDir(dir.root);
         useOwnTemp(dir);
       },
