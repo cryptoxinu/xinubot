@@ -21,7 +21,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
   assert.deepEqual(names, [
     ...['store', 'restore', 'helper', 'models', 'model-control', 'agent-loop', 'claude-plan', 'bots'],
     ...['core-tools', 'core-shell', 'house', 'skills', 'web', 'policy', 'engine', 'ledger', 'purge'],
-    ...['memory', 'backup', 'vault', 'views', 'update', 'gateway'],
+    ...['memory', 'backup', 'vault', 'views', 'retention', 'update', 'gateway'],
   ]);
 });
 

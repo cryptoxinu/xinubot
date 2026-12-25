@@ -13,6 +13,7 @@ import { modelControlModule } from './model-control/module.ts';
 import { houseModule } from './house/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
+import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
@@ -91,6 +92,10 @@ export const modules = (o: {
       : []),
     { module: vaultModule(), whenPaused: true },
     { module: viewsModule(), whenPaused: true },
+    // Nothing grows old in the copy of a daemon that waits.
+    ...(o.waits === undefined
+      ? [{ module: retentionModule({ dir: o.dir }), whenPaused: true as const }]
+      : []),
     {
       module: updateModule({
         ...{ dir: o.dir, waits: o.waits ?? null, shutdown: o.shutdown, judged },

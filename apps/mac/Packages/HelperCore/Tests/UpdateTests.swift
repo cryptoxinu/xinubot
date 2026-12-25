@@ -215,8 +215,9 @@ private struct Bench {
     #expect(
       seen
         == .init(
-          state: .back, updater: true, repository: "example/xinubot", from: "1.0.0", to: "1.1.0",
-          reason: "not_good", previous: "0.9.0", updaterVersion: "7"))
+          state: .back, updater: true, updaterVersion: "7", repository: "example/xinubot",
+          from: "1.0.0",
+          to: "1.1.0", reason: "not_good", previous: "0.9.0"))
   }
 
   @Test func aSignedWayBackLeadsToTheBuildThatIsKeptAndOnlyThere() async throws {

@@ -1,10 +1,14 @@
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, truncateSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
+import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
+import { filesBelow } from '../../store/datadir.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
-import { readBlob } from '../../tools/stored.ts';
+import { letGoIn } from '../../store/purge.ts';
+import { heldBy, readBlob } from '../../tools/stored.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import type { Digest } from './rows.ts';
@@ -149,15 +153,33 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
     .map((x) => ({ threadId: String(x['thread_id']), since: Number(x['since']) }));
 }
 
-/** Deletes the files, and says so in the rows that name them. */
+/**
+ * Deletes the files, and says so in the rows that name them. What a step or the opening of a session has kept beside its
+ * own file, the whole of a long text or a picture, goes with that, unless something else has it too.
+ */
 export function removeBlobs(
   t: Tx,
-  blobs: Pick<BlobStore, 'erase'>,
+  blobs: Pick<BlobStore, 'erase' | 'readNow'>,
   goes: (sha256: string) => boolean,
-  tombstoneId: string,
+  { tombstoneId, log }: { tombstoneId: string; log: Pick<Logger, 'error'> },
 ): void {
   const gone = `purged:${tombstoneId}`;
+  const beside = t
+    .prepare(
+      `SELECT result_blob AS sha FROM steps WHERE result_blob IS NOT NULL
+       UNION ALL SELECT observation_blob FROM sessions WHERE observation_blob IS NOT NULL`,
+    )
+    .all()
+    .map((x) => String(x['sha']))
+    .filter(goes)
+    .flatMap((sha) => besideOf(blobs, sha, log));
   blobs.erase(t, goes);
+  for (const sha of beside) letGoIn(t, sha);
+  const left = t
+    .prepare('SELECT sha256 FROM blobs WHERE refs = 0 AND sha256 IN (SELECT value FROM json_each(?))')
+    .all([JSON.stringify(beside)]);
+  const alone = new Set(left.map((x) => String(x['sha256'])));
+  if (alone.size > 0) blobs.erase(t, (sha) => alone.has(sha));
   for (const [table, column] of [
     ['steps', 'result_blob'],
     ['sessions', 'prefix_blob'],
@@ -170,6 +192,20 @@ export function removeBlobs(
     for (const { sha } of names.filter((x: Row) => goes(String(x['sha'])))) set.run([gone, sha ?? null]);
   }
 }
+
+/** A file that is damaged says nothing of what is beside it, and goes all the same. */
+function besideOf(blobs: Pick<BlobStore, 'readNow'>, sha256: string, log: Pick<Logger, 'error'>): string[] {
+  const bytes = blobs.readNow(sha256);
+  if (bytes === null) return [];
+  try {
+    if (sha256Hex(bytes) !== sha256) throw new Error('the file of a step is damaged');
+    return heldBy(JSON.parse(Buffer.from(bytes).toString('utf8')) as Kept);
+  } catch (e) {
+    log.error('purge.step_file', e);
+    return [];
+  }
+}
+type Kept = Parameters<typeof heldBy>[0];
 
 // -- home/ and its history
 
@@ -263,12 +299,10 @@ export const FOLDERS: readonly FolderPlace[] = [
 /** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
 export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
 
-function* filesIn(root: string, folder: string): Generator<string> {
-  const at = join(root, folder);
-  if (!existsSync(at)) return;
-  for (const e of readdirSync(at, { recursive: true, withFileTypes: true }))
-    if (e.isFile()) yield join(e.parentPath, e.name);
-}
+const filesIn = (root: string, folder: string): string[] =>
+  existsSync(join(root, folder))
+    ? filesBelow(join(root, folder)).flatMap((f) => (f.isFile ? [f.path] : []))
+    : [];
 const fileRef = (digest: Digest, root: string, path: string): string =>
   `file:${digest(relative(root, path))}`;
 

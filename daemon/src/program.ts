@@ -15,6 +15,7 @@ import { checkRuntime } from './runtime-check.ts';
 import { dataDir, openDataDir } from './store/datadir.ts';
 import { openStore } from './store/index.ts';
 import { takeWriterLock } from './store/lock.ts';
+import { emptyTemp, useOwnTemp } from './store/temp.ts';
 import { UpdateFiles } from './update/journal.ts';
 import type { ProvenanceCheck } from './update/provenance.ts';
 import { openRescue, rescueDir } from './update/rescue.ts';
@@ -87,7 +88,7 @@ export async function run(
         guard: async () => {
           if (BUILD_KIND === 'release') checkRuntime(process);
           await checkPort(address.port);
-          rescueDir(own.root);
+          useOwnTemp(rescueDir(own.root));
         },
         ...{ helper, serve },
         // Another daemon may still have the data folder: then this one is not needed.
@@ -116,6 +117,7 @@ export async function run(
         if (BUILD_KIND === 'release') checkRuntime(process);
         await checkPort(address.port);
         openDataDir(own.root);
+        useOwnTemp(own);
       },
       helper: async () => {
         const undo = await helper();
@@ -125,6 +127,7 @@ export async function run(
       restore: async () => {
         const lock = takeWriterLock(own);
         try {
+          await emptyTemp(own, { log });
           if (waits === null) {
             await turnBack(own.root, opened().health.appVersion);
             await placeRestore(opened().client, own.root, { log });

@@ -104,7 +104,7 @@ export const PLANTS = {
     to: `for (const path of [root, join(root, 'blobs')]) chmodSync(path, 0o755); return dataDir(root);`,
   }),
   /** Nothing keeps a second program from the data. */
-  no_lock: cuts({ file: 'store/lock.ts', from: "db.exec('BEGIN EXCLUSIVE');", to: '' }),
+  no_lock: cuts({ file: 'store/lock.ts', from: "free(() => db.exec('BEGIN EXCLUSIVE'))", to: 'true' }),
   /** The lock lies where all accounts have their temporary files, so there is one for the whole Mac. */
   one_lock: cuts({
     file: 'store/datadir.ts',

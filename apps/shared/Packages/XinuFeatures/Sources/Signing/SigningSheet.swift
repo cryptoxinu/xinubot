@@ -373,7 +373,16 @@ private struct SigningBar: View {
           .accessibilityIdentifier("signing.scroll")
         }
       }
-      ButtonRow(spacing: Space.m) { buttons }
+      if let note = model.note {
+        NoteLine(symbol: "clock", text: Text(note)).accessibilityIdentifier("signing.note")
+        MainButton(.page, id: "signing.done") {
+          model.dismiss()
+        } words: {
+          Text("Done")
+        }
+      } else {
+        ButtonRow(spacing: Space.m) { buttons }
+      }
     }
     .padding(.horizontal, Space.l)
     .padding(.vertical, Space.m)
