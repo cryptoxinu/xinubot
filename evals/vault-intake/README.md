@@ -49,6 +49,8 @@ out. `set:<name>[,<name>]` in the place of a file is one of the sets here.
 | `dev`, `kept` of L80b (`corpus-reader.ts`) | 60, 59 | 65, 62 | 73, 72 | The reader's question and its rules were worked out on `dev`. `kept`: one run at the end |
 | `hard`, `hard-kept` (`corpus-hard.ts`) | 46, 46 | 46, 46 | 47, 47 | Spoken, split over messages, named by the message before, in a mail, German, Spanish. `hard` was run once unseen and then worked on; `hard-kept`: one run at the end |
 | `last` (`corpus-last.ts`) | 45 | 45 | 60 | Written after rules had been repaired with the two kept ones in view; one run, then in view as well |
+| `round`, `round-kept` (`corpus-round.ts`) | 60, 87 | 81, 115 | 65, 90 | The hard kinds alone: in pieces, several at once, told in passing, a plain word, a bare answer. `round` was worked on; `round-kept`: one run with the rules frozen, then in view |
+| `fresh` (`corpus-fresh.ts`) | 50 | 63 | 60 | Written after the rules were frozen, committed before its one run, then in view |
 
 In `taken.ts` the sets of the study are `old-dev`, `old-held` and `check`.
 
@@ -57,7 +59,11 @@ secrets at once, in four languages, and some name nothing ("spotify: dana.k / ..
 passwords without giving one, carry order, flight and invoice numbers, sizes, times, slashes, code and addresses.
 
 A secret counts as found only when every character of it is gone. A clean message counts as a false catch when
-anything is taken from it. The commits show the order: both sets before the rules that were run on them.
+anything is taken from it. For the study the commits show the order: both sets before the rules that were run on them. For
+L80b they do not: `corpus-hard.ts` and `corpus-last.ts` came in one commit with changes of the rules, so that they were
+written and run before those changes is the word of who built it. `corpus-fresh.ts` has a commit of its own before its run.
+A part of `round-kept` was seen by its builder in a wrong print before the end; no rule was made from it, and `fresh` was
+written because of it.
 
 ## Results
 
@@ -85,30 +91,45 @@ unseen text. `results/` holds the output of each unseen run. The on-device model
 
 Code and the reader of the daemon (Qwen3.5-4B), each set as it was **first** read, unseen:
 
-| Set | Missed | False |
-| --- | --- | --- |
-| `hard` | 9.8 (4 of 41, as it was then) | 6.8 (3 of 44) |
-| `kept` | 0.0 (0 of 62) | 5.6 (4 of 72) |
-| `hard-kept` | 6.5 (3 of 46) | 4.3 (2 of 47) |
-| `last` | 8.9 (4 of 45) | 5.0 (3 of 60) |
+| Set         | Missed                        | False         |
+| ----------- | ----------------------------- | ------------- |
+| `hard`      | 9.8 (4 of 41, as it was then) | 6.8 (3 of 44) |
+| `kept`      | 0.0 (0 of 62)                 | 5.6 (4 of 72) |
+| `hard-kept` | 6.5 (3 of 46)                 | 4.3 (2 of 47) |
+| `last`      | 8.9 (4 of 45)                 | 5.0 (3 of 60) |
 
-And all of them with the rules as they are now, in view, so this says only that nothing got lost:
+| `round-kept`, second round | **18.3 (21 of 115)** | **7.8 (7 of 90)** |
+| `fresh`, second round | **4.8 (3 of 63)** | **1.7 (1 of 60)** |
 
-| Set | Missed | False |
-| --- | --- | --- |
-| `dev`, `kept`, `hard`, `hard-kept`, `last` | 2.3 (6 of 264) | 0.7 (2 of 299; one repaired after it) |
-| `old-dev`, `old-held`, `check` | 0.0 (0 of 278) | 0.0 (0 of 234) |
+And all of them with the rules as they are now, in view, so this says only what a repair can reach:
+
+| Set                                        | Missed          | False          |
+| ------------------------------------------ | --------------- | -------------- |
+| `dev`, `kept`, `hard`, `hard-kept`, `last` | 0.8 (2 of 264)  | 1.7 (5 of 299) |
+| `old-dev`, `old-held`, `check`             | 0.0 (0 of 278)  | 1.3 (3 of 234) |
+| `round`, `round-kept`, `fresh`             | 6.2 (16 of 259) | 2.3 (5 of 215) |
 
 A value counts as missed also when only a word between its parts stayed ("turn to [vault] then back to [vault]").
 
-**So the gate of 2 missed and 3 false in 100 is not shown to be met on unseen text.** What stays missed is a password of
-plain words with nothing that names it, and a value whose name stands only in the message before. What stays false is a
-number beside a word for a lock that means something else. Both came in kinds, and each kind was repaired after its set
-had been scored.
+**So the gate of 2 missed and 3 false in 100 is not met on unseen text.** On messages of every day it misses about 5 in
+100, on the hard kinds about 18. The sets that were worked on stand at 0 to 6, so the rules know those kinds and not all
+that people write.
 
-On a Mac under heavy load (500 to 1000) a message took 150 to 280 ms at the median, 370 to 900 at the 95th percentile
-and 3.7 seconds at most. The program holds 3.1 GB resident, of which 680 MB are its own and the rest is the file of the
-model, which the system can drop. At rest there is no program. Of 30 everyday messages three went to the reader.
+In the second round code asks the reader about each place that it would have held back, one by one, and the reader can
+drop what code took by a word alone. What the one run then showed was repaired where it was a fault: only the last sentence
+of a question of the bot was told to the reader, a plain word after "room" or "desk" passed for the number of one, and a word
+that the reader had named together with what it opens was given up when it looked at the word alone.
+
+**What stays is the limit of a model of 4 billion parameters.** Asked whether a plain word is a secret, it says so with
+0.3 to 8 in 100 for "candlelight", "dinosaur" and "Regenbogen", where a real password mostly has more than 90, and as much
+for names that are none. No bound between them separates the two. The last kinds: a plain word told in passing, two of a list
+without a word that names them, a single digit "at the end", and `please` or `password` as the password itself.
+
+On a Mac under heavy load (300 to 1000) a message took 302 to 535 ms at the median, 0.9 to 1.1 seconds at the 95th
+percentile and 2.8 at most, once in 1,280. The program holds 3.3 GB resident, of which 860 MB are
+its own and the rest is the file of the model, which the system can drop. A first start took up to 27 seconds then. `llama-server` keeps up to 8 GB of past prompts by default, which had
+it ended over and over by our limit; it is started with `--cache-ram 0`. At rest there is no program. Of 30 short everyday
+messages five go to the reader, of ten long ones one.
 
 A text from outside can steer the small model, and what it reaches is this: words of its own message are marked and lie
 in the vault with Undo, or the reader stays silent about that message. What code finds goes out all the same.

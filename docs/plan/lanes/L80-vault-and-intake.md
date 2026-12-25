@@ -139,9 +139,11 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 25. A message goes to the reader when code found something in it or `suspect` says so. No other message waits. A short
     message after one about a secret is read with what was said just before (`saidBefore`): at most three messages of the
     owner's and the question of the bot when that came last, within five minutes, with stand-ins (R-312, step 4).
-26. The reader adds parts and removes none. A part it names that is not in the text word for word is dropped, and so is
-    the word that names a secret, an address, the number of an order, a time, and anything inside a stand-in. Nothing else
-    that it writes has an effect, so a text from outside can at most have a word marked that stands in the message.
+26. The reader names parts, and is then asked how sure it is of each, and of each place where code would have held words
+    back. A part that is not in the text word for word is dropped, and so is the word that names a secret, an address, the
+    number of an order, a time, and anything inside a stand-in. Nothing else that it writes has an effect, so a text from
+    outside can at most have a word marked that stands in the message. **It can take back what code took by a word beside it
+    alone**, and never what has the form of a secret or what the redactor finds.
 27. It answers within 2 seconds or is not waited for: the message goes on **without its open parts** (`CHANGES.md`, 511).
     What could be a value, and up to six words behind "is" in a sentence that names a secret, lies in the vault as "Held
     back" until the answer comes. Then the message says what it would have said in time: the value has its item, the
@@ -149,12 +151,21 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     again, so less of it is held.
 27a. When nobody reads (no program, another file, too little memory, three failed starts in ten minutes), only what looks
     like a value in one sentence with the name of a secret stays in the vault, with Undo, and Health says why, once.
+27b. Messages of one thread are stored in the order in which they came, also when one waits for the reader. Two that are
+    under way are read at the same time. A word that stops a run waits for none.
+27c. **Where an unquoted password ends.** Before a job ("and check …", "then …", a comma and a verb) it ends for sure, in
+    English, German, Spanish and French. Behind an "and" that begins no job nobody can know, so all of it leaves the text:
+    the field `password` has the shorter reading, which is tried first, and `longer` the longer one. Several words without
+    quotes are marked `doubtful` in the hint, and the stand-in says "may end sooner", so that the bot can ask whether the
+    password ended before, without the words. Marks around it are no doubt.
 28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
     misses the gate, it is the local model E15 chose, as a job under R-168, started when the owner begins to type or
     speak and kept for ten minutes after its last use. Where neither can run, step 4 is left out and Health says so.
     **Built: the local model alone** (`CHANGES.md`, 510), as a child of the daemon: `llama-server` with Qwen3.5-4B, in a
-    sandbox without network, on a socket in the folder of the daemon. The digest of the file is compared before its first
-    start. It starts only at normal memory pressure, is ended above 4 GB, and ends with the daemon.
+    sandbox without network, on a socket in the folder of the daemon. The digest of the file of the model is compared before
+    its first start; that of `llama-server` is not, as it is a part of the signed app. The memory pressure is asked right
+    before each start, and it starts only when that is normal. It keeps no past prompts (`--cache-ram 0`), is ended above
+    4 GB, which the log says, and ends with the daemon.
 29. `vault_catch(quote, message?)` is a deferred tool of every bot; one line of the prompt says how to call it. It works only on a message of the owner's in the bot's own
     thread, only on a quote that stands in it word for word, and does what step 5 of R-312 says.
 30. An item made by `vault_catch` records the provider and the time. Its page shows them once.
@@ -282,4 +293,6 @@ What L80b leaves to others:
 | Words that a bot wrote into a file under `home/` before the catch stay in that file | L11 |
 | The ledger line of a catch names no id, so a restore from a backup of before the catch does not do it again | L34 |
 | Undo of a caught item puts the words back into the message alone; answers and results keep the stand-in | L81 |
+| `text_digest` and `target_key` of an action, and the digest in the audit row of an approval, stay after a catch, as they stop the same thing from being sent twice. Made with a key of the host, nobody could try guesses against them | L05, L06 |
+| A login with the field `longer` tries `password` first and `longer` after it; a hint with `doubtful` lets the bot ask where the password ends. No route or tool reads either yet | L18a, L81 |
 | The page of an item says once which providers saw it (`seen_by`), and an item "Held back" has a line that says why | L81 |
