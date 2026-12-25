@@ -477,6 +477,15 @@ export class UpdateMac {
       db.close();
     }
   }
+  /** Writes into the database while no daemon has it. */
+  change(sql: string, ...values: (string | number | null)[]): void {
+    const db = new DatabaseSync(join(this.root, 'xinu.db'));
+    try {
+      db.prepare(sql).run(...values);
+    } finally {
+      db.close();
+    }
+  }
   /** What the phone shows under this code now. */
   async told(code: string): Promise<string> {
     const { cards } = await this.phone.snapshot();

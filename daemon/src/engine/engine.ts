@@ -19,6 +19,8 @@ import { Fence } from './fence.ts';
 import { HealthReports } from './health.ts';
 import { SystemJobs } from './jobs.ts';
 import { Workers } from './lease.ts';
+import { LinkedRuns } from './linked-runs.ts';
+import { isUnderWay } from './links.ts';
 import { OwnerDispatch } from './owner-dispatch.ts';
 import { PauseSwitch } from './pause.ts';
 import { Planning } from './planner.ts';
@@ -57,6 +59,7 @@ export class Engine implements EngineControl {
   readonly signals: Signals;
   readonly workers: Workers;
   readonly queue: Queue;
+  readonly linked: LinkedRuns;
   readonly host: HostRoom;
   readonly admission: Admission;
   readonly planner: Planning;
@@ -89,6 +92,7 @@ export class Engine implements EngineControl {
     this.signals = new Signals(this);
     this.workers = new Workers(this);
     this.queue = new Queue(this);
+    this.linked = new LinkedRuns(this);
     this.host = new HostRoom(this);
     this.admission = new Admission(this);
     this.planner = new Planning(this);
@@ -153,6 +157,9 @@ export class Engine implements EngineControl {
     const { ended } = cancelRun(this, runId, by);
     ended.catch((error: unknown) => this.log.error('engine.cancel', error, { run: runId }));
     this.queue.pulse();
+  }
+  underWay(runId: string): boolean {
+    return this.store.readTx((r) => isUnderWay(r, runId));
   }
   stopsRun(threadId: string, blocks: MessageBlock[]): string | null {
     return this.store.readTx((r) => runStoppedBy(r, threadId, blocks));

@@ -79,11 +79,18 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /push/register': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
-  // One that is there it replaces not, and a new one waits aside at Xinu Host.
+  // One that is there it replaces not, and a new one waits aside at Xinu Host. What belongs to a connection is refused.
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
+  // Connections: whose account it is, only the owner can say.
+  'POST /accounts': 'refused',
+  'DELETE /accounts/{id}': 'refused',
+  'POST /accounts/{id}/oauth/start': 'refused',
+  'POST /accounts/{id}/oauth/finish': 'refused',
+  'POST /accounts/{id}/reauth': 'refused',
+  'POST /accounts/{id}/pause': 'refused',
   // The house: what was switched is named. How it is set up waits.
   'POST /house/act': 'named',
   'POST /house/read': 'own',
@@ -118,12 +125,6 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /automations/{bot}/{slug}/state': 'refused',
   'POST /automations/enable': 'refused',
   'POST /automations/{bot}/{slug}/run': 'refused',
-  'POST /accounts': 'refused',
-  'DELETE /accounts/{id}': 'refused',
-  'POST /accounts/{id}/oauth/start': 'refused',
-  'POST /accounts/{id}/oauth/finish': 'refused',
-  'POST /accounts/{id}/reauth': 'refused',
-  'POST /accounts/{id}/pause': 'refused',
 };
 
 /** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */
