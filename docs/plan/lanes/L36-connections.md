@@ -201,7 +201,9 @@ renews, then checks health. L36b adds no module of its own.
 `paused` from the flag of the row or of its suite; `working` when `state` is `ok` ("Catching up" while rule 23 runs);
 `needs_you` when it is `needs_sign_in` and `inForce` is above 0; `not_finished` when `inForce` is 0.
 A sign-in under way is an **attempt**: it lives in memory beside the row, for 10 minutes, and shows as `next` and as a
-deadline. A connection that works keeps its word and keeps working while its owner signs in again.
+deadline. After a restore every account that was `ok`, a model provider's too, is `needs_sign_in`, since no secret is in
+a backup (L34, rule 24): a finished sign-in or a new key sets it back to `ok`, and that route is this lane's.
+A connection that works keeps its word and keeps working while its owner signs in again.
 
 **Words the owner sees.** `{s}` is the service, `{a}` the account as shown. One sentence, and one button unless a choice
 is asked. No code, address, scope name or file name appears in any of them.

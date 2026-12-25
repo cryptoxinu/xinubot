@@ -176,7 +176,8 @@ test('over.no_longer: a medicine or an allergy that is over in the words of the 
       const [card] = s.cards();
       if (card === undefined || right === null) continue;
       const options = card.body['options'] as string[];
-      assert.deepEqual([options.length, options[0]?.includes(right)], [2, true], options.join(' | '));
+      const what = right === 'nuts' ? 'the allergy to nuts' : 'metformin';
+      assert.deepEqual(options, [`Yes, ${what} is over`, 'No, it still holds']);
       await s.tap(card.id, options[0] ?? '');
       assert.ok(!open(s).includes(right), about);
     }

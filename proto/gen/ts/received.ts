@@ -802,6 +802,7 @@ export interface AttachmentBlock {
   mediaType: string;
   size: number;
   inputKind?: "attached";
+  lost?: boolean;
 }
 
 export interface CardBlock {
@@ -1546,6 +1547,7 @@ export interface FileCard {
   blob: Sha256;
   name: string;
   preview?: string;
+  lost?: boolean;
 }
 
 export interface ProgressStep {
@@ -1894,6 +1896,7 @@ export interface BackupSet {
   at: Millis;
   kept: boolean;
   stale: boolean;
+  damaged?: number;
 }
 
 export interface BackupStatus {
@@ -1903,6 +1906,8 @@ export interface BackupStatus {
   lastDrillAt?: Millis;
   drillDueAt?: Millis;
   sets: BackupSet[];
+  filesLost?: number;
+  filesToPutBack?: number;
   destination: string;
   ledger: string;
 }
@@ -3687,6 +3692,14 @@ export interface BackupConfigureParams {
   fingerprint: string;
 }
 
+export interface BackupLetGoParams {
+  files: number;
+}
+
+export interface RestoreDrillParams {
+  set?: string;
+}
+
 export interface BackupKeepParams {
   set: string;
   keep: boolean;
@@ -4441,6 +4454,8 @@ export interface ReceivedTypes {
   "LossItem": LossItem;
   "LossList": LossList;
   "BackupConfigureParams": BackupConfigureParams;
+  "BackupLetGoParams": BackupLetGoParams;
+  "RestoreDrillParams": RestoreDrillParams;
   "BackupKeepParams": BackupKeepParams;
   "RecipeVoice": RecipeVoice;
   "RecipeLook": RecipeLook;
