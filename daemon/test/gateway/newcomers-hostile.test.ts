@@ -16,8 +16,21 @@ import {
 } from '../support/newcomers.ts';
 import type { Paired } from '../support/paired.ts';
 import { until } from '../support/scripted-client.ts';
+import {
+  cardAbout,
+  notMe,
+  posting,
+  purges,
+  says,
+  setting,
+  signs,
+  told,
+  withStranger as wholeWithStranger,
+} from '../support/strangers.ts';
 
 const BLOCKED = { code: 'policy_blocked' };
+const SEND = '*/*/post.send';
+const SAY_FIRST = { ...BLOCKED, message: /"First say on your other device that this Mac is yours"/ };
 /** The owner's phone and Mac, and a Mac that somebody let in with the phone. */
 async function withStranger(p: Paired) {
   const own = await p.add('mac');
@@ -174,4 +187,38 @@ test('newcomer.behind: a request that waited for another one looks once more bef
     ['device_revoked', 'device_revoked'],
   );
   assert.equal(kept.length, 1);
+});
+
+test('newcomer.purge: a stranger purges neither the card about itself nor the way back of a rule, and finds neither', async (t) => {
+  const { d, mac, threadId } = await wholeWithStranger(t, [says('Hello.')], { tools: [posting()] });
+  const { phone } = d;
+  await signs(d, phone, setting(SEND, 'block'));
+  await signs(d, mac, setting(SEND, null));
+  const card = cardAbout(d, mac);
+  const { messageId, runId } = await mac.send(threadId, 'A Mac');
+  assert.equal(await d.settled(String(runId)), 'succeeded', d.lines.slice(-8).join(''));
+
+  // Its own name stands on the card that is kept from it.
+  const found = async (by: typeof mac): Promise<string> =>
+    JSON.stringify(await by.call('GET', `/memory/search?places=1&refs=${String(messageId)}`));
+  assert.ok((await found(phone)).includes(card));
+  assert.ok(!(await found(mac)).includes(card));
+  assert.ok(!(await found(mac)).includes('can now use Xinu Bot'));
+
+  const rules = d.rows('SELECT n FROM rule_changes ORDER BY n').map((r) => `rul:${String(r['n'])}`);
+  assert.equal(rules.length, 2);
+  await assert.rejects(purges(mac, card), SAY_FIRST);
+  await assert.rejects(purges(mac, ...rules), SAY_FIRST);
+  // An open question about a device goes with no purge, whoever asks.
+  await purges(phone, String(messageId), card);
+  await d.host.port('purger').idle();
+  assert.equal(d.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'open');
+  await assert.rejects(purges(phone, card), { code: 'conflict' });
+  await assert.rejects(mac.change('POST', `/devices/${phone.id}/revoke`), SAY_FIRST);
+
+  await notMe(d, mac);
+  await isOut(mac);
+  await phone.call('GET', '/inbox');
+  assert.equal(d.rows('SELECT value FROM policy_items WHERE key = ?', SEND)[0]?.['value'], '"block"');
+  assert.ok(told(d).includes(`As it was before: the rule “${SEND}”.`), told(d).join('\n'));
 });

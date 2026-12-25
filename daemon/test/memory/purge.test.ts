@@ -59,7 +59,7 @@ async function purge(x: MemoryTest, refs: string[]): Promise<string> {
 }
 const everywhere = async (x: MemoryTest, ref: string): Promise<string[]> => [
   ref,
-  ...(await x.port('purger').card([ref])).places.map((p) => p.ref),
+  ...(await x.port('purger').card([ref], '')).places.map((p) => p.ref),
 ];
 const health = (x: MemoryTest): string =>
   String(
@@ -77,7 +77,7 @@ const notice = (x: MemoryTest): string =>
 
 test('purge.card: other places are listed, and only those go that were ticked', async (t) => {
   const { x, fact, message } = await told(t);
-  const card = await x.port('purger').card([fact]);
+  const card = await x.port('purger').card([fact], '');
   assert.deepEqual(
     card.items.filter((i) => i.goesWith === undefined).map((i) => i.ref),
     [fact],
@@ -141,7 +141,7 @@ test('purge.derivatives: a row, a round and a tool answer that came from a messa
       .run([x.e.newId('fct'), fact]),
   );
   const first = x.sessions(thread).length;
-  const card = await x.port('purger').card([message]);
+  const card = await x.port('purger').card([message], '');
   assert.ok(card.items.some((i) => i.goesWith === true && i.preview === 'a hut by the lake'));
   await purge(x, [message]);
   assert.equal(x.count('SELECT count(*) FROM facts'), 0);

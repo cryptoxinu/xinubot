@@ -5,6 +5,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../src/errors.ts';
 import { beforeEachRequest } from '../../src/gateway/mount.ts';
 import { paired } from '../support/paired.ts';
+import { held } from '../support/newcomers.ts';
 import { ALL } from '../support/routes.ts';
 import { until } from '../support/scripted-client.ts';
 
@@ -48,6 +49,30 @@ test('before_each: a closed gateway is closed on every route, upload and stream,
   assert.equal(unsigned.body['code'], 'unauthenticated');
   isClosed = false;
   await phone.call('GET', '/inbox');
+});
+
+test('before_each: a file whose last bytes come after the gateway was closed is not taken', async (t) => {
+  let isClosed = false;
+  const seen: RouteId[] = [];
+  const wire = (): void =>
+    beforeEachRequest('a test', (id) => {
+      seen.push(id);
+      if (isClosed) throw new XinuError('paused', 'closed for now');
+    });
+  const { g, phone } = await paired(t, { wire });
+  const send = async (closes: boolean): Promise<number | null> => {
+    const bytes = Buffer.from(`a picture ${String(closes)}`);
+    seen.length = 0;
+    const h = held(phone, 'POST', '/blobs', bytes);
+    h.req.write(bytes.subarray(0, 4));
+    await until(() => seen.includes('POST /blobs'), 'the start of the file');
+    isClosed = closes;
+    h.req.end(bytes.subarray(4));
+    return h.answer;
+  };
+  const kept = (): number => g.rows("SELECT key FROM meta WHERE key GLOB 'blob_upload:*'").length;
+  assert.deepEqual([await send(false), kept()], [201, 1]);
+  assert.deepEqual([await send(true), kept()], [409, 1]);
 });
 
 test('before_each: whoever closes the gateway closes what is open too, and only that', async (t) => {

@@ -72,3 +72,80 @@ test('disowned.memory: what a stranger said is known to nobody, and what it had 
   await say(d, d.phone, 'I am saving for a boat.');
   assert.match(await say(d, d.phone, saving), /"a boat"/);
 });
+
+const PROFILE = 'owner/PROFILE.md';
+const PAGE =
+  'I like tea.\nWater the garden on Monday.\nThe garden gate stays shut.\nThe spare key is at the neighbours.\n';
+const fact = async (by: ScriptedDevice, text: string): Promise<string> => {
+  const body = { space: 'personal', bot: 'primary', text };
+  return String((await by.change('POST', '/memory/facts', body))['id']);
+};
+const edits = async (d: WholeDaemon, path: string, text: string): Promise<void> => {
+  const { commit } = await d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`);
+  await d.phone.change('POST', '/home/file', { path, text, baseCommit: commit ?? '' });
+};
+const page = async (d: WholeDaemon, path: string): Promise<unknown> =>
+  (await d.phone.call('GET', `/home/file?path=${encodeURIComponent(path)}`))['text'];
+const isDone = (d: WholeDaemon, times: number): Promise<void> =>
+  until(
+    'the forgetting',
+    () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'forget_done'").length === times,
+  );
+
+test('disowned.files: words that a stranger said too stay in the files of the owner, which are named and not cleaned', async (t) => {
+  const d = await wholeDaemon(t, []);
+  await d.host.need('memory');
+  await d.thread();
+  await edits(d, PROFILE, PAGE);
+  const mac = await letIn(d, d.phone);
+  // Two words that three lines of the owner hold as well.
+  await fact(mac, 'The garden');
+  await notMe(d, mac);
+  await isDone(d, 1);
+  assert.equal(await page(d, PROFILE), PAGE);
+  const lines = told(d);
+  assert.ok(
+    lines.includes(
+      `These files hold words that it had said too, and stay as they are: ${PROFILE}. Read them.`,
+    ),
+    lines.join('\n'),
+  );
+  const { items } = await d.phone.call('GET', '/memory/search?space=personal');
+  const kept = (items as JsonObject[]).filter((f) => f['forgotten'] !== true);
+  assert.ok(!JSON.stringify(kept).includes('The garden'));
+});
+
+test('disowned.forgot: what a stranger had forgotten is said on the card, and who knows a thing is as before', async (t) => {
+  const d = await wholeDaemon(t, []);
+  await d.host.need('memory');
+  await d.thread();
+  const [tea, key] = [
+    await fact(d.phone, 'I like tea.'),
+    await fact(d.phone, 'The spare key is at the neighbours.'),
+  ];
+  const away = await fact(d.phone, 'The attic is locked.');
+  const { tombstoneId } = await d.phone.change('POST', '/memory/forget', { refs: [away], reason: '' });
+  await edits(d, PROFILE, PAGE);
+  const knows = (): unknown =>
+    d.rows('SELECT known_to, known_by FROM facts WHERE id = ?', tea).map((r) => ({ ...r }));
+  const before = knows();
+
+  const mac = await letIn(d, d.phone);
+  await mac.change('POST', '/memory/forget', { refs: [key], reason: '' });
+  await mac.change('POST', '/memory/forget', { undo: String(tombstoneId) });
+  await mac.change('POST', '/memory/audience', { refs: [tea], to: 'all' });
+  await isDone(d, 2);
+  assert.doesNotMatch(String(await page(d, PROFILE)), /spare key/);
+  assert.notDeepEqual(knows(), before);
+
+  await notMe(d, mac);
+  assert.deepEqual(knows(), before);
+  const lines = told(d);
+  for (const line of [
+    'Known to the same bots as before: one thing.',
+    'What it had forgotten is not brought back.',
+    `With it lines went from ${PROFILE}. The history of each has them.`,
+    'It brought back one thing that you had forgotten. Forget it again.',
+  ])
+    assert.ok(lines.includes(line), `${line}\n--\n${lines.join('\n')}`);
+});

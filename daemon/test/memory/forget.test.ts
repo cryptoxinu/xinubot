@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { forget, item } from '../support/capture-lab.ts';
+import { FakeLedger } from '../support/fake-ledger.ts';
 import type { MemoryLedgerEntry } from '../../src/ports.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 
@@ -89,4 +90,22 @@ test('forget.redo: what a stop cut off is done at the next start, and a second t
   const commits = x.count('SELECT count(*) FROM home_changes');
   await x.crash();
   assert.equal(x.count('SELECT count(*) FROM home_changes'), commits);
+});
+
+test('forget.not_me: what is forgotten with a stranger touches no file, also not when an older copy hears of it', async (t) => {
+  const ledger = new FakeLedger();
+  const x = await memoryStart(t, { extend: ledger.extend });
+  const id = await told(x);
+  const older = x.copy();
+  await x.port('memoryService').forget([id], 'not_me');
+  assert.equal(x.file(SHEET), LINES);
+  const [line] = ledger.lines;
+  assert.ok(line?.kind === 'forget' && line.notMe === true);
+  await older();
+  await x.port('purger').reapply(line);
+  assert.deepEqual([x.rows().length, x.file(SHEET)], [1, LINES]);
+  assert.equal(x.count("SELECT count(*) FROM memory_audit WHERE op = 'forget_done'"), 1);
+  // The words of the owner themselves go from the files, as always.
+  await x.port('memoryService').forget([id], '');
+  assert.equal(x.file(SHEET), '- The office opens at nine.\n');
 });

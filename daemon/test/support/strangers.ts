@@ -75,6 +75,12 @@ export async function signs(d: WholeDaemon, by: ScriptedDevice, ...items: JsonOb
     authority: signedBy(d, by, { kind: 'policy', pendingId, diffDigest, policyVersion }),
   });
 }
+/** What the owner has said goes for good, signed on this device. */
+export const purges = (by: ScriptedDevice, ...refs: string[]): Promise<JsonObject> =>
+  by.change('POST', '/memory/purge', {
+    refs,
+    authority: by.own({ kind: 'purge', refs }) as unknown as JsonObject,
+  });
 /** The most that one day may cost, raised on this device. */
 export const raises = (d: WholeDaemon, by: ScriptedDevice, ceilingMicro: number): Promise<JsonObject> =>
   by.change('POST', '/limits/raise', {
