@@ -5,6 +5,7 @@ import { flushFolder } from '../bots/git/objects.ts';
 import { defineFaultPoints } from '../engine/fault.ts';
 import { XinuError, diskError } from '../errors.ts';
 import type { AccountNote } from '../restore/journal.ts';
+import type { TakenAway, TakenKind } from './taken.ts';
 
 /** The steps of an update that a test may stop, each before and after it is on the disk. */
 export const UPDATE_STEPS = [
@@ -65,6 +66,9 @@ export interface BackJournal {
   accounts?: AccountNote[] | null;
   /** What came since the copy, counted while the newer data could still be read. */
   added?: UpdateAdded;
+  /** What the owner took away since, which the copy still has. */
+  taken?: TakenAway;
+  unread?: TakenKind[];
 }
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);

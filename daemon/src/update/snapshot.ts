@@ -11,6 +11,7 @@ import type { SqlDriver, Store } from '../store/index.ts';
 import { knowsAll } from '../store/migrate.ts';
 import { addedSince } from './aside.ts';
 import { HELD, cloneFile, copyFolder, sizeOf } from './folders.ts';
+import { takenAway } from './taken.ts';
 
 /** `previous/snapshot/snapshot.json`, written last: without it the copy is not whole and counts as none. */
 export interface SnapshotNote {
@@ -136,11 +137,20 @@ export function accountNotes(r: Reader): AccountNote[] {
     });
 }
 
+/** What the data that a way back leaves behind says, as the data that comes back cannot know it. */
+export interface Left extends ReturnType<typeof takenAway> {
+  epoch: number;
+  accounts: AccountNote[] | null;
+  added: UpdateAdded;
+}
+/** The same for a database that is open here. */
+export const leftNow = (r: Reader, root: string, epoch: number, since: number): Left => ({
+  ...{ epoch, accounts: accountNotes(r), added: addedSince(r, since) },
+  ...takenAway(r, snapshotOf(root).database, since),
+});
+
 /** Of a database that a newer build has changed, and that only it can open. Null: it cannot be read here. */
-export function leftBehind(
-  database: string,
-  since: number,
-): { epoch: number; accounts: AccountNote[] | null; added: UpdateAdded } | null {
+export function leftBehind(root: string, database: string, since: number): Left | null {
   let db: SqlDriver | null = null;
   try {
     db = openDatabase(database, { waitMs: 1000, readOnly: true });
@@ -151,7 +161,13 @@ export function leftBehind(
     } catch {
       // The newer build keeps them in another way. Each account then asks for a sign-in, and no slot is guessed.
     }
-    return Number.isSafeInteger(epoch) ? { epoch, accounts, added: addedSince(db, since) } : null;
+    if (!Number.isSafeInteger(epoch)) return null;
+    return {
+      epoch,
+      accounts,
+      added: addedSince(db, since),
+      ...takenAway(db, snapshotOf(root).database, since),
+    };
   } catch {
     return null;
   } finally {

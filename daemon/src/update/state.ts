@@ -2,6 +2,7 @@ import type { ReleaseEntry, UpdateState } from '@xinu/proto';
 import { metaOf, putMeta } from '../backup/claim.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
+import type { TakenAway } from './taken.ts';
 
 /** The kept build before, with its data where that is needed. */
 export interface Kept {
@@ -24,6 +25,11 @@ export const putOffer = (t: Tx, v: ReleaseEntry | null, now: number): void =>
 export const keptIn = (r: Reader): Kept | null => read<Kept>(r, 'update_previous');
 export const putKept = (t: Tx, v: Kept | null, now: number): void => write(t, 'update_previous', v, now);
 export const stateIn = (r: Reader): UpdateState | null => read<UpdateState>(r, 'update_state');
+/** What was taken away after the copy that this data comes from, and is still to be taken away here (R-542). */
+export const againIn = (r: Reader): TakenAway => read<TakenAway>(r, 'update_again') ?? {};
+export function putAgain(t: Tx, v: TakenAway, now: number): void {
+  write(t, 'update_again', Object.keys(v).length === 0 ? null : v, now);
+}
 export const checkedAt = (r: Reader): number | null => {
   const at = metaOf(r, 'update_checked_at');
   return at === null ? null : Number(at);

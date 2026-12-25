@@ -61,7 +61,7 @@ export interface LedgerParts {
   end: (t: Tx, e: TrustEntry) => void;
   backups: () => { halt(): Promise<void>; copyLedger(): Promise<void> } | null;
   /** The copy of the data that is kept for the way back from an update (L86). */
-  updates: () => { purged(): void } | null;
+  updates: () => { purged(tombstoneId: string): void } | null;
   pause: () => Promise<void>;
 }
 
@@ -114,7 +114,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     const known = this.#file.find(line.entry);
     if (known !== null) return known;
     // Before the line: a kill between the two then costs the way back from an update, and never leaves what was purged.
-    if (line.entry.kind === 'purge') this.#p.updates()?.purged();
+    if (line.entry.kind === 'purge') this.#p.updates()?.purged(line.entry.tombstoneId);
     this.#file.startAfter(noted);
     FAULT: fault('before_ledger_append');
     const body = proofBodyOf(line.entry);

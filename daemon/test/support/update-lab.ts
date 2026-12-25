@@ -434,7 +434,10 @@ export class UpdateMac {
   async purge(ref: string): Promise<void> {
     const authority = this.phone.own({ kind: 'purge', refs: [ref] }) as unknown as JsonObject;
     await this.phone.change('POST', '/memory/purge', { refs: [ref], authority });
-    await this.#until(async () => (await this.told('purge_done')) || null, 'end of the purge');
+    await this.purged();
+  }
+  purged(): Promise<string> {
+    return this.#until(async () => (await this.told('purge_done')) || null, 'end of the purge');
   }
 
   /** Reads the database while no daemon has it. */

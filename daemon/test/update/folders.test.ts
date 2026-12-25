@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { PATHS } from '../../src/backup/set.ts';
 import { asidesIn } from '../../src/update/aside.ts';
@@ -19,6 +20,12 @@ import { Shelf, UpdateMac, newerSchema } from '../support/update-lab.ts';
 const inventory = JSON.parse(
   readFileSync(join(import.meta.dirname, '../../../proto/schema/store.json'), 'utf8'),
 ) as { paths: Record<string, unknown> };
+
+/** The part of "Save this" that a way back has to know of: the value of this message has gone into the vault. */
+const gaveToVault = (message: string, at: number): string =>
+  `PRAGMA foreign_keys = OFF;
+   INSERT INTO vault_takes (source, item_id, version, how, said, created_at)
+   VALUES ('${message}', 'itm_00000000000000000000000000', 1, 'new', 'x', ${at});`;
 
 /** Every file below a folder, by its path in it. */
 const below = (folder: string): string[] =>
@@ -79,6 +86,7 @@ test('R-542: a way back brings the folders of before too, puts the newer ones as
   mac.builds.set('2.0.0', await newerSchema(t, '2.0.0'));
   await mac.up();
   await mac.pair();
+  const said = await mac.write('the word quince');
   write('things.json', '{"as":"before"}');
   write('simulated-secrets.json', '{"house.fabric":"canary-of-a-key"}');
   const { entry } = shelf.put('2.0.0');
@@ -101,6 +109,10 @@ test('R-542: a way back brings the folders of before too, puts the newer ones as
 
   mac.daemon.child.kill('SIGKILL');
   await mac.daemon.ended;
+  // What an earlier message says went into the vault during the trial: it is no longer there in clear.
+  const db = new DatabaseSync(join(mac.root, 'xinu.db'));
+  db.exec(gaveToVault(said, Date.now()));
+  db.close();
   await mac.returns();
   // It cannot read what is there, and counts it all the same.
   const { previous } = await mac.status();
@@ -124,6 +136,8 @@ test('R-542: a way back brings the folders of before too, puts the newer ones as
   const lies = below(join(mac.root, 'previous', 'aside', String(aside?.id)));
   for (const name of ['xinu.db', 'home/.git/HEAD', 'house/things.json', 'house/new.json'])
     assert.ok(lies.includes(name), name);
+  // The value is taken out of the older message once more. That is no word of the owner, so nobody warns of the rest.
+  await mac.purged();
   // The owner hears of it, sees how much it is, and alone says when it goes.
   const page = await mac.status();
   const [seen] = page.aside ?? [];
@@ -143,4 +157,6 @@ test('R-542: a way back brings the folders of before too, puts the newer ones as
   assert.equal((await mac.status()).aside, undefined);
   await mac.down();
   assert.deepEqual(mac.left(), []);
+  assert.deepEqual(mac.rows("SELECT id FROM messages WHERE blocks LIKE '%quince%'"), []);
+  assert.deepEqual(mac.rows("SELECT value FROM meta WHERE key = 'update_again'"), []);
 });

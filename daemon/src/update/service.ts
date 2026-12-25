@@ -30,14 +30,16 @@ import type { Waits } from './listener.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
 import {
-  accountNotes,
+  type Left,
   dropSnapshot,
   leftBehind,
+  leftNow,
   makeSnapshot,
   snapshotNote,
   snapshotSize,
 } from './snapshot.ts';
 import * as rows from './state.ts';
+import { TAKEN_KINDS, type TakenKind } from './taken.ts';
 import { isNewer } from './versions.ts';
 
 const MINUTE = 60_000;
@@ -64,6 +66,8 @@ const HANDOVER_MS = 2 * MINUTE;
 /** What stays free beside the image and the copy. */
 const FLOOR = 2 * 1000 ** 3;
 
+const UNREAD =
+  ' What you removed from your home or moved into the vault after the update may be back, as this could not be read: look through it.';
 const HOLDS_COPY =
   'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
 const HOLDS_ASIDE =
@@ -87,6 +91,11 @@ export interface UpdateParts {
   /** Set when a newer build has changed the database and did not come up. */
   waits: Waits | null;
 }
+/**
+ * Takes these away in the data of before, as the owner did it in the newer one. It throws when it cannot yet, and is asked
+ * again. What is gone already is no fault. `ours`: the name of a purge that it begins.
+ */
+export type TakeAgain = (ids: readonly string[], ours: (tombstoneId: string) => void) => Promise<void>;
 type Release = Extract<OwnerBody, { kind: 'release' }>;
 type Rollback = Extract<OwnerBody, { kind: 'rollback' }>;
 
@@ -109,6 +118,12 @@ export class Updates {
   #leaves = false;
   /** What the data that a newer build left behind has more than the copy. It does not change any more. */
   #left: UpdateAdded | undefined;
+
+  /** How each kind of thing that was taken away is taken away once more. */
+  readonly #again = new Map<TakenKind, TakeAgain>();
+  #doing: Promise<void> = Promise.resolve();
+  /** Purges of ours and not of the owner, of which nobody has to be told. */
+  readonly #ours = new Set<string>();
 
   constructor(p: UpdateParts) {
     this.#p = p;
@@ -165,7 +180,7 @@ export class Updates {
     const { waits } = this.#p;
     if (to.dataFrom === undefined) return to;
     if (waits === null) return { ...to, added: addedSince(r, to.dataFrom) };
-    this.#left ??= leftBehind(waits.database, to.dataFrom)?.added ?? {};
+    this.#left ??= leftBehind(waits.root, waits.database, to.dataFrom)?.added ?? {};
     return { ...to, added: this.#left };
   }
   #asides(): UpdateAside[] {
@@ -598,23 +613,13 @@ export class Updates {
 
   async #back(to: string, dataFrom: number | undefined, authority: OwnerSigned): Promise<void> {
     const { waits, version } = this.#p;
-    const { store, clock } = this.#h;
+    const { clock } = this.#h;
     if (waits === null) await this.#h.port('engine').pause('rollback', clock.now() + AWAY_MS);
-    const left =
-      waits === null
-        ? store.readTx((r) => ({
-            ...{ epoch: store.head().epoch, accounts: accountNotes(r) },
-            added: addedSince(r, dataFrom ?? clock.now()),
-          }))
-        : (leftBehind(waits.database, waits.note.at) ?? {
-            epoch: waits.note.epoch,
-            accounts: null,
-            added: {},
-          });
+    const { epoch, accounts, added, taken, unread } = this.#leftBy(dataFrom);
     const j: BackJournal = {
       ...{ v: 1, step: 'asked', startedAt: clock.now(), swaps: waits === null },
-      ...{ from: waits?.journal.to ?? version(), to, minEpoch: left.epoch + 1 },
-      ...(dataFrom === undefined ? {} : { dataFrom, accounts: left.accounts, added: left.added }),
+      ...{ from: waits?.journal.to ?? version(), to, minEpoch: epoch + 1 },
+      ...(dataFrom === undefined ? {} : { dataFrom, accounts, added, taken, unread }),
     };
     try {
       FAULT: await faultAt('before_update_back_asked');
@@ -636,6 +641,16 @@ export class Updates {
     }
     await this.#wait(HANDOVER_MS);
     if (!this.#stop.signal.aborted) await this.#stays(to, 'not_placed');
+  }
+
+  /** What has to be known of the data that goes, while it can still be read. */
+  #leftBy(dataFrom: number | undefined): Left {
+    const { waits, root } = this.#p;
+    const { store, clock } = this.#h;
+    const since = dataFrom ?? clock.now();
+    if (waits === null) return store.readTx((r) => leftNow(r, root, store.head().epoch, since));
+    const none = { accounts: null, added: {}, taken: {}, unread: TAKEN_KINDS };
+    return leftBehind(waits.root, waits.database, since) ?? { epoch: waits.note.epoch, ...none };
   }
 
   /** The owner's way back was not taken, and what runs goes on. */
@@ -674,6 +689,7 @@ export class Updates {
       if (!isTaken(back, this.#p.version())) await this.#stays(back.to, 'interrupted');
       else this.#isBack(back);
     }
+    this.takeAgain();
     const j = this.files.journal();
     // The new build was good, and then it fell and fell: Xinu Host has put this one back.
     const kept = this.files.kept();
@@ -691,7 +707,7 @@ export class Updates {
   #isBack(back: BackJournal): void {
     const { root } = this.#p;
     dropSnapshot(root);
-    const { dataFrom, added = {} } = back;
+    const { dataFrom, added = {}, taken = {}, unread = [] } = back;
     const id = String(back.startedAt);
     const isAside = dataFrom !== undefined && existsSync(asideOf(root, id));
     if (isAside)
@@ -701,8 +717,9 @@ export class Updates {
       this.#say(t, { state: 'went_back', version: back.from });
       this.#audit(t, { what: 'back', version: back.to, from: back.from, dataFrom: back.dataFrom ?? 0 });
       rows.putKept(t, null, now);
+      rows.putAgain(t, taken, now);
       if (isAside) {
-        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.`;
+        const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${unread.length === 0 ? '' : UNREAD}`;
         putNotice(t, { code: 'update_aside', text });
       }
       // It always starts paused, and only the owner ends that.
@@ -713,8 +730,35 @@ export class Updates {
     this.files.done('back');
   }
 
+  /** A module says how a kind of its own is taken away again. */
+  onAgain(kind: TakenKind, fn: TakeAgain): void {
+    this.#again.set(kind, fn);
+  }
+  /** What the owner took away after the copy was made does not come back with it. What cannot go yet goes later. */
+  takeAgain(): void {
+    const { store, clock, log } = this.#h;
+    const work = async (): Promise<void> => {
+      for (const [kind, ids] of Object.entries(store.readTx(rows.againIn)) as [TakenKind, string[]][]) {
+        if (this.#stop.signal.aborted) return;
+        try {
+          await this.#again.get(kind)?.(ids, (id) => this.#ours.add(id));
+          if (!this.#again.has(kind)) continue;
+          store.tx((t) => {
+            const left = rows.againIn(t);
+            delete left[kind];
+            rows.putAgain(t, left, clock.now());
+          });
+        } catch (e) {
+          log.error('update.again', e, { kind });
+        }
+      }
+    };
+    this.#doing = this.#doing.then(work).catch((e: unknown) => log.error('update.again', e));
+  }
+
   /** Each hour: the time of the build before is over. */
   tidy(): void {
+    if (this.#p.waits === null) this.takeAgain();
     const { store, clock } = this.#h;
     const kept = store.readTx((r) => rows.keptIn(r));
     if (kept === null || kept.until > clock.now() || this.#work !== null) return;
@@ -728,8 +772,9 @@ export class Updates {
    * While an update is under way its way back is not taken from it: the copy goes when that is over, and if it is used
    * instead, the ledger takes the same things out of it again (R-542). The owner hears that.
    */
-  purged(): void {
+  purged(tombstoneId: string): void {
     const { files } = this;
+    if (this.#ours.has(tombstoneId)) return;
     if (notePurge(files.root)) this.#tell('update_holds_aside', HOLDS_ASIDE);
     if (files.journal() === null) {
       dropSnapshot(files.root);
@@ -759,6 +804,7 @@ export class Updates {
   async stop(): Promise<void> {
     this.#stop.abort();
     await this.#work;
+    await this.#doing;
   }
 
   // -- Parts

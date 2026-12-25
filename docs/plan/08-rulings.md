@@ -6800,7 +6800,12 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 13. **The page counts.** Before the owner signs a way back it says how much came since the copy, and afterwards how much lies
     aside. What the older build cannot count in a newer database is left out, never shown as none.
 
-Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts` and `aside.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`,
+14. **What the owner took away after the copy was made is taken away again.** `daemon/src/update/taken.ts` finds it by ids,
+    never by a value: a device of the home, the whole house, and a message out of which a value went into the vault, which
+    then goes for good (R-545). The part that owns the kind does it, and is asked each hour until it is done, as a device
+    can be out of reach. What could not be read in the newer data is said in the notice.
+
+Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts`, `aside.test.ts` and `taken.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`,
 `SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
