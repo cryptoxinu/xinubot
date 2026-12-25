@@ -139,6 +139,16 @@ export function openDataDir(root: string): DataDir {
   return dataDir(root);
 }
 
+/**
+ * Everything in a folder that is no folder, at every depth. A link is named and never followed: what it leads to is not
+ * ours. The recursive listing of Node goes into linked folders.
+ */
+export const filesBelow = (folder: string): { path: string; isFile: boolean }[] =>
+  readdirSync(folder, { withFileTypes: true }).flatMap((e) => {
+    const path = join(folder, e.name);
+    return e.isDirectory() ? filesBelow(path) : [{ path, isFile: e.isFile() }];
+  });
+
 /** Makes an empty file that only the owner can read, unless it exists. */
 export function touchPrivate(path: string): void {
   closeSync(openSync(path, 'a', 0o600));

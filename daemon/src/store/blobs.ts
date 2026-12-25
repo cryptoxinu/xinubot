@@ -229,7 +229,7 @@ export class FileBlobStore implements BlobStore {
   }
 
   dropRef(t: Tx, sha256: string): void {
-    dropRef(openOf(t).db, sha256);
+    dropRef(openOf(t), sha256);
   }
 
   /** Deletes files whoever refers to them and whatever their age, also one whose row a crash took alone (L12). */

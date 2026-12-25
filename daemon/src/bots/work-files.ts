@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fault } from '../engine/fault.ts';
+import { filesBelow } from '../store/datadir.ts';
 import { FRESH, flushFolder, freshFile, oidOf } from './git/objects.ts';
 import { HOME_FOLDERS, MAX_TEXT } from './home-paths.ts';
 
@@ -203,14 +204,10 @@ export class WorkFiles {
     if (lstatSync(root, { throwIfNoEntry: false })?.isDirectory() !== true) return [];
     return readdirSync(root).flatMap((name) => {
       const [before = '', after = ''] = name.split('.');
-      const files = readdirSync(join(root, name), { withFileTypes: true, recursive: true });
-      return files
-        .filter((e) => !e.isDirectory())
-        .map((e) => {
-          const at = join(e.parentPath, e.name);
-          const isDone = name.endsWith(DONE) || after === NONE;
-          return { path: relative(join(root, name), at), at, before, after, isDone };
-        });
+      const isDone = name.endsWith(DONE) || after === NONE;
+      return filesBelow(join(root, name)).map(({ path: at }) => ({
+        ...{ path: relative(join(root, name), at), at, before, after, isDone },
+      }));
     });
   }
   /** What somebody wrote into it since, null when nobody did. Throws `NoPlainFile`. */

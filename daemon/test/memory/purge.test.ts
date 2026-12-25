@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { globSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  existsSync,
+  globSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ActionState } from '@xinu/proto';
@@ -599,4 +609,42 @@ test('forget.after_restore: what was forgotten after the copy was made is hidden
   const audits = x.count('SELECT count(*) FROM memory_audit');
   for (const e of all.slice(-1)) await x.port('purger').reapply(e);
   assert.equal(x.count('SELECT count(*) FROM memory_audit'), audits);
+});
+
+test('purge.damaged: a step file that nobody can read any more stops no purge (OA-5)', async (t) => {
+  const { x, message, thread } = await told(t);
+  const steps = x.store
+    .readTx((r) =>
+      r
+        .prepare(
+          `SELECT s.result_blob AS sha FROM steps s JOIN runs r ON r.id = s.run_id
+           WHERE r.thread_id = ? AND s.result_blob IS NOT NULL`,
+        )
+        .all([thread]),
+    )
+    .map((s) => join(x.dir.root, 'blobs', String(s['sha'])));
+  assert.ok(steps.length > 0);
+  for (const path of steps) truncateSync(path, statSync(path).size - 2);
+  await purge(x, [message]);
+  assert.deepEqual(steps.filter(existsSync), []);
+  assert.ok(x.f.lines.some((line) => line.includes('purge.step_file')));
+});
+
+test('purge.links: a link in a workspace or in logs/ leads a purge to no file of the owner (OA-2)', async (t) => {
+  const { x, message } = await told(t);
+  const outside = join(x.dir.root, 'house', 'documents');
+  mkdirSync(join(outside, 'deep'), { recursive: true });
+  const files = [join(outside, 'lease.txt'), join(outside, 'deep', 'lease.txt')];
+  for (const path of files) writeFileSync(path, SAID);
+  mkdirSync(join(x.dir.root, 'workspaces', 'run_1'));
+  const own = join(x.dir.root, 'workspaces', 'run_1', 'copy.txt');
+  writeFileSync(own, SAID);
+  for (const folder of ['workspaces/run_1', 'logs']) symlinkSync(outside, join(x.dir.root, folder, 'link'));
+  const found = (await x.port('purger').card([message])).places.map((p) => p.ref);
+  await purge(x, [message, ...found]);
+  assert.equal(existsSync(own), false);
+  assert.deepEqual(
+    files.map((path) => readFileSync(path, 'utf8')),
+    [SAID, SAID],
+  );
 });
