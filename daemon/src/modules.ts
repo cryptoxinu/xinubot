@@ -25,6 +25,7 @@ import type { DataDir } from './store/datadir.ts';
 import { storeModule } from './store/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
+import type { ToTrash } from './tools/files/trash.ts';
 import { vaultModule } from './vault/module.ts';
 import { viewsModule } from './views/module.ts';
 import { type WebOptions, webModule } from './web/module.ts';
@@ -41,6 +42,8 @@ export const modules = (o: {
   link: () => HelperLink;
   shutdown: () => void;
   parts: () => Health[];
+  /** Where a tool puts what the owner no longer wants. */
+  toTrash: ToTrash;
   /** Only a test gives it: an internet of its own. */
   web?: Pick<WebOptions, 'net' | 'ca'>;
 }): ModuleEntry[] => [
@@ -54,7 +57,7 @@ export const modules = (o: {
   // Claude on the owner's subscription (L39). A second runtime beside the native loop, chosen by the bot's model.
   { module: claudePlanModule() },
   { module: botsModule({ dir: o.dir }), whenPaused: true },
-  { module: coreToolsModule({ folder: o.dir.root }) },
+  { module: coreToolsModule({ folder: o.dir.root, toTrash: o.toTrash }) },
   { module: coreShellModule({ folder: o.dir.root }) },
   // A switch on the wall and its tile stay in step while the bots are paused.
   { module: houseModule({ dir: o.dir }), whenPaused: true },

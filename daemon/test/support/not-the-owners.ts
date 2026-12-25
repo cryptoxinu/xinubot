@@ -8,7 +8,7 @@
  */
 import child, { ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { stripTypeScriptTypes, syncBuiltinESMExports } from 'node:module';
 import { userInfo } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,6 +85,16 @@ function lookAtProgram(all: readonly string[]): void {
 const stringsIn = (args: readonly unknown[]): string[] =>
   args.flatMap((x) => (Array.isArray(x) ? stringsIn(x) : typeof x === 'string' ? [x] : []));
 
+/** Without WebAssembly Node takes no types out of a file, so such a program is given this one as plain JavaScript. */
+const NO_TYPES = ['--lite-mode', '--jitless'];
+const withoutTypes = (): string => {
+  const here = { url: JSON.stringify(import.meta.url), dirname: JSON.stringify(import.meta.dirname) };
+  const text = stripTypeScriptTypes(fs.readFileSync(new URL(import.meta.url), 'utf8'))
+    .replaceAll('import.meta.url', here.url)
+    .replaceAll('import.meta.dirname', here.dirname);
+  return `data:text/javascript;base64,${Buffer.from(text).toString('base64')}`;
+};
+
 function guardPrograms(): void {
   const programs = child as unknown as Record<string, object>;
   for (const name of ['spawnSync', 'execFileSync', 'execSync']) {
@@ -97,8 +107,9 @@ function guardPrograms(): void {
     lookAtProgram([o.file, ...(o.args ?? []).slice(1)]);
     // One with rights of its own can read next to nothing, this file neither.
     const isNode = o.file === process.execPath || o.file === basename(process.execPath);
-    if (isNode && o.args !== undefined && !o.args.some((a) => a.startsWith('--permission')))
-      o.args = [o.args[0] ?? o.file, `--import=${import.meta.url}`, ...o.args.slice(1)];
+    if (!isNode || o.args === undefined || o.args.some((a) => a.startsWith('--permission'))) return;
+    const guard = o.args.some((a) => NO_TYPES.includes(a)) ? withoutTypes() : import.meta.url;
+    o.args = [o.args[0] ?? o.file, `--import=${guard}`, ...o.args.slice(1)];
   });
 }
 

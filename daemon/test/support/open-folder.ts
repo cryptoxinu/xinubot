@@ -5,6 +5,7 @@ import type { JsonObject } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { DaemonModule } from '../../src/host.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
+import type { ToTrash } from '../../src/tools/files/trash.ts';
 import { oneDisk } from './mac-disk.ts';
 import type { WholeDaemon } from './whole-daemon.ts';
 
@@ -28,14 +29,19 @@ export async function openFolder(d: WholeDaemon, path: string, signs: JsonObject
   });
 }
 
+/** A Trash of the test: its things lie in the data folder under another name. */
+export const trashIn =
+  (root: string): ToTrash =>
+  (real) =>
+    Promise.try(() => {
+      renameSync(real, join(root, `trashed ${basename(real)}`));
+    });
+
 /** Every other part is the one that ships; only the list of disks is that of a Mac, and nothing goes to a real Trash. */
 export const onOneDisk = (m: DaemonModule, root: string): DaemonModule =>
   m.name === 'core-tools'
     ? coreToolsModule({
         ...{ folder: root, volumes: oneDisk(), quarantined: () => Promise.resolve(false) },
-        toTrash: (real) =>
-          Promise.try(() => {
-            renameSync(real, join(root, `trashed ${basename(real)}`));
-          }),
+        toTrash: trashIn(root),
       })
     : m;

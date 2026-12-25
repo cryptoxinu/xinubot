@@ -28,7 +28,7 @@ import { OutsideFiles, type Quarantined, macQuarantine } from './files/outside.t
 import type { FileParts } from './files/parts.ts';
 import { accessAt, placeFinder } from './files/place.ts';
 import { rescueCopies } from './files/rescue.ts';
-import { type ToTrash, macTrash } from './files/trash.ts';
+import type { ToTrash } from './files/trash.ts';
 import { type Folders, StoredFolders } from './paths/folders.ts';
 import { FileGuard, type PathGuard, isIn } from './paths/guard.ts';
 
@@ -51,7 +51,8 @@ const AGE_MS = 7 * 24 * 60 * 60_000;
 /** Files, cards and questions: what every bot can do without leaving its conversation. The shell is a module of its own. */
 export function coreToolsModule(o: {
   folder: string;
-  toTrash?: ToTrash;
+  /** Not given by itself: `main.ts` hands over the one of the Mac, and a test has to say which it means. */
+  toTrash: ToTrash;
   /** For tests, which mount nothing and have no Xinu Host. */
   volumes?: VolumeReader;
   quarantined?: Quarantined;
@@ -76,7 +77,7 @@ export function coreToolsModule(o: {
         ...{ dataRoot: o.folder, layers: (space) => folders.layers(space) },
         spaceOf: (runId) => read((r) => readRun(r, runId).space),
       });
-      const toTrash = o.toTrash ?? macTrash();
+      const { toTrash } = o;
       const diskOf = macVolumes(o.volumes);
       const host = (): Pick<Helper, 'call'> => o.helper ?? h.port('helper');
       const keeper = new KeptFiles({

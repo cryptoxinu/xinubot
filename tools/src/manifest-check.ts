@@ -5,6 +5,7 @@ import { PRESENT } from '../../daemon/src/access/rows.ts';
 import { wordsOfNever, wordsOfRow } from '../../daemon/src/access/words.ts';
 import type { Host, PortMap } from '../../daemon/src/host.ts';
 import { modules } from '../../daemon/src/modules.ts';
+import { noTrash } from '../../daemon/src/tools/files/trash.ts';
 import type { DataDir } from '../../daemon/src/store/datadir.ts';
 import { emptyRegistries, registeringAs } from '../../daemon/src/registry.ts';
 import type { Tools } from '../../daemon/src/tools/registry.ts';
@@ -130,7 +131,7 @@ export function registeredOperations(): Registered['operations'] {
   emptyRegistries();
   const entries = modules({
     ...{ dir: { root: '/nonexistent' } as DataDir, redactor: nothing as never, address: { port: 0 } },
-    ...{ link: () => nothing as never, shutdown: () => undefined, parts: () => [] },
+    ...{ link: () => nothing as never, shutdown: () => undefined, parts: () => [], toTrash: noTrash },
   });
   for (const { module: m } of entries) {
     module = m.name;
