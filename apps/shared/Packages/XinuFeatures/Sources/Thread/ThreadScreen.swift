@@ -60,13 +60,20 @@ public struct ThreadScreen: View {
         }
         .padding(.bottom, Space.s)
       }
-      .safeAreaBar(edge: .bottom, spacing: 0) {
-        if isBlocked {
-          Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
-            .padding(.horizontal, Space.composer)
-        } else {
-          Composer(model: model, botName: bot.name, kept: kept, openThread: openThread) { toEnd() }
+      // Not `safeAreaBar`: that one belongs to the scroll view, and while the talk scrolls by itself the system drops
+      // every touch on it. One tap on Send in four did nothing while the banner came and went.
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        Group {
+          if isBlocked {
+            Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
+              .padding(.horizontal, Space.composer)
+          } else {
+            Composer(model: model, botName: bot.name, kept: kept, openThread: openThread) {
+              toEnd()
+            }
+          }
         }
+        .background { fade }
       }
       .background(Tint.canvas)
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
@@ -225,6 +232,14 @@ public struct ThreadScreen: View {
   /// Above words that no stored row stands for yet.
   private func space(_ side: Timeline.Side) -> CGFloat {
     model.items.last.map { Timeline.space(after: Timeline.side($0.row), before: side) } ?? 0
+  }
+
+  /// The words go out of sight below the field, as they do below the header.
+  private var fade: some View {
+    LinearGradient(
+      colors: [Tint.canvas.opacity(0), Tint.canvas], startPoint: .top, endPoint: .center
+    )
+    .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
   }
 
   private var toTheEnd: some View {

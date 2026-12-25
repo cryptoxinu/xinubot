@@ -127,3 +127,21 @@ import Testing
         page.padding(12), "talk-\(size == .large ? "usual" : "largest")", size: size))
   }
 }
+
+@MainActor @Suite struct WholePictureTests {
+  private func picture(_ view: some View) -> CGImage? {
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 1
+    return renderer.whole
+  }
+
+  @Test func anEmptyPictureIsNone() {
+    #expect(picture(Color.clear.frame(width: 40, height: 40)) == nil)
+  }
+
+  /// The system gives an empty picture for it and says nothing.
+  @Test func whatIsTooLongIsDrawnSmaller() throws {
+    let image = try #require(picture(Color.red.frame(width: 40, height: 25_000)))
+    #expect((16_000...16_384).contains(image.height))
+  }
+}

@@ -204,7 +204,7 @@ private func notice(
       card: notice(), status: CardStatus(), bot: BotFace(slug: "sage", name: "Sage"),
       stage: Stage(host: HarnessHost(), catalog: Catalog([.card(module)])), fullScreen: look.full)
     frame.isBounded = isBounded
-    return CardHarness.picture(frame.padding(around), look)
+    return CardHarness.picture(frame.padding(around), look)?.image
   }
 
   @Test(arguments: [false, true]) func aModuleDrawsInItsBoxOnly(full: Bool) throws {
@@ -243,7 +243,7 @@ private func notice(
           CardFrame(
             card: card, status: CardStatus(), bot: BotFace(slug: "sage", name: "Sage"),
             stage: Stage(host: HarnessHost(), catalog: catalog)),
-          CardHarness.Look(scheme: .light, size: .large, full: false)))
+          CardHarness.Look(scheme: .light, size: .large, full: false))?.image)
     }
     let long = String(repeating: "Four trips, the cheapest on Friday. ", count: 12)
     #expect(try picture(long).height > picture(nil).height)
