@@ -26,6 +26,8 @@ func eventually(
 }
 
 /// The program as it was built, beside the bundle of these tests.
+/// Built on a removable volume it does not start here: it answers for itself, as in the app, and macOS holds it until
+/// somebody allows it that volume.
 let program: String = {
   var info = Dl_info()
   dladdr(#dsohandle, &info)
