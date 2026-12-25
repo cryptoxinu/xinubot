@@ -131,7 +131,9 @@ test('disk.owner_answer', async (t) => {
 
 test('disk.fills_further: the owner hears it when questions are no longer answered, once', async (t) => {
   const x = await engineStart(t);
-  const texts = () => x.cards('notice').map((c) => String(c.body['text']));
+  const texts = () => x.cards('notice').map((c) => (c.body as { text: string }).text);
+  // A notice needs a conversation to stand in.
+  x.thread();
   const now = async (free: number): Promise<void> => {
     x.host.freeDiskBytes = free;
     await x.clock.advance(MINUTE);

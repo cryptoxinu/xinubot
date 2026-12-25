@@ -372,8 +372,8 @@ void test('alarm.devices: Xinu Host knows which phones to wake: at the start, an
   const enrol = (state: string): void =>
     d.store.tx((tx) => {
       tx.prepare(
-        `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities, created_at)
-         VALUES (?, 'p', 'phone', 0, 'enrolled', 'p', 'k', '[]', '[]', 1)
+        `INSERT INTO devices (id, name, kind, host_installed, state, sign_pub, sign_key_id, namespaces, capabilities, last_seen_at, created_at)
+         VALUES (?, 'p', 'phone', 0, 'enrolled', 'p', 'k', '[]', '[]', 1, 1)
          ON CONFLICT (id) DO UPDATE SET state = ?`,
       ).run([DEVICE, state]);
       const add = tx.prepare(
@@ -394,6 +394,15 @@ void test('alarm.devices: Xinu Host knows which phones to wake: at the start, an
   const told = d.helper.calls.filter((c) => c.method === 'system.alarm_devices').length;
   await pass();
   assert.equal(d.helper.calls.filter((c) => c.method === 'system.alarm_devices').length, told);
+  // Another device let it in, and the owner has not said yet that it is theirs.
+  const letInBy = (by: string | null): void =>
+    d.store.tx((tx) => void tx.prepare('UPDATE devices SET let_in_by = ? WHERE id = ?').run([by, DEVICE]));
+  letInBy(DEVICE);
+  await pass();
+  assert.deepEqual(d.helper.alarms, []);
+  letInBy(null);
+  await pass();
+  assert.equal(d.helper.alarms.length, 1);
   enrol('revoked');
   await pass();
   assert.deepEqual(d.helper.alarms, []);

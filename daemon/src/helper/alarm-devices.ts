@@ -6,7 +6,8 @@ const MOST = 20;
 
 /**
  * Tells Xinu Host which phones it can wake by itself while this daemon is down (R-562): at each start, and when the list
- * changed. It gets the address of the phone and nothing of what the daemon would say.
+ * changed. A device in question is not one of them. Xinu Host gets the address of the phone and nothing of what the daemon
+ * would say.
  */
 export function alarmDevices(h: Pick<Host, 'store'>, client: Pick<HostClient, 'call'>): () => Promise<void> {
   let told: string | null = null;
@@ -15,7 +16,8 @@ export function alarmDevices(h: Pick<Host, 'store'>, client: Pick<HostClient, 'c
       r
         .prepare(
           `SELECT p.token, p.environment, p.topic FROM push_tokens p JOIN devices d ON d.id = p.device_id
-           WHERE p.kind = 'alert' AND d.state = 'enrolled' ORDER BY p.created_at DESC, p.token LIMIT ?`,
+           WHERE p.kind = 'alert' AND d.state = 'enrolled' AND d.is_owners = 1
+           ORDER BY p.created_at DESC, p.token LIMIT ?`,
         )
         .all([MOST]),
     );
