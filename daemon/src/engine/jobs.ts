@@ -5,6 +5,11 @@ import { nextLocal, ownerZone } from './zone.ts';
 const FAILURES_TOLD = 3;
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const MINUTE = 60_000;
+/** A job that runs more often than this keeps its due time in memory: written each time, it would be a commit a minute. */
+const WRITTEN_FROM_MS = 10 * MINUTE;
+
+/** NaN for one that has its time of the day or the week. */
+const everyMs = (schedule: string): number => Number(SCHEDULE.exec(schedule)?.[1]) * MINUTE;
 
 /** The first due time after `at`. */
 export function nextDue(schedule: string, at: number, zone: string): number {
@@ -18,11 +23,14 @@ export function nextDue(schedule: string, at: number, zone: string): number {
 
 /**
  * The jobs of the daemon itself (rule 26): plain code, one at a time. The next due time is written before a job runs,
- * so that no due time runs twice, whatever happens in the middle.
+ * so that no due time runs twice, whatever happens in the middle. That of a job of a few minutes is only kept: after a
+ * start its old row counts as missed, so it runs once then, and that costs less than a write each minute all day.
  */
 export class SystemJobs {
   readonly #e: Engine;
   readonly #ready = new Set<string>();
+  /** The due times that are in no row. */
+  readonly #kept = new Map<string, number>();
   #running = false;
 
   constructor(e: Engine) {
@@ -80,25 +88,37 @@ export class SystemJobs {
     });
   }
 
+  /** The due time that is in no row. One that is further away than its job ever waits is from a clock that was set back. */
+  #keptDue(name: string, now: number): number | undefined {
+    const due = this.#kept.get(name);
+    return due !== undefined && due > now + everyMs(jobs.get(name)?.schedule ?? '') ? 0 : due;
+  }
+
   #next(): void {
     const e = this.#e;
     if (this.#running || e.stopping || this.#ready.size === 0) return;
     if (this.#isAhead()) this.reconcile();
-    const row = e.store.readTx((r) =>
+    const now = e.clock.now();
+    const rows = e.store.readTx((r) =>
       r
         .prepare(
           // A last run in the future: the clock was set back, and the due time was counted from the wrong one.
           `SELECT name, CASE WHEN last_run_at > ?2 THEN 0 ELSE next_due_at END AS due FROM system_jobs
-           WHERE name IN (SELECT value FROM json_each(?1)) ORDER BY due, name LIMIT 1`,
+           WHERE name IN (SELECT value FROM json_each(?1)) ORDER BY name`,
         )
-        .get([JSON.stringify([...this.#ready]), e.clock.now()]),
+        .all([JSON.stringify([...this.#ready]), now]),
     );
-    if (row === undefined) return;
-    const due = Number(row['due']);
-    e.wakes.set('job', due, () => {
-      if (due > e.clock.now()) return this.#next();
+    const [next] = rows
+      .map((r) => ({
+        name: String(r['name']),
+        due: this.#keptDue(String(r['name']), now) ?? Number(r['due']),
+      }))
+      .sort((a, b) => a.due - b.due);
+    if (next === undefined) return;
+    e.wakes.set('job', next.due, () => {
+      if (next.due > e.clock.now()) return this.#next();
       this.#running = true;
-      void this.#run(String(row['name'])).finally(() => {
+      void this.#run(next.name).finally(() => {
         this.#running = false;
         this.#next();
       });
@@ -109,13 +129,16 @@ export class SystemJobs {
     const e = this.#e;
     const job = jobs.get(name);
     if (job === undefined) return;
+    const now = e.clock.now();
+    const every = everyMs(job.schedule);
     try {
-      e.store.tx((t) => {
-        const now = e.clock.now();
-        t.prepare('UPDATE system_jobs SET next_due_at = ?, last_run_at = ? WHERE name = ?').run([
-          ...[nextDue(job.schedule, now, ownerZone(t)), now, name],
-        ]);
-      });
+      if (every < WRITTEN_FROM_MS) this.#kept.set(name, now + every);
+      else
+        e.store.tx((t) => {
+          t.prepare('UPDATE system_jobs SET next_due_at = ?, last_run_at = ? WHERE name = ?').run([
+            ...[nextDue(job.schedule, now, ownerZone(t)), now, name],
+          ]);
+        });
       let failed = false;
       try {
         await job.fn();
@@ -123,11 +146,16 @@ export class SystemJobs {
         failed = true;
         e.log.error('engine.job', error, { job: name });
       }
+      const last = e.store.readTx((r) =>
+        r.prepare('SELECT last_result, failure_count FROM system_jobs WHERE name = ?').get([name]),
+      );
+      // One that ends as it did before has nothing to say.
+      if (!failed && last?.['last_result'] === 'done' && last['failure_count'] === 0) return;
       e.store.tx((t) => {
         t.prepare(
-          `UPDATE system_jobs SET last_result = ?, failure_count = CASE WHEN ? THEN failure_count + 1 ELSE 0 END
-           WHERE name = ?`,
-        ).run([failed ? 'failed' : 'done', failed ? 1 : 0, name]);
+          `UPDATE system_jobs SET last_run_at = ?, last_result = ?,
+             failure_count = CASE WHEN ? THEN failure_count + 1 ELSE 0 END WHERE name = ?`,
+        ).run([now, failed ? 'failed' : 'done', failed ? 1 : 0, name]);
         const failures = Number(
           t.prepare('SELECT failure_count AS n FROM system_jobs WHERE name = ?').get([name])?.['n'],
         );

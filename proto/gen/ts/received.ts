@@ -2258,6 +2258,7 @@ export interface ProposalResolveAnswer {
   proposal: ProposalRecord;
   commit?: string;
   pendingId?: string;
+  countsLater?: boolean;
 }
 
 /** All items are of one kind and count as one change (R-143). */

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { DaemonModule } from '../../src/host.ts';
 import { settle } from '../support/fake-clock.ts';
 import { fakeModule, fakeStart } from '../support/fake-start.ts';
+import { shipped } from '../support/shipped.ts';
 
 test('stop.deadline: a module that never stops is left behind after 10 seconds, and the next start is clean', async (t) => {
   const f = fakeStart(t);
@@ -94,19 +96,23 @@ test('stop.deadline: the engine is told at once and has time to write, whatever 
   let told = -1;
   const daemon = await f.start(
     [
-      fakeModule('engine', {
-        core: true,
-        work: (_, tried) => {
-          tried.signal.addEventListener('abort', () => (told = f.clock.now() - began));
-          return Promise.resolve();
-        },
-        stop: async (deadline) => {
-          await new Promise<void>((resolve) => void f.clock.setTimer(1, resolve));
-          assert.ok(deadline - f.clock.now() >= 1_000);
-          f.host?.store.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'engine' } }));
-          flushed.push('engine');
-        },
-      }),
+      ...['one', 'two', 'three', 'four'].map((name) => fakeModule(name, { core: true, stop: hang })),
+      {
+        stopMs: 3_000,
+        module: fakeModule('engine', {
+          core: true,
+          work: (_, tried) => {
+            tried.signal.addEventListener('abort', () => (told = f.clock.now() - began));
+            return Promise.resolve();
+          },
+          stop: async (deadline) => {
+            await new Promise<void>((resolve) => void f.clock.setTimer(1, resolve));
+            assert.ok(deadline - f.clock.now() >= 2_500);
+            f.host?.store.tx((tx) => tx.append({ type: 'system.paused', payload: { by: 'engine' } }));
+            flushed.push('engine');
+          },
+        }),
+      },
       fakeModule('gate', { core: true, stop: hang }),
       fakeModule('mail', { stop: hang }),
       fakeModule('files', { stop: hang }),
@@ -144,4 +150,40 @@ test('stop.deadline: when everything hangs, each has its turn and the store is s
   await f.clock.advance(10_000);
   assert.deepEqual([over, asked], [true, ['d', 'c', 'b', 'a']]);
   assert.throws(() => f.host?.store.head());
+});
+
+const ends = (m: DaemonModule): boolean => 'stop' in m;
+
+test('stop.shipped: with every part that ships hanging, the engine has the time of a send and the whole is in time', async (t) => {
+  const f = fakeStart(t);
+  const began = f.clock.now();
+  const given = new Map<string, number>();
+  const hangs = (name: string) => (until: number) => {
+    given.set(name, until - f.clock.now());
+    return new Promise<void>(() => undefined);
+  };
+  const parts = shipped(f).filter(({ module }) => module.name !== 'store');
+  const daemon = await f.start(
+    parts.map(({ module, ...entry }) => ({
+      ...entry,
+      module: fakeModule(module.name, {
+        core: module.core,
+        ...(ends(module) ? { stop: hangs(module.name) } : {}),
+      }),
+    })),
+    { steps: { serve: (host) => (void (f.host = host), () => new Promise(() => undefined)) } },
+  );
+  let over = 0;
+  void daemon.stop().then(() => (over = f.clock.now() - began));
+  await f.clock.advance(10_000);
+  assert.ok(over > 0 && over <= 10_000, `${over} ms`);
+  assert.throws(() => f.host?.store.head());
+  assert.deepEqual(
+    [...given.keys()].toSorted(),
+    parts
+      .filter((p) => ends(p.module))
+      .map((p) => p.module.name)
+      .toSorted(),
+  );
+  assert.ok((given.get('engine') ?? 0) >= 3000);
 });

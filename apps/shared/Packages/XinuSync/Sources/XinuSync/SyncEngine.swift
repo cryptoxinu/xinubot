@@ -678,6 +678,9 @@ extension ErrorBody {
     return Int(limit)
   }
 
+  /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.
+  public var countsLater: Bool { code == .timeout && details?["reason"] == .string("counts_later") }
+
   static let snapshotNeeded = ErrorBody(
     code: .snapshotRequired, message: "", retryable: true)
 }

@@ -57,13 +57,17 @@ export interface DaemonModule {
   /** Core modules only: from local data, without the network. */
   reconcile?(h: Host): Promise<void>;
   work?(h: Host, t: Try): Promise<void>;
-  /** `deadline` is the end of this module's own turn, an even part of the 10 seconds that are left. */
+  /** `deadline` is the end of this module's own turn, an even part of the 10 seconds that are left or its `stopMs`. */
   stop?(deadline: number): Promise<void>;
 }
-/** `whenPaused`: runs also while Xinu Bot is paused, as backup, renewal of sign-ins and housekeeping do. */
+/**
+ * `whenPaused`: runs also while Xinu Bot is paused, as backup, renewal of sign-ins and housekeeping do.
+ * `stopMs`: the least that its `stop` is given, however many modules have a turn and whatever hangs before it.
+ */
 export interface ModuleEntry {
   module: DaemonModule;
   whenPaused?: true;
+  stopMs?: number;
 }
 
 type Undo = () => void | Promise<void>;
@@ -337,11 +341,14 @@ export async function start(o: StartOptions): Promise<Running> {
     works.close();
     const turns = stopTurns(modules);
     // Each turn gets an even part of what is left, so one that hangs takes nothing from those after it.
-    const share = (left: number): number =>
-      clock.now() + Math.floor(Math.max(0, deadline - CLOSE_MS - clock.now()) / left);
+    const share = (left: number, least = 0): number => {
+      const rest = Math.max(0, deadline - CLOSE_MS - clock.now());
+      return clock.now() + Math.min(rest, Math.max(least, Math.floor(rest / left)));
+    };
+    const leastOf = new Map(o.entries.map((e) => [e.module, e.stopMs ?? 0]));
     await end('serve', share(turns.length + 1), () => stopServing?.());
     for (const [i, turn] of turns.entries()) {
-      const until = share(turns.length - i);
+      const until = share(turns.length - i, Math.max(...turn.map((m) => leastOf.get(m) ?? 0)));
       await Promise.all(turn.map((m) => end(m.name, until, () => m.stop?.(until))));
     }
     for (const back of undo.reverse()) await end('store', deadline, back);
