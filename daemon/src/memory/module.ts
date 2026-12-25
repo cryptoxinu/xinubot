@@ -35,6 +35,7 @@ import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
 import { Capture } from './pass/capture.ts';
 import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
+import { InTime } from './retrieve/in-time.ts';
 import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
 import { RealDays, type ReviewParts, note, offerSharing, review } from './review.ts';
@@ -126,7 +127,16 @@ function build(h: Host, o: MemoryOptions) {
   const home = () => h.port('homeRepo');
   const sinks: Listeners = { loops: null, teaching: null, ownerWords: null };
   const health = new HealthReports();
+  /** What is not well now, for `GET /health`. The event of a change is seen by nobody who looks later. */
+  const faults = new Map<string, string>();
+  h.extend('healthParts', (parts) =>
+    parts.also(() =>
+      [...faults].map(([component, detail]) => ({ component, title: 'Memory', state: 'degraded', detail })),
+    ),
+  );
   const report = (part: string, why: string | null): void => {
+    if (why === null) faults.delete(`memory.${part}`);
+    else faults.set(`memory.${part}`, why);
     const [name, state] = [`memory.${part}`, why === null ? 'ok' : 'degraded'] as const;
     if (!health.is(name, state)) store().tx((t) => health.report(t, name, state, why ?? undefined));
   };
@@ -167,7 +177,18 @@ function build(h: Host, o: MemoryOptions) {
       }
     },
   });
-  const retriever = new HybridRetriever({ store, clock, embedder, vectors, nameOf });
+  const inTime = new InTime({ clock, report: (why) => report('in_time', why) });
+  const retriever = new HybridRetriever({
+    ...{ store, clock, embedder, vectors, nameOf },
+    timed(cameInTime) {
+      try {
+        inTime.saw(cameInTime);
+      } catch (e) {
+        // The answer goes on without it.
+        log().error('memory.in_time', e);
+      }
+    },
+  });
   const forgetter = new Forgetter({
     ...{ clock, log, store, ledger, newId, home },
     ...{ places: () => h.port('purger').given(), revocations: () => h.optional('revocationLedger') },
