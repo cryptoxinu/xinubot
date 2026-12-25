@@ -472,6 +472,17 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     refusedWith(await read(byProgram), 'policy_blocked', /a command line had a word/);
     assert.equal(x.browser.ensureSite(SPACE, 'https://forum.example.org', { runId: byProgram.run.id }), null);
     await byProgram.end();
+    // Nor is a device that somebody let in, until the owner has called it theirs.
+    const other = x.p.device('other', { kind: 'phone' });
+    x.p.tx((t) =>
+      t.prepare('UPDATE devices SET let_in_by = ? WHERE id = ?').run([x.p.phone.deviceId, other.deviceId]),
+    );
+    const heard = x.p.thread();
+    x.p.say(heard, `Read https://${HOST}/ for me`, other);
+    const byOther = await x.p.atWork({ thread: heard });
+    refusedWith(await read(byOther), 'policy_blocked', /has not called theirs/);
+    assert.equal(x.browser.ensureSite(SPACE, 'https://forum.example.org', { runId: byOther.run.id }), null);
+    await byOther.end();
     const shown = x.p.thread();
     x.p.say(shown, `Use https://${HOST}/`);
     await (await x.p.atWork({ thread: shown })).end();
