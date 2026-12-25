@@ -11,7 +11,6 @@ import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
-import { owner } from '../support/engine-start.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { openFolder } from '../support/open-folder.ts';

@@ -11,7 +11,7 @@ import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { placeRestore } from '../../src/restore/place.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
-import type { OpenedStore } from '../../src/store/index.ts';
+import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { type DaemonProcess, startDaemon } from './daemon-process.ts';
@@ -124,40 +124,6 @@ const macs = new Map<string, FakeHelper['memory']>();
 
 /** The model for the role `background`, when a test wants one. */
 export const BACKGROUND = 'background';
-
-/** What the owner has set up: a key and a model for each space, the other sign-ins, and the limits. */
-export function knowsModel(
-  store: OpenedStore,
-  clock: Clock,
-  baseUrl: WireServer['baseUrl'],
-  o: {
-    spaces?: string[];
-    background?: boolean;
-    signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
-    real?: RealModel;
-    by?: Signer;
-  } = {},
-): void {
-  const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
-    ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
-    ...{
-      model: 'main',
-      role: 'primary',
-      ...(o.background === true && o.real === undefined ? { background: BACKGROUND } : {}),
-    },
-  }));
-  store.tx((tx) => {
-    for (const s of [...first, ...(o.signIns ?? [])]) {
-      const isFirst = first.includes(s);
-      const at = { baseUrl: baseUrl(s.wire), keyName: isFirst ? KEY : keyOf(s.id) };
-      const signs = { store: () => store, clock, ...(o.by === undefined ? {} : { by: o.by }) };
-      putSignIn(tx, { ...s, ...at, ...(isFirst ? o.real?.at : {}), ...signs });
-    }
-    const ceilingMicro = o.real?.dayMicro ?? 100_000_000;
-    for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro }, at: clock.now() }, o.by);
-  });
-}
 
 /**
  * The daemon with the modules that ship, all of them real, on a port of its own, started by a Xinu Host that the test plays. The model is a server on loopback that
@@ -272,9 +238,29 @@ export async function wholeDaemon(
   macs.set(root, mac.memory);
   let link!: HelperLink;
 
-  /** `by`: once more, after a restore. */
-  const setUp = (by?: Signer): void =>
-    knowsModel(store, clock, (wire) => server.baseUrl(wire), { ...o, ...(by === undefined ? {} : { by }) });
+  /**
+   * What the owner has set up: a key and a model for each space, the other sign-ins, and the limits. `by`: once more,
+   * after a restore.
+   */
+  const setUp = (tx: Tx, by?: Signer): void => {
+    const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
+      ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
+      ...{
+        model: 'main',
+        role: 'primary',
+        ...(o.background === true && o.real === undefined ? { background: BACKGROUND } : {}),
+      },
+    }));
+    for (const s of [...first, ...more]) {
+      const isFirst = first.includes(s);
+      const at = { baseUrl: server.baseUrl(s.wire), keyName: isFirst ? KEY : keyOf(s.id) };
+      const signs = { store: () => store, clock, ...(by === undefined ? {} : { by }) };
+      putSignIn(tx, { ...s, ...at, ...(isFirst ? o.real?.at : {}), ...signs });
+    }
+    const ceilingMicro = o.real?.dayMicro ?? 100_000_000;
+    for (const key of ['day', 'month'])
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro }, at: clock.now() }, by);
+  };
 
   let store!: OpenedStore;
   let host!: Host;
@@ -346,7 +332,7 @@ export async function wholeDaemon(
   let process: DaemonProcess | null = null;
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
-  if (o.root === undefined && o.again === undefined) setUp();
+  if (o.root === undefined && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);
   await host.port('hostRules').ask();
 
@@ -398,9 +384,10 @@ export async function wholeDaemon(
     },
     setClock: (by) => void (off += by),
     stop,
-    signIn: () => {
-      if (phone.approve !== null) setUp(signerOf(phone.id, phone.approve));
-    },
+    signIn: () =>
+      store.tx((tx) => {
+        if (phone.approve !== null) setUp(tx, signerOf(phone.id, phone.approve));
+      }),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;
@@ -421,8 +408,7 @@ export async function wholeDaemon(
       const look = process === null ? state : heard;
       const end = clock.elapsed() + 30_000;
       while (process !== null && moves.includes(heard()) && clock.elapsed() < end) await phone.sync();
-      // A run that reads files starts a process for each, which takes its time where many tests run at once.
-      await until('the run rests', () => !moves.includes(look()), 60_000);
+      await until('the run rests', () => !moves.includes(look()));
       return look();
     },
     async ask(threadId, text) {
