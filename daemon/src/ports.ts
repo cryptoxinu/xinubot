@@ -1,4 +1,4 @@
-import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody } from '@xinu/proto';
+import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody, Proof } from '@xinu/proto';
 import type { KeptWords } from './redact/kept.ts';
 import type { Tx } from './store/index.ts';
 
@@ -93,10 +93,13 @@ export type MemoryLedgerEntry = PurgeEntry | ForgetEntry | ServiceDeleteEntry;
 
 /** The lines that a backup from before them does not know (L34). Without it nothing is written down there. */
 export interface RevocationLedger {
-  /** Resolves with the number of the line once it is on the disk. A repeat adds no line. */
+  /**
+   * Resolves with the number of the line once it is on the disk, and, for a purge, once no backup that is under way
+   * still holds a plain copy. A repeat adds no line.
+   */
   append(e: MemoryLedgerEntry): Promise<number>;
-  /** Made when the line was added, by the id of the tombstone. */
-  proof(tombstoneId: string): JsonObject;
+  /** By the id of the tombstone, the device or the key. */
+  proof(id: string): Proof;
 }
 
 export interface PlaceItem {
