@@ -165,9 +165,16 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     #expect(model.attachments[0].blob == copy)
     model.send(original: true, at: 0)
     await model.send()
-    try await eventually("it arrives") { await demo.daemon.taken.count == 2 }
+    // The message follows its files.
+    try await eventually("it arrives") {
+      await demo.daemon.messages.last { $0.role == .owner }?.blocks.count == 2
+    }
+    #expect(await demo.daemon.taken.count == 2)
     let sent = try #require(await demo.daemon.messages.last { $0.role == .owner })
-    guard case .attachment(let file) = sent.blocks[0] else { throw CancellationError() }
+    guard case .attachment(let file) = sent.blocks[0] else {
+      Issue.record("\(sent.blocks)")
+      return
+    }
     #expect(await demo.daemon.blob(file.blob) == original)
     // The copy that did not go is not kept, and neither is the original of the other one.
     try await eventually("the copy is gone") { await workspace.ownFile(copy) == nil }
