@@ -190,6 +190,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   // Per-turn flags, reset at the start of each send().
   #textIndex = 0;
   #pendingWait: NonNullable<ToolReport['wait']> | null = null;
+  /** What the turn ends with when a call could not begin any more. */
+  #over: LegEnded | LeaseLost | null = null;
   #privateWithheld = false;
   #bypass: string | null = null;
   #toollistBroken = false;
@@ -320,6 +322,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#queue = new EventQueue();
     this.#textIndex = 0;
     this.#pendingWait = null;
+    this.#over = null;
     this.#privateWithheld = false;
     this.#bypass = null;
     this.#toollistBroken = false;
@@ -356,6 +359,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     return buildHandover(spec.history, {
       now: this.#deps.clock.now(),
       maxChars: this.#deps.handoverMaxChars ?? DEFAULT_HANDOVER_CHARS,
+      goesOn: spec.history.some((e) => e.run === ctx.run.id),
     });
   }
 
@@ -416,6 +420,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
       summary: report.summary,
     });
     if (report.privateWithheld === true) this.#privateWithheld = true;
+    if (report.over !== undefined) {
+      this.#over ??= report.over;
+      void this.#session?.interrupt().catch(() => undefined);
+    }
     if (report.wait !== undefined) {
       this.#pendingWait = report.wait;
       // The run waits for the owner; end the child's turn now rather than let it answer past the wait (rule 9).
@@ -670,6 +678,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   async *#drain(turn: Turn): AsyncGenerator<RuntimeEvent> {
     const queue = this.#queue;
     for await (const e of queue.drain()) {
+      // A call that waits for the owner came first, and the leg ends when the run goes on.
+      if (e.type === 'done' && this.#over !== null) break;
       if (e.type === 'text' && !e.done) turn.said += e.text;
       if (e.type === 'usage') {
         turn.usage = e.usage;
@@ -690,8 +700,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       yield e;
     }
     // The stream ended with no terminal frame (EOF or stop): keep what was said, then end the turn.
-    this.#close(turn, 'done', null);
+    this.#close(turn, 'done', this.#over === null ? null : 'tool_calls');
     if (turn.said.trim() !== '') yield { type: 'answer' };
+    if (this.#over !== null) throw this.#over;
     yield { type: 'done', reason: this.#cancelled ? 'interrupted' : 'end' };
   }
 

@@ -43,6 +43,7 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
     if (b.type === 'attachment' && b.lost !== undefined) fail('invalid_argument', 'only code says so');
     if (b.type === 'text') {
       if (b.text.length > MAX_TEXT) fail('invalid_argument', 'the text is too long');
+      if (fromOwner && b.checkpoint !== undefined) fail('invalid_argument', 'only code says so');
       if (fromOwner && !SPOKEN_KINDS.includes(b.inputKind ?? ''))
         fail('invalid_argument', 'inputKind is required');
       for (const r of b.ranges ?? []) {

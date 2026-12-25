@@ -32,7 +32,7 @@ import {
 } from './history.ts';
 import { type ContextLimits, type RunKind, contextLimits } from './limits.ts';
 import { hasPicture, seenOnce, withLines, withoutPictures } from './pictures.ts';
-import { checked, contextPolicy } from './provider-check.ts';
+import { checked, contextPolicy, openNow } from './provider-check.ts';
 import type { ResolveModels } from './resolve-models.ts';
 import { readTo } from './input.ts';
 import { linkedInput } from './linked-input.ts';
@@ -48,7 +48,7 @@ import type {
 } from './types.ts';
 
 /** Of a model that the catalogue does not know. */
-const UNKNOWN = {
+export const UNKNOWN = {
   contextTokens: 32_000,
   maxOutputTokens: 4_000,
   capabilities: [],
@@ -367,10 +367,7 @@ export class NativeRuntime implements AgentRuntime {
 
   /** Those that would be asked now: one that cools off or may not see the context does not set the limits. */
   #open(chain: ModelRef[], policy: ContextPolicy): ModelRef[] {
-    const { chain: left } = checked(this.#p.allowed(), chain, policy);
-    const choices = this.#p.control()?.choices(left, policy) ?? [];
-    const open = choices.flatMap((c) => (c.skipped === undefined ? [c.ref] : []));
-    return open.length > 0 ? open : left;
+    return openNow(this.#p, chain, policy);
   }
   /** What is known of a model, with the window that its refusals have taught. */
   #info(known: readonly ModelInfo[], ref: ModelRef | null): ModelInfo {
@@ -695,6 +692,6 @@ const roundDown = (n: number): number => {
   const unit = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, n))) - 1);
   return Math.floor(n / unit) * unit;
 };
-const NOBODY = { provider: '', model: '' };
-const infoOf = (known: readonly ModelInfo[], ref: ModelRef | null): ModelInfo | undefined =>
+export const NOBODY = { provider: '', model: '' };
+export const infoOf = (known: readonly ModelInfo[], ref: ModelRef | null): ModelInfo | undefined =>
   known.find((m) => m.provider === ref?.provider && m.model === ref.model);

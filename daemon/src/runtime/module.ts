@@ -1,9 +1,13 @@
+import { LONG_WORK } from '../engine/go-on.ts';
+import { XinuError } from '../errors.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { type OwnTexts, builtInSources, shippedTexts } from '../prompt/built-in-sources.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { wireTools } from '../tools/wire.ts';
+import { Checkpoints } from './checkpoint.ts';
 import { Contexts } from './context.ts';
 import { NativeRuntime } from './native.ts';
 import { noteReader } from './pictures.ts';
@@ -59,22 +63,18 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         executor,
       };
 
-      registerRuntime(
-        'native',
-        () =>
-          new NativeRuntime({
-            ...{ ...common, tools },
-            client: () => h.port('modelClient'),
-            allowed: () => h.port('allowedChain'),
-            control,
-            resolveModels,
-          }),
-      );
+      const asking = {
+        ...{ ...common, tools, control },
+        client: () => h.port('modelClient'),
+        allowed: () => h.port('allowedChain'),
+      };
+      registerRuntime('native', () => new NativeRuntime({ ...asking, resolveModels }));
       h.provide('planner', new Planner({ store, clock, models: () => h.optional('botModels') }));
       h.provide(
         'worker',
         new Worker({
           ...common,
+          checkpoints: new Checkpoints({ ...asking, pickModels }),
           handlers: new TurnHandlers({ clock, log, store }),
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
@@ -85,6 +85,13 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           newId: idMaker(clock),
         }),
       );
+      // The two buttons of the card with which long work waits. Money is raised by a signature, and never by a tap.
+      onNoticeAction(LONG_WORK, (t, card, action, c) => {
+        if (action !== 'go_on' && action !== 'stop_here')
+          throw new XinuError('unsupported', 'a limit is raised with the signature of the owner');
+        h.port('signals').answerHold(t, card, action, c.deviceId);
+        return 'stays';
+      });
       mountRoutes({ clock, store, pickModels, labels, sessions, prices: () => h.port('prices') });
     },
   };

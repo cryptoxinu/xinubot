@@ -11,7 +11,7 @@
  * counter (ruling 2a), so a retry of the same model turn is the same call.
  */
 import type { JsonObject } from '@xinu/proto';
-import type { RunContext } from '../../engine/types.ts';
+import { LeaseLost, LegEnded, type RunContext } from '../../engine/types.ts';
 import type { Redactor } from '../../ports.ts';
 import { plainText } from '../history.ts';
 import { refOf } from '../../tools/outcome.ts';
@@ -38,6 +38,8 @@ export interface ToolReport {
   wait?: { needs: NonNullable<Called['wait']>['needs']; stepId: string; ref: string; expiresAt: number };
   /** Set when a private result was withheld from a training provider (R-114). */
   privateWithheld?: true;
+  /** The call never began: this leg of the run is over, or the run is no longer this worker's. The turn ends with it. */
+  over?: LegEnded | LeaseLost;
 }
 
 /** What the runtime gives the server: the live run context, the executor, the redactor, the train gate, and callbacks. */
@@ -75,7 +77,11 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
     let called: Called;
     try {
       called = await host.executor.call(call, host.run());
-    } catch {
+    } catch (e) {
+      if (e instanceof LegEnded || e instanceof LeaseLost) {
+        host.onFinished({ callId, name: tool, outcome: 'error', summary, over: e });
+        return errorResult('not started');
+      }
       // The executor never throws for a policy block or a tool error; a throw here is a real failure of the call.
       host.onFinished({ callId, name: tool, outcome: 'error', summary });
       return errorResult('tool_failed');

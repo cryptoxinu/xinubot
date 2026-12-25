@@ -62,7 +62,8 @@
         "type": { "const": "text" },
         "text": { "type": "string", "maxLength": 100000 },
         "inputKind": { "type": "string", "enum": ["typed", "spoken", "pasted", "quoted"] },
-        "ranges": { "type": "array", "items": { "$ref": "#/$defs/TextRange" }, "maxItems": 1000 }
+        "ranges": { "type": "array", "items": { "$ref": "#/$defs/TextRange" }, "maxItems": 1000 },
+        "checkpoint": { "const": true, "description": "What long work wrote down for itself between two of its legs (L87). Code alone sets it, and a client shows the row of the work in its place." }
       }
     },
     "AttachmentBlock": {

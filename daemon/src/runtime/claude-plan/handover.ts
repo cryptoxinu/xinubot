@@ -96,16 +96,19 @@ function lastExchanges(history: readonly Entry[], n: number): Entry[] {
  */
 export function buildHandover(
   history: readonly Entry[],
-  o: { now: number; maxChars: number },
+  /** `goesOn`: a run that is at work already goes on with it, however long it waited. */
+  o: { now: number; maxChars: number; goesOn?: boolean },
 ): string | null {
   if (history.length === 0) return null;
   const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
-  const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;
+  const quiet = o.goesOn !== true && lastAt > 0 && o.now - lastAt > QUIET_MS;
   const chosen = quiet ? lastExchanges(history, QUIET_EXCHANGES) : history;
   const blocks = chosen.map(renderEntry).filter((s) => s.trim() !== '');
 
+  // The notes with which a session begins say what everything before it came to, so they have their room first.
+  const notes = !quiet && chosen[0]?.parts.some((p) => p.kind === 'notes') === true ? blocks.shift() : undefined;
   const kept: string[] = [];
-  let used = 0;
+  let used = notes?.length ?? 0;
   let dropped = chosen.length < history.length;
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i] ?? '';
@@ -116,7 +119,7 @@ export function buildHandover(
     kept.unshift(block);
     used += block.length;
   }
-  if (kept.length === 0) return null;
-  const note = dropped ? `${OMITTED}\n\n` : '';
+  if (kept.length === 0 && notes === undefined) return null;
+  const note = `${notes === undefined ? '' : `${notes}\n\n`}${dropped ? `${OMITTED}\n\n` : ''}`;
   return `${HEAD}\n\n${FENCE}\n${note}${kept.join('\n\n')}\n${FENCE}`;
 }

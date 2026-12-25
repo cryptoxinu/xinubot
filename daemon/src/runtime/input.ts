@@ -247,7 +247,8 @@ export function ownMessage(
     return null;
   return { id, seq: Number(first['seq']), words: said.map(({ text }) => text).join('\n') };
 }
-const FULL_VOICE = new Set(['phone', 'mac']);
+/** Devices at which nobody but the owner writes. */
+export const FULL_VOICE: ReadonlySet<string> = new Set(['phone', 'mac']);
 
 /**
  * What the owner wrote after `after` that a run has taken and no model has read, because the run ended first. The next

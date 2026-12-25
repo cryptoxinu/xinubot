@@ -255,6 +255,21 @@ export class Contexts {
     };
   }
 
+  /** The calls that a run made in this leg before it was over, oldest first, as far as they are still there. */
+  async calls(runId: string, leg: number): Promise<StoredCall[]> {
+    const rows = this.#store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT result_blob FROM (SELECT kind, result_blob, n FROM steps WHERE run_id = ?1 AND leg = ?2 ORDER BY n
+             LIMIT ifnull((SELECT steps FROM run_legs WHERE run_id = ?1 AND leg = ?2), -1))
+           WHERE kind = 'tool' ORDER BY n`,
+        )
+        .all([runId, leg]),
+    );
+    const all = await Promise.all(rows.map((s) => this.#call(s['result_blob'])));
+    return all.flatMap((c) => (c === null ? [] : [c]));
+  }
+
   /** Null: a purge has taken it. */
   async #read(blob: string): Promise<StoredStep | null> {
     try {

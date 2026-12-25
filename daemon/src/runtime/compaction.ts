@@ -19,6 +19,7 @@ import {
   has,
   labelsOf,
   noted,
+  plainText,
   resultPart,
   tokensOf,
   userEntry,
@@ -133,7 +134,10 @@ export class Compactor {
 
     const { prefix, labels: ofPrefix } = await sessions.build(run.bot, run.space);
     const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
-    const notes = written.notes === null ? [] : [userEntry(written.notes)];
+    // The owner's rules for a job that goes on over many legs stand beside the notes, and stay there (R-376).
+    const [first] = o.history;
+    const rules = first !== undefined && has(first, 'notes') ? first.parts.filter((p) => p.kind === 'rules') : [];
+    const notes = written.notes === null ? [] : [userEntry(...rules, written.notes)];
     const left = limits.request - fixed - tokensOf(notes) - tokensOf(o.next);
     const { entries, wholes } = fit(kept, Math.max(0, left));
     const opening: Opening = {
@@ -164,52 +168,70 @@ export class Compactor {
 
   /** The turn that saves notes first (rule 29). */
   async #flush(o: CompactionOrder): Promise<void> {
-    const { tools, executor, log } = this.#p;
-    const has = tools.all().some((t) => Object.values(t.operations).some((op) => op.flush === true));
-    if (!has || o.background === null) return;
-    const { chain, info } = o.background;
-    const words = userEntry(noted('order', FLUSH_WORDS, NONE));
-    let entries = [...o.history.map(withoutState).map(withoutRules), ...o.next, words];
-    const size =
-      tokensOf(withoutPictures(entries)) +
-      Object.values(o.prefix.tokens).reduce((n, t) => n + t, FLUSH_OUTPUT);
-    if (size > info.contextTokens) return;
-    const { signal, end } = deadline(this.#p.clock, o.ctx, FLUSH_MS);
-    const ctx = { ...o.ctx, signal };
-    const only = executor.as({ progress: () => undefined, flush: true });
-    try {
-      for (let i = 0; i < FLUSH_REQUESTS; i++) {
-        // None of these is the request that shows a new picture, also not one that a tool has just brought.
-        const sent = withoutPictures(entries);
-        const answer = await quietly(
-          ask(this.#p, {
-            ...{ ctx, chain, signal },
-            keep: () => ({ step: aside(o.session.id, 'flush'), entries: sent }),
-            request: { ...o.prefix, maxOutputTokens: FLUSH_OUTPUT },
-          }),
-        );
-        if (answer.kind !== 'answer') {
-          log().info('runtime.flush', { run: ctx.run.id, ended: answer.kind });
-          return;
-        }
-        o.answered(answer);
-        const calls = callsOf(answer.output);
-        if (answer.output === null || calls.length === 0) return;
-        const results = await Promise.all(calls.map((c) => only.call(c, ctx)));
-        entries = [
-          ...entries,
-          answer.output,
-          userEntry(...results.map((r, n) => resultPart(calls[n]?.id ?? '', r))),
-        ];
-      }
-    } catch (e) {
-      if (e instanceof LegEnded) throw e;
-      if (e instanceof LeaseLost && o.ctx.signal.aborted) return;
-      log().error('runtime.flush', e, { run: ctx.run.id });
-    } finally {
-      end();
-    }
+    const has = this.#p.tools
+      .all()
+      .some((t) => Object.values(t.operations).some((op) => op.flush === true));
+    if (has) await flushTurn(this.#p, { ...o, words: FLUSH_WORDS, output: FLUSH_OUTPUT });
   }
+}
+
+export type AsideOrder = Pick<
+  CompactionOrder,
+  'ctx' | 'session' | 'prefix' | 'history' | 'next' | 'background' | 'answered'
+> & { words: string; output: number };
+/**
+ * A turn beside the conversation, over all of it, in which only operations marked `flush` can be called: its last words
+ * when it came to an end by itself, else null. It never fails, and a run that was stopped meanwhile has none.
+ */
+export async function flushTurn(
+  p: Pick<CompactionParts, 'clock' | 'executor' | keyof AnswerParts>,
+  o: AsideOrder,
+): Promise<string | null> {
+  const { executor, log } = p;
+  if (o.background === null) return null;
+  const { chain, info } = o.background;
+  const words = userEntry(noted('order', o.words, NONE));
+  let entries = [...o.history.map(withoutState).map(withoutRules), ...o.next, words];
+  const size =
+    tokensOf(withoutPictures(entries)) + Object.values(o.prefix.tokens).reduce((n, t) => n + t, o.output);
+  if (size > info.contextTokens) return null;
+  const { signal, end } = deadline(p.clock, o.ctx, FLUSH_MS);
+  const ctx = { ...o.ctx, signal };
+  const only = executor.as({ progress: () => undefined, flush: true });
+  try {
+    for (let i = 0; i < FLUSH_REQUESTS; i++) {
+      // None of these is the request that shows a new picture, also not one that a tool has just brought.
+      const sent = withoutPictures(entries);
+      const answer = await quietly(
+        ask(p, {
+          ...{ ctx, chain, signal },
+          keep: () => ({ step: aside(o.session.id, 'flush'), entries: sent }),
+          request: { ...o.prefix, maxOutputTokens: o.output },
+        }),
+      );
+      if (answer.kind !== 'answer') {
+        log().info('runtime.flush', { run: ctx.run.id, ended: answer.kind });
+        return null;
+      }
+      o.answered(answer);
+      if (answer.output === null) return null;
+      const calls = callsOf(answer.output);
+      if (calls.length === 0)
+        return answer.reason === 'end' ? plainText(answer.output.parts.map((x) => x.block)) : null;
+      const results = await Promise.all(calls.map((c) => only.call(c, ctx)));
+      entries = [
+        ...entries,
+        answer.output,
+        userEntry(...results.map((r, n) => resultPart(calls[n]?.id ?? '', r))),
+      ];
+    }
+  } catch (e) {
+    if (e instanceof LegEnded) throw e;
+    if (!(e instanceof LeaseLost && o.ctx.signal.aborted)) log().error('runtime.flush', e, { run: ctx.run.id });
+  } finally {
+    end();
+  }
+  return null;
 }
 
 /**
