@@ -39,22 +39,6 @@ test('the project has no other tests than these two bundles', () => {
   assert.deepEqual(project.schemes.XinuPhone.test.targets, ['XinuPhoneTests', 'XinuPhoneUITests']);
 });
 
-test('each job with a simulator starts it before anything else, so that nothing waits for it later', () => {
-  type Steps = { uses?: string }[];
-  const steps = (file: string, job: string): Steps =>
-    (
-      parse(readFileSync(join(ROOT, '.github/workflows', file), 'utf8')) as {
-        jobs: Record<string, { steps: Steps }>;
-      }
-    ).jobs[job]?.steps ?? [];
-  for (const [file, job] of [
-    ['lane.yml', 'phone'],
-    ['mac.yml', 'phone'],
-    ['mac.yml', 'shared'],
-  ] as const)
-    assert.equal(steps(file, job)[1]?.uses, './.github/actions/simulator', `${file} ${job}`);
-});
-
 test('no part takes much longer than another', () => {
   const seconds = new Map(suites(ROOT).map((s) => [`XinuPhoneUITests/${s.name}`, s.seconds]));
   const parts = (partsOf('lane.yml') as string[]).map((part) =>

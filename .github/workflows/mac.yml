@@ -84,10 +84,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/simulator
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
       # Every class of tests is in one of the parts; `tools/test/phone` makes sure of it.
+      # The simulator is not started ahead: beside it the build took 17 minutes instead of 3 (Dec 25).
       - id: tests
         run: |
           only="$(node tools/src/phone-tests.ts "$PART")"
@@ -113,8 +113,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.place == 'phone'
-        uses: ./.github/actions/simulator
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
       - run: |
