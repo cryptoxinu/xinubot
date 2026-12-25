@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
+import { readBlobs, versions } from '../../src/git.ts';
 import {
   type Harmless,
   scanPieces,
@@ -27,6 +28,21 @@ test('secrets.finds_planted_key: a clean repository passes', (t) => {
   repo.commit('docs: add readme');
   const run = runTool('src/secrets.ts', [repo.dir]);
   assert.equal(run.status, 0, run.output);
+});
+
+test('secrets.whole_history: every version is read, however little one process may hand over', (t) => {
+  const repo = scratchRepo(t);
+  const texts = ['a', 'long '.repeat(400), 'b', '', 'c'.repeat(90), 'd'.repeat(90)];
+  for (const [i, text] of texts.entries()) repo.write(`${i}.txt`, text);
+  repo.commit('docs: add texts');
+  const ids = versions(repo.dir, ['HEAD']).map((v) => v.blob);
+  const absent = '0123456789'.repeat(4);
+  for (const atOnce of [1, 100, 10_000]) {
+    const read = readBlobs(repo.dir, [...ids, absent, ...ids], atOnce);
+    assert.equal(read.size, texts.length + 1);
+    assert.deepEqual(ids.map((id) => read.get(id)?.toString()).sort(), [...texts].sort());
+    assert.equal(read.get(absent)?.length, 0);
+  }
 });
 
 test('secrets.finds_planted_key: in other encodings and file types', (t) => {

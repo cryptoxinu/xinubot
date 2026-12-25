@@ -129,11 +129,36 @@ export function versions(repo: string, revs: readonly string[]): Version[] {
   return found;
 }
 
-/** Reads many blobs with one process. A submodule entry, which is no blob, reads as empty. */
-export function readBlobs(repo: string, ids: readonly string[]): Map<string, Buffer> {
-  const blobs = new Map<string, Buffer>();
+/** What one process hands over at most, far below `MAX`. A larger blob comes alone. */
+const AT_ONCE = 256 * 1024 * 1024;
+
+/** The ids in groups that are read by one process each: together the history of a repository outgrows any one buffer. */
+function groupsOf(repo: string, ids: readonly string[], atOnce: number): string[][] {
+  const sizes = git(repo, ['cat-file', '--batch-check'], ids.join('\n') + '\n').split('\n');
+  const groups: string[][] = [];
+  let held = Infinity;
+  for (const [i, id] of ids.entries()) {
+    // `<id> <type> <size>`, or `<id> missing`.
+    const size = Number(sizes[i]?.split(' ')[2] ?? 0);
+    if (held + size > atOnce) {
+      groups.push([]);
+      held = 0;
+    }
+    groups.at(-1)?.push(id);
+    held += size;
+  }
+  return groups;
+}
+
+/** Reads many blobs with few processes. A submodule entry, which is no blob, reads as empty. */
+export function readBlobs(repo: string, ids: readonly string[], atOnce = AT_ONCE): Map<string, Buffer> {
   const wanted = [...new Set(ids)];
-  if (wanted.length === 0) return blobs;
+  if (wanted.length === 0) return new Map();
+  return new Map(groupsOf(repo, wanted, atOnce).flatMap((group) => [...readGroup(repo, group)]));
+}
+
+function readGroup(repo: string, wanted: readonly string[]): Map<string, Buffer> {
+  const blobs = new Map<string, Buffer>();
   const out = gitBytes(repo, ['cat-file', '--batch'], wanted.join('\n') + '\n');
   let at = 0;
   for (const id of wanted) {
