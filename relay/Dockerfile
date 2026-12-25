@@ -20,8 +20,8 @@ RUN node strip.mjs src js
 FROM node:26.15.0-alpine3.25@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3
 COPY --from=fetch /iroh-relay /usr/local/bin/iroh-relay
 WORKDIR /app
-COPY package.json ./
-COPY --from=fetch /door/js ./js
+COPY --chown=node:node package.json ./
+COPY --chown=node:node --from=fetch /door/js ./js
 USER node
 ENV PORT=8080
 EXPOSE 8080
