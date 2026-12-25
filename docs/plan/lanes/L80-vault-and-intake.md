@@ -184,6 +184,12 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     in memory alone). Words that nobody could read are known for five more minutes.
 33e. A late find that is longer takes the place of the shorter one, in the item and in the chat.
 33f. A message that fails, is undone or is read once more keeps its place in line, so none that came later passes it.
+33g. **An order behind a password is none of it:** "with the password … and find me a flight", in seven languages, also after
+    "you can get in", after the end of a German verb ("… an und such mir …") and after a comma. An order is no second secret
+    either. Where the words can be both, the shorter reading is `password` and the longer one `longer` (rule 27c).
+33h. **The value may stand in the next sentence, or in the next message:** "I have a new password for the airline. It is …".
+    The first one has to name a secret and say that it is new or was changed; the second one begins with "it is" or the like.
+    One word that is made up, or that is no word of every day, is taken by code alone. Several words wait for the reader.
 34. The reader is scored at the load that `suspect` gives it now: up to 25 in 100 everyday messages, and nearly every near
     miss. What it takes wrongly there counts against the 3 in 100 of the gate together with the code's own wrong takes.
 

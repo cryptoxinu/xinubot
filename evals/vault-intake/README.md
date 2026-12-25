@@ -58,6 +58,7 @@ kinds. There the model that answers gets them, with the prompt and the tool that
 | `round`, `round-kept` (`corpus-round.ts`) | 60, 87 | 81, 115 | 65, 90 | The hard kinds alone: in pieces, several at once, told in passing, a plain word, a bare answer. `round` was worked on; `round-kept`: one run with the rules frozen, then in view |
 | `fresh` (`corpus-fresh.ts`) | 50 | 63 | 60 | Written after the rules were frozen, committed before its one run, then in view |
 | `everyday` (`corpus-everyday.ts`) | 28 | 31 | 32 | After the third round: messages of every day, with parcel numbers and bare answers among them. A commit of its own before its one run, then in view |
+| `orders` (`corpus-orders.ts`) | 32 | 32 | 24 | An order behind the password, and the value in the next sentence. A commit of its own before its one run, then in view |
 
 In `taken.ts` the sets of the study are `old-dev`, `old-held` and `check`.
 
@@ -107,6 +108,10 @@ Code and the reader of the daemon (Qwen3.5-4B), each set as it was **first** rea
 | `round-kept`, second round | **18.3 (21 of 115)**          | **7.8 (7 of 90)** |
 | `fresh`, second round      | **4.8 (3 of 63)**             | **1.7 (1 of 60)** |
 | `everyday`, third round    | **0.0 (0 of 31)**             | **0.0 (0 of 32)** |
+| `orders`                   | **0.0 (0 of 32)**             | **4.2 (1 of 24)** |
+
+Of `orders` code alone missed 6 of 32 and took nothing wrongly. In two of its messages words of the order went to the vault
+beside the password, which these figures do not count. That was repaired afterwards.
 
 **A set that the builder never saw** says more. The auditor's, read once after the second round, with 0.6 seconds at the
 median and 1.3 at the 95th percentile (of the hard kinds 0.5 and 1.4):
