@@ -237,7 +237,7 @@ final class SigningModel {
 
   /// The word for an update goes also to a Mac that takes nothing else.
   private var isReached: Bool {
-    if case .owner(.rollback, _) = content {
+    if case .owner(.rollback, _, _) = content {
       workspace.link.takesUpdate
     } else {
       workspace.link.isLive
