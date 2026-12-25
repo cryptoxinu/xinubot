@@ -327,7 +327,7 @@
   {
     "path": "relay/README.md",
     "from": "Rules: `docs/plan/08-rulings.md`, R-353 to R-356.\n",
-    "to": ""
+    "to": "The apps cannot use it yet, because the library for it is not in their build.\n"
   },
   {
     "path": "evals/memory-bakeoff/README.md",
