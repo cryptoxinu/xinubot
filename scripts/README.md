@@ -17,3 +17,6 @@ Building Xinu Host, for a job of GitHub. Neither publishes anything.
 - `trial-sign.sh <app>` signs it with a certificate that lives as long as the script, so that
   `node evals/memory/built-app.ts <app>` can ask the daemon in it the questions of memory. It runs on GitHub's machines
   only, because it changes what a machine trusts.
+
+Installing it, for an administrator: `install-mac.sh` and `verify-release.sh`, each with its use at its top.
+`node tools/src/install-kit.ts <folder>` lays both with `gh` into the folder that goes with a release.

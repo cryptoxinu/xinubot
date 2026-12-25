@@ -82,8 +82,9 @@ itself.
 2. Stop all scheduled work.
 3. End every session and key on the printed list (as in list 2, step 3).
 4. Unpair and wipe the apps on your phone and Macs, and every Mac that worked for it.
-5. On the host: remove Xinu Host from the folder Applications, and Xinu Bot's user with its home folder. All that it
-   stored is in there.
+5. On the host, as administrator: run `install-mac.sh --remove` with the name of Xinu Bot's user. Then remove Xinu Host
+   from the folder Applications, the folder `/Library/Application Support/Xinu Bot`, and Xinu Bot's user with its home
+   folder. All that it stored is in there.
 6. Where you have backups: delete the sets at their destination, older versions that the destination keeps included.
    Destroy the recovery key last, and only when you are sure that nothing should ever be restored.
 
