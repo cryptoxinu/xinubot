@@ -30,7 +30,7 @@ export function taskTool(o: TaskToolParts): Tool {
   return {
     name: 'task',
     description:
-      'Things to do. handoff: another bot does it and reports. forwardMessageId (or "last"): the owner\'s own message, which may change space unasked.',
+      'Things to do. handoff: another bot does it; sensitive things need the owner\'s yes. forwardMessageId (or "last"): the owner\'s own message, which may change space unasked.',
     load: 'always',
     operations: {
       list: {
@@ -63,7 +63,6 @@ export function taskTool(o: TaskToolParts): Tool {
         schema: object(
           {
             ...{ bot: TEXT, title: TITLE, body: BODY, taskId: TEXT, forwardMessageId: TEXT, space: TEXT },
-            budgetMicro: { type: 'integer', minimum: 1 },
           },
           ['bot'],
         ),

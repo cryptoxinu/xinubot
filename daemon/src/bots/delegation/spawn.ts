@@ -6,8 +6,8 @@ import type { Run, Tier } from '../../engine/types.ts';
 import { ofTree, spent } from '../../engine/usage.ts';
 import { XinuError } from '../../errors.ts';
 import { toolsOf } from '../../policy/settings.ts';
-import { facts } from '../../tools/files/parts.ts';
-import type { ToolContext, ToolResult } from '../../tools/types.ts';
+import { facts, wordsOnly } from '../../tools/files/parts.ts';
+import type { ActionFacts, ToolContext, ToolResult } from '../../tools/types.ts';
 import { labelsOfRun } from './answer.ts';
 import { modeBelow, requireBot, requireRoom, requireTop } from './limits.ts';
 import {
@@ -34,6 +34,7 @@ export interface SpawnArgs {
   budgetMicro?: number;
 }
 const SECONDS = 900;
+const textOf = (a: SpawnArgs): string => `${a.title}\n\n${a.instructions}`;
 
 /** A part of the work goes on in a run of its own, beside the talk (rules 5, 22 to 25, 40). */
 export class Spawn {
@@ -41,6 +42,32 @@ export class Spawn {
 
   constructor(p: DelegationParts) {
     this.#p = p;
+  }
+
+  /** Of work for another bot: the owner is asked only when it tells that one something sensitive (R-526). */
+  async facts(a: SpawnArgs, ctx: ToolContext): Promise<ActionFacts> {
+    const p = this.#p;
+    const text = textOf(a);
+    const before = p.store().readTx((r) => {
+      const run = callerOf(r, ctx);
+      const bot = a.bot ?? run.bot;
+      if (!p.telling.tells(r, run, { bot, space: run.space }, text)) return null;
+      requireBot(r, p.roster(), bot, run.space);
+      this.#tools(r, a, run.bot, bot);
+      return { labels: labelsOfCaller(r, run), space: run.space, bot };
+    });
+    if (before === null) return wordsOnly(a);
+    await requireModel(p, { role: a.tier === 'primary' ? 'talk' : 'background', ...before });
+    return p.telling.asks(ctx, before, text);
+  }
+  messageFacts(a: { childRunId: string; text: string }, ctx: ToolContext): ActionFacts {
+    const { telling } = this.#p;
+    return this.#p.store().readTx((r) => {
+      const child = this.#mine(r, ctx, a.childRunId);
+      const isOver = !isActive(stateOf(child));
+      if (isOver || !telling.tells(r, callerOf(r, ctx), child, a.text)) return wordsOnly(a);
+      return telling.asks(ctx, child, a.text);
+    });
   }
 
   async begin(a: SpawnArgs, ctx: ToolContext): Promise<ToolResult> {
@@ -62,6 +89,7 @@ export class Spawn {
       requireTop(run);
       requireBot(t, p.roster(), bot, run.space);
       const tools = this.#tools(t, a, run.bot, bot);
+      p.telling.requireAsked(t, ctx, { from: run, to: { bot, space: run.space }, text: textOf(a) });
       requireRoom(t, run);
       const budgetMicro = sliceOf(t, p.linked(), run.id, a.budgetMicro);
       const deadlineAt = deadlineFor(p.clock.now(), a.deadlineSeconds ?? SECONDS, run);
@@ -108,11 +136,15 @@ export class Spawn {
     return tools;
   }
 
-  /** A child of the same work, and of no other: neither its id nor its state is told of any (rule 23). */
+  /**
+   * What the same bot has begun in the same chat, now or in an earlier turn (R-524), and nothing else: neither the id nor
+   * the state is told of any other (rule 23).
+   */
   #mine(r: Reader, ctx: Pick<ToolContext, 'runId'>, childRunId: string): Run {
-    const child = findRun(r, childRunId);
-    if (child?.link !== 'spawn' || child.rootId !== callerOf(r, ctx).rootId)
-      throw new XinuError('not_found', 'this work has begun no such run');
+    const [child, run] = [findRun(r, childRunId), callerOf(r, ctx)];
+    const by = child?.link === 'spawn' && child.parentId !== undefined ? findRun(r, child.parentId) : null;
+    if (child === null || by?.threadId !== run.threadId || by.bot !== run.bot)
+      throw new XinuError('not_found', 'this chat has begun no such run');
     return child;
   }
 
@@ -144,6 +176,7 @@ export class Spawn {
       const state = stateOf(child);
       const delivered = isActive(state);
       if (delivered) {
+        p.telling.requireAsked(t, ctx, { from: run, to: child, text: a.text });
         // Whoever writes has read more by now than when the child began.
         p.labels().inherit(t, child.threadId, run.threadId);
         const origin = originOf(labelsOfCaller(t, run));

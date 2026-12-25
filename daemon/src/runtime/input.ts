@@ -1,5 +1,6 @@
 import type { Labels, MessageBlock, ViewActionBlock } from '@xinu/proto';
 import { storedInputs, type StoredInput } from '../engine/run-states.ts';
+import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { findRun } from '../engine/rows.ts';
 import type { ResumedBy, Run } from '../engine/types.ts';
 import type { Tx } from '../store/index.ts';
@@ -120,7 +121,7 @@ export const readTo = (r: Reader, runId: string): number =>
 /** What waits to be read by this run, oldest first. Nothing is marked. */
 export function unread(
   r: Reader,
-  run: { id: string; threadId: string },
+  run: Pick<Run, 'id' | 'threadId' | 'link' | 'parentId'>,
   by: ResumedBy | undefined,
 ): Unread[] {
   const news = storedInputs(r, run.id).flatMap((i): Unread[] => {
@@ -129,6 +130,7 @@ export function unread(
     const text = newsOf(r, i, by);
     return text === null ? [] : [{ id: JSON.stringify(i), parts: [noted('told', text, NONE)] }];
   });
+  if (!hearsOwner(run)) return news;
   const messages = r
     .prepare(
       `SELECT id, blocks, origin FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id`,
@@ -137,12 +139,6 @@ export function unread(
     .map((m) => ({ id: String(m['id']), parts: ownersParts(m) }));
   return [...news, ...messages];
 }
-
-/** Why a run ended whose owner said that it should: one of these, or the device on which they said it. */
-const STOPS = /^(owner|pause|parent|held|dev_.*)$/;
-/** The owner has stopped it, also when an effect of it is still in doubt. */
-export const wasStopped = (r: { state: unknown; reason: unknown }): boolean =>
-  r.state === 'cancelled' || (r.state === 'outcome_unknown' && STOPS.test(String(r.reason)));
 
 const OVER =
   ': the owner stopped the work before this message, so it is over. Do not take it up again unless they ask for it.';
@@ -195,8 +191,9 @@ export const answeredWords = (e: Entry): string[] =>
  */
 export function ownMessage(
   r: Reader,
-  run: Pick<Run, 'id' | 'threadId'>,
+  run: Pick<Run, 'id' | 'threadId' | 'link' | 'parentId'>,
 ): { id: string; seq: number; words: string } | null {
+  if (!hearsOwner(run)) return null;
   if (r.prepare('SELECT 1 AS n FROM steps WHERE run_id = ? LIMIT 1').get([run.id]) !== undefined) return null;
   const waiting = r
     .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL")

@@ -1,6 +1,7 @@
 import type { Effect } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { refusedTo } from '../bots/delegation/rights.ts';
+import { depthOf } from '../engine/links.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, epochOf, readAction } from '../engine/rows.ts';
 import {
@@ -14,7 +15,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
-import type { BlobStore, Store } from '../store/index.ts';
+import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { botCards } from './bot-cards.ts';
 import { TOOL_CALL } from './call.ts';
@@ -488,8 +489,24 @@ export class Executor implements ToolExecutor {
   #context(at: At, signal: AbortSignal = at.ctx.signal, op?: Operation): ToolContext {
     const { clock, blobs, labels } = this.#p;
     const { run } = at.ctx;
+    // A call that nobody waits for any more has its result already, and writes nothing beside it.
+    const requireTime = (): void => {
+      if (!signal.aborted) return;
+      if (at.ctx.signal.aborted) throw new LeaseLost();
+      throw new XinuError('timeout', 'this call is over, so it writes nothing more');
+    };
+    const inTime =
+      <T>(fn: (t: Tx) => T) =>
+      (t: Tx): T => {
+        requireTime();
+        return fn(t);
+      };
     const cards = botCards({
-      ...{ runId: run.id, threadId: run.threadId, commit: (fn) => at.ctx.commit(fn) },
+      ...{ runId: run.id, threadId: run.threadId },
+      commit(fn) {
+        requireTime();
+        at.ctx.commit(inTime(fn));
+      },
       labels: () => labels.read(run.threadId).labels,
       cite: (text) => this.#p.cite?.(run.id, text) ?? text,
     });
@@ -500,7 +517,8 @@ export class Executor implements ToolExecutor {
       progress: (line) => this.#view.progress(line.slice(0, MAX_LINE)),
       commit: (fn) => {
         if (op === undefined) throw new XinuError('conflict', 'only a call writes');
-        return this.#steps.together(at, op, fn);
+        requireTime();
+        return this.#steps.together(at, op, inTime(fn));
       },
     };
   }
@@ -582,7 +600,9 @@ export class Executor implements ToolExecutor {
   /** The model goes on with the owner's message; the action stays open. */
   #stillWaiting(at: At): Called {
     at.late = 'waiting';
-    const out = said('still waiting for the answer of the owner, who has written a message meanwhile');
+    // One that another run began does not read that message, and the run that does begins as soon as this one ends.
+    const next = depthOf(at.ctx.run) === 1 ? '; it is answered as soon as you end' : '';
+    const out = said(`still waiting for the answer of the owner, who has written a message meanwhile${next}`);
     return this.#settle(at, null, { ...out, isError: false });
   }
 

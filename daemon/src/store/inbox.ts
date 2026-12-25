@@ -51,13 +51,14 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
     )
     .all([deviceId, JSON.stringify(WAITING), JSON.stringify(QUIET)]);
   // A thread counts when its newest message of the bot lies past its read mark, hidden in the roster or not. What bots
-  // say to each other calls nobody: the one that asked tells the owner.
+  // say to each other calls nobody: the one that asked tells the owner, and in another space it cannot.
   const unread = db
     .prepare(
       `SELECT count(*) AS n FROM threads WHERE archived_at IS NULL AND ${SHOWN} AND ifnull((
          SELECT seq FROM events WHERE thread_id = threads.id AND type = 'message.created'
            AND json_extract(payload, '$.message.role') = 'bot' AND NOT EXISTS (SELECT 1 FROM runs
-             WHERE runs.id = json_extract(payload, '$.message.runId') AND runs.link IN ('consult', 'spawn'))
+             WHERE runs.id = json_extract(payload, '$.message.runId') AND (runs.link IN ('consult', 'spawn')
+               OR runs.link = 'handoff' AND runs.space = (SELECT p.space FROM runs p WHERE p.id = runs.parent_id)))
            ORDER BY seq DESC LIMIT 1), 0)
        > ifnull((SELECT json_extract(value, '$.seq') FROM owner_state WHERE key = 'read:' || threads.id), 0)`,
     )

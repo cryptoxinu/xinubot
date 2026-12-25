@@ -73,7 +73,7 @@ test('long_work.leaves_thread: a long piece of work goes on beside the talk, and
   );
 });
 
-test('spawn: only the work that began a child can look at it, tell it more and stop it', async (t) => {
+test('spawn: from another chat nobody can look at a child, tell it more or stop it', async (t) => {
   const x = await delegationLab(t);
   const of = (op: string, childRunId: string, more = {}) =>
     calls({ name: 'spawn_task', args: { op, childRunId, ...more } });
@@ -86,20 +86,15 @@ test('spawn: only the work that began a child can look at it, tell it more and s
     slowly(30_000, says('Red.')),
     slowly(30_000, says('Blue.')),
   );
-  const thread = x.chat();
-  const root = await x.talk(thread, 'Split it.');
+  const root = await x.talk(x.chat(), 'Split it.');
   child = x.runs("link = 'spawn'")[0]?.id ?? '';
-  const other = async (
-    turn: ReturnType<typeof of>,
-    where = x.chat(),
-  ): Promise<{ text: string; facts: object }> => {
+  const other = async (turn: ReturnType<typeof of>): Promise<{ text: string; facts: object }> => {
     x.plays('primary', turn, says('So.'));
-    const run = await x.talk(where, 'Look at it.');
+    const run = await x.talk(x.chat(), 'Look at it.');
     return (await x.results(run)).at(-1) ?? { text: '', facts: {} };
   };
-  // Another request of the owner is other work, in this thread too.
   for (const op of ['check', 'stop']) assert.match((await other(of(op, id()))).text, /^not_found: /);
-  assert.match((await other(of('message', id(), { text: 'More.' }), thread)).text, /^not_found: /);
+  assert.match((await other(of('message', id(), { text: 'More.' }))).text, /^not_found: /);
   assert.equal(x.run(child).state, 'running');
   assert.equal(x.run(root).state, 'succeeded');
 });

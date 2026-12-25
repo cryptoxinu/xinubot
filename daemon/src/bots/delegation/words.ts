@@ -87,7 +87,10 @@ export class Words implements LinkedInput {
     const child = findRun(r, i.runId);
     if (child === null || !isBelow(child)) return null;
     const a = answerOf(r, child.id, this.#p.blob);
-    const what = child.link === 'consult' ? 'The question that you asked' : `The work "${titleOf(r, child)}"`;
+    const what =
+      child.link === 'consult'
+        ? 'The question that you asked'
+        : `The work ${JSON.stringify(titleOf(r, child))}`;
     const lead = `: ${lower(what)} is over. ${JSON.stringify(aboutAnswer(r, a))} Tell the owner what matters in it, in your own words. Do not start it again.`;
     return [noted('told', lead, labelsOfRun(r, child)), textPart('brought', blockOfAnswer(a), a.labels)];
   }
@@ -109,7 +112,7 @@ export class Words implements LinkedInput {
     const report = task?.body.report;
     if (task === null || report === undefined) return [];
     const facts: JsonObject = { taskId, state: task.state, bot: task.toBot ?? null, how: report.state };
-    const lead = `: the task "${task.title}" that you handed on is over. ${JSON.stringify(facts)} Tell the owner what matters in it, in your own words. Do not hand it on again.`;
+    const lead = `: the task ${JSON.stringify(task.title)} that you handed on is over. ${JSON.stringify(facts)} Tell the owner what matters in it, in your own words. Do not hand it on again.`;
     const text = report.text === '' ? `(no words: ${report.state})` : report.text;
     const block = peerBlock({ bot: task.toBot ?? '', run: report.runId, labels: task.labels, text });
     return [noted('told', lead, task.labels), textPart('brought', block, task.labels)];

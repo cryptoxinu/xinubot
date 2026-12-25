@@ -27,8 +27,8 @@ import { Words } from './words.ts';
 
 /** What bots can do for each other, for a part that is no tool. Each call belongs to a step of a run. */
 export interface Delegation {
-  consult: Pick<Consult, 'begin' | 'end' | 'answer'>;
-  spawn: Pick<Spawn, 'begin' | 'check' | 'message' | 'stop'>;
+  consult: Pick<Consult, 'facts' | 'begin' | 'end' | 'answer'>;
+  spawn: Pick<Spawn, 'facts' | 'begin' | 'check' | 'messageFacts' | 'message' | 'stop'>;
   handoff: Pick<Handoff, 'facts' | 'run'>;
   /** Resolves when every run of that root has ended, within two seconds. */
   cancelTree(rootId: string, by: string): Promise<{ runs: number }>;
@@ -116,6 +116,14 @@ function build(h: Host, dir: DataDir) {
   registerFloor('task', 'handoff', null, (a) =>
     a.target['crosses'] === true ? [signature('crossing')] : [],
   );
+  // What only some bots were told is the owner's to pass on (R-526).
+  for (const [tool, operation] of [
+    ['consult_bot', 'consult'],
+    ['spawn_task', 'spawn'],
+    ['spawn_task', 'message'],
+    ['task', 'handoff'],
+  ] as const)
+    registerFloor(tool, operation, null, (a) => (a.target['tells'] === true ? [signature('sensitive')] : []));
 
   h.extend('memoryService', (memory) => {
     memory.onLoops((of, loops) => Promise.try(() => keepLoops(p, of, loops)));
@@ -144,6 +152,7 @@ function build(h: Host, dir: DataDir) {
       unfollow?.();
       unfollow = null;
       board.close();
+      p.telling.close();
     },
   };
 }

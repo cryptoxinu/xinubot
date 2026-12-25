@@ -106,6 +106,10 @@ const spacesOf = (k: Task): string[] => [...new Set([k.space, ...k.labels.spaces
 export const markedWith = (k: Task, l: Labels): Task => ({ ...k, labels: unionLabels(k.labels, l) });
 
 export const isHandedOn = (k: Task): boolean => k.rootRunId !== undefined;
+/** So often a task may end without a result. After that it wakes nobody any more. */
+export const MOST_ATTEMPTS = 2;
+export const isGivenUp = (k: Task): boolean =>
+  isHandedOn(k) && k.state === 'open' && k.body.attempts >= MOST_ATTEMPTS;
 /** The runs that were woken for a task, the first one first. */
 export const runsFor = (r: Reader, k: Task): Run[] =>
   !isHandedOn(k) || k.threadId === undefined

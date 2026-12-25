@@ -3,8 +3,8 @@ import { intentOrNone } from '../../engine/intent.ts';
 import { DEADLINE, begunBy } from '../../engine/links.ts';
 import { type Reader, isActive, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import { facts } from '../../tools/files/parts.ts';
-import type { ToolContext, ToolResult, WaitEnd } from '../../tools/types.ts';
+import { facts, wordsOnly } from '../../tools/files/parts.ts';
+import type { ActionFacts, ToolContext, ToolResult, WaitEnd } from '../../tools/types.ts';
 import type { PeerAnswer } from './peer-block.ts';
 import { answerOf, labelsOfRun, resultOfAnswer } from './answer.ts';
 import { cycle, modeBelow, requireBot, requireRoom, requireTop } from './limits.ts';
@@ -27,6 +27,10 @@ export interface ConsultArgs {
   disclose?: string[];
   timeoutSeconds?: number;
 }
+const textOf = ({ question, disclose = [] }: ConsultArgs): string =>
+  disclose.length === 0
+    ? question
+    : `${question}\n\nWhat they tell you with it:\n${disclose.map((d) => `- ${d}`).join('\n')}`;
 const SECONDS = 120;
 /** The other run is ended first, and its end is what the caller waits for. This is for when nobody ended it. */
 const GRACE_MS = 10_000;
@@ -37,6 +41,21 @@ export class Consult {
 
   constructor(p: DelegationParts) {
     this.#p = p;
+  }
+
+  /** The owner is asked only when it tells the other bot something sensitive (R-526), and not of what could not be done. */
+  async facts(a: ConsultArgs, ctx: ToolContext): Promise<ActionFacts> {
+    const p = this.#p;
+    const [text, to] = [textOf(a), { bot: a.bot, space: ctx.space }];
+    const before = p.store().readTx((r) => {
+      const run = callerOf(r, ctx);
+      if (!p.telling.tells(r, run, to, text)) return null;
+      this.#check(r, a, run.bot, run.space);
+      return { labels: labelsOfCaller(r, run), space: run.space };
+    });
+    if (before === null) return wordsOnly(a);
+    await requireModel(p, { role: 'talk', bot: a.bot, ...before });
+    return p.telling.asks(ctx, to, text);
   }
 
   async begin(a: ConsultArgs, ctx: ToolContext): Promise<ToolResult> {
@@ -51,6 +70,8 @@ export class Consult {
       const run = callerOf(t, ctx);
       requireTop(run);
       this.#check(t, a, run.bot, run.space);
+      const text = textOf(a);
+      p.telling.requireAsked(t, ctx, { from: run, to: { bot: a.bot, space: run.space }, text });
       requireRoom(t, run);
       const budgetMicro = sliceOf(t, p.linked(), run.id);
       const now = p.clock.now();
@@ -67,8 +88,6 @@ export class Consult {
         ...{ mode: modeBelow(t, run.mode, a.bot), attended: run.attended, budgetMicro, deadlineAt },
         ...{ answers: 'call', ...(requestRef === null ? {} : { requestRef }) },
       });
-      const told = (a.disclose ?? []).map((d) => `- ${d}`).join('\n');
-      const text = told === '' ? a.question : `${a.question}\n\nWhat they tell you with it:\n${told}`;
       say(p, t, { threadId, runId, text, origin });
       const asked = `Asked ${nameOfBot(p, t, a.bot)}: ${text}`;
       say(p, t, { threadId: run.threadId, runId, text: asked, origin });

@@ -4,14 +4,14 @@ import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
 import { noteUnchecked } from './health.ts';
 import { LEASE_MS } from './lease.ts';
-import { isBelow, timeUp } from './links.ts';
+import { RESTORE, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
 import { ALL_READ, endRun, endWork } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
-import { stopMessage } from './stop-words.ts';
+import { stopMessage, stoppedAllSince } from './stop-words.ts';
 
 /** Found at work this often, a run is what brings the daemon down. */
 const MAX_RECOVERIES = 3;
@@ -56,7 +56,10 @@ export function recover(e: Engine, t: Tx): Recovered {
 function stoppedBy(t: Tx, run: Run): string | null {
   if (stopMessage(t, run.id, run.threadId) !== null) return 'stop_word';
   const above = isBelow(run) && run.parentId !== undefined ? readRun(t, run.parentId) : null;
-  return above !== null && stopMessage(t, above.id, above.threadId) !== null ? 'parent' : null;
+  if (above === null) return null;
+  const isStopped =
+    stopMessage(t, above.id, above.threadId) !== null || stoppedAllSince(t, above.threadId, run.createdAt);
+  return isStopped ? 'parent' : null;
 }
 
 /** The active runs one after the other, each as it is when its turn comes: what was done to another may have ended it. */
@@ -121,6 +124,6 @@ export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: s
   e.budget.settleLeft(t);
   t.prepare('DELETE FROM leases').run();
   for (const run of runsWhere(t, "state IN ('queued', 'running', 'needs_owner')"))
-    endRun(e, t, run, { state: 'failed', reason: 'restore', readTo: ALL_READ });
+    endRun(e, t, run, { state: 'failed', reason: RESTORE, readTo: ALL_READ });
   return { expired: waiting.length, unconfirmed: inFlight.map((a) => a.id) };
 }

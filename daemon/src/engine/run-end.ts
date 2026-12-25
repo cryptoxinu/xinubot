@@ -1,7 +1,7 @@
 import type { Tx } from '../store/index.ts';
 import { becomesOwners } from '../store/messages.ts';
 import type { Engine } from './engine.ts';
-import { DEADLINE, isNews } from './links.ts';
+import { hearsOwner, isNews, isSilent } from './links.ts';
 import { byOwner, linkHooks, sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isActive, runsWhere } from './rows.ts';
 import { type EndState, type StoredInput, moveRun, pushInput, storedInputs } from './run-states.ts';
@@ -64,9 +64,20 @@ export function endRun(e: Engine, t: Tx, run: Run, end: End): Run {
 
 /**
  * Marks as read what the owner had written up to that event. What came later stays for the next run; true when there is
- * some. So a run that fails before it reads anything does not start again for ever.
+ * some. So a run that fails before it reads anything does not start again for ever. A run that does not hear the owner
+ * leaves everything.
  */
 function readUpTo(t: Tx, run: Run, seq: number): boolean {
+  if (hearsOwner(run)) markRead(t, run, seq);
+  return (
+    t
+      .prepare(
+        "SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1",
+      )
+      .get([run.threadId]) !== undefined
+  );
+}
+function markRead(t: Tx, run: Run, seq: number): void {
   const later = t
     .prepare(
       `SELECT json_extract(payload, '$.message.id') AS id FROM events
@@ -79,13 +90,6 @@ function readUpTo(t: Tx, run: Run, seq: number): boolean {
     `UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL
        AND id NOT IN (SELECT value FROM json_each(?))`,
   ).run([run.id, run.threadId, JSON.stringify(later)]);
-  return (
-    t
-      .prepare(
-        "SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1",
-      )
-      .get([run.threadId]) !== undefined
-  );
 }
 
 function queueNext(e: Engine, t: Tx, run: Run): void {
@@ -106,10 +110,6 @@ function queueNext(e: Engine, t: Tx, run: Run): void {
 const isWell = (run: Run): boolean => run.state === 'succeeded' || run.state === 'nothing_to_do';
 const isNewsOf = (t: Tx, i: StoredInput): boolean =>
   i.kind === 'task' || (i.kind === 'child' && findRun(t, i.runId)?.link !== undefined);
-
-/** Stopped, by the owner or with the run above, or taken back by a restore: there is nothing to go on with. */
-const isSilent = (run: Run): boolean =>
-  (run.state === 'cancelled' && run.stateReason !== DEADLINE) || run.stateReason === 'restore';
 
 /** The run above hears of the end, unless a call of its own waits for it. */
 function tellAbove(e: Engine, t: Tx, run: Run): void {
@@ -138,6 +138,8 @@ export function tellThread(e: Engine, t: Tx, about: Run, input: StoredInput): vo
   }
   const thread = t.prepare('SELECT archived_at FROM threads WHERE id = ?').get([now.threadId]);
   if (thread?.['archived_at'] !== null) return;
+  // A bot that was put away, or has left the space, is not woken by what it had begun there.
+  if (linkHooks()?.works(t, now) === false) return;
   const id = e.newId('run');
   t.prepare(
     `INSERT INTO runs (id, root_id, parent_id, thread_id, bot, space, source, mode, attended, state, model, lane,

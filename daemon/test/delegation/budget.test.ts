@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { delegationLab, handoff, slowly, spawn } from '../support/delegation-lab.ts';
+import { type DelegationTest, delegationLab, handoff, slowly, spawn } from '../support/delegation-lab.ts';
 import { ofTree, spent } from '../../src/engine/usage.ts';
 import { calls, says } from '../support/loop-lab.ts';
 
+/** A part of the daemon that says how much; no model does. */
+function gives(
+  x: DelegationTest,
+  budgetMicro: number,
+  isMeant: (title: string) => boolean = () => true,
+): void {
+  const { spawn: port, handoff: task } = x.port('delegation');
+  const [begin, run] = [port.begin.bind(port), task.run.bind(task)];
+  port.begin = (a, ctx) => begin(isMeant(a.title) ? { ...a, budgetMicro } : a, ctx);
+  task.run = (a, ctx) => run(isMeant(a.title ?? '') ? { ...a, budgetMicro } : a, ctx);
+}
 const look = (n: number) => calls({ name: 'memory', args: { op: 'search', query: `number ${n}` } });
 
 test('budget.slices: a part gets a quarter of what is left, at most half, and gives back what it has not used', async (t) => {
   const x = await delegationLab(t);
-  x.plays(
-    'primary',
-    spawn('A', ['memory']),
-    spawn('B', ['memory'], { budgetMicro: 90_000_000 }),
-    says('Two.'),
-  );
+  gives(x, 90_000_000, (title) => title === 'B');
+  x.plays('primary', spawn('A', ['memory']), spawn('B', ['memory']), says('Two.'));
   x.plays('primary/child', slowly(1_000, says('A.')), slowly(1_000, says('B.')));
   const root = await x.talk(x.chat(), 'Split it.');
   const [a, b] = x.runs("link = 'spawn'");
@@ -29,10 +36,11 @@ test('budget.slices: a part gets a quarter of what is left, at most half, and gi
 
 test('budget.slices: with two children the tree never passes the limit of its root, whoever asks for how much', async (t) => {
   const x = await delegationLab(t);
+  gives(x, 90_000_000);
   for (const cents of [12, 20, 35]) {
     x.forget();
     x.limit('run', cents / 100);
-    const most = (n: number) => spawn(`Part ${n}`, ['memory'], { budgetMicro: 90_000_000, tier: 'primary' });
+    const most = (n: number) => spawn(`Part ${n}`, ['memory'], { tier: 'primary' });
     x.plays(
       'primary',
       most(1),
@@ -57,12 +65,8 @@ test('budget.slices: with two children the tree never passes the limit of its ro
 
 test('budget.slices: a task has money of its own, and it counts as work that nobody watches', async (t) => {
   const x = await delegationLab(t);
-  x.plays(
-    'primary',
-    handoff('research', { body: 'Do it.', budgetMicro: 40_000 }),
-    says('Given.'),
-    says('So.'),
-  );
+  gives(x, 40_000, (title) => title === 'Small');
+  x.plays('primary', handoff('research', { title: 'Small', body: 'Do it.' }), says('Given.'), says('So.'));
   x.plays('research/task', ...Array.from({ length: 20 }, (_, i) => look(i)), says('Done.'));
   const root = await x.talk(x.chat(), 'Give it away.');
   await x.quiet();

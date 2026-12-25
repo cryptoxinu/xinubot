@@ -92,6 +92,18 @@ test('limits.depth_and_cycle: no bot asks itself, one of another space or one th
   assert.match(got[11] ?? '', /^policy_blocked: .*\(reason cycle\)/);
 });
 
+test('limits.names: a bot that does not exist brings the names of its own space, and none of another one', async (t) => {
+  const x = await delegationLab(t, { bots: { research: ['work'], lawyer: ['personal'] } });
+  const ask = (more: JsonObject) => handoff('nobody', { body: 'Do it.', ...more });
+  x.plays('research', ask({ space: 'personal' }), ask({}), says('So.'));
+  const id = await x.talk(x.chat({ bot: 'research' }), 'Give it away.');
+  const [there, here] = (await x.results(id)).map((r) => r.text);
+  assert.match(there ?? '', /^invalid_argument: there is no bot nobody in personal/);
+  assert.doesNotMatch(there ?? '', /lawyer|primary/);
+  assert.match(here ?? '', /^invalid_argument: there is no bot nobody; here are: .*research/);
+  assert.doesNotMatch(here ?? '', /lawyer/);
+});
+
 test('limits.children: ten at once give two, a place comes back, and the seventh of a root is refused for good', async (t) => {
   const x = await delegationLab(t);
   const one = (n: number) => ({

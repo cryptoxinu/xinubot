@@ -6,13 +6,28 @@ import type { Run } from './types.ts';
 // for it. `rootId` says whose work it is: whose money it spends, and with whom it ends. A hand-off has the first of
 // another bot and the second of its own.
 
-const ACTIVE_STATES = ACTIVE.map((s) => `'${s}'`).join(', ');
+export const ACTIVE_STATES = ACTIVE.map((s) => `'${s}'`).join(', ');
 
 /** Why a run below another one ends when its time is over: it was given a part of the time and used it up. */
 export const DEADLINE = 'deadline';
 /** How a run ends whose time is over. */
 export const timeUp = (run: Pick<Run, 'link'>): { state: 'cancelled' | 'failed'; reason: string } =>
   isBelow(run) ? { state: 'cancelled', reason: DEADLINE } : { state: 'failed', reason: 'timeout' };
+
+/** Why a run ended whose owner said that it should: one of these, or the device on which they said it. */
+const STOPS = /^(owner|pause|parent|held|sender|stop_word|dev_.*)$/;
+/**
+ * The one rule for "this was stopped": by the owner, by a pause or with the work that it belongs to, also when an effect
+ * of it is still in doubt. One whose own time was over was not stopped by anybody.
+ */
+export const wasStopped = (r: { state: unknown; reason: unknown }): boolean =>
+  (r.state === 'cancelled' && r.reason !== DEADLINE) ||
+  (r.state === 'outcome_unknown' && STOPS.test(String(r.reason)));
+/** What a restore has taken back: it is over, and nothing of it begins again by itself. */
+export const RESTORE = 'restore';
+/** Stopped, or taken back by a restore: there is nothing to go on with, so nobody is woken for it. */
+export const isSilent = ({ state, stateReason }: Pick<Run, 'state' | 'stateReason'>): boolean =>
+  stateReason === RESTORE || wasStopped({ state, reason: stateReason });
 
 /** A question to a bot or a child: it answers the run above it, and nobody asks the owner on its behalf. */
 export const isBelow = (run: Pick<Run, 'link'>): boolean => run.link === 'consult' || run.link === 'spawn';
@@ -26,6 +41,11 @@ export const isNews = (run: Pick<Run, 'link'>): boolean => run.link === 'result'
  */
 export const depthOf = (run: Pick<Run, 'link' | 'parentId'>): 0 | 1 =>
   run.parentId === undefined || run.link === 'result' ? 0 : 1;
+/**
+ * Whether what the owner writes in its thread is for this run. One that another run began has the depth, the money and the
+ * limits of that work, so it leaves their words to the next run, which is theirs.
+ */
+export const hearsOwner = (run: Pick<Run, 'link' | 'parentId'>): boolean => depthOf(run) === 0;
 
 /**
  * The runs that end with this one and have not ended yet. With a run that began the work, or tells of it, ends all of its
@@ -44,14 +64,12 @@ export function isUnderWay(r: Reader, runId: string): boolean {
   const run = findRun(r, runId);
   return run !== null && (ACTIVE.includes(run.state) || endsWith(r, run).length > 0);
 }
-/** The ended run of this thread that has left a child at work, the newest first. */
-export function leftAtWork(r: Reader, threadId: string): Run | null {
-  return (
-    runsWhere(
-      r,
-      `thread_id = ? AND id IN (SELECT parent_id FROM runs WHERE link IN ('consult', 'spawn') AND state IN (${ACTIVE_STATES}))`,
-      [threadId],
-    ).at(-1) ?? null
+/** The runs of this thread that have a child at work, the newest last (R-524). */
+export function leftAtWork(r: Reader, threadId: string): Run[] {
+  return runsWhere(
+    r,
+    `thread_id = ? AND id IN (SELECT parent_id FROM runs WHERE link IN ('consult', 'spawn') AND state IN (${ACTIVE_STATES}))`,
+    [threadId],
   );
 }
 

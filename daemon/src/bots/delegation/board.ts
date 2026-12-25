@@ -1,5 +1,5 @@
 import { putNotice } from '../../engine/health.ts';
-import { DEADLINE } from '../../engine/links.ts';
+import { ACTIVE_STATES, RESTORE, wasStopped } from '../../engine/links.ts';
 import type { LinkHooks } from '../../engine/registry.ts';
 import { type Reader, isActive, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
@@ -11,13 +11,20 @@ import { modeBelow } from './limits.ts';
 import { nameOfBot, say } from './links.ts';
 import type { DelegationParts } from './parts.ts';
 import { ANSWER_TOKENS, cutAtSentence } from './peer-block.ts';
-import { type Task, markedWith, runsFor, tasksWhere, without, writeTask } from './tasks.ts';
+import {
+  type Task,
+  MOST_ATTEMPTS,
+  isGivenUp,
+  markedWith,
+  runsFor,
+  tasksWhere,
+  without,
+  writeTask,
+} from './tasks.ts';
 
 FAULT: defineFaultPoints('delegation', ['before_claim', 'after_report']);
 
 const LEASE_MS = 15 * 60_000;
-/** So often a task may end without a result. After that it wakes nobody any more. */
-const MOST_ATTEMPTS = 2;
 const HANDED_ON = 'root_run_id IS NOT NULL';
 
 /**
@@ -54,7 +61,9 @@ export class Board implements LinkHooks {
     // One that never began has claimed nothing.
     if (task.claimedBy !== run.id && task.state !== 'open') return;
     const { state, stateReason } = run;
-    const broke = state === 'failed' || (state === 'cancelled' && stateReason === DEADLINE);
+    if (stateReason === RESTORE) return this.#takenBack(t, task, run);
+    const stopped = wasStopped({ state, reason: stateReason });
+    const broke = state === 'failed' || (state === 'cancelled' && !stopped);
     if (broke && task.state !== 'done') return this.#lapsed(t, task, run);
     // Also one that the bot itself has marked as done before it ended.
     const well = state === 'succeeded' || state === 'nothing_to_do';
@@ -69,7 +78,45 @@ export class Board implements LinkHooks {
     );
     writeTask(t, over);
     FAULT: fault('after_report');
-    this.#report(t, over, state === 'cancelled');
+    this.#report(t, over, stopped);
+  }
+
+  /** The backup knows nothing of what was done for it since, so nothing of it begins again by itself. */
+  #takenBack(t: Tx, task: Task, run: Run): void {
+    const over: Task = {
+      ...without(task, 'leaseUntil'),
+      ...{ state: 'cancelled', body: { ...task.body, report: { state: RESTORE, runId: run.id, text: '' } } },
+    };
+    writeTask(t, over);
+    this.tellState(t, over);
+  }
+
+  works(r: Reader, run: Pick<Run, 'bot' | 'space'>): boolean {
+    const bot = this.#p.roster().find(r, run.bot);
+    return bot?.state === 'active' && bot.rights.spaces.includes(run.space);
+  }
+
+  /** What was handed on goes on by itself, so "stop" does not end it (R-524). The owner is told what that is. */
+  stopped(t: Tx, threadId: string): void {
+    const left = tasksWhere(
+      t,
+      `state IN ('open', 'claimed') AND ${HANDED_ON} AND EXISTS (SELECT 1 FROM runs r JOIN runs p ON p.id = r.parent_id
+         WHERE r.thread_id = tasks.thread_id AND r.link = 'handoff' AND r.state IN (${ACTIVE_STATES}) AND p.thread_id = ?)
+       ORDER BY created_at, id`,
+      [threadId],
+    ).map((k) => `${JSON.stringify(k.title)} with ${this.#receiver(t, k)}`);
+    if (left.length === 0) return;
+    const ends = left.length === 1 ? 'Say so if it is to end too.' : 'Say so if any of them is to end too.';
+    this.#line(t, threadId, `Stopped. This goes on: ${left.join(', ')}. ${ends}`);
+  }
+  #receiver(r: Reader, { toBot }: Task): string {
+    return toBot === undefined ? 'another bot' : nameOfBot(this.#p, r, toBot);
+  }
+  #line(t: Tx, threadId: string, text: string): void {
+    t.putMessage({
+      ...{ role: 'system', source: 'system', origin: 'system', threadId },
+      blocks: [{ type: 'text', text }],
+    });
   }
 
   /** The task that woke this run. Each has a thread of its own. */
@@ -90,6 +137,7 @@ export class Board implements LinkHooks {
 
   /** A run took it and did not come to an end. Once more it is tried by itself, and then the owner hears of it. */
   #lapsed(t: Tx, task: Task, run: Run | null): void {
+    if (run?.stateReason === RESTORE) return this.#takenBack(t, task, run);
     const attempts = task.body.attempts + 1;
     const open: Task = {
       ...without(task, 'leaseUntil', 'claimedBy'),
@@ -102,11 +150,12 @@ export class Board implements LinkHooks {
     const who = marked.toBot === undefined ? 'A bot' : nameOfBot(this.#p, t, marked.toBot);
     putNotice(t, {
       ...{ code: 'task_stuck', labels: marked.labels },
-      text: `${who} could not finish "${marked.title}" and has tried twice. It is not tried again by itself.`,
+      text: `${who} could not finish "${marked.title}" and has tried twice. It is not tried again by itself. Tell ${who} to try again, or end the task.`,
       ...(sender === null || sender.space !== marked.space
         ? threadOf(marked)
         : { threadId: sender.threadId }),
     });
+    this.tellState(t, marked, sender);
   }
 
   /** Lets the receiving bot begin with a task, once for each attempt. */
@@ -131,22 +180,18 @@ export class Board implements LinkHooks {
   #report(t: Tx, task: Task, stopped: boolean): void {
     const sender = this.#sender(t, task);
     if (sender === null) return;
-    if (sender.space === task.space && !stopped)
+    if (sender.space === task.space && !stopped && this.works(t, sender))
       return this.#p.linked().tell(t, sender.id, { kind: 'task', taskId: task.id });
     this.tellState(t, task, sender);
   }
   /** One line of code in the thread of the bot that handed it on. */
   tellState(t: Tx, task: Task, sender = this.#sender(t, task)): void {
     if (sender === null) return;
-    const who = task.toBot === undefined ? 'the other bot' : nameOfBot(this.#p, t, task.toBot);
-    const how =
-      task.state === 'done'
-        ? 'is done'
-        : `has ended: ${task.body.report?.state.replaceAll('_', ' ') ?? 'cancelled'}`;
-    t.putMessage({
-      ...{ role: 'system', source: 'system', origin: 'system', threadId: sender.threadId },
-      blocks: [{ type: 'text', text: `"${task.title}", given to ${who}, ${how}.` }],
-    });
+    this.#line(
+      t,
+      sender.threadId,
+      `${JSON.stringify(task.title)}, given to ${this.#receiver(t, task)}, ${howItIs(task)}.`,
+    );
   }
 
   // -- Leases
@@ -175,8 +220,11 @@ export class Board implements LinkHooks {
   wakeOpen(): void {
     this.#p.store().tx((t) => {
       for (const task of tasksWhere(t, `state = 'open' AND ${HANDED_ON}`)) {
-        if (task.body.attempts >= MOST_ATTEMPTS || task.body.text === '') continue;
-        if (!runsFor(t, task).some((r) => isActive(r.state))) this.wake(t, task);
+        if (isGivenUp(task) || task.body.text === '') continue;
+        const runs = runsFor(t, task);
+        const last = runs.at(-1);
+        if (last?.stateReason === RESTORE) this.#takenBack(t, task, last);
+        else if (!runs.some((r) => isActive(r.state))) this.wake(t, task);
       }
     });
   }
@@ -192,6 +240,12 @@ export class Board implements LinkHooks {
   }
 }
 
+function howItIs({ state, body }: Task): string {
+  if (state === 'done') return 'is done';
+  if (state === 'open') return 'was not finished in two tries. It is still open';
+  if (body.report?.state === RESTORE) return 'has ended with the restore of a backup';
+  return `has ended: ${body.report?.state.replaceAll('_', ' ') ?? 'cancelled'}`;
+}
 /** Nobody is told: nothing has changed for anybody but the clock. */
 function renew(t: Tx, task: Task, until: number): void {
   t.prepare('UPDATE tasks SET lease_until = ? WHERE id = ?').run([until, task.id]);

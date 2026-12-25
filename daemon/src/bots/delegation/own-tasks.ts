@@ -1,5 +1,5 @@
 import type { JsonObject, Labels, TaskRecord } from '@xinu/proto';
-import { type Reader, isActive } from '../../engine/rows.ts';
+import { type Reader, findRun, isActive } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { primaryOf } from '../../policy/settings.ts';
@@ -15,6 +15,7 @@ import type { DelegationParts } from './parts.ts';
 import {
   type Task,
   findTask,
+  isGivenUp,
   isHandedOn,
   markedWith,
   runsFor,
@@ -110,10 +111,16 @@ export class OwnTasks {
       if (isHandedOn(task) && task.fromBot === run.bot && !this.#holds(task, run)) {
         if (state !== 'cancelled' || note !== undefined)
           throw new XinuError('conflict', 'you gave this task away, so you can only cancel it');
+        if (givenIn(t, task) !== run.threadId)
+          throw new XinuError(
+            'conflict',
+            'this task was given away in another chat, so it is ended there or by the owner',
+          );
         ends = true;
         return told(this.#cancel.in(t, taskId, 'sender'));
       }
-      if (isHandedOn(task)) this.#requireClaim(task, run, state);
+      if (isHandedOn(task) && !isGivenUpTo(task, run)) this.#requireClaim(task, run, state);
+      else if (isHandedOn(task) && state !== undefined && state !== 'done') throw notTheSender();
       const labels = labelsOfCaller(t, run);
       const next: Task = markedWith(
         {
@@ -145,14 +152,23 @@ export class OwnTasks {
   #requireClaim(task: Task, run: Run, state: TaskChange['state']): void {
     if (!this.#holds(task, run) || task.state !== 'claimed')
       throw new XinuError('conflict', 'this run does not hold the task, so it changes nothing in it');
-    if (state === 'open' || state === 'cancelled')
-      throw new XinuError(
-        'policy_blocked',
-        'whoever gave you the task ends it; say in your last message what is missing',
-        { reason: 'not_the_sender' },
-      );
+    if (state === 'open' || state === 'cancelled') throw notTheSender();
   }
 }
+const notTheSender = (): XinuError =>
+  new XinuError(
+    'policy_blocked',
+    'whoever gave you the task ends it; say in your last message what is missing',
+    { reason: 'not_the_sender' },
+  );
+/** The chat of the run that handed it on (R-524). */
+function givenIn(r: Reader, task: Task): string | undefined {
+  const by = runsFor(r, task)[0]?.parentId;
+  return by === undefined ? undefined : findRun(r, by)?.threadId;
+}
+/** Nobody tries it any more by itself, and now the owner has written to its bot in its own thread. */
+const isGivenUpTo = (task: Task, run: Run): boolean =>
+  isGivenUp(task) && run.source === 'owner' && task.toBot === run.bot && task.threadId === run.threadId;
 
 /** A bot sees what it gave, has or holds. The primary one can ask for all of the space. */
 function sees(r: Reader, run: Run, k: Task, mine: boolean): boolean {

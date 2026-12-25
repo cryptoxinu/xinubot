@@ -1,4 +1,5 @@
 import type { Spawn, SpawnArgs } from '../../bots/delegation/spawn.ts';
+import { wordsOnly } from '../files/parts.ts';
 import type { Tool } from '../types.ts';
 
 const TEXT = { type: 'string', pattern: '\\S' };
@@ -18,7 +19,7 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
   return {
     name: 'spawn_task',
     description:
-      'Work on the side, for more than a few steps (or task.handoff to the bot whose job it is). Then say in one sentence what started and end; the result comes by itself.',
+      'Work on the side, for more than a few steps (or task.handoff to the right bot). It sees only instructions; sensitive things for another bot need a yes. tools: "<tool>" or "<tool>.<operation>". Say in one sentence what started and end; the result comes by itself.',
     load: 'always',
     operations: {
       spawn: {
@@ -30,7 +31,6 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
             bot: TEXT,
             tier: { type: 'string', enum: ['background', 'primary'] },
             deadlineSeconds: { type: 'integer', minimum: 30, maximum: 3_600 },
-            budgetMicro: { type: 'integer', minimum: 1 },
           },
           ['title', 'instructions', 'tools'],
         ),
@@ -42,6 +42,11 @@ export function spawnTaskTool(spawn: () => Spawn): Tool {
         ...{ effect: 'internal_write', labels: 'per_result' },
       },
       stop: { schema: object(CHILD, ['childRunId']), effect: 'internal_write', labels: 'per_result' },
+    },
+    async facts(op, args, ctx) {
+      if (op === 'spawn') return spawn().facts(args as SpawnArgs, ctx);
+      if (op === 'message') return spawn().messageFacts(args as { childRunId: string; text: string }, ctx);
+      return wordsOnly(args);
     },
     async run(op, args, ctx) {
       if (op === 'spawn') return spawn().begin(args as SpawnArgs, ctx);

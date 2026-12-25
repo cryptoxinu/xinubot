@@ -8,7 +8,7 @@ export function consultBotTool(consult: () => Consult): Tool {
   return {
     name: 'consult_bot',
     description:
-      'Ask another bot here and wait. It sees only question and disclose. When dated facts differ, use the newer and say so.',
+      "Ask another bot and wait. It sees only question and disclose; sensitive things need the owner's yes. When dated facts differ, use the newer and say so.",
     load: 'always',
     operations: {
       consult: {
@@ -28,6 +28,7 @@ export function consultBotTool(consult: () => Consult): Tool {
         maxChars: 20_000,
       },
     },
+    facts: (_, args, ctx) => consult().facts(args as ConsultArgs, ctx),
     run: (_, args, ctx) => consult().begin(args as ConsultArgs, ctx),
     resume: (_, args, ctx, end) => consult().end(args as ConsultArgs, ctx, end),
     summary: () => 'Asking another bot',

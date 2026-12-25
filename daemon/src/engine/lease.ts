@@ -4,7 +4,7 @@ import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
-import { isBelow, timeUp } from './links.ts';
+import { hearsOwner, isBelow, timeUp } from './links.ts';
 import { automationGate, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
@@ -168,17 +168,24 @@ export class Workers {
   }
 
   /**
-   * Back to work under a new generation. The time it waited does not count against its deadline, unless a run above it
-   * counts on it.
+   * Back to work under a new generation. The time it waited does not count against its deadline. Of a run that another
+   * one counts on it does, but for the wait for an approval once that one has ended (R-525).
    */
   #goOn(t: Tx, run: Run): Run {
-    const since = t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([run.id])?.['waiting_since'];
-    const waited = typeof since === 'number' ? this.#e.clock.now() - since : 0;
+    const row = t
+      .prepare(
+        `SELECT r.waiting_since, p.ended_at FROM runs r LEFT JOIN runs p ON p.id = r.parent_id WHERE r.id = ?`,
+      )
+      .get([run.id]);
+    const [since, ended] = [row?.['waiting_since'], row?.['ended_at']];
+    const alone = run.needs === 'approval' && typeof ended === 'number' ? ended : Infinity;
+    const from = typeof since !== 'number' ? Infinity : isBelow(run) ? Math.max(since, alone) : since;
+    const waited = Math.max(0, this.#e.clock.now() - from);
     return moveRun(t, run, 'running', {
       set: {
         ...this.#lease(run.generation + 1),
         ...{ wait_ref: null, wait_until: null, waiting_since: null },
-        ...(run.deadlineAt === undefined || isBelow(run) ? {} : { deadline_at: run.deadlineAt + waited }),
+        ...(run.deadlineAt === undefined ? {} : { deadline_at: run.deadlineAt + waited }),
       },
     });
   }
@@ -489,15 +496,20 @@ const nextStep = (t: Pick<Tx, 'prepare'>, runId: string): number =>
 /** What the run has not read yet, oldest first, and marks it read. */
 function takeInputs(t: Tx, runId: string): InputEvent[] {
   const run = readRun(t, runId);
-  const messages = t
-    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id")
-    .all([run.threadId])
-    .map((r) => String(r['id']));
-  t.prepare("UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL").run([
-    ...[runId, run.threadId],
-  ]);
+  const messages = hearsOwner(run) ? takeMessages(t, run) : [];
   const others = storedInputs(t, runId).filter(forWorker);
   writeInputs(t, runId, []);
   t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
   return [...others, ...messages.map((messageId) => ({ kind: 'owner_message' as const, messageId }))];
+}
+
+function takeMessages(t: Tx, run: Run): string[] {
+  const ids = t
+    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id")
+    .all([run.threadId])
+    .map((r) => String(r['id']));
+  t.prepare("UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL").run([
+    ...[run.id, run.threadId],
+  ]);
+  return ids;
 }

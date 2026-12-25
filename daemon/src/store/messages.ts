@@ -207,12 +207,22 @@ function openThread(o: Open, id: string): void {
   if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
 }
 
-/** The run that will read what the owner has sent: the one that is there, else a new one. */
+/**
+ * One that another run began, but for the news of a child: it leaves the words of the owner to the next run. The same rule
+ * for the engine is `hearsOwner`.
+ */
+const FOREIGN = "(parent_id IS NOT NULL AND link IS NOT 'result')";
+/**
+ * The run that will read what the owner has sent: the one that is there, else a new one. Beside one at work that does not
+ * hear them the next one waits already, so that they are told which one answers. Behind one that has not begun there is no
+ * place for a second, and its end makes the next.
+ */
 export function runFor(o: Open, threadId: string): string {
   const thread = o.db.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]) ?? {};
   const there = o.db
     .prepare(
       `SELECT id, state FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')
+         AND (state = 'queued' OR NOT ${FOREIGN})
        ORDER BY state = 'queued' LIMIT 1`,
     )
     .get([threadId]);

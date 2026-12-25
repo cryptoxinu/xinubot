@@ -133,6 +133,7 @@ export function wordsFor(
       `${nameOf(a.tool)}: ${nameOf(a.operation)}.`,
       ...givenBy(r, a),
       ...crossingOf(a.target),
+      ...tellingOf(a.target),
       ...peopleIn(receivers),
       ...(o.text === null ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
@@ -162,6 +163,12 @@ function crossingOf(target: JsonObject): string[] {
   const to = typeof bot === 'string' ? ` to ${nameOf(bot)}` : '';
   return [`This goes from ${named(fromSpace)}${to} in ${named(space)}.`];
 }
+
+/** Of words for a bot that hold something it may not know yet (R-526). */
+const tellingOf = ({ tells, bot }: JsonObject): string[] =>
+  tells === true && typeof bot === 'string'
+    ? [`This tells ${nameOf(bot)} something sensitive that it has not been told.`]
+    : [];
 
 /** What a run has read from outside, for every card that asks the owner for a yes. Empty when there is nothing. */
 export function taintIn(

@@ -40,10 +40,14 @@ interface Parcel {
   text: string;
   forwarded: Forwarded | null;
   existing: Task | null;
+  /** They stay in their space: what the other one needs stands in the text, which the owner sees. */
+  notes: Task['body']['notes'];
   labels: Labels;
   origin: Task['origin'];
   /** Something other than the owner's own words goes from one space to another. */
   crosses: boolean;
+  /** Something sensitive that the other bot has not been told (R-526). */
+  tells: boolean;
 }
 
 /** Work goes on with another bot, in a run and a thread of its own (rules 7, 13, 15, 27, 42). */
@@ -54,14 +58,17 @@ export class Handoff {
     this.#p = p;
   }
 
-  /** What the owner is asked about when it crosses: both spaces by name, and the whole text (SEC-029). */
+  /** What the owner is asked about when it crosses or tells: both spaces by name, and the whole text (SEC-029, R-526). */
   async facts(a: HandoffArgs, ctx: ToolContext): Promise<ActionFacts> {
     const { parcel, run } = this.#read((r) => ({ parcel: this.#pack(r, a, ctx), run: callerOf(r, ctx) }));
     // Before the owner is asked about something that could not be done.
     await requireModel(this.#p, { role: 'talk', bot: a.bot, space: parcel.space, labels: parcel.labels });
+    const target = targetOf(a.bot, run.space, parcel);
+    if (parcel.tells)
+      return this.#p.telling.asks(ctx, { bot: a.bot, space: parcel.space }, wholeOf(parcel), target);
     return {
       ...{ subject: null, risks: [], account: null, machine: 'host' },
-      target: targetOf(a.bot, run.space, parcel),
+      target,
       payload: payloadOf(parcel),
     };
   }
@@ -77,7 +84,7 @@ export class Handoff {
       const run = callerOf(t, ctx);
       requireTop(run);
       const parcel = this.#pack(t, a, ctx);
-      if (parcel.crosses) requireSame(parcel, ctx);
+      if (parcel.crosses || parcel.tells) requireSame(parcel, ctx);
       requireTaskRoom(t, run);
       const { forwarded, existing, title, text } = parcel;
       const mode = modeBelow(t, run.mode, a.bot);
@@ -90,7 +97,7 @@ export class Handoff {
         ...{ origin: parcel.origin, labels: parcel.labels, rootRunId: run.rootId },
         ...{ fromBot: run.bot, toBot: a.bot, threadId, createdAt: existing?.createdAt ?? p.clock.now() },
         body: {
-          ...{ v: 1, text, attempts: 0, notes: existing?.body.notes ?? [] },
+          ...{ v: 1, text, attempts: 0, notes: parcel.notes },
           ...(a.budgetMicro === undefined ? {} : { budgetMicro: a.budgetMicro }),
           ...(forwarded === null ? {} : { forwardedMessageId: forwarded.id }),
           ...(requestRef === undefined ? {} : { requestRef }),
@@ -121,7 +128,7 @@ export class Handoff {
       throw new XinuError('invalid_argument', 'say what it is about: body, taskId or forwardMessageId');
     if (a.bot === run.bot && space === run.space)
       throw cycle('a bot does not hand a thing to itself; do it, or start a run with spawn_task');
-    requireBot(r, this.#p.roster(), a.bot, space);
+    requireBot(r, this.#p.roster(), a.bot, space, run.space);
     const forwarded = a.forwardMessageId === undefined ? null : forwardedIn(r, run, a.forwardMessageId);
     const existing = a.taskId === undefined ? null : ownTask(r, run, a.taskId);
     const alone = forwarded !== null && existing === null && a.body === undefined && a.title === undefined;
@@ -129,15 +136,19 @@ export class Handoff {
     const named = a.title ?? existing?.title ?? (forwarded === null ? firstLine(text) : FORWARDED);
     const crossing = space !== run.space;
     // The owner's own words alone carry nothing of the talk in which they stood (rule 13).
-    const from = alone && forwarded.isPure ? NONE : labelsOfCaller(r, run);
+    const isPure = alone && forwarded.isPure;
+    const from = isPure ? NONE : labelsOfCaller(r, run);
+    const notes = crossing ? [] : (existing?.body.notes ?? []);
     const labels = unionLabels(
       unionLabels(from, forwarded?.labels ?? NONE),
       unionLabels(existing?.labels ?? NONE, { ...NONE, spaces: [space] }),
     );
+    const what = { title: named, text, notes, forwarded };
     return {
-      ...{ space, title: named, text, forwarded, existing, labels },
-      origin: alone && forwarded.isPure ? 'owner' : originOf(labels),
-      crosses: crossing && !(alone && forwarded.isPure),
+      ...{ ...what, space, existing, labels },
+      origin: isPure ? 'owner' : originOf(labels),
+      crosses: crossing && !isPure,
+      tells: !isPure && this.#p.telling.tells(r, run, { bot: a.bot, space }, wholeOf(what)),
     };
   }
 }
@@ -148,18 +159,28 @@ const targetOf = (bot: string, from: string, x: Parcel): JsonObject => ({
   ...(x.existing === null ? {} : { taskId: x.existing.id }),
   ...(x.forwarded === null ? {} : { forwardMessageId: x.forwarded.id }),
 });
-const wordsOf = (x: Parcel): string =>
+const wordsOf = (x: Pick<Parcel, 'text' | 'forwarded'>): string =>
   [x.text, ...(x.forwarded === null ? [] : [x.forwarded.text])].filter((s) => s !== '').join('\n\n');
-const payloadOf = (x: Parcel): Uint8Array =>
-  new TextEncoder().encode(JSON.stringify({ text: `${x.title}\n\n${wordsOf(x)}` }));
+const wholeOf = (x: Pick<Parcel, 'title' | 'text' | 'notes' | 'forwarded'>): string =>
+  [
+    ...[x.title, wordsOf(x)],
+    ...(x.notes.length === 0 ? [] : [`Notes:\n${x.notes.map((n) => `- ${n.text}`).join('\n')}`]),
+  ].join('\n\n');
+const payloadOf = (x: Parcel): Uint8Array => new TextEncoder().encode(JSON.stringify({ text: wholeOf(x) }));
 
-/** The owner has allowed these words for that space, and nothing that has come since. */
+/** The owner has allowed these words for that bot and that space, and nothing that has come since. */
 function requireSame(x: Parcel, { approved }: Pick<ToolContext, 'approved'>): void {
   if (approved === undefined)
-    throw new XinuError('policy_blocked', 'what goes to another space is asked about first', {
-      reason: 'crosses_spaces',
-    });
-  if (Buffer.compare(approved.payload, payloadOf(x)) !== 0 || approved.target['space'] !== x.space)
+    throw new XinuError(
+      'policy_blocked',
+      x.crosses
+        ? 'what goes to another space is asked about first'
+        : 'something sensitive is asked about first',
+      { reason: x.crosses ? 'crosses_spaces' : 'sensitive' },
+    );
+  const { space, tells } = approved.target;
+  const isSame = Buffer.compare(approved.payload, payloadOf(x)) === 0 && space === x.space;
+  if (!isSame || (x.tells && tells !== true))
     throw new XinuError('conflict', 'it has changed since it was allowed, so nothing was handed on');
 }
 

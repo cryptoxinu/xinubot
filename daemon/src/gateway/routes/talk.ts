@@ -85,8 +85,8 @@ export function mountTalk(p: Parts): void {
     },
     after(r, c) {
       const engine = h().port('engine');
-      if (!r.stops) engine.notify(r.threadId);
-      else if (engine.underWay(r.runId)) engine.cancel(r.runId, c.deviceId);
+      if (r.stops) engine.cancel(r.runId, c.deviceId);
+      else engine.notify(r.threadId);
     },
     present: (_, { messageId, runId, seq }) => ({ messageId, runId, seq }),
   });
@@ -108,7 +108,8 @@ export function mountTalk(p: Parts): void {
       const runId = params['id'] ?? '';
       const threadId = steered(t, runId, c.deviceId);
       const accepted = words.accept(t, c, { clientOpId: body.clientOpId, threadId }, taken);
-      const response = { ...accepted, runId, threadId, stops: false };
+      // One that another run began leaves it to the next run, which the client is then told of.
+      const response = { ...accepted, threadId, stops: false };
       return { status: 202, response, blind: isBlind(taken) };
     },
     after: (r) => h().port('engine').steer(r.runId, r.messageId),

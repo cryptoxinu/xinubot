@@ -46,19 +46,20 @@ export function requireTop(run: Pick<Run, 'link' | 'parentId'>): void {
     });
 }
 
-/** The bot that something is given to: at work, and in that space. */
-export function requireBot(r: Reader, roster: Roster, slug: string, space: string): Bot {
+/**
+ * The bot that something is given to: at work, and in that space. `own`: the space of the one that gives it. Who works in
+ * another one is not told.
+ */
+export function requireBot(r: Reader, roster: Roster, slug: string, space: string, own = space): Bot {
   const bot = roster.find(r, slug);
   if (bot === null) {
     const known = roster
       .all(r)
       .filter((b) => b.state === 'active' && b.rights.spaces.includes(space))
       .map((b) => b.slug);
-    throw new XinuError(
-      'invalid_argument',
-      `there is no bot ${/^[a-z0-9-]{1,64}$/.test(slug) ? slug : 'of that name'}; here are: ${known.join(', ')}`,
-      { field: 'bot' },
-    );
+    const named = /^[a-z0-9-]{1,64}$/.test(slug) ? slug : 'of that name';
+    const where = space === own ? `; here are: ${known.join(', ')}` : ` in ${space}`;
+    throw new XinuError('invalid_argument', `there is no bot ${named}${where}`, { field: 'bot' });
   }
   if (bot.state === 'archived')
     throw new XinuError('conflict', `${slug} is put away (reason archived)`, { reason: 'archived' });

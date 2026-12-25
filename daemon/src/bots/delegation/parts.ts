@@ -8,6 +8,7 @@ import type { IdPrefix } from '../../ids.ts';
 import type { Store } from '../../store/index.ts';
 import type { LabelStore, Tool } from '../../tools/types.ts';
 import type { Roster } from '../roster.ts';
+import { Telling } from './sensitive.ts';
 
 /**
  * The part of a task that the owner has taught, for a child of the run that follows it (L89b, R-376): its own part of the
@@ -39,6 +40,7 @@ export interface DelegationParts {
    */
   holdsBack: (runId: string, question: string) => Promise<boolean>;
   taskBlock: () => TaskBlock | null;
+  telling: Telling;
   /** The bytes of a blob, or null when it is gone. */
   blob: (sha256: string) => Buffer | null;
 }
@@ -53,7 +55,7 @@ export const partsOf = (h: Host, o: Pick<DelegationParts, 'newId' | 'blob'>): De
   pickModels: () => h.port('pickModels'),
   allowed: () => h.port('allowedChain'),
   taskBlock: () => h.optional('taskBlock'),
-  holdsBack: holdsBack(h),
+  ...{ holdsBack: holdsBack(h), telling: new Telling() },
 });
 
 const MOST_FOUND = 10;

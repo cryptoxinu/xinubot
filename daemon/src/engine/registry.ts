@@ -109,6 +109,10 @@ export interface LinkHooks {
   /** Null, or why a run that was handed a task may not start. */
   starts(t: Tx, run: Run): string | null;
   ended(t: Tx, run: Run): void;
+  /** Whether the bot of this run is at work, and in its space. */
+  works(t: Tx, run: Run): boolean;
+  /** The owner has said "stop" in this thread: tells them what goes on all the same. */
+  stopped(t: Tx, threadId: string): void;
 }
 const links = new Registry<'links', LinkHooks>('link hooks');
 export function setLinkHooks(h: LinkHooks): void {

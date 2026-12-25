@@ -21,9 +21,13 @@ export function expireDue(e: Engine): void {
   endOverdue(e, now);
 }
 
-/** What a run was given to begin and to wait in ends while it does not work, too: the one above it goes on without it. */
+/**
+ * What a run was given to begin and to wait in ends while it does not work, too: the one above it goes on without it. Once
+ * that one has ended nobody counts on it, and it waits for an approval as long as the card says (R-525).
+ */
 function endOverdue(e: Engine, now: number): void {
-  const still = "link IN ('consult', 'spawn') AND state IN ('queued', 'needs_owner')";
+  const still = `link IN ('consult', 'spawn') AND (state = 'queued' OR state = 'needs_owner' AND NOT (needs = 'approval'
+    AND EXISTS (SELECT 1 FROM runs p WHERE p.id = runs.parent_id AND p.ended_at IS NOT NULL)))`;
   for (const { id } of e.store.readTx((r) => runsWhere(r, `${still} AND deadline_at <= ?`, [now])))
     e.store.tx((t) => {
       const run = readRun(t, id);
