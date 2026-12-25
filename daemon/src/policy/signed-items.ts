@@ -66,7 +66,7 @@ export function findItem(r: Reader, kind: string, key: string): PolicyItem | nul
   const row = r
     .prepare(
       `SELECT value, signature FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'
-       ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+       ORDER BY rowid DESC LIMIT 1`,
     )
     .get([kind, key]);
   if (row === undefined) {
@@ -308,7 +308,7 @@ export function itemsInForce(r: Reader, of?: string): ItemInForce[] {
   const rows = r
     .prepare(
       `SELECT id, kind, key, value, signature, created_at FROM policy_items
-       WHERE state = 'in_force' AND kind = ifnull(?, kind) ORDER BY kind, key, created_at, rowid`,
+       WHERE state = 'in_force' AND kind = ifnull(?, kind) ORDER BY kind, key, rowid`,
     )
     .all([of ?? null]);
   const newest = new Map(rows.map((x) => [`${String(x['kind'])} ${String(x['key'])}`, x]));

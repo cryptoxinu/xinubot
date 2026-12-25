@@ -113,6 +113,7 @@ private struct Spy: NamespaceHandling {
       try host.state.change { $0.epoch = 7 }
       for key in script["keys"]!.items!.map(\.fields) { try learn(key) }
       #expect(script["epoch"] == .integer(7))
+      if let fill = one["fill"]?.fields { try self.fill(host, fill) }
       let wire = Wire(host.service)
       try await wire.greet()
       var passed: Int64 = 0
@@ -123,13 +124,48 @@ private struct Spy: NamespaceHandling {
           passed = millis
         }
         if step["learns"] != nil { try learn(script["late"]!.fields) }
+        if step["prunes"] != nil {
+          try PolicyRules(state: host.state).prune(now: host.clock.now())
+        }
         let answer = try await wire.call(step["method"]!.text!, step["params"]!)
         #expect(answer.object("result")["verdict"] == step["verdict"], at)
         let known = try await wire.call("system.policy_known", .object([:]))
-        #expect(known["result"] == step["known"], at)
+        #expect(withoutFill(known["result"]) == step["known"], at)
       }
       await wire.close()
     }
+  }
+
+  /// Closes `rules` rules, each naming `names` bodies. Without names they go into the state at once, as each change of it
+  /// is stored for itself.
+  private func fill(_ host: TestHost, _ fill: [String: JSONValue]) throws {
+    guard case .integer(let rules)? = fill["rules"], case .integer(let names)? = fill["names"]
+    else { return Issue.record("a fill without numbers") }
+    if names == 0 {
+      try host.state.change { state in
+        for n in 0..<rules {
+          state.policyRules?["thing_setting fill.\(n)"] = .init(
+            epoch: 7, revision: 0, digest: "", removed: false, closed: .rule)
+        }
+      }
+      return
+    }
+    for n in 0..<rules {
+      let bodies = (0..<names).map { sha256Hex("\(n)-\($0)") }
+      let said = try PolicyRules(state: host.state).closed(
+        PolicyClosed(
+          kind: .thingSetting, key: "fill.\(n)",
+          earlier: SignedEarlier(epoch: 7, revision: 0, bodies: bodies)),
+        now: host.clock.now())
+      #expect(said == .current)
+    }
+  }
+  private func withoutFill(_ known: JSONValue?) -> JSONValue? {
+    guard case .object(var fields)? = known, case .array(let rules)? = fields["rules"] else {
+      return known
+    }
+    fields["rules"] = .array(rules.filter { $0.fields["key"]?.text?.hasPrefix("fill.") != true })
+    return .object(fields)
   }
 }
 
