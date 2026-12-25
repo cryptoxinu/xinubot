@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { lab, mac } from './lab.ts';
@@ -70,4 +78,53 @@ test('install-check: a folder of tools that others may change takes no program o
   l.bad('');
   assert.match(l.run('install-mac.sh', '--account', me(), image).text, /others may change/);
   assert.ok(existsSync(join(l.at('Applications'), 'Xinu Host.app')), 'the app that was there still is');
+});
+
+test(
+  'install-check: --remove takes the program of root away with everything of it, and nothing else',
+  mac,
+  (t) => {
+    const l = lab(t);
+    const jobs = l.at('Library/LaunchDaemons');
+    assert.match(l.run('install-mac.sh', '--remove', me()).text, /nothing of Xinu Host is there/);
+    assert.equal(l.run('install-mac.sh', '--account', me(), l.image('host', { placer: 'x' })).status, 0);
+    // Of another program whose name ends in the same number, and which only looks like ours.
+    const others = `org.example.other.${uid}.plist`;
+    copyFileSync(join(jobs, `${LABEL}.plist`), join(jobs, others));
+    assert.equal(l.run('install-mac.sh', '--remove', me(), 'more').status, 1);
+    assert.equal(l.run('install-mac.sh', '--remove', 'no-such-account-here').status, 1);
+    assert.equal(l.run('install-mac.sh', '--remove', '4242').status, 1);
+    const r = l.run('install-mac.sh', '--remove', uid);
+    assert.equal(r.status, 0, r.text);
+    assert.deepEqual(readdirSync(jobs), [others]);
+    assert.deepEqual(readdirSync(l.at('Library/PrivilegedHelperTools')), []);
+    assert.deepEqual(readdirSync(l.at('Library/Application Support')), []);
+    assert.ok(existsSync(l.at('Applications/Xinu Host.app')), 'the app stays');
+    const asked = readFileSync(l.at('launchctl.log'), 'utf8').trim().split('\n');
+    assert.equal(asked.at(-1), `bootout system/${LABEL}`);
+  },
+);
+
+test('install-check: one app belongs to one account', mac, (t) => {
+  const l = lab(t);
+  const image = l.image('host', { placer: 'x' });
+  assert.equal(l.run('install-mac.sh', '--account', me(), image).status, 0);
+  // The same program for another account of this Mac.
+  const [ours, theirs] = [LABEL, LABEL.replace(uid, '4242')];
+  const jobs = l.at('Library/LaunchDaemons');
+  const plist = readFileSync(join(jobs, `${ours}.plist`), 'utf8').replaceAll(ours, theirs);
+  writeFileSync(
+    join(jobs, `${theirs}.plist`),
+    plist.replace(`<string>${uid}</string>`, '<string>4242</string>'),
+  );
+  l.run('install-mac.sh', '--remove', uid);
+  const before = readFileSync(l.at('sudo.log'), 'utf8');
+  const r = l.run('install-mac.sh', '--account', me(), image);
+  assert.equal(r.status, 1);
+  assert.match(r.text, /belongs to account 4242 already.*--folder.*--remove 4242/);
+  assert.equal(readFileSync(l.at('sudo.log'), 'utf8'), before, 'nothing was touched');
+  // A copy of its own is no matter of the other one.
+  assert.equal(l.run('install-mac.sh', '--folder', 'Two', '--account', me(), image).status, 0);
+  assert.equal(l.run('install-mac.sh', '--remove', '4242').status, 0);
+  assert.deepEqual(readdirSync(jobs), [`${ours}.plist`]);
 });

@@ -5,13 +5,17 @@
 # An administrator runs it. The app then belongs to root, so the standard account that Xinu Bot runs in cannot change it.
 #
 #   scripts/install-mac.sh [--folder <name>] [--account <name>] <disk image> [release.json]
+#   scripts/install-mac.sh --remove <account>
 #
 # With --folder it goes into that folder of the Applications folder, for a second installation on this Mac. The folder
 # belongs to root as well, and only the copy in it is replaced.
 #
 # With --account it also installs xinu-place, the small program of root that puts later builds of Xinu Host in place when
 # the owner has signed for them in an app. It serves the account of that name and no other. Without it every update needs
-# this script and an administrator.
+# this script and an administrator. One app belongs to one account.
+#
+# --remove takes that program away again, with its job and its folder. The app and the data of the account stay. An account
+# that is no longer on this Mac is given by its number, which "ls /Library/LaunchDaemons" shows at the end of the name.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 APPLICATIONS=/Applications
@@ -32,9 +36,17 @@ fail() {
   echo "install-mac: $1" >&2
   exit 1
 }
-usage='usage: install-mac.sh [--folder <name>] [--account <name>] <disk image> [release.json]'
+administrator() {
+  "$SUDO" -v || fail "this account is not an administrator. Run it in one that is; $1"
+}
+usage='usage: install-mac.sh [--folder <name>] [--account <name>] <disk image> [release.json]
+       install-mac.sh --remove <account>'
 place=$APPLICATIONS
 account=
+removed=
+tools="$LIBRARY/PrivilegedHelperTools"
+jobs="$LIBRARY/LaunchDaemons"
+support="$LIBRARY/Application Support"
 while [[ ${1-} == --* ]]; do
   [ $# -ge 2 ] || fail "$usage"
   case $1 in
@@ -47,10 +59,46 @@ while [[ ${1-} == --* ]]; do
       [[ $2 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && account=$(id -u "$2" 2>/dev/null) || fail "there is no account $2"
       [ "$account" -ge 500 ] || fail "$2 is an account of macOS, and Xinu Bot does not run in it"
       ;;
+    --remove)
+      if [[ $2 =~ ^[0-9]+$ ]]; then
+        removed=$2
+      else
+        [[ $2 =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]*$ ]] && removed=$(id -u "$2" 2>/dev/null) || fail "there is no account $2. One that is gone is given by its number"
+      fi
+      ;;
     *) fail "$usage" ;;
   esac
   shift 2
 done
+# One word of the job that starts a program of ours, or nothing when it is a job of somebody else.
+word() {
+  local label
+  label=$(basename "$1" .plist)
+  [ "$(plutil -extract ProgramArguments.0 raw -o - "$1" 2>/dev/null)" = "$tools/$label" ] || return 0
+  [ "$(plutil -extract ProgramArguments.1 raw -o - "$1" 2>/dev/null)" = --app ] || return 0
+  [ "$(plutil -extract ProgramArguments.6 raw -o - "$1" 2>/dev/null)" = "$support/$label" ] || return 0
+  plutil -extract "ProgramArguments.$2" raw -o - "$1"
+}
+if [ -n "$removed" ]; then
+  [ $# -eq 0 ] && [ "$place" = "$APPLICATIONS" ] && [ -z "$account" ] || fail "$usage"
+  exec 9<"$APPLICATIONS"
+  /usr/bin/lockf -s -t 0 9 || fail "another install is running. Wait until it has ended"
+  found=
+  for job in "$jobs"/*."$removed".plist; do
+    [ -f "$job" ] && [ ! -L "$job" ] && [ "$(word "$job" 4)" = "$removed" ] || continue
+    label=$(basename "$job" .plist)
+    app=$(word "$job" 2)
+    [ -n "$found" ] || administrator "nothing was removed"
+    found=$app
+    "$SUDO" "$LAUNCHCTL" bootout "system/$label" 2>/dev/null || true
+    # The job last: until it is gone this can be run again and finds the rest.
+    "$SUDO" /bin/rm -rf "$support/$label" && "$SUDO" /bin/rm -f "$tools/$label" "$tools/$label.new" &&
+      "$SUDO" /bin/rm -f "$job" || fail "$label could not be removed whole. Run this again"
+    echo "install-mac: removed what put later builds of $app in place. The app stays, and each update of it needs this script again"
+  done
+  [ -n "$found" ] || fail "nothing of Xinu Host is there for account $removed"
+  exit 0
+fi
 [ $# -ge 1 ] && [ $# -le 2 ] || fail "$usage"
 # Only for a folder that root alone can change.
 held() {
@@ -63,8 +111,14 @@ held() {
     fail "others may change $place. Nothing was installed. Take another name, or let root own it"
   fi
 }
-administrator() {
-  "$SUDO" -v || fail "this account is not an administrator. Run it in one that is; $1"
+# Two programs of root for one app would undo each other's updates.
+alone() {
+  local job of
+  for job in "$jobs"/*.plist; do
+    [ -f "$job" ] && [ "$(word "$job" 2)" = "$1" ] || continue
+    of=$(word "$job" 4)
+    [ "$of" = "$account" ] || fail "$1 belongs to account $of already. Give this one a copy of its own with --folder, or run install-mac.sh --remove $of first. Nothing was installed"
+  done
 }
 # An open app is never replaced, and neither is one that may be open: only the clear answer "no such process" counts.
 closed() {
@@ -116,6 +170,7 @@ closed "$name"
 
 target="$place/$name.app"
 [ ! -L "$target" ] || fail "$target is a link"
+[ -z "$account" ] || alone "$target"
 echo "install-mac: every check passed. Putting $name in place needs an administrator"
 administrator "nothing was installed"
 if [ ! -d "$place" ]; then
@@ -124,7 +179,6 @@ if [ ! -d "$place" ]; then
   "$SUDO" /usr/sbin/chown root:wheel "$place"
 fi
 [ "$place" = "$APPLICATIONS" ] || held "$place"
-tools="$LIBRARY/PrivilegedHelperTools"
 [ -z "$account" ] || [ ! -e "$tools" ] || held "$tools"
 new="$place/.$name.new"
 "$SUDO" /bin/rm -rf "$new"
@@ -143,7 +197,7 @@ fi
 new=
 # The program of root lies outside of the app, so an update never replaces what is replacing it.
 placer() {
-  local id label jobs="$LIBRARY/LaunchDaemons" support="$LIBRARY/Application Support"
+  local id label
   id=$(plutil -extract XinuPlaceId raw -o - "$target/Contents/Info.plist") || return 1
   [[ $id =~ ^[A-Za-z0-9.-]+$ ]] || return 1
   label="$id.$account"
