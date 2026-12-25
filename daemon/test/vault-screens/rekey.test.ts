@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import type { JsonObject, OwnerSigned, VaultEnvelope } from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
+import { sha256Hex } from '@xinu/proto/signing';
+import { locksText } from '../../src/vault/rekey.ts';
+import type { FakeVault } from '../support/fake-vault.ts';
+import { live, rowsOf } from '../support/lived.ts';
+import { filesIn, finds } from '../support/spellings.ts';
+import { PairOfKeys } from '../support/vault-keys.ts';
+import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
+import { vaultOwner } from '../support/vault-owner.ts';
+
+const CABIN = 'wifi: BlueHeron / quillmast-lake-77';
+const OFFICE = 'wifi: RedHeron / fjord-lamp-31';
+const HARBOUR = 'wifi: GreyHeron / sparrow-tin-95';
+
+type Rows = readonly Record<string, unknown>[];
+/** Which of these keys open each version, by its lock in the database. */
+function openedBy(vault: FakeVault, rows: Rows, keys: readonly PairOfKeys[]): number[][] {
+  return rows.map((r) => {
+    const e = JSON.parse(String(r['envelope'])) as VaultEnvelope;
+    return keys.flatMap((k, i) => {
+      try {
+        vault.read(e, k);
+        return [i];
+      } catch {
+        return [];
+      }
+    });
+  });
+}
+const VERSIONS = 'SELECT * FROM vault_versions ORDER BY item_id, version';
+const versions = (x: VaultLab): Rows => x.g.rows(VERSIONS);
+const post = (x: VaultLab, authority: OwnerSigned): Promise<JsonObject> =>
+  x.phone.change('POST', '/vault/rekey', { authority: authority as unknown as JsonObject });
+
+/** Two items, one of them with an older version and on "Always". */
+async function twoItems(x: VaultLab): Promise<{ cabin: string; office: string; threadId: string }> {
+  const threadId = x.g.thread();
+  await x.setUp();
+  await x.say(threadId, CABIN);
+  await x.say(threadId, OFFICE);
+  await x.say(threadId, 'wifi: BlueHeron / birch-lane-52');
+  const byName = (network: string): string => x.items().find((i) => i.plain['network'] === network)?.id ?? '';
+  const [cabin, office] = [byName('BlueHeron'), byName('RedHeron')];
+  await x.choose(office, 'always');
+  return { cabin, office, threadId };
+}
+
+test('revoke.wrap_gone: after another key took the place of the old one, no lock of the old one is left and the phone opens all', async (t) => {
+  const x = await vaultLab(t);
+  const { cabin, office } = await twoItems(x);
+  const mac = await x.add('mac');
+  const chip = new PairOfKeys();
+  const { deviceId: forDevice, ...its } = x.owner.letIn(mac.id, chip.pub);
+  const authority = x.phone.own({ kind: 'vault_device', ownerPub: x.owner.pub, forDevice, ...its });
+  await x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
+  const wrapped = String((await mac.call('GET', `/vault/items/${cabin}/envelope`))['ownerWrap']);
+
+  await x.phone.change('POST', `/devices/${mac.id}/revoke`);
+  assert.ok((await mac.raw('GET', `/vault/items/${cabin}/envelope`)).status >= 400);
+  const before = versions(x);
+  assert.ok(before.length >= 3, String(before.length));
+  // Its owner may have kept what the Mac once got.
+  const kept = PairOfKeys.of(chip.open(wrapped));
+  assert.deepEqual(openedBy(x.mac.vault, before, [kept]).flat().length, before.length);
+
+  const next = await x.rekey();
+  const after = versions(x);
+  assert.deepEqual(
+    openedBy(x.mac.vault, after, [kept, x.owner, next]),
+    after.map(() => [2]),
+  );
+  assert.equal((await x.open(cabin))['password'], 'quillmast-lake-77');
+  assert.deepEqual(
+    x.g.rows('SELECT recipient, owner_pub, state FROM vault_keys').map((r) => ({ ...r })),
+    [{ recipient: x.phone.id, owner_pub: next.pub, state: 'in_force' }],
+  );
+  // "Always" is a promise to the owner's bots, and the owner has not taken it back.
+  assert.equal((await x.phone.call('GET', `/vault/items/${office}`).then((a) => a['item'] as JsonObject))['choice'], 'always');
+  assert.notEqual(after.find((v) => v['item_id'] === office)?.['host_wrap'], null);
+  const places = new Map<string, Buffer | string>([
+    ...filesIn(x.g.dir.root),
+    ['the log', x.log()],
+    ['the calls to Xinu Host', JSON.stringify(x.mac.calls)],
+  ]);
+  for (const key of [x.owner, next]) assert.deepEqual(finds(key.secret, places), []);
+});
+
+test('rekey: locks that were made from others, for another key or not for all are refused, and the old key stays', async (t) => {
+  const x = await vaultLab(t);
+  const { threadId } = await twoItems(x);
+  const all = (): number[][] => openedBy(x.mac.vault, versions(x), [x.owner]);
+  const old = all().map(() => [0]);
+  const refused = async (body: Parameters<typeof x.phone.own>[0], code = 'conflict'): Promise<void> => {
+    await assert.rejects(post(x, x.phone.own(body)), { code });
+    assert.deepEqual(all(), old);
+    assert.equal(x.mac.vault.ownerPub, x.owner.pub);
+  };
+
+  const one = await x.prepareRekey();
+  await refused({ ...one.body, digest: 'ab' });
+  await refused({ ...one.body, items: one.locks.length - 1 });
+  await refused({ ...one.body, former: new PairOfKeys().pub });
+  await refused({ ...one.body, ownerPub: new PairOfKeys().pub });
+  await refused({ ...one.body, wraps: [] }, 'invalid_argument');
+  // A lock that was made from one that is there no more.
+  const [first] = one.locks;
+  assert.ok(first !== undefined);
+  await assert.rejects(
+    x.phone.change('POST', '/vault/locks', { locks: [{ ...first, from: 'x' } as unknown as JsonObject] }),
+    { code: 'conflict' },
+  );
+  // A value that came after the locks were made has none, so the phone looks again.
+  await x.say(threadId, HARBOUR);
+  old.push([0]);
+  await refused(one.body);
+  // Xinu Host checks the signature by itself.
+  const again = await x.prepareRekey();
+  const { verify } = x.mac.vault;
+  x.mac.vault.verify = () => verify({ ...x.phone.own(again.body), signature: 'x' });
+  await refused(again.body, 'bad_signature');
+  x.mac.vault.verify = verify;
+  assert.deepEqual(x.g.rows('SELECT 1 FROM vault_versions WHERE next_owner IS NOT NULL'), []);
+  assert.equal(x.g.rows('SELECT 1 FROM vault_keys').length, 1);
+
+  const last = await x.rekey();
+  assert.deepEqual(
+    openedBy(x.mac.vault, versions(x), [x.owner, last]),
+    old.map(() => [1]),
+  );
+});
+
+test('rekey: a value that comes while Xinu Host is just taking the new key opens with the new one', async (t) => {
+  const x = await vaultLab(t);
+  const { threadId } = await twoItems(x);
+  const { vault } = x.mac;
+  const rekey = vault.rekey.bind(vault);
+  const next = await x.prepareRekey();
+  // The channel breaks after Xinu Host took it, so the daemon does not know.
+  vault.rekey = (s) => {
+    rekey(s);
+    throw new Error('the answer is lost');
+  };
+  const signed = x.phone.own(next.body);
+  await assert.rejects(post(x, signed));
+  await x.say(threadId, HARBOUR);
+  const harbour = x.items().find((i) => i.state === 'provisional');
+  assert.ok(harbour !== undefined, 'nobody has a key for it yet but this Mac');
+  // Nothing is closed for the old key any more, and no device is added for it.
+  await x.g.host.port('vault').settle();
+  assert.equal(x.items().find((i) => i.id === harbour.id)?.state, 'provisional');
+
+  vault.rekey = rekey;
+  await post(x, signed);
+  assert.deepEqual(
+    openedBy(vault, versions(x), [x.owner, next.owner]),
+    versions(x).map(() => [1]),
+  );
+  assert.equal(x.items().find((i) => i.id === harbour.id)?.state, 'in_force');
+  assert.equal((await x.open(harbour.id))['password'], 'sparrow-tin-95');
+});
+
+test('rekey: when no device opens the vault any more, a new key begins it again, and what is closed stays there', async (t) => {
+  const x = await vaultLab(t);
+  const { cabin, threadId } = await twoItems(x);
+  const mac = await x.add('mac');
+  await mac.change('POST', `/devices/${x.phone.id}/revoke`);
+  const own = vaultOwner(mac, x.mac.vault);
+  const list = await mac.call('GET', '/vault/items');
+  assert.deepEqual([list['setUp'], list['opens'], list['host']], [false, false, 'other']);
+  const { heard } = await own.keys();
+  assert.equal(heard.ownerPub, x.owner.pub);
+  // It is no first set-up: Xinu Host would lose a key without anybody saying so.
+  await assert.rejects(own.setUp(), { code: 'conflict' });
+
+  const next = new PairOfKeys();
+  const body = {
+    ...{ kind: 'vault_rekey' as const, former: x.owner.pub, ownerPub: next.pub, items: 0 },
+    ...{ digest: sha256Hex(locksText([])) },
+    wraps: [next.letIn(mac.id, own.chip.pub)],
+  };
+  await mac.change('POST', '/vault/rekey', { authority: mac.own(body) as unknown as JsonObject });
+  await assert.rejects(own.open(cabin), { code: 'vault_unavailable' });
+  await x.say(threadId, HARBOUR, mac);
+  const harbour = x.items().find((i) => i.versions.length === 1 && i.id !== cabin && i.version === 1);
+  const newest = versions(x).filter((v) => String(v['envelope']).includes(keyIdOf(next.pub)));
+  assert.equal(newest.length, 1);
+  assert.ok(harbour !== undefined);
+  assert.equal((await own.open(String(newest[0]?.['item_id'])))['password'], 'sparrow-tin-95');
+});
+
+describe('the started daemon', { concurrency: 2 }, () => {
+  for (const point of ['vault.rekey_noted:1', 'vault.rekey_held:1', 'before_accept_commit:1', 'after_accept_commit:1'])
+    void test(`rekey.interrupted: killed at ${point}, every item opens with one key, and the next start finishes`, async (t) => {
+      const x = await live(t);
+      const first = await x.start();
+      const owner = vaultOwner(x.phone, x.vault());
+      await owner.setUp();
+      await x.phone.send(x.threadId, CABIN);
+      await x.phone.send(x.threadId, OFFICE);
+      const next = await owner.prepareRekey();
+      await x.end(first);
+
+      const second = await x.start(point);
+      const signed = x.phone.own(next.body) as unknown as JsonObject;
+      await assert.rejects(x.phone.change('POST', '/vault/rekey', { authority: signed }));
+      assert.equal((await second.ended).signal, 'SIGKILL');
+      const keys = [owner.owner, next.owner];
+      const now = (): number[][] => openedBy(x.vault(), rowsOf(x.data, VERSIONS), keys);
+      const holds = rowsOf(x.data, "SELECT owner_pub FROM vault_keys WHERE state = 'in_force'");
+      const one = keys.findIndex((k) => k.pub === holds[0]?.['owner_pub']);
+      assert.deepEqual(now(), [[one], [one]], 'every lock fits the key that the phone has here');
+
+      const third = await x.start();
+      const items = (await x.phone.call('GET', '/vault/items'))['items'] as { id: string }[];
+      await third.logged('vault.same_key');
+      assert.equal(items.length, 2);
+      for (const { id } of items) assert.match((await owner.open(id))['password'] ?? '', /quillmast-lake-77|fjord-lamp-31/);
+      await x.end(third);
+      assert.deepEqual(now(), [[1], [1]], 'and in the end it is the new one');
+      assert.deepEqual(rowsOf(x.data, "SELECT value FROM meta WHERE key = 'vault_rekey'"), []);
+    });
+});

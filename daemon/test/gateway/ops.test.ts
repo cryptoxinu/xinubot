@@ -12,8 +12,9 @@ import { putAction, putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
 import { type ScriptedDevice, until } from '../support/scripted-client.ts';
-import { sealFor } from '../support/vault-keys.ts';
+import { PairOfKeys } from '../support/vault-keys.ts';
 import { vaultLab } from '../support/vault-lab.ts';
+import { askOf } from '../support/vault-owner.ts';
 
 /** When a device was last there is noted once a minute at most, whatever it asks for. */
 const withoutContact = (row: object): object => ({ ...row, last_seen_at: null });
@@ -33,6 +34,7 @@ const effects = (g: FakeGateway): unknown => [
     'vault_versions',
     'vault_takes',
     'vault_keys',
+    'vault_asks',
   ].map((table) => g.rows(`SELECT * FROM ${table}`).map(withoutContact)),
   // The engine may be told twice, since only a change in the database makes it do anything.
   [...new Set(g.engine.told)],
@@ -119,12 +121,13 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   });
   const vault: typeof cases = {
     'POST /vault/setup': () => {
-      const wrap = { deviceId: phone.id, vaultPub: x.chip.pub, wrap: sealFor(x.chip.pub, x.owner.secret) };
-      const setup = phone.own({ kind: 'vault_setup', ownerPub: x.owner.pub, wraps: [wrap] });
+      const wraps = [x.owner.letIn(phone.id, x.chip.pub)];
+      const setup = phone.own({ kind: 'vault_setup', ownerPub: x.owner.pub, wraps });
       return Promise.resolve(['/vault/setup', signedBy(setup)]);
     },
     'POST /vault/device': () => {
-      const its = { forDevice: mac.id, vaultPub: x.chip.pub, wrap: sealFor(x.chip.pub, x.owner.secret) };
+      const { deviceId: forDevice, ...of } = x.owner.letIn(mac.id, x.chip.pub);
+      const its = { ownerPub: x.owner.pub, forDevice, ...of };
       return Promise.resolve(['/vault/device', signedBy(phone.own({ kind: 'vault_device', ...its }))]);
     },
     'POST /secrets/vault': () => {
@@ -135,6 +138,12 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
       const item = x.items().find((i) => i.kind === 'key')?.id ?? '';
       return [`/vault/items/${item}/choice`, signedBy(await x.signChoice(item, 'always'))];
     },
+    'POST /vault/ask': () => Promise.resolve(['/vault/ask', { ask: askOf(mac, new PairOfKeys()) }, mac]),
+    'POST /vault/locks': async () => {
+      const { locks } = await x.prepareRekey();
+      return ['/vault/locks', { locks: locks as unknown as JsonObject[] }];
+    },
+    'POST /vault/rekey': async () => ['/vault/rekey', signedBy(phone.own((await x.prepareRekey()).body))],
   };
   Object.assign(cases, vault);
   const mounted = (Object.keys(ROUTES) as RouteId[]).filter(

@@ -30,7 +30,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
   // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.
-  ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files', 'vault_keys'],
+  ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files', 'vault_keys', 'vault_asks'],
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */

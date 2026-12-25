@@ -229,9 +229,14 @@ export class FakeHelper {
         return this.vault.putBack(p as unknown as HelperParams['vault.put_back']);
       if (method === 'vault.settle')
         return this.vault.settle(p as unknown as HelperParams['vault.settle']) as unknown as Json;
-      if (method === 'vault.keys') return this.vault.keys();
+      if (method === 'vault.keys')
+        return this.vault.keys(p as unknown as HelperParams['vault.keys']) as unknown as Json;
+      if (method === 'vault.let_in')
+        return this.vault.letIn((p as unknown as HelperParams['vault.let_in']).ask) as unknown as Json;
       if (method === 'vault.setup')
-        return this.vault.setUp((p as unknown as HelperParams['vault.setup']).owner);
+        return this.vault.setUp((p as unknown as HelperParams['vault.setup']).owner) as unknown as Json;
+      if (method === 'vault.rekey')
+        return this.vault.rekey((p as unknown as HelperParams['vault.rekey']).owner) as unknown as Json;
       if (method === 'vault.choose')
         return this.vault.choose(p as unknown as HelperParams['vault.choose']) as unknown as Json;
       if (method === 'vault.forget') return this.vault.forget(str((p as JsonObject)['item']));

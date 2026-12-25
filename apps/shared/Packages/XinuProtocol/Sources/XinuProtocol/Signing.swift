@@ -1508,24 +1508,26 @@ public struct CardLimit: Codable, Sendable, Equatable {
   }
 }
 
-/// The private half of the owner's key for the vault key of one device: `<encapsulated>.<sealed>`, both base64url.
+/// The private half of the owner's key for the vault key of one device, or of the paper key when `deviceId` is `recovery`: `<encapsulated>.<sealed>`, both base64url. `proof`: HMAC-SHA-256 over both names under a key that follows from the owner's key, so that whoever holds that key later knows whom its holder let in.
 public struct OwnerKeyWrap: Codable, Sendable, Equatable {
   public var deviceId: String
   public var vaultPub: String
   public var wrap: String
+  public var proof: String
 
-  public init(deviceId: String, vaultPub: String, wrap: String) {
+  public init(deviceId: String, vaultPub: String, wrap: String, proof: String) {
     self.deviceId = deviceId
     self.vaultPub = vaultPub
     self.wrap = wrap
+    self.proof = proof
   }
 
   private enum CodingKeys: String, CodingKey {
-    case deviceId, vaultPub, wrap
+    case deviceId, vaultPub, wrap, proof
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["deviceId", "vaultPub", "wrap"])
+    try decoder.allowOnly(["deviceId", "vaultPub", "wrap", "proof"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.deviceId = try values.decode(String.self, forKey: .deviceId)
     try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
@@ -1533,6 +1535,8 @@ public struct OwnerKeyWrap: Codable, Sendable, Equatable {
     try decoder.require(self.vaultPub.utf16.count <= 128, "vaultPub")
     self.wrap = try values.decode(String.self, forKey: .wrap)
     try decoder.require(self.wrap.utf16.count <= 512, "wrap")
+    self.proof = try values.decode(String.self, forKey: .proof)
+    try decoder.require(self.proof.utf16.count <= 64, "proof")
   }
 }
 
@@ -1545,8 +1549,9 @@ public struct OwnerVaultSetup: Codable, Sendable, Equatable {
   public var nonce: String
   public var ownerPub: String
   public var wraps: [OwnerKeyWrap]
+  public var installation: String?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, ownerPub: String, wraps: [OwnerKeyWrap]) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, ownerPub: String, wraps: [OwnerKeyWrap], installation: String? = nil) {
     self.v = 1
     self.kind = "vault_setup"
     self.expiresAt = expiresAt
@@ -1555,14 +1560,15 @@ public struct OwnerVaultSetup: Codable, Sendable, Equatable {
     self.nonce = nonce
     self.ownerPub = ownerPub
     self.wraps = wraps
+    self.installation = installation
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, ownerPub, wraps
+    case v, kind, expiresAt, epoch, deviceId, nonce, ownerPub, wraps, installation
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps", "installation"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1580,6 +1586,8 @@ public struct OwnerVaultSetup: Codable, Sendable, Equatable {
     try decoder.require(self.ownerPub.utf16.count <= 128, "ownerPub")
     self.wraps = try values.decode([OwnerKeyWrap].self, forKey: .wraps)
     try decoder.require(self.wraps.count <= 50, "wraps")
+    self.installation = try values.decodeIfPresent(String.self, forKey: .installation)
+    try decoder.require(self.installation == nil || (self.installation!.utf16.count <= 22), "installation")
   }
 }
 
@@ -1658,7 +1666,7 @@ public struct OwnerVaultChoice: Codable, Sendable, Equatable {
   }
 }
 
-/// A further device that may open the vault. `forDevice` is that device; `deviceId` is the one that signs.
+/// A further device that may open the vault, or `recovery` for the paper key. `forDevice` is that one; `deviceId` is the one that signs.
 public struct OwnerVaultDevice: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1666,28 +1674,32 @@ public struct OwnerVaultDevice: Codable, Sendable, Equatable {
   public var epoch: Int
   public var deviceId: String
   public var nonce: String
+  public var ownerPub: String
   public var forDevice: String
   public var vaultPub: String
   public var wrap: String
+  public var proof: String
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, forDevice: String, vaultPub: String, wrap: String) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, ownerPub: String, forDevice: String, vaultPub: String, wrap: String, proof: String) {
     self.v = 1
     self.kind = "vault_device"
     self.expiresAt = expiresAt
     self.epoch = epoch
     self.deviceId = deviceId
     self.nonce = nonce
+    self.ownerPub = ownerPub
     self.forDevice = forDevice
     self.vaultPub = vaultPub
     self.wrap = wrap
+    self.proof = proof
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, forDevice, vaultPub, wrap
+    case v, kind, expiresAt, epoch, deviceId, nonce, ownerPub, forDevice, vaultPub, wrap, proof
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "forDevice", "vaultPub", "wrap"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "forDevice", "vaultPub", "wrap", "proof"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1701,15 +1713,20 @@ public struct OwnerVaultDevice: Codable, Sendable, Equatable {
     try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
     self.nonce = try values.decode(String.self, forKey: .nonce)
     try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.ownerPub = try values.decode(String.self, forKey: .ownerPub)
+    try decoder.require(self.ownerPub.utf16.count <= 128, "ownerPub")
     self.forDevice = try values.decode(String.self, forKey: .forDevice)
     try decoder.require(self.forDevice.utf16.count <= 128, "forDevice")
     self.vaultPub = try values.decode(String.self, forKey: .vaultPub)
     try decoder.require(self.vaultPub.utf16.count <= 128, "vaultPub")
     self.wrap = try values.decode(String.self, forKey: .wrap)
     try decoder.require(self.wrap.utf16.count <= 512, "wrap")
+    self.proof = try values.decode(String.self, forKey: .proof)
+    try decoder.require(self.proof.utf16.count <= 64, "proof")
   }
 }
 
+/// Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them.
 public struct OwnerVaultRekey: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -1720,8 +1737,10 @@ public struct OwnerVaultRekey: Codable, Sendable, Equatable {
   public var ownerPub: String
   public var wraps: [OwnerKeyWrap]
   public var items: Int
+  public var former: String
+  public var digest: String
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, ownerPub: String, wraps: [OwnerKeyWrap], items: Int) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, ownerPub: String, wraps: [OwnerKeyWrap], items: Int, former: String, digest: String) {
     self.v = 1
     self.kind = "vault_rekey"
     self.expiresAt = expiresAt
@@ -1731,14 +1750,16 @@ public struct OwnerVaultRekey: Codable, Sendable, Equatable {
     self.ownerPub = ownerPub
     self.wraps = wraps
     self.items = items
+    self.former = former
+    self.digest = digest
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, ownerPub, wraps, items
+    case v, kind, expiresAt, epoch, deviceId, nonce, ownerPub, wraps, items, former, digest
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps", "items"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps", "items", "former", "digest"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1758,6 +1779,137 @@ public struct OwnerVaultRekey: Codable, Sendable, Equatable {
     try decoder.require(self.wraps.count <= 50, "wraps")
     self.items = try values.decode(Int.self, forKey: .items)
     try decoder.require((0...9007199254740991).contains(self.items), "items")
+    self.former = try values.decode(String.self, forKey: .former)
+    try decoder.require(self.former.utf16.count <= 128, "former")
+    self.digest = try values.decode(String.self, forKey: .digest)
+    try decoder.require(self.digest.utf16.count <= 64, "digest")
+  }
+}
+
+/// A device asks to be let into the vault. Signed by its device key, which Xinu Host knows from the pairing.
+public struct VaultAsk: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var deviceId: String
+  public var vaultPub: String
+  public var epoch: Int
+
+  public init(deviceId: String, vaultPub: String, epoch: Int) {
+    self.v = 1
+    self.kind = "vault_ask"
+    self.deviceId = deviceId
+    self.vaultPub = vaultPub
+    self.epoch = epoch
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, deviceId, vaultPub, epoch
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "deviceId", "vaultPub", "epoch"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "vault_ask", "kind")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.vaultPub = try values.decode(String.self, forKey: .vaultPub)
+    try decoder.require(self.vaultPub.utf16.count <= 128, "vaultPub")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+  }
+}
+
+/// The public halves of the vault as Xinu Host has them: its own key, the owner's, that of the paper key, and those of the devices that ask, each checked by the device's own signature. Signed with the key of Xinu Host that stood in the QR code. `nonce` is of the device that wants to know.
+public struct VaultSaid: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var nonce: String
+  public var hostPub: String
+  public var ownerPub: String?
+  public var recoveryPub: String?
+  public var devices: [VaultAsker]
+
+  public init(nonce: String, hostPub: String, ownerPub: String? = nil, recoveryPub: String? = nil, devices: [VaultAsker]) {
+    self.v = 1
+    self.kind = "vault_said"
+    self.nonce = nonce
+    self.hostPub = hostPub
+    self.ownerPub = ownerPub
+    self.recoveryPub = recoveryPub
+    self.devices = devices
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, nonce, hostPub, ownerPub, recoveryPub, devices
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "nonce", "hostPub", "ownerPub", "recoveryPub", "devices"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "vault_said", "kind")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.hostPub = try values.decode(String.self, forKey: .hostPub)
+    try decoder.require(self.hostPub.utf16.count <= 128, "hostPub")
+    self.ownerPub = try values.decodeIfPresent(String.self, forKey: .ownerPub)
+    try decoder.require(self.ownerPub == nil || (self.ownerPub!.utf16.count <= 128), "ownerPub")
+    self.recoveryPub = try values.decodeIfPresent(String.self, forKey: .recoveryPub)
+    try decoder.require(self.recoveryPub == nil || (self.recoveryPub!.utf16.count <= 128), "recoveryPub")
+    self.devices = try values.decode([VaultAsker].self, forKey: .devices)
+    try decoder.require(self.devices.count <= 50, "devices")
+  }
+}
+
+public struct VaultAsker: Codable, Sendable, Equatable {
+  public var deviceId: String
+  public var vaultPub: String
+
+  public init(deviceId: String, vaultPub: String) {
+    self.deviceId = deviceId
+    self.vaultPub = vaultPub
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case deviceId, vaultPub
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["deviceId", "vaultPub"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.vaultPub = try values.decode(String.self, forKey: .vaultPub)
+    try decoder.require(self.vaultPub.utf16.count <= 128, "vaultPub")
+  }
+}
+
+/// A `VaultAsk` or a `VaultSaid` as it was signed.
+public struct VaultWord: Codable, Sendable, Equatable {
+  public var body: String
+  public var signature: String
+
+  public init(body: String, signature: String) {
+    self.body = body
+    self.signature = signature
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case body, signature
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["body", "signature"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.body = try values.decode(String.self, forKey: .body)
+    try decoder.require(self.body.utf16.count <= 16384, "body")
+    self.signature = try values.decode(String.self, forKey: .signature)
+    try decoder.require(self.signature.utf16.count <= 128, "signature")
   }
 }
 

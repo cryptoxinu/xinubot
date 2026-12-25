@@ -155,8 +155,8 @@ const SIGNED: Record<Own, JsonObject> = {
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
   vault_choice: { item: 'itm_1', version: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
-  vault_device: { forDevice: 'dev_1', vaultPub: 'x', wrap: 'x' },
-  vault_rekey: { ownerPub: 'x', wraps: [], items: 0 },
+  vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
+  vault_rekey: { former: 'x', ownerPub: 'y', wraps: [], items: 0, digest: 'ab' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

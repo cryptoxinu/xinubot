@@ -1,17 +1,22 @@
-import type { OwnerBody, OwnerSigned, VaultChip } from '@xinu/proto';
+import type { OwnerBody, OwnerSigned, VaultChip, VaultKeysParams, VaultKeysResult, VaultWord } from '@xinu/proto';
+import { metaOf, putMeta } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { HOST_KEY, asksIn } from './asks.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import { type Rename, forgetAgain, forgottenIn, keptWords, leftOpen, rename, writeSettled } from './items.ts';
-import { dropDevice, dropSetup, inUse, noteSetup } from './setup.ts';
+import { dropRekey, finishRekey, noteRekey, waitingRekey } from './rekey.ts';
+import { dropDevice, dropSetup, inUse, letInByPaper, noteSetup } from './setup.ts';
 
 FAULT: defineFaultPoints('vault_setup', ['vault.setup_noted', 'vault.setup_held']);
+FAULT: defineFaultPoints('vault_rekey', ['vault.rekey_noted', 'vault.rekey_held']);
 
 type Setup = Extract<OwnerBody, { kind: 'vault_setup' }>;
+type Rekey = Extract<OwnerBody, { kind: 'vault_rekey' }>;
 export interface VaultPort {
   /**
    * Seals for the owner alone what this Mac opens and nobody chose "Always" for, and drops the host's way in: what was
@@ -24,6 +29,12 @@ export interface VaultPort {
    * ever in use that no device holds.
    */
   setUp(body: Setup, signed: OwnerSigned): Promise<void>;
+  /** Another key of the owner for everything in the vault (rule 33). A stop in between is finished at the next start. */
+  rekey(body: Rekey, signed: OwnerSigned): Promise<void>;
+  /** What Xinu Host says of the public halves, signed for the device that sent the nonce. */
+  keysFor(nonce: string): Promise<VaultWord>;
+  /** Asks Xinu Host to let a device in with the paper key, if that was typed there (rule 31). */
+  letIn(deviceId: string): Promise<void>;
   /** The one change a model may make, from the owner's own words (rule 16). */
   rename(t: Tx, o: Rename): VaultChip;
 }
@@ -57,6 +68,8 @@ export function vaultModule(): DaemonModule {
   /** Each start tries all of them again, so what this Mac cannot open now is sealed once it can. */
   async function settle(): Promise<void> {
     const helper = host.optional('helper');
+    // What is sealed for a key that is about to go would open for nobody.
+    if (host.store.readTx(waitingRekey) !== null) return;
     let last = { item: '', version: 0 };
     let closed = 0;
     for (;;) {
@@ -100,16 +113,92 @@ export function vaultModule(): DaemonModule {
       throw e;
     }
     if (ownerPub !== body.ownerPub) throw away();
+    noteHost(ownerPub);
     FAULT: fault('vault.setup_held');
     host.store.tx((t) => inUse(t, body.ownerPub, { ...parts(), by: body.deviceId }));
   }
 
+  /** The public halves that Xinu Host has. Which key of the owner it holds is noted for the list. */
+  async function askKeys(p: VaultKeysParams = {}): Promise<VaultKeysResult | null> {
+    const helper = host.optional('helper');
+    if (helper === null) return null;
+    const keys = await helper.call('vault.keys', p);
+    noteHost(keys.ownerPub);
+    return keys;
+  }
+  const noteHost = (ownerPub = ''): void => {
+    if (host.store.readTx((r) => metaOf(r, HOST_KEY)) !== ownerPub)
+      host.store.tx((t) => putMeta(t, HOST_KEY, ownerPub, host.clock.now()));
+  };
+
+  async function keysFor(nonce: string): Promise<VaultWord> {
+    const asks = host.store.readTx(asksIn).map((x) => x.ask);
+    const { said } = (await askKeys({ nonce, ...(asks.length === 0 ? {} : { asks }) })) ?? {};
+    if (said === undefined) throw away();
+    return said;
+  }
+
+  async function letIn(deviceId: string): Promise<void> {
+    const ask = host.store.readTx(asksIn).find((x) => x.deviceId === deviceId)?.ask;
+    const helper = host.optional('helper');
+    if (ask === undefined || helper === null) return;
+    try {
+      const { ownerPub, let: wrap } = await helper.call('vault.let_in', { ask });
+      host.store.tx((t) => letInByPaper(t, ownerPub, wrap, parts()));
+    } catch (e) {
+      // Nobody has typed the paper key, so the question waits for another device.
+      if (!(e instanceof XinuError && e.code === 'needs_device')) throw e;
+    }
+  }
+
+  async function rekey(body: Rekey, signed: OwnerSigned): Promise<void> {
+    if (host.optional('helper') === null) throw away();
+    if (host.store.tx((t) => noteRekey(t, body, signed, parts())) === 'done') return;
+    FAULT: fault('vault.rekey_noted');
+    await takeOver({ body, signed });
+  }
+
+  /** Xinu Host takes the new key, and then every lock for it is in force at once. */
+  async function takeOver({ body, signed }: { body: Rekey; signed: OwnerSigned }): Promise<void> {
+    const helper = host.optional('helper');
+    if (helper === null) throw away();
+    let ownerPub: string | undefined;
+    try {
+      ({ ownerPub } = await helper.call('vault.rekey', { owner: signed }));
+    } catch (e) {
+      // Only a clear no: after any other failure Xinu Host may have the new key already.
+      if (e instanceof XinuError && REFUSED.has(e.code))
+        host.store.tx((t) => dropRekey(t, body, host.clock.now()));
+      throw e;
+    }
+    if (ownerPub !== body.ownerPub) throw away();
+    noteHost(ownerPub);
+    FAULT: fault('vault.rekey_held');
+    host.store.tx((t) => finishRekey(t, body, parts()));
+  }
+
+  /** Whether a new key waits, which a stop has left so. It ends with one of the two in force. */
+  async function finishWaiting(ownerPub: string | undefined): Promise<void> {
+    const waiting = host.store.readTx(waitingRekey);
+    if (waiting === null) return;
+    if (ownerPub === waiting.body.ownerPub) host.store.tx((t) => finishRekey(t, waiting.body, parts()));
+    else
+      await takeOver(waiting).catch((e: unknown) => {
+        if (host.store.readTx(waitingRekey) !== null) throw e;
+        host.log.info('vault.rekey_refused', {});
+      });
+  }
+
   /** A start looks which key Xinu Host has, as the daemon can have stopped before it wrote that down. */
   async function sameKey(): Promise<void> {
-    const { ownerPub } = (await host.optional('helper')?.call('vault.keys', {})) ?? {};
+    const keys = await askKeys();
+    if (keys === null) return;
+    await finishWaiting(keys.ownerPub);
+    const { ownerPub } = (await askKeys()) ?? {};
     if (ownerPub === undefined) return;
     const how = host.store.tx((t) => inUse(t, ownerPub, { ...parts(), by: 'start' }));
     if (how === 'new') host.log.info('vault.key_found', {});
+    else host.log.info('vault.same_key', { how });
     if (how === 'lost') {
       host.log.error('vault.key_without_device', new Error('no device here opens the vault'));
       host.store.tx((t) => health.report(t, 'vault_key', 'degraded', NOBODY_OPENS));
@@ -128,7 +217,7 @@ export function vaultModule(): DaemonModule {
         }),
       );
       h.provide('vault', {
-        ...{ settle, setUp },
+        ...{ settle, setUp, rekey, keysFor, letIn },
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
       h.extend('revocationLedger', (ledger) =>

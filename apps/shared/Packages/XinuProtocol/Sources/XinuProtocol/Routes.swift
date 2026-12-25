@@ -2923,20 +2923,22 @@ public struct PushRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the value stood. The answer never holds it: the message comes back with its event.
+/// Where the value stood. `words`: what a device opened itself, once Xinu Host does not hold the key any more. The answer never holds it: the message comes back with its event.
 public struct VaultPutBackRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var messageId: MessageId?
   public var cardId: CardId?
+  public var words: [String]?
 
-  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil) {
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil, words: [String]? = nil) {
     self.clientOpId = clientOpId
     self.messageId = messageId
     self.cardId = cardId
+    self.words = words
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, messageId, cardId
+    case clientOpId, messageId, cardId, words
   }
 
   public init(from decoder: any Decoder) throws {
@@ -2944,6 +2946,7 @@ public struct VaultPutBackRequest: Codable, Sendable, Equatable {
     self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
     self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
     self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    self.words = try values.decodeIfPresent([String].self, forKey: .words)
     try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
   }
 }
@@ -3011,16 +3014,82 @@ public struct VaultSaveAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// `setUp`: the owner's key is there. `opens`: this device can open an item, so it holds a wrap of that key.
+/// `setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off "Always".
 public struct VaultItemsAnswer: Codable, Sendable, Equatable {
   public var items: [VaultItem]
   public var setUp: Bool
   public var opens: Bool
+  public var key: String?
+  public var ownerPub: String?
+  public var paper: Paper?
+  public var host: Host?
+  public var asks: [DeviceId]?
+  public var wereAlways: [ItemId]?
 
-  public init(items: [VaultItem], setUp: Bool, opens: Bool) {
+  public init(items: [VaultItem], setUp: Bool, opens: Bool, key: String? = nil, ownerPub: String? = nil, paper: Paper? = nil, host: Host? = nil, asks: [DeviceId]? = nil, wereAlways: [ItemId]? = nil) {
     self.items = items
     self.setUp = setUp
     self.opens = opens
+    self.key = key
+    self.ownerPub = ownerPub
+    self.paper = paper
+    self.host = host
+    self.asks = asks
+    self.wereAlways = wereAlways
+  }
+
+  public enum Paper: OpenEnum {
+    case ready
+    case waits
+    case none
+    case unknown(String)
+
+    public static let known: [Self] = [.ready, .waits, .none]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ready": self = .ready
+      case "waits": self = .waits
+      case "none": self = .none
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ready: "ready"
+      case .waits: "waits"
+      case .none: "none"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Host: OpenEnum {
+    case same
+    case none
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.same, .none, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "same": self = .same
+      case "none": self = .none
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .same: "same"
+      case .none: "none"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
@@ -3032,6 +3101,159 @@ public struct VaultItemAnswer: Codable, Sendable, Equatable {
   public init(item: VaultItem, log: [VaultUse]) {
     self.item = item
     self.log = log
+  }
+}
+
+public struct VaultKeysQuery: Codable, Sendable, Equatable {
+  public var nonce: String
+
+  public init(nonce: String) {
+    self.nonce = nonce
+  }
+}
+
+/// Who opens the vault: a device, or `recovery` for the paper key.
+public struct VaultHolder: Codable, Sendable, Equatable {
+  public var recipient: String
+  public var vaultPub: String
+  public var proof: String
+
+  public init(recipient: String, vaultPub: String, proof: String) {
+    self.recipient = recipient
+    self.vaultPub = vaultPub
+    self.proof = proof
+  }
+}
+
+/// `said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now.
+public struct VaultKeysAnswer: Codable, Sendable, Equatable {
+  public var said: VaultWord
+  public var ownerPub: String?
+  public var ownerWrap: String?
+  public var holders: [VaultHolder]
+
+  public init(said: VaultWord, ownerPub: String? = nil, ownerWrap: String? = nil, holders: [VaultHolder]) {
+    self.said = said
+    self.ownerPub = ownerPub
+    self.ownerWrap = ownerWrap
+    self.holders = holders
+  }
+}
+
+public struct VaultAskRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var ask: VaultWord
+
+  public init(clientOpId: ClientOpId, ask: VaultWord) {
+    self.clientOpId = clientOpId
+    self.ask = ask
+  }
+}
+
+/// `opens`: the device can open the vault now. Else another device or the paper key lets it in.
+public struct VaultAskAnswer: Codable, Sendable, Equatable {
+  public var opens: Bool
+
+  public init(opens: Bool) {
+    self.opens = opens
+  }
+}
+
+public struct VaultLocksQuery: Codable, Sendable, Equatable {
+  public var after: String?
+
+  public init(after: String? = nil) {
+    self.after = after
+  }
+}
+
+/// The key of one version for the owner, with everything that is bound into it: an envelope without its value.
+public struct VaultLock: Codable, Sendable, Equatable {
+  public var installation: String
+  public var item: ItemId
+  public var version: Int
+  public var space: Slug
+  public var kind: VaultKind
+  public var fields: [VaultFieldName]
+  public var owner: VaultWrap
+
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], owner: VaultWrap) {
+    self.installation = installation
+    self.item = item
+    self.version = version
+    self.space = space
+    self.kind = kind
+    self.fields = fields
+    self.owner = owner
+  }
+}
+
+/// With `next` there are more, after that one.
+public struct VaultLocksAnswer: Codable, Sendable, Equatable {
+  public var locks: [VaultLock]
+  public var next: String?
+
+  public init(locks: [VaultLock], next: String? = nil) {
+    self.locks = locks
+    self.next = next
+  }
+}
+
+/// `from`: `sealed` of the lock that it was made from. One that has changed since is refused.
+public struct VaultNewLock: Codable, Sendable, Equatable {
+  public var item: ItemId
+  public var version: Int
+  public var from: String
+  public var owner: VaultWrap
+
+  public init(item: ItemId, version: Int, from: String, owner: VaultWrap) {
+    self.item = item
+    self.version = version
+    self.from = from
+    self.owner = owner
+  }
+}
+
+/// New locks for a new key of the owner. Nothing uses them before `POST /vault/rekey`.
+public struct VaultLocksRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var locks: [VaultNewLock]
+
+  public init(clientOpId: ClientOpId, locks: [VaultNewLock]) {
+    self.clientOpId = clientOpId
+    self.locks = locks
+  }
+}
+
+public struct VaultWordsQuery: Codable, Sendable, Equatable {
+  public var messageId: MessageId?
+  public var cardId: CardId?
+
+  public init(messageId: MessageId? = nil, cardId: CardId? = nil) {
+    self.messageId = messageId
+    self.cardId = cardId
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case messageId, cardId
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
+  }
+}
+
+/// The version that these words were taken for, and the words sealed under its key, for "Put back" on a device.
+public struct VaultWordsAnswer: Codable, Sendable, Equatable {
+  public var open: VaultEnvelopeAnswer
+  public var said: String
+
+  public init(open: VaultEnvelopeAnswer, said: String) {
+    self.open = open
+    self.said = said
   }
 }
 
@@ -3662,6 +3884,12 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/vault/items/{id}/envelope", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/vault/items/{id}/choice", auth: .device, approvalKey: ["vault_choice"], mutation: true, transient: false),
     Route(method: "POST", path: "/vault/setup", auth: .device, approvalKey: ["vault_setup"], mutation: true, transient: false),
+    Route(method: "GET", path: "/vault/items/{id}/words", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/vault/keys", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/vault/ask", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/vault/locks", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/vault/locks", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/vault/rekey", auth: .device, approvalKey: ["vault_rekey"], mutation: true, transient: false),
     Route(method: "POST", path: "/vault/device", auth: .device, approvalKey: ["vault_device"], mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/vault", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/secrets/{name}", auth: .device, approvalKey: nil, mutation: true, transient: false),

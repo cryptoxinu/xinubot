@@ -1930,7 +1930,7 @@ public struct VaultWrap: Codable, Sendable, Equatable {
   }
 }
 
-/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional.
+/// One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional; `recovery` is then its key for the paper key, so that it opens on another Mac.
 public struct VaultEnvelope: Codable, Sendable, Equatable {
   public let v: Int
   public var installation: String
@@ -1941,8 +1941,9 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
   public var fields: [VaultFieldName]
   public var sealed: String
   public var owner: VaultWrap?
+  public var recovery: VaultWrap?
 
-  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil) {
+  public init(installation: String, item: ItemId, version: Int, space: Slug, kind: VaultKind, fields: [VaultFieldName], sealed: String, owner: VaultWrap? = nil, recovery: VaultWrap? = nil) {
     self.v = 1
     self.installation = installation
     self.item = item
@@ -1952,10 +1953,11 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.fields = fields
     self.sealed = sealed
     self.owner = owner
+    self.recovery = recovery
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, installation, item, version, space, kind, fields, sealed, owner
+    case v, installation, item, version, space, kind, fields, sealed, owner, recovery
   }
 
   public init(from decoder: any Decoder) throws {
@@ -1970,6 +1972,7 @@ public struct VaultEnvelope: Codable, Sendable, Equatable {
     self.fields = try values.decode([VaultFieldName].self, forKey: .fields)
     self.sealed = try values.decode(String.self, forKey: .sealed)
     self.owner = try values.decodeIfPresent(VaultWrap.self, forKey: .owner)
+    self.recovery = try values.decodeIfPresent(VaultWrap.self, forKey: .recovery)
   }
 }
 
@@ -2005,14 +2008,17 @@ public struct VaultSealItem: Codable, Sendable, Equatable {
   }
 }
 
+/// `ownerPub`: the key of the owner that the devices hold by what the daemon knows. With another one than here the items are provisional, as nobody could open them else.
 public struct VaultSealParams: Codable, Sendable, Equatable {
   public var op: ClientOpId
   public var space: Slug
+  public var ownerPub: String?
   public var items: [VaultSealItem]
 
-  public init(op: ClientOpId, space: Slug, items: [VaultSealItem]) {
+  public init(op: ClientOpId, space: Slug, ownerPub: String? = nil, items: [VaultSealItem]) {
     self.op = op
     self.space = space
+    self.ownerPub = ownerPub
     self.items = items
   }
 }
@@ -2125,14 +2131,61 @@ public struct VaultSetupParams: Codable, Sendable, Equatable {
   }
 }
 
-/// The public halves that this Mac holds. Without `ownerPub` the vault is not set up.
+/// With `nonce` the answer has `said`, for a device that checks it. `asks`: the devices that want to be let in.
+public struct VaultKeysParams: Codable, Sendable, Equatable {
+  public var nonce: String?
+  public var asks: [VaultWord]?
+
+  public init(nonce: String? = nil, asks: [VaultWord]? = nil) {
+    self.nonce = nonce
+    self.asks = asks
+  }
+}
+
+/// The first device after the paper key was typed at Xinu Host (rule 31).
+public struct VaultLetInParams: Codable, Sendable, Equatable {
+  public var ask: VaultWord
+
+  public init(ask: VaultWord) {
+    self.ask = ask
+  }
+}
+
+public struct VaultLetInResult: Codable, Sendable, Equatable {
+  public var ownerPub: String
+  public var `let`: OwnerKeyWrap
+
+  public init(ownerPub: String, `let`: OwnerKeyWrap) {
+    self.ownerPub = ownerPub
+    self.`let` = `let`
+  }
+}
+
+/// The owner's key as the paper key opens it. Without it the vault was never set up for the paper.
+public struct VaultPaperResult: Codable, Sendable, Equatable {
+  public var ownerPub: String?
+  public var wrap: String?
+  public var installations: [String]?
+
+  public init(ownerPub: String? = nil, wrap: String? = nil, installations: [String]? = nil) {
+    self.ownerPub = ownerPub
+    self.wrap = wrap
+    self.installations = installations
+  }
+}
+
+/// The public halves that this Mac holds. Without `ownerPub` the vault is not set up, and without `recoveryPub` there is no paper key.
 public struct VaultKeysResult: Codable, Sendable, Equatable {
   public var hostPub: String
   public var ownerPub: String?
+  public var recoveryPub: String?
+  public var said: VaultWord?
 
-  public init(hostPub: String, ownerPub: String? = nil) {
+  public init(hostPub: String, ownerPub: String? = nil, recoveryPub: String? = nil, said: VaultWord? = nil) {
     self.hostPub = hostPub
     self.ownerPub = ownerPub
+    self.recoveryPub = recoveryPub
+    self.said = said
   }
 }
 
@@ -2462,6 +2515,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
   case vaultKeys = "vault.keys"
+  case vaultRekey = "vault.rekey"
+  case vaultLetIn = "vault.let_in"
   case vaultSetup = "vault.setup"
   case vaultChoose = "vault.choose"
   case vaultSettle = "vault.settle"
@@ -2529,6 +2584,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonBackupPutBack = "daemon.backup_put_back"
   case daemonBackupLetGo = "daemon.backup_let_go"
   case daemonRestoreDrill = "daemon.restore_drill"
+  case daemonVaultPaper = "daemon.vault_paper"
+  case daemonVaultOpened = "daemon.vault_opened"
   case daemonRestoreStatus = "daemon.restore_status"
   case daemonShutdown = "daemon.shutdown"
 }

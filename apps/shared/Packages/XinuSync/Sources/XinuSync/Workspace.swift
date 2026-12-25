@@ -321,9 +321,7 @@ public final class Workspace {
     return .vaultSetup(
       OwnerVaultSetup(
         expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: owner.pub,
-        wraps: [
-          OwnerKeyWrap(deviceId: deviceId, vaultPub: pub, wrap: try owner.wrapped(for: pub))
-        ]))
+        wraps: [try owner.letIn(deviceId, pub)]))
   }
 
   private func sendSetUp(_ signed: OwnerSigned) async throws {

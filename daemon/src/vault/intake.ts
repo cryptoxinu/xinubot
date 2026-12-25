@@ -24,6 +24,7 @@ import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
 import { type Kind, KINDS, isSecretField } from './kinds.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
+import { sealsFor } from './rekey.ts';
 import { fileNameInShort } from './short.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
 
@@ -277,7 +278,11 @@ export class Intake {
     try {
       if (helper === null) throw unavailable();
       for (const items of inCalls(parts)) {
-        const answer = await helper.call('vault.seal', { op: input.op, space: input.space, items });
+        const ownerPub = this.#o.store().readTx(sealsFor);
+        const answer = await helper.call('vault.seal', {
+          ...{ op: input.op, space: input.space, items },
+          ...(ownerPub === undefined ? {} : { ownerPub }),
+        });
         sealed.push(...answer.items);
         if (answer.items.length !== items.length) throw unavailable();
       }

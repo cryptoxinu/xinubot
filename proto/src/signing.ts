@@ -8,6 +8,8 @@ import type {
   PairingOffer,
   SignedBody,
   SignedKind,
+  VaultAsk,
+  VaultSaid,
 } from '../gen/ts/index.ts';
 import {
   validateApprovalBody,
@@ -15,6 +17,8 @@ import {
   validateOwnerBody,
   validatePairingAnswer,
   validatePairingBody,
+  validateVaultAsk,
+  validateVaultSaid,
 } from '../gen/ts/validators.ts';
 import { MAX_DEPTH } from './validator.ts';
 
@@ -98,6 +102,20 @@ export function parsePairing(body: string): PairingBody | PairingAnswer {
   const value = parseCanonical(body);
   if (validatePairingBody(value) || validatePairingAnswer(value)) return value;
   throw new TypeError('not a pairing body');
+}
+
+/** What a device that wants to be let into the vault has signed. Throws as `parseSignedBody` does. */
+export function parseVaultAsk(body: string): VaultAsk {
+  const value = parseCanonical(body);
+  if (validateVaultAsk(value)) return value;
+  throw new TypeError('no device asks here');
+}
+
+/** What Xinu Host says of the public halves of the vault. Throws as `parseSignedBody` does. */
+export function parseVaultSaid(body: string): VaultSaid {
+  const value = parseCanonical(body);
+  if (validateVaultSaid(value)) return value;
+  throw new TypeError('no word of Xinu Host');
 }
 
 /** Throws for text that is not its own canonical form, an unknown field, and a kind that is not in `expected`. */

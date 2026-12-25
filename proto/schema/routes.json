@@ -1497,7 +1497,7 @@
       }
     },
     "VaultPutBackRequest": {
-      "description": "Where the value stood. The answer never holds it: the message comes back with its event.",
+      "description": "Where the value stood. `words`: what a device opened itself, once Xinu Host does not hold the key any more. The answer never holds it: the message comes back with its event.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
@@ -1505,7 +1505,8 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
-        "cardId": { "$ref": "common.json#/$defs/CardId" }
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "words": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 }
       }
     },
     "VaultPutBackAnswer": {
@@ -1551,14 +1552,20 @@
       }
     },
     "VaultItemsAnswer": {
-      "description": "`setUp`: the owner's key is there. `opens`: this device can open an item, so it holds a wrap of that key.",
+      "description": "`setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off \"Always\".",
       "type": "object",
       "additionalProperties": false,
       "required": ["items", "setUp", "opens"],
       "properties": {
         "items": { "type": "array", "items": { "$ref": "entities.json#/$defs/VaultItem" } },
         "setUp": { "type": "boolean" },
-        "opens": { "type": "boolean" }
+        "opens": { "type": "boolean" },
+        "key": { "type": "string", "maxLength": 64 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "paper": { "type": "string", "enum": ["ready", "waits", "none"] },
+        "host": { "type": "string", "enum": ["same", "none", "other"] },
+        "asks": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } },
+        "wereAlways": { "type": "array", "items": { "$ref": "common.json#/$defs/ItemId" } }
       }
     },
     "VaultItemAnswer": {
@@ -1570,6 +1577,119 @@
         "item": { "$ref": "entities.json#/$defs/VaultItem" },
         "log": { "type": "array", "items": { "$ref": "entities.json#/$defs/VaultUse" } }
       }
+    },
+    "VaultKeysQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["nonce"],
+      "properties": { "nonce": { "type": "string", "maxLength": 128 } }
+    },
+    "VaultHolder": {
+      "description": "Who opens the vault: a device, or `recovery` for the paper key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recipient", "vaultPub", "proof"],
+      "properties": {
+        "recipient": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 },
+        "proof": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "VaultKeysAnswer": {
+      "description": "`said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["said", "holders"],
+      "properties": {
+        "said": { "$ref": "signing.json#/$defs/VaultWord" },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "ownerWrap": { "type": "string", "maxLength": 512 },
+        "holders": { "type": "array", "items": { "$ref": "#/$defs/VaultHolder" } }
+      }
+    },
+    "VaultAskRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "ask"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "ask": { "$ref": "signing.json#/$defs/VaultWord" }
+      }
+    },
+    "VaultAskAnswer": {
+      "description": "`opens`: the device can open the vault now. Else another device or the paper key lets it in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["opens"],
+      "properties": { "opens": { "type": "boolean" } }
+    },
+    "VaultLocksQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "after": { "type": "string", "maxLength": 64 } }
+    },
+    "VaultLock": {
+      "description": "The key of one version for the owner, with everything that is bound into it: an envelope without its value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["installation", "item", "version", "space", "kind", "fields", "owner"],
+      "properties": {
+        "installation": { "type": "string", "maxLength": 22 },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "fields": { "type": "array", "items": { "$ref": "helper.json#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
+      }
+    },
+    "VaultLocksAnswer": {
+      "description": "With `next` there are more, after that one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["locks"],
+      "properties": {
+        "locks": { "type": "array", "items": { "$ref": "#/$defs/VaultLock" } },
+        "next": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "VaultNewLock": {
+      "description": "`from`: `sealed` of the lock that it was made from. One that has changed since is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "from", "owner"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "from": { "type": "string", "maxLength": 128 },
+        "owner": { "$ref": "helper.json#/$defs/VaultWrap" }
+      }
+    },
+    "VaultLocksRequest": {
+      "description": "New locks for a new key of the owner. Nothing uses them before `POST /vault/rekey`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "locks"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "locks": { "type": "array", "items": { "$ref": "#/$defs/VaultNewLock" }, "maxItems": 2000 }
+      }
+    },
+    "VaultWordsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "x-exactlyOne": ["messageId", "cardId"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" }
+      }
+    },
+    "VaultWordsAnswer": {
+      "description": "The version that these words were taken for, and the words sealed under its key, for \"Put back\" on a device.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["open", "said"],
+      "properties": { "open": { "$ref": "#/$defs/VaultEnvelopeAnswer" }, "said": { "type": "string" } }
     },
     "VaultEnvelopeAnswer": {
       "description": "`ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer.",
@@ -2473,6 +2593,43 @@
       "auth": "device",
       "mutation": true,
       "approvalKey": ["vault_setup"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "GET /vault/items/{id}/words": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/VaultWordsQuery" },
+      "response": { "$ref": "#/$defs/VaultWordsAnswer" }
+    },
+    "GET /vault/keys": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/VaultKeysQuery" },
+      "response": { "$ref": "#/$defs/VaultKeysAnswer" }
+    },
+    "POST /vault/ask": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultAskRequest" },
+      "response": { "$ref": "#/$defs/VaultAskAnswer" }
+    },
+    "GET /vault/locks": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/VaultLocksQuery" },
+      "response": { "$ref": "#/$defs/VaultLocksAnswer" }
+    },
+    "POST /vault/locks": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultLocksRequest" },
+      "response": { "x-json": true }
+    },
+    "POST /vault/rekey": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["vault_rekey"],
       "request": { "$ref": "#/$defs/SignedOperation" },
       "response": { "x-json": true }
     },

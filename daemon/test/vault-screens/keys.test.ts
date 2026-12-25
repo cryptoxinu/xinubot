@@ -5,7 +5,7 @@ import { newKey } from '@xinu/proto/keys';
 import { live, rowsOf } from '../support/lived.ts';
 
 import { filesIn, finds } from '../support/spellings.ts';
-import { PairOfKeys, sealFor } from '../support/vault-keys.ts';
+import { PairOfKeys } from '../support/vault-keys.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 import { vaultOwner } from '../support/vault-owner.ts';
 
@@ -51,7 +51,7 @@ test("keys.setup: the first signature gives the vault the owner's key, whose pri
 
 test('keys.setup: a key that the owner did not sign, or a second one, is refused and leaves no trace', async (t) => {
   const x = await vaultLab(t);
-  const wrap = { deviceId: x.phone.id, vaultPub: x.chip.pub, wrap: sealFor(x.chip.pub, x.owner.secret) };
+  const wrap = x.owner.letIn(x.phone.id, x.chip.pub);
   const body = { kind: 'vault_setup' as const, ownerPub: x.owner.pub, wraps: [wrap] };
   const post = (authority: object): Promise<JsonObject> =>
     x.phone.change('POST', '/vault/setup', { authority: authority as JsonObject });
@@ -90,8 +90,8 @@ test('keys.setup: a further device that approves opens the vault once the first 
 
   const chip = new PairOfKeys();
   const add = (forDevice: string): Promise<JsonObject> => {
-    const wrap = sealFor(chip.pub, x.owner.secret);
-    const authority = x.phone.own({ kind: 'vault_device', forDevice, vaultPub: chip.pub, wrap });
+    const { deviceId: _, ...its } = x.owner.letIn(forDevice, chip.pub);
+    const authority = x.phone.own({ kind: 'vault_device', ownerPub: x.owner.pub, forDevice, ...its });
     return x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
   };
   await add(mac.id);

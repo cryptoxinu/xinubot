@@ -3,6 +3,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHash,
+  createHmac,
   createPrivateKey,
   createPublicKey,
   diffieHellman,
@@ -60,6 +61,16 @@ export class PairOfKeys {
     return new PairOfKeys(
       createPrivateKey({ key: Buffer.from(secret, 'base64url'), format: 'der', type: 'pkcs8' }),
     );
+  }
+
+  /** What only who holds this key can write: that its holder let this one in. */
+  proof(recipient: string, vaultPub: string): string {
+    return createHmac('sha256', this.secret).update(`${recipient}\n${vaultPub}`).digest('base64url');
+  }
+  /** Lets a device into the vault, or the paper key. */
+  letIn(recipient: string, vaultPub: string): { deviceId: string; vaultPub: string; wrap: string; proof: string } {
+    const wrap = sealFor(vaultPub, this.secret);
+    return { deviceId: recipient, vaultPub, wrap, proof: this.proof(recipient, vaultPub) };
   }
 
   open(sealed: string): string {

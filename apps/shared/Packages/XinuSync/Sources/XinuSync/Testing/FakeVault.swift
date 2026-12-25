@@ -143,10 +143,7 @@
       try room.setUp(
         OwnerVaultSetup(
           expiresAt: 0, epoch: epoch, deviceId: device, nonce: "", ownerPub: owner.pub,
-          wraps: [
-            OwnerKeyWrap(
-              deviceId: device, vaultPub: vaultPub, wrap: try owner.wrapped(for: vaultPub))
-          ]))
+          wraps: [try owner.letIn(device, vaultPub)]))
     }
 
     /// The next signature of a device is its first.

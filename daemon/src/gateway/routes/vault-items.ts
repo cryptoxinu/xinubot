@@ -3,26 +3,37 @@ import type {
   SignedOperation,
   VaultAddAnswer,
   VaultAddRequest,
+  VaultAskAnswer,
+  VaultAskRequest,
   VaultChoiceRequest,
   VaultChooseResult,
   VaultEnvelopeAnswer,
   VaultGivenItem,
   VaultItemAnswer,
   VaultItemsAnswer,
+  VaultKeysAnswer,
+  VaultKeysQuery,
+  VaultLocksAnswer,
+  VaultLocksQuery,
+  VaultLocksRequest,
+  VaultWord,
 } from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
 import { fault } from '../../engine/fault.ts';
 import { XinuError } from '../../errors.ts';
 import { SPACES } from '../../bots/names.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver } from '../../store/index.ts';
+import { asksIn, hostHas, noteAsk } from '../../vault/asks.ts';
 import { type Wanted, noteNarrower, wanted, writeChoice } from '../../vault/choice.ts';
 import { chip } from '../../vault/chip.ts';
 import type { Taken, Typed } from '../../vault/intake.ts';
 import { mustShow } from '../../vault/items.ts';
 import { KINDS } from '../../vault/kinds.ts';
 import { envelopeOf, listItems, readItem } from '../../vault/list.ts';
-import { addDevice, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
+import { locksAfter, stage } from '../../vault/rekey.ts';
+import { addDevice, holdersOf, lockOf, ownerKeyOf, wrapFor } from '../../vault/setup.ts';
 import { isBlind, spaceOf } from '../accept.ts';
 import { asJson, type Parts } from '../parts.ts';
 import { Visibility } from '../private.ts';
@@ -37,6 +48,8 @@ const signedAs = <K extends OwnerBody['kind']>(
 ): Extract<OwnerBody, { kind: K }> | undefined =>
   c.signed?.kind === kind ? (c.signed as Extract<OwnerBody, { kind: K }>) : undefined;
 
+const cannotOpen = (): XinuError =>
+  new XinuError('needs_device', 'This device cannot open the vault. Use one that approves.');
 const gone = (): XinuError => new XinuError('conflict', 'This form is no longer open.');
 
 /** The site that the owner typed, as an origin: `shop.example` is `https://shop.example`. */
@@ -78,8 +91,19 @@ export function mountVaultItems(p: Parts): void {
     handle(t, _, c) {
       const seen = new Visibility(t, c.deviceId);
       const items = listItems(t, (id) => seen.thread(id));
-      const opens = wrapFor(t, c.deviceId) !== null;
-      return { status: 200, response: { items, setUp: ownerKeyOf(t) !== null, opens } };
+      const [owner, lock] = [ownerKeyOf(t), lockOf(t, c.deviceId)];
+      const host = hostHas(t, owner?.pub);
+      const asks = asksIn(t).map((x) => x.deviceId);
+      return {
+        status: 200,
+        response: {
+          ...{ items, setUp: owner !== null, opens: lock !== null },
+          ...(owner === null ? {} : { ownerPub: owner.pub }),
+          ...(lock === null ? {} : { key: lock.key }),
+          ...(host === null ? {} : { host }),
+          ...(asks.length === 0 ? {} : { asks }),
+        },
+      };
     },
   });
 
@@ -106,10 +130,15 @@ export function mountVaultItems(p: Parts): void {
       const owner = ownerKeyOf(t);
       const ownerWrap = c.kind === 'phone' || c.kind === 'mac' ? wrapFor(t, c.deviceId) : null;
       if (owner === null || ownerWrap === null)
-        throw new XinuError('needs_device', 'This device cannot open the vault. Use one that approves.');
+        throw cannotOpen();
       const envelope = envelopeOf(t, item);
       if (envelope.owner === undefined)
         throw new XinuError('vault_unavailable', 'Your Mac is still closing this item for you. Try again.');
+      if (envelope.owner.key !== keyIdOf(owner.pub))
+        throw new XinuError(
+          'vault_unavailable',
+          'Only a device that you no longer have could open this. Remove it and give the value again.',
+        );
       h()
         .port('audit')
         .append(t, { kind: 'vault', body: { item, kind: envelope.kind, by: c.deviceId, what: 'opened' } });
@@ -138,6 +167,52 @@ export function mountVaultItems(p: Parts): void {
       addDevice(t, signed, { clock: h().clock, audit: h().port('audit') });
       return { status: 200, response: {} };
     },
+  });
+
+  mount<RouteInput<unknown, VaultKeysQuery>, VaultKeysAnswer>('GET /vault/keys', {
+    prepare: ({ query }) => h().port('vault').keysFor(query.nonce),
+    handle(t, _, c, said) {
+      const [owner, lock] = [ownerKeyOf(t), lockOf(t, c.deviceId)];
+      return {
+        status: 200,
+        response: {
+          ...{ said: said as VaultWord, holders: holdersOf(t) },
+          ...(owner === null || lock === null ? {} : { ownerPub: owner.pub, ownerWrap: lock.wrap }),
+        },
+      };
+    },
+  });
+
+  mount<RouteInput<VaultAskRequest>, VaultAskAnswer>('POST /vault/ask', {
+    handle(t, { body }, c) {
+      return { status: 200, response: { opens: noteAsk(t, c.deviceId, body.ask, h().clock) } };
+    },
+    after: ({ opens }, c) => (opens ? undefined : h().port('vault').letIn(c.deviceId)),
+  });
+
+  mount<RouteInput<unknown, VaultLocksQuery>, VaultLocksAnswer>('GET /vault/locks', {
+    handle(t, { query }, c) {
+      if (wrapFor(t, c.deviceId) === null) throw cannotOpen();
+      return { status: 200, response: locksAfter(t, query.after) };
+    },
+  });
+
+  mount<RouteInput<VaultLocksRequest>, object>('POST /vault/locks', {
+    handle(t, { body }, c) {
+      stage(t, c.deviceId, body.locks);
+      return { status: 200, response: {} };
+    },
+  });
+
+  mount<RouteInput<SignedOperation>, object>('POST /vault/rekey', {
+    async prepare({ body }, c) {
+      const signed = signedAs(c, 'vault_rekey');
+      if (signed === undefined) throw new XinuError('needs_approval', 'this needs a signature');
+      await h().port('vault').rekey(signed, body.authority);
+    },
+    handle: () => ({ status: 200, response: {} }),
+    // What came in while the key changed waits to be sealed for the new one.
+    after: () => h().port('vault').settle(),
   });
 
   type Chosen = { want: Wanted; held: VaultChooseResult };

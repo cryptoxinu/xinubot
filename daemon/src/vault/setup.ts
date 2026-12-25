@@ -1,5 +1,6 @@
-import type { OwnerBody } from '@xinu/proto';
+import type { OwnerBody, OwnerKeyWrap, VaultHolder } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
+import { metaOf } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
@@ -22,17 +23,33 @@ export function ownerKeyOf(r: Reader): { pub: string; generation: number } | nul
   return row === undefined ? null : { pub: String(row['owner_pub']), generation: Number(row['generation']) };
 }
 
-/** What this device opens the vault with, or null. */
-export function wrapFor(r: Reader, deviceId: string): string | null {
+/** The name of the paper key among those who open the vault. */
+export const PAPER = 'recovery';
+
+/** What this device opens the vault with, and the id of its key that this was made for, or null. */
+export function lockOf(r: Reader, recipient: string): { wrap: string; key: string } | null {
   const row = r
     .prepare(
-      "SELECT wrap FROM vault_keys WHERE recipient = ? AND state = 'in_force' ORDER BY generation DESC LIMIT 1",
+      "SELECT wrap, key_id FROM vault_keys WHERE recipient = ? AND state = 'in_force' ORDER BY generation DESC LIMIT 1",
     )
-    .get([deviceId]);
-  return row === undefined ? null : String(row['wrap']);
+    .get([recipient]);
+  return row === undefined ? null : { wrap: String(row['wrap']), key: String(row['key_id']) };
 }
+export const wrapFor = (r: Reader, recipient: string): string | null => lockOf(r, recipient)?.wrap ?? null;
 
-const canApprove = (r: Reader, deviceId: string): boolean =>
+/** Everybody who opens the vault now. Whoever holds the owner's key checks each `proof`. */
+export const holdersOf = (r: Reader): VaultHolder[] =>
+  r
+    .prepare(
+      `SELECT recipient, vault_pub, proof FROM vault_keys
+       WHERE state = 'in_force' AND vault_pub IS NOT NULL AND proof IS NOT NULL ORDER BY recipient`,
+    )
+    .all()
+    .map((x) => ({
+      ...{ recipient: String(x['recipient']), vaultPub: String(x['vault_pub']), proof: String(x['proof']) },
+    }));
+
+export const canApprove = (r: Reader, deviceId: string): boolean =>
   r
     .prepare(
       `SELECT 1 FROM approval_keys k JOIN devices d ON d.id = k.device_id
@@ -40,20 +57,24 @@ const canApprove = (r: Reader, deviceId: string): boolean =>
     )
     .get([deviceId]) !== undefined;
 
-function add(
+export function addWrap(
   t: Tx,
-  w: { deviceId: string; vaultPub: string; wrap: string },
+  w: OwnerKeyWrap,
   of: { pub: string; generation: number; state: 'waiting' | 'in_force'; clock: Clock },
 ): void {
   const keyId = isPoint(w.vaultPub) ? keyIdOf(w.vaultPub) : null;
   if (keyId === null) throw new XinuError('invalid_argument', 'this is no key of a device');
-  if (!canApprove(t, w.deviceId))
+  if (w.deviceId !== PAPER && !canApprove(t, w.deviceId))
     throw new XinuError('policy_blocked', 'only a device that approves opens the vault');
   t.prepare(
-    `INSERT INTO vault_keys (recipient, key_id, wrap, owner_pub, generation, state, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (recipient, owner_pub) DO UPDATE SET key_id = excluded.key_id,
-       wrap = excluded.wrap, state = excluded.state, created_at = excluded.created_at, revoked_at = NULL`,
-  ).run([w.deviceId, keyId, w.wrap, of.pub, of.generation, of.state, of.clock.now()]);
+    `INSERT INTO vault_keys (recipient, key_id, vault_pub, wrap, proof, owner_pub, generation, state, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (recipient, owner_pub) DO UPDATE SET key_id = excluded.key_id,
+       vault_pub = excluded.vault_pub, wrap = excluded.wrap, proof = excluded.proof, state = excluded.state,
+       created_at = excluded.created_at, revoked_at = NULL`,
+  ).run([
+    ...[w.deviceId, keyId, w.vaultPub, w.wrap, w.proof],
+    ...[of.pub, of.generation, of.state, of.clock.now()],
+  ]);
 }
 
 /**
@@ -65,9 +86,11 @@ export function noteSetup(t: Tx, body: Setup, clock: Clock): void {
   if (now !== null && now.pub !== body.ownerPub)
     throw new XinuError('conflict', 'The vault is set up already.');
   if (now !== null) return;
+  if (metaOf(t, 'vault_rekey') !== null)
+    throw new XinuError('conflict', 'The key of the vault is just changing. Try again.');
   if (!body.wraps.some((w) => w.deviceId === body.deviceId))
     throw new XinuError('invalid_argument', 'the device that sets the vault up must be able to open it');
-  for (const w of body.wraps) add(t, w, { pub: body.ownerPub, generation: 1, state: 'waiting', clock });
+  for (const w of body.wraps) addWrap(t, w, { pub: body.ownerPub, generation: 1, state: 'waiting', clock });
 }
 
 /** Xinu Host has this key: what was written for it holds, and what was written for another one is for nothing. */
@@ -92,23 +115,39 @@ export function addDevice(t: Tx, body: Further, o: Parts): void {
   const now = ownerKeyOf(t);
   if (now === null || wrapFor(t, body.deviceId) === null)
     throw new XinuError('needs_device', 'only a device that opens the vault adds another one');
-  const w = { deviceId: body.forDevice, vaultPub: body.vaultPub, wrap: body.wrap };
-  add(t, w, { ...now, state: 'in_force', clock: o.clock });
+  if (now.pub !== body.ownerPub || metaOf(t, 'vault_rekey') !== null)
+    throw new XinuError('conflict', 'The key of the vault changed. Try again.');
+  const { forDevice: deviceId, vaultPub, wrap, proof } = body;
+  addWrap(t, { deviceId, vaultPub, wrap, proof }, { ...now, state: 'in_force', clock: o.clock });
+  t.prepare('DELETE FROM vault_asks WHERE device_id = ?').run([deviceId]);
   o.audit.append(t, {
     kind: 'vault',
     body: { what: 'device_added', by: body.deviceId, device: body.forDevice },
   });
 }
 
-/** The device opens nothing more here, in the step that revokes it. */
+/** Xinu Host has opened the owner's key with the paper key, for this one device. */
+export function letInByPaper(t: Tx, ownerPub: string, wrap: OwnerKeyWrap, o: Parts): void {
+  const now = ownerKeyOf(t);
+  if (now?.pub !== ownerPub) throw new XinuError('conflict', 'The key of the vault changed. Try again.');
+  addWrap(t, wrap, { ...now, state: 'in_force', clock: o.clock });
+  t.prepare('DELETE FROM vault_asks WHERE device_id = ?').run([wrap.deviceId]);
+  o.audit.append(t, { kind: 'vault', body: { what: 'device_added', by: PAPER, device: wrap.deviceId } });
+}
+
+/** The device opens nothing more here, in the step that revokes it, and what it asked for is asked no more. */
 export function dropDevice(t: Tx, deviceId: string, at: number): void {
+  dropWrap(t, deviceId, at);
+  t.prepare('DELETE FROM vault_asks WHERE device_id = ?').run([deviceId]);
+}
+export function dropWrap(t: Tx, deviceId: string, at: number): void {
   t.prepare(
     "UPDATE vault_keys SET state = 'revoked', wrap = '', revoked_at = ? WHERE recipient = ? AND state <> 'revoked'",
   ).run([at, deviceId]);
 }
 
 /** A point of P-256 as it travels: 65 bytes, the first of them 4. */
-function isPoint(pub: string): boolean {
+export function isPoint(pub: string): boolean {
   const bytes = Buffer.from(pub, 'base64url');
   return bytes.length === 65 && bytes[0] === 4;
 }

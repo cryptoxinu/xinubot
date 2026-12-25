@@ -314,8 +314,11 @@ good(
 good('owner, device without an approval key', 'OwnerBody', device());
 
 const WRAP = `${Buffer.alloc(65, 7).toString('base64url')}.${Buffer.alloc(48, 9).toString('base64url')}`;
+const PROOF = Buffer.alloc(32, 5).toString('base64url');
 const vaultWraps = (n: number): JsonObject[] =>
-  Array.from({ length: n }, (_, i) => ({ deviceId: id('dev', i), vaultPub: publicKey, wrap: WRAP }));
+  Array.from({ length: n }, (_, i) => ({
+    ...{ deviceId: id('dev', i), vaultPub: publicKey, wrap: WRAP, proof: PROOF },
+  }));
 const choice = (extra: JsonObject): JsonObject =>
   owner('vault_choice', {
     ...{ item: id('itm'), version: 3, choice: 'ask', places: [], everyBot: true, bots: [], ...extra },
@@ -358,12 +361,30 @@ good('owner, never', 'OwnerBody', choice({ choice: 'never' }));
 good(
   'owner, a further device for the vault',
   'OwnerBody',
-  owner('vault_device', { forDevice: id('dev', 1), vaultPub: publicKey, wrap: WRAP }),
+  owner('vault_device', {
+    ...{ ownerPub: publicKey, forDevice: id('dev', 1), vaultPub: publicKey, wrap: WRAP, proof: PROOF },
+  }),
+);
+good(
+  'owner, the paper key for the vault',
+  'OwnerBody',
+  owner('vault_device', {
+    ...{ ownerPub: publicKey, forDevice: 'recovery', vaultPub: publicKey, wrap: WRAP, proof: PROOF },
+  }),
+);
+good(
+  'owner, the vault set up again on another Mac',
+  'OwnerBody',
+  owner('vault_setup', {
+    ...{ ownerPub: publicKey, wraps: vaultWraps(1), installation: Buffer.alloc(16, 3).toString('base64url') },
+  }),
 );
 good(
   'owner, the key of the vault changed',
   'OwnerBody',
-  owner('vault_rekey', { ownerPub: publicKey, wraps: vaultWraps(2), items: 41 }),
+  owner('vault_rekey', {
+    ...{ former: otherKey, ownerPub: publicKey, wraps: vaultWraps(2), items: 41, digest: digest('locks') },
+  }),
 );
 
 for (const kind of ['purge', 'device', 'key']) {

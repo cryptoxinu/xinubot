@@ -129,6 +129,13 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /vault/items/{id}/choice': 'write',
   'POST /vault/setup': 'key',
   'POST /vault/device': 'key',
+  'POST /vault/rekey': 'key',
+  // Only a device that opens the vault has a use for these, and none is for a command line.
+  'GET /vault/items/{id}/words': 'write',
+  'GET /vault/keys': 'write',
+  'POST /vault/ask': 'write',
+  'GET /vault/locks': 'write',
+  'POST /vault/locks': 'write',
   'POST /secrets/vault': 'write',
   'GET /devices': 'read',
   'POST /devices/enrol': 'key',

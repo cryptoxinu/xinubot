@@ -1425,6 +1425,7 @@
         "version": { "type": "integer", "mark": "metadata" },
         "envelope": { "type": "json", "mark": "content" },
         "host_wrap": { "type": "json", "optional": true, "mark": "content" },
+        "next_owner": { "type": "json", "optional": true, "mark": "content" },
         "blob": { "type": "text", "optional": true, "mark": "content" },
         "fields": { "type": "json", "mark": "metadata" },
         "hint": { "type": "json", "mark": "content" },
@@ -1454,7 +1455,9 @@
       "columns": {
         "recipient": { "type": "text", "mark": "metadata" },
         "key_id": { "type": "text", "mark": "metadata" },
+        "vault_pub": { "type": "text", "optional": true, "mark": "metadata" },
         "wrap": { "type": "text", "mark": "metadata" },
+        "proof": { "type": "text", "optional": true, "mark": "metadata" },
         "owner_pub": { "type": "text", "mark": "metadata" },
         "generation": { "type": "integer", "mark": "metadata" },
         "state": { "type": "text", "values": ["waiting", "in_force", "revoked"], "mark": "metadata" },
@@ -1462,6 +1465,15 @@
         "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["recipient", "owner_pub"]
+    },
+    "vault_asks": {
+      "columns": {
+        "device_id": { "type": "text", "mark": "metadata" },
+        "vault_pub": { "type": "text", "mark": "metadata" },
+        "ask": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["device_id"]
     },
     "vault_files": {
       "columns": {

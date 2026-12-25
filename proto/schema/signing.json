@@ -551,14 +551,15 @@
       }
     },
     "OwnerKeyWrap": {
-      "description": "The private half of the owner's key for the vault key of one device: `<encapsulated>.<sealed>`, both base64url.",
+      "description": "The private half of the owner's key for the vault key of one device, or of the paper key when `deviceId` is `recovery`: `<encapsulated>.<sealed>`, both base64url. `proof`: HMAC-SHA-256 over both names under a key that follows from the owner's key, so that whoever holds that key later knows whom its holder let in.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["deviceId", "vaultPub", "wrap"],
+      "required": ["deviceId", "vaultPub", "wrap", "proof"],
       "properties": {
         "deviceId": { "type": "string", "maxLength": 128 },
         "vaultPub": { "type": "string", "maxLength": 128 },
-        "wrap": { "type": "string", "maxLength": 512 }
+        "wrap": { "type": "string", "maxLength": 512 },
+        "proof": { "type": "string", "maxLength": 64 }
       }
     },
     "OwnerVaultSetup": {
@@ -573,7 +574,8 @@
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 },
         "ownerPub": { "type": "string", "maxLength": 128 },
-        "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 }
+        "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 },
+        "installation": { "type": "string", "maxLength": 22 }
       }
     },
     "OwnerVaultChoice": {
@@ -599,10 +601,10 @@
       }
     },
     "OwnerVaultDevice": {
-      "description": "A further device that may open the vault. `forDevice` is that device; `deviceId` is the one that signs.",
+      "description": "A further device that may open the vault, or `recovery` for the paper key. `forDevice` is that one; `deviceId` is the one that signs.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "forDevice", "vaultPub", "wrap"],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "forDevice", "vaultPub", "wrap", "proof"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "vault_device" },
@@ -610,15 +612,18 @@
         "epoch": { "type": "integer", "minimum": 0 },
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
         "forDevice": { "type": "string", "maxLength": 128 },
         "vaultPub": { "type": "string", "maxLength": 128 },
-        "wrap": { "type": "string", "maxLength": 512 }
+        "wrap": { "type": "string", "maxLength": 512 },
+        "proof": { "type": "string", "maxLength": 64 }
       }
     },
     "OwnerVaultRekey": {
+      "description": "Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps", "items"],
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "former", "ownerPub", "wraps", "items", "digest"],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "vault_rekey" },
@@ -628,7 +633,56 @@
         "nonce": { "type": "string", "maxLength": 128 },
         "ownerPub": { "type": "string", "maxLength": 128 },
         "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 },
-        "items": { "type": "integer", "minimum": 0 }
+        "items": { "type": "integer", "minimum": 0 },
+        "former": { "type": "string", "maxLength": 128 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "VaultAsk": {
+      "description": "A device asks to be let into the vault. Signed by its device key, which Xinu Host knows from the pairing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "deviceId", "vaultPub", "epoch"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_ask" },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 },
+        "epoch": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultSaid": {
+      "description": "The public halves of the vault as Xinu Host has them: its own key, the owner's, that of the paper key, and those of the devices that ask, each checked by the device's own signature. Signed with the key of Xinu Host that stood in the QR code. `nonce` is of the device that wants to know.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "nonce", "hostPub", "devices"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_said" },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "hostPub": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "recoveryPub": { "type": "string", "maxLength": 128 },
+        "devices": { "type": "array", "items": { "$ref": "#/$defs/VaultAsker" }, "maxItems": 50 }
+      }
+    },
+    "VaultAsker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "vaultPub"],
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "VaultWord": {
+      "description": "A `VaultAsk` or a `VaultSaid` as it was signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body", "signature"],
+      "properties": {
+        "body": { "type": "string", "maxLength": 16384 },
+        "signature": { "type": "string", "maxLength": 128 }
       }
     },
     "OwnerBody": {

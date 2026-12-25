@@ -7,6 +7,7 @@ import XinuSigning
 /// owner holds it sealed for a key that never leaves that device.
 public struct OwnerKey: VaultKeyHolder, Sendable {
   static let info = Data("xinu-vault-owner/1".utf8)
+  static let proofInfo = Data("xinu-vault-proof/1".utf8)
   private let key: P256.KeyAgreement.PrivateKey
 
   /// A new one, at set-up.
@@ -30,6 +31,24 @@ public struct OwnerKey: VaultKeyHolder, Sendable {
     var raw = key.rawRepresentation
     defer { raw.wipe() }
     return try Sealed(raw, for: devicePub, info: Self.info, key.publicKey.x963Representation).text
+  }
+
+  /// Lets a device in, or the paper key with the name `recovery`.
+  public func letIn(_ recipient: String, _ vaultPub: String) throws -> OwnerKeyWrap {
+    OwnerKeyWrap(
+      deviceId: recipient, vaultPub: vaultPub, wrap: try wrapped(for: vaultPub),
+      proof: proof(of: recipient, vaultPub))
+  }
+
+  /// Only who holds this key can write it. So a later holder knows whom the earlier ones let in, whatever the daemon
+  /// says.
+  public func proof(of recipient: String, _ vaultPub: String) -> String {
+    var raw = key.rawRepresentation
+    defer { raw.wipe() }
+    let prover = HKDF<SHA256>.deriveKey(
+      inputKeyMaterial: SymmetricKey(data: raw), info: Self.proofInfo, outputByteCount: 32)
+    let text = Data("\(recipient)\n\(vaultPub)".utf8)
+    return base64url(Data(HMAC<SHA256>.authenticationCode(for: text, using: prover)))
   }
 
   public func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient {
