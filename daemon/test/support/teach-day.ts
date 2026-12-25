@@ -78,17 +78,15 @@ export const proposal = (p: JsonObject): JsonObject => ({
   ...{ result: { form: 'text', fields: [] }, ...p },
 });
 
-/** The whole daemon and a phone, with a writer and a bot that answer as the test says. */
-export async function teachDay(
-  t: TestContext,
-  o: Omit<Options, 'background'> & {
-    /** What the writer makes of these words. Without an answer it fails, and code makes the task by itself. */
-    writes?: (said: string) => Json | Turn | undefined;
-    chat?: (seen: Seen) => Turn | undefined;
-  } = {},
-): Promise<TeachDay> {
-  const { writes, chat, ...rest } = o;
-  const turns = (seen: Seen): Turn | undefined => {
+interface Answers {
+  /** What the writer makes of these words. Without an answer it fails, and code makes the task by itself. */
+  writes?: (said: string) => Json | Turn | undefined;
+  chat?: (seen: Seen) => Turn | undefined;
+}
+/** Answers each request by who asks: the writer of a task, the memory pass, or a bot in a chat. */
+export const answersOf =
+  ({ writes, chat }: Answers) =>
+  (seen: Seen): Turn | undefined => {
     const said = toWriter(seen);
     // A request of the memory pass has no tools; a chat may hold a page that looks like one.
     if (said === null)
@@ -99,7 +97,13 @@ export async function teachDay(
       ? (made as unknown as Turn)
       : says(JSON.stringify(made));
   };
-  const d = await wholeDaemon(t, turns, { ...rest, background: true });
+
+/** The whole daemon and a phone, with a writer and a bot that answer as the test says. */
+export async function teachDay(
+  t: TestContext,
+  o: Omit<Options, 'background'> & Answers = {},
+): Promise<TeachDay> {
+  const d = await wholeDaemon(t, answersOf(o), { ...o, background: true });
   const blocks = (thread: string): MessageBlock[] => {
     const [row] = d.rows(
       "SELECT blocks FROM messages WHERE thread_id = ? AND role = 'bot' ORDER BY n DESC LIMIT 1",

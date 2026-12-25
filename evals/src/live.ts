@@ -47,7 +47,11 @@ export function traceLoad(): Load {
 }
 /** Each task with as many turns as the trace that finishes it. The first of a run fills the cache, and the others read it. */
 export function tasksLoad(): Load {
-  const turns = Object.values(TASKS).map((make) => make(drawFrom(1), '/').traces.golden.length);
+  const turns = Object.values(TASKS).map((make) => {
+    const { traces, taught } = make(drawFrom(1), '/');
+    // A lesson is one request of the bot and one of the writer.
+    return traces.golden.length + (taught?.say === undefined ? 0 : 2);
+  });
   const requests = turns.reduce((a, n) => a + n, 0);
   return {
     ...{ requests, input: requests * TURN, cachedRead: (requests - turns.length) * PREFIX_CAP },
