@@ -95,7 +95,10 @@ public struct BackupWindow: View {
             "could not be put back yet. The backup still has them."))
       }
       if model.gone > 0 {
-        Text(Self.files(model.gone, "is", "are") + " in no backup. The chat says which.")
+        Text(
+          Self.files(
+            model.gone, "is in no backup, so it is lost.",
+            "are in no backup, so they are lost.") + " The chat says which.")
       }
       ForEach(model.stale, id: \.name) { set in stale(set) }
       if showsLosses { LossesView(items: model.losses) }
@@ -108,12 +111,12 @@ public struct BackupWindow: View {
         }
         .buttonStyle(PillStyle())
       }
+      if isFolderTheQuestion { anotherFolder(.main) }
       if model.gone > 0 && !model.isSecondCopy {
         Button("Let \(model.gone == 1 ? "It" : "Them") Go") { Task { await model.letGo() } }
           .buttonStyle(PillStyle(kind: isLossTheQuestion ? .main : .pale))
       }
-      Button("Use Another Folder…") { purpose = .backUp }
-        .buttonStyle(PillStyle(kind: isFolderTheQuestion ? .main : .pale))
+      if !isFolderTheQuestion { anotherFolder(.pale) }
       if model.mayTryKey {
         Button("Try My Key…") { model.askForKey() }
           .buttonStyle(WordStyle(colour: model.isDrillDue ? Ink.ink : Ink.text2))
@@ -126,7 +129,11 @@ public struct BackupWindow: View {
     }
   }
 
-  /// One black button at a time, for what matters most.
+  private func anotherFolder(_ kind: PillStyle.Kind) -> some View {
+    Button("Use Another Folder…") { purpose = .backUp }.buttonStyle(PillStyle(kind: kind))
+  }
+
+  /// One black button at a time, for what matters most. It stands first.
   private var isFolderTheQuestion: Bool {
     model.goesWithThisMac && !model.isSecondCopy && model.toPutBack == 0
   }

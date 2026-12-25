@@ -74,7 +74,7 @@ public struct RestoreReport: Decodable, Sendable, Equatable {
     }
     add(
       "iphone",
-      Self.count(devicesRevoked, "device pairs", "devices pair") {
+      Self.count(devicesRevoked, "device needs to be paired", "devices need to be paired") {
         "\($0) again, your iPhone first."
       })
     add(

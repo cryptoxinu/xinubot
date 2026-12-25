@@ -68,7 +68,7 @@ struct RestoreView: View {
       } actions: {
         Button("Try Again") { Task { await flow.tryAgain() } }.buttonStyle(PillStyle())
         if let older {
-          Button("Take the One from \(Self.when(older.at))…") {
+          Button("Use the Backup from \(Self.when(older.at))…") {
             Task { await flow.take(older: older) }
           }
           .buttonStyle(WordStyle())
@@ -112,7 +112,7 @@ struct RestoreView: View {
       .buttonStyle(PillStyle())
       Button("Try Again") { Task { await flow.tryAgain() } }.buttonStyle(WordStyle())
       if let older = flow.olderSet() {
-        Button("Take the One from \(Self.when(older.at))…") {
+        Button("Use the Backup from \(Self.when(older.at))…") {
           Task { await flow.take(older: older) }
         }
         .buttonStyle(WordStyle())

@@ -302,7 +302,7 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(report.lines.contains { $0.text.hasPrefix("1 message may have gone out") })
     #expect(report.lines.contains { $0.text.hasPrefix("1 file did not come back") })
     #expect(report.lines.contains { $0.text == "2 files were lost before this backup was made." })
-    #expect(report.lines.contains { $0.text.hasPrefix("2 devices pair again") })
+    #expect(report.lines.contains { $0.text.hasPrefix("2 devices need to be paired again") })
     #expect(report.lines.contains { $0.text.hasPrefix("5 things wait") })
     #expect(bench.state.now.epoch == nil)
 
