@@ -69,20 +69,37 @@ export class Health {
     return this.#catching.has(id);
   }
 
-  /** What a connector met. A token that was refused is renewed once before anybody is asked to sign in. */
-  report(accountId: string, reason: ConnectionReason): void {
+  /**
+   * What a connector met. A token that was refused is renewed once before anybody is asked to sign in. `slot`: of the
+   * access that it was met with. What was met with an earlier one, or with nobody knows which, is not believed of the
+   * one in force: the service is asked.
+   */
+  report(accountId: string, reason: ConnectionReason, slot?: number): void {
     const row = this.#p.store().readTx((r) => {
       const a = findRow(r, accountId);
       return a === null ? null : { a, root: rootOf(r, a) };
     });
     if (row === null || row.a.state === 'removing' || row.a.paused || row.root.paused) return;
     const { a, root } = row;
+    if (mayPass(reason)) return this.#met(a.id, reason);
+    if (this.#isOld(root.id, slot) || (reason === 'key_rejected' && slot === undefined))
+      return this.#lookOnce(root.id);
     if (reason !== 'expired' && reason !== 'revoked') return this.#met(a.id, reason);
-    const at = this.#renewed.get(root.id);
+    this.#refused(root.id, reason, slot).catch((e: unknown) =>
+      this.#p.log().error('connections.refused', e, { account: root.id }),
+    );
+  }
+  async #refused(id: string, reason: ConnectionReason, slot: number | undefined): Promise<void> {
+    if (!(await this.#access.isRenewable(id))) {
+      if (slot === undefined || this.#isOld(id, slot)) return this.#lookOnce(id);
+      return this.#met(id, reason);
+    }
+    const at = this.#renewed.get(id);
     // It may have been refused with the token before that one, so the service is asked, and the report not believed.
-    if (at !== undefined && this.#p.clock.elapsed() - at < FRESH_MS) return this.#lookOnce(root.id);
-    this.#access.renew(root.id).then(
-      () => void this.#renewed.set(root.id, this.#p.clock.elapsed()),
+    if (at !== undefined && this.#p.clock.elapsed() - at < FRESH_MS) return this.#lookOnce(id);
+    await this.#access.renew(id).then(
+      () => void this.#renewed.set(id, this.#p.clock.elapsed()),
+      // `onFailed` has heard why.
       () => undefined,
     );
   }
@@ -202,7 +219,7 @@ export class Health {
     try {
       const c = await credentials();
       let reason = await this.#healthOf(a, root, c, signal);
-      if (reason === 'expired') {
+      if (reason === 'expired' && (await this.#access.isRenewable(root.id))) {
         await this.#access.renew(root.id);
         reason = await this.#healthOf(a, root, await credentials(), signal);
       }
@@ -288,12 +305,14 @@ export class Health {
   }
   async #catch(id: string): Promise<void> {
     const p = this.#p;
+    let slot: number | undefined;
     try {
       const [a, root] = p.store().readTx((r) => {
         const row = rowOf(r, id);
         return [row, rootOf(r, row)] as const;
       });
       if (a.paused || root.paused || a.state !== 'ok') return;
+      slot = stateOf(root).inForce;
       const d = await descriptorOf(a);
       if (d?.catchUp === undefined || this.#catching.has(id)) return;
       this.#catching.add(id);
@@ -307,7 +326,7 @@ export class Health {
     } catch (e) {
       const reason = reasonOf(e);
       if (reason === null) p.log().error('connections.catch_up', e, { account: id });
-      else this.report(id, reason);
+      else this.report(id, reason, slot);
     }
   }
   /** What memory alone holds has changed, and the apps read the row again. */

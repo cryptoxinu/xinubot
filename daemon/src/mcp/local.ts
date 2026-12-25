@@ -134,7 +134,9 @@ export class LocalServers {
       r.uses -= 1;
       r.usedAt = this.#p.clock.elapsed();
       if (r.uses === 0) {
-        r.idle = this.#p.clock.setTimer(IDLE_MS, () => void this.stop(server, 'idle'));
+        // One that ended meanwhile rests no more, and by now its name may be that of another program.
+        if (this.#up.get(server) === r)
+          r.idle = this.#p.clock.setTimer(IDLE_MS, () => void this.stop(server, 'idle'));
         this.#makeRoom();
       }
     }
@@ -279,6 +281,8 @@ export class LocalServers {
   /** At most four at a time. One that rests makes room; when all work, the next waits a while. */
   async #place(signal: AbortSignal): Promise<void> {
     if (this.#isClosed) throw new NotSent('tool_failed', 'Xinu Bot is stopping', STOPPED);
+    // The stop may have come while the program before was ending.
+    if (signal.aborted) throw new NotSent('tool_failed', 'the server was stopped', STOPPED);
     if (this.#places < MOST_AT_ONCE) return void (this.#places += 1);
     const mine = Promise.withResolvers<void>();
     const take = (): void => {

@@ -23,10 +23,16 @@ const codedOf = (value: string): string[] =>
   value.length < LONG
     ? []
     : (['base64', 'base64url'] as const).map((how) => Buffer.from(value).toString(how).replace(/=+$/, ''));
-function pairOf(basic: string): string[] {
+/**
+ * The part of a `Basic` header that is the key: the password, or the name where none follows that could be one, as
+ * some services want it. Any other name is often the address of the owner, and a bot has to read that.
+ */
+function keyIn(basic: string): string[] {
   const text = Buffer.from(basic, 'base64').toString();
   const at = text.indexOf(':');
-  return at < 0 || text.includes('\ufffd') ? [] : [text.slice(0, at), text.slice(at + 1)];
+  if (at < 0 || text.includes('\ufffd')) return [];
+  const password = text.slice(at + 1);
+  return [password.length < SHORTEST ? text.slice(0, at) : password];
 }
 
 /**
@@ -48,8 +54,7 @@ export class OwnKey {
   add(value: string): void {
     const bare = value.replace(/^(?:bearer|basic|token)\s+/i, '');
     const all = [bare, decoded(bare), encodeURIComponent(decoded(bare).toWellFormed()), ...codedOf(bare)];
-    // A header of this kind is a name and a password, and a server may say either by itself.
-    if (/^basic\s/i.test(value)) all.push(...pairOf(bare));
+    if (/^basic\s/i.test(value)) all.push(...keyIn(bare));
     // A short word of letters alone is a word of everybody.
     const news = all.filter(
       (v) => v.length >= (/^[a-z]*$/i.test(v) ? LONG : SHORTEST) && !this.#values.has(v),

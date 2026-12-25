@@ -122,12 +122,16 @@ export class Connections {
     };
     return this.#o.calls.run(ids, work, signal);
   }
-  /** A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person. */
-  reportFailure(accountId: string, reason: ConnectionReason, detail?: string): void {
+  /**
+   * A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person.
+   * `slot`: `inForce` of the root when the work began, so that a late "no" to an old key says nothing of the new one.
+   * Without it the service is asked once where nothing can be renewed.
+   */
+  reportFailure(accountId: string, reason: ConnectionReason, detail?: string, slot?: number): void {
     this.#p
       .log()
       .info('connections.met', { account: accountId, reason, ...(detail === undefined ? {} : { detail }) });
-    this.#o.health.report(accountId, reason);
+    this.#o.health.report(accountId, reason, slot);
   }
   /** After a poll that worked. It is written at most once a minute. */
   noteSync(accountId: string): void {

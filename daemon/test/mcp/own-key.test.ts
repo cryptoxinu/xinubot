@@ -52,11 +52,16 @@ test('key.said_back: signs that JSON escapes, base64, and what a Basic header ho
       how,
     );
   }
-  const basic = `Basic ${Buffer.from(`${KEY}:hunter:22`).toString('base64')}`;
+  const basic = (pair: string) => `Basic ${Buffer.from(pair).toString('base64')}`;
+  // The name is often the address of the owner, and a bot has to know to whom a thing belongs.
+  const both = basic('sam@home.example:hunter:22');
   assert.equal(
-    of({ 'headers.Authorization': basic }, `${KEY} with hunter:22 and ${basic.slice(6)}`),
-    '{"text":"[removed: key] with [removed: key] and [removed: key]"}',
+    of({ 'headers.Authorization': both }, `of sam@home.example, with hunter:22 and ${both.slice(6)}`),
+    '{"text":"of sam@home.example, with [removed: key] and [removed: key]"}',
   );
+  // Without a password the name is the key, and one letter in its place is none.
+  for (const pair of [`${KEY}:`, `${KEY}:X`])
+    assert.equal(of({ 'headers.Authorization': basic(pair) }, `by ${KEY}`), '{"text":"by [removed: key]"}');
   // One that is no name and password in base64 is a key like any other, and nothing made of it is looked for.
   assert.equal(
     of({ 'headers.Authorization': 'Basic nothing-of-it' }, 'plain words'),

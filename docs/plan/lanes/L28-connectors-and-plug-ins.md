@@ -236,9 +236,9 @@ refers to a variable; an undefined name is an error.
     | Response | Check `state`, then compare `iss`, when it came, as an exact string with the recorded issuer before the code is used. A missing `iss` is refused only when the server's metadata says that it sends one, which goes to L36a as `issAdvertised`. On a mismatch, error text from the response is not shown |
     | Scope | Ask for what the challenge names, otherwise the published list. A later "insufficient scope" gives `more_access_needed`, and the owner decides |
 
-17. A refused token is reported to L36a with `reportFailure(accountId, reason, detail?)`, which alone sets the account's
+17. A refused token is reported to L36a with `reportFailure(accountId, reason, detail?, slot?)`, which alone sets the account's
     state, makes the card and pauses automations. The run waits in `needs_owner` with `needs: sign_in`. No other
-    connector is tried.
+    connector is tried. `slot` names the key or token that the call went with (CHANGES 785).
 
 ### L28a: tools and results
 | # | Rule |

@@ -1,5 +1,6 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { ConnectionError } from '../connections/oauth.ts';
+import { stateOf } from '../connections/rows.ts';
 import { type Connections, OTHER_ACCOUNT } from '../connections/service.ts';
 import { type Credentials, mayPass } from '../connections/types.ts';
 import type { Action } from '../engine/types.ts';
@@ -347,7 +348,7 @@ export class McpCalls {
     // What stopped by itself, or was never connected, is no news of the service.
     // Nor is one that has had too many questions asked once more.
     if (met === null || e instanceof ConnectionError || isBusy(e)) return;
-    this.#p.connections().reportFailure(s.id, met.reason);
+    this.#p.connections().reportFailure(s.id, met.reason, undefined, stateOf(s.account).inForce);
   }
   #waits(s: Server): ToolResult {
     return {

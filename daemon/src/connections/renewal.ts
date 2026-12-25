@@ -179,6 +179,14 @@ export class Access {
     return this.#renewals.get(rootId);
   }
 
+  /** Whether a new token can be had without the owner. A key and an access that lasts are all there is. */
+  async isRenewable(rootId: string): Promise<boolean> {
+    const root = this.#p.store().readTx((r) => rowOf(r, rootId));
+    const held = await this.#read(root).catch(() => null);
+    // When the Keychain does not answer, the renewal says so.
+    return held === null || held.slots.tokens?.refresh !== undefined;
+  }
+
   /** One at a time for each bundle, whoever asks. */
   renew(rootId: string): Promise<Renewed> {
     const known = this.#renewals.get(rootId);

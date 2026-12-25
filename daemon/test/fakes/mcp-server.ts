@@ -39,6 +39,8 @@ export interface FakeServer {
   ttlMs: number | null;
   /** Answers in place of the server, for every message or for those that it names. Null: the server answers. */
   instead: ((m: JsonObject, a: Asked) => Answer | null) | null;
+  /** Waited for before it answers. */
+  before: ((m: JsonObject) => Promise<void>) | null;
   /** Every message that came, and the calls among them. */
   messages: { method: string; params: JsonObject; headers: Asked['headers'] }[];
   readonly calls: { name: string; args: JsonObject; headers: Asked['headers'] }[];
@@ -57,7 +59,7 @@ export function fakeServer(
   const s: FakeServer = {
     ...{ host, url: web.url(host, path), tools: o.tools ?? [{ name: 'list_tasks' }], resources: [] },
     ...{ instructions: '', era: o.era ?? 'modern', token: o.token ?? null, streams: o.streams ?? false },
-    ...{ pageSize: 100, ttlMs: null, instead: null, messages: [], session: null },
+    ...{ pageSize: 100, ttlMs: null, instead: null, before: null, messages: [], session: null },
     get calls() {
       return s.messages
         .filter((m) => m.method === 'tools/call')
@@ -66,7 +68,10 @@ export function fakeServer(
         }));
     },
   };
-  web.set(host + path, (_, a) => answer(s, a));
+  web.set(host + path, async (_, a) => {
+    await s.before?.(JSON.parse(a.body) as JsonObject);
+    return answer(s, a);
+  });
   return s;
 }
 

@@ -89,11 +89,15 @@ function lab(
     );
   const idle = async (): Promise<void> => {
     const names = servers.running();
-    for (const fn of [...long]) fn();
+    later();
     await Promise.all(names.map((s) => servers.stop(s, 'test')));
   };
+  /** So long passes, whatever is at work. */
+  const later = (): void => {
+    for (const fn of [...long]) fn();
+  };
   const left = (): string[] => (existsSync(jobs) ? readdirSync(jobs) : []);
-  return { ...{ box, copy, servers, told, jobs, spec, evaluate, idle, left } };
+  return { ...{ box, copy, servers, told, jobs, spec, evaluate, idle, later, left } };
 }
 const isRunning = (pid: string): boolean => {
   try {
@@ -163,6 +167,24 @@ test(
     await servers.stop('s', 'pause');
     await ended;
     assert.deepEqual([servers.running(), left(), isRunning(pid)], [[], [], false]);
+  },
+);
+
+test(
+  'local.lifecycle: what a program that died has left behind does not end the next one',
+  ON_MAC,
+  async (t) => {
+    const { servers, evaluate, spec, later } = lab(t);
+    await assert.rejects(servers.use('s', spec({}), t.signal, (c) => c.call('die', {}, {}, o())));
+    const pid = await evaluate('s', 'return process.pid');
+    const call = assert.rejects(
+      servers.use('s', spec({}), t.signal, (c) => c.call('hang', {}, {}, o(1000))),
+      refusal('timeout'),
+    );
+    await new Promise((r) => setImmediate(r));
+    later();
+    await call;
+    assert.equal(await evaluate('s', 'return process.pid'), pid);
   },
 );
 
@@ -268,6 +290,38 @@ test('local.lifecycle: a program is used only by those whose key it has', ON_MAC
   assert.deepEqual(await who(two, by(two, 2)), [second, two]);
   assert.equal(starts(), n);
 });
+
+test(
+  'local.lifecycle: a stop while another key takes the place, with four others at work, waits for nobody',
+  ON_MAC,
+  async (t) => {
+    const { servers, evaluate, spec, told } = lab(t);
+    const end = new AbortController();
+    const hangs = (name: string, whose?: Whose) =>
+      assert.rejects(
+        servers.use(
+          name,
+          spec({}),
+          end.signal,
+          (c) => c.call('hang', {}, {}, { signal: end.signal, timeoutMs: 60_000 }),
+          whose,
+        ),
+      );
+    const names = ['s', 'a', 'b', 'c'];
+    for (const name of names) await evaluate(name, 'return 1');
+    const works = names.map((name) => hangs(name));
+    // It gets the place that the old program leaves.
+    works.push(hangs('d'));
+    await new Promise((r) => setImmediate(r));
+    works.push(hangs('s', { binding: 1, key: () => 'other', isTried: true }));
+    const began = performance.now();
+    await servers.stop('s', 'pause');
+    assert.ok(performance.now() - began < 15_000, 'it waited for a place');
+    assert.equal(told.filter((w) => w === 'start s').length, 1);
+    end.abort();
+    await Promise.all(works);
+  },
+);
 
 test(
   'mcp.child_args: a secret is in no argument and no environment of its process, and the server has it',

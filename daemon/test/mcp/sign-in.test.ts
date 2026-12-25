@@ -304,6 +304,47 @@ test('identity.binding: another key while a call is under way ends it as well', 
   assert.equal(s.calls.length, 1);
 });
 
+test('late_no: a call that comes back refused after another key was entered marks that one as nothing', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks', inputSchema: q }] });
+  const { id } = await x.put({ url: s.url, headers: { 'X-Api-Key': '' }, headerSecretKeys: ['X-Api-Key'] });
+  await x.sign(id);
+  const [one, two] = ['a1b2c3a1b2c3a1b2c3', 'd4e5f6d4e5f6d4e5f6'];
+  let known = one;
+  // Whoever has no key may read the list, as with many servers, so a check of it proves little.
+  s.instead = (m, a) =>
+    m['method'] === 'tools/call' && a.headers['x-api-key'] !== known ? { status: 401 } : null;
+  await x.enter(id, { 'headers.X-Api-Key': one });
+  await x.check(id);
+  await x.rest();
+  await x.sign(id, reads);
+
+  const held = Promise.withResolvers<void>();
+  t.after(() => void held.resolve());
+  let isAsked = false;
+  s.before = (m) => (m['method'] === 'tools/call' ? ((isAsked = true), held.promise) : Promise.resolve());
+  const w = await x.atWork();
+  const call = x.call(w, 'mcp:tasks:list_tasks', { q: 'a' });
+  await until('the call is under way', () => isAsked);
+  await x.enter(id, { 'headers.X-Api-Key': two });
+  await x.check(id);
+  await x.rest();
+  known = two;
+  held.resolve();
+  await inTime(x, call);
+  await x.rest();
+  assert.deepEqual([(await x.view(id)).words, x.cards('sign_in')], ['working', []]);
+  await w.end();
+
+  // A "no" to the key in force is one, though the list can still be read.
+  known = 'another';
+  const later = await x.atWork({ thread: x.thread() });
+  const waits = await inTime(x, x.call(later, 'mcp:tasks:list_tasks', { q: 'b' }));
+  assert.equal(waits.wait?.needs, 'sign_in', words(waits));
+  await until('the card', () => x.cards('sign_in').some((c) => c.state === 'open'));
+  assert.equal((await x.view(id)).words, 'needs_you');
+});
+
 test('identity.binding: what a server published for one account is not told to the next', async (t) => {
   const { x, desk, id, s } = await lab(t);
   s.resources = [{ uri: 'note://one', name: 'Letter to sam', text: 'x' }];
