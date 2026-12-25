@@ -1,7 +1,7 @@
 import type { PDFDict, PDFDocument, PDFObject, PDFRef } from '@cantoo/pdf-lib';
 import { DocFault, failed } from '../limits.ts';
 import type { FieldValues } from './change.ts';
-import { workOut } from './calculate.ts';
+import { totalsIn } from './check-totals.ts';
 import { leavable } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
 import { outwardIn } from './pages.ts';
@@ -13,9 +13,15 @@ const OF_FIELD = ['V', 'AP', 'AS', 'I'];
 /**
  * Holds the filled form against the old one, object by object from the catalog and from the trailer on. Beside the
  * fields that were named only that may be gone which belongs to the signature of the publisher and to the older form. Gives
- * the value of every field that had to change: those that were named, and those that the form works out from them.
+ * the value of every field that had to change: those that were given, and those that the form works out from them. `named`:
+ * those of which the answer says that they were not worked out.
  */
-export async function checkFilled(old: Buffer, next: Buffer, fields: FieldValues): Promise<FieldValues> {
+export async function checkFilled(
+  old: Buffer,
+  next: Buffer,
+  fields: FieldValues,
+  named: readonly string[] = [],
+): Promise<FieldValues> {
   const l = await library();
   const [a, b] = [await loaded(l, old, false), await loaded(l, next, false)];
   const was = signaturesIn(l, a, old);
@@ -35,10 +41,7 @@ export async function checkFilled(old: Buffer, next: Buffer, fields: FieldValues
         if (key !== 'SigFlags' && d.has(l.PDFName.of(key))) throw failed(`${key} is left in it`);
   }
   const form = a.getForm();
-  const all = {
-    ...Object.fromEntries(workOut(l, a, fields).worked.map(({ name, value }) => [name, value])),
-    ...fields,
-  };
+  const all = { ...totalsIn(l, a, b, fields, named), ...fields };
   for (const name of Object.keys(all)) {
     const { acroField } = form.getField(name);
     for (const { dict } of [acroField, ...acroField.getWidgets()])

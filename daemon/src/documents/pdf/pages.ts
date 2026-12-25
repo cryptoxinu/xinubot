@@ -2,6 +2,7 @@ import type { PDFArray, PDFDict, PDFDocument, PDFName, PDFObject, PDFPage, PDFRe
 import { short } from '../answer.ts';
 import { DocFault, broken, wrong } from '../limits.ts';
 import type { ChangedPdf } from './change.ts';
+import { Layers, hasLostLayer, pack } from './layers.ts';
 import { sweep } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
 import { isSigned, signaturesIn } from './signatures.ts';
@@ -52,6 +53,8 @@ function dropSignatures(l: Library, pdf: PDFDocument): void {
 
 /** Places on a page that play or start something of their own. */
 const PLAYS = ['/Movie', '/Screen', '/RichMedia', '/3D', '/Sound'];
+/** What programs keep with a page for themselves, and files that hang on it. */
+const PRIVATE = ['PieceInfo', 'AF'];
 const TURNS = ['/NextPage', '/PrevPage', '/FirstPage', '/LastPage'];
 const WEB = /^(?:https?|mailto):/i;
 /** A jump that a place on a page makes, found again after the copy by its number among the places of that page. */
@@ -70,11 +73,11 @@ function onlyLinks(
   l: Library,
   pdf: PDFDocument,
   wanted: ReadonlySet<number>,
-): { jumps: Jump[]; out: number } {
+): { jumps: Jump[]; out: number; files: number } {
   const key = (name: string): PDFName => l.PDFName.of(name);
   const pages = pdf.getPages();
   const jumps: Jump[] = [];
-  let out = 0;
+  let [out, files] = [0, 0];
   const cut = (d: PDFDict, name: string): void => {
     if (d.delete(key(name))) out += 1;
   };
@@ -85,9 +88,11 @@ function onlyLinks(
     if (annots === undefined) continue;
     const left = annots.asArray().filter((_, i) => {
       const d = annots.lookup(i);
-      return !(d instanceof l.PDFDict && PLAYS.includes(String(d.lookup(key('Subtype')))));
+      const kind = d instanceof l.PDFDict ? String(d.lookup(key('Subtype'))) : '';
+      if (kind === '/FileAttachment') files += 1;
+      if (PLAYS.includes(kind)) out += 1;
+      return kind !== '/FileAttachment' && !PLAYS.includes(kind);
     });
-    out += annots.size() - left.length;
     node.set(key('Annots'), pdf.context.obj(left));
     for (const [place, ref] of left.entries()) {
       const d = pdf.context.lookup(ref);
@@ -117,7 +122,7 @@ function onlyLinks(
       if (action instanceof l.PDFDict && action.has(key('Next'))) out += 1;
     }
   }
-  return { jumps, out };
+  return { jumps, out, files };
 }
 /** What a place of a field has from the field above it, which may stand on other pages too. */
 const FROM_FIELD = ['FT', 'Ff', 'V', 'DA', 'Q', 'MaxLen', 'Opt', 'TU'];
@@ -193,7 +198,8 @@ export async function pagesOf(
   const l = await library();
   const next = await l.PDFDocument.create({ updateMetadata: false });
   const notes: string[] = [];
-  let [out, lost] = [0, 0];
+  const layers = new Layers(l, next);
+  let [out, lost, files] = [0, 0, 0];
   for (const [file, wanted] of [
     [bytes, o.keep],
     ...(other === undefined ? [] : ([[other, o.add]] as const)),
@@ -213,8 +219,13 @@ export async function pagesOf(
       notes.push('Fields of a form are only seen in the new file and cannot be filled there.');
     const links = onlyLinks(l, from, new Set(numbers));
     out += links.out;
+    files += links.files;
+    const [first] = numbers;
+    if (first !== undefined) pack(l, from, from.getPage(first).node);
     const at = new Map<number, PDFPage>();
-    for (const [i, page] of (await next.copyPages(from, numbers)).entries()) {
+    const copies = await next.copyPages(from, numbers);
+    layers.unpack(copies.map((p) => p.node));
+    for (const [i, page] of copies.entries()) {
       const n = numbers[i] as number;
       next.addPage(page);
       if (!at.has(n)) at.set(n, page);
@@ -226,6 +237,12 @@ export async function pagesOf(
       else if (d instanceof l.PDFDict) d.set(l.PDFName.of('Dest'), next.context.obj([target.ref, ...view]));
     }
   }
+  // A picture or a mark on a page may have them too.
+  for (const [, o] of next.context.enumerateIndirectObjects()) {
+    const d = o instanceof l.PDFStream ? o.dict : o;
+    if (d instanceof l.PDFDict) for (const name of PRIVATE) d.delete(l.PDFName.of(name));
+  }
+  notes.push(...layers.settle());
   const own = new Set<PDFRef>(next.getPages().map((p) => p.ref));
   sweep(
     l,
@@ -236,6 +253,8 @@ export async function pagesOf(
     notes.push(
       `Taken out of the new file, as it starts something outside the pages: ${many(out, 'action', 'actions')}.`,
     );
+  if (files > 0)
+    notes.push(`Not in the new file: ${many(files, 'file that was', 'files that were')} attached to a page.`);
   if (lost > 0)
     notes.push(
       `${many(lost, 'link leads', 'links lead')} to a page that is not in the new file, and no longer does anything.`,
@@ -260,6 +279,7 @@ const OUTWARD = [
 ];
 /** What in a new file of pages starts something outside it, or belongs to no page of it. Null: nothing. */
 export function outwardIn(l: Library, pdf: PDFDocument): string | null {
+  if (hasLostLayer(l, pdf)) return 'a layer is in it, and nothing says whether it is switched on';
   const own = new Set<PDFRef>(pdf.getPages().map((p) => p.ref));
   const open: PDFObject[] = [];
   for (const [ref, o] of pdf.context.enumerateIndirectObjects()) {
@@ -275,6 +295,9 @@ export function outwardIn(l: Library, pdf: PDFDocument): string | null {
     const has = (name: string): boolean => d.has(l.PDFName.of(name));
     if (has('AA') || has('JS') || has('OpenAction'))
       return 'a script or an action that starts by itself is in it';
+    if (has('EF') || has('AF') || String(d.get(l.PDFName.of('Subtype'))) === '/FileAttachment')
+      return 'a file is attached to it';
+    if (has('PieceInfo')) return 'private data of a program is in it';
     const kind = String(d.lookup(l.PDFName.of('S')));
     if (OUTWARD.includes(kind)) return `an action of the kind ${kind.slice(1)} is in it`;
     if (o instanceof l.PDFStream && has('F')) return 'a part of it lies in another file';

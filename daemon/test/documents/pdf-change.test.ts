@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PDFDict, PDFDocument, PDFName, type PDFRef, PDFString } from '@cantoo/pdf-lib';
+import { PDFArray, PDFDict, PDFDocument, PDFName, type PDFRef, PDFString } from '@cantoo/pdf-lib';
 import { type FieldValues, fillPdf } from '../../src/documents/pdf/change.ts';
 import { checkOnlyPages } from '../../src/documents/pdf/compare.ts';
 import { pagesOf } from '../../src/documents/pdf/pages.ts';
@@ -168,5 +168,79 @@ describe('pdf.pages', () => {
       2,
     );
     await refuses(checkOnlyPages(old), /a script|an action of the kind/, 'tool_failed');
+  });
+
+  it('a layer that is switched off stays so, and the answer names it', async () => {
+    for (const isAll of [false, true]) {
+      const pdf = await PDFDocument.load(
+        makePdf([[[50, 700, 'one']], [[50, 700, 'two']], [[50, 700, 'three']]]),
+      );
+      const { context } = pdf;
+      const layer = (name: string): PDFRef =>
+        context.register(context.obj({ Type: 'OCG', Name: PDFString.of(name) }));
+      const [margin, plan, elsewhere] = [layer('margin'), layer('plan'), layer('of page three')];
+      const on = (page: number, layers: PDFRef[]): void => {
+        const names = Object.fromEntries(layers.map((ref, i) => [`L${i}`, ref]));
+        const { node } = pdf.getPage(page);
+        node.set(PDFName.of('Resources'), context.obj({ Properties: names }));
+      };
+      on(0, [margin, plan]);
+      on(1, [margin]);
+      on(2, [elsewhere]);
+      const start = isAll ? { BaseState: 'OFF', ON: [plan] } : { OFF: [margin, elsewhere] };
+      pdf.catalog.set(
+        PDFName.of('OCProperties'),
+        context.obj({
+          OCGs: [margin, plan, elsewhere],
+          D: { ...start, AS: [{ Event: 'Print', Category: ['Print'], OCGs: [plan, elsewhere] }] },
+        }),
+      );
+      const old = Buffer.from(await pdf.save({ useObjectStreams: false }));
+      const { bytes, notes } = await pagesOf(old, { keep: '2, 1' }, old);
+      await checkOnlyPages(bytes);
+      assert.match(notes.join('\n'), /Switched off .+: the layers "margin", "margin", "of page three"\./);
+      const next = await PDFDocument.load(bytes);
+      const settings = next.catalog.lookup(PDFName.of('OCProperties'), PDFDict);
+      const nameOf = (list: PDFArray): string[] =>
+        list
+          .asArray()
+          .map((ref) => next.context.lookup(ref, PDFDict).lookup(PDFName.of('Name'), PDFString).decodeText());
+      const d = settings.lookup(PDFName.of('D'), PDFDict);
+      assert.deepEqual(nameOf(d.lookup(PDFName.of('OFF'), PDFArray)).sort(), [
+        'margin',
+        'margin',
+        'of page three',
+      ]);
+      assert.equal(d.lookup(PDFName.of('AS'), PDFArray).size(), 2);
+      // One file alone brings only the layers of its own pages.
+      const { bytes: one } = await pagesOf(old, { keep: '2' });
+      const all = (await PDFDocument.load(one)).catalog.lookup(PDFName.of('OCProperties'), PDFDict);
+      assert.equal(all.lookup(PDFName.of('OCGs'), PDFArray).size(), 1);
+      next.catalog.delete(PDFName.of('OCProperties'));
+      const lost = Buffer.from(await next.save({ useObjectStreams: false }));
+      await refuses(checkOnlyPages(lost), /a layer is in it/, 'tool_failed');
+    }
+  });
+
+  it('a file that is attached to a page, and what a program keeps with it, stay behind', async () => {
+    const pdf = await PDFDocument.load(makePdf([[[50, 700, 'one']]]));
+    const { context } = pdf;
+    const { node } = pdf.getPage(0);
+    const file = context.register(
+      context.obj({
+        ...{ Type: 'Filespec', F: PDFString.of('invoice.exe') },
+        EF: { F: context.register(context.stream('MZ secret')) },
+      }),
+    );
+    const pin = { Type: 'Annot', Subtype: 'FileAttachment', Rect: [0, 0, 9, 9], FS: file };
+    node.set(PDFName.of('Annots'), context.obj([context.register(context.obj(pin))]));
+    node.set(PDFName.of('AF'), context.obj([file]));
+    node.set(PDFName.of('PieceInfo'), context.obj({ Drawer: { Private: PDFString.of('draft of Ana') } }));
+    const old = Buffer.from(await pdf.save({ useObjectStreams: false }));
+    const { bytes, notes } = await pagesOf(old, { keep: '1' });
+    assert.deepEqual(notes, ['Not in the new file: 1 file that was attached to a page.']);
+    assert.doesNotMatch(bytes.toString('latin1'), /invoice\.exe|MZ secret|draft of Ana|PieceInfo/);
+    await checkOnlyPages(bytes);
+    await refuses(checkOnlyPages(old), /a file is attached to it/, 'tool_failed');
   });
 });

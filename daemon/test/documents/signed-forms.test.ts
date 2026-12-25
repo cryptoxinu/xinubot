@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { PDFDocument, PDFName } from '@cantoo/pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFString } from '@cantoo/pdf-lib';
 import type { JsonObject } from '@xinu/proto';
 import type { FieldValues } from '../../src/documents/pdf/change.ts';
 import { checkFilled } from '../../src/documents/pdf/compare.ts';
@@ -222,6 +222,113 @@ describe('pdf.owners', () => {
     assert.match(text, /"f8" day of the signature: only the owner/);
     assert.match(text, /"f9" text: empty/);
     assert.match(text, /"size" one of "small", "large": empty/);
+  });
+
+  /** A form with these captions, each above its field. */
+  const asks = (captions: readonly string[], more: Record<string, string> = {}): Promise<Buffer> =>
+    madeForm((pdf) => {
+      const [page, form] = [pdf.getPage(0), pdf.getForm()];
+      captions.forEach((words, i) => {
+        const [x, y] = [50 + (i % 3) * 180, 440 - Math.floor(i / 3) * 48];
+        page.drawText(words, { x, y: y + 20, size: 8 });
+        form.createTextField(`q${i}`).addToPage(page, { x, y, width: 120, height: 16 });
+      });
+      for (const [name, text] of Object.entries(more)) form.getTextField(name).setText(text);
+      form.updateFieldAppearances();
+    });
+  it('initials and other words for a name by hand are for the owner too, in four languages', async () => {
+    const theirs = [
+      ...[
+        'Initials',
+        'Initial here',
+        'Sign here',
+        'Sign',
+        'Signed',
+        'Signed by',
+        'Applicant_Sign',
+        'Employee Sig',
+      ],
+      ...['Paraphe', 'Handzeichen', 'Hier unterschreiben', 'Unterschrieben von', 'Unterzeichnet von', 'gez.'],
+      ...[
+        'Iniciales',
+        'Firme aqu\u00ed',
+        'Firmado por',
+        'R\u00fabrica',
+        'Signez ici',
+        'Sign\u00e9 par',
+        'Initiales',
+      ],
+    ];
+    const old = await asks(theirs);
+    for (const i of theirs.keys())
+      await refuses(fill(old, { [`q${i}`]: 'Ana Moreau' }), /only the owner fills in/, 'needs_app');
+    const open = [
+      ...[
+        'First name and middle initial',
+        'Middle initials',
+        'Name of who signed',
+        'Call sign',
+        'Zodiac sign',
+      ],
+      ...[
+        'Firma',
+        'Design',
+        'Assigned to',
+        'Signal',
+        'Unterzeichner (Name)',
+        'Significant other',
+        'Parapharmacy',
+      ],
+    ];
+    const answers = Object.fromEntries(open.map((_, i) => [`q${i}`, 'x']));
+    await fill(await asks(open), answers);
+    // `Firma` is a company in German and a signature in Spanish.
+    await refuses(
+      fill(await asks(['Fecha', 'Firma']), { q1: 'Ana' }),
+      /only the owner fills in/,
+      'needs_app',
+    );
+  });
+  it('above a name that is typed in as a signature nothing is changed any more', async () => {
+    const words = ['Amount', 'Signature'];
+    const old = await asks(words, { q0: '100', q1: 'Robin Example' });
+    const says = /a name is typed into "q1" already, .+ signature whose writer never saw it/;
+    await refuses(fill(old, { q0: '100000' }), says, 'needs_app');
+    for (const placeholder of ['Sign here', '______', ''])
+      await fill(await asks(words, { q0: '100', q1: placeholder }), { q0: '200' });
+  });
+});
+
+describe('pdf.hidden_signature', () => {
+  it('a signature that lies within its field is found, also beside the rights that a publisher gave', async (t) => {
+    const within = (pdf: PDFDocument): void => {
+      const { context } = pdf;
+      const range = {
+        Type: 'Sig',
+        Filter: 'Adobe.PPKLite',
+        ByteRange: [0, 1, 2, 3],
+        Contents: PDFString.of('x'),
+      };
+      const parent = context.register(context.obj({ FT: 'Sig', T: PDFString.of('person') }));
+      const widget = {
+        Type: 'Annot',
+        Subtype: 'Widget',
+        Parent: parent,
+        Rect: [50, 300, 200, 330],
+        V: range,
+      };
+      const ref = context.register(context.obj(widget));
+      context.lookup(parent, PDFDict).set(PDFName.of('Kids'), context.obj([ref]));
+      pdf.getForm().acroForm.addField(parent);
+      pdf.getPage(0).node.addAnnot(ref);
+    };
+    const sign = signer(t);
+    for (const old of [
+      await signedForm(sign, { as: 'usage', more: within }),
+      await signedForm(sign, { as: 'certified', more: within }),
+      await madeForm(within),
+    ])
+      await refuses(fill(old, { name: 'Ana' }), /somebody has signed this PDF/, 'needs_app');
   });
 });
 

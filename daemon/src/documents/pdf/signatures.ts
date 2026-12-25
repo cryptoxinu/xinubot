@@ -58,9 +58,15 @@ export function signaturesIn(l: Library, pdf: PDFDocument, bytes: Buffer): Signa
   const certification = byPerms('DocMDP');
   const others = new Set<PDFDict>();
   let field: PDFDict | null = null;
-  const objects = pdf.context
-    .enumerateIndirectObjects()
-    .flatMap(([, o]) => (o instanceof l.PDFDict ? [o] : []));
+  const objects: PDFDict[] = [];
+  const open = pdf.context.enumerateIndirectObjects().map(([, o]) => o);
+  // A signature may lie within its field, and that one within the page. References lead to what is in the list itself.
+  for (let o = open.pop(); o !== undefined; o = open.pop()) {
+    if (o instanceof l.PDFArray) open.push(...o.asArray());
+    if (!(o instanceof l.PDFDict)) continue;
+    objects.push(o);
+    for (const [, x] of o.entries()) open.push(x);
+  }
   for (const d of objects) {
     if (String(at(l, d, 'FT')) === '/Sig' || d.has(l.PDFName.of('ByteRange'))) {
       const isField = !d.has(l.PDFName.of('ByteRange'));
@@ -79,10 +85,8 @@ export function signaturesIn(l: Library, pdf: PDFDocument, bytes: Buffer): Signa
   const by = certification === undefined ? new Map<string, undefined>() : transforms(l, pdf, certification);
   const allows = at(l, by.get('DocMDP'), 'P');
   // A signature names the bytes that it covers, also one that stands where none is looked for.
-  const isMissed =
-    usage.size + others.size === 0 &&
-    certification === undefined &&
-    /\/ByteRange\s*\[/.test(bytes.toString('latin1'));
+  const ranges = bytes.toString('latin1').match(/\/ByteRange\s*\[/g)?.length ?? 0;
+  const isMissed = ranges > usage.size + others.size + (certification === undefined ? 0 : 1);
   return {
     isOpened: usage.size > 0,
     certified:
@@ -92,7 +96,7 @@ export function signaturesIn(l: Library, pdf: PDFDocument, bytes: Buffer): Signa
             ...{ signature: certification, field, isSeen: field !== null && isSeen(l, field) },
             ...{ allows: allows instanceof l.PDFNumber ? allows.asNumber() : 2, locks: by.has('FieldMDP') },
           },
-    others: isMissed ? 1 : others.size,
+    others: isMissed ? Math.max(1, others.size) : others.size,
   };
 }
 /** Whether a field shows something on a page: it has a size and is not hidden. */

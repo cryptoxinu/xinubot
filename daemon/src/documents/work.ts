@@ -41,6 +41,8 @@ export interface Stated {
   cells?: OneCell[];
   manifest: StatedSpan[];
   derived?: { sheet: string; ref: string }[];
+  /** Fields of a form of which the answer says that they were not worked out. */
+  named?: string[];
 }
 export interface Done {
   kind: string;
@@ -106,14 +108,15 @@ async function write(change: Change, read: Read): Promise<Done> {
     case 'fill': {
       of(['pdf'], 'Only a PDF has fields to fill');
       const { owners, isToSign, beside } = await ownersPart(old.bytes);
-      const { bytes, manifest, fields, notes } = await fillPdf(old.bytes, change.fields, owners);
+      const { bytes, manifest, fields, notes, named = [] } = await fillPdf(old.bytes, change.fields, owners);
       if (isToSign) notes.push(TO_SIGN);
       const said = fields.map((f) => ({
         ...f,
         ...(beside.has(f.name) ? { beside: beside.get(f.name) } : {}),
       }));
       const counts = { fields: fields.length };
-      return { kind, answer: json({ fields: said, counts, notes }), made: bytes, stated: { manifest } };
+      const answer = json({ fields: said, counts, notes });
+      return { kind, answer, made: bytes, stated: { manifest, named } };
     }
     case 'pages': {
       of(['pdf'], 'Pages are taken from a PDF alone');
@@ -176,7 +179,11 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       return { kind, answer: json(told) };
     }
     case 'fill':
-      await checkFields(old.bytes, next.bytes, await checkFilled(old.bytes, next.bytes, change.fields));
+      await checkFields(
+        old.bytes,
+        next.bytes,
+        await checkFilled(old.bytes, next.bytes, change.fields, stated.named),
+      );
       return { kind, answer: {} };
     case 'pages':
       await checkPages(docOf(nextFile), [

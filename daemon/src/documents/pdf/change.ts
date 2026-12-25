@@ -14,10 +14,11 @@ import { fontFile } from '../make/fonts.ts';
 import { hasFromRight } from '../make/letters.ts';
 import { readsFonts } from '../make/pdf.ts';
 import type { StatedSpan } from '../verify.ts';
-import { type Calculated, calculatesInXfa, workOut } from './calculate.ts';
+import { type Calculated, workOut } from './calculate.ts';
 import { leaveOut } from './leave-out.ts';
 import { type Library, library, loaded } from './library.ts';
-import type { OwnersPart } from './owners-fields.ts';
+import { type OwnersPart, isInvitation } from './owners-fields.ts';
+import { calculatesInXfa } from './scripts.ts';
 import { type Signatures, holds, isSigned, signaturesIn } from './signatures.ts';
 
 const SIGNED =
@@ -38,6 +39,8 @@ export interface ChangedPdf {
   manifest: StatedSpan[];
   fields: FilledField[];
   notes: string[];
+  /** Fields of a form that hang on the change and were not worked out. */
+  named?: string[];
 }
 
 const MOST_NAMES = 40;
@@ -89,6 +92,11 @@ export async function fillPdf(
   }
   const form = pdf.getForm();
   const known = form.getFields().map((f) => f.getName());
+  for (const [name, part] of owners) {
+    const field = part === 'signature' && known.includes(name) ? form.getField(name) : null;
+    const typed = field instanceof l.PDFTextField ? (field.getText() ?? '').trim() : '';
+    if (typed !== '' && !isInvitation(typed)) throw needsApp(isTyped(name));
+  }
   const unknown = Object.keys(values).filter((name) => !known.includes(name));
   if (unknown.length > 0)
     throw new DocFault(
@@ -151,20 +159,19 @@ export async function fillPdf(
       field.updateAppearances(wide);
   }
   const calculated = workOut(l, pdf, values);
-  for (const { name, value, shown } of calculated.worked) {
+  for (const { name, value, shown, before } of calculated.worked) {
     keep(name, 'DA');
     keep(name, 'Ff');
     const field = form.getTextField(name);
-    const before = field.getText() ?? '';
     // Drawn as the form shows it, and held as the bare number that a viewer calculates with.
-    const isShown = canWrite(latin, shown) && shown.length <= (field.getMaxLength() ?? Infinity);
-    const seen = isShown ? shown : value;
+    // A currency without a letter here is left out, and the signs of the number stay as the form has them.
+    const seen = canWrite(latin, shown) ? shown : shown.replaceAll(/\p{L}+\.?|[^\d.,'()%-]/gu, '');
     field.setText(seen);
     if (!fits(l, form, name, seen, latin)) notes.push(tooLong(name));
     if (!isKept) keep(name, 'DA');
     field.updateAppearances(latin);
     field.acroField.setValue(l.PDFHexString.fromText(value));
-    fields.push({ name, before, after: value });
+    fields.push({ name, before, after: seen });
   }
   notes.push(...saysOf(calculated, hasOlder));
   for (const { name } of fields) {
@@ -179,7 +186,7 @@ export async function fillPdf(
   await pdf.flush();
   if (!isAdded) {
     const made = Buffer.from(await pdf.save({ updateFieldAppearances: false }));
-    return { bytes: made, ...{ manifest: [], fields, notes } };
+    return { bytes: made, ...{ manifest: [], fields, notes, named: [...calculated.not.keys()] } };
   }
   const after = objectsOf(l, pdf);
   for (const [ref, text] of before) if (after.get(ref) !== text) snapshot.markRefForSave(ref);
@@ -190,7 +197,7 @@ export async function fillPdf(
     manifest: [
       { part: '', was: [bytes.length, bytes.length], now: [bytes.length, next.length], kind: 'added' },
     ],
-    ...{ fields, notes },
+    ...{ fields, notes, named: [...calculated.not.keys()] },
   };
 }
 const HOW = { SUM: 'the sum', PRD: 'the product', AVG: 'the average', MIN: 'the least', MAX: 'the greatest' };
@@ -200,19 +207,23 @@ const named = (names: readonly string[]): string =>
     .map((n) => `"${short(n, 80)}"`)
     .join(', ')}${names.length > MOST_NAMES ? ` and ${names.length - MOST_NAMES} more` : ''}`;
 /** What became of the fields that the form works out itself. */
-function saysOf({ worked, not, set: given }: Calculated, hasOlder: boolean): string[] {
+function saysOf({ worked, not, set: given, mayReach }: Calculated, hasOlder: boolean): string[] {
+  const reasons = new Map<string, string[]>();
+  for (const [name, why] of not) reasons.set(why, [...(reasons.get(why) ?? []), name]);
   return [
     ...worked.map(
       ({ name, how, count }) => `Worked out again: "${short(name, 80)}", ${HOW[how]} of ${count} fields.`,
     ),
-    ...(not.length === 0
-      ? []
-      : [
-          `Not worked out again: ${named(not)}. A script of the form does that, and none is run here, so what stands there may be old. A program for PDF works it out, or give the value here.`,
-        ]),
+    ...[...reasons].map(
+      ([why, names]) =>
+        `Not worked out again: ${named(names)}. ${why} What stands there may be old: look at it in a program for PDF, or give the value here.`,
+    ),
     ...(given.length === 0
       ? []
       : [`The form works out ${named(given)} itself, so a program for PDF may put its own value there.`]),
+    ...(mayReach
+      ? ['The form has scripts that may set other fields. None was run, so look at its totals.']
+      : []),
     ...(hasOlder
       ? [
           'The form had scripts that work out fields in Adobe\u2019s programs. They are not in the copy, so look at its totals.',
@@ -222,6 +233,8 @@ function saysOf({ worked, not, set: given }: Calculated, hasOlder: boolean): str
 }
 const isOwners = (name: string, part: OwnersPart): string =>
   `"${short(name, 80)}" is for ${part === 'date' ? 'the day of the signature' : 'a signature'}, which only the owner fills in. Fill in the others without it`;
+const isTyped = (name: string): string =>
+  `a name is typed into "${short(name, 80)}" already, so whatever is changed now would stand above a signature whose writer never saw it. Ask for the blank form, or let the owner change it`;
 const tooLong = (name: string): string =>
   `The text for "${short(name, 80)}" is longer than its field shows. The whole of it is in the field, and on paper its end is missing.`;
 

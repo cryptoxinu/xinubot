@@ -1,13 +1,37 @@
 import type { Annotation, Any } from './fields.ts';
 import { type Printed, captionsOf, printed } from './captions.ts';
 
-/** What a bot leaves to the owner in every form: the signature, and the day on which it was given. */
+/** What a bot leaves to the owner in every form: the signature and the initials, and the day on which they were given. */
 export type OwnersPart = 'signature' | 'date';
 
 /** `signature` in the languages of the forms that people get, also as the end of a German compound. */
 const SIGNATURE =
   /(signatures?|signatur|unterschrift|underskrift|handtekening|assinatura|allekirjoitus)(?!\p{L})|(?<!\p{L})(podpis|firmado|firma d(el|ella|i))(?!\p{L})/iu;
-const DATE = /(?<!\p{L})(date[ds]?|datum|fecha|data|dato|dagtekening)(?!\p{L})/iu;
+/** The other ways in which forms ask for a name in somebody's own hand, in English, German, Spanish and French. */
+const BY_HAND = new RegExp(
+  [
+    String.raw`(?<!\p{L})(?<!middle )initials(?!\p{L})|(?<!\p{L})initial here`,
+    String.raw`(?<!\p{L})sign(ed)?( (here|by|below)|\W*$)|(?<!\p{L})sig\W*$`,
+    String.raw`(?<!\p{L})(paraphen?|initialen|handzeichen|namenszeichen|gezeichnet|gez\.)(?!\p{L})`,
+    String.raw`(?<!\p{L})hier (unterschreiben|unterzeichnen|signieren)|unter(schrieben|zeichnet)( von|\W*$)`,
+    String.raw`(?<!\p{L})(iniciales|r[u\u00fa]brica|firm(e|ar|a) aqu[i\u00ed]|firmad[oa] por)(?!\p{L})`,
+    String.raw`(?<!\p{L})(parapher|initiales|sign(ez|er) ici|sign[e\u00e9]e? par|signataire)(?!\p{L})`,
+  ].join('|'),
+  'iu',
+);
+/** Signs that somebody else has made, or that stand on a road. */
+const NO_HAND =
+  /(?<!\p{L})(zodiac|star|call|road|traffic|street|shop|warning|dollar|plus|minus) signs?\W*$/iu;
+/** `Firma` is a company in German and a signature in Spanish, so the other words of the page tell which it is. */
+const FIRMA = /^\W*(la |su )?firma\W*$/iu;
+const SPANISH =
+  /(?<!\p{L})(nombre|apellidos?|fecha|direcci[o\u00f3]n|calle|solicitante|tel[e\u00e9]fono|del|los|las|por)(?!\p{L})/iu;
+const asks = (text: string): boolean => SIGNATURE.test(text) || (BY_HAND.test(text) && !NO_HAND.test(text));
+/** What a form itself puts into such a field, so that somebody finds it: no name of anybody. */
+export const isInvitation = (text: string): boolean =>
+  asks(text) || FIRMA.test(text) || !/[\p{L}\p{N}]/u.test(text);
+
+const DATE = /(?<!\p{L})(date[ds]?|signed on|datum|fecha|data|dato|dagtekening)(?!\p{L})/iu;
 const SIGNED = /(?<!\p{L})(sign(ed|ing)?|unterzeichn\p{L}*|firmad[ao]|signé|ondertekend)(?!\p{L})/iu;
 /** Words that make it another field: the name in letters below a signature, or the office of who signed. */
 const BESIDE =
@@ -44,8 +68,10 @@ export function ownersFields(
 ): Map<string, OwnersPart> {
   const texts = printed(items);
   const found = new Map<string, OwnersPart>();
+  const isSpanish = texts.some((t) => SPANISH.test(t.text));
+  const isToSign = (s: string): boolean => asks(s) || (isSpanish && FIRMA.test(s));
   const lines = texts
-    .filter((t) => SIGNATURE.test(t.text.slice(0, LONGEST)))
+    .filter((t) => isToSign(t.text.slice(0, LONGEST)))
     .map((t) => ({ low: t.y - NEAR, high: t.y + NEAR }));
   const fields = annotations.flatMap((a) =>
     a.subtype === 'Widget' && a.fieldName != null && !isUnseen(a) ? [{ ...a, name: a.fieldName }] : [],
@@ -64,7 +90,7 @@ export function ownersFields(
   };
   for (const a of fields) if (a.fieldType === 'Sig') mark(a);
   for (const { a, said } of texted)
-    if (said.some((s) => SIGNATURE.test(s) && !DATE.test(s) && !BESIDE.test(s))) mark(a);
+    if (said.some((s) => isToSign(s) && !DATE.test(s) && !BESIDE.test(s))) mark(a);
   for (const { a, said } of texted) {
     if (found.has(a.name)) continue;
     const middle = ((a.rect[1] ?? 0) + (a.rect[3] ?? 0)) / 2;
@@ -76,4 +102,4 @@ export function ownersFields(
 }
 /** Whether the page asks for a signature at all, be it in a field or on paper. */
 export const asksForSignature = (items: readonly Any[]): boolean =>
-  printed(items).some((t) => SIGNATURE.test(t.text.slice(0, LONGEST)));
+  printed(items).some((t) => asks(t.text.slice(0, LONGEST)));

@@ -1,0 +1,198 @@
+import type { PDFDict, PDFDocument, PDFField, PDFObject } from '@cantoo/pdf-lib';
+import { type Decimal, ZERO, add, compare, format, magnitude, multiply, negate, parse } from '../decimal.ts';
+import { failed } from '../limits.ts';
+import type { FieldValues } from './change.ts';
+import type { Library } from './library.ts';
+
+/**
+ * The totals of a filled form, looked at again (rule 18). Nothing here is shared with the code that wrote them but the
+ * exact numbers: the scripts, the texts in the fields and the texts in their pictures are read in ways of its own.
+ */
+type Argument = string | number | boolean | string[];
+interface Call {
+  name: string;
+  args: Argument[];
+}
+const PIECE =
+  /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|new\s+Array\s*\(|\)|\b(?:true|false)\b|-?\d+(?:\.\d+)?|[\s,[\]]|(.)/gs;
+const quotedIn = (literal: string): string =>
+  JSON.stringify(
+    literal
+      .slice(1, -1)
+      .replace(/\\x([\da-f]{2})/gi, '\\u00$1')
+      .replace(/\\(u[\da-f]{4}|.)/gis, (_, c: string) =>
+        c.length === 5 ? String.fromCodePoint(Number.parseInt(c.slice(1), 16)) : c,
+      ),
+  );
+/** One call of one function with plain values, as `AFNumber_Format(2, 0, 0, 0, "$", true);`. */
+function callIn(script: string): Call | null {
+  const m = /^\s*(AF\w+)\s*\((.*)\)\s*;?\s*$/s.exec(script);
+  if (m === null) return null;
+  const [, name = '', body = ''] = m;
+  const list = body.replace(PIECE, (all, text: string | undefined, other: string | undefined) =>
+    text !== undefined
+      ? quotedIn(text)
+      : other !== undefined
+        ? '?'
+        : all.startsWith('new')
+          ? '['
+          : all === ')'
+            ? ']'
+            : all,
+  );
+  try {
+    return { name, args: JSON.parse(`[${list}]`) as Argument[] };
+  } catch {
+    return null;
+  }
+}
+
+function scriptIn(l: Library, field: PDFField, key: string): string | null {
+  const at = (d: PDFObject | undefined, name: string): PDFObject | undefined =>
+    d instanceof l.PDFDict ? d.lookup(l.PDFName.of(name)) : undefined;
+  const all = [field.acroField.dict, ...field.acroField.getWidgets().map((w) => w.dict)];
+  const action = all.map((d) => at(at(d, 'AA'), key)).find((a) => a !== undefined);
+  const js = at(action, 'JS');
+  if (js instanceof l.PDFString || js instanceof l.PDFHexString) return js.decodeText();
+  return js instanceof l.PDFRawStream
+    ? new TextDecoder('latin1').decode(l.decodePDFRawStream(js).decode())
+    : null;
+}
+
+interface Seen {
+  mark: '.' | ',';
+  places: number;
+  money: string;
+  percent: boolean;
+}
+function seenAs(call: Call | null): Seen | null {
+  const [places, style, , , money] = call?.args ?? [];
+  const percent = call?.name === 'AFPercent_Format';
+  if (typeof places !== 'number' || (!percent && call?.name !== 'AFNumber_Format')) return null;
+  return {
+    ...{ places, percent, mark: style === 2 || style === 3 ? ',' : '.' },
+    money: !percent && typeof money === 'string' ? money : '',
+  };
+}
+
+/** Reads a figure, with this sign before its fraction. Signs between thousands stand before full groups of three. */
+function figure(text: string, mark: '.' | ','): Decimal | null {
+  const plain = text
+    .replace(/^\s*'(?=[-+])/, '')
+    .replaceAll(/\p{L}+\.?|\p{Sc}|\s/gu, '')
+    .replaceAll(/[\u2212\u2013]/g, '-');
+  const isLess = /^\(.*\)$/.test(plain) || plain.includes('-');
+  const [whole = '', part = '', ...more] = plain.replaceAll(/[-+()]/g, '').split(mark);
+  if (more.length > 0 || !/^\d*$/.test(part) || whole + part === '') return null;
+  if (!/^\d*$/.test(whole) && !/^[1-9]\d{0,2}(?:([.,'\u2019])\d{3})(?:\1\d{3})*$/.test(whole)) return null;
+  const value = parse(`${whole.replaceAll(/\D/g, '') || '0'}.${part || '0'}`);
+  return value !== null && isLess ? negate(value) : value;
+}
+
+/** The text that the pictures of a field show, each one. The writer draws totals with a font of one byte a letter. */
+function drawnIn(l: Library, pdf: PDFDocument, field: PDFField): string[] {
+  return field.acroField.getWidgets().map((w) => {
+    const all = pdf.context.lookup(w.dict.get(l.PDFName.of('AP')));
+    const picture = all instanceof l.PDFDict ? all.lookup(l.PDFName.of('N')) : undefined;
+    const content =
+      picture instanceof l.PDFRawStream
+        ? Buffer.from(l.decodePDFRawStream(picture).decode())
+        : picture instanceof l.PDFStream
+          ? Buffer.from(picture.getContents())
+          : Buffer.alloc(0);
+    const pieces = [...content.toString('latin1').matchAll(/<([\da-f\s]*)>\s*Tj/gi)].map(
+      ([, hex = '']) => hex,
+    );
+    return new TextDecoder('windows-1252').decode(Buffer.from(pieces.join('').replaceAll(/\s/g, ''), 'hex'));
+  });
+}
+
+/** `a` is `b`, but for what the last of so many places leaves open. */
+const isNear = (a: Decimal, b: Decimal, places: number, times = 1n): boolean =>
+  compare(magnitude(add(a, negate(b))), { c: 5n * times, e: places + 1 }) <= 0;
+const PLACES = 6;
+
+/** Whether `held` is what the calculation gives. An average is proved by taking it as often as it was divided. */
+function isRight(way: Argument | undefined, all: readonly Decimal[], held: Decimal): boolean {
+  const sum = all.reduce(add, ZERO);
+  const isOne = all.some((x) => isNear(held, x, PLACES));
+  if (way === 'SUM') return isNear(held, sum, PLACES);
+  if (way === 'PRD') return isNear(held, all.reduce(multiply), PLACES);
+  if (way === 'MIN') return isOne && all.every((x) => compare(held, x) <= 0);
+  if (way === 'MAX') return isOne && all.every((x) => compare(held, x) >= 0);
+  const count = BigInt(all.length);
+  return way === 'AVG' && isNear(multiply(held, { c: count, e: 0 }), sum, PLACES, count);
+}
+
+/**
+ * The fields whose value has changed as the form works them out, with that value. Each one is proved from what the other
+ * fields of the new file hold, and its picture shows that number in the look of the field. One that hangs on a change and
+ * is neither right nor among `named`, of which the answer says that they were not worked out, ends the edit.
+ */
+export function totalsIn(
+  l: Library,
+  old: PDFDocument,
+  next: PDFDocument,
+  given: FieldValues,
+  named: readonly string[],
+): Record<string, string> {
+  const [was, now] = [old, next].map(
+    (pdf) =>
+      new Map(
+        pdf
+          .getForm()
+          .getFields()
+          .map((f) => [f.getName(), f]),
+      ),
+  ) as [Map<string, PDFField>, Map<string, PDFField>];
+  const textOf = (f: PDFField | undefined): string =>
+    f instanceof l.PDFTextField ? (f.getText() ?? '') : '';
+  const isMoved = (name: string): boolean =>
+    Object.hasOwn(given, name) || textOf(was.get(name)) !== textOf(now.get(name));
+  const lookOf = (f: PDFField): Seen | null => seenAs(callIn(scriptIn(l, f, 'F') ?? ''));
+  const valueOf = (name: string): Decimal | null => {
+    const f = now.get(name);
+    if (!(f instanceof l.PDFTextField)) return null;
+    const text = textOf(f).trim();
+    if (text === '') return ZERO;
+    if (scriptIn(l, f, 'C') !== null && /^-?\d+(\.\d+)?$/.test(text)) return parse(text);
+    const [point, comma] = [figure(text, '.'), figure(text, ',')];
+    const look = lookOf(f);
+    if (look !== null && point !== null && comma !== null) return look.mark === '.' ? point : comma;
+    return point === null || comma === null ? (point ?? comma) : compare(point, comma) === 0 ? point : null;
+  };
+  const out: Record<string, string> = {};
+  const co = next.getForm().acroForm.dict.lookup(l.PDFName.of('CO'));
+  const order = new Set<PDFDict>();
+  if (co instanceof l.PDFArray)
+    for (let i = 0; i < co.size(); i++) {
+      const d = co.lookup(i);
+      if (d instanceof l.PDFDict) order.add(d);
+    }
+  for (const [name, field] of now) {
+    if (!order.has(field.acroField.dict) || Object.hasOwn(given, name) || named.includes(name)) continue;
+    const call = callIn(scriptIn(l, field, 'C') ?? '');
+    const [way, of] = call?.name === 'AFSimple_Calculate' ? call.args : [];
+    const wanted = typeof of === 'string' ? of.split(',').map((n) => n.trim()) : Array.isArray(of) ? of : [];
+    const from = wanted.flatMap((n) => [...now.keys()].filter((x) => x === n || x.startsWith(`${n}.`)));
+    if (from.some((n) => named.includes(n)))
+      throw failed(`"${name}" hangs on what is old, and nothing says so`);
+    if (!from.some(isMoved)) continue;
+    const numbers = from.map(valueOf);
+    const held = parse(textOf(field));
+    if (numbers.includes(null) || held === null || !isRight(way, numbers as Decimal[], held))
+      throw failed(`"${name}" is not what the form works out`);
+    if (!isMoved(name)) continue;
+    const look = lookOf(field);
+    for (const drawn of drawnIn(l, next, field)) {
+      const figures = look === null ? drawn : drawn.replace(look.money, '').replace('%', '');
+      const shown = look === null ? parse(drawn) : figure(figures, look.mark);
+      const seen = shown !== null && look?.percent === true ? { c: shown.c, e: shown.e + 2 } : shown;
+      const places = look === null ? PLACES : look.places + (look.percent ? 2 : 0);
+      if (seen === null || !isNear(seen, held, places))
+        throw failed(`"${name}" shows "${drawn.slice(0, 40)}" for ${format(held)}`);
+    }
+    out[name] = textOf(field);
+  }
+  return out;
+}
