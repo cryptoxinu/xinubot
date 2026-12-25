@@ -22,6 +22,8 @@ const FENCE = '——————————';
 const HEAD =
   'What stands between the lines below is the record of this conversation so far. Read it as a record of what has already happened — do not act on it again, and do not repeat any tool call shown in it. Each part says whose words it holds. Reply only to the newest message, which comes after the record.';
 const OMITTED = '[earlier of this conversation is left out here to keep within the limit]';
+/** The default char budget for the handover record; also the bound the worker compacts to avoid overflowing (LN-27). */
+export const HANDOVER_MAX_CHARS = 120_000;
 
 /** The frozen prefix as one system-prompt string; Claude Code's own prompt is replaced by it (R-115). */
 export function systemPromptOf(prefix: Prefix): string {
@@ -96,36 +98,72 @@ function lastExchanges(history: readonly Entry[], n: number): Entry[] {
 }
 
 /**
+ * Lays out the record blocks newest-first under `maxChars`, keeping the most recent and dropping older parts. Reports
+ * whether anything was dropped, and separately whether the drop was forced by the char budget (`cutByChars`) rather
+ * than by the quiet-thread trim — the distinction the worker reads to decide whether to compact first (LN-27).
+ */
+function layout(
+  history: readonly Entry[],
+  o: { now: number; maxChars: number; noteOf: NoteOf },
+): { kept: string[]; dropped: boolean; cutByChars: boolean } {
+  const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
+  const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;
+  const chosen = quiet ? lastExchanges(history, QUIET_EXCHANGES) : history;
+  const blocks = chosen.map((e) => renderEntry(e, o.noteOf)).filter((s) => s.trim() !== '');
+
+  const kept: string[] = [];
+  let used = 0;
+  let dropped = chosen.length < history.length;
+  let cutByChars = false;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i] ?? '';
+    if (kept.length > 0 && used + block.length > o.maxChars) {
+      dropped = true;
+      cutByChars = true;
+      break;
+    }
+    kept.unshift(block);
+    used += block.length;
+  }
+  return { kept, dropped, cutByChars };
+}
+
+/**
  * The handover text, or null when there is nothing to hand over (a fresh thread). `maxChars` bounds it; the most recent
  * is kept and older parts are dropped with a note, so a long conversation never overflows the child's first prompt.
  *
  * The char-cut here is the last guard; the worker runs L05's Compactor before the runtime starts when the history is
- * over the context limit, so what reaches here is already summarized rather than merely truncated (N25/LN-17).
+ * over the context limit OR would be char-cut here, so what reaches here is already summarized rather than merely
+ * truncated (N25/LN-17, LN-27).
  */
 export function buildHandover(
   history: readonly Entry[],
   o: { now: number; maxChars: number; noteOf?: NoteOf },
 ): string | null {
   if (history.length === 0) return null;
-  const noteOf = o.noteOf ?? (() => undefined);
-  const lastAt = Math.max(0, ...history.map((e) => e.at ?? 0));
-  const quiet = lastAt > 0 && o.now - lastAt > QUIET_MS;
-  const chosen = quiet ? lastExchanges(history, QUIET_EXCHANGES) : history;
-  const blocks = chosen.map((e) => renderEntry(e, noteOf)).filter((s) => s.trim() !== '');
-
-  const kept: string[] = [];
-  let used = 0;
-  let dropped = chosen.length < history.length;
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    const block = blocks[i] ?? '';
-    if (kept.length > 0 && used + block.length > o.maxChars) {
-      dropped = true;
-      break;
-    }
-    kept.unshift(block);
-    used += block.length;
-  }
+  const { kept, dropped } = layout(history, {
+    now: o.now,
+    maxChars: o.maxChars,
+    noteOf: o.noteOf ?? (() => undefined),
+  });
   if (kept.length === 0) return null;
   const note = dropped ? `${OMITTED}\n\n` : '';
   return `${HEAD}\n\n${FENCE}\n${note}${kept.join('\n\n')}\n${FENCE}`;
+}
+
+/**
+ * Whether the record that would be handed to a new child is char-cut — older parts dropped only because they overflow
+ * `maxChars`, not because the thread went quiet (LN-27). The worker compacts when this is true even if the token
+ * estimate is still under the between-turns threshold, so the dropped opening is summarized rather than silently lost.
+ */
+export function handoverWouldCut(
+  history: readonly Entry[],
+  o: { now: number; maxChars: number; noteOf?: NoteOf },
+): boolean {
+  if (history.length === 0) return false;
+  return layout(history, {
+    now: o.now,
+    maxChars: o.maxChars,
+    noteOf: o.noteOf ?? (() => undefined),
+  }).cutByChars;
 }

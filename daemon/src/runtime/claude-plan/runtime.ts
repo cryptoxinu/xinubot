@@ -43,7 +43,7 @@ import { readTo } from '../input.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
-import { buildHandover, systemPromptOf } from './handover.ts';
+import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
 import type { NoteOf } from '../pictures.ts';
 import type { Ready } from './install.ts';
@@ -133,7 +133,6 @@ export interface RuntimeDeps {
   handoverMaxChars?: number | undefined;
 }
 
-const DEFAULT_HANDOVER_CHARS = 120_000;
 /** After an owner stop, how long to let the child stop on its own before closing it from here (N8, ruling 7). */
 const INTERRUPT_GRACE_MS = 5_000;
 /** How long with no frame from the child before the turn is failed as stalled (N8, ruling 7). */
@@ -494,7 +493,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     return {
       handover: buildHandover(spec.history, {
         now: this.#deps.clock.now(),
-        maxChars: this.#deps.handoverMaxChars ?? DEFAULT_HANDOVER_CHARS,
+        maxChars: this.#deps.handoverMaxChars ?? HANDOVER_MAX_CHARS,
         ...(this.#deps.noteOf === undefined ? {} : { noteOf: this.#deps.noteOf }),
       }),
       fresh: true,

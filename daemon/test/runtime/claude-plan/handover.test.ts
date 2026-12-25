@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildHandover } from '../../../src/runtime/claude-plan/handover.ts';
+import { buildHandover, handoverWouldCut } from '../../../src/runtime/claude-plan/handover.ts';
 import { type Entry, part, textPart, userEntry } from '../../../src/runtime/history.ts';
 import { HOME } from '../../support/fake-runtime-deps.ts';
 
@@ -76,4 +76,43 @@ test('after a long quiet only the last exchanges are carried', () => {
   const out = buildHandover(entries, { now: 1000 + 60 * 60_000, maxChars: 100_000 }) ?? '';
   assert.doesNotMatch(out, /question 0/, 'the oldest exchange is dropped after a long quiet');
   assert.match(out, /question 5/, 'the most recent exchange is kept');
+});
+
+// LN-27: when the record overflows the char budget, the opening is char-cut — exactly what a compaction must forestall.
+// The worker reads `handoverWouldCut` to decide whether to compact before the char cut can drop the opening raw.
+test('LN-27: a record over the char budget is char-cut, dropping the opening, and handoverWouldCut flags it', () => {
+  const entries: Entry[] = [userEntry(textPart('owner', 'RULE: always greet in French.', HOME))];
+  for (let i = 0; i < 20; i++) {
+    entries.push(userEntry(textPart('owner', `turn ${i}: ${'x'.repeat(500)}`, HOME)));
+    entries.push({ role: 'assistant', parts: [textPart('bot', `ok ${i}`, HOME)], at: 0, run: 'r' });
+  }
+  assert.equal(
+    handoverWouldCut(entries, { now: 0, maxChars: 2_000 }),
+    true,
+    'the record overflows the char budget, so it would be char-cut',
+  );
+  const out = buildHandover(entries, { now: 0, maxChars: 2_000 }) ?? '';
+  assert.doesNotMatch(out, /always greet in French/, 'the opening rule is char-cut from the raw handover');
+  assert.match(out, /earlier of this conversation is left out/, 'and the char cut is marked as an omission');
+});
+
+// LN-27: a record within the budget is not char-cut, so it is no reason to compact.
+test('LN-27: a record within the char budget is not char-cut', () => {
+  const entries: Entry[] = [userEntry(textPart('owner', 'just a short note', HOME))];
+  assert.equal(handoverWouldCut(entries, { now: 0, maxChars: 100_000 }), false);
+});
+
+// LN-27: a drop that is only the quiet-thread trim is NOT a char cut — the worker must not treat a quiet idle thread
+// as a reason to compact, only a genuine char overflow.
+test('LN-27: a quiet-trimmed record is not treated as char-cut', () => {
+  const entries: Entry[] = [];
+  for (let i = 0; i < 6; i++) {
+    entries.push(userEntry(textPart('owner', `question ${i}`, HOME)));
+    entries.push({ role: 'assistant', parts: [textPart('bot', `answer ${i}`, HOME)], at: 1000, run: 'r' });
+  }
+  assert.equal(
+    handoverWouldCut(entries, { now: 1000 + 60 * 60_000, maxChars: 100_000 }),
+    false,
+    'the quiet trim drops old exchanges, but that is not the char budget biting',
+  );
 });

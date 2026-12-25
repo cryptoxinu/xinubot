@@ -1,8 +1,10 @@
 import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import type { ModelClient, ModelInfo, ModelRef } from '../models/types.ts';
+import { HANDOVER_MAX_CHARS, handoverWouldCut } from './claude-plan/handover.ts';
+import type { NoteOf } from './pictures.ts';
 import { type CompactionParts, Compactor } from './compaction.ts';
 import { type Entry, tokensOf } from './history.ts';
-import { contextLimits } from './limits.ts';
+import { type ContextLimits, contextLimits } from './limits.ts';
 import type { ResolveModels } from './resolve-models.ts';
 import type { Session } from './session.ts';
 
@@ -14,6 +16,20 @@ export interface PlanCompactParts extends CompactionParts {
 /** What the catalogue knows of a model (matched by provider and model, as the native lane matches it). */
 function infoOf(known: readonly ModelInfo[], ref: ModelRef): ModelInfo | undefined {
   return known.find((m) => m.provider === ref.provider && m.model === ref.model);
+}
+
+/**
+ * Whether the plan lane must compact before it starts: the history is over the between-turns token budget (N25/LN-17),
+ * or the record that would be handed to the child is char-cut (LN-27). The char cut (120k) bites below the token
+ * threshold, so a conversation in that window would otherwise reach the child only truncated, losing the opening a
+ * compaction keeps. Either way L05 summarizes the opening rather than letting the handover drop it raw.
+ */
+export function needsPlanCompaction(
+  history: readonly Entry[],
+  limits: Pick<ContextLimits, 'betweenTurns'>,
+  o: { now: number; maxChars: number; noteOf: NoteOf },
+): boolean {
+  return tokensOf(history) > limits.betweenTurns || handoverWouldCut(history, o);
 }
 
 /**
@@ -49,7 +65,12 @@ export function planCompactor(
       const info = infoOf(known, first);
       if (info === undefined) return null;
       const limits = contextLimits(info, kind);
-      if (tokensOf(history) <= limits.betweenTurns) return null;
+      const want = needsPlanCompaction(history, limits, {
+        now: p.clock.now(),
+        maxChars: HANDOVER_MAX_CHARS,
+        noteOf: p.noteOf,
+      });
+      if (!want) return null;
       return await compactor.compact({
         ...{ ctx, session, prefix: session.prefix, history, next: [] },
         ...{ begun: history.some((e) => e.run === run.id && e.role === 'user'), limits },
