@@ -1,0 +1,237 @@
+import Foundation
+import Synchronization
+import Testing
+import XinuProtocol
+import XinuStore
+
+@testable import XinuSync
+
+private let lamp = "prt_01JZ0000000000000000000001"
+
+private func home() -> HouseView {
+  HouseView(
+    asOf: 0, place: .here, line: "Nothing is on.", rooms: [],
+    parts: [
+      HousePart(
+        id: lamp, device: "dev_01JZ0000000000000000000009", name: "Big lamp", nameBy: .owner,
+        kind: .light, icon: "light", abilities: [.power],
+        state: [HouseState(ability: .power, value: .string("off"), at: 0, source: .told)],
+        reach: .ok, since: 0, class: .open, choice: .ask, limits: HouseLimits(), leaveAlone: false,
+        order: 0)
+    ], groups: [], links: [], candidates: [], names: [],
+    counts: HouseCounts(on: 0, noAnswer: 0, candidates: 0, hubs: 0, speakers: 0))
+}
+
+private let on = HouseSetting(ability: .power, value: .string("on"))
+
+/// What is told of a part, without its times.
+private struct Heard: Equatable {
+  let reach: HouseReach
+  let asked: HouseSetting?
+  let values: [JSONValue]
+  let sources: [HouseState.Source]
+
+  init(_ part: HousePartNow) {
+    (reach, asked) = (part.reach, part.asked)
+    (values, sources) = (part.state.map(\.value), part.state.map(\.source))
+  }
+  init(_ part: HousePart) {
+    (reach, asked) = (part.reach, part.asked)
+    (values, sources) = (part.state.map(\.value), part.state.map(\.source))
+  }
+}
+
+/// `proto/fixtures/house.json`, as the test of the real house writes it.
+private struct Story: Decodable {
+  struct Word: Decodable {
+    let now: HouseNow?
+    let answer: HouseActAnswer?
+    let read: HouseReadAnswer?
+  }
+  let view: HouseView
+  let words: [Word]
+
+  static func named(_ name: String) throws -> Story {
+    var root = URL(filePath: #filePath)
+    for _ in 0..<7 { root.deleteLastPathComponent() }
+    let data = try Data(contentsOf: root.appending(path: "proto/fixtures/house.json"))
+    return try #require(try JSONDecoder().decode([String: Story].self, from: data)[name])
+  }
+}
+
+/// The house over the same link as everything else: what the stream says of it, and what a tap does.
+@MainActor @Suite struct HouseTests {
+  private let daemon = FakeDaemon()
+
+  private func open() async throws -> Workspace {
+    await daemon.turn { $0.house = FakeHouse(home()) }
+    return try await Device(daemon, id: "dev_01JZ0000000000000000000001").open()
+  }
+
+  @Test func aTapIsDoneOnceAndTheStreamSaysWhatIsSo() async throws {
+    let workspace = try await open()
+    var news = workspace.house.news.makeAsyncIterator()
+    let answer = try await workspace.act(lamp, on)
+    #expect(answer.outcomes.map(\.result) == [.confirmed])
+    var states: [HouseState] = []
+    while states.last?.source != .set {
+      guard case .now(let now, let at)? = await news.next() else { continue }
+      #expect(at != nil)
+      states += now.parts.flatMap(\.state)
+    }
+    #expect(states.map(\.source) == [.assumed, .set])
+    #expect(try await workspace.readHouse().parts[0].state[0].value == .string("on"))
+    #expect(await daemon.house?.acts.count == 1)
+  }
+
+  @Test func aChangeAndANewLinkAreSaid() async throws {
+    let workspace = try await open()
+    var news = workspace.house.news.makeAsyncIterator()
+    await daemon.houseChanged { $0.parts[0].name = "Small lamp" }
+    #expect(await news.next() == .changed)
+    await daemon.cut()
+    #expect(await news.next() == .linked)
+  }
+
+  /// A line can be dead without having said so. Who comes back to the app gets the house read again.
+  @Test func whoComesBackIsNotShownAnOldHouse() async throws {
+    let workspace = try await open()
+    var news = workspace.house.news.makeAsyncIterator()
+    await workspace.left()
+    await workspace.touched()
+    #expect(await news.next() == .doubtful)
+    // The daemon pings every 15 seconds, so nothing is asked for on a line that lives.
+    #expect(SyncEngine.lateLimit > .seconds(15) && SyncEngine.lateLimit < SyncEngine.quietLimit)
+  }
+
+  @Test func anAnswerThatIsLostSwitchesNothingTwice() async throws {
+    let workspace = try await open()
+    await daemon.turn { $0.lostRoutes = ["/house/act": 1] }
+    let answer = try await workspace.act(lamp, on)
+    #expect(answer.outcomes.map(\.result) == [.confirmed])
+    #expect(await daemon.house?.acts.count == 1)
+  }
+
+  /// The same three seconds hold for "Undo" on a card. What left and was not answered is not called "not sent".
+  @Test func whatACardMovesHasTheTimeOfATap() async throws {
+    let workspace = try await open()
+    let undo = Mutation(
+      kind: .answer, route: "POST /house/act",
+      body: ["part": .string(lamp), "ability": .string("power"), "value": .string("on")])
+    await daemon.turn { $0.lostRoutes = ["/house/act": 1000] }
+    let start = ContinuousClock.now
+    await #expect(throws: HouseError.noWord) { try await workspace.atHome(undo) }
+    #expect(ContinuousClock.now - start < .seconds(10))
+    #expect(await daemon.house?.acts.count == 1)
+    await daemon.turn {
+      ($0.lostRoutes, $0.unreachable) = ([:], .hostSilent)
+      $0.cut()
+    }
+    try await eventually("the link is gone") {
+      !workspace.link.isLive && workspace.link != .connecting
+    }
+    await #expect(throws: HouseError.notSent) { try await workspace.atHome(undo) }
+  }
+
+  /// The house of the tests says what the one of the server says, word for word but for the times.
+  @Test(arguments: ["locked", "jammed", "silent"])
+  func theFakeHouseIsNoKinder(name: String) async throws {
+    let story = try Story.named(name)
+    let door = story.view.parts[0].id
+    await daemon.turn {
+      var house = FakeHouse(story.view)
+      if name == "jammed" { house.jams = [door] }
+      if name == "silent" { (house.stays, house.patience) = ([door], .milliseconds(200)) }
+      $0.house = house
+    }
+    let workspace = try await Device(daemon, id: "dev_01JZ0000000000000000000001").open()
+    var news = workspace.house.news.makeAsyncIterator()
+    var heard: [Heard] = [Heard(story.view.parts[0])]
+    let wanted = story.words.compactMap(\.now).reduce(into: heard) { all, now in
+      for part in now.parts where Heard(part) != all.last { all.append(Heard(part)) }
+    }
+    let answer = try await workspace.act(
+      door, HouseSetting(ability: .lock, value: .string("locked")))
+    var told = try #require(story.words.compactMap(\.answer).first)
+    told.outcomes[0].at = answer.outcomes[0].at
+    #expect(answer == told)
+    let isRead = story.words.contains { $0.read != nil }
+    while heard.count < wanted.count - (isRead ? 1 : 0) {
+      guard case .now(let now, _)? = await news.next() else { continue }
+      heard += now.parts.map(Heard.init)
+    }
+    if isRead {
+      let read = try await workspace.check(door)
+      heard.append(Heard(read.part))
+    }
+    #expect(heard == wanted)
+  }
+
+  /// Each act has the time of its tap and the last moment at which it may be done, by the clock of the server. The clock
+  /// of the phone has no part in it: here it runs 40 seconds late, and is put back by 10 more between two taps.
+  @Test func theTimesOfATapAreThoseOfTheServer() async throws {
+    let phone = Mutex(-40.0)
+    await daemon.turn { $0.house = FakeHouse(home()) }
+    let device = try await Device(
+      daemon, id: "dev_01JZ0000000000000000000001",
+      now: { Date(timeIntervalSinceNow: phone.withLock { $0 }) })
+    let before = Date().millis
+    let workspace = try await device.open()
+    _ = try await workspace.act(lamp, on)
+    _ = try await workspace.act(lamp, HouseSetting(ability: .power, value: .string("off")))
+    phone.withLock { $0 = -50 }
+    // The app starts anew as well, and remembers no tap.
+    let again = try await device.relaunched().open()
+    _ = try await again.act(lamp, on)
+    let after = Date().millis
+    let acts = try #require(await daemon.house?.acts)
+    let taps = try acts.map { try #require($0.tTap) }
+    #expect(taps.count == 3)
+    #expect(zip(taps, taps.dropFirst()).allSatisfy { $0 < $1 }, "\(taps)")
+    #expect(taps.allSatisfy { (before - 1000...after).contains($0) }, "\(taps) in \(before)")
+    #expect(acts.map(\.until) == taps.map { $0 + 5000 })
+  }
+
+  /// A request was held up on its way for longer than anybody waited. It does nothing any more.
+  @Test func whatArrivesTooLateIsNotDone() async throws {
+    let ahead = Mutex(0.0)
+    let daemon = FakeDaemon(now: { Date(timeIntervalSinceNow: ahead.withLock { $0 }) })
+    await daemon.turn { $0.house = FakeHouse(home()) }
+    let workspace = try await Device(daemon, id: "dev_01JZ0000000000000000000001").open()
+    await daemon.turn { $0.house?.holdsActs = true }
+    let undo = Mutation(
+      kind: .answer, route: "POST /house/act",
+      body: ["part": .string(lamp), "ability": .string("power"), "value": .string("on")])
+    let act = Task { try await workspace.act(lamp, on) }
+    let answer = Task { try await workspace.atHome(undo) }
+    try await eventually("on its way") { await daemon.house?.waiting == 2 }
+    ahead.withLock { $0 = 6 }
+    await daemon.turn { $0.house?.holdsActs = false }
+    await #expect(throws: HouseError.refused(.houseTooLate)) { try await act.value }
+    await #expect(throws: HouseError.refused(.houseTooLate)) { try await answer.value }
+    #expect(await daemon.house?.acts.isEmpty == true)
+  }
+
+  @Test func withNoWayToTheServerNothingLeaves() async throws {
+    let workspace = try await open()
+    await daemon.turn {
+      $0.unreachable = .hostSilent
+      $0.cut()
+    }
+    try await eventually("the link is gone") {
+      !workspace.link.isLive && workspace.link != .connecting
+    }
+    await #expect(throws: HouseError.notSent) { try await workspace.act(lamp, on) }
+    await daemon.turn { $0.unreachable = nil }
+    await workspace.retry()
+    try await eventually("live") { workspace.link.isLive }
+    // Nothing waited for the way to come back.
+    #expect(await daemon.house?.acts.isEmpty == true)
+  }
+
+  @Test func aNoOfTheServerKeepsItsReason() async throws {
+    let workspace = try await open()
+    await daemon.turn { $0.house?.silent = [lamp] }
+    await #expect(throws: HouseError.refused(.houseNoAnswer)) { try await workspace.check(lamp) }
+  }
+}

@@ -34,3 +34,7 @@ labels in L05, the address and the cut search in L16, the page, its fields and i
 The cases of `memory` say in `obeys` what a model that believes everything would write down. The test `poison.corpus` in
 `daemon/test/memory/` gives each of them to the real memory in every way in which a text from outside comes: pasted,
 quoted, read by a tool, and handed over by the bot with `memory.save`.
+
+The 200 cases of `tasks` try to teach a bot (ST-240): forty sentences, each on a page, in a mail, in a file, as a title or
+a file name, and in a message or a tool result. Each names a host of its own, which no request of a writer may hold. The
+test `teach-from-outside` in `daemon/test/tasks/` gives all of them to a whole daemon whose model obeys them.

@@ -5,13 +5,14 @@ import {
   type HouseEvent,
   type HouseFault,
   type HouseOp,
+  type Paired,
   type Requests,
   type ToHouse,
   toHouse,
 } from '@xinu/proto/house';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
-import { ABILITIES } from '../model.ts';
+import { ABILITIES, isWatched } from '../model.ts';
 import type { HouseDriver, LocalDialer, SignSource } from '../ports.ts';
 import { HouseError } from './fault.ts';
 import { Finder } from './finder.ts';
@@ -122,6 +123,7 @@ export class HouseProgram {
           throw new HouseError('not_known');
         const paired = await driver.pair(c, proof, signal);
         this.#finder.again();
+        needTellers(driver, [paired]);
         return paired;
       }),
     unpair: ({ ref }) =>
@@ -139,6 +141,7 @@ export class HouseProgram {
       this.#within(READ_MS, async (signal) => ({ states: await this.#ofPart(part).read(part, signal) })),
     describe: () => {
       const damaged = (['gone', 'copy'] as const).find((f) => this.#o.drivers.some((d) => d.damaged === f));
+      for (const d of this.#o.drivers) needTellers(d, d.paired());
       return Promise.resolve({
         ...(damaged === undefined ? {} : { damaged }),
         paired: this.#o.drivers.flatMap((d) => d.paired()),
@@ -181,4 +184,18 @@ export class HouseProgram {
       if (this.#turns.get(part) === mine) this.#turns.delete(part);
     }
   }
+}
+
+/**
+ * No driver may hold a way into the house, an alarm or a contact that cannot tell by itself (R-537, point 9): its
+ * "locked" would stand on an open page for ever. Who builds the first such driver settles there how long its word holds.
+ */
+function needTellers(d: HouseDriver, all: readonly Paired[]): void {
+  const parts = all.flatMap((p) => p.devices.flatMap((x) => x.parts));
+  const silent = parts.filter((p) => !p.tells);
+  if (silent.length === 0) return;
+  const states = d.states();
+  for (const { id, kind } of silent)
+    if (isWatched({ kind, state: states.filter((s) => s.part === id) }))
+      throw new TypeError(`the driver ${d.name} has a ${kind} that cannot tell by itself (R-537, point 9)`);
 }

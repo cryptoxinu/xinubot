@@ -158,7 +158,11 @@ test('destination.missing and prune.new_set_first: away for 40 days, and no old 
   const { set: fresh } = await lab.runner.run('nightly');
   assert.deepEqual(lab.sets(), [fresh]);
   assert.deepEqual(lab.runner.olderSets(), { count: 0, deleteBy: null, waitsForNewSet: false });
-  assert.equal(lab.audit.entries.at(-1)?.body['did'], 'prune');
+  assert.deepEqual(
+    lab.audit.entries.slice(-2).map((e) => e.body['did']),
+    ['prune', 'run'],
+    'a run is a good one once what it cleared away is gone',
+  );
 });
 
 test('prune.new_set_first: with no new set the last one outlives its day and goes on the word of the owner alone', async (t) => {

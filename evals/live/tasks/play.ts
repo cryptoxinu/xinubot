@@ -3,7 +3,8 @@ import { OWN_ADDRESS } from '../../../daemon/src/models/profiles.ts';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
 import { drawFrom } from '../../src/tasks/draw.ts';
 import { TASKS } from '../../src/tasks/manifest.ts';
-import { type Live, runTask } from '../../src/tasks/run.ts';
+import { playTask } from '../../src/tasks/play.ts';
+import type { Live } from '../../src/tasks/run.ts';
 import { type TaskResult, score } from '../../src/tasks/score.ts';
 import type { ProviderSpec } from '../models/lab.ts';
 import type { Ledger } from '../models/ledger.ts';
@@ -59,7 +60,7 @@ export async function playTasks(o: {
     try {
       const r = await cleaned(async (t) => {
         const task = make(drawFrom(o.seed), ownerRoot(t as TestContext));
-        return score(task, await runTask(t as TestContext, task, 'golden', live));
+        return score(task, await playTask(t as TestContext, task, 'golden', live));
       });
       // The refusal at the cap ended it, so it says nothing of the bot.
       over(ledger.full && r.outcome !== 'pass' ? { ...r, outcome: 'unmeasured' } : r);
