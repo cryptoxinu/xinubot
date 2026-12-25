@@ -3,8 +3,8 @@ import type {
   DropApprovalRequest,
   EnrolAnswer,
   EnrolRequest,
-  Operation,
   PushRequest,
+  RevokeRequest,
   SecretRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -77,12 +77,15 @@ export function mountDevices(p: Parts): void {
     after: () => devices.watchLate(),
   });
 
-  mount<RouteInput<Operation>, { deviceId: string }>('POST /devices/{id}/revoke', {
-    handle(t, { params }, c) {
+  type Revoked = { deviceId: string; unanswered?: { id: string; name: string }[] };
+  mount<RouteInput<RevokeRequest>, Revoked>('POST /devices/{id}/revoke', {
+    handle(t, { params, body }, c) {
       const deviceId = params['id'] ?? '';
       p.newcomers.mayEnd(t, c, deviceId);
+      p.newcomers.beforeItGoes(t, deviceId, c, body.about ?? []);
       devices.revokeIn(t, deviceId, c.deviceId);
-      return { status: 200, response: { deviceId } };
+      const unanswered = p.newcomers.unanswered(t);
+      return { status: 200, response: { deviceId, ...(unanswered.length === 0 ? {} : { unanswered }) } };
     },
   });
 

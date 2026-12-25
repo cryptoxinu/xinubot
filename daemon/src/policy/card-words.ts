@@ -32,7 +32,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   'full_access.show.draft': 'The draft did not pass every check, so you see it first.',
   'full_access.show.text': 'You have not signed for texts to this person, so this asks.',
   device_cap:
-    'A device that you have not called yours had a word in this chat, so everything with an effect outside asks.',
+    'A device that you have not called yours had a word in this chat, so what goes outside or is kept for later asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
   'tight.untrusted': 'This run has read something from outside that you did not write.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',

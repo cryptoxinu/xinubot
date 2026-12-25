@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { test } from 'node:test';
@@ -143,6 +144,25 @@ for (const [name, command, limits] of [
     else assert.equal(r.limit, name);
     assert.ok(r.text.length <= 100_000 && r.durationMs < 15_000);
   });
+
+test(
+  'limits.time_of_the_command: what it takes to put the sandbox up is not taken from it',
+  ON_MAC,
+  async (t) => {
+    const beside = mkdtempSync(join(tmpdir(), 'xinu-keeper-'));
+    t.after(() => rmSync(beside, { recursive: true, force: true }));
+    // As on a Mac with much to do: the keeper alone needs longer to start than the command may take.
+    const slow = join(beside, 'slow.mjs');
+    const real = new URL('../../src/tools/shell/keeper.ts', import.meta.url).href;
+    writeFileSync(
+      slow,
+      `await new Promise((r) => setTimeout(r, 2000)); await import(${JSON.stringify(real)});\n`,
+    );
+    const lab = sandboxLab(t, undefined, [slow]);
+    const r = await lab.run('echo done', { limits: { timeoutMs: 2000 } });
+    assert.deepEqual([r.status, r.text], ['exited', 'done\n']);
+  },
+);
 
 test('clean_env', ON_MAC, async (t) => {
   const lab = sandboxLab(t);

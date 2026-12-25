@@ -12,7 +12,8 @@ export const isHeld = (r: Reader, id: string): boolean =>
   r.prepare('SELECT 1 AS n FROM devices WHERE id = ? AND is_owners = 0 AND disowned_at IS NULL').get([id]) !==
   undefined;
 
-const CALLED: Readonly<Record<DeviceKind, string>> = {
+/** What an owner calls such a device. */
+export const CALLED: Readonly<Record<DeviceKind, string>> = {
   ...{ phone: 'phone', mac: 'Mac', cli: 'command line', node: 'Mac' },
 };
 /** What such a device is told, with the place where the owner answers. */
@@ -24,6 +25,9 @@ export function sayFirst(r: Reader, { id, kind }: { id: string; kind: DeviceKind
     .all([id])
     .map((d) => String(d['kind']));
   const it = `this ${CALLED[kind]} is yours`;
+  // It is in the owner's hand, and new keys from Xinu Host are held up by nothing.
+  if (others.length === 0 && kind === 'phone')
+    return `No device is left on which you could say that ${it}, so pair it again at Xinu Host`;
   if (others.length === 0) return `First pair your phone at Xinu Host, and say there that ${it}`;
   const where = others.includes('phone') ? 'your phone' : 'your other Mac';
   return `First say on your other device that ${it}. Open “Needs you” on ${where}`;

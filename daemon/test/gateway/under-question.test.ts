@@ -23,13 +23,14 @@ test('under_question.table: each route that changes something has its way while 
     'POST /blobs',
     'POST /devices/enrol',
     'POST /memory/audience',
-    'POST /memory/facts',
     'POST /models/choice',
     'POST /models/everyone/apply',
     'POST /policy/pending',
     'POST /runs/{id}/steer',
     'POST /threads/{id}/messages',
   ]);
+  // What every talk reads later. Of one from Xinu Host, which waits for nothing, the card names it.
+  assert.deepEqual(of('kept').sort(), ['POST /bots/{slug}/files', 'POST /home/file', 'POST /memory/facts']);
   for (const id of [
     'POST /limits/raise',
     'POST /policy/confirm',
@@ -64,7 +65,9 @@ test('under_question.refused: what waits for the word of the owner is refused th
     }
     return all;
   };
-  const refused = CHANGING.filter(({ id, route }) => route.method !== 'WS' && wayOf(id) === 'refused');
+  const refused = CHANGING.filter(
+    ({ id, route }) => route.method !== 'WS' && ['refused', 'kept'].includes(wayOf(id) ?? ''),
+  );
   assert.deepEqual(
     await waiting(mac),
     refused.map((r) => r.id),

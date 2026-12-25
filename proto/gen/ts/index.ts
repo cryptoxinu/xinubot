@@ -3169,6 +3169,17 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. */
+export interface RevokeRequest {
+  clientOpId: ClientOpId;
+  about?: WhoseDevice[];
+}
+
+export interface WhoseDevice {
+  deviceId: DeviceId;
+  is: "mine" | "not_me" | "later";
+}
+
 /** tTap is the time of the tap by the clock of the phone. */
 export interface HouseActRequest {
   clientOpId: ClientOpId;
@@ -3934,6 +3945,7 @@ export interface LinkAdmitParams {
   devices: LinkKey[];
   code?: LinkKey;
   gone?: LinkGone[];
+  off?: string;
 }
 
 /** `word` is the signature of the daemon over the proof body of the revoked device, without refs. */

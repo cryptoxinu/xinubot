@@ -461,7 +461,11 @@ export class Capture {
     let messageId = '';
     const refs = store().tx((t): string[] => {
       const card = t
-        .prepare("SELECT body, thread_id, resolved_by FROM cards WHERE id = ? AND state = 'resolved'")
+        .prepare(
+          // That of a device in question waits like what it writes (R-541).
+          `SELECT body, thread_id, resolved_by FROM cards c WHERE id = ? AND state = 'resolved'
+             AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = c.resolved_by AND d.is_owners = 0)`,
+        )
         .get([cardId]);
       const asked = t
         .prepare(`SELECT after FROM memory_audit a WHERE ${UNANSWERED} AND target = ?`)

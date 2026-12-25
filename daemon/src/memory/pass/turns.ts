@@ -1,4 +1,5 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
+import { inQuestion } from '../../engine/in-question.ts';
 import { masked } from '../secrets.ts';
 import { HIDDEN } from '../tombstones.ts';
 import type { Tx } from '../../store/index.ts';
@@ -14,10 +15,16 @@ export interface Message extends Said {
   blocks: MessageBlock[];
 }
 
+/**
+ * Whether a device wrote this message that the owner has not called theirs. Such a one waits: memory reads it when the
+ * device is, and never when it is not (R-541).
+ */
+const WAITS = 'EXISTS (SELECT 1 FROM devices v WHERE v.id = m.device_id AND v.is_owners = 0)';
 /** Messages by the marks of `memory_due`, which go first: what is not due is not looked at. */
 const DUE = `SELECT m.id, m.thread_id, m.run_id, m.blocks, m.created_at, t.bot, t.space, t.labels FROM memory_due d
   CROSS JOIN messages m ON m.id = d.message_id JOIN threads t ON t.id = m.thread_id
-  WHERE t.private_to IS NULL AND m.id NOT IN (${HIDDEN})`;
+  WHERE t.private_to IS NULL AND m.id NOT IN (${HIDDEN})
+    AND NOT ${WAITS}`;
 /** Neither read nor taken back by the owner before it was. */
 export const UNREAD = `${DUE} AND d.read = 0`;
 /** Read once, named by no row, and in no second reading. */
@@ -25,7 +32,9 @@ const AGAIN = `${DUE} AND d.read = 1 AND NOT EXISTS (SELECT 1 FROM facts f WHERE
 export const isUnread = (r: Reader, id: string): boolean =>
   r
     .prepare(
-      `SELECT 1 AS n FROM memory_due WHERE message_id = ? AND read = 0 AND message_id NOT IN (${HIDDEN})`,
+      `SELECT 1 AS n FROM memory_due d JOIN messages m ON m.id = d.message_id
+       WHERE d.message_id = ? AND d.read = 0 AND m.id NOT IN (${HIDDEN})
+         AND NOT ${WAITS}`,
     )
     .get([id]) !== undefined;
 /** What was read once is read again only when no row names it and it says something. */
@@ -83,19 +92,34 @@ export function saidOf(r: Reader, ledger: Ledger, f: Fact): { words: string; day
 export const textOf = (blocks: readonly MessageBlock[]): string =>
   blocks.flatMap((b) => (b.type === 'text' && b.text.trim() !== '' ? [b.text] : [])).join('\n');
 
+/** Whether something that a run was asked, or that lies in its talk for it, waits for the owner's word about a device. */
+export const isAside = (r: Reader, threadId: string, runId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 AS n FROM messages m WHERE m.thread_id = ? AND (m.run_id = ? OR m.run_id IS NULL)
+         AND m.role = 'owner' AND ${WAITS} LIMIT 1`,
+    )
+    .get([threadId, runId]) !== undefined;
+
+/** What the bot said last before that, or null where it may have said it to a device in question. */
 export function lastOfBot(r: Reader, threadId: string, before: number): { id: string; text: string } | null {
   const rows = r
     .prepare(
-      `SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at <= ?
+      `SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at <= ?
        ORDER BY created_at DESC, id DESC LIMIT 5`,
     )
     .all([threadId, before]);
   for (const m of rows) {
     const text = textOf(JSON.parse(String(m['blocks'])) as MessageBlock[]);
-    if (text !== '') return { id: String(m['id']), text: masked(text) };
+    if (text === '') continue;
+    return isTheirs(r, m) ? null : { id: String(m['id']), text: masked(text) };
   }
   return null;
 }
+
+/** Whether a bot said this where a device in question had a word before. */
+const isTheirs = (r: Reader, m: Row): boolean =>
+  typeof m['run_id'] === 'string' && inQuestion(r, m['run_id'], Number(m['created_at']));
 
 const PROMISES = /(?<!\p{L})(?:i['’]ll|i will|i['’]m going to|i am going to|i promise)(?!\p{L})/iu;
 export const promisesOf = (said: string): string =>
@@ -131,15 +155,15 @@ export function sessionDue(
   if (found === null || first === undefined || last === undefined) return null;
   const bot = r
     .prepare(
-      `SELECT id, blocks FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at >= ? AND created_at < ?
-       ORDER BY n DESC LIMIT 100`,
+      `SELECT id, run_id, blocks, created_at FROM messages WHERE thread_id = ? AND role = 'bot' AND created_at >= ?
+         AND created_at < ? ORDER BY n DESC LIMIT 100`,
     )
     .all([threadId, first.at, until])
     .map((m) => ({
-      id: String(m['id']),
+      ...{ m, id: String(m['id']) },
       text: masked(textOf(JSON.parse(String(m['blocks'])) as MessageBlock[])),
     }));
-  const promised = bot.find((m) => PROMISES.test(m.text));
+  const promised = bot.find(({ m, text }) => PROMISES.test(text) && !isTheirs(r, m));
   return {
     group: { ...found.group, messages, previousId: promised?.id ?? null },
     key: `${threadId}:${String(session?.['id'] ?? '')}:${first.id}-${last.id}`,

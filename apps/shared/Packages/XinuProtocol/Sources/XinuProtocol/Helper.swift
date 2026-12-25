@@ -1862,11 +1862,13 @@ public struct LinkAdmitParams: Codable, Sendable, Equatable {
   public var devices: [LinkKey]
   public var code: LinkKey?
   public var gone: [LinkGone]?
+  public var off: String?
 
-  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil) {
+  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil, off: String? = nil) {
     self.devices = devices
     self.code = code
     self.gone = gone
+    self.off = off
   }
 }
 

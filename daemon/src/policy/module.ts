@@ -78,7 +78,8 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
       const p = built();
       p.upkeep();
       await p.whenBroken(p.auditLog.verify());
-      await p.attachHost();
+      // One that hangs would use up the whole time that this module has to start, and leave the policy off.
+      void p.attachHost();
     },
     stop() {
       parts?.trust.close();

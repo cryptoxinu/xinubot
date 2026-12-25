@@ -329,6 +329,8 @@ export interface TrustFeed {
   enrolled(p: KeyProof): void;
   /** Sends the whole list and resolves when the last item is answered. */
   attach(id: string, send: (c: TrustChange) => Promise<void>): Promise<void>;
+  /** After a commit that may have changed the list and that no event tells of. */
+  changed(): void;
 }
 
 /** The only writer of `threads.labels` and `threads.taint_sources`. Implemented by the agent loop (L05). */

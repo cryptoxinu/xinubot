@@ -103,6 +103,7 @@ export class Devices implements DeviceService {
   readonly #newcomers: () => Newcomers;
   readonly #hooks: OnRevoked[] = [];
   readonly #takers: OnDisowned[] = [];
+  readonly #vouched: ((t: Tx, deviceId: string) => void)[] = [];
   readonly #seen = new Map<string, number>();
   #late: { cancel(): void } | null = null;
 
@@ -119,6 +120,14 @@ export class Devices implements DeviceService {
 
   onDisowned(fn: OnDisowned): void {
     this.#takers.push(fn);
+  }
+
+  onVouched(fn: (t: Tx, deviceId: string) => void): void {
+    this.#vouched.push(fn);
+  }
+
+  vouchedIn(t: Tx, deviceId: string): void {
+    for (const fn of this.#vouched) fn(t, deviceId);
   }
 
   find(r: Reader, id: string): Device | null {
@@ -156,8 +165,9 @@ export class Devices implements DeviceService {
       .map((row) => row['kind'] as DeviceKind);
   }
 
+  /** One that the owner is still asked about lets nobody in for them. */
   someoneCanApprove(r: Reader): boolean {
-    const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled'").all();
+    const rows = r.prepare("SELECT * FROM devices WHERE state = 'enrolled' AND is_owners = 1").all();
     return rows.some((row) => this.approvalKey(r, toDevice(row)) !== null);
   }
 
@@ -526,11 +536,19 @@ export class Devices implements DeviceService {
     ).run([former.id ?? null, former.signKeyId]);
   }
 
-  /** A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. */
+  /**
+   * A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. Xinu Host
+   * can have taken the enrolment as a question whose it is, so of one that is the owner's it hears that again.
+   */
   undoAtHost(t: Tx, n: { deviceId: string; keyId: string | null; existed: boolean }): void {
     if (!n.existed)
       this.#calls.add(t, { op: 'forget', deviceId: n.deviceId, keyIds: n.keyId === null ? [] : [n.keyId] });
     else if (n.keyId !== null) this.#calls.add(t, { op: 'retire', keyId: n.keyId });
+    if (n.existed)
+      t.prepare('UPDATE devices SET vouched_at = ? WHERE id = ? AND is_owners = 1').run([
+        this.#h().clock.now(),
+        n.deviceId,
+      ]);
   }
 
   sendHostCalls(): void {

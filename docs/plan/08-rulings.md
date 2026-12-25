@@ -6744,8 +6744,8 @@ said no. Settled:
 1. Each route that changes something has one way for such a device, in the table `WHILE_ASKED` of the gateway
    (`daemon/src/gateway/under-question.ts`): the tap takes it back (`back`); it is about the device itself or leaves
    nothing (`own`); no code takes it back, so it is noted with the device and the card names it (`named`); or it is
-   refused (`refused`) with `policy_blocked` and the plain line "First say on your other device that this Mac is
-   yours". A route without an entry does not compile, and is refused.
+   refused (`refused`, and `kept` where later runs would read it as the owner's words, R-541) with `policy_blocked` and
+   the plain line "First say on your other device that this Mac is yours". A route without an entry does not compile, and is refused.
 2. Refused are above all: a purge, going on after a pause, the prices, deleting a bot, an import, the extensions, the
    way back of a file, the vault's own acts, how the house is set up, and every route that no lane serves yet. The
    lane that builds one decides its way, with the part that takes it back or the line that names it.
@@ -6781,11 +6781,27 @@ then the mail was sent. Settled:
    at Xinu Host is held up by nothing, but what it does while its question is open is noted for the card like the rest.
 6. "This was not me" outlives the database. Its line in the ledger names every device of that tap, and an older copy or a
    restored set does the whole tap again. An open question passes to the device that is paired next when none of those
-   that were asked is left.
+   that were asked is left. Only a phone or a Mac that is the owner's can answer. A command line cannot, nor can a
+   device that is in question itself. Where two let each other in, and nobody else is left, either of them answers.
 7. It does not hold against a daemon that is taken over: that one could say `device_vouched` itself, and Xinu Host then
    trusts a key that the owner's own device had signed in. What the owner never let in counts there in no case.
+8. **Whose a device is has one source**, `devices.is_owners`. Every device for which it is 1 is vouched for at Xinu Host,
+   whatever way it came in, and again after each enrolment.
+9. **What such a device writes is kept aside.** It does not write files of `home/` or of a bot, nor a fact by hand: later runs
+   would read those as the owner's words. Its messages stay unread by memory, no round that heard it is kept, and
+   `session_search` finds neither them nor what a bot said to it. With "It was me" all of that comes in, with "This was
+   not me" it never does. A run that heard it, and every run of the same work, also asks before it keeps something for
+   later: a routine, a note, a fact, a rule. Files of the work, a command in the sandbox and a question to the owner go
+   on. The list is `STAYS` in `policy/steps.ts`, and a tool that is not on it asks.
+10. Its time zone sets no hour of the owner's either, until the answer.
+11. **Nobody is left alone with a device in question without a word.** The last phone or Mac that could answer does not
+    remove itself before the owner has said, in that same request, whose the others are: `mine`, `not_me` or `later`.
+    Whoever removes another device is not held up, as that one may be stolen; the answer names who is left. When the
+    last one is gone all the same, each phone or Mac in question shows one sentence with the way out: "No device is left on
+    which you could say that this phone is yours, so pair it again at Xinu Host."
 
-Tests: `unanswered.*`, `again.*`, `newcomer.no_thread`, `newcomer.no_talk`, `newcomer.passed_on`, `named.paired`,
+Tests: `unanswered.*`, `again.*`, `whose.every_way`, `aside.*`, `last.*`, `newcomer.no_thread`, `newcomer.no_talk`,
+`newcomer.passed_on`, `newcomer.nobody_able`, `named.paired`,
 `ledger.not_me`, `proposal.not_yours_yet`, and in HelperCore `device-enrol`, `secrets` and `policy-rules`.
 
 **R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of

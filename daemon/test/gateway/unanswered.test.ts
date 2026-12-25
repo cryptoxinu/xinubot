@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { ownerZone } from '../../src/engine/zone.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { until } from '../support/model-lab.ts';
@@ -137,11 +138,31 @@ test('unanswered.secrets: it replaces no key, and a new one waits aside until th
   const next = await letIn(d, d.phone);
   await put(next, 'provider.other', 'theirs');
   await notMe(d, next);
-  assert.ok(
-    told(d).includes('Thrown away: the key that it gave for provider.other. Nothing has used it.'),
-    told(d).join('\n'),
+  assert.deepEqual(
+    told(d).filter((line) => line.includes('provider.other')),
+    ['Thrown away: the key that it gave for provider.other. Nothing has used it.'],
   );
   await until('Xinu Host has heard it', () => d.mac.memory.devices.has(next.id));
   assert.equal(d.mac.memory.aside.size, 0);
   assert.equal(d.mac.secrets.get('provider.other'), undefined);
+});
+
+test('unanswered.zone: the time zone of a phone in question is not that of the owner, until it is theirs', async (t) => {
+  const { d } = await withStranger(t, []);
+  const zone = (): string => d.store.readTx((r) => ownerZone(r));
+  const at = async (by: ScriptedDevice, timeZone: string): Promise<void> => {
+    await by.connect();
+    by.presence('active', timeZone);
+  };
+  await at(d.phone, 'Europe/Berlin');
+  await until('the zone of the phone', () => zone() === 'Europe/Berlin');
+  const other = await letIn(d, d.phone, 'phone');
+  await at(other, 'Pacific/Kiritimati');
+  await until(
+    'its zone is noted',
+    () => d.rows("SELECT 1 FROM devices WHERE time_zone = 'Pacific/Kiritimati'").length === 1,
+  );
+  assert.equal(zone(), 'Europe/Berlin');
+  await itIsMine(d, other);
+  await until('it counts', () => zone() === 'Pacific/Kiritimati');
 });

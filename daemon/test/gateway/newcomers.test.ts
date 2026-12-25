@@ -178,12 +178,35 @@ test('newcomer.passed_on: with nobody left to answer, the question waits for the
   const id = cardOf(p, mac);
   g.host.port('devices').revoke(phone.id, 'host');
   assert.deepEqual(cardState(p, id), ['open', null]);
-  assert.deepEqual(await asked(mac), []);
+  // It is not asked about itself, and reads how it gets out.
+  assert.deepEqual(
+    (await inbox(mac)).cards.map((c) => [c.body.code, c.body.actions]),
+    [['device_unanswered', []]],
+  );
   await assert.rejects(mac.change('POST', '/resume', {}), {
     message: /"First pair your phone at Xinu Host, and say there that this Mac is yours"/,
   });
   const next = await p.add('phone');
   assert.deepEqual(await asked(next), [mac.id]);
+  await next.answer(id, ACK);
+  await assert.rejects(mac.change('POST', '/resume', {}), { code: 'needs_approval' });
+});
+
+test('newcomer.nobody_able: a command line that is left cannot answer, so the question goes on to the next phone', async (t) => {
+  const p = await withThread(t);
+  const { g, phone } = p;
+  const cli = p.clients.device('cli');
+  await cli.pair(g.host.port('pairing').begin().qr);
+  await cli.call('GET', '/inbox');
+  const mac = await letIn(p, phone, 'mac');
+  // This one is asked about too, so it answers for nobody else.
+  await letIn(p, mac, 'phone');
+  const id = cardOf(p, mac);
+  g.host.port('devices').revoke(phone.id, 'host');
+  assert.deepEqual(cardState(p, id), ['open', null]);
+
+  const next = await p.add('phone');
+  assert.ok((await asked(next)).includes(mac.id));
   await next.answer(id, ACK);
   await assert.rejects(mac.change('POST', '/resume', {}), { code: 'needs_approval' });
 });

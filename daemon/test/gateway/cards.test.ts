@@ -281,7 +281,8 @@ test('cards.notify: one operation never sends for two cards', async (t) => {
   // An answer leaves no reservation behind, and a device that is gone takes its own along.
   const kept = (): unknown[] => g.rows("SELECT key FROM meta WHERE key GLOB 'card_notify_op:*'");
   assert.deepEqual(kept(), [{ key: `card_notify_op:${phone.id}:op-2` }]);
-  await phone.change('POST', `/devices/${phone.id}/revoke`);
+  const about = [{ deviceId: mac.id, is: 'later' }];
+  await phone.change('POST', `/devices/${phone.id}/revoke`, { about });
   await mac.change('POST', `/cards/${other}/notify`);
   assert.deepEqual(kept(), []);
 });
