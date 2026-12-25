@@ -5,7 +5,7 @@ final class PairingUITests: DemoCase {
   private func scan(_ trouble: String = "") {
     start("unpaired", trouble: trouble)
     tap("welcome.pair")
-    tap("demo.code")
+    reads("demo.code")
   }
 
   private func fails(_ words: String, _ line: UInt = #line) {
@@ -22,7 +22,7 @@ final class PairingUITests: DemoCase {
     see("pairing.digits")
     XCTAssertEqual(fact("keys"), 0)
     tap("pairing.match")
-    see("bot.sage")
+    see("bot.poppy")
     wait(for: "keys", 1)
   }
 
@@ -31,7 +31,7 @@ final class PairingUITests: DemoCase {
     tap("pairing.match")
     see("pairing.waiting")
     stays("keys", 0)
-    XCTAssertFalse(element("bot.sage").exists)
+    XCTAssertFalse(element("bot.poppy").exists)
     tap("pairing.cancel")
     see("welcome.pair")
     wait(for: "keys", 0)
@@ -64,7 +64,7 @@ final class PairingUITests: DemoCase {
   func testALinkIsNoCode() {
     start("unpaired")
     tap("welcome.pair")
-    tap("demo.link")
+    reads("demo.link")
     fails("not a code from Xinu Host")
     XCTAssertEqual(fact("requests"), 0)
   }
@@ -72,12 +72,12 @@ final class PairingUITests: DemoCase {
   /// After a new face the old key is dead: reading and denying go on, and approving comes back with new keys.
   func testPairingAgainKeepsTheTalksAndApproves() {
     start("talks", trouble: "other-face")
-    see("key.notice")
+    tap("key.notice")
     tap("key.pair_again")
-    tap("demo.code")
+    reads("demo.code")
     tap("pairing.match")
     isGone("key.notice")
-    open("sage")
+    open("poppy")
     review()
     approve()
     stays("decisions", 1)
@@ -86,8 +86,9 @@ final class PairingUITests: DemoCase {
   /// What is here belongs to the first Mac. Another one is told apart before it gets a word, and removing comes first.
   func testAnotherMacNeedsAnEmptyPhone() {
     start("talks", trouble: "other-face")
+    tap("key.notice")
     tap("key.pair_again")
-    tap("demo.other_code")
+    reads("demo.other_code")
     seeText("Unpair first")
     picture("unpair-first")
     XCTAssertEqual(fact("keys"), 1)
@@ -97,7 +98,7 @@ final class PairingUITests: DemoCase {
     remove.tap()
     see("welcome.pair")
     wait(for: "keys", 0)
-    XCTAssertFalse(element("bot.sage").exists)
+    XCTAssertFalse(element("bot.poppy").exists)
   }
 
   func testDataThatStaysBlocksPairing() {

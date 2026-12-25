@@ -17,23 +17,40 @@ public struct TextChange: Equatable, Sendable {
 /// A growing text field that tells typed text from pasted text. SwiftUI's own field reports only the result.
 public struct EntryView {
   @Binding var text: String
-  @Binding var isFocused: Bool
   let label: String
   let maxLines: Int
+  /// How often the app has asked the owner to write here. Each new time the field takes the keyboard.
+  let calls: Int
   let onChange: (TextChange) -> Void
   /// Return on a hardware keyboard. Shift and Return make a new line.
   let onSubmit: () -> Void
 
   public init(
-    text: Binding<String>, isFocused: Binding<Bool>, label: String, maxLines: Int = 8,
+    text: Binding<String>, label: String, maxLines: Int = 8, calls: Int = 0,
     onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void
   ) {
     _text = text
-    _isFocused = isFocused
     self.label = label
     self.maxLines = maxLines
+    self.calls = calls
     self.onChange = onChange
     self.onSubmit = onSubmit
+  }
+}
+
+extension EntryView.Coordinator {
+  /// Before SwiftUI takes the new text, it finishes what was waiting to be drawn, and that still has the old one. The
+  /// field would put it over the key that was just typed.
+  fileprivate func tell(_ text: String) {
+    isTelling = true
+    defer { isTelling = false }
+    parent.text = text
+  }
+
+  /// Whether the app asks for words that it had not asked for before.
+  fileprivate func isCalled(_ calls: Int) -> Bool {
+    defer { answered = calls }
+    return calls > answered
   }
 }
 
@@ -48,7 +65,7 @@ public struct EntryView {
       view.delegate = context.coordinator
       view.pasteDelegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
-      view.font = .preferredFont(forTextStyle: .body)
+      view.font = .preferredFont(forTextStyle: .callout)
       view.adjustsFontForContentSizeCategory = true
       view.backgroundColor = .clear
       view.textContainerInset = .zero
@@ -62,12 +79,9 @@ public struct EntryView {
 
     public func updateUIView(_ view: EntryTextView, context: Context) {
       context.coordinator.parent = self
+      if context.coordinator.isCalled(calls) { Task { _ = view.becomeFirstResponder() } }
+      guard !context.coordinator.isTelling else { return }
       if view.text != text, view.markedTextRange == nil { view.text = text }
-      if isFocused, !view.isFirstResponder, view.window != nil {
-        view.becomeFirstResponder()
-      } else if !isFocused, view.isFirstResponder {
-        view.resignFirstResponder()
-      }
     }
 
     public func sizeThatFits(
@@ -87,6 +101,8 @@ public struct EntryView {
     @MainActor
     public final class Coordinator: NSObject, UITextViewDelegate, UITextPasteDelegate {
       var parent: EntryView
+      fileprivate var isTelling = false
+      fileprivate var answered = 0
       private var pasting = false
 
       init(_ parent: EntryView) { self.parent = parent }
@@ -98,15 +114,7 @@ public struct EntryView {
         return true
       }
 
-      public func textViewDidChange(_ view: UITextView) { parent.text = view.text }
-
-      public func textViewDidBeginEditing(_ view: UITextView) {
-        if !parent.isFocused { parent.isFocused = true }
-      }
-
-      public func textViewDidEndEditing(_ view: UITextView) {
-        if parent.isFocused { parent.isFocused = false }
-      }
+      public func textViewDidChange(_ view: UITextView) { tell(view.text) }
 
       /// Every paste and drop ends here, so nothing pasted can pass for typed.
       public func textPasteConfigurationSupporting(
@@ -125,7 +133,7 @@ public struct EntryView {
         view.textStorage.replaceCharacters(
           in: NSRange(location: start, length: length),
           with: NSAttributedString(string: text, attributes: view.typingAttributes))
-        parent.text = view.text
+        tell(view.text)
         let end =
           view.position(from: view.beginningOfDocument, offset: start + text.utf16.count)
           ?? view.endOfDocument
@@ -157,7 +165,7 @@ public struct EntryView {
       let view = EntryTextView()
       view.delegate = context.coordinator
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
-      view.font = .preferredFont(forTextStyle: .body)
+      view.font = .systemFont(ofSize: 15)
       view.isRichText = false
       view.importsGraphics = false
       view.allowsUndo = true
@@ -179,10 +187,9 @@ public struct EntryView {
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
+      if context.coordinator.isCalled(calls) { Task { view.window?.makeFirstResponder(view) } }
+      guard !context.coordinator.isTelling else { return }
       if view.string != text, !view.hasMarkedText() { view.string = text }
-      if isFocused, let window = view.window, window.firstResponder !== view {
-        window.makeFirstResponder(view)
-      }
     }
 
     public func sizeThatFits(
@@ -202,6 +209,8 @@ public struct EntryView {
     @MainActor
     public final class Coordinator: NSObject, NSTextViewDelegate {
       var parent: EntryView
+      fileprivate var isTelling = false
+      fileprivate var answered = 0
 
       init(_ parent: EntryView) { self.parent = parent }
 
@@ -216,11 +225,8 @@ public struct EntryView {
 
       public func textDidChange(_ notification: Notification) {
         guard let view = notification.object as? NSTextView else { return }
-        parent.text = view.string
+        tell(view.string)
       }
-
-      public func textDidBeginEditing(_ notification: Notification) { parent.isFocused = true }
-      public func textDidEndEditing(_ notification: Notification) { parent.isFocused = false }
     }
   }
 

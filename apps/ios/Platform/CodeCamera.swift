@@ -1,6 +1,7 @@
 @preconcurrency import AVFoundation
+import Look
 import SwiftUI
-import XinuCards
+import XinuFeatures
 
 /// Reads QR codes with the camera and nothing else: no picture is kept, and there is no way to paste a code.
 struct CodeCamera: View {
@@ -23,16 +24,17 @@ struct CodeCamera: View {
   }
 
   private var refused: some View {
-    ContentUnavailableView {
-      Label("No camera", systemImage: "camera")
-    } description: {
+    VStack(spacing: Space.l) {
       Text("Xinu Bot needs the camera to read the code on your Mac.")
-    } actions: {
-      Button("Open Settings") {
+        .font(Letters.message).foregroundStyle(Tint.onCamera).multilineTextAlignment(.center)
+      Pill("Open Settings", id: "camera.settings") {
         if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
       }
     }
-    .background(Tint.well)
+    .padding(.horizontal, Space.xxl)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Tint.camera)
+    .preference(key: CameraRefused.self, value: true)
   }
 }
 

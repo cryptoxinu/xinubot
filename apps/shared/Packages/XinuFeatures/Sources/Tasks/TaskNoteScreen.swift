@@ -1,13 +1,16 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
 
 /// One of the things a bot can do, as a note: when, how, and its earlier versions. Nothing in it is a field.
-struct TaskNoteScreen: View {
+struct TaskNoteScreen<Close: View>: View {
   let model: CanDoModel
   let task: Slug
   let name: String
+  let back: () -> Void
+  @ViewBuilder let close: Close
 
   private var note: TaskNote? { model.notes[task] }
 
@@ -19,45 +22,58 @@ struct TaskNoteScreen: View {
         ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
       }
     }
+    .safeAreaBar(edge: .top, spacing: 0) {
+      HeaderBar {
+        RoundButton("Back", "chevron.left", id: "task.back", action: back)
+      } trailing: {
+        close
+      }
+      .padding(.top, Space.l).padding(.bottom, Space.tight)
+    }
     .background(Tint.canvas)
-    .navigationTitle(note?.title ?? "")
     .task { await model.read(task) }
     .accessibilityElement(children: .contain).accessibilityIdentifier("task.note")
   }
 
   private func page(_ note: TaskNote) -> some View {
-    List {
-      Section {
-        Text(TaskWords.origin(note, bot: name, now: .now)).font(Letters.text)
-          .foregroundStyle(Tint.quiet)
-          .accessibilityIdentifier("task.origin")
-        Text(MarkedText.attributed("\(note.when):"))
+    ScrollView {
+      VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Space.xs) {
+          Text(note.title).titleLetters().accessibilityAddTraits(.isHeader)
+          Text(TaskWords.origin(note, bot: name, now: .now)).font(Letters.second)
+            .foregroundStyle(Tint.text2)
+            .accessibilityIdentifier("task.origin")
+        }
+        .padding(.horizontal, Space.page).padding(.vertical, Space.l)
+        Text(MarkedText.attributed("\(note.when):")).font(Letters.note)
+          .padding(.horizontal, Space.page).padding(.bottom, Space.s)
         lines(note, note.lines.filter { $0.part != .asks }, numbered: true)
-      }
-      .listRowSeparator(.hidden)
-      let asks = note.lines.filter { $0.part == .asks }
-      if !asks.isEmpty {
-        Section(TaskWords.gives) { lines(note, asks, numbered: false) }.listRowSeparator(.hidden)
-      }
-      if !note.earlier.isEmpty {
-        Section(TaskWords.earlier) {
+        let asks = note.lines.filter { $0.part == .asks }
+        if !asks.isEmpty {
+          GroupLabel("\(TaskWords.gives)")
+          lines(note, asks, numbered: false)
+        }
+        if !note.earlier.isEmpty {
+          GroupLabel("\(TaskWords.earlier)")
           ForEach(note.earlier, id: \.version) { version in
-            EarlierRow(version: version) {
-              Task { await model.bringBack(version, of: task) }
-            }
+            EarlierRow(version: version) { Task { await model.bringBack(version, of: task) } }
           }
         }
       }
+      .foregroundStyle(Tint.ink)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.bottom, Space.xl)
     }
-    .listStyle(.plain)
+    .swipeActionsContainer()
     .safeAreaInset(edge: .bottom) {
-      QuietButton(.page, id: "task.tell") {
-        model.say(about: note)
-      } words: {
-        Text(TaskWords.tell(name))
+      StepButtons {
+        Pill(.pale, size: .large, id: "task.tell") {
+          model.say(about: note)
+        } words: {
+          Text(TaskWords.tell(name))
+        }
       }
-      .padding(.horizontal, Space.xl).padding(.vertical, Space.m)
-      .frame(maxWidth: Size.reading)
+      .padding(.bottom, Space.s)
     }
   }
 
@@ -69,7 +85,7 @@ struct TaskNoteScreen: View {
         line: line, number: numbered ? index + 1 : nil,
         isNew: line.addedAt != nil && line.addedAt == newest
       )
-      .swipeActions { remove(line) }
+      .swipeActions { remove(line).tint(Tint.danger) }
       .contextMenu { remove(line) }
     }
   }
@@ -87,25 +103,30 @@ private struct LineRow: View {
   let isNew: Bool
 
   var body: some View {
-    if isNew, let at = line.addedAt {
-      VStack(alignment: .leading, spacing: Space.xs) {
-        words
-        Text(TaskWords.added(at, now: .now)).font(Letters.label).foregroundStyle(Tint.quiet)
+    Group {
+      if isNew, let at = line.addedAt {
+        VStack(alignment: .leading, spacing: Space.xs) {
+          words
+          Text(TaskWords.added(at, now: .now)).font(Letters.small).foregroundStyle(Tint.text2)
+        }
+        .padding(.horizontal, Space.m).padding(.vertical, Space.ten).ground(.marked)
+        .padding(.horizontal, Space.s)
+      } else {
+        words.padding(.horizontal, Space.page)
       }
-      .padding(Space.m).ground(.block)
-      .accessibilityElement(children: .combine)
-    } else {
-      words.accessibilityElement(children: .combine)
     }
+    .padding(.vertical, Space.tight)
+    .accessibilityElement(children: .combine)
   }
 
   private var words: some View {
     HStack(alignment: .firstTextBaseline, spacing: Space.s) {
       if let number {
-        Text(number, format: .number).monospacedDigit().foregroundStyle(Tint.quiet)
+        Text(number, format: .number).monospacedDigit().foregroundStyle(Tint.text2)
       }
       Text(MarkedText.attributed(line.text)).frame(maxWidth: .infinity, alignment: .leading)
     }
+    .font(Letters.note)
     .accessibilityIdentifier("task.line")
   }
 }
@@ -114,23 +135,24 @@ private struct LineRow: View {
 private struct EarlierRow: View {
   let version: TaskEarlier
   let bringBack: () -> Void
-  @Environment(\.dynamicTypeSize) private var typeSize
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     let look =
-      typeSize.isAccessibilitySize
+      textSize.isAccessibilitySize
       ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.s))
-      : AnyLayout(HStackLayout(spacing: Space.m))
+      : AnyLayout(HStackLayout(spacing: Space.card))
     look {
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text(MarkedText.attributed(version.what))
-        Text(Words.moment(Date(millis: version.at), now: .now)).font(Letters.label)
-          .foregroundStyle(Tint.quiet)
+        Text(MarkedText.attributed(version.what)).font(Letters.message)
+        Text(Words.moment(Date(millis: version.at), now: .now)).font(Letters.small)
+          .foregroundStyle(Tint.text2)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .accessibilityElement(children: .combine)
-      QuietButton(.line, id: "task.bring_back", action: bringBack) { Text(TaskWords.bringBack) }
+      QuietAction(.bringBack, id: "task.bring_back", action: bringBack)
     }
-    .frame(minHeight: Size.touch)
+    .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
+    .frame(minHeight: Size.row)
   }
 }

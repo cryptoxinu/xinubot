@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
@@ -9,20 +10,19 @@ struct ReceiptView: View {
   let stage: Stage
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
+    VStack(alignment: .leading, spacing: Space.tight) {
       ForEach(Array(receipt.lines.enumerated()), id: \.offset) { _, line in
-        HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-          Text(MarkedText.attributed(line.text)).font(Letters.text)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        FootLine(Text(MarkedText.attributed(line.text))) {
           if let title = title(line) {
-            QuietButton(title, .line, id: "receipt.\(line.action.rawValue)") { act(line) }
+            FootButton(title, id: "receipt.\(line.action.rawValue)") { act(line) }
           }
         }
+        .padding(.horizontal, Space.l)
       }
       if let words = TaskWords.receipt(receipt) {
         QuietLine(
-          line: MessageLine(words, undo: TaskWords.undo(receipt, bot: bot.slug)), stage: stage,
-          alignment: .leading)
+          line: MessageLine(words, undo: TaskWords.undo(receipt, bot: bot.slug)), isOwners: false,
+          stage: stage)
       }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("receipt")

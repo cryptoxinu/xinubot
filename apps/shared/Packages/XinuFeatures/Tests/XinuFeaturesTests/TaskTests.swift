@@ -28,7 +28,7 @@ import XinuSync
       [
         TaskWords.title("Atlas"), TaskWords.taught, TaskWords.pickedUp, TaskWords.teach("Atlas"),
         TaskWords.tell("Atlas"), TaskWords.changes("Trip search"), TaskWords.earlier,
-        TaskWords.bringBack, TaskWords.remove, TaskWords.gives, TaskWords.nothing("Atlas"),
+        TaskWords.remove, TaskWords.gives, TaskWords.nothing("Atlas"),
         TaskWords.howTo, TaskWords.added(Self.days(0), now: Self.now),
         TaskWords.origin(Self.note(.owner), bot: "Atlas", now: Self.now),
         TaskWords.origin(Self.note(.bot), bot: "Atlas", now: Self.now),

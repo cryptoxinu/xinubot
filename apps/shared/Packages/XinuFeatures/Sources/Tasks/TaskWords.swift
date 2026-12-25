@@ -13,7 +13,6 @@ enum TaskWords {
   /// Above the field while a task is being changed, and as the first words of what is sent.
   static func changes(_ title: String) -> String { "Change \(title)" }
   static let earlier = "Earlier"
-  static let bringBack = "Bring back"
   static let remove = "Remove"
   static let gives = "You give me"
   static func nothing(_ bot: String) -> String { "\(bot) has learnt nothing yet" }
