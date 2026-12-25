@@ -1,7 +1,8 @@
 import type { CardKind, Needs } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
 import type { Engine } from './engine.ts';
-import { ACTIVE } from './rows.ts';
+import { begunBy } from './links.ts';
+import { ACTIVE, isActive } from './rows.ts';
 import { storedInputs } from './run-states.ts';
 import type { ResumedBy, Run } from './types.ts';
 
@@ -41,6 +42,8 @@ function answered(
     case 'approval':
       return decisionOn(t, run, ref);
     case 'child': {
+      const child = begunBy(t, ref);
+      if (child !== null) return isActive(child.state) ? null : 'child';
       if (inputs.some((i) => i.kind === 'child')) return 'child';
       const working = t
         .prepare(

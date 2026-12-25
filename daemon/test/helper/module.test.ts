@@ -280,7 +280,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
     wire: (h) => {
       h.provide('pairing', pairing);
       h.provide('engine', {
-        ...{ notify: no, steer: no, cancel: no, stopsRun: no },
+        ...{ notify: no, steer: no, cancel: no, underWay: no, stopsRun: no },
         pause: (by, back) => Promise.resolve(void done.push(`pause ${by} ${back ?? '-'}`)),
         resume: (by) => Promise.resolve(void done.push(`resume ${by}`)),
       });

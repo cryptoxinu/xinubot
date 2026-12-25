@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { backupModule } from './backup/module.ts';
+import { delegationModule } from './bots/delegation/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
 import { GRACE_MS } from './engine/lease.ts';
@@ -81,6 +82,8 @@ export const modules = (o: {
   // Behind the ledger, which knows at a start what a purge that was cut off has written there.
   { module: purgeModule({ dir: o.dir }), whenPaused: true },
   { module: memoryModule({ dir: o.dir }) },
+  // Bots ask each other, hand work on and split it (L14), above the bots and what they know.
+  { module: delegationModule({ dir: o.dir }) },
   { module: backupModule({ dir: o.dir }), whenPaused: true },
   { module: vaultModule(), whenPaused: true },
   { module: viewsModule(), whenPaused: true },
