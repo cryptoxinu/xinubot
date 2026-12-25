@@ -65,12 +65,15 @@
       /// The first list never comes, as over a very slow line.
       public static let slowList = Trouble(rawValue: 1024)
 
+      /// The backup came back on another Mac, one device was lost, and another asks to be let into the vault.
+      public static let restored = Trouble(rawValue: 2048)
+
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
-        "slow-list": .slowList,
+        "slow-list": .slowList, "restored": .restored,
       ]
 
       public init(_ text: String) {
@@ -128,6 +131,13 @@
         try await daemon.setUpVault(for: Self.device, vaultPub: vault.vaultKey(keys))
       }
       if scenario != .empty, scenario != .scene("one") { try await DemoVault(daemon).fill() }
+      await daemon.name(Self.device, "Sam’s iPhone")
+      if trouble.contains(.restored) {
+        await daemon.addDevice("dev_3", "Old iPhone", isGone: true)
+        await daemon.makePaper()
+        await daemon.restoreVault()
+        await daemon.addDevice("dev_2", "Sam’s MacBook", .mac)
+      }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in

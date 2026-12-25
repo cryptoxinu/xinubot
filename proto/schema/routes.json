@@ -1518,7 +1518,24 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["tombstoneId"],
-      "properties": { "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" } }
+      "properties": {
+        "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" },
+        "backups": { "$ref": "#/$defs/VaultInBackups" }
+      }
+    },
+    "VaultInBackups": {
+      "description": "The backup sets that still hold an item that was removed, and when they go. Without it there are none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sets", "goBy"],
+      "properties": {
+        "sets": {
+          "description": "When each was made, the newest first.",
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/Millis" }
+        },
+        "goBy": { "$ref": "common.json#/$defs/Millis" }
+      }
     },
     "VaultSaveRequest": {
       "description": "A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear.",

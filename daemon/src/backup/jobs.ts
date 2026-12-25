@@ -445,6 +445,16 @@ export class Backups {
   olderSets(): { count: number; deleteBy: number | null; waitsForNewSet: boolean } {
     return this.#p.runner.olderSets();
   }
+  /** The sets that hold what came at `since` and is removed now, and when they go (L81, rule 34); null: none does. */
+  holding(since: number): { sets: number[]; goBy: number } | null {
+    const { runner, clock } = this.#p;
+    const sets = runner
+      .sets()
+      .filter((s) => s.at >= since && runner.isKnown(s.name))
+      .map((s) => s.at)
+      .toReversed();
+    return sets.length === 0 ? null : { sets, goBy: clock.now() + STALE_MS };
+  }
   /** Rule 40, for the guard of L20a. */
   mayConnect(): NotYet | null {
     return this.#p.store().readTx((r) => mayConnectIn(r, this.#p.clock.now()));

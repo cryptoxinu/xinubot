@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCards
 import XinuCompat
 import XinuProtocol
 import XinuStore
@@ -11,6 +12,7 @@ struct VaultList: View {
   let selected: ItemId?
   let open: (ItemId) -> Void
   let add: () -> Void
+  let show: (SurfaceRoute) -> Void
   @State private var isSearching = false
   @State private var search = ""
   @FocusState private var isTyping: Bool
@@ -21,9 +23,20 @@ struct VaultList: View {
 
   var body: some View {
     ScrollView {
+      if !isSearching {
+        VaultCalls(
+          calls: VaultCall.all(
+            desk.content, desk.devices, canApprove: workspace.canApprove,
+            removed: desk.stillInBackups),
+          read: desk.backupsAreRead, open: show
+        )
+        .padding(.bottom, Space.s)
+      }
       VaultRows(
         content: desk.content, state: state, search: isSearching ? search : "",
-        selected: selected, open: open, add: add, again: desk.refresh
+        selected: selected, open: open, add: add, again: desk.refresh,
+        openers: isSearching || !desk.content.isSetUp
+          ? nil : { show(SurfaceRoute(surface: VaultOpeners.id)) }
       )
       .padding(.bottom, Space.xxl)
     }
@@ -78,6 +91,8 @@ struct VaultRows: View {
   let open: (ItemId) -> Void
   let add: () -> Void
   let again: () -> Void
+  /// Leads to who can open the vault.
+  var openers: (() -> Void)?
 
   @Environment(\.dynamicTypeSize) private var letters
 
@@ -116,6 +131,18 @@ struct VaultRows: View {
             note: group == found.first?.group ? "Bots may use" : nil)
           ForEach(items, id: \.id) { row($0) }
         }
+      }
+      if state == .read, let openers {
+        Button(action: openers) {
+          ListRow(Text("Who can open it"), line: Text("Your devices and your recovery key")) {
+            Tile("key.horizontal")
+          } end: {
+            Image(systemName: "chevron.right").font(Letters.chevron).foregroundStyle(Tint.faint)
+              .accessibilityHidden(true)
+          }
+        }
+        .buttonStyle(RowStyle()).padding(.top, Space.l)
+        .accessibilityIdentifier("vault.openers")
       }
     }
   }
@@ -169,6 +196,7 @@ struct VaultRows: View {
 struct VaultPlaceView: View {
   let workspace: Workspace
   let roster: RosterModel
+  let stage: Stage
   @State var opened: ItemId?
   @State private var isAdding = false
   let go: (Place) -> Void
@@ -179,6 +207,8 @@ struct VaultPlaceView: View {
         go(.vaultItem($0))
       } add: {
         go(.vaultAdd)
+      } show: {
+        stage.surface = $0
       }
     } else {
       HStack(spacing: 0) {
@@ -187,6 +217,8 @@ struct VaultPlaceView: View {
           isAdding = false
         } add: {
           isAdding = true
+        } show: {
+          stage.surface = $0
         }
         .frame(width: Size.list)
         Group {

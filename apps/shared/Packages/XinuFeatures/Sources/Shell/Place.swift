@@ -68,6 +68,9 @@ struct PhoneShell: View {
       if opensAtStart == "sign.rules" {
         return await stage.perform(.sign(.owner(Samples.rules)), card: nil)
       }
+      if let surface = opensAtStart, stage.catalog.hasSurface(surface) {
+        stage.surface = SurfaceRoute(surface: surface)
+      }
       guard let slug = opensAtStart.flatMap(Self.signs), roster.isLoaded,
         let card = roster.entry(slug)?.needs.first,
         let action = stage.catalog.actions(card, CardStatus()).first(where: { $0.id == "review" })
@@ -88,7 +91,7 @@ struct PhoneShell: View {
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
       case "device": return .device
-      case "vault": return .vault
+      case "vault", VaultOpeners.id, VaultTurnOn.id: return .vault
       case "vault.add": return .vaultAdd
       case _ where name.hasPrefix("vault."): return .vaultItem(String(name.dropFirst(6)))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
@@ -101,7 +104,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
-    /// "vault", "vault.<item>", "vault.add", or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
+    /// "vault", "vault.<item>", "vault.add", "vault.openers", "vault.turn_on", or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -132,12 +135,12 @@ struct PlaceView: View {
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster)
     case .device: DevicePage(workspace: workspace)
-    case .vault: VaultPlaceView(workspace: workspace, roster: roster, go: go)
+    case .vault: VaultPlaceView(workspace: workspace, roster: roster, stage: stage, go: go)
     case .vaultItem(let id):
       if Compat.isPhone {
         VaultItemPage(id: id, workspace: workspace, bots: roster.faces) { dismiss() }.id(id)
       } else {
-        VaultPlaceView(workspace: workspace, roster: roster, opened: id, go: go)
+        VaultPlaceView(workspace: workspace, roster: roster, stage: stage, opened: id, go: go)
       }
     case .vaultAdd: VaultAdd(workspace: workspace) { replace(.vaultItem($0)) }
     }

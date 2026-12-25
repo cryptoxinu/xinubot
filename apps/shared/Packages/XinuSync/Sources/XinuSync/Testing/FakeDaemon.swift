@@ -453,6 +453,8 @@
           StatePage(
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
+      case ("GET", "devices", 1):
+        return try json(DevicesAnswer(devices: owned(devices.keys.sorted())))
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
@@ -601,7 +603,7 @@
         room.kept.remove(at: try room.index(words[2]))
         room.ways[words[2]] = nil
         append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
-        return try json(VaultForgetAnswer(tombstoneId: id("tmb")))
+        return try json(VaultForgetAnswer(tombstoneId: id("tmb"), backups: room.backups))
       case ("secrets", "vault"):
         let request = try read(VaultAddRequest.self, body)
         let answer = try add(request)
@@ -664,7 +666,8 @@
     /// Trust in a device ends: its keys, its streams, and a signed line of the ledger that every device keeps.
     public func drop(_ id: DeviceId) throws {
       guard devices.removeValue(forKey: id) != nil else { throw refusal(.notFound) }
-      room.wraps[id] = nil
+      if room.wraps.removeValue(forKey: id) != nil { room.gone[id] = room.ownerPub }
+      room.asks[id] = nil
       let refs = policy.drop(id)
       var entry = ClientEntry(kind: .device, id: id, refs: refs, proof: Proof(keyId: "", sig: ""))
       entry.proof = Proof(

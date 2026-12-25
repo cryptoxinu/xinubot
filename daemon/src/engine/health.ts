@@ -1,4 +1,4 @@
-import type { NoticeAction, VaultChip } from '@xinu/proto';
+import type { NoticeAction, NoticeOpens, VaultChip } from '@xinu/proto';
 import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { actionsWhere } from './rows.ts';
@@ -64,6 +64,8 @@ export function putNotice(
     labels?: Labels;
     /** The things in the vault that it is about. */
     chips?: VaultChip[];
+    /** Where its `open` leads. */
+    opens?: NoticeOpens;
   },
 ): string | null {
   const threadId = n.threadId ?? noticeThread(t);
@@ -73,6 +75,7 @@ export function putNotice(
     body: {
       ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
       ...(n.chips === undefined ? {} : { chips: n.chips }),
+      ...(n.opens === undefined ? {} : { opens: n.opens }),
     },
     ...(n.runId === undefined ? {} : { runId: n.runId }),
     ...(n.actionId === undefined ? {} : { actionId: n.actionId }),

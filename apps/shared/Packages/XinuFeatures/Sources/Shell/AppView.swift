@@ -148,6 +148,11 @@ struct WorkspaceView: View {
   }
 }
 
+extension EnvironmentValues {
+  /// The owner's bots, for a screen that names them.
+  @Entry var botFaces: [BotFace] = []
+}
+
 /// The signing sheet, a full card, another lane's screen, the question before a link, and one sentence about a failure.
 struct StageLayer: ViewModifier {
   @Bindable var stage: Stage
@@ -160,7 +165,7 @@ struct StageLayer: ViewModifier {
         OpenedCard(id: item.id, stage: stage, workspace: workspace, roster: roster).sheetLook()
       }
       .sheet(item: $stage.surface) { route in
-        stage.catalog.screen(route, stage).sheetLook()
+        stage.catalog.screen(route, stage).environment(\.botFaces, roster.faces).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
         LinkSheet(prompt.url) {

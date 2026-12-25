@@ -90,6 +90,15 @@ extension CardLimit? {
   }
 }
 
+/// An item that is removed, and the older backups that hold it for some days more.
+public struct StillInBackups: Sendable, Equatable {
+  public let title: String
+  public let backups: VaultInBackups
+  public init(title: String, backups: VaultInBackups) {
+    (self.title, self.backups) = (title, backups)
+  }
+}
+
 /// The value of an item on the owner's screen. The bytes are overwritten when nobody shows them any more.
 public struct ShownItem: Sendable, Identifiable {
   public let id: ItemId
@@ -122,6 +131,12 @@ public final class VaultDesk {
   /// Where the secret stood too when an item was typed in: the title, or an open field. The Mac left it out there.
   public private(set) var leftOut: [ItemId: [String]] = [:]
 
+  /// What was removed last while older backups still hold it.
+  public private(set) var stillInBackups: StillInBackups?
+
+  /// The owner's devices, as they were last asked for.
+  public internal(set) var devices: [DeviceRecord] = []
+
   @ObservationIgnored weak var workspace: Workspace?
   @ObservationIgnored private let store: Store
   @ObservationIgnored let engine: SyncEngine
@@ -141,6 +156,8 @@ public final class VaultDesk {
     self.clock = clock
   }
 
+  public var ownDevice: DeviceId? { workspace?.deviceId }
+  public var now: Date { workspace?.now() ?? Date() }
   public func item(_ id: ItemId) -> VaultItem? { content.items.first { $0.id == id } }
 
   // MARK: The list
@@ -191,6 +208,7 @@ public final class VaultDesk {
       (readUpTo, hasFailed) = (changes, false)
       try await store.replaceVault(answer)
       for item in try await store.outdated() { try? await keep(item) }
+      if answer.asks != nil { try? await readDevices() }
       if try await askToBeLetIn(answer) { try await store.replaceVault(get("/vault/items")) }
     } catch {
       // Without a link the screen says so by itself, and the next one reads again.
@@ -419,9 +437,12 @@ public final class VaultDesk {
   /// Everything of it goes, here and on the Mac.
   public func remove(_ item: ItemId) async throws {
     if shown?.id == item { hide() }
-    _ = try await post("/vault/items/\(item)/forget", as: VaultForgetAnswer.self)
+    let title = self.item(item)?.title
+    let answer = try await post("/vault/items/\(item)/forget", as: VaultForgetAnswer.self)
+    stillInBackups = answer.backups.map { StillInBackups(title: title ?? "It", backups: $0) }
     try await store.forgetVaultItem(item)
   }
+  public func backupsAreRead() { stillInBackups = nil }
 
   // MARK: Typing
 

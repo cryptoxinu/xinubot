@@ -518,7 +518,7 @@
       }
     },
     "DeviceRecord": {
-      "description": "`opensVault`: it can show what the vault keeps. Without any such device nothing of it opens.",
+      "description": "`opensVault`: it can show what the vault keeps. Without any such device nothing of it opens. `openedVault`: it was removed, and it had the key that the vault still has. Another key for the vault takes that from it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "kind", "state", "canApprove", "hostInstalled", "presence"],
@@ -531,6 +531,7 @@
         "lastSeenAt": { "$ref": "common.json#/$defs/Millis" },
         "canApprove": { "type": "boolean" },
         "opensVault": { "type": "boolean" },
+        "openedVault": { "type": "boolean" },
         "approvalKeyId": { "type": "string" },
         "hostInstalled": { "type": "boolean" },
         "presence": { "type": "string", "enum": ["active", "idle", "offline"] }

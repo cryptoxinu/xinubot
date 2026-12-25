@@ -101,7 +101,7 @@ struct VaultItemPage: View {
     ) {
       Button("Remove", role: .destructive, action: remove)
     } message: {
-      Text("It is deleted here and on your Mac. Nobody can bring it back.")
+      Text("It is deleted here and on your Mac. Older backups can hold it for about a week more.")
     }
   }
 

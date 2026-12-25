@@ -113,6 +113,12 @@ extension VaultDesk {
     guard let asker = heard.said.devices.first(where: { $0.deviceId == device }) else {
       throw VaultProblem.changed
     }
+    try await letIn(asker, heard, workspace, reason: reason)
+  }
+
+  private func letIn(
+    _ asker: VaultAsker, _ heard: Heard, _ workspace: Workspace, reason: String
+  ) async throws {
     guard let pub = heard.answer.ownerPub, let wrap = heard.answer.ownerWrap else {
       throw VaultProblem.cannotOpen
     }
@@ -125,14 +131,39 @@ extension VaultDesk {
       return try OwnerVaultDevice(letting: asker.deviceId, asker.vaultPub, in: owner)
     }
     try await send(.vaultDevice(body), with: gesture)
+    try? await readDevices()
     await read()
+  }
+
+  /// Reads who the owner's devices are, with those that are gone and once had the key.
+  public func readDevices() async throws {
+    let answer: DevicesAnswer = try await get("/devices")
+    devices = answer.devices
+  }
+
+  /// Lets the recovery key in now, without waiting for the next Face ID.
+  public func letPaperIn(reason: String) async throws {
+    guard let workspace else { throw VaultProblem.needsLink }
+    let heard = try await heard()
+    guard let paper = heard.said.recoveryPub else { throw VaultProblem.changed }
+    try await letIn(
+      VaultAsker(deviceId: Self.paperName, vaultPub: paper), heard, workspace, reason: reason)
   }
 
   // MARK: Another key
 
-  /// Who opens the vault, by the proofs of whoever holds the owner's key. The names are for the owner to look at.
-  public func holders() async throws -> [String] {
-    try await keys().0.holders.map(\.recipient)
+  /// Nobody opens the vault: no device, and no recovery key either.
+  public func isClosedForGood() async throws -> Bool { try await keys().0.holders.isEmpty }
+
+  /// A device is lost: it is removed at once, and then the vault gets a key that it never had. Whoever does not sign the
+  /// second has still done the first.
+  public func lose(_ device: DeviceId, reason: String) async throws {
+    _ = try await post("/devices/\(device)/revoke", as: JSONValue.self)
+    try? await readDevices()
+    await read()
+    if content.opens, devices.contains(where: { $0.id == device && $0.openedVault == true }) {
+      try await changeKey(reason: reason)
+    }
   }
 
   /// "Change the vault's key" (R-314): every version gets a lock for a new key, and then the old one opens nothing. Who
@@ -148,6 +179,7 @@ extension VaultDesk {
         // Something came into the vault meanwhile. The locks are made anew with it.
       }
     }
+    try? await readDevices()
     await read()
   }
 

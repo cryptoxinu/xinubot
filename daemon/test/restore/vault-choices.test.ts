@@ -3,8 +3,10 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject, NoticeCard, VaultItem } from '@xinu/proto';
+import type { JsonObject, NoticeCard, VaultForgetAnswer, VaultItem } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import { STALE_MS } from '../../src/backup/retention.ts';
+import { readSetName } from '../../src/backup/set.ts';
 import { newMac } from '../support/new-mac.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { onNewMac, pairAgain, rested, resume, says } from '../support/used-daemon.ts';
@@ -31,9 +33,13 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
-  const was = await wholeDaemon(t, [says('Kept.'), says('Kept.'), says('Kept.')], {
-    backup: { root: disk, key: JSON.stringify(key) },
-  });
+  const was = await wholeDaemon(
+    t,
+    Array.from({ length: 5 }, () => says('Kept.')),
+    {
+      backup: { root: disk, key: JSON.stringify(key) },
+    },
+  );
   const old = vaultOwner(was.phone, was.mac.vault);
   await old.setUp();
   const lost = await was.clients.device('phone').pair(was.host.port('pairing').begin().qr);
@@ -48,6 +54,9 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   await was.ask(thread, 'the door code of the cabin is 447133');
   const [one, two, three] = (await listed(was.phone)).items.map((i) => i.id);
   assert.ok(one !== undefined && two !== undefined && three !== undefined);
+  await was.ask(thread, 'the code of the safe is 905518');
+  const four = (await listed(was.phone)).items.find((i) => ![one, two, three].includes(i.id))?.id;
+  assert.ok(four !== undefined);
   for (const item of [one, two]) await old.choose(item, 'always');
   assert.equal(was.mac.vault.chosen.get(one)?.choice, 'always');
   const [stale] = was.rows(
@@ -59,6 +68,20 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   await was.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
   const [set = ''] = (await rested(was)).sets.map((s) => s.name);
   await was.host.port('backupService').idle();
+
+  // Rule 34: what is removed names the backups that still hold it, and one that came after them names none.
+  const forget = async (words: string): Promise<VaultForgetAnswer> => {
+    const known = new Set((await listed(was.phone)).items.map((i) => i.id));
+    if (words !== '') await was.ask(thread, words);
+    const item = words === '' ? four : (await listed(was.phone)).items.find((i) => !known.has(i.id))?.id;
+    return (await was.phone.change('POST', `/vault/items/${item}/forget`)) as unknown as VaultForgetAnswer;
+  };
+  const from = Date.now();
+  const { backups } = await forget('');
+  assert.deepEqual(backups?.sets, [readSetName(set)?.at]);
+  assert.ok(backups.goBy >= from + STALE_MS && backups.goBy <= Date.now() + STALE_MS);
+  assert.equal((await forget('the garage code is 771204')).backups, undefined);
+  await was.host.port('backupService').idle();
   await was.stop();
 
   const d = await onNewMac(t, newMac(t, { disk, key, set }), []);
@@ -67,6 +90,7 @@ test('daemon.vault_restore: on another Mac nothing is released without the devic
   assert.deepEqual(d.rows('SELECT 1 FROM vault_versions WHERE host_wrap IS NOT NULL'), []);
   const [its] = card(d);
   assert.equal(card(d).length, 1);
+  assert.deepEqual(its?.opens, { place: 'vault_turn_on' });
   assert.deepEqual(its?.chips?.map((c) => c.item).toSorted(), [one, two].toSorted());
 
   const phone = await pairAgain(d, was.phone);

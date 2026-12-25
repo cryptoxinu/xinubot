@@ -166,6 +166,15 @@ public enum NoticeModule: CardModule {
   /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
   /// the OK.
   static let filesChanged = "files_changed"
+  /// The places that "Open" leads to here. The notice stays open until that page has done its work.
+  private static let pages = [
+    "vault_turn_on": (surface: VaultTurnOn.id, name: "item"),
+    "lost_device": (surface: VaultOpeners.id, name: "device"),
+  ]
+
+  static func page(_ model: NoticeCard) -> String? {
+    model.opens.flatMap { pages[$0.place]?.surface }
+  }
 
   public static func model(_ card: CardRecord) throws -> NoticeCard {
     guard case .notice(let body) = card.body else { throw WrongBody() }
@@ -180,6 +189,13 @@ public enum NoticeModule: CardModule {
           id: "not_me", title: "This was not me", style: .destructive,
           effect: .answer(CardAnswerBody(action: notMe)))
       }
+      if action == .open, let opens = model.opens {
+        return pages[opens.place].map { page in
+          CardAction(
+            id: action.rawValue, title: "Open", style: .main,
+            effect: .open(surface: page.surface, opens.id.map { [page.name: $0] } ?? [:]))
+        }
+      }
       let title: LocalizedStringResource? =
         switch action {
         case .ack: "OK"
@@ -192,7 +208,8 @@ public enum NoticeModule: CardModule {
         }
       return title.map {
         CardAction(
-          id: action.rawValue, title: $0, style: action == .ack ? .main : .plain,
+          id: action.rawValue, title: $0,
+          style: action == .ack && page(model) == nil ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
@@ -204,7 +221,17 @@ public enum NoticeModule: CardModule {
     return HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
       Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
         .accessibilityHidden(true)
-      Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+      VStack(alignment: .leading, spacing: Space.xs) {
+        Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+        if page(model) != nil, let chips = model.chips, !chips.isEmpty {
+          Text(verbatim: chips.map(\.title).formatted(.list(type: .and))).exactly()
+            .font(Letters.second).foregroundStyle(Tint.text2)
+        }
+        if model.opens != nil, page(model) == nil {
+          Text("This app doesn’t know the page yet. Update it to open it.")
+            .font(Letters.small).foregroundStyle(Tint.text2)
+        }
+      }
     }
   }
 
@@ -216,6 +243,7 @@ public enum NoticeModule: CardModule {
     if code.contains("audit") || code.contains("security") || code.contains("signature") {
       return ("exclamationmark.triangle", true)
     }
+    if code == "vault_were_always" { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {
       return ("gauge.with.dots.needle.67percent", true)

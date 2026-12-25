@@ -430,7 +430,18 @@
           "type": "array",
           "items": { "$ref": "entities.json#/$defs/VaultChip" },
           "maxItems": 200
-        }
+        },
+        "opens": { "$ref": "#/$defs/NoticeOpens" }
+      }
+    },
+    "NoticeOpens": {
+      "description": "What `open` of a notice opens, written by code and never by a model: `lost_device`, with the device where it is known, or `vault_turn_on`. An app that does not know a place opens nothing and says so.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["place"],
+      "properties": {
+        "place": { "type": "string" },
+        "id": { "type": "string" }
       }
     },
     "SecretFormCard": {

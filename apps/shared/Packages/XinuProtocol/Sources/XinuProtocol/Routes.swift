@@ -2961,9 +2961,22 @@ public struct VaultPutBackAnswer: Codable, Sendable, Equatable {
 
 public struct VaultForgetAnswer: Codable, Sendable, Equatable {
   public var tombstoneId: TombstoneId
+  public var backups: VaultInBackups?
 
-  public init(tombstoneId: TombstoneId) {
+  public init(tombstoneId: TombstoneId, backups: VaultInBackups? = nil) {
     self.tombstoneId = tombstoneId
+    self.backups = backups
+  }
+}
+
+/// The backup sets that still hold an item that was removed, and when they go. Without it there are none.
+public struct VaultInBackups: Codable, Sendable, Equatable {
+  public var sets: [Millis]
+  public var goBy: Millis
+
+  public init(sets: [Millis], goBy: Millis) {
+    self.sets = sets
+    self.goBy = goBy
   }
 }
 

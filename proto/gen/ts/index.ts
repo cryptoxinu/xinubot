@@ -1542,7 +1542,7 @@ export interface ProposalRecord {
   createdAt: Millis;
 }
 
-/** `opensVault`: it can show what the vault keeps. Without any such device nothing of it opens. */
+/** `opensVault`: it can show what the vault keeps. Without any such device nothing of it opens. `openedVault`: it was removed, and it had the key that the vault still has. Another key for the vault takes that from it. */
 export interface DeviceRecord {
   id: DeviceId;
   name: string;
@@ -1552,6 +1552,7 @@ export interface DeviceRecord {
   lastSeenAt?: Millis;
   canApprove: boolean;
   opensVault?: boolean;
+  openedVault?: boolean;
   approvalKeyId?: string;
   hostInstalled: boolean;
   presence: "active" | "idle" | "offline";
@@ -2225,6 +2226,13 @@ export interface NoticeCard {
   text: string;
   actions: NoticeAction[];
   chips?: VaultChip[];
+  opens?: NoticeOpens;
+}
+
+/** What `open` of a notice opens, written by code and never by a model: `lost_device`, with the device where it is known, or `vault_turn_on`. An app that does not know a place opens nothing and says so. */
+export interface NoticeOpens {
+  place: string;
+  id?: string;
 }
 
 /** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. */
@@ -3293,6 +3301,13 @@ export interface VaultPutBackAnswer {
 
 export interface VaultForgetAnswer {
   tombstoneId: TombstoneId;
+  backups?: VaultInBackups;
+}
+
+/** The backup sets that still hold an item that was removed, and when they go. Without it there are none. */
+export interface VaultInBackups {
+  sets: Millis[];
+  goBy: Millis;
 }
 
 /** A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear. */

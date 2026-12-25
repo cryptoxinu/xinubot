@@ -13,18 +13,36 @@ works from another device alone. The rules behind it are SEC-125 and R-276 in `d
 ## What the vault holds, and who can open it
 
 - What you gave the bot to keep (logins, cards, papers, codes) is sealed. A phone or a Mac you use keeps the names
-  and no value, unless you switched "Keep on this device" on for an item.
+  and no value, unless you switched "Available offline" on for an item. Even then only your face or finger opens it.
 - An item on "Ask me" or "Never" opens only with your face or finger on one of your devices, or with the recovery
   key from paper. Nothing on the Mac that runs Xinu Bot opens it.
 - An item on "Always" can be opened by that Mac. If that Mac is lost or taken over, treat those items as seen:
   change their passwords and block those cards first. The printed list names them.
+- "Who can open it", at the end of the vault's page, names every device that opens the vault, and the recovery key.
+  Keep two ways in: two devices, or one device and the recovery key. With none left, nobody can open the vault again.
+
+| What is lost | What it opens | What you do |
+|---|---|---|
+| Your phone, or a Mac you use | Nothing without your face or finger. What was "Available offline" lies on it, sealed | List 1. Then "Change the vault's key" |
+| The Mac that runs Xinu Bot | What was on "Always", and what you gave a bot before your first Face ID in the vault | List 2, then new passwords for those |
+| A backup, without the recovery key | Nothing | Nothing |
+| The recovery key on paper | Everything, for somebody who also has a backup or that Mac | Make a new one, "Change the vault's key", and delete the older backups |
+| Your face or finger set up again on a device | Nothing: that device no longer opens the vault | Let it in from another device, or with the recovery key |
+
+After a restore every item is there and none is on "Always": bots ask you each time. One card in the vault lists what
+was on "Always", and one Face ID turns it on again.
 
 ## 1. A phone or a Mac you use is lost
 
 1. From another paired device: remove the lost one in Xinu Bot. Do this first. It ends its connection within seconds.
-2. Look at what happened since you last held it: approvals, sends, grants.
-3. Lock or erase it through its maker's "find my device" service.
-4. Pair the replacement. It gets new keys.
+   In the vault, "Who can open it" and "I lost it" do the same and change the vault's key too. To a bot you can also
+   say "I lost my phone": it opens that page and changes nothing by itself.
+2. If you removed it elsewhere: "Change the vault's key", on the same page. The key that the lost device had opens
+   nothing on the Mac from then on. Older backups still hold the vault under the former key, but nobody opens a backup
+   without your recovery key.
+3. Look at what happened since you last held it: approvals, sends, grants.
+4. Lock or erase it through its maker's "find my device" service.
+5. Pair the replacement. It gets new keys, and asks to be let into the vault: another device or the recovery key does.
 
 A device that is switched off hears nothing. It clears its copy when it next connects, and after 30 days offline by
 itself.

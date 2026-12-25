@@ -54,6 +54,7 @@ function tell(t: Tx, items: readonly string[]): void {
   for (const [threadId, its] of byTalk)
     putNotice(t, {
       ...{ code: WERE_ALWAYS, text: textFor(its.length), actions: ['open', 'ack'] },
+      opens: { place: 'vault_turn_on' },
       ...{ chips: its.flatMap((item) => chip(t, item) ?? []) },
       ...(threadId === undefined ? {} : { threadId }),
     });

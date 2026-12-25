@@ -130,6 +130,28 @@ import XinuVaultBox
     await two.close()
   }
 
+  /// A lost device goes first, and then the vault gets a key that it never had. Who does not sign that has still removed it.
+  @Test func aLostDeviceLosesTheKeyToo() async throws {
+    let (device, one) = try await first()
+    let (_, two) = try await second()
+    try await one.secrets.letIn("dev_2", reason: "")
+    let before = await daemon.vaultOwner
+    device.vault.state.withLock { $0.nextPrompt = .cancel }
+    await #expect(throws: WorkspaceError.notSigned) {
+      try await one.secrets.lose("dev_2", reason: "Remove the phone")
+    }
+    #expect(await daemon.vaultOwner == before)
+    #expect(await daemon.vaultHolders == ["dev_1"])
+    #expect(one.secrets.devices.first { $0.id == "dev_2" }?.openedVault == true)
+
+    try await one.secrets.changeKey(reason: "Change the vault's key")
+    #expect(await daemon.vaultOwner != before)
+    #expect(one.secrets.devices.first { $0.id == "dev_2" }?.openedVault == nil)
+    #expect(try await opens(one))
+    await one.close()
+    await two.close()
+  }
+
   /// Something came into the vault while the locks were made: they are made again, and nobody is asked twice.
   @Test func aChangeMeanwhileStartsTheLocksAgain() async throws {
     let (device, one) = try await first([login("itm_1"), login("itm_2")])
@@ -157,7 +179,7 @@ import XinuVaultBox
     await one.close()
     await daemon.turn { $0.room.wraps = [:] }
     let (_, two) = try await second()
-    #expect(try await two.secrets.holders().isEmpty)
+    #expect(try await two.secrets.isClosedForGood())
     try await two.secrets.startOver(reason: "Start over")
     #expect(two.secrets.content.opens)
     try await daemon.keep(login("itm_2"), madeUpLogin)
@@ -184,6 +206,16 @@ import XinuVaultBox
     try await eventually("known here") { one.secrets.content.paper == .ready }
     #expect(try await opens(one))
     #expect(prompts(device).last == "Show Shop")
+    await one.close()
+  }
+
+  @Test func theRecoveryKeyCanBeLetInAtOnce() async throws {
+    let (device, one) = try await first()
+    await daemon.makePaper()
+    try await one.secrets.letPaperIn(reason: "Let the recovery key open your vault")
+    #expect(prompts(device) == ["Let the recovery key open your vault"])
+    #expect(try await daemon.opensWithPaper())
+    #expect(one.secrets.content.paper == .ready)
     await one.close()
   }
 

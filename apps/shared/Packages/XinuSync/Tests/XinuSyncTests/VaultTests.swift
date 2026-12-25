@@ -317,8 +317,15 @@ let madeUpLogin = [
     let (_, workspace) = try await open()
     let desk = try #require(workspace.secrets)
     try await desk.keep("itm_1")
+    await daemon.backUp(at: [2_000, 1_000], goBy: 9_000)
+    let title = desk.item("itm_1")?.title
     try await desk.remove("itm_1")
     try await eventually("gone") { desk.item("itm_1") == nil }
+    // It is said which backups still hold it, until the owner has read it.
+    #expect(desk.stillInBackups?.title == title)
+    #expect(desk.stillInBackups?.backups == VaultInBackups(sets: [2_000, 1_000], goBy: 9_000))
+    desk.backupsAreRead()
+    #expect(desk.stillInBackups == nil)
     #expect(try await workspace.store.kept("itm_1") == nil)
     #expect(await daemon.vaultItems.isEmpty)
     await workspace.close()

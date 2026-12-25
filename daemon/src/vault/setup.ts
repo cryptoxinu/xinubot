@@ -74,6 +74,15 @@ export const openers = (r: Reader): string[] =>
 /** Whether somebody opens what is sealed for the owner's key: a device, or the paper of the owner. */
 export const isOpened = (r: Reader): boolean => openers(r).length > 0 || wrapFor(r, PAPER) !== null;
 
+/** Whether a device that is gone had the key that the vault still has. Nothing but a new key takes that back from it. */
+export const hadKey = (r: Reader, deviceId: string): boolean =>
+  r
+    .prepare(
+      `SELECT 1 FROM vault_keys WHERE recipient = ? AND state = 'revoked'
+         AND generation = (SELECT max(generation) FROM vault_keys WHERE state <> 'waiting')`,
+    )
+    .get([deviceId]) !== undefined;
+
 export const canApprove = (r: Reader, deviceId: string): boolean =>
   r
     .prepare(

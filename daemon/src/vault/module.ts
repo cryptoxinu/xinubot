@@ -12,12 +12,14 @@ import { onBotRemoved } from '../bots/ends.ts';
 import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
+import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import { asksIn, noteAsk, noteHost } from './asks.ts';
 import { type Wanted, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
 import { type Rename, forgetAgain, forgottenIn, keptWords, leftOpen, rename, writeSettled } from './items.ts';
+import { lostAnswer } from './lost.ts';
 import { dropRekey, finishRekey, noteRekey, sealsFor, waitingRekey } from './rekey.ts';
 import {
   dropDevice,
@@ -311,6 +313,7 @@ export function vaultModule(): DaemonModule {
         },
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
+      registerTurnHandler('vault', 5, lostAnswer);
       onBotRemoved((t, { slug }) => {
         if (withoutBot(t, slug, { clock: h.clock, audit: h.port('audit') })) later(0);
       });

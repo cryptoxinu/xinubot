@@ -103,4 +103,29 @@ final class VaultUITests: DemoCase {
     seeText("Garden")
     XCTAssertTrue(see("vault.choice.1").isSelected)
   }
+
+  /// After a restore: what was on "Always" goes on again, another device is let in, and the vault gets a key that the lost
+  /// one never had. Each is one face.
+  func testAfterARestoreTheVaultIsTheOwnersAgain() {
+    start("talks", trouble: "restored", ["XINU_OPEN": "vault"])
+    let faces = fact("faces") ?? 0
+    tap("vault.call.turn_on")
+    see("turn_on.itm_01JZ0000000000000000000001")
+    picture("vault-turn-on")
+    tap("turn_on.allow")
+    isGone("vault.calls.turn_on")
+    wait(for: "faces", faces + 1)
+
+    tap("vault.call.asks.dev_2")
+    seeText("Old iPhone")
+    picture("vault-openers")
+    tap("openers.let_in.dev_2")
+    isGone("openers.let_in.dev_2")
+    wait(for: "faces", faces + 2)
+    tap("openers.change")
+    isGone("openers.dev_3")
+    wait(for: "faces", faces + 3)
+    XCTAssertFalse(element("openers.problem").exists)
+    picture("vault-openers-after")
+  }
 }

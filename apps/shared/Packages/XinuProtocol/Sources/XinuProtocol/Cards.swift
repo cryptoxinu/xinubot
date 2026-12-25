@@ -864,12 +864,25 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var text: String
   public var actions: [NoticeAction]
   public var chips: [VaultChip]?
+  public var opens: NoticeOpens?
 
-  public init(code: String, text: String, actions: [NoticeAction], chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], chips: [VaultChip]? = nil, opens: NoticeOpens? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
     self.chips = chips
+    self.opens = opens
+  }
+}
+
+/// What `open` of a notice opens, written by code and never by a model: `lost_device`, with the device where it is known, or `vault_turn_on`. An app that does not know a place opens nothing and says so.
+public struct NoticeOpens: Codable, Sendable, Equatable {
+  public var place: String
+  public var id: String?
+
+  public init(place: String, id: String? = nil) {
+    self.place = place
+    self.id = id
   }
 }
 

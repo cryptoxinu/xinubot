@@ -455,6 +455,9 @@ export function forgetAgain(
   }
 }
 
+/** When an item came into the vault. */
+export const sinceOf = (r: Reader, item: string): number => Number(row(r, item)?.['created_at'] ?? 0);
+
 /**
  * "Don't keep that": a purge of the item (rule 15). Its stand-ins stay as markers, and nothing is put back. `line` writes
  * the line of the ledger and gives its number.

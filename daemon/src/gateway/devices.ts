@@ -2,7 +2,7 @@ import type { ClientEntry, DeviceChanged, DeviceKind, DeviceRecord, ProofBody } 
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
-import { openers } from '../vault/setup.ts';
+import { hadKey, openers } from '../vault/setup.ts';
 import { signProof } from './identity.ts';
 import type { DeviceService, OnRevoked } from './ports.ts';
 import type { HostCalls } from './host-calls.ts';
@@ -131,6 +131,7 @@ export class Devices implements DeviceService {
       canApprove: key !== null,
       ...(key === null ? {} : { approvalKeyId: key }),
       ...(openers(r).includes(d.id) ? { opensVault: true } : {}),
+      ...(d.revoked && hadKey(r, d.id) ? { openedVault: true } : {}),
       hostInstalled: d.hostInstalled,
       presence: d.revoked ? 'offline' : this.#presence.of(d.id),
     };

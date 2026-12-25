@@ -26,6 +26,7 @@ import {
   noteKept,
   putBack,
   readTake,
+  sinceOf,
   sourceId,
   sourceOf,
 } from '../../vault/items.ts';
@@ -207,19 +208,23 @@ export function mountVault(p: Parts): void {
           .reword(t, path, c.deviceId, (text) =>
             text.includes(standIn) ? withoutItem(text, standIn) : null,
           );
+      const backups = h().optional('backupService')?.holding(sinceOf(t, item)) ?? undefined;
       const tombstoneId = forget(t, item, {
         ...{ audit: h().port('audit'), clock: h().clock },
         // Before the ledger of L34 there is no line, and the event names line 0.
         line: (id, refs) => h().optional('ledgerPort')?.purged(t, id, refs) ?? { n: 0 },
       });
       p.devices.ownerActed(t, c.deviceId);
-      return { status: 200, response: { tombstoneId, item } };
+      return { status: 200, response: { tombstoneId, item, ...(backups === undefined ? {} : { backups }) } };
     },
     after({ item }) {
       intake.countForgotten();
       return h().port('vault').removed(item);
     },
-    present: (_, { tombstoneId }) => ({ tombstoneId }),
+    present: (_, { tombstoneId, backups }) => ({
+      tombstoneId,
+      ...(backups === undefined ? {} : { backups: { ...backups } }),
+    }),
   });
 
   type Saved = VaultSaveAnswer & { threadId: string };
