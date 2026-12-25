@@ -52,6 +52,7 @@ public final class BackupModel {
   /// Chosen, and kept only once the key is on paper.
   @ObservationIgnored private var chosen: URL?
   @ObservationIgnored private var ending: Task<Void, Never>?
+  @ObservationIgnored private var isTelling = false
 
   public init(_ parts: BackupParts) {
     self.parts = parts
@@ -70,8 +71,18 @@ public final class BackupModel {
     isAsking = if case .report = restore.stage { true } else { false }
   }
 
+  /// A place or a key that was chosen while the daemon was away: each device hears of it as soon as it serves, whether a
+  /// window is open or not (R-546). What does not work now is tried again at the next look.
+  public func tellPlace() async {
+    guard let place = parts.memory.load(), place.owesTelling == true,
+      let key = try? parts.service.secrets.backupKey(), let daemon = try? parts.control.daemon()
+    else { return }
+    try? await tell(daemon, place, key)
+  }
+
   func look() async {
     await lookAtRestore()
+    await tellPlace()
     await restore.lookForOlder()
     kept = parts.aside.kept()
     place = parts.memory.load()
@@ -102,7 +113,6 @@ public final class BackupModel {
       }
       parts.vault.hold(nil)
     }
-    // The daemon was away when the place was chosen.
     if status?.state == "not_configured" { try? await tell(daemon, place, key) }
   }
 
@@ -230,9 +240,11 @@ public final class BackupModel {
     let place = try await parts.disk.ask {
       try FileManager.default.createDirectory(
         at: chosen, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-      return try BackupPlace(chosen)
+      return try BackupPlace(chosen).owing(true)
     }
     if try parts.service.secrets.backupKey() != bundle {
+      // First, as a new key in the place of before is news too, should this end in between.
+      if let before = parts.memory.load() { parts.memory.save(before.owing(true)) }
       try parts.service.secrets.keepBackupKey(bundle)
     }
     parts.memory.save(place)
@@ -243,13 +255,20 @@ public final class BackupModel {
     await look()
   }
 
-  /// It makes the first backup and tries it out.
+  /// It makes the first backup and tries it out. One at a time, as each is news on every device.
   private func tell(
     _ daemon: any DaemonCalling, _ place: BackupPlace, _ key: KeyBundle
   ) async throws {
+    guard !isTelling else { return }
+    isTelling = true
+    defer { isTelling = false }
     let _: Done = try await daemon.call(
       .daemonBackupConfigure,
       BackupConfigureParams(label: place.label, fingerprint: key.fingerprint))
+    // Another choice may have been made meanwhile, and that one is still owed.
+    guard parts.memory.load() == place, try parts.service.secrets.backupKey() == key else { return }
+    parts.memory.save(place.owing(false))
+    self.place = parts.memory.load()
   }
 
   /// The window was closed, the Mac was locked, or it took too long. The next try makes another key, and `saying` tells

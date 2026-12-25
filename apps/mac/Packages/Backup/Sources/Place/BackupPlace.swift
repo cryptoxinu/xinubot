@@ -8,11 +8,19 @@ public struct BackupPlace: Codable, Sendable, Equatable {
   public let label: String
   /// Another disk at the same path is not this place.
   let volume: String?
+  /// The daemon has not heard yet that the owner chose this place, or a new key for it. It lies in here so that it is
+  /// kept together with the choice, and comes back with it.
+  private(set) var owesTelling: Bool?
 
   init(_ folder: URL) throws {
     bookmark = try folder.bookmarkData()
     volume = try folder.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
     label = try Self.label(of: folder)
+  }
+  func owing(_ owes: Bool) -> Self {
+    var place = self
+    place.owesTelling = owes ? true : nil
+    return place
   }
   /// Also of one that is made later.
   static func label(of folder: URL) throws -> String {

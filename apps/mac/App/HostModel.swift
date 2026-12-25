@@ -67,6 +67,7 @@ final class HostModel {
       }.value
       await show(view, login)
       await lookAtRestore()
+      if state == .serving { await backup.tellPlace() }
     }
   }
 

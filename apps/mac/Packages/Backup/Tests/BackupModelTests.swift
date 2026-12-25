@@ -232,6 +232,62 @@ import XinuProtocol
     #expect(bench.control.params(.daemonBackupConfigure).count == 1)
   }
 
+  /// R-546 (BR-23): Xinu Bot was stopped, and no window is open when it is back.
+  @Test func whatWasChosenWhileItWasStoppedIsToldAtTheNextStart() async throws {
+    try isKept()
+    try bench.state.change { $0.switches.insert("backup") }
+    await model.look()
+    await model.tellPlace()
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty, "nothing was chosen")
+    let key = try #require(try bench.service.secrets.backupKey())
+
+    bench.control.falls(nil)
+    await pick(try bench.scratch.folder("other"))
+    #expect(model.stage == .kept && model.fault == nil)
+    await model.tellPlace()
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty, "nobody is there to hear it")
+
+    // Xinu Host ended too.
+    let later = try bench.restarted()
+    try later.control.says(.daemonBackupConfigure, #"{"ok":true}"#)
+    let next = BackupModel(later.parts)
+    await next.tellPlace()
+    await next.tellPlace()
+    let told = later.control.params(.daemonBackupConfigure)
+    #expect(told.count == 1)
+    #expect(told[0]["fingerprint"] == .string(key.fingerprint))
+    let label = try #require(later.place.load()).label
+    #expect(told[0]["label"] == .string(label) && label.hasPrefix("other"))
+  }
+
+  /// The same for a key alone, and an answer that does not come.
+  @Test func theNoteGoesOnlyWithTheAnswer() async throws {
+    try isKept()
+    try bench.state.change { $0.switches.insert("backup") }
+    await model.look()
+    bench.control.falls(nil)
+    await pick(try bench.scratch.folder("other"), isPaperLost: true)
+    model.wroteItDown()
+    guard case .typeBack(let key, _) = model.stage else { return #expect(Bool(false)) }
+    typeBack(key)
+    await model.check()
+    #expect(model.stage == .kept && model.fault == nil)
+
+    await bench.control.start()
+    bench.control.now.withLock { $0.answers[.daemonBackupConfigure] = nil }
+    await model.tellPlace()
+    #expect(bench.place.load()?.owesTelling == true, "it had no answer")
+    try bench.control.says(.daemonBackupConfigure, #"{"ok":true}"#)
+    await model.tellPlace()
+    await model.tellPlace()
+    await model.look()
+    let told = bench.control.params(.daemonBackupConfigure)
+    #expect(told.count == 2, "once without an answer, and once with one")
+    let print = try key.derive().fingerprint
+    #expect(told.last?["fingerprint"] == .string(print))
+    #expect(bench.place.load()?.owesTelling == nil)
+  }
+
   private func isKept() throws {
     let derived = try RecoveryKey.make().derive()
     try bench.service.secrets.keepBackupKey(derived)
