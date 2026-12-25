@@ -152,7 +152,11 @@ test('purge.undo: a daemon that dies between the new files and the new history e
   const nothing = { keyDigests: [], valueDigests: [], lines: [], others: [], left: [] };
   const g = { named: [], stay: [], going: [], elsewhere: [], notOpened: [], gitObjects: [] };
   x.tx((tx) => x.port('purger').record(tx, { ...g, match: { ...nothing, ...match } }));
-  await crashAt('purge_after_undo', () => x.port('purger').resume(), x.crash);
+  await crashAt(
+    'purge_after_undo',
+    () => x.port('purger').resume(),
+    () => x.crash(),
+  );
   await x.port('purger').resume();
   const { file } = readBot(x.file(BOT));
   assert.deepEqual([file.role, file.attention], ['Looks things up', { most: 'card' }]);

@@ -56,10 +56,8 @@ function entries(was: readonly Json[], is: readonly Json[], clean: readonly Json
 function byName(all: readonly Json[]): Map<string, Json> {
   const found = new Map<string, Json>();
   for (const v of all) {
-    const key = isRecord(v)
-      ? ['id', 'name', 'text', 'field'].find((k) => typeof v[k] === 'string')
-      : undefined;
-    const name = isRecord(v) && key !== undefined ? String(v[key]) : canonicalJson(v);
+    const said = isRecord(v) ? ['id', 'name', 'text', 'field'].map((k) => v[k]) : [];
+    const name = said.find((x) => typeof x === 'string') ?? canonicalJson(v);
     let n = 0;
     while (found.has(`${n}:${name}`)) n += 1;
     found.set(`${n}:${name}`, v);

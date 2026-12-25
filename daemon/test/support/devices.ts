@@ -17,7 +17,7 @@ import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
  */
 export class FakeDevices
   implements
-    Pick<DeviceService, 'onRevoked' | 'onDisowned' | 'onVouched' | 'dropApproval' | 'revoke'>,
+    Pick<DeviceService, 'onRevoked' | 'onDisowned' | 'onVouched' | 'retell' | 'dropApproval' | 'revoke'>,
     Pick<LedgerPort, 'hostApprovalOff'>
 {
   readonly ledger: string[] = [];
@@ -54,6 +54,9 @@ export class FakeDevices
   /** Nobody taps here. */
   onDisowned(): void {}
   onVouched(): void {}
+  retell(): string[] {
+    return [];
+  }
   onRevoked(fn: OnRevoked): void {
     this.#hooks.push(fn);
   }
