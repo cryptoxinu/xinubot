@@ -45,7 +45,7 @@ public enum KeyVaultError: Error, Equatable {
 /// carries it, so what was made for one daemon cannot be opened for another.
 public typealias PairingId = String
 
-/// Names the two keys of one device id, and with them the pairing they were made for.
+/// Names the keys of one device id, and with them the pairing they were made for.
 public struct KeyRef: Codable, Hashable, Sendable, CustomStringConvertible {
   public let pairing: PairingId
   public let id: String
@@ -59,7 +59,7 @@ public struct KeyRef: Codable, Hashable, Sendable, CustomStringConvertible {
   public var description: String { "\(pairing).\(id)" }
 }
 
-/// The keys of this device: two that sign, and one that opens the vault.
+/// The keys of this device: two that sign, one that opens the vault, and the one of the link.
 public protocol KeyVault: Sendable {
   var biometry: Biometry { get }
   /// "enclave", or "software" in a test build.
@@ -68,6 +68,11 @@ public protocol KeyVault: Sendable {
   /// fails changes nothing.
   func makeDeviceKey(_ ref: KeyRef) throws -> any DeviceSigner
   func makeApprovalKey(_ ref: KeyRef) throws -> any ApprovalSigner
+  /// The key by which the link knows this device (R-351). It opens the way to the daemon and proves nothing there.
+  /// Gives the public part.
+  func makeLinkKey(_ ref: KeyRef) throws -> String
+  /// Nil when there is none.
+  func linkSecret(_ ref: KeyRef) throws -> Data?
   /// `approval` is nil when there is none or when it is dead.
   func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
   /// The public half of the key that the owner's key is sealed for on this device, as it travels. It is made when it is

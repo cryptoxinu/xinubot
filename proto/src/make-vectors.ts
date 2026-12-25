@@ -420,6 +420,7 @@ const pairing = (extra: JsonObject = {}): JsonObject => ({
   signPub: publicKey,
   ...extra,
 });
+const linkPub = 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a';
 const matched: JsonObject = {
   v: 1,
   kind: 'pairing_answer',
@@ -433,6 +434,14 @@ good(
   'pairing, again after a restore',
   'PairingBody',
   pairing({ approvePub: otherKey, rePair: { deviceId: id('dev', 1), epoch: NOW } }),
+);
+good('pairing, with a link key', 'PairingBody', pairing({ approvePub: otherKey, linkPub }));
+bad(
+  'refused, a pairing with another link key',
+  'PairingBody',
+  pairing({ linkPub: '0b'.repeat(32) }),
+  'not what was signed',
+  canonicalJson(pairing({ linkPub })),
 );
 good('pairing answer, yes', 'PairingAnswer', matched);
 good('pairing answer, no', 'PairingAnswer', { ...matched, match: false });
@@ -522,6 +531,21 @@ bad(
   'not what was signed',
   canonicalJson({ ...matched, match: false }),
 );
+
+const linked: PairingOffer = { ...unsigned, linkPub };
+const linkedProof = signed(offerProofText(linked));
+for (const [name, key, why] of [
+  ['offer, with a link key', linkPub],
+  ['offer, another link key', '0b'.repeat(32), 'linkPub was changed after the proof'],
+] as const) {
+  const offer = { ...linked, linkPub: key, proof: linkedProof };
+  const canonical = offerProofText(offer);
+  cases.push({
+    ...{ name, type: 'PairingOffer', input: { ...offer }, canonical, sha256: sha256Hex(canonical) },
+    ...{ publicKey, signature: linkedProof, valid: why === undefined },
+    ...(why === undefined ? {} : { why }),
+  });
+}
 
 // Marks that change the direction of text are written as escapes, so that the file reads as it is.
 const line = (v: Vector): string =>

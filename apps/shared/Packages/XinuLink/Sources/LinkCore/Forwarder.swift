@@ -1,0 +1,297 @@
+import Foundation
+import Synchronization
+import XinuProtocol
+
+/// Who may call: the whole list, as the daemon gave it.
+public struct AllowList: Sendable, Equatable {
+  public var devices: Set<LinkKey>
+  /// The key of the pairing code that is open now. It reaches the pairing routes only.
+  public var code: LinkKey?
+  /// The daemon's word for each device that was revoked.
+  public var gone: [LinkKey: String]
+
+  public init(devices: Set<LinkKey> = [], code: LinkKey? = nil, gone: [LinkKey: String] = [:]) {
+    self.devices = devices
+    self.code = code
+    self.gone = gone
+  }
+
+  enum Door { case gateway, pairing }
+
+  func door(of key: LinkKey) -> Door? {
+    devices.contains(key) ? .gateway : key == code ? .pairing : nil
+  }
+}
+
+/// What may be told of the link: counts and nothing else.
+public struct LinkCounts: Codable, Sendable, Equatable {
+  /// Connections that are open now.
+  public var open = 0
+  /// Streams since the start that were joined to the daemon.
+  public var joined = 0
+  /// Calls since the start that were closed because the key was not on the list.
+  public var refused = 0
+
+  public init() {}
+}
+
+/// The host's side of the link. It lets listed keys in and joins each of their streams to one new connection of the
+/// daemon. It reads no request (SEC-352).
+public final class Forwarder: Sendable {
+  /// Opens one new connection to the daemon.
+  public typealias Way = @Sendable () async throws -> any ByteStream
+
+  private struct Guest {
+    let key: LinkKey
+    let connection: any LinkConnection
+  }
+  private struct State {
+    /// Nil until the daemon has given it. Until then nobody is let in and nobody is sent away.
+    var list: AllowList?
+    var guests: [UUID: Guest] = [:]
+    var counts = LinkCounts()
+  }
+
+  private let gateway: Way
+  private let pairing: Way
+  private let clock: any Clock<Duration>
+  private let state = Mutex(State())
+  private let hasList = Once<Bool>()
+  private let gate: Gate
+  private let changed: @Sendable () -> Void
+
+  /// `changed` is called when the counts are others than before.
+  public init(
+    gateway: @escaping Way, pairing: @escaping Way,
+    clock: any Clock<Duration> = ContinuousClock(),
+    changed: @escaping @Sendable () -> Void = {}
+  ) {
+    self.gateway = gateway
+    self.pairing = pairing
+    self.clock = clock
+    self.changed = changed
+    gate = Gate(
+      atOnce: LinkLimits.strangersAtOnce, perSecond: LinkLimits.strangersPerSecond, clock: clock)
+  }
+
+  public var counts: LinkCounts { state.withLock { $0.counts } }
+
+  /// Takes the whole list. Whoever is no longer on it opens no stream from now on, and is gone within a second.
+  public func allow(_ list: AllowList) {
+    let gone = state.withLock { state in
+      state.list = list
+      return state.guests.values.filter { list.door(of: $0.key) == nil }
+    }
+    hasList.set(true)
+    guard !gone.isEmpty else { return }
+    let clock = clock
+    Task {
+      try? await clock.sleep(for: LinkLimits.lastWord)
+      for guest in gone { guest.connection.close(.notListed(word: list.gone[guest.key])) }
+    }
+  }
+
+  /// Answers the calls of this endpoint until it is closed.
+  public func serve(_ endpoint: any LinkEndpoint) async {
+    await withDiscardingTaskGroup { group in
+      while let call = await endpoint.next() {
+        group.addTask { await self.take(call) }
+      }
+      group.cancelAll()
+    }
+  }
+
+  /// Ends every connection.
+  public func end() {
+    let guests = state.withLock { state in
+      defer { state.list = AllowList() }
+      return Array(state.guests.values)
+    }
+    for guest in guests { guest.connection.close(.done) }
+  }
+
+  private func take(_ call: any LinkCall) async {
+    // A listed caller does not wait behind strangers. The claim decides only that; the handshake proves the key.
+    let isKnown = state.withLock { state in
+      call.claimed.map { state.list?.door(of: $0) != nil } ?? false
+    }
+    guard let connection = await isKnown ? answer(call) : gate.pass({ await self.answer(call) })
+    else { return }
+    await withTaskCancellationHandler {
+      await admit(connection)
+    } onCancel: {
+      connection.close(.done)
+    }
+  }
+
+  private func answer(_ call: any LinkCall) async -> (any LinkConnection)? {
+    do {
+      return try await limited(
+        LinkLimits.dial, clock, late: { $0.close(.lost) },
+        {
+          // During a start the list may take a moment.
+          _ = await self.hasList.wait()
+          return try await call.answer()
+        })
+    } catch {
+      call.drop()
+      return nil
+    }
+  }
+
+  private func admit(_ connection: any LinkConnection) async {
+    let id = UUID()
+    let key = connection.peer
+    let refusal: LinkClose? = state.withLock { state in
+      guard let list = state.list, list.door(of: key) != nil else {
+        state.counts.refused += 1
+        return .notListed(word: state.list?.gone[key])
+      }
+      guard state.guests.values.count(where: { $0.key == key }) < LinkLimits.connections else {
+        return .lost
+      }
+      state.guests[id] = Guest(key: key, connection: connection)
+      state.counts.open = state.guests.count
+      return nil
+    }
+    changed()
+    if let refusal { return connection.close(refusal) }
+    await streams(of: connection)
+    connection.close(.done)
+    state.withLock { state in
+      state.guests[id] = nil
+      state.counts.open = state.guests.count
+    }
+    changed()
+  }
+
+  private func streams(of connection: any LinkConnection) async {
+    let slots = Slots(LinkLimits.streams)
+    await withDiscardingTaskGroup { group in
+      while true {
+        await slots.take()
+        guard let stream = await connection.next() else { break }
+        group.addTask {
+          await self.join(stream, connection.peer)
+          slots.give()
+        }
+      }
+      group.cancelAll()
+    }
+  }
+
+  private func join(_ stream: any ByteStream, _ key: LinkKey) async {
+    // Asked again for each stream: the list may have changed since the connection was made.
+    let way: Way? = state.withLock { state in
+      switch state.list?.door(of: key) {
+      case .gateway: gateway
+      case .pairing: pairing
+      case nil: nil
+      }
+    }
+    guard let way else { return stream.abort(.cut) }
+    guard let daemon = try? await limited(LinkLimits.dial, clock, late: { $0.abort(.cut) }, way)
+    else { return stream.abort(.noDaemon) }
+    state.withLock { $0.counts.joined += 1 }
+    changed()
+    await joined(stream, daemon)
+  }
+}
+
+/// Passes bytes both ways, and the end of each way by itself, until both have ended. One piece is held in each direction.
+func joined(_ a: any ByteStream, _ b: any ByteStream) async {
+  await withTaskCancellationHandler {
+    await withTaskGroup(of: PumpEnd.self) { group in
+      group.addTask { await pump(a, b) }
+      group.addTask { await pump(b, a) }
+      for await end in group where end == .cut {
+        a.abort(.cut)
+        b.abort(.cut)
+      }
+    }
+    a.abort(.done)
+    b.abort(.done)
+  } onCancel: {
+    a.abort(.cut)
+    b.abort(.cut)
+  }
+}
+
+private enum PumpEnd {
+  case whole
+  /// The reader has closed. A server may do that once it has answered, before it was sent everything, and what it
+  /// answered still has to arrive.
+  case notWanted
+  case cut
+}
+
+private func pump(_ from: any ByteStream, _ to: any ByteStream) async -> PumpEnd {
+  while true {
+    guard let piece = try? await from.read() else { return .cut }
+    do {
+      if piece.isEmpty {
+        try await to.finish()
+        return .whole
+      }
+      try await to.write(piece)
+    } catch { return .notWanted }
+  }
+}
+
+/// So many at once. Others wait in the order in which they came.
+public final class Slots: Sendable {
+  private let state: Mutex<(free: Int, waiting: [CheckedContinuation<Void, Never>])>
+
+  public init(_ count: Int) { state = Mutex((count, [])) }
+
+  public func take() async {
+    await withCheckedContinuation { one in
+      let isFree = state.withLock { state in
+        guard state.free > 0 else {
+          state.waiting.append(one)
+          return false
+        }
+        state.free -= 1
+        return true
+      }
+      if isFree { one.resume() }
+    }
+  }
+
+  public func give() {
+    let next = state.withLock { state in
+      guard !state.waiting.isEmpty else {
+        state.free += 1
+        return nil as CheckedContinuation<Void, Never>?
+      }
+      return state.waiting.removeFirst()
+    }
+    next?.resume()
+  }
+}
+
+/// For callers who may be strangers: so many at once, and so many in a second.
+final class Gate: Sendable {
+  private let slots: Slots
+  private let pause: Duration
+  private let clock: any Clock<Duration>
+
+  init(atOnce: Int, perSecond: Int, clock: any Clock<Duration>) {
+    slots = Slots(atOnce)
+    // Each slot is held for its share of a second at least, so all together never pass more than `perSecond`.
+    pause = .seconds(1) * atOnce / perSecond
+    self.clock = clock
+  }
+
+  func pass<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
+    await slots.take()
+    let (clock, pause, slots) = (clock, pause, slots)
+    let share = Task { try? await clock.sleep(for: pause) }
+    let result = await work()
+    Task {
+      await share.value
+      slots.give()
+    }
+    return result
+  }
+}

@@ -1798,6 +1798,86 @@ public struct NodeCapabilities: Codable, Sendable, Equatable {
   }
 }
 
+/// A key of the link, Ed25519. It opens the way to the daemon and nothing else (R-352).
+public typealias LinkKey = String
+
+public struct LinkRelay: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var url: String
+
+  public init(kind: Kind, url: String) {
+    self.kind = kind
+    self.url = url
+  }
+
+  public enum Kind: OpenEnum {
+    case own
+    case free
+    case unknown(String)
+
+    public static let known: [Self] = [.own, .free]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "own": self = .own
+      case "free": self = .free
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .own: "own"
+      case .free: "free"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Where a device finds the daemon over the link: the host's link key and the relays it is on (R-352).
+public struct LinkPlace: Codable, Sendable, Equatable {
+  public var id: LinkKey
+  public var relays: [LinkRelay]
+
+  public init(id: LinkKey, relays: [LinkRelay]) {
+    self.id = id
+    self.relays = relays
+  }
+}
+
+/// The whole list of who may call over the link. `code` is the key of the open pairing code.
+public struct LinkAdmitParams: Codable, Sendable, Equatable {
+  public var devices: [LinkKey]
+  public var code: LinkKey?
+  public var gone: [LinkGone]?
+
+  public init(devices: [LinkKey], code: LinkKey? = nil, gone: [LinkGone]? = nil) {
+    self.devices = devices
+    self.code = code
+    self.gone = gone
+  }
+}
+
+/// `word` is the signature of the daemon over the proof body of the revoked device, without refs.
+public struct LinkGone: Codable, Sendable, Equatable {
+  public var key: LinkKey
+  public var word: String
+
+  public init(key: LinkKey, word: String) {
+    self.key = key
+    self.word = word
+  }
+}
+
+public struct PairingBeginParams: Codable, Sendable, Equatable {
+  public var link: LinkPlace?
+
+  public init(link: LinkPlace? = nil) {
+    self.link = link
+  }
+}
+
 public struct PairingBegun: Codable, Sendable, Equatable {
   public var pairingId: PairingId
   public var code: String
@@ -2430,6 +2510,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case backupRemove = "backup.remove"
   case nodeHello = "node.hello"
   case nodeCapabilities = "node.capabilities"
+  case systemLinkAdmit = "system.link_admit"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"
