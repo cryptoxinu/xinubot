@@ -56,7 +56,7 @@ Trial data only. No real account is connected.
 | L39 | Claude on the owner's subscription | changes_requested | | | | | Needs L03-L06; terms read 2026-12-23; CLI spike informs the design but proves no parity row (L39-A11); Part-2 rewrite wires the real loop/executor/budget/store/session, so rows 2-9 and L1-L2 now met at the adapter boundary (tested), rows 1/3-parity/10 stay end-to-end/owner-present | | | Attended owner turns only on the plan; unattended stays native-only as a Xinu rule; drives unmodified Claude Code via the Agent SDK behind AgentRuntime; round-A fixes landed, round-B trace + owner-present eval pending |
 | L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
-| L09a | Phone app, first version: chat and approvals | done | | | | | | | | |
+| L09a | Phone app, first version: chat and approvals | done | | | | | The new look: full suite on GitHub's Linux, Swift tests of the look, cards and screens on Mac and iOS, 2026-12-25 | | | The iPhone app has the owner's new look (chats like a messenger, one black act per card); the Mac app follows. Very long pictures of tests are drawn in strips |
 | E22 | The connection without a VPN | done | | | | | | n/a | | Built and measured (`lanes/E22-connection-without-vpn.md`). What a real phone and the host must still show is in E7 and L88a's gate |
 | L88a | The link | todo | | | | | | | | After L02, L08 and L09a, before L09b. The library is seven days old on 2026-12-28 |
 | L88b | Our relay and the switch | todo | | | | | | | | After L88a. The relay's folder exists; the owner puts it on Railway at this gate (row 90) |
