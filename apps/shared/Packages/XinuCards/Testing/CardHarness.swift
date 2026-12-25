@@ -103,7 +103,8 @@
         return ["\(fixture.name) (\(look.name)): no picture"]
       }
       var problems: [String] = []
-      if CGFloat(image.width) > width * scale + 1 {
+      // One point may be rounded up in the view, and one pixel in the picture.
+      if CGFloat(image.width) > (width + 1) * scale + 1 {
         problems.append("\(fixture.name) (\(look.name)): \(image.width) wide")
       }
       if image.height < 20 { problems.append("\(fixture.name) (\(look.name)): empty") }

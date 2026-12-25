@@ -136,7 +136,7 @@ test('the key of a vendor that the phone hands over makes one sign-in, and a new
     pending.map((p) => p.words),
     [
       [
-        'Anthropic may answer in Personal, with Some Model. You confirm that Anthropic does not train on what you send',
+        'Anthropic may answer in Personal, with Some Model. You confirm that Anthropic does not train on what you send.',
       ],
     ],
   );

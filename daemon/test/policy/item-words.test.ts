@@ -43,12 +43,12 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
     [
       ...['provider_entry', 'work/openai'],
       { trains: 'unknown', models: [{ model: 'gpt-6.3-astra' }] },
-      'OpenAI may answer in Work, with GPT 6.3 Astra. Nothing private goes to OpenAI',
+      'OpenAI may answer in Work, with GPT 6.3 Astra. Nothing private goes to OpenAI.',
     ] as unknown as [string, string, null, string],
     [
       ...['provider_entry', 'personal/anthropic'],
       { trains: 'no', models: ['opus-5-6', 'opus-5-6', 'haiku-5-5'].map((m) => ({ model: `claude-${m}` })) },
-      'Anthropic may answer in Personal, with Claude Opus 5.6 and Claude Haiku 5.5. You confirm that Anthropic does not train on what you send',
+      'Anthropic may answer in Personal, with Claude Opus 5.6 and Claude Haiku 5.5. You confirm that Anthropic does not train on what you send.',
     ] as unknown as [string, string, null, string],
     ['text_rule', 'r1', 'Ask before a mail to a client', 'Ask before a mail to a client'],
     ['of_a_later_lane', 'some_key', { a: 1 }, 'Some key'],

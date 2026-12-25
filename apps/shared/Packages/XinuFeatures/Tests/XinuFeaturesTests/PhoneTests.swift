@@ -399,6 +399,15 @@ import XinuVerify
       return
     }
     #expect(change.contains("\"model\":\"\(model.models[2])\",\"role\":\"primary\""))
+    // The sentences above it are the daemon's (daemon/src/policy/item-words.ts), with every name as people write it.
+    let words = await demo.daemon.settings.waiting.flatMap(\.words)
+    #expect(words.count == 2)
+    #expect(words.first?.hasPrefix("Anthropic may answer in Personal, with Claude ") == true)
+    #expect(
+      words.allSatisfy {
+        $0.hasSuffix(". You confirm that Anthropic does not train on what you send.")
+          && !$0.contains("anthropic") && !$0.contains("claude")
+      })
     await sheet.sign()
     #expect(await demo.daemon.settings.answers == ["personal", "work"])
   }

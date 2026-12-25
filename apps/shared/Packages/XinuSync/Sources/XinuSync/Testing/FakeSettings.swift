@@ -19,7 +19,7 @@
     public struct Waiting: Sendable {
       let id: String
       let diff: String
-      let words: [String]
+      public let words: [String]
       var spaces: Set<Slug> = []
       public init(id: String, diff: String, words: [String] = []) {
         (self.id, self.diff, self.words) = (id, diff, words)
@@ -238,8 +238,7 @@
         else { throw refusal(.unsupported) }
         lines.append("+ \(kind) \(key) = \(try canonicalJson(value))")
         words.append(
-          "\(space.prefix(1).uppercased() + space.dropFirst()) may use \(key.split(separator: "/").last ?? "")"
-        )
+          Self.sentence(space, key.split(separator: "/").last.map(String.init) ?? "", value))
         // As in the daemon: what may be trained on gets nothing private, so no bot can answer there.
         if case .object(let entry) = value, entry["trains"] == .string("no") {
           spaces.insert(space)
@@ -252,6 +251,28 @@
         PolicyPendingAnswer(
           pendingId: id, diff: change.diff, diffDigest: sha256Hex(change.diff),
           policyVersion: settings.policyVersion))
+    }
+
+    /// As the daemon says it: "Anthropic may answer in Personal, with Claude Opus 5.6. You confirm that …".
+    private static func sentence(_ space: String, _ provider: String, _ value: JSONValue) -> String
+    {
+      guard case .object(let entry) = value else { return "" }
+      var models: [String] = []
+      if case .array(let all)? = entry["models"] {
+        for case .object(let model) in all {
+          guard case .string(let id)? = model["model"] else { continue }
+          let name = id.split(separator: "-").map { $0.prefix(1).uppercased() + $0.dropFirst() }
+            .joined(separator: " ").replacing(/(\d) (\d)/) { "\($0.1).\($0.2)" }
+          if !models.contains(name) { models.append(name) }
+        }
+      }
+      let (vendor, place) = (provider.capitalized, space.capitalized)
+      let list = models.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
+      let privacy =
+        entry["trains"] == .string("no")
+        ? "You confirm that \(vendor) does not train on what you send."
+        : "Nothing private goes to \(vendor)."
+      return "\(vendor) may answer in \(place)\(models.isEmpty ? "" : ", with \(list)"). \(privacy)"
     }
 
     private var waiting: [[String: Any]] {

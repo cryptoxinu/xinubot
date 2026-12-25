@@ -123,8 +123,8 @@ function provider(key: string, value: Json): string {
   const vendor = vendorName(slug);
   const privacy =
     trains === 'no'
-      ? `You confirm that ${vendor} does not train on what you send`
-      : `Nothing private goes to ${vendor}`;
+      ? `You confirm that ${vendor} does not train on what you send.`
+      : `Nothing private goes to ${vendor}.`;
   return `${vendor} may answer in ${upper(named(space))}${which}. ${privacy}`;
 }
 

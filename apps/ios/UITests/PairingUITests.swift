@@ -108,6 +108,7 @@ final class PairingUITests: DemoCase {
     tap("link.pair_again")
     reads("demo.code")
     see("pairing.unproven")
+    isWhole("This Mac does not know this phone", lines: 2)
     picture("another-mac")
     XCTAssertEqual(fact("messages"), 0)
     tap("pairing.as_new")
@@ -122,6 +123,30 @@ final class PairingUITests: DemoCase {
     app.buttons["Delete"].firstMatch.tap()
     isGone("kept")
     isGone("alarm.kept")
+  }
+
+  func testAMacWithoutTheProofWithTheLargestLetters() {
+    app.launchArguments = Self.largestText
+    start("talks", trouble: "another-mac")
+    tap("link.banner")
+    tap("link.pair_again")
+    reads("demo.code")
+    see("pairing.unproven")
+    isWhole("This Mac does not know this phone", lines: 3)
+    picture("largest-another-mac")
+    tap("pairing.as_new")
+    see("pairing.match")
+  }
+
+  /// A title that is cut to one line still has all its words for a test, so its height says it.
+  private func isWhole(_ title: String, lines: CGFloat) {
+    let height = app.staticTexts[title].firstMatch.frame.height
+    let size: UIContentSizeCategory =
+      app.launchArguments.isEmpty ? .large : .accessibilityExtraExtraExtraLarge
+    let line = UIFont.preferredFont(
+      forTextStyle: .title1, compatibleWith: UITraitCollection(preferredContentSizeCategory: size)
+    ).lineHeight
+    XCTAssertGreaterThan(height, line * (lines - 0.5), "“\(title)” is cut")
   }
 
   func testDataThatStaysBlocksPairing() {
