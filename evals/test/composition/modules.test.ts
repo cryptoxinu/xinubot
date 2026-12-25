@@ -5,8 +5,13 @@ import { ROOT } from '../../../tools/src/lib.ts';
 import { forgotten } from '../../src/suites.ts';
 import { wiredBy } from '../../src/world/planted.ts';
 
-/** Off in a checkout, and why: what they need is no dependency of ours. */
-const OFF: Readonly<Record<string, RegExp>> = { 'claude-plan': /Claude Agent SDK is not installed/ };
+/**
+ * Off in a checkout, and why: what they need is no dependency of ours. Nothing ships off: the `claude-plan`
+ * lane no longer goes off when its runtime is absent (that was the eager-import contract). It installs its
+ * pinned runtime on the owner's go-ahead and, until then, stays up with a null transport so the `runtime`
+ * lane maker refuses and the planner keeps those bots on their native model (R-147, L39).
+ */
+const OFF: Readonly<Record<string, RegExp>> = {};
 
 test('modules.real: the list that ships starts with no stand-in, every extension ran, and nothing is off that need not be', async (t) => {
   const wanted: { module: string; port: string; ran: boolean }[] = [];
