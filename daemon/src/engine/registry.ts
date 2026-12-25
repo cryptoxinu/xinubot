@@ -37,6 +37,14 @@ export function registerSpaceGate(name: string, fn: SpaceGate): void {
 }
 export const isClosedSpace = (space: string): boolean =>
   spaceGates.keys().some((name) => spaceGates.get(name)?.(space) === true);
+const openers = new Registry<string, () => void>('space hook');
+/** Told when a space may be open again that was closed: who has left something undone there goes on. */
+export function onSpaceOpened(name: string, fn: () => void): void {
+  openers.add(name, fn);
+}
+export function spaceOpened(): void {
+  for (const name of openers.keys()) openers.get(name)?.();
+}
 
 /** How well a pattern fits a name: the length of what it states, one more when it states all, -1 when it does not. */
 const fit = (pattern: string, name: string): number =>

@@ -6,6 +6,8 @@ import { valueKey } from '../../src/memory/predicates.ts';
 import type { CaptureLab } from '../support/capture-lab.ts';
 import { captureLab, item, row } from '../support/capture-lab.ts';
 import { DEVICE, typed } from '../support/temp-store.ts';
+import { registerSpaceGate } from '../../src/engine/registry.ts';
+import { registeringAs } from '../../src/registry.ts';
 
 const inForce = (s: CaptureLab): string[] =>
   s.facts('valid_to IS NULL').map((f) => `${f.subject} | ${f.predicate} | ${f.value}`);
@@ -249,6 +251,33 @@ test('capture.one_question: only outside text that would replace what the owner 
   await s.capture.redoAnswers();
   assert.deepEqual(inForce(s), ['owner | vet | Dr Moss', 'owner | doctor/dentist | Dr Orr']);
   assert.equal(s.facts("value = 'Dr Orr'")[0]?.source, messageId);
+});
+
+test('capture.closed_space: an answer that writes waits until the space is open, and no model is shown its rows (LC-35)', async (t) => {
+  const s = captureLab(t);
+  s.writer = finds(item({ predicate: 'dentist', value: 'Dr Pell' }));
+  await s.say(s.chat(), 'My dentist is Dr Pell');
+  s.writer = finds(item({ predicate: 'dentist', value: 'Dr Orr' }));
+  const tainted = s.chat({ labels: { untrusted: true } });
+  const { runId } = await s.say(tainted, 'My dentist is Dr Orr');
+  let isClosed = true;
+  t.after(() => (isClosed = false));
+  registeringAs('test', () => registerSpaceGate('test', (space) => isClosed && space === 'work'));
+  await s.tap(s.cards()[0]?.id ?? '', 'Replace');
+  assert.deepEqual(inForce(s), ['owner | doctor/dentist | Dr Pell']);
+
+  const asked = s.requests.length;
+  const near = s.facts();
+  const run = { id: runId, threadId: tainted };
+  const at = { at: s.clock.now(), source: s.newId('msg'), near, run };
+  const write = await s.capture.byHand({ ...at, space: 'work', bot: 'one', text: 'My vet is Dr Moss' });
+  assert.equal(s.store.tx(write).length, 1, 'it is kept as it stands');
+  assert.equal(s.requests.length, asked);
+
+  isClosed = false;
+  await s.capture.redoAnswers();
+  assert.ok(inForce(s).includes('owner | doctor/dentist | Dr Orr'));
+  assert.ok(!inForce(s).includes('owner | doctor/dentist | Dr Pell'));
 });
 
 test('rows.closed: a thing that is no longer so, one that was so, and a promise that was kept', async (t) => {

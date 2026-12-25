@@ -34,12 +34,18 @@ export function spacesOf(r: Reader, entry: LedgerEntry): ReadonlySet<string> | '
 }
 
 const CODE = 'removal_open';
+const told = (t: Tx): string[] =>
+  t
+    .prepare("SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = ?")
+    .all([CODE])
+    .map((c) => String(c['id']));
+/** All of it is done: the notice has nothing left to say. */
+export function tellDone(t: Tx): void {
+  for (const id of told(t)) t.updateCard(id, { state: 'resolved', resolvedBy: null });
+}
 /** Once: a line that fails again and again says nothing new. */
 export function tellOpen(t: Tx, spaces: ReadonlySet<string> | 'all'): void {
-  const told = t
-    .prepare("SELECT 1 AS n FROM cards WHERE state = 'open' AND json_extract(body, '$.code') = ? LIMIT 1")
-    .get([CODE]);
-  if (told !== undefined) return;
+  if (told(t).length > 0) return;
   const where = spaces === 'all' ? 'nothing runs' : 'nothing runs where it stood';
   putNotice(t, {
     code: CODE,

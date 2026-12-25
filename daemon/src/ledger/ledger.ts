@@ -31,7 +31,7 @@ import {
 } from './entries.ts';
 import { LedgerFile, type NewLine } from './file.ts';
 import type { LedgerState, PurgeOf, Replayed, Revocations } from './port.ts';
-import { spacesOf, tellOpen } from './open-lines.ts';
+import { spacesOf, tellDone, tellOpen } from './open-lines.ts';
 import { type StopAgain, trustIn } from './trust.ts';
 
 FAULT: defineFaultPoints('ledger', [
@@ -40,6 +40,8 @@ FAULT: defineFaultPoints('ledger', [
 
 const NOTED = 'ledger_n';
 const SYNCED = 'ledger_synced';
+/** The switches above `ledger_n` whose line this database has done, by name. */
+const SWITCHED = 'ledger_switches';
 /** The kinds that a client keeps too, each with the daemon's word. */
 const PROVEN = new Set(['purge', 'device', 'key'] as const);
 const AGAIN_MS = 30_000;
@@ -181,6 +183,9 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     if (!this.#reconciled) return;
     const n = this.#owed.size === 0 ? this.#file.head() : Math.min(...this.#owed) - 1;
     if (n !== notedIn(t)) putMeta(t, NOTED, n, this.#p.clock.now());
+    const done = [...this.#file.lines(n)].filter((l) => isSwitch(l) && !this.#owed.has(l.n)).map(nameOf);
+    const text = done.length === 0 ? null : JSON.stringify(done);
+    if (text !== metaOf(t, SWITCHED)) putMeta(t, SWITCHED, text, this.#p.clock.now());
   }
 
   // -- Reading
@@ -228,8 +233,8 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   /** Before anything listens: the file made whole, and everything done again that this database lacks (rule 20). */
   async reconcile(told?: (done: Replayed) => Promise<void>): Promise<Replayed> {
     const { store, log, clock } = this.#p;
-    const { noted, all, own } = store().readTx((r) => ({
-      ...{ noted: notedIn(r), all: mustReplayAll(r) },
+    const { noted, switched, all, own } = store().readTx((r) => ({
+      ...{ noted: notedIn(r), switched: switchedIn(r), all: mustReplayAll(r) },
       own: [...trustIn(r), ...[...this.#purges.values()].flatMap((by) => by.entries(r))],
     }));
     const known: NewLine[] = [...(this.#p.purger()?.entries() ?? []), ...own]
@@ -266,7 +271,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     const done: Replayed = { applied: 0, remaining: [], unresolved: [] };
     for (const line of this.#file.lines(from)) {
       // A switch that the owner signed on again after its line stands.
-      if (isSwitch(line) && line.n <= noted) continue;
+      if (isSwitch(line) && (line.n <= noted || switched.has(nameOf(line)))) continue;
       const did = await this.#doOrClose(line);
       if (did === null) continue;
       const { remaining, unresolved } = did;
@@ -279,6 +284,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     await told?.(done);
     store().tx((t) => {
       this.#note(t);
+      if (this.#shut.size === 0) tellDone(t);
       replayedAll(t, clock.now());
     });
     if (done.applied > 0) log.info('ledger.replayed', { applied: done.applied });
@@ -383,6 +389,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
         this.#owed.delete(n);
         this.#p.store().tx((t) => {
           this.#note(t);
+          if (this.#shut.size === 0) tellDone(t);
           this.#clients.settled(t, n, remaining);
         });
       }
@@ -534,3 +541,5 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
 }
 
 const notedIn = (r: Reader): number => Number(metaOf(r, NOTED) ?? 0);
+const switchedIn = (r: Reader): ReadonlySet<string> =>
+  new Set(JSON.parse(metaOf(r, SWITCHED) ?? '[]') as string[]);
