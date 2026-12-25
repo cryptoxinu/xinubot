@@ -75,6 +75,18 @@ private struct PolicyCase {
 }
 
 @Suite("policy-rules") struct PolicyTests {
+  @Test func aRuleOfADeviceThatTheOwnerIsAskedAboutIsNone() throws {
+    let c = try PolicyCase()
+    let mac = TestDevice("5")
+    try c.host.add(mac, kind: "mac")
+    try c.host.state.change { $0.devices[mac.id]?.asked = true }
+    let rule = try c.rule(.string("allow"), version: 1, signer: mac)
+    #expect(try c.rules.seen(rule, now: c.now) == .refused)
+    #expect(c.rules.known.rules.isEmpty)
+    try c.host.service.enrolment.deviceVouched(mac.id)
+    #expect(try c.rules.seen(rule, now: c.now) == .current)
+  }
+
   @Test func theNewestCountsAndAnOlderOneIsRefused() throws {
     let c = try PolicyCase()
     let (allow, block) = (

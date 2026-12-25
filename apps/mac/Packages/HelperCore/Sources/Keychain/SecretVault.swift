@@ -43,6 +43,17 @@ public final class Secrets: Sendable {
 
   /// From the secure form, or typed on another device. An entry of a connection leaves the rest of its bundle alone.
   public func put(_ name: String, _ value: JSONValue) throws {
+    switch try Self.given(name, value) {
+    case .text(let text): try vault.write(name, Data(text.utf8))
+    case .entry(let entry, let text): try turn.withLock { _ in try enter(name, [entry: text]) }
+    }
+  }
+
+  private enum Given {
+    case text(String)
+    case entry(String, String)
+  }
+  private static func given(_ name: String, _ value: JSONValue) throws -> Given {
     guard !["site.", "vault."].contains(where: name.hasPrefix) else {
       throw HelperFailure(.policyBlocked, "a sign-in is stored only with a signature")
     }
@@ -53,24 +64,65 @@ public final class Secrets: Sendable {
       guard let text = value.text, !text.isEmpty, text.utf8.count <= Self.largest else {
         throw HelperFailure(.invalidArgument, "a secret is a text of at most 64 KB")
       }
-      return try vault.write(name, Data(text.utf8))
+      return .text(text)
     }
     let given = value.fields
     guard given.count == 2, let entry = given["entry"]?.text, let text = given["value"]?.text,
       (1...128).contains(entry.utf8.count)
     else { throw HelperFailure(.invalidArgument, "an entry has a name and a text") }
+    return .entry(entry, text)
+  }
+  private func enter(_ name: String, _ entries: [String: String]) throws {
+    var bundle = try object(name) ?? [:]
+    bundle["entered"] = .object(
+      bundle.object("entered").merging(entries.mapValues { .string($0) }) { _, new in new })
+    try writeBundle(name, bundle)
+  }
+  private func object(_ name: String) throws -> JSONObject? {
+    guard let old = try vault.read(name) else { return nil }
+    guard case .object(let fields)? = try? JSONDecoder().decode(JSONValue.self, from: old)
+    else { throw HelperFailure(.toolFailed, "the bundle cannot be read") }
+    return fields
+  }
+
+  /// From a device that the owner is still asked about (R-541). What is there already stays; a new one lies apart, where
+  /// no operation reads it, until the owner has said that the device is theirs.
+  public func putAside(_ name: String, _ value: JSONValue, by deviceId: String) throws {
+    let given = try Self.given(name, value)
     try turn.withLock { _ in
-      var bundle: JSONObject = [:]
-      if let old = try vault.read(name) {
-        guard case .object(let fields)? = try? JSONDecoder().decode(JSONValue.self, from: old)
-        else { throw HelperFailure(.toolFailed, "the bundle cannot be read") }
-        bundle = fields
+      guard try vault.read(name) == nil else {
+        throw HelperFailure(.conflict, "there is one with this name already")
       }
-      bundle["entered"] = .object(
-        bundle.object("entered").merging([entry: .string(text)]) { _, new in new })
-      try writeBundle(name, bundle)
+      let place = Self.aside(deviceId)
+      var all = try object(place) ?? [:]
+      switch given {
+      case .text(let text): all[name] = .string(text)
+      case .entry(let entry, let text):
+        all[name] = .object(all.object(name).merging([entry: .string(text)]) { _, new in new })
+      }
+      try writeBundle(place, all)
     }
   }
+  /// The device is the owner's. Where they have put in one of their own meanwhile, that one stays.
+  public func releaseAside(of deviceId: String) throws {
+    try turn.withLock { _ in
+      let place = Self.aside(deviceId)
+      guard let all = try object(place) else { return }
+      for (name, value) in all where try vault.read(name) == nil {
+        if let text = value.text {
+          try vault.write(name, Data(text.utf8))
+        } else {
+          try enter(name, value.fields.compactMapValues(\.text))
+        }
+      }
+      try vault.delete(place)
+    }
+  }
+  public func dropAside(of deviceId: String) throws {
+    try turn.withLock { _ in try vault.delete(Self.aside(deviceId)) }
+  }
+  /// No name of a secret, so it is neither read, listed nor deleted by one.
+  private static func aside(_ deviceId: String) -> String { "aside.\(deviceId)" }
 
   /// What the daemon obtained or renewed. It cannot read through this.
   public func store(_ name: String, _ text: String) throws {
