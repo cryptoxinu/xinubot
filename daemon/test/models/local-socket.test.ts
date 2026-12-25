@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -180,6 +181,46 @@ test('socket.exchanged: a socket or a folder that changes between the look and t
   mkdirSync(folder, { mode: 0o700 });
   await modelOnSocket(t, socket, lab.server);
   await assert.rejects(second, { code: 'provider_not_allowed', message: /was exchanged/ });
+  assert.equal(lab.server.calls().length, 0);
+});
+
+test('socket.entries: the access entries are read once, and again when the folder or the socket has changed', async (t) => {
+  const { lab, folder, socket, again } = await atHome(t, []);
+  const { signal } = new AbortController();
+  const read: string[][] = [];
+  let found: string | undefined;
+  const open_ = async (): Promise<void> => {
+    const line = await openSocket(socket, signal, (paths) => (read.push([...paths]), Promise.resolve(found)));
+    line.destroy();
+  };
+  /** How often they were read for this. */
+  const reads = async (fn: () => Promise<void>): Promise<number> => (await fn(), read.splice(0).length);
+  // Its catalogue came over it already.
+  assert.equal(await reads(open_), 0);
+  chmodSync(folder, 0o700);
+  assert.deepEqual([await reads(open_), await reads(open_), await reads(open_)], [1, 0, 0]);
+  // A server that was started again.
+  await again();
+  assert.deepEqual([await reads(open_), await reads(open_)], [1, 0]);
+  chmodSync(socket, 0o600);
+  await open_();
+  assert.deepEqual(read.splice(0), [[folder, socket]]);
+
+  // What was found once is looked for again at each request, until it is gone.
+  chmodSync(socket, 0o600);
+  found = socket;
+  for (const _ of [1, 2])
+    await assert.rejects(open_, { code: 'provider_not_allowed', message: /has access entries for other/ });
+  assert.equal(read.splice(0).length, 2);
+  found = undefined;
+  assert.deepEqual([await reads(open_), await reads(open_)], [1, 0]);
+
+  // On a Mac with real ones, which change nothing but the time of the inode.
+  if (process.platform !== 'darwin') return;
+  execFileSync('/bin/chmod', ['+a', 'everyone allow read', folder]);
+  await assert.rejects(openSocket(socket, signal), { message: /has access entries for other/ });
+  execFileSync('/bin/chmod', ['-N', folder]);
+  (await openSocket(socket, signal)).destroy();
   assert.equal(lab.server.calls().length, 0);
 });
 

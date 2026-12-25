@@ -5,7 +5,7 @@ import { type Socket, connect } from 'node:net';
 import { dirname, isAbsolute, normalize } from 'node:path';
 import { Readable } from 'node:stream';
 import { XinuError } from '../errors.ts';
-import { withExtraEntries } from '../store/datadir.ts';
+import { extraEntriesOf, withExtraEntries } from '../store/datadir.ts';
 
 /** What stands for the address of a model on a socket. No name server has it, so a request that missed the socket goes nowhere. */
 export const ON_A_SOCKET = 'http://model.invalid/v1';
@@ -67,13 +67,45 @@ function placed(path: string, me: number): Place {
 export function checkPlace(path: string, account = OWN): Place {
   try {
     const found = placed(path, account);
-    const listed = withExtraEntries([dirname(path), ...(found.socket === null ? [] : [path])]);
-    if (listed !== undefined) refuse(listed, 'has access entries for other accounts');
+    alone(withExtraEntries(entriesOf(path, found)));
     return found;
   } catch (e) {
-    if (e instanceof XinuError) throw e;
-    const code = (e as NodeJS.ErrnoException).code;
-    return refuse(dirname(path), code === 'ENOENT' ? 'is not there' : 'cannot be looked at');
+    return notSeen(path, e);
+  }
+}
+
+const entriesOf = (path: string, { socket }: Place): string[] => [
+  dirname(path),
+  ...(socket === null ? [] : [path]),
+];
+const alone = (listed: string | undefined): void => {
+  if (listed !== undefined) refuse(listed, 'has access entries for other accounts');
+};
+function notSeen(path: string, e: unknown): never {
+  if (e instanceof XinuError) throw e;
+  const code = (e as NodeJS.ErrnoException).code;
+  return refuse(dirname(path), code === 'ENOENT' ? 'is not there' : 'cannot be looked at');
+}
+
+/** How each place was when its access entries were read last. Whoever changes them changes the time of the inode. */
+const proven = new Map<string, string>();
+const markOf = ({ folder, socket }: Place): string =>
+  [folder, socket].map((s) => (s === null ? '-' : [s.dev, s.ino, s.ctimeMs, s.mode].join(':'))).join(' ');
+
+/**
+ * `checkPlace` before each request. Its access entries need another program, so they are read only when the folder or
+ * the socket is not the one that was proven, or has changed since; and the daemon goes on meanwhile.
+ */
+async function checkAgain(path: string, entries: typeof extraEntriesOf): Promise<Place> {
+  try {
+    const found = placed(path, OWN);
+    const mark = markOf(found);
+    if (proven.get(path) === mark) return found;
+    alone(await entries(entriesOf(path, found)));
+    proven.set(path, mark);
+    return found;
+  } catch (e) {
+    return notSeen(path, e);
   }
 }
 
@@ -82,10 +114,14 @@ const same = (a: Stats | null, b: Stats | null): boolean =>
 
 /**
  * A connection to the model behind a socket. The place is looked at before it is opened and again when it is open, so
- * what answers is what was looked at. Nothing has been sent on it.
+ * what answers is what was looked at. Nothing has been sent on it. `entries` reads the access entries.
  */
-export async function openSocket(path: string, signal: AbortSignal): Promise<Socket> {
-  const before = checkPlace(path);
+export async function openSocket(
+  path: string,
+  signal: AbortSignal,
+  entries = extraEntriesOf,
+): Promise<Socket> {
+  const before = await checkAgain(path, entries);
   const line = connect({ path, signal });
   // An end after this function has nobody else to hear of it.
   line.on('error', () => undefined);
