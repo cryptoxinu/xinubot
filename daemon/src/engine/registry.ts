@@ -28,6 +28,15 @@ export interface Job {
   fn: () => Promise<void>;
 }
 
+/** Whether nothing may run in a space for now, by whoever knows of a reason. */
+export type SpaceGate = (space: string) => boolean;
+const spaceGates = new Registry<string, SpaceGate>('space gate');
+export function registerSpaceGate(name: string, fn: SpaceGate): void {
+  spaceGates.add(name, fn);
+}
+export const isClosedSpace = (space: string): boolean =>
+  spaceGates.keys().some((name) => spaceGates.get(name)?.(space) === true);
+
 /** How well a pattern fits a name: the length of what it states, one more when it states all, -1 when it does not. */
 const fit = (pattern: string, name: string): number =>
   pattern.endsWith('*')

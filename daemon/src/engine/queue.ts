@@ -1,6 +1,7 @@
 import type { Engine } from './engine.ts';
 import { sayLowDisk } from './disk.ts';
 import { expireDue } from './expiry.ts';
+import { isClosedSpace } from './registry.ts';
 import { runsWhere } from './rows.ts';
 import type { Run } from './types.ts';
 
@@ -76,6 +77,7 @@ export class Queue {
     e.ownerDispatch.pass();
     e.lookups.pass();
     for (const run of this.#recovered.values()) {
+      if (isClosedSpace(run.space)) continue;
       this.#recovered.delete(run.id);
       e.workers.startRecovered(run, e.host.room !== 'enough');
     }
@@ -92,6 +94,7 @@ export class Queue {
     const waiting = e.store.readTx((r) => runsWhere(r, "state = 'needs_owner'"));
     let next: number | null = null;
     for (const run of waiting) {
+      if (isClosedSpace(run.space)) continue;
       if (this.#free && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
       const until = run.waitUntil;
       if (until !== undefined && until > e.clock.now()) next = Math.min(next ?? Infinity, until);
@@ -115,6 +118,7 @@ export class Queue {
     const runs = queued().sort((a, b) => Number(b.source === 'owner') - Number(a.source === 'owner'));
     for (const run of runs) {
       if (!this.#free || e.barrier) return;
+      if (isClosedSpace(run.space)) continue;
       if (!e.admission.mayStart(run)) {
         this.#blocked = true;
         continue;

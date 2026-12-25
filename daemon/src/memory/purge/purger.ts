@@ -622,6 +622,9 @@ export class DataPurger implements Purger {
       return { tombstoneId: await this.#forgets(e), remaining: [], unresolved: [] };
     }
     const from = 'kind' in e ? e : undefined;
+    // A late catch took words out of a message that stays. It names nothing that an older copy could give back.
+    if (from !== undefined && namesNothing(from))
+      return { tombstoneId: from.tombstoneId, remaining: [], unresolved: [] };
     const there =
       from !== undefined &&
       this.#p
@@ -650,6 +653,9 @@ export class DataPurger implements Purger {
     };
   }
 }
+
+const namesNothing = (e: PurgeEntry): boolean =>
+  e.refs.length === 0 && e.digests.length === 0 && e.gitObjects.length === 0;
 
 /** Those of the named chunks that were read from these files. */
 const notesOf = (r: Reader, paths: readonly string[], ids: readonly string[]): string[] =>
