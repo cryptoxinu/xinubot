@@ -43,6 +43,7 @@
         ("decisions", resolved),
         ("tries", seen.count { $0.path.hasSuffix("/decision") }),
         ("grants", decisions.count { $0.grant != nil }),
+        ("sheets", decisions.count { $0.selection != nil }),
         ("answers", seen.count { $0.path.hasSuffix("/answer") || $0.path.hasSuffix("/resolve") }),
         ("cancels", seen.count { $0.path.hasSuffix("/cancel") }),
         ("cuts", await demo.daemon.cuts), ("missing", missing), ("doubled", doubled),
