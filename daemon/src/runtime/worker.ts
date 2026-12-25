@@ -6,6 +6,7 @@ import { XinuError, errorFields } from '../errors.ts';
 import type { DeltaSink } from '../gateway/ports.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
+import type { ModelRef } from '../models/types.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
@@ -15,6 +16,7 @@ import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
+import { DECLINED } from './declined.ts';
 import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
 import { type Unread, entriesFromRows, leftOver, stoppedNote, taskOf, unread } from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
@@ -129,6 +131,8 @@ export class Worker implements RunWorker {
         if (end.type === 'waiting')
           return { state: 'needs_owner', needs: end.needs, ref: end.ref, until: end.expiresAt };
         if (end.reason === 'interrupted') return { state: 'failed', reason: 'interrupted' };
+        if (end.reason === 'error' && end.error?.details?.['reason'] === DECLINED)
+          return this.#turnedDown(ctx, screen, end.error.details['refs'] as unknown as ModelRef[]);
         if (end.reason === 'error')
           return this.#ended(screen, end.error ?? { code: 'provider_error', message: '', retryable: false });
         begun = true;
@@ -212,6 +216,14 @@ export class Worker implements RunWorker {
     const own = code === 'provider_not_allowed' || details?.['maxChars'] !== undefined || reason === NO_RULES;
     screen?.say(own ? message : (TOLD[code] ?? FAILED));
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
+  }
+
+  /** One line with the names of the models, and the others to try it with. */
+  #turnedDown(ctx: RunContext, screen: Screen | null, refs: readonly ModelRef[]): RunOutcome {
+    const choice = this.#p.choice();
+    if (choice === null) screen?.say(`${refs.map((r) => r.model).join(' and ')} turned this down.`);
+    else choice.turnedDown(ctx, refs);
+    return { state: 'failed', reason: DECLINED };
   }
 
   #madeCard(run: Run): boolean {

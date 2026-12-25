@@ -33,6 +33,8 @@ export interface StoredStep {
   size?: { estimate: number; reported: number };
   /** The whole of each text that was cut in this step, which has a reference to it. */
   holds?: string[];
+  /** A model has turned the order down (R-547). Its words are in no conversation, so the step reads as unanswered. */
+  declined?: DeclinedBy;
   /** The detail of this conversation has expired (R-274). Of its steps there is only this one, and `through` of it. */
   expired?: true;
 }
@@ -40,6 +42,8 @@ export const expired = (sessionId: string, through: number): StoredStep => ({
   ...{ v: 2, sessionId, ref: null, input: [], through, output: null, expired: true },
 });
 export type EndReason = 'end' | 'tool_calls' | 'length' | 'refused';
+/** Whether the provider ended the answer as refused, or the words of the answer say so. */
+export type DeclinedBy = 'provider' | 'words';
 
 /** A tool step that followed a model step. `stored` is null for one that ended before it could note anything. */
 export interface ToolStep {
@@ -204,6 +208,15 @@ export class Contexts {
       if (texts.some((x) => x.trim() !== '')) all.push(texts);
     }
     return all;
+  }
+
+  /** Every call of a run that is still kept, oldest first. */
+  async calls(runId: string): Promise<StoredCall[]> {
+    const rows = this.#store().readTx((r) =>
+      r.prepare("SELECT result_blob FROM steps WHERE run_id = ? AND kind = 'tool' ORDER BY n").all([runId]),
+    );
+    const all = await Promise.all(rows.map((s) => this.#call(s['result_blob'])));
+    return all.filter((c) => c !== null);
   }
 
   /**

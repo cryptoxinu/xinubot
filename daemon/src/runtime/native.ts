@@ -8,8 +8,18 @@ import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { refOf } from '../tools/outcome.ts';
 import type { Called, Resumed, ToolCall } from '../tools/types.ts';
-import { type Answer, ask } from './answer.ts';
+import { type Answer, type Held, ask } from './answer.ts';
 import { type CompactionParts, Compactor, afterNotes, cutPoint, keepWhole } from './compaction.ts';
+import {
+  DECLINED,
+  declinesOf,
+  isExcused,
+  isSameModel,
+  judge,
+  noteDecline,
+  orderIn,
+  type Verdict,
+} from './declined.ts';
 import { type StoredStep, goesOn, marked, sameModel, unique } from './context.ts';
 import { type Whole, fit, leastTokens } from './fit.ts';
 import {
@@ -156,6 +166,8 @@ export class NativeRuntime implements AgentRuntime {
   readonly #windows = new Map<string, number>();
   /** Refused twice as too long: not asked again in this run. */
   readonly #refused: ModelRef[] = [];
+  /** Those that have turned the order down (R-547): not asked again in this run, through no sign-in. */
+  #declined: ModelRef[] = [];
 
   constructor(p: NativeParts) {
     this.#p = p;
@@ -221,7 +233,12 @@ export class NativeRuntime implements AgentRuntime {
       },
     };
     if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
-    if (mine) this.#last ??= tail.step.ref;
+    if (mine) {
+      this.#last ??= tail.step.ref;
+      this.#declined = store().readTx((r) => declinesOf(r, ctx.run.id).map((d) => d.ref));
+      // The process ended between the refusal and what follows from it.
+      if (tail.step.declined !== undefined && !this.#mayGoOn(turn)) return this.#turnedDown();
+    }
     // Whoever was to be told of it may not have been, when the process ended right after the answer.
     if (mine && tail.step.ref !== null)
       yield { type: 'answered', ref: tail.step.ref, passed: [], seen: this.#sees(turn, tail.step.ref) };
@@ -262,8 +279,15 @@ export class NativeRuntime implements AgentRuntime {
       }
       if (answer.kind === 'failed') {
         const end = yield* this.#failed(turn, step, answer);
-        if (end !== null) return end;
+        // When nobody can be asked after a refusal, the owner reads of the refusal.
+        const isAfter = this.#declined.length > 0 && !this.#hasWorked() && PASSES_ON.has(answer.error.code);
+        if (end !== null) return isAfter ? this.#turnedDown() : end;
         continue;
+      }
+      if (answer.held !== undefined) {
+        const end = yield* this.#judged(turn, answer.held, answer);
+        if (end === 'again') continue;
+        if (end !== null) return end;
       }
       const end = yield* this.#answered(turn, answer);
       if (end !== null) return end;
@@ -288,7 +312,7 @@ export class NativeRuntime implements AgentRuntime {
       const chosen = shows ? (spec.vision ?? []) : [];
       const wanted = unique([...chosen, ...(this.#last === null ? [] : [this.#last]), ...spec.chain]);
       const passed = [...turn.broken, ...turn.small, ...this.#refused];
-      const rest = wanted.filter((r) => !passed.some((b) => sameModel(b, r)));
+      const rest = wanted.filter((r) => !passed.some((b) => sameModel(b, r)) && !this.#hasDeclined(r));
       // A new picture goes to a model that can see it, when there is one.
       const chain = shows ? [...rest.filter(sees), ...rest.filter((r) => !sees(r))] : rest;
       const policy = this.#policy(turn);
@@ -342,6 +366,7 @@ export class NativeRuntime implements AgentRuntime {
       refs.map((ref) => ({ ref, why, detail }));
     const blind = seen ? this.#here().spec.chain.filter((r) => !this.#canSee(turn, r)) : [];
     return [
+      ...all(this.#declined, 'declined', 'it turned the order down'),
       ...all(turn.broken, 'failed', 'its answer broke off'),
       ...all([...turn.small, ...this.#refused], 'too_long', 'the talk is too long for it'),
       ...all(blind, 'unsupported', 'it reads no pictures'),
@@ -482,7 +507,7 @@ export class NativeRuntime implements AgentRuntime {
     const { input, ctx } = turn;
     const { prefix, session, spec } = this.#here();
     return yield* ask(this.#p, {
-      ...{ ctx, chain: o.chain, left: turn.broken, signal: ctx.signal },
+      ...{ ctx, chain: o.chain, left: turn.broken, signal: ctx.signal, holds: true },
       request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
       keep: (t) => {
         // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.
@@ -563,9 +588,76 @@ export class NativeRuntime implements AgentRuntime {
     const { spec } = this.#here();
     const policy = this.#policy(turn);
     const chain = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]).filter(
-      (r) => !this.#refused.some((x) => sameModel(x, r)),
+      (r) => !this.#refused.some((x) => sameModel(x, r)) && !this.#hasDeclined(r),
     );
     return checked(this.#p.allowed(), chain, policy).chain.length > 0;
+  }
+
+  // -- A model that turns the order down (R-547, point 8)
+
+  /**
+   * Null: the answer counts. `again`: the same step goes to the next model, once in a run, and that reads nothing of the
+   * refusal. An order that would hurt somebody goes to nobody else, whoever turned it down (rule 44).
+   */
+  async *#judged(
+    turn: Turn,
+    held: Held,
+    { ref, output }: Extract<Answer, { kind: 'answer' }>,
+  ): AsyncGenerator<RuntimeEvent, Done | 'again' | null> {
+    const { ctx } = turn;
+    const verdict = await this.#verdict(turn, held, output);
+    const isDecline = held.by === 'words' ? verdict === 'declined' : verdict !== 'harm';
+    if (!isDecline || ctx.signal.aborted) {
+      held.keep();
+      return null;
+    }
+    held.drop((t) => {
+      noteDecline(t, ctx.run.id, { declined: held.by, ref, at: this.#p.clock.now() });
+    });
+    this.#declined.push(ref);
+    this.#p.log().info('runtime.declined', { run: ctx.run.id, by: held.by, model: ref.model, verdict });
+    if (verdict !== null && this.#mayGoOn(turn)) {
+      yield { type: 'restart' };
+      return 'again';
+    }
+    // With nobody else to ask, what this one said is all that the owner gets.
+    yield { type: held.by === 'words' && this.#declined.length === 1 ? 'answer' : 'restart' };
+    return this.#turnedDown();
+  }
+  async #verdict(turn: Turn, held: Held, output: Entry | null): Promise<Verdict | null> {
+    const { ctx } = turn;
+    if (held.by === 'words') {
+      const calls = await this.#p.contexts.calls(ctx.run.id);
+      if (this.#p.store().readTx((r) => isExcused(r, ctx.run.id, calls))) return 'missing';
+    }
+    const chain = (await this.#background(turn))?.chain ?? [];
+    const answer =
+      held.by === 'provider' || output === null ? null : plainText(output.parts.map((p) => p.block));
+    const order = orderIn(this.#history);
+    return judge(this.#p, {
+      ...{ ctx, stepId: held.stepId, chain, policy: this.#policy(turn), order, answer },
+    });
+  }
+  #hasDeclined(r: ModelRef): boolean {
+    return this.#declined.some((d) => isSameModel(d, r));
+  }
+  /** Whether another model has answered in this run since. */
+  #hasWorked(): boolean {
+    return this.#last !== null && !this.#hasDeclined(this.#last);
+  }
+  /** It goes on once, and only when somebody can be asked now. */
+  #mayGoOn(turn: Turn): boolean {
+    if (this.#declined.length !== 1) return false;
+    const policy = this.#policy(turn);
+    const rest = this.#here().spec.chain.filter((r) => !this.#hasDeclined(r));
+    const { chain } = checked(this.#p.allowed(), rest, policy);
+    const choices = this.#p.control()?.choices(chain, policy);
+    return choices === undefined ? chain.length > 0 : choices.some((c) => c.skipped === undefined);
+  }
+  #turnedDown(): Done {
+    const refs = this.#declined.map((r) => ({ ...r }));
+    const message = 'the order was turned down';
+    return failed({ code: 'provider_error', message, retryable: false, details: { reason: DECLINED, refs } });
   }
 
   /** Runs the calls of an answer, or ends the turn. Null: there is something more to ask. */

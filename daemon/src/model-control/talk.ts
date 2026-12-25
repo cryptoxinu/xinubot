@@ -19,7 +19,7 @@ import type { FirstMessage, HandlerAnswer, HandlerContext } from '../runtime/tur
 import { type Tx, cardRecord } from '../store/index.ts';
 import { type Changes, cardChange } from './changes.ts';
 import { threadAt } from './check.ts';
-import { ROLE_WORDS, sameModel, sameRef } from './labels.ts';
+import { ROLE_WORDS, nameOf, sameModel, sameRef, signInNames } from './labels.ts';
 import { type Option, forCard, optionsFor } from './options.ts';
 import type { Places } from './places.ts';
 import { type Resolver, behind } from './resolver.ts';
@@ -366,6 +366,21 @@ export class ModelTalk {
     if (usable.length === 0) return this.#say(t, here, INFO, `${why} No other model may write it now.`);
     const title = `${why} Which model may write this instead?`;
     return this.pick(t, here, { role: 'write_out', scope: 'thread', options: usable, title });
+  }
+
+  /** One line that names who turned the order down, with the others that may be asked now (R-547). A helper's goes up. */
+  turnedDown(t: Tx, run: Here & { id: string; parentId?: string }, by: readonly ModelRef[]): void {
+    const control = this.#o.control();
+    if (run.parentId !== undefined || control === null) return;
+    const here: Here = { threadId: run.threadId, bot: run.bot, space: run.space, runId: run.id };
+    const policy = this.#policy(t, here);
+    const options = optionsFor(t, { ...this.#o, control }, 'talk', policy).filter(
+      (o) => o.not === undefined && !by.some((d) => sameModel(d, o.ref)),
+    );
+    const names = signInNames(t);
+    const said = `${by.map((r) => nameOf(r, names)).join(' and ')} turned this down.`;
+    if (options.length === 0) this.#say(t, here, INFO, `${said} No other model may be used here now.`);
+    else this.pick(t, here, { role: 'talk', scope: 'thread', options, title: `${said} Try with:` });
   }
 
   /** `{ action: 'set', ref }`, or `{ action: 'change_for_everyone', ref? }`: the yes when the card shows the change. */

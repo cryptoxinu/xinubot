@@ -278,5 +278,6 @@ const CODES: Record<Skipped['why'], ErrorCode> = {
     too_long: 'context_too_long',
     model: 'provider_error',
     failed: 'provider_error',
+    declined: 'provider_error',
   },
 };

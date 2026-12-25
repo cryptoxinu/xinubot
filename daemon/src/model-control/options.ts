@@ -3,6 +3,7 @@ import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { ContextPolicy, ModelControl, ModelRef, PlanRuntime, Skipped } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
+import { JUDGE } from '../runtime/declined.ts';
 import { reasonOf, sameModel, signInNames, timeWords } from './labels.ts';
 import type { Role } from './types.ts';
 
@@ -26,6 +27,7 @@ export function optionsFor(
   policy: ContextPolicy,
 ): Option[] {
   const names = signInNames(r);
+  const often = turnsDownOften(r, o.clock.now());
   const all = o.control.profiles().flatMap((p) =>
     o.control.models(p.profile).flatMap((m) => {
       const seesPictures = m.capabilities.includes('images');
@@ -45,12 +47,46 @@ export function optionsFor(
     return {
       ...facts,
       ref: isOneOfSeveral ? ref : model,
-      label: `${ref.model}${signIn}${skipped === undefined ? '' : ` ${reasonOf(skipped)}${back}`}`,
+      label: `${ref.model}${signIn}${skipped === undefined ? '' : ` ${reasonOf(skipped)}${back}`}${often(ref)}`,
       ...(skipped === undefined
         ? {}
         : { not: { why: skipped.why, ...(until === undefined ? {} : { until }) } }),
     };
   });
 }
+
+/** A model that has turned down more than this share of its orders says so where models are chosen (rule 46). */
+const OFTEN = 0.03;
+const FEWEST = 30;
+const DAYS = 30;
+/** An order is a run in which the model was asked for a step. What memory or the judge asks beside it is none. */
+function turnsDownOften(r: Reader, now: number): (ref: ModelRef) => string {
+  const since = now - DAYS * 24 * 60 * 60_000;
+  const key = (provider: unknown, model: unknown): string => JSON.stringify([provider, model]);
+  const by = (sql: string, ...more: string[]): Map<string, number> =>
+    new Map(
+      r
+        .prepare(sql)
+        .all([since, ...more])
+        .map((x) => [key(x['provider'], x['model']), Number(x['n'])]),
+    );
+  const declined = by(
+    `SELECT x.value ->> '$.ref.provider' AS provider, x.value ->> '$.ref.model' AS model, count(DISTINCT r.id) AS n
+     FROM runs r, json_each(r.stand_ins) x
+     WHERE r.stand_ins IS NOT NULL AND x.value ->> '$.declined' IS NOT NULL AND x.value ->> '$.at' >= ?
+     GROUP BY 1, 2`,
+  );
+  if (declined.size === 0) return () => '';
+  const orders = by(
+    `SELECT provider, model, count(DISTINCT run_id) AS n FROM usage
+     WHERE created_at >= ? AND step_id NOT LIKE 'memory:%' AND step_id NOT LIKE ? || '%' GROUP BY 1, 2`,
+    JUDGE,
+  );
+  return ({ provider, model }) => {
+    const [n, of] = [declined, orders].map((m) => m.get(key(provider, model)) ?? 0) as [number, number];
+    return of >= FEWEST && n / of > OFTEN ? `, turned down ${n} of the last ${of} orders` : '';
+  };
+}
+
 export const forCard = (all: readonly Option[]): PickerOption[] =>
   all.map(({ ref, label }) => ({ ref, label }));

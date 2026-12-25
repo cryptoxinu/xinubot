@@ -15,7 +15,8 @@ import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
 import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
-import type { Contexts, EndReason, StoredStep } from './context.ts';
+import type { Contexts, DeclinedBy, EndReason, StoredStep } from './context.ts';
+import { turnsDown } from './declined.ts';
 import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
 import { BudgetGate } from './budget-gate.ts';
 import { checked, contextPolicy } from './provider-check.ts';
@@ -47,6 +48,8 @@ export interface Question {
    */
   keep(t: Tx): { step: StoredStep; entries: Entry[] };
   request: Pick<ModelRequest, 'tools' | 'system' | 'maxOutputTokens'>;
+  /** An answer that may turn the order down is held, until the caller says what it is. */
+  holds?: true;
   signal: AbortSignal;
 }
 
@@ -60,6 +63,7 @@ export type Answer =
       size?: NonNullable<StoredStep['size']>;
       /** The entries before it that did not answer. */
       passed: Skipped[];
+      held?: Held;
     }
   | { kind: 'stopped'; output: Entry | null }
   | {
@@ -72,6 +76,19 @@ export type Answer =
       estimate: number;
     };
 
+/**
+ * An answer that may turn the order down. The step reads as unanswered until one of the two is called, so that after a
+ * crash between them the step is made again, and nobody reads a refusal that was never judged.
+ */
+export interface Held {
+  by: DeclinedBy;
+  stepId: string;
+  /** It counts as it is. */
+  keep(): void;
+  /** Its words are dropped. `also` runs in the same transaction. */
+  drop(also: (t: Tx) => void): void;
+}
+
 const gates = new WeakMap<Budget, BudgetGate>();
 function gateOf(ctx: RunContext, stepId: string): BudgetGate {
   let gate = gates.get(ctx.budget);
@@ -81,7 +98,8 @@ function gateOf(ctx: RunContext, stepId: string): BudgetGate {
   return gate;
 }
 
-const REFUSED = 'The model declined to answer this.';
+/** What the owner reads in the place of an answer that the provider ended as refused. */
+export const REFUSED = 'The model declined to answer this.';
 
 /** Puts an answer together from its pieces, in the order in which its blocks began. */
 class Pieces {
@@ -253,15 +271,29 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
       : (['text', 'tool_call', 'provider_state'] as const);
   const output = said(kinds);
   FAULT: fault('before_answer_commit');
-  close('done', { ref: end.ref, output, reason: end.reason, ...(size === undefined ? {} : { size }) });
+  const whole = { ref: end.ref, output, reason: end.reason, ...(size === undefined ? {} : { size }) };
+  const by = q.holds === true ? turnsDown(output, end.reason) : null;
+  close('done', by === null ? whole : {});
   FAULT: fault('after_answer_commit');
   const calls = callsOf(output).length;
   p.log().info('runtime.answer', {
     ...{ run: run.id, step: stepId, provider: end.ref.provider, model: end.ref.model },
     ...{ estimate, reported: size?.reported, calls, reason: end.reason },
   });
+  const swap = (more: Partial<StoredStep>, also?: (t: Tx) => void): void => {
+    const next = p.contexts.blob({ ...step, ...more }, p.labels.read(run.threadId).labels);
+    ctx.commit((t) => {
+      p.contexts.swap(t, stepId, blob, next);
+      also?.(t);
+    });
+    blob = next.sha256;
+  };
+  const held = (kind: DeclinedBy): Held => ({
+    ...{ by: kind, stepId, keep: () => swap(whole), drop: (also) => swap({ declined: kind }, also) },
+  });
   return {
     ...{ kind: 'answer', ref: end.ref, output, reason: end.reason, passed: end.passed },
     ...(size === undefined ? {} : { size }),
+    ...(by === null ? {} : { held: held(by) }),
   };
 }

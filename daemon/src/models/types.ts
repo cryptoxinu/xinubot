@@ -142,7 +142,7 @@ export interface Skipped {
   /**
    * `limit` is one that would go around the limit of an entry before it (R-148); `left_out` comes from the part that
    * orders the chain; `too_long` is a request that does not fit into the
-   * window of this model; `failed` is a request that went wrong.
+   * window of this model; `failed` is a request that went wrong; `declined` is one that has turned the order down.
    */
   why:
     | 'policy'
@@ -156,7 +156,8 @@ export interface Skipped {
     | 'unsupported'
     | 'too_long'
     | 'model'
-    | 'failed';
+    | 'failed'
+    | 'declined';
   detail: string;
   /** When it may be asked again. */
   until?: number;
