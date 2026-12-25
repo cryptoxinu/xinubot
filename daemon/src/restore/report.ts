@@ -1,10 +1,11 @@
 import type { Check } from '../backup/service.ts';
 import type { Reader } from '../engine/rows.ts';
 import { epochOf } from '../gateway/meta.ts';
-import { metaOf } from '../backup/claim.ts';
+import { metaOf, putMeta } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import type { Replayed } from '../ledger/port.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
+import type { Tx } from '../store/index.ts';
 import type { Found, Journal } from './journal.ts';
 import { didIn } from './restored.ts';
 
@@ -62,4 +63,15 @@ export function reportOf(
       .filter((i) => i.trust === 'lapsed')
       .map((i) => i.id),
   };
+}
+
+/** What `restore/report.json` says, once more. */
+const REPORT = 'restore_report';
+export const noteReport = (t: Tx, report: RestoreReport, now: number): void =>
+  putMeta(t, REPORT, JSON.stringify(report), now);
+/** Null also for one of another epoch, as a set may hold the report of a restore before it. */
+export function reportIn(r: Reader): RestoreReport | null {
+  const text = metaOf(r, REPORT);
+  const report = text === null ? null : (JSON.parse(text) as RestoreReport);
+  return report?.epoch === epochOf(r) ? report : null;
 }

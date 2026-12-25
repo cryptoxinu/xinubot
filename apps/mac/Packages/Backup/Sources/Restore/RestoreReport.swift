@@ -1,0 +1,100 @@
+import Foundation
+import XinuProtocol
+
+/// What `daemon.restore_status` says. It holds ids and numbers, and no text of the owner's.
+struct RestoreStatus: Decodable, Equatable {
+  let report: RestoreReport?
+}
+
+public struct RestoreReport: Decodable, Sendable, Equatable {
+  let kind: String
+  let setAt: Int
+  let epoch: Int
+  let ledgerCopy: String
+  let remaining: [String]
+  let unresolved: [String]
+  let lost: [String]?
+  /// The backup itself says that it has none of these.
+  let lostBefore: [String]?
+  let devicesRevoked: Int
+  let olderThanPurges: Int
+  let unconfirmed: [String]
+  let grantsSuspended: [String]
+  let automationsHeld: Int
+  let accountsToSignIn: [String]
+  let settingsToSign: [String]
+  let resumedAt: Int?
+
+  /// One line for each thing that is not as it was, what matters most first.
+  struct Line: Equatable, Identifiable {
+    let symbol: String
+    let text: String
+    var id: String { text }
+  }
+
+  var lines: [Line] {
+    var lines: [Line] = []
+    let add = { (symbol: String, text: String?) in
+      if let text { lines.append(Line(symbol: symbol, text: text)) }
+    }
+    if ledgerCopy != "ok" {
+      add(
+        "exclamationmark.triangle",
+        "The list of what you deleted is missing. Your devices bring it back when they pair again. Until each has, or "
+          + "you revoked it, Xinu Bot stays paused.")
+    }
+    add(
+      "envelope",
+      Self.count(unconfirmed.count, "message", "messages") {
+        "\($0) may have gone out. Look before you send again."
+      })
+    add(
+      "envelope",
+      Self.count(unresolved.count, "message", "messages") { "\($0) you deleted may have gone out." }
+    )
+    add(
+      "doc.text",
+      Self.count(remaining.count, "file", "files") { "\($0) may still hold something you deleted." }
+    )
+    add(
+      "photo.badge.exclamationmark",
+      Self.count(lost?.count ?? 0, "file", "files") {
+        "\($0) did not come back: the backup of it was damaged."
+      })
+    add(
+      "photo.badge.exclamationmark",
+      Self.count(lostBefore?.count ?? 0, "file was", "files were") {
+        "\($0) lost before this backup was made."
+      })
+    if olderThanPurges > 0 {
+      add(
+        "clock",
+        "This backup is older than something you deleted. It was deleted again, but a copy inside other text can be back."
+      )
+    }
+    add(
+      "iphone",
+      Self.count(devicesRevoked, "device needs to be paired", "devices need to be paired") {
+        "\($0) again, your iPhone first."
+      })
+    add(
+      "link",
+      Self.count(accountsToSignIn.count, "connection asks", "connections ask") {
+        "\($0) you to sign in."
+      })
+    add(
+      "repeat",
+      Self.count(
+        automationsHeld + grantsSuspended.count + settingsToSign.count, "thing waits", "things wait"
+      ) {
+        "\($0) for your signature: routines, permissions and settings."
+      })
+    return lines
+  }
+
+  private static func count(
+    _ n: Int, _ one: String, _ many: String, _ sentence: (String) -> String
+  ) -> String? {
+    n == 0 ? nil : sentence("\(n) \(n == 1 ? one : many)")
+  }
+}

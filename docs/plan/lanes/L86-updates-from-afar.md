@@ -65,6 +65,7 @@ itself (SEC-291) and takes nothing else as leave to install.
 | 2 | **Start.** The owner signs `release` for one version, commit and digest in either app. The helper verifies the download as L33's rule 4 says and refuses anything else, with an audit row and a security alert. |
 | 3 | **Install.** L33's rule 5, in order: pause, wait for dispatches, `BackupService.run('pre_update')`, the local snapshot, move the current app to `previous/`, install, start, migrate, compare the grants. Every device was told `host.restarting` with a time (L85b, rule 15). |
 | 4 | **Good** is L33's rule 6: the daemon serves within 3 seconds after migration, the helper answers, the health check passes. The earlier state returns, paused or not. |
+| 4a | **A restore is no bad build** (entry 688). While a restore is under way or has stopped, `HostCore.mayChangeBuild` is false: no update begins, no build is judged and none is put in place, whatever the daemon does meanwhile. A daemon that waits for a word of the owner is `waitsForOwner` and not `down`. An update moves folders and builds inside `HostCore.whileStopped` alone, so that nothing starts a daemon beside it. |
 | 5 | **Not good in 2 minutes, schema unchanged:** the helper puts the previous build back by itself, starts it, and the event `went_back` says so with the reason. This is the one change to L33's rule 7, and it holds only when no migration ran. |
 | 6 | **Not good, schema changed:** the helper starts nothing new and keeps a small listener of the previous build's helper that answers `GET /update` and `POST /update/back` only. The app offers "Go back to [version]" with what is lost since the snapshot. The owner's signature of kind `rollback` then runs L33's rule 8 with the approval key in place of local authentication at the Mac; the report is accepted in the app. |
 | 7 | **Power lost midway** leaves a journal; at the next start the helper finishes the step or goes back, as rules 5 and 6 say. |
@@ -90,6 +91,7 @@ proto/schema/ (the names of 13.17)   daemon/test/update/
 | `update.good`, `update.back_auto` | integration, macOS | A good build returns to the earlier state. One that does not start and one that fails its health check, schema unchanged: the previous build serves within 5 minutes with no input (ST-221) |
 | `update.back_signed` | integration, macOS | Schema changed: nothing switches by itself; the listener answers two routes only; the signed way back keeps keys, devices and accounts and starts paused |
 | `update.power` | integration | A kill at each step of rule 3: finished or back, never half |
+| `restore.is_no_bad_build` (there already, from L34: `HostCoreTests.aStoppedRestoreIsNoBadBuild`) | Swift | Rule 4a. This lane adds the same with an update that watches a new build |
 | `versions.matrix` | integration | Every pair of app and daemon within and outside the range: works, or the page, the mirror, the outbox and Stop; no weaker check for an older app (ST-220) |
 | `journey.OJ17` | journey | The hermetic part of section 4.27 |
 

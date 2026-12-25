@@ -10,7 +10,7 @@ final class Scratch: Sendable {
   let url: URL
   init() throws {
     // Short, as the path of a socket has room for 103 bytes.
-    let made = FileManager.default.temporaryDirectory.appending(
+    let made = URL.forTests.appending(
       path: "xt-\(UUID().uuidString.suffix(12))")
     try FileManager.default.createDirectory(at: made, withIntermediateDirectories: true)
     url = made.resolvingSymlinksInPath()
