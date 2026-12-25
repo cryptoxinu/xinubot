@@ -1,0 +1,244 @@
+import Foundation
+import Testing
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuSigning
+import XinuStore
+import XinuVerify
+
+@testable import XinuSync
+
+/// The daemon came back from a backup, on this Mac or on a new one, with a key of its own.
+@MainActor @Suite("successor") struct RestoredMacTests {
+  let mac = FakeDaemon(host: "a.example.net")
+  let new = FakeDaemon(host: "b.example.net")
+  let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+
+  private func clean() { try? FileManager.default.removeItem(at: folder) }
+
+  /// Paired with the first Mac, which has the secret, and with things that it never took.
+  private func pairedWithWork(_ folder: URL? = nil) async throws -> (Phone, Workspace) {
+    if await mac.threads.isEmpty { await mac.add(thread: plainThread()) }
+    let phone = Phone([mac, new], folder: folder ?? self.folder)
+    await phone.client.start()
+    let workspace = try await phone.pair(.first, mac)
+    try await eventually("the talk is here") {
+      try await workspace.store.thread(thread, limit: 1).thread != nil
+    }
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    await mac.turn { $0.unreachable = .hostSilent }
+    try await workspace.say("canary words")
+    await workspace.ownerState.type(unsent("canary draft"), in: thread)
+    return (phone, workspace)
+  }
+
+  private func scan(_ mac: FakeDaemon, _ phone: Phone) async throws -> Pairing {
+    phone.client.beginPairing(.newKeys)
+    let pairing = try #require(phone.client.pairing)
+    await pairing.scanned(mac.qr, deviceName: "Test phone")
+    return pairing
+  }
+
+  @Test("the secret goes to the Mac once, and stays the same")
+  func once() async throws {
+    defer { clean() }
+    let phone = Phone([mac], folder: folder)
+    await phone.client.start()
+    let workspace = try await phone.pair(.first, mac)
+    try await eventually("it is given") { phone.identity?.gaveSecret == true }
+    let keys = try #require(phone.identity).keys
+    let secret = base64url(phone.vault.continuitySecret(keys))
+    #expect(await mac.secrets == [workspace.deviceId: secret])
+    await workspace.pauseSync()
+    await workspace.resumeSync()
+    try await eventually("live again") { workspace.link.isLive }
+    await workspace.close()
+    let again = phone.relaunched()
+    await again.client.start()
+    guard case .open(let second) = again.client.phase else {
+      Issue.record("not open")
+      return
+    }
+    try await eventually("live") { second.link.isLive }
+    #expect(await mac.seen.count { $0.path == "/devices/continuity" } == 1)
+    await second.close()
+  }
+
+  @Test("the restored Mac takes the phone back: same device key, new approval key, nothing lost")
+  func back() async throws {
+    defer { clean() }
+    let (phone, workspace) = try await pairedWithWork()
+    let (before, old) = (try #require(phone.identity), workspace.deviceId)
+    let signPub = try phone.vault.signers(before.keys).device.publicKey
+    let approvePub = try phone.vault.signers(before.keys).approval?.publicKey
+    let link = try await workspace.store.link()
+    await new.restore(from: mac.backup)
+    let pairing = try await scan(new, phone)
+    guard case .match = pairing.step else {
+      Issue.record("no digits: \(pairing.step)")
+      return
+    }
+    #expect(pairing.reason == .afterRestore)
+    #expect(phone.identity == before, "nothing counts before both answers")
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done)
+    guard case .open(let second) = phone.client.phase else {
+      Issue.record("not open: \(phone.client.phase)")
+      return
+    }
+    try await eventually("live") { second.link.isLive }
+
+    let now = try #require(phone.identity)
+    #expect(now.daemonPub == new.publicKey && now.isBound && now.deviceId != old)
+    let signers = try phone.vault.signers(now.keys)
+    #expect(signers.device.publicKey == signPub)
+    #expect(signers.approval != nil && signers.approval?.publicKey != approvePub)
+    #expect(phone.vault.state.withLock { Array($0.device.keys) } == [now.keys])
+    #expect(await new.rePairs == [RePair(deviceId: old, epoch: link.epoch)])
+    #expect(await new.ledgers.count == 1, "what was removed is told before anything is read")
+
+    let waiting = try await second.store.outbox()
+    #expect(waiting.map(\.state) == [.held])
+    #expect(waiting.first?.blocks.isEmpty == false)
+    #expect(try await second.store.composer(thread).text.text == "canary draft")
+    #expect(try await second.store.thread(thread, limit: 1).thread?.title == "Plans")
+    for request in await new.seen {
+      #expect(!String(decoding: request.body, as: UTF8.self).contains("canary words"))
+      #expect(!request.path.contains("revoke"))
+    }
+    let stores = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+    #expect(stores == [now.pairing])
+
+    try await second.store.resend(try #require(waiting.first).id, at: Date().millis)
+    await second.engine.flush()
+    try await eventually("it goes when the owner says so") {
+      await new.messages.contains { $0.clientOpId == waiting.first?.id }
+    }
+    try await eventually("the new Mac has a secret of its own") {
+      await new.secrets[now.deviceId] != nil
+    }
+    #expect(await new.secrets[now.deviceId] != mac.secrets[old])
+    await second.close()
+  }
+
+  /// Which Mac answers, and why its proof is none.
+  enum Stranger: CaseIterable { case noBackup, forged, replayed, tooOldToKnow, limitedToPairing }
+
+  @Test("a Mac without the proof hears nothing of the phone", arguments: Stranger.allCases)
+  func strangers(_ which: Stranger) async throws {
+    defer { clean() }
+    let (phone, workspace) = try await pairedWithWork()
+    let before = phone.identity
+    if which != .noBackup { await new.restore(from: mac.backup) }
+    let refused: ErrorCode? =
+      switch which {
+      case .tooOldToKnow: .unsupported
+      case .limitedToPairing: .unauthenticated
+      case .replayed, .forged, .noBackup: nil
+      }
+    await new.turn {
+      $0.forgesProofs = which == .forged || which == .replayed
+      if let refused {
+        $0.refusals["/pair/successor"] = ErrorBody(code: refused, message: "", retryable: false)
+      }
+    }
+    let pairing = try await scan(new, phone)
+    #expect(pairing.step == .failed(.notTheSameMac))
+    let heard = await new.seen
+    #expect(heard.map(\.path) == ["/pair/successor"])
+    let own = try phone.vault.signers(try #require(before).keys).device
+    for request in heard {
+      let body = String(decoding: request.body, as: UTF8.self)
+      #expect(request.device.isEmpty)
+      #expect(!body.contains(own.publicKey) && !body.contains(workspace.deviceId))
+    }
+    #expect(phone.identity == before)
+    #expect(phone.vault.state.withLock { $0.device.count } == 1)
+    #expect(try await workspace.store.outbox().map(\.state) == [.queued])
+    await workspace.close()
+  }
+
+  @Test("before a Mac has the secret, no other one hears even a greeting")
+  func noSecretYet() async throws {
+    defer { clean() }
+    let phone = Phone([mac, new], folder: folder)
+    await mac.turn {
+      $0.refusals["/devices/continuity"] = ErrorBody(
+        code: .unsupported, message: "", retryable: false)
+    }
+    await phone.client.start()
+    let workspace = try await phone.pair(.first, mac)
+    try await eventually("it was offered") {
+      await mac.seen.contains { $0.path == "/devices/continuity" }
+    }
+    #expect(phone.identity?.gaveSecret == nil)
+    let pairing = try await scan(new, phone)
+    #expect(pairing.step == .failed(.notTheSameMac))
+    #expect(await new.greetings == 0)
+    #expect(await new.seen.isEmpty)
+    await workspace.close()
+  }
+
+  @Test("a no after the proof changes nothing")
+  func declined() async throws {
+    defer { clean() }
+    let (phone, workspace) = try await pairedWithWork()
+    let before = phone.identity
+    await new.restore(from: mac.backup)
+    let pairing = try await scan(new, phone)
+    await pairing.answer(match: false)
+    #expect(pairing.step == .failed(.declined))
+    #expect(phone.identity == before)
+    #expect(phone.vault.state.withLock { Array($0.device.keys) } == [before?.keys])
+    #expect(try await workspace.store.outbox().map(\.state) == [.queued])
+    await workspace.close()
+  }
+
+  /// The app is ended before each write in turn. At the next start it belongs to one of the two Macs, whole, and what
+  /// the owner wrote is there.
+  @Test("an end at any step leaves one whole pairing")
+  func ends() async throws {
+    var isWhole = false
+    var steps = -1
+    while !isWhole {
+      steps += 1
+      let (mac, new) = (FakeDaemon(host: "a.example.net"), FakeDaemon(host: "b.example.net"))
+      let folder = folder.appending(path: "\(steps)")
+      defer { clean() }
+      await mac.add(thread: plainThread())
+      let phone = Phone([mac, new], folder: folder)
+      await phone.client.start()
+      let first = try await phone.pair(.first, mac)
+      try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+      await mac.turn {
+        $0.refusals["/threads"] = ErrorBody(code: .conflict, message: "", retryable: false)
+      }
+      try await first.say("canary words")
+      await new.restore(from: mac.backup)
+      phone.end.after(steps)
+      let pairing = try await scan(new, phone)
+      await pairing.answer(match: true)
+      isWhole = !phone.end.came
+      if case .open(let workspace) = phone.client.phase { await workspace.close() }
+      let again = phone.relaunched()
+      await again.client.start()
+      guard case .open(let workspace) = again.client.phase else {
+        Issue.record("no pairing after step \(steps): \(phone.end.log)")
+        return
+      }
+      try await eventually("live after step \(steps)") { workspace.link.isLive }
+      let isNew = again.identity?.daemonPub == new.publicKey
+      #expect(isNew || !isWhole)
+      #expect(workspace.canApprove)
+      #expect(again.vault.state.withLock { Array($0.device.keys) } == [again.identity?.keys])
+      let words = try await workspace.store.outbox()
+      #expect(words.count == 1, "after step \(steps)")
+      #expect(!isNew || words.first?.state == .held, "after step \(steps)")
+      #expect(await !new.seen.contains { $0.path.hasSuffix("/messages") })
+      #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
+      await workspace.close()
+    }
+    #expect(steps > 5)
+  }
+}

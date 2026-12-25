@@ -61,6 +61,12 @@ public protocol KeyVault: Sendable {
   func makeLinkKey(_ ref: KeyRef) throws -> String
   /// Nil when there is none.
   func linkSecret(_ ref: KeyRef) throws -> Data?
+  /// The 32 bytes by which this device will know its daemon again after a restore. They are made when they are first
+  /// asked for, and only the daemon of this pairing is ever told.
+  func continuitySecret(_ ref: KeyRef) throws -> Data
+  /// Copies what stays with this device when its daemon comes back from a backup under a key of its own: the key that
+  /// signs requests. It comes before any new key of `to`, and what is named `from` is left alone.
+  func carry(from: KeyRef, to: KeyRef) throws
   /// `approval` is nil when there is none or when it is dead.
   func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
   func destroy(_ ref: KeyRef) throws

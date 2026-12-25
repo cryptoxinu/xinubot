@@ -69,6 +69,11 @@ public final class Client {
         }
         phase = .locked
         await unlock()
+      case .moving(_, let identity):
+        // What the device keeps is moved when it is opened, and until then the record says so.
+        try? platform.keys.destroy(allBut: identity.keys)
+        phase = .locked
+        await unlock()
       case .wiping(_, let revoked): await remove(revoked)
       // A first pairing that was cut off may have left keys. Nothing else may be here without a pairing either.
       case .unpaired, nil: await remove(false)
@@ -90,18 +95,25 @@ public final class Client {
   }
 
   private func openWorkspace(former: DeviceId? = nil) async throws {
-    guard let identity = try identities.identity(), identity.isBound else {
-      throw KeyVaultError.noKeys
-    }
+    let record = try identities.load()
+    guard let identity = record?.identity, identity.isBound else { throw KeyVaultError.noKeys }
     // Without a way what is here can still be read, and the owner is asked to pair again.
     let secret = try? platform.keys.linkSecret(identity.keys)
     let transport = transport(identity.place, secret) ?? NoWay()
-    let store = try Store(platform.mirror.open(identity.pairing), of: identity.pairing)
+    var move: Store.Move?
+    if case .moving(let before, _) = record {
+      try platform.mirror.move(before.pairing, to: identity.pairing)
+      move = Store.Move(from: before.pairing, device: identity.deviceId, epoch: identity.epoch)
+    }
+    let store = try Store(
+      platform.mirror.open(identity.pairing), of: identity.pairing, moving: move)
+    if move != nil { try identities.save(.paired(identity)) }
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, transport: transport, clock: clock,
       now: now, onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
-      onRevoked: { [weak self] in await self?.revoked(identity.keys) })
+      onRevoked: { [weak self] in await self?.revoked(identity.keys) },
+      onSecret: { [weak self] in await self?.gaveSecret(identity.keys) })
     // A wipe may have begun while the store was opened.
     guard isPresent(identity.keys) else {
       await workspace.close()
@@ -198,9 +210,11 @@ public final class Client {
     switch try identities.load() {
     case .unpaired, nil: try identities.save(.unpaired(to: keys))
     case .paired(let identity), .refreshing(let identity, _):
-      guard identity.pairing == keys.pairing else { throw PairingFailure.alreadyPaired }
+      guard identity.pairing == keys.pairing || pairing.reason == .afterRestore else {
+        throw PairingFailure.alreadyPaired
+      }
       try identities.save(.refreshing(identity, to: keys))
-    case .wiping: throw PairingFailure.alreadyPaired
+    case .moving, .wiping: throw PairingFailure.alreadyPaired
     }
   }
 
@@ -224,11 +238,17 @@ public final class Client {
   /// after it the next opening does what is left, also when the app was ended in between.
   private func accept(_ identity: Identity, from pairing: Pairing) async throws {
     let present = try identities.load()
-    guard self.pairing === pairing, follows(identity, present) else {
+    guard self.pairing === pairing, follows(identity, present, pairing.reason) else {
       throw PairingFailure.declined
     }
-    let former = present?.identity?.deviceId
-    try identities.save(.paired(identity))
+    var former = present?.identity?.deviceId
+    if pairing.reason == .afterRestore, let before = present?.identity {
+      try identities.save(.moving(from: before, to: identity))
+      // The daemon knows by `rePair` which device this was. There is nothing left of it to revoke.
+      former = nil
+    } else {
+      try identities.save(.paired(identity))
+    }
     wasRevoked = false
     // An old key that stays belongs to a device that is about to be revoked. The next start tries again.
     try? platform.keys.destroy(allBut: identity.keys)
@@ -239,13 +259,17 @@ public final class Client {
     self.pairing = nil
   }
 
-  /// Only the keys that the record announced can become the present ones, and only for the same daemon.
-  private func follows(_ identity: Identity, _ present: PairingRecord?) -> Bool {
+  /// Only the keys that the record announced can become the present ones, and only for the same daemon, or for the one
+  /// that proved to be its successor.
+  private func follows(
+    _ identity: Identity, _ present: PairingRecord?, _ reason: PairingReason
+  ) -> Bool {
     switch present {
     case .unpaired(let keys): keys == identity.keys && identity.isBound
     case .refreshing(let old, let keys):
-      keys == identity.keys && old.daemonPub == identity.daemonPub
-    case .paired, .wiping, nil: false
+      keys == identity.keys && identity.isBound
+        && (old.daemonPub == identity.daemonPub || reason == .afterRestore)
+    case .paired, .moving, .wiping, nil: false
     }
   }
 
@@ -253,10 +277,16 @@ public final class Client {
   private func isPresent(_ keys: KeyRef) -> Bool { (try? identities.identity())?.keys == keys }
 
   private func epochChanged(_ epoch: Int, for keys: KeyRef) {
+    // The snapshot names the epoch again, so a write that fails is made up for at the next one.
+    note(keys) { $0.epoch = epoch }
+  }
+
+  private func gaveSecret(_ keys: KeyRef) { note(keys) { $0.gaveSecret = true } }
+
+  private func note(_ keys: KeyRef, _ change: (inout Identity) -> Void) {
     guard isPresent(keys), let record = try? identities.load(), var identity = record.identity
     else { return }
-    identity.epoch = epoch
-    // The snapshot names the epoch again, so a write that fails is made up for at the next one.
+    change(&identity)
     try? identities.save(record.with(identity))
   }
 
