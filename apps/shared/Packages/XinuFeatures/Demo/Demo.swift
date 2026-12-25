@@ -174,7 +174,9 @@
     init(inner: any MirrorVault) { self.inner = inner }
     var persistent: Bool { inner.persistent }
     func open(_ pairing: PairingId) throws -> StoreLocation { try inner.open(pairing) }
-    func move(_ pairing: PairingId, to other: PairingId) throws { try inner.move(pairing, to: other) }
+    func move(_ pairing: PairingId, to other: PairingId) throws {
+      try inner.move(pairing, to: other)
+    }
     func lock() { inner.lock() }
     func destroy() throws {
       let isFirst = tries.withLock {

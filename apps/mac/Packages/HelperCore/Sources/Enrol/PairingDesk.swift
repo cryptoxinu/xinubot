@@ -104,7 +104,8 @@ public actor PairingDesk {
   private func text(of begun: PairingBegun, _ link: LinkPlace?) throws -> String {
     let own = base64url(try secrets.identity().publicKey.x963Representation)
     var text: JSONObject = [
-      "v": .integer(1), "code": .string(begun.code), "daemonKeyHash": .string(daemonKeyHash(of: own)),
+      "v": .integer(1), "code": .string(begun.code),
+      "daemonKeyHash": .string(daemonKeyHash(of: own)),
     ]
     if let link {
       text["link"] = try jsonValue(link)
