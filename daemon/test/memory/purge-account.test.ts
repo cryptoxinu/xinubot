@@ -157,7 +157,7 @@ test('purge.account: neither a recall nor a search of old talks finds it, and no
   assert.match(await found(), /quokkatown/);
   await forgetAll(x);
   assert.doesNotMatch(await found(), /quokkatown/);
-  const { items } = await x.port('purger').card([FROM]);
+  const { items } = await x.port('purger').card([FROM], DEVICE);
   assert.deepEqual(
     items.map((i) => i.ref),
     [FROM],
@@ -204,6 +204,6 @@ test('purge.account: a run that still works with it is stopped, and another acco
   await stopped;
   assert.deepEqual(columnsWith(x), []);
   assert.equal(x.count("SELECT count(*) FROM messages WHERE instr(blocks, 'The pottery opens.') > 0"), 1);
-  const { items } = await x.port('purger').card([`from:${OTHER}`]);
+  const { items } = await x.port('purger').card([`from:${OTHER}`], DEVICE);
   assert.ok(items.some((i) => i.preview === 'The pottery opens.'));
 });
