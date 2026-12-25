@@ -1,6 +1,7 @@
 import { visible } from '../../policy/odd-characters.ts';
 import type { Folder } from '../paths/folders.ts';
 import { isIn } from '../paths/guard.ts';
+import type { MadeFolder } from './kept-places.ts';
 
 export type State = 'kept' | 'written' | 'crossed' | 'undo' | 'undone' | 'left';
 /** Why a file is not back yet, or was left as it is. */
@@ -13,6 +14,8 @@ export interface Row {
   path: string;
   /** Of a move. */
   movedTo: string | null;
+  /** Of a move, and of what came out of a workspace: the folders made for it, the innermost first. */
+  madeFolders: readonly MadeFolder[];
   /** Of what went to the Trash: the size of the copy that is kept. */
   bytes: number;
   temporary: string | null;
@@ -140,6 +143,7 @@ export function backText(rows: readonly Row[], p: WordParts): string {
   const undone = rows.filter((r) => r.state === 'undone' && !others.has(r.path));
   // Where it had been moved to is no place of it any more.
   const back = undone.filter((r) => !undone.some((m) => m.movedTo !== null && isIn(r.path, m.movedTo)));
+  const trashed = back.filter((r) => r.kind === 'trash');
   const because = (what: string, some: readonly Row[]): string[] =>
     [...new Set(some.map((r) => r.why ?? 'failed'))].map((why) => {
       const its = some.filter((r) => (r.why ?? 'failed') === why);
@@ -147,7 +151,8 @@ export function backText(rows: readonly Row[], p: WordParts): string {
     });
   return [
     ...(back.length === 0 ? [] : [`As before: ${names(back, p)}.`]),
-    ...(back.some((r) => r.kind === 'trash') ? ['What is in the Trash stays there too.'] : []),
+    // Undo puts a copy back: macOS keeps the Trash closed to a program without a right to the whole disk.
+    ...(trashed.length === 0 ? [] : [`Still in the Trash as well: ${names(trashed, p)}.`]),
     ...because('Left as it is', left),
     ...because('Not back yet', waits),
     ...(waits.length === 0 ? [] : [AGAIN]),

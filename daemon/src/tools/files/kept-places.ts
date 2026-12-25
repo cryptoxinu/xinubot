@@ -1,7 +1,8 @@
-import { constants, lstatSync } from 'node:fs';
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { constants, lstatSync, mkdirSync } from 'node:fs';
+import { cp, mkdir, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { XinuError, diskError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
 import { isIn } from '../paths/guard.ts';
 import type { Row, State, Why } from './kept-words.ts';
 import { moveTo } from './move.ts';
@@ -12,6 +13,37 @@ import { treeDigest } from './tree.ts';
 type Became = Pick<Row, 'state' | 'why'>;
 
 export const isThere = (real: string): boolean => lstatSync(real, { throwIfNoEntry: false }) !== undefined;
+
+/** A folder that a move made for what it brings. The number tells it from another one of the same name. */
+export interface MadeFolder {
+  path: string;
+  ino: string;
+}
+const inodeOf = (path: string): string | undefined =>
+  lstatSync(path, { bigint: true, throwIfNoEntry: false })?.ino.toString();
+
+/** Makes a folder with those above it, and says which of them were not there, the innermost first. */
+export function makeFolders(path: string): MadeFolder[] {
+  const first = mkdirSync(path, { recursive: true, mode: 0o700 });
+  const made: MadeFolder[] = [];
+  for (let at = path; first !== undefined && isIn(at, first); at = dirname(at))
+    made.push({ path: at, ino: inodeOf(at) ?? '' });
+  return made;
+}
+
+/** Takes away those that are still the same and empty. A folder that stays for any reason does no harm. */
+export async function removeMade(folders: readonly MadeFolder[], log: Logger): Promise<void> {
+  for (const { path, ino } of folders) {
+    if (inodeOf(path) !== ino) return;
+    try {
+      await rmdir(path);
+    } catch (e) {
+      const { code } = e as { code?: unknown };
+      if (code !== 'ENOTEMPTY' && code !== 'EEXIST') log.error('files.made_folder', e, {});
+      return;
+    }
+  }
+}
 
 /** Whether two rows are about the same file or folder, or one about something in that of the other. */
 export function touchesSame(a: Row, b: Row): boolean {

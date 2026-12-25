@@ -28,7 +28,15 @@ import {
   ofLastRun,
   withoutVersions,
 } from './kept-words.ts';
-import { isThere, keepCopy, placeState, putPlaceBack, touchesSame } from './kept-places.ts';
+import {
+  type MadeFolder,
+  isThere,
+  keepCopy,
+  placeState,
+  putPlaceBack,
+  removeMade,
+  touchesSame,
+} from './kept-places.ts';
 import { type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
 import type { ToTrash } from './trash.ts';
 
@@ -72,6 +80,8 @@ export interface Placing {
   tree: string;
   /** Of `trash`: what a copy of it takes. */
   bytes?: number;
+  /** The folders that were made for it. Undo takes them away again when they are empty. */
+  madeFolders?: readonly MadeFolder[];
 }
 const rowOf = (r: Record<string, unknown>): Row => ({
   ...{ id: Number(r['id']), runId: String(r['run_id']), folderId: String(r['folder_id']) },
@@ -80,6 +90,7 @@ const rowOf = (r: Record<string, unknown>): Row => ({
   ...{ oldBlob: r['old_blob'] as string | null, newDigest: String(r['new_digest']) },
   ...{ cardId: r['card_id'] as string | null, state: r['state'] as State, why: r['why'] as Why | null },
   ...{ askedAt: r['asked_at'] as number | null, backCard: r['back_card'] as string | null },
+  madeFolders: JSON.parse(String(r['made_folders'])) as MadeFolder[],
   createdAt: Number(r['created_at']),
 });
 /** What Undo can still take back. */
@@ -182,12 +193,13 @@ export class KeptFiles {
       const now = this.#p.clock.now();
       const made = t
         .prepare(
-          `INSERT INTO kept_files (run_id, folder_id, kind, path, moved_to, new_digest, bytes, not_after, state, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
+          `INSERT INTO kept_files (run_id, folder_id, kind, path, moved_to, new_digest, bytes, made_folders, not_after, state,
+             created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
         )
         .get([
           ...[c.runId, c.folderId, c.kind, c.path, c.movedTo ?? null, c.tree, c.bytes ?? 0],
-          ...[now + KEPT_DAYS * DAY_MS, now],
+          ...[JSON.stringify(c.madeFolders ?? []), now + KEPT_DAYS * DAY_MS, now],
         ]);
       if (made === undefined) throw new XinuError('tool_failed', 'what is needed for Undo could not be kept');
       return rowOf(made);
@@ -291,6 +303,7 @@ export class KeptFiles {
           if (state === null) this.#drop(t, row);
           else this.#tell(t, row, state);
         });
+        if (state === null) await removeMade(row.madeFolders, this.#p.log);
         return;
       }
       await this.#clear(row, { ours: row.newDigest, old: row.oldBlob });
@@ -518,9 +531,10 @@ export class KeptFiles {
       if (row.kind !== 'change') {
         const why = this.#closed(row);
         at = 'writing';
-        return why === null
-          ? await putPlaceBack(row, { kept: this.#p.folder, toTrash: this.#p.toTrash })
-          : waits(why);
+        if (why !== null) return waits(why);
+        const became = await putPlaceBack(row, { kept: this.#p.folder, toTrash: this.#p.toTrash });
+        if (became.state === 'undone') await removeMade(row.madeFolders, this.#p.log);
+        return became;
       }
       const old = row.oldBlob;
       if (row.temporary !== null && old !== null) await this.#clear(row, { ours: old, old: row.newDigest });

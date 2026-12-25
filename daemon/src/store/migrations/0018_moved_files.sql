@@ -14,6 +14,8 @@ CREATE TABLE kept_new (
   old_blob TEXT,
   -- Of a change the bytes that were written; else the digest of everything that was moved, as `tree.ts` makes it.
   new_digest TEXT NOT NULL,
+  -- Folders that were made for what was moved, as [{path, ino}], the innermost first. Undo takes away the empty ones.
+  made_folders TEXT NOT NULL DEFAULT '[]',
   -- What the copy in `kept/` takes.
   bytes INTEGER NOT NULL DEFAULT 0,
   -- The notice with Undo, which names every change of its conversation since the owner closed the one before.

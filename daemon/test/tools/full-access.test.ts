@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -247,9 +247,57 @@ test('access.undo: a move, the Trash and every kind of file go back with one pre
     ['{"a":1}', 'a picture', 'an archive'],
   );
   assert.equal(existsSync(x.path('pictures/photo.png')), false);
-  assert.match(textIn(x.notices('files_put_back')[0]), /stays there too/);
+  assert.match(
+    textIn(x.notices('files_put_back')[0]),
+    /As before: .*Still in the Trash as well: Papers\/old\.zip, Papers\/pictures\."$/,
+  );
   assert.deepEqual(new Set(x.rows().map((r) => r['state'])), new Set(['undone']));
   assert.deepEqual(readdirSync(join(x.p.f.dir.root, 'kept')), [], 'no copy is left');
+});
+
+test('access.undo: a folder that the move had made goes with it when it is empty, and no other', async (t) => {
+  const x = await full(t);
+  x.put('papers/a.txt', 'a');
+  const there = (): string[] => readdirSync(x.path('')).sort();
+  /** Moves the file, lets the owner do something, and takes the move back. */
+  const back = async (to: string, meanwhile: () => void = () => undefined): Promise<void> => {
+    isFree(await alone(x, (w) => x.move(w, 'a.txt', to)));
+    meanwhile();
+    await x.undo();
+    assert.equal(text(x.path('a.txt')), 'a', to);
+  };
+  await back('new/deep/a.txt');
+  assert.deepEqual(there(), ['a.txt']);
+
+  await back('new/deep/a.txt', () => x.put('papers/new/own.txt', 'of the owner'));
+  assert.deepEqual([there(), readdirSync(x.path('new'))], [['a.txt', 'new'], ['own.txt']]);
+
+  mkdirSync(x.path('empty'));
+  await back('empty/a.txt');
+  // The same name, and not the folder that the move had made.
+  await back('again/a.txt', () => {
+    renameSync(x.path('again/a.txt'), x.path('aside.txt'));
+    renameSync(x.path('again'), x.path('theirs'));
+    mkdirSync(x.path('again'));
+    renameSync(x.path('aside.txt'), x.path('again/a.txt'));
+  });
+  assert.deepEqual(there(), ['a.txt', 'again', 'empty', 'new', 'theirs']);
+
+  await t.test('also when it came out of a workspace', async () => {
+    const w = await x.p.atWork({ mode: 'ask' });
+    isFree(await x.call(w, 'files_write', { op: 'write', path: 'made.txt', content: 'made' }));
+    isFree(await x.call(w, 'files_write', { op: 'move', from: 'made.txt', to: x.path('out/made.txt') }));
+    await x.undo();
+    assert.equal(existsSync(x.path('out')), false);
+  });
+  await t.test('a move that was not done leaves none either', async () => {
+    x.put('papers/locked/deep/b.txt', 'b');
+    chmodSync(x.path('locked'), 0o500);
+    const c = await alone(x, (w) => x.move(w, 'locked/deep', 'never/deep'));
+    chmodSync(x.path('locked'), 0o700);
+    assert.equal(c.isError, true, words(c));
+    assert.deepEqual([existsSync(x.path('never')), text(x.path('locked/deep/b.txt'))], [false, 'b']);
+  });
 });
 
 test('access.undo: nothing of the owner is replaced by it', async (t) => {

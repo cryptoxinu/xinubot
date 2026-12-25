@@ -962,6 +962,7 @@
         "temporary": { "type": "text", "optional": true, "mark": "content" },
         "old_blob": { "type": "text", "optional": true, "mark": "content" },
         "new_digest": { "type": "text", "mark": "metadata" },
+        "made_folders": { "type": "json", "mark": "content" },
         "bytes": { "type": "integer", "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "not_after": { "type": "integer", "mark": "metadata" },

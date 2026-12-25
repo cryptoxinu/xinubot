@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { lstatSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
@@ -8,7 +8,7 @@ import { isFromOutside } from '../labels.ts';
 import { requireGoing } from '../limits.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { readWhole, sha256 } from './hash.ts';
-import { copyTree } from './kept-places.ts';
+import { type MadeFolder, copyTree, makeFolders } from './kept-places.ts';
 import { MAX_KEPT_AT_ONCE, type Placing } from './kept.ts';
 import { countInside, moveTo, sizeInside } from './move.ts';
 import { isOffice, isPage, officeLoads, withoutOutward } from './outward.ts';
@@ -159,8 +159,9 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
       p.workspaces.note(ctx.runId, { relPath, sha256: digest, ...known });
     }
   requireGoing(ctx);
+  let madeFolders: MadeFolder[];
   try {
-    mkdirSync(dirname(m.to.real), { recursive: true, mode: 0o700 });
+    madeFolders = makeFolders(dirname(m.to.real));
   } catch (e) {
     throw pathError(e, args.to);
   }
@@ -170,7 +171,7 @@ export async function makeMove(p: FileParts, args: MoveArgs, ctx: ToolContext): 
   try {
     const { folderId } = m.from.inWorkspace === undefined ? m.from : m.to;
     if (m.to.inWorkspace !== undefined || folderId === undefined) await act();
-    else await p.kept.place({ ...placingOf(m), runId: ctx.runId, folderId, tree: m.tree }, act);
+    else await p.kept.place({ ...placingOf(m), runId: ctx.runId, folderId, tree: m.tree, madeFolders }, act);
   } catch (e) {
     const isHere = lstatSync(m.from.real, { throwIfNoEntry: false }) !== undefined;
     const isThere = lstatSync(m.to.real, { throwIfNoEntry: false }) !== undefined;
