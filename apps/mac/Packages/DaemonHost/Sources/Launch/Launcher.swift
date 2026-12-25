@@ -20,11 +20,13 @@ public struct LaunchPlan: Sendable, Equatable {
   /// The data folder. Every place that the environment names lies in it.
   let data: URL
 
-  public init(files: DaemonFiles, data: URL, address: HostAddress) {
+  /// Without an address the daemon opens no port at all, and is reached over its socket alone (R-351).
+  public init(files: DaemonFiles, data: URL, address: HostAddress?) {
     self.init(
       program: files.runtime,
-      arguments: Self.runtimeOptions + [files.script, "--port", String(address.port)]
-        + (address.name.map { ["--name", $0] } ?? []) + ["--data", Self.path(data)],
+      arguments: Self.runtimeOptions + [files.script]
+        + (address.map { ["--port", String($0.port)] } ?? [])
+        + (address?.name.map { ["--name", $0] } ?? []) + ["--data", Self.path(data)],
       data: data)
   }
 

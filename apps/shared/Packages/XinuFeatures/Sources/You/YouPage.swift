@@ -45,8 +45,8 @@ struct YouPage: View {
     case .live: "Everything works."
     case .connecting: "Connecting"
     case .paused: "Paused"
-    case .tooOld, .clock, .notVerified, .revoked: "Needs a look"
-    case .noInternet, .hostSilent, .daemonDown: "Not connected"
+    case .tooOld, .clock, .notVerified, .notListed, .revoked: "Needs a look"
+    case .noInternet, .signInPage, .unreachable, .hostSilent, .daemonDown: "Not connected"
     }
   }
 

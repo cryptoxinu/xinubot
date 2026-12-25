@@ -17,6 +17,7 @@
         "state": { "type": "text", "values": ["enrolled", "revoked"], "mark": "metadata" },
         "sign_pub": { "type": "text", "mark": "metadata" },
         "sign_key_id": { "type": "text", "mark": "metadata" },
+        "link_pub": { "type": "text", "optional": true, "mark": "metadata" },
         "namespaces": { "type": "json", "mark": "metadata" },
         "capabilities": { "type": "json", "mark": "metadata" },
         "revoked_at": { "type": "integer", "optional": true, "mark": "metadata" },
