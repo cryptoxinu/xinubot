@@ -20,9 +20,9 @@ const POINTS = [
 const ONLY = process.env['XINU_EVALS_POINT'];
 /** What a story without a second try of the same send never meets. L03's own suite kills there. */
 const ELSEWHERE = around(['reask']);
-/** Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, backups, the night. */
+/** Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, documents, backups, the night. */
 const OTHER_PARTS = new RegExp(
-  `^(vault\\.|intake\\.|purge_|kept_|file_|home_|rewrite_|migration_|(before|after)_(${[
+  `^(vault\\.|intake\\.|purge_|kept_|doc_|file_|home_|rewrite_|migration_|(before|after)_(${[
     ...['snapshot', 'db_put', 'blob_put', 'manifest_put', 'home_pack', 'verify', 'prune', 'mend', 'put_back'],
     ...['ledger_\\w+', 'restore_\\w+', 'expired_\\w+'],
   ].join('|')})$)`,
