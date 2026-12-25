@@ -71,6 +71,7 @@ export function gatewayModule(o: {
           streams.close();
           closeSync();
           closeLate();
+          parts.intake.holding.stop();
         });
       }
     };

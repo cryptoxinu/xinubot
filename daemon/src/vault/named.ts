@@ -6,7 +6,7 @@ import { bare, hasDigit, tokens, wordSet } from './text.ts';
 /** So far back in its sentence a word for a secret can name a value, and so near the name of what it opens. */
 const [NEAR, WORDS, BESIDE] = [160, 10, 4];
 /** Words of a title that say nothing of what it is the title of. */
-const NO_NAMES = wordSet('vault held back note login the my our for and may end sooner ending removed');
+const NO_NAMES = wordSet('vault held back note login the my our for and end in doubt ending removed');
 
 /**
  * Whether an ordinary word stands in a text as this secret: behind a word for a secret in its sentence, or behind the

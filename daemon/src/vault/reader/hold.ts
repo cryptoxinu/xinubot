@@ -216,7 +216,7 @@ function inAList(text: string, list: readonly Token[]): Token[] {
 }
 
 /** Places side by side are one. */
-function together(text: string, places: readonly Place[]): Place[] {
+export function together(text: string, places: readonly Place[]): Place[] {
   const out: Place[] = [];
   for (const { start, end } of [...places].sort((a, b) => a.start - b.start || b.end - a.end)) {
     const last = out.at(-1);

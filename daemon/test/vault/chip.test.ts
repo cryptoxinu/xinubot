@@ -203,6 +203,33 @@ test('chip.save: a message without a find is kept whole as a note, before and af
   assert.equal(x.text(sent.messageId), 'the ladder is behind the shed');
 });
 
+test('chip.save: what is left of a message that is in the vault in part goes there too (LC-25)', async (t) => {
+  const x = await vaultLab(t);
+  const threadId = x.g.thread();
+  const { messageId } = await x.say(
+    threadId,
+    'my netflix password is Trout77!x, the club calls me otter lake',
+  );
+  const [login] = x.items();
+  const first = x.text(messageId);
+  assert.match(first, /^my netflix password is \[vault: Netflix\], the club calls me otter lake$/);
+  const kept = await x.phone.change('POST', '/vault/save', { messageId });
+  assert.notEqual(kept['item'], login?.id);
+  assert.equal(x.text(messageId), 'my netflix password is [vault: Netflix][vault: Note]');
+  assert.ok(!x.database().includes('otter lake'));
+  assert.deepEqual(
+    x
+      .message(messageId)
+      .blocks.flatMap((b) => (b.type === 'text' ? (b.ranges ?? []).map((r) => r.item) : [])),
+    [login?.id, kept['item']],
+  );
+  // Nothing is left that says anything.
+  await assert.rejects(x.phone.change('POST', '/vault/save', { messageId }), refusedAs('conflict'));
+  await putBack(x, kept['item'] as string, { messageId });
+  assert.equal(x.text(messageId), first);
+  assert.equal(x.items().find((i) => i.id === login?.id)?.state, 'provisional');
+});
+
 test('chip.forget: the item goes with every word of it, and a marker stays where it stood', async (t) => {
   const x = await vaultLab(t, { ledger: true });
   const thread = x.g.thread();

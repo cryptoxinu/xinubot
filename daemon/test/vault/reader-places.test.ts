@@ -33,7 +33,7 @@ test('reader.places: a value that it did not name is taken when it is sure of th
   const x = await vaultLab(t, { reader });
   const said = 'my hulu one is thunder road, the kids love it';
   const { messageId } = await x.say(x.g.thread(), said);
-  assert.equal(x.text(messageId), 'my hulu one is [vault: Hulu, may end sooner], the kids love it');
+  assert.equal(x.text(messageId), 'my hulu one is [vault: Hulu, end in doubt], the kids love it');
   assert.ok(checked.includes('thunder road'));
   // In doubt nothing is taken.
   reader.sure = () => 0.1;

@@ -6,6 +6,7 @@ import type { Host } from '../host.ts';
 import type { Swap } from '../redact/withheld.ts';
 import type { EventRow, SqlDriver, Tx } from '../store/index.ts';
 import type { Other } from '../vault/elsewhere.ts';
+import type { Known } from '../vault/holding.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
 import {
   type SealedItem,
@@ -111,32 +112,48 @@ export class LateWords {
   }
 
   /** In the transaction that stores what was taken: waits for the reader and puts right what it says. */
-  follow(source: Source, { late }: Taken): void {
-    if (late === undefined) return;
-    this.#settle(source, late).catch((e: unknown) => {
-      // What is held back stays in the vault, and the owner can put it back at any time.
-      this.#h().log.error('vault.late', e, { source: sourceId(source) });
-    });
+  follow(source: Source, { late, holds, repeats }: Taken): void {
+    const still = (holds?.words ?? []).map((words): Known => ({ words, is: null }));
+    const end = holds === undefined ? undefined : this.#intake.holding.begin(holds.space, holds.words);
+    if (late === undefined && repeats === undefined) return end?.(still);
+    this.#settle(source, { pending: late, repeats })
+      .then((known) => end?.(known))
+      .catch((e: unknown) => {
+        // What is held back stays in the vault, and the owner can put it back at any time.
+        this.#h().log.error('vault.late', e, { source: sourceId(source) });
+        end?.(still);
+      });
   }
   /** What the last daemon left held back, as it ended before the reader had answered, or as nobody could read. */
   async resume(): Promise<void> {
-    for (const source of this.#h().store.readTx(allHeld)) {
+    const { store } = this.#h();
+    /** What the earlier ones of a space said, for a later one that repeats it. */
+    const known = new Map<string, Known[]>();
+    for (const source of store.readTx(allHeld)) {
+      const space = store.readTx((r) => readSaid(r, source))?.space ?? '';
+      const before = known.get(space) ?? [];
       try {
-        await this.#settle(source);
+        const more = await this.#settle(source, { repeats: () => Promise.resolve(before) });
+        known.set(space, [...before, ...more]);
       } catch (e) {
         this.#h().log.error('vault.late', e, { source: sourceId(source) });
       }
     }
   }
 
-  async #settle(source: Source, late?: Pending): Promise<void> {
+  /** Gives what the words that were held turned out to be. */
+  async #settle(
+    source: Source,
+    o: { pending?: Pending | undefined; repeats?: Taken['repeats'] },
+  ): Promise<Known[]> {
     const op = randomUUID();
+    const before = (await o.repeats?.()) ?? [];
     for (let n = 1; ; n++) {
-      const done = await this.#intake.late.settled(op, source, late);
-      if (done === null) return;
+      const { todo, known } = await this.#intake.late.settled(op, source, { pending: o.pending, before });
+      if (todo === null) return known;
       try {
         // The owner has put something back meanwhile, or a purge was here: then it is worked out again on what stands there.
-        if ((await this.#put(done, 'reader')) !== null) return;
+        if ((await this.#put(todo, 'reader')) !== null) return known;
         if (n >= TRIES) throw changed();
       } catch (e) {
         if (!isMoved(e) || n >= TRIES) throw e;

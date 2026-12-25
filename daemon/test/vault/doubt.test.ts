@@ -43,7 +43,7 @@ const secret = (text: string) => {
 
 test('intake.job_behind: an unquoted password ends where a job begins, in three languages', () => {
   let made = 0;
-  for (const { lead, one, joins, jobs } of LANGUAGES)
+  for (const { lead, one, joins, jobs, and } of LANGUAGES)
     for (const a of lead)
       for (const value of one)
         for (const join of joins)
@@ -51,7 +51,9 @@ test('intake.job_behind: an unquoted password ends where a job begins, in three 
             const text = `${a}${value}${join}${job}`;
             const f = secret(text);
             assert.equal(text.slice(f.start, f.end), value, text);
-            assert.deepEqual(f.doubt, value.includes(' ') ? {} : undefined, text);
+            // One plain word before "and check": "live and let die" looks the same (LC-26).
+            const isSure = /\d/.test(value) || join !== and;
+            assert.deepEqual(f.doubt, value.includes(' ') || !isSure ? {} : undefined, text);
             made++;
           }
   assert.ok(made > 400, String(made));
@@ -96,7 +98,7 @@ test('intake: in doubt both readings are kept, the bot can ask, and no word of t
   const x = await vaultLab(t);
   const thread = x.g.thread();
   const { messageId } = await x.say(thread, 'the hulu password is salt and pepper');
-  assert.equal(x.text(messageId), 'the hulu password is [vault: Hulu, may end sooner]');
+  assert.equal(x.text(messageId), 'the hulu password is [vault: Hulu, end in doubt]');
   const [item] = x.items();
   assert.deepEqual(item?.fields(), { password: 'salt', longer: 'salt and pepper' });
   assert.deepEqual(chipsOf(x, messageId)[0]?.hint, { doubtful: true });
@@ -107,5 +109,36 @@ test('intake: in doubt both readings are kept, the bot can ask, and no word of t
     x.text(job.messageId),
     /^log into hulu with the password \[vault: [^\]]+\] and check award fares$/,
   );
-  assert.ok(!x.text(job.messageId).includes('may end sooner'), 'the new value is in no doubt');
+  assert.ok(!x.text(job.messageId).includes('in doubt'), 'the new value is in no doubt');
+});
+
+test('intake: a plain word before what looks like a job is marked, as the password can go on (LC-26)', async (t) => {
+  const x = await vaultLab(t);
+  for (const [value, rest] of [
+    ['live', 'and let die'],
+    ['seek', 'and find me'],
+    ['love', 'and turn blue'],
+  ] as const) {
+    const { messageId } = await x.say(x.g.thread(), `my netflix password is ${value} ${rest}`);
+    assert.match(
+      x.text(messageId),
+      new RegExp(`^my netflix password is \\[vault: Netflix[^\\]]*, end in doubt\\] ${rest}$`),
+    );
+  }
+});
+
+test('intake: the same value once more goes as well, in its shorter reading too (LC-27)', async (t) => {
+  const x = await vaultLab(t);
+  for (const again of ['marmalade jar', 'marmalade jar and socks']) {
+    const { messageId } = await x.say(
+      x.g.thread(),
+      `the hulu password is marmalade jar and socks. again: ${again}`,
+    );
+    assert.doesNotMatch(x.text(messageId), /marmalade|jar|socks/, again);
+    assert.match(x.text(messageId), / again: \[vault: Hulu[^\]]*\]$/);
+  }
+  assert.deepEqual(x.items()[0]?.fields(), {
+    password: 'marmalade jar',
+    longer: 'marmalade jar and socks',
+  });
 });

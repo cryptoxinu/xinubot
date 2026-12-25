@@ -22,7 +22,7 @@ const ONLY = process.env['XINU_EVALS_POINT'];
 const ELSEWHERE = around(['reask']);
 /** Of parts that no send goes through. The tests of their lanes kill there: the vault, purges, kept files, backups, the night. */
 const OTHER_PARTS = new RegExp(
-  `^(vault\\.|intake\\.|purge_|kept_|file_|home_|rewrite_|migration_|(before|after)_(${[
+  `^(vault\\.|intake\\.|catch\\.|purge_|kept_|file_|home_|rewrite_|migration_|(before|after)_(${[
     ...['snapshot', 'db_put', 'blob_put', 'manifest_put', 'home_pack', 'verify', 'prune', 'mend', 'put_back'],
     ...['ledger_\\w+', 'restore_\\w+', 'expired_\\w+'],
   ].join('|')})$)`,

@@ -24,6 +24,14 @@ interface OwnMessage {
   stored?: { source: Source; at: number; was: string[] };
 }
 
+/** Where a message stands among those of its thread that are on their way into the store. */
+interface InLine {
+  /** Those before it are stored, or never will be. */
+  before: Promise<void>;
+  /** The next one may go. */
+  done: () => void;
+}
+
 /** The space of a thread that this device sees. */
 export function spaceOf(r: Pick<SqlDriver, 'prepare'>, threadId: string, deviceId: string): string {
   const row = r.prepare('SELECT space FROM threads WHERE id = ?').get([threadId]);
@@ -39,7 +47,7 @@ export class OwnerWords {
   readonly #late: LateWords;
   /** For each thread, when the last message that is on its way into the store is there. */
   readonly #line = new Map<string, Promise<void>>();
-  readonly #done = new WeakMap<Taken, () => void>();
+  readonly #places = new WeakMap<Taken, InLine>();
   /** For each one with a value, what goes out of everything else that is kept of its space. */
   readonly #plans = new WeakMap<Taken, Plan>();
 
@@ -81,31 +89,44 @@ export class OwnerWords {
    * The same for a message, so that those of one thread are stored in the order in which they came, whichever device
    * they are from: one may wait two seconds for the reader and the next one not at all. Both are read at the same time.
    */
-  async takeInOrder(c: CallContext, m: OwnMessage): Promise<Taken> {
-    const before = this.#line.get(m.threadId);
-    const { promise: stored, resolve } = Promise.withResolvers<void>();
-    this.#line.set(m.threadId, stored);
-    const done = (): void => {
-      if (this.#line.get(m.threadId) === stored) this.#line.delete(m.threadId);
-      resolve();
-    };
+  async takeInOrder(c: CallContext, m: OwnMessage, how?: How, last?: Taken): Promise<Taken> {
+    // One that is read once more keeps its place.
+    const place = last === undefined ? this.#inLine(m.threadId) : this.#places.get(last);
     try {
-      const [taken] = await Promise.all([this.take(c, m), before]);
-      this.#done.set(taken, done);
+      const [taken] = await Promise.all([this.take(c, m, how), place?.before]);
+      if (place !== undefined) this.#places.set(taken, place);
       return taken;
     } catch (e) {
-      done();
+      place?.done();
       throw e;
     }
   }
+  #inLine(threadId: string): InLine {
+    const before = this.#line.get(threadId) ?? Promise.resolve();
+    const { promise: stored, resolve } = Promise.withResolvers<void>();
+    this.#line.set(threadId, stored);
+    // Also one that fails lets nobody past those that came before it.
+    const done = (): void => {
+      void before.then(() => {
+        if (this.#line.get(threadId) === stored) this.#line.delete(threadId);
+        resolve();
+      });
+    };
+    return { before, done };
+  }
 
-  /** Each message that was taken ends here or in `accept`. */
-  undo(taken: Taken | undefined): Promise<void> {
-    if (taken !== undefined) {
-      this.#done.get(taken)?.();
-      this.#plans.get(taken)?.release();
+  /** Each message that was taken ends here or in `accept`. `e`: why, when it may be tried once more. */
+  async undo(taken: Taken | undefined, e?: unknown): Promise<void> {
+    if (taken === undefined) return;
+    const place = this.#places.get(taken);
+    if (e === undefined || this.retry(e, taken) === null) place?.done();
+    this.#plans.get(taken)?.release();
+    try {
+      await this.#intake.undo(taken);
+    } catch (e) {
+      place?.done();
+      throw e;
     }
-    return this.#intake.undo(taken);
   }
 
   /** What to do better in the next try: with what the redactor named, or with the vault as it is now. */
@@ -135,7 +156,7 @@ export class OwnerWords {
     const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: taken.blocks, chips });
     this.note(t, { messageId: accepted.messageId }, m.threadId, taken);
     // Whoever waits for this one goes on after the transaction, as that ends in the same turn.
-    this.#done.get(taken)?.();
+    this.#places.get(taken)?.done();
     this.#devices.ownerActed(t, c.deviceId);
     return accepted;
   }

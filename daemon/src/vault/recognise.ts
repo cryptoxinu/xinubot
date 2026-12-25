@@ -84,8 +84,8 @@ function merge(found: readonly Found[]): Found[] {
     const plain = Number(isPlainField(last)) - Number(isPlainField(f));
     const surer = plain !== 0 ? plain > 0 : RANK[f.by] > RANK[last.by];
     if (surer) Object.assign(last, { kind: f.kind, field: f.field, by: f.by });
-    // A form is a proof, and more words are another reading.
-    if (surer || f.end > last.end) delete last.doubt;
+    // A form is a proof, and more words are another reading. A guess at a part of them ends no doubt.
+    if ((surer && f.by !== 'word') || f.end > last.end) delete last.doubt;
     last.end = Math.max(last.end, f.end);
   }
   return out;

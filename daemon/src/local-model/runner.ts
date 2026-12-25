@@ -40,7 +40,7 @@ export interface RunnerParts {
   mostKb: number;
   start: () => ChildProcess;
   memory?: ((pid: number) => Promise<number>) | undefined;
-  /** Asked before each start: false when this Mac has no room for it now. */
+  /** Asked before each start and while it runs: false when this Mac has no room for it now. */
   hasRoom?: () => Promise<boolean>;
   /** The program answers; it has gone. */
   woken?: () => void;
@@ -207,18 +207,33 @@ export class ModelRunner {
     rmSync(this.#p.socket, { force: true });
   }
   #watch(run: Run, child: ChildProcess): void {
-    this.#p.clock.setTimer(MEMORY_MS, () => {
-      if (this.#run !== run || child.pid === undefined) return;
-      (this.#p.memory ?? residentKb)(child.pid)
-        .then((kb) => {
-          if (this.#run !== run) return;
-          if (kb <= this.#p.mostKb) return this.#watch(run, child);
-          // One that does so each time is no use, and Health has to say it.
-          this.#p.log().error(this.#p.event, failed(`${this.#p.name} took ${Math.round(kb / 1024)} MB`));
-          this.#end(true);
-        })
-        .catch((e: unknown) => this.#p.log().error(this.#p.event, e));
-    });
+    this.#p.clock.setTimer(MEMORY_MS, () => void this.#look(run, child));
+  }
+  /** A look that fails says nothing about the program, so the next one follows all the same. */
+  async #look(run: Run, child: ChildProcess): Promise<void> {
+    const { pid } = child;
+    if (this.#run !== run || pid === undefined) return;
+    const { name, event, log, mostKb, memory = residentKb } = this.#p;
+    const or = async <T>(work: () => Promise<T> | undefined, without: T): Promise<T> => {
+      try {
+        return (await work()) ?? without;
+      } catch (e) {
+        log().error(event, e);
+        return without;
+      }
+    };
+    const [kb, hasRoom] = [await or(() => memory(pid), 0), await or(() => this.#p.hasRoom?.(), true)];
+    if (this.#run !== run) return;
+    if (kb > mostKb) {
+      // One that does so each time is no use, and Health has to say it.
+      log().error(event, failed(`${name} took ${Math.round(kb / 1024)} MB`));
+      this.#end(true);
+    } else if (!hasRoom) {
+      // Others need it more. It is no fault of the program, and the next use asks again.
+      log().error(event, failed(`${name} has ended, as this Mac is short of memory`));
+      this.#fault = 'memory';
+      this.#end();
+    } else this.#watch(run, child);
   }
 
   async #answers(): Promise<boolean> {

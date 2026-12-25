@@ -21,14 +21,17 @@ import {
 } from './elsewhere.ts';
 import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
 import { type SealedItem, type Source, type Take, sourceId } from './items.ts';
+import { Holding, type Repeats } from './holding.ts';
 import { Late, type Pending } from './late.ts';
 import { isAnotherAnswer } from './question.ts';
 import type { Turn } from './reader/ask.ts';
 import type { VaultReader } from './reader/child.ts';
 import { type Look, type LookInput, type Read, SecondLook } from './reader/look.ts';
 import { type Found, leftIn, recognise, signInCodes, withReader } from './recognise.ts';
+import { whole } from './rest.ts';
 import { type Sealed, Sealing } from './sealing.ts';
 import { fileNameInShort } from './short.ts';
+import { standsIn } from './source.ts';
 
 /*
  * The way of the owner's words in (rule 21). Nothing here keeps a value: it lives as long as the call that seals it, or
@@ -57,12 +60,13 @@ export interface Taken {
   look?: Look;
   /** The reader is not done. Until it is, a held item stands where a value may be, and `Late` puts right what it says. */
   late?: Pending;
+  /** The words that are held back, so that the next message that says one of them is held as well. */
+  holds?: { space: string; words: string[] };
+  /** It repeats such a word itself: what the messages before it said, once they are settled. */
+  repeats?: Repeats['over'];
 }
 /** Nothing was taken, so nothing stands elsewhere. */
-const NOWHERE: Pick<Taken, 'values' | 'others' | 'isStill'> = {
-  ...{ values: [], others: [] },
-  isStill: () => true,
-};
+const NOWHERE: Pick<Taken, 'values' | 'others'> = { values: [], others: [] };
 /** A file under `home/`: its path stands where a message has its thread. */
 export interface FileHow {
   path: string;
@@ -155,9 +159,11 @@ export class Intake {
   readonly #sealing: Sealing;
   /** What is found once a message is stored. */
   readonly late: Late;
+  readonly holding: Holding;
 
   constructor(o: IntakeOptions) {
     this.#o = o;
+    this.holding = new Holding(o.clock);
     this.#second = new SecondLook({ clock: o.clock, log: o.log, reader: () => o.reader?.() ?? null });
     this.#sealing = new Sealing(o);
     this.late = new Late({ ...o, second: this.#second, sealing: this.#sealing, count: this.#read });
@@ -183,19 +189,27 @@ export class Intake {
     const { redactor } = this.#o;
     const net = how.net === true;
     const { file } = how;
-    const blocks = input.blocks.map((b) => plain(b, file?.stands));
+    const stands = input.blocks.map((b) => (input.source === undefined ? [] : standsIn(b)));
+    const blocks = input.blocks.map((b, i) => (stands[i]?.length === 0 ? plain(b, file?.stands) : b));
+    // The owner saves what is left of a message: all of it, so nobody looks for a part.
+    const standIns = blocks.flatMap((b, i) =>
+      (stands[i] ?? []).map((r) => (b.type === 'text' ? b.text.slice(r.start, r.end) : '')),
+    );
+    const isRest = standIns.length > 0;
     const renamed = blocks.some((b, i) => isRenamed(b, input.blocks[i]));
     const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
-    const codes = texts.map((text) => (file === undefined ? signInCodes(text) : []));
+    const codes = texts.map((text) => (file === undefined && !isRest ? signInCodes(text) : []));
     const read = this.#o.recognise ?? recognise;
-    const alone = texts.map((text) => (file === undefined ? read : readingOf(file.path, file.inForce))(text));
+    const alone = isRest
+      ? texts.map(() => [])
+      : texts.map((text) => (file === undefined ? read : readingOf(file.path, file.inForce))(text));
     // A message that gives something by itself is read with the one before it only when it puts that one right.
     const gives = alone.some((f) => f.length > 0);
     const said = file === undefined ? this.#said(input) : [];
     // "Which size?", "44": only a question for a secret makes a bare answer one, whatever was said before it.
     const isAnother = !gives && isAnotherAnswer(texts.join(' '), said);
     const last =
-      file === undefined && !isAnother && (!gives || texts.some(isCorrection))
+      file === undefined && !isRest && !isAnother && (!gives || texts.some(isCorrection))
         ? this.#o.store().readTx((r) => earlier(r, input.thread, this.#o.clock.now()))
         : undefined;
     const before = gives ? undefined : last;
@@ -229,16 +243,26 @@ export class Intake {
     );
     groups = corrected(groups, texts, last);
     if (found.flat().some((f) => f.isPart === true)) groups = goingOn(groups, last);
-    if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
-    const back =
-      look === null || look.how === 'read' ? undefined : this.#heldBack(input, texts, look, groups);
-    if (back !== undefined) groups = [...groups, back];
+    if (isRest) groups = whole(texts, stands, standIns);
+    else if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
+    const repeats = this.holding.repeatsIn(
+      input.space,
+      file === undefined && how.whole !== true ? texts : [],
+    );
+    const back = this.#heldBack(input, texts, { look, again: repeats.places }, [
+      ...groups.flatMap((g) => g.places),
+      ...removed,
+    ]);
+    if (back !== undefined) groups = [...groups, back];
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
     this.#count.codes += gone.length;
     const again = look === null ? {} : { look };
     if (groups.length === 0 && gone.length === 0 && look?.how !== 'late')
-      return { blocks, items: [], codes: 0, renamed, net, stamp: '', ...NOWHERE, ...again };
+      return {
+        ...{ blocks, items: [], codes: 0, renamed, net, stamp: '', ...NOWHERE, ...again },
+        isStill: repeats.isAll,
+      };
     // What stands in a file is nowhere compared with what the owner has said.
     const open = file === undefined ? openIn(groups, texts) : [];
     const find = (r: Pick<SqlDriver, 'prepare'>): Elsewhere[] =>
@@ -262,7 +286,9 @@ export class Intake {
       ...{ ...written, codes: gone.length, renamed, net, stamp, ...again },
       values: swapsOf(open, sealed, written),
       others: rewritten(this.#sealing, others, groups, sealed),
-      isStill: (r: Pick<SqlDriver, 'prepare'>) => keysOf(find(r)) === keysOf(others),
+      isStill: (r: Pick<SqlDriver, 'prepare'>) => repeats.isAll() && keysOf(find(r)) === keysOf(others),
+      ...(back === undefined ? {} : heldIn(back, texts, input.space)),
+      ...(repeats.places.length === 0 ? {} : { repeats: repeats.over }),
     };
     if (look?.how !== 'late') return taken;
     const m = { blocks, texts, byCode, groups: groups.filter((g) => g !== back), sealed, gone };
@@ -292,16 +318,20 @@ export class Intake {
     return look;
   }
 
-  /** What could be a value and nobody has read: one note, which one tap puts back. */
+  /**
+   * What could be a value and nobody has read, and `again`, the words that stand in a message that is held: one note,
+   * which one tap puts back.
+   */
   #heldBack(
     input: TakeInput,
     texts: readonly string[],
-    look: Exclude<Look, { how: 'read' }>,
-    groups: readonly Gathered[],
+    { look, again }: { look: Look | null; again: readonly Place[] },
+    taken: readonly Place[],
   ): Gathered | undefined {
-    const taken = groups.flatMap((g) => g.places);
-    const places = look.hold
-      .flatMap((list, block) => list.map((p) => ({ ...p, block })))
+    const hold = look === null || look.how === 'read' ? [] : look.hold;
+    const open = hold.flatMap((list, block) => list.map((p) => ({ ...p, block })));
+    const places = [...open, ...again.filter((p) => !open.some((x) => overlaps(x, p)))]
+      .sort((a, b) => a.block - b.block || a.start - b.start)
       .filter((p) => !taken.some((t) => overlaps(t, p)))
       .filter((p) => !this.#o.redactor().isKept(texts[p.block] ?? '', p, input.thread));
     if (places.length === 0) return undefined;
@@ -327,14 +357,28 @@ export class Intake {
     const drop = (read?.drop ?? []).flatMap((list, block) => list.map((f) => ({ ...f, block })));
     const isNone = (g: Gathered): boolean =>
       drop.length > 0 && g.fields.every((f) => drop.some((d) => overlaps(d, f)));
-    const none = m.groups.flatMap((g, i) => (isNone(g) ? (m.sealed[i]?.item ?? []) : []));
+    const names = m.texts.map((text, i) => (read?.more[i] ?? []).map((f) => endOfWords(text, f)));
+    // "Live", and the reader knows the whole of it, "live and let die": the thing is made anew with the longer one.
+    const isPart = (f: Place): boolean =>
+      names[f.block]?.some(
+        (x) => x.start <= f.start && f.end <= x.end && x.end - x.start > f.end - f.start,
+      ) ?? false;
+    const isAnew = (g: Gathered): boolean => g.fields.some((f) => f.secret && isPart(f));
+    const goes = (g: Gathered): boolean => isNone(g) || isAnew(g);
+    const none = m.groups.flatMap((g, i) => (goes(g) ? (m.sealed[i]?.item ?? []) : []));
     const stay = m.groups.flatMap((g, i) => {
       const sealed = m.sealed[i];
-      return isNone(g) || sealed === undefined ? [] : [{ g, sealed }];
+      return goes(g) || sealed === undefined ? [] : [{ g, sealed }];
     });
     const [groups, sealed] = [stay.map((x) => x.g), stay.map((x) => x.sealed)];
     const taken = [...groups.flatMap((g) => g.places), ...m.gone];
-    const more = read?.more ?? [];
+    const anew = m.groups.filter((g) => !isNone(g) && isAnew(g)).flatMap((g) => g.fields);
+    const more = names.map((list, block) =>
+      withReader(
+        (m.byCode[block] ?? []).filter((f) => anew.some((x) => x.block === block && x.start === f.start)),
+        list,
+      ),
+    );
     // Each part goes along as a range, as those move with the stand-ins that are put before them.
     const carrying = m.blocks.map((b, block): MessageBlock => {
       if (b.type !== 'text') return b;
@@ -379,6 +423,9 @@ export class Intake {
   }
 }
 
+const heldIn = (back: Gathered, texts: readonly string[], space: string): Pick<Taken, 'holds'> => ({
+  holds: { space, words: back.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '') },
+});
 const overlaps = (a: Place, b: Place): boolean => a.block === b.block && a.start < b.end && b.start < a.end;
 
 /** As long as the name of a file in a message may be. */
@@ -408,24 +455,4 @@ function plain(b: MessageBlock, own?: ReadonlySet<string>): MessageBlock {
   if (b.ranges === undefined) return { ...b, text };
   const ranges = b.ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
   return { ...b, text, ranges: ranges.map(({ start, end, kind }) => ({ start, end, kind })) };
-}
-
-/** "Save this" of a message in which nothing was found: all of its words are one note. */
-function whole(
-  texts: readonly string[],
-  codes: readonly (readonly { start: number; end: number }[])[],
-): Gathered[] {
-  const places = texts.flatMap((text, block) => {
-    const out: Place[] = [];
-    let at = 0;
-    // The code of a sign-in is not kept, also not in a note.
-    for (const c of [...(codes[block] ?? []), { start: text.length, end: text.length }]) {
-      if (text.slice(at, c.start).trim() !== '') out.push({ block, start: at, end: c.start });
-      at = c.end;
-    }
-    return out;
-  });
-  if (places.length === 0) return [];
-  const fields = places.map((p) => ({ ...p, name: 'text', secret: true }));
-  return [{ kind: 'note', by: 'owner', fields, places, title: '' }];
 }

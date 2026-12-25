@@ -4,11 +4,14 @@ import { put } from '../redact/edits.ts';
 import type { Swap } from '../redact/withheld.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { saidBefore } from './earlier.ts';
-import { type Gathered, type Place, gather, heldBack } from './gather.ts';
+import { endOfWords } from './doubt.ts';
+import { type Gathered, LONGER, type Place, gather, heldBack } from './gather.ts';
+import { type Known, isStillHeld, knownIn } from './holding.ts';
 import { type Other, elsewhere, keysOf, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
 import { type SealedItem, type Source, heldIn, readTake, sourceId } from './items.ts';
 import { type LookInput, type Read, type SecondLook, holdUnread } from './reader/look.ts';
 import { quoted } from './reader/marks.ts';
+import { withReader } from './recognise.ts';
 import type { Sealing } from './sealing.ts';
 import { type Said, readSaid, standsIn, textsOf } from './source.ts';
 
@@ -24,8 +27,8 @@ export interface Pending {
   /** Null: it never will. */
   answer: Promise<Read | null>;
   /**
-   * The message as it is once what was held back stands in it again, the parts that the reader names in that text, and
-   * the items that it says are no secret.
+   * The message as it is once what was held back stands in it again, the parts that the reader names in that text, each
+   * with the doubt where it ends, and the items that it says are no secret.
    */
   of(read: Read | null): { texts: string[]; none: string[]; read: Read | null };
 }
@@ -50,6 +53,11 @@ export interface Settled {
   isOpen: boolean;
   /** The texts in which they stood. */
   was: string[];
+}
+/** `todo`: null when nothing is to change. `known`: what the words that were held turned out to be. */
+export interface Outcome {
+  todo: Settled | null;
+  known: Known[];
 }
 interface LateOptions {
   store: () => Store;
@@ -84,15 +92,19 @@ export class Late {
   /**
    * Reads what was held back, and puts right what the reader says of a message. `pending`: it was asked when the message
    * came. When the message says something else by now, or nobody was asked, the reader is asked anew. Without an answer
-   * only what is named as a secret stays held. Null: nothing is to change. `op`: the same for each new try, as the helper
-   * gives the words of an item to one operation alone.
+   * only what is named as a secret stays held. `op`: the same for each new try, as the helper gives the words of an item
+   * to one operation alone. `before`: what the messages before it said of words that stand here as well.
    */
-  async settled(op: string, source: Source, pending?: Pending): Promise<Settled | null> {
+  async settled(
+    op: string,
+    source: Source,
+    { pending, before = [] }: { pending?: Pending | undefined; before?: readonly Known[] } = {},
+  ): Promise<Outcome> {
     const answer = pending === undefined ? null : await pending.answer;
     const first = pending?.of(answer);
     const { store, clock } = this.#o;
     const [said, held] = store().readTx((r) => [readSaid(r, source), heldIn(r, source)] as const);
-    if (said === null || (pending === undefined && held.length === 0)) return null;
+    if (said === null || (pending === undefined && held.length === 0)) return NOTHING;
     const there = new Set(said.blocks.flatMap(standsIn).map((r) => r.item));
     const gone = [...held, ...(first?.none ?? [])].filter((item) => there.has(item));
     const back = new Map<string, string[]>();
@@ -103,27 +115,42 @@ export class Late {
     const { blocks, places } = withWords(said.blocks, back);
     const texts = textsOf(blocks);
     const isAsAsked = first !== undefined && JSON.stringify(first.texts) === JSON.stringify(texts);
-    if (isAsAsked && first.read === null && held.length === 0) return null;
+    if (isAsAsked && first.read === null && held.length === 0) return NOTHING;
     const m = this.#lookAt(said, blocks, places);
     const read = isAsAsked ? first.read : await this.#o.second.read(m);
     const wasHeld = places.filter((p) => held.includes(p.item));
     const isIn = (list: readonly Place[], p: Place): boolean =>
       list.some((x) => x.block === p.block && x.start <= p.start && p.end <= x.end);
-    if (read !== null) {
-      const own = read.more.map((list, i) => list.filter((f) => !this.#isKept(texts[i] ?? '', f, said)));
-      this.#o.count.added += own.flat().length;
-      const groups = gather(texts, own);
-      if (groups.length === 0 && gone.length === 0) return null;
-      const now = groups.flatMap((g) => g.places);
-      const isMore = places.some((p) => !isIn(now, p));
-      const open = (f: Place): boolean => !isIn(places, f);
-      return { ...(await this.#sealed(op, said, { blocks, groups, isOpen: open })), gone, isMore };
-    }
-    const least = holdUnread(m).flatMap((list, block) => list.map((p) => ({ ...p, block })));
-    const stay = least.filter((p) => isIn(wasHeld, p));
-    if (gone.length === held.length && wasHeld.every((p) => isIn(stay, p))) return null;
-    const groups = stay.length === 0 ? [] : [heldBack(stay)];
-    return { ...(await this.#sealed(op, said, { blocks, groups, isOpen: () => false })), gone, isMore: true };
+    const wordsAt = (p: Place): string => texts[p.block]?.slice(p.start, p.end) ?? '';
+    const own = texts.map((text, i) => {
+      const more = (read?.more[i] ?? []).map((f) => (isAsAsked ? f : endOfWords(text, f)));
+      this.#o.count.added += more.length;
+      const again = knownIn(text, before).filter((f) => !standsIn(blocks[i]).some((r) => isOver(r, f)));
+      return withReader(again, more).filter((f) => !this.#isKept(text, f, said));
+    });
+    const groups = gather(texts, own);
+    const now = groups.flatMap((g) => g.places);
+    const isFree = (list: readonly Place[], p: Place): boolean =>
+      !list.some((x) => x.block === p.block && isOver(x, p));
+    // Without a reader what is named as a secret stays, and what repeats words that stay held themselves.
+    const least = read === null ? holdUnread(m).flatMap((l, block) => l.map((p) => ({ ...p, block }))) : [];
+    const stay = least.filter((p) => isIn(wasHeld, p) && isFree(now, p));
+    stay.push(...wasHeld.filter((p) => isStillHeld(wordsAt(p), before) && isFree([...now, ...stay], p)));
+    const known = [
+      ...groups.flatMap((g) =>
+        g.fields.flatMap((f) =>
+          f.secret ? [{ words: wordsAt(f), is: { kind: g.kind, field: nameOf(f.name) } }] : [],
+        ),
+      ),
+      ...stay.map((p) => ({ words: wordsAt(p), is: null })),
+    ];
+    const isSame = gone.length === held.length && wasHeld.every((p) => isIn(stay, p));
+    if (groups.length === 0 && (gone.length === 0 || isSame)) return { todo: null, known };
+    const all = stay.length === 0 ? groups : [...groups, heldBack(stay)];
+    const isMore = places.some((p) => !isIn([...now, ...stay], p));
+    const open = (f: Place): boolean => !isIn(places, f);
+    const todo = await this.#sealed(op, said, { blocks, groups: all, isOpen: open });
+    return { todo: { ...todo, gone, isMore }, known };
   }
 
   /** It was not written, so what the helper holds for "Put back" goes. */
@@ -181,6 +208,12 @@ export class Late {
     };
   }
 }
+
+const NOTHING: Outcome = { todo: null, known: [] };
+/** The longer reading of a password is one as well. */
+const nameOf = (field: string): string => (field === LONGER ? 'password' : field);
+const isOver = (a: Pick<Place, 'start' | 'end'>, b: Pick<Place, 'start' | 'end'>): boolean =>
+  a.start < b.end && b.start < a.end;
 
 /** A message with the owner's words where the stand-ins of these items are, and where they stand. */
 function withWords(

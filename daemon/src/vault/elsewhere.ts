@@ -5,6 +5,8 @@ import type { Gathered, Place } from './gather.ts';
 import { type SealedItem, type Source, sourceId } from './items.ts';
 import { namedAs } from './named.ts';
 import type { Sealed, Sealing } from './sealing.ts';
+import { isInWords, isValueLike } from './suspect.ts';
+import { tokens, trim } from './text.ts';
 import { type Said, readSaid, saidIn, standsIn, textsOf } from './source.ts';
 
 /*
@@ -42,8 +44,16 @@ export const openIn = (
   groups.flatMap((g, group): Open[] =>
     g.fields
       .filter((f) => f.secret && g.isHeld !== true && isOpen(f))
-      .map((f) => ({ group, words: texts[f.block]?.slice(f.start, f.end) ?? '' })),
+      .map((f) => texts[f.block]?.slice(f.start, f.end) ?? '')
+      .flatMap((words) => [words, ...(g.by === 'owner' ? valuesIn(words) : [])])
+      .map((words) => ({ group, words })),
   );
+/** The owner saved whole sentences: elsewhere the value in them stands without the rest. */
+const valuesIn = (words: string): string[] => {
+  const list = tokens(words);
+  if (list.length < 2) return [];
+  return list.flatMap((t, i) => (isValueLike(list, i) && !isInWords(t) ? [trim(t.text)] : []));
+};
 
 /**
  * A marked value in this conversation, and one that stands nowhere by chance in the others of the space. An ordinary word

@@ -1,6 +1,6 @@
 import type { Found } from './kinds.ts';
 import { isOrdinary } from './ordinary.ts';
-import { type Token, bare, hasDigit, isSpoken, tokens, wordSet } from './text.ts';
+import { type Token, bare, hasDigit, isPlain, isSpoken, tokens, wordSet } from './text.ts';
 
 /*
  * Where a password of plain words ends, when the owner went on: "the password marmaladejar7 and check award fares" is a
@@ -56,6 +56,16 @@ export function goesOn(list: readonly Token[], at: number): 'job' | 'maybe' | nu
   return JOBS.has(word) && isDoneTo(next) ? 'job' : 'maybe';
 }
 
+/**
+ * One word before what looks like a job. "Marmaladejar7 and check" is over, but "live and let die" can be a password: a
+ * plain word is in doubt, unless the job says that it is one, "and then check", "and please check".
+ */
+function mayGoOn(word: string, after: string): boolean {
+  const list = tokens(word + after);
+  const isSaidAsJob = [THEN, POLITE].some((r) => r.test(bare(list[2]?.text ?? '')));
+  return isPlain(word) && isAnd(list[1]) && !isSaidAsJob && goesOn(list, 1) === 'job';
+}
+
 /** So many words of a password nobody has linked to it are looked at for the job behind them. */
 const MOST_BEFORE_A_JOB = 6;
 const GIVES = /^(?:with|using|use|via|enter|type|mit|nimm|benutze|verwende|con|usa|usando|avec|utilise)$/;
@@ -101,8 +111,9 @@ export function beginning(list: readonly Token[], name: number, at: number): num
  */
 export function endOfWords(text: string, f: Found): Found {
   const value = text.slice(f.start, f.end);
-  if (!/^(?:word|reader)$/.test(f.by) || !/^(?:password|text|key)$/.test(f.field) || !/\s/.test(value))
-    return f;
+  if (!/^(?:word|reader)$/.test(f.by) || !/^(?:password|text|key)$/.test(f.field)) return f;
+  if (!/\s/.test(value))
+    return f.by === 'word' && mayGoOn(value, text.slice(f.end)) ? { ...f, doubt: {} } : f;
   if (QUOTE.test(text[f.start - 1] ?? '') || QUOTE.test(value[0] ?? '')) return f;
   const list = tokens(text.slice(f.start)).map((t) => ({
     ...t,
@@ -132,6 +143,7 @@ export function endOfWords(text: string, f: Found): Found {
     }
     first ??= last.end - f.start;
   }
-  if (count < 2) return { ...f, end };
+  if (count < 2)
+    return mayGoOn(text.slice(f.start, end), text.slice(end)) ? { ...f, end, doubt: {} } : { ...f, end };
   return { ...f, end, doubt: first === undefined ? {} : { first } };
 }

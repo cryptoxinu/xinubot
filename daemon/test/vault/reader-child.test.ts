@@ -199,6 +199,39 @@ test('reader.child: a program that takes too much memory is ended, and stop ends
   await assert.rejects(ask(x.reader, 'too late'));
 });
 
+test('reader.child: a look at its memory that fails once is no end of the looks (LC-30)', async (t) => {
+  const says: (() => Promise<number>)[] = [
+    () => Promise.reject(new Error('ps gave nothing')),
+    () => Promise.resolve(1024),
+    () => Promise.resolve(5 * 1024 * 1024),
+  ];
+  const x = lab(t, { memory: () => says.shift()!() });
+  await x.soon(ask(x.reader, 'hello'));
+  await x.clock.advance(31_000);
+  await until('it was looked at', () => says.length === 2);
+  assert.equal(x.lines.filter((l) => l.includes('vault.reader')).length, 1);
+  await x.clock.advance(31_000);
+  assert.ok(x.reader.pid !== undefined);
+  await x.clock.advance(31_000);
+  await until('it has ended', () => x.reader.pid === undefined);
+});
+
+test('reader.child: a Mac that comes to be short of memory gets it back, and the reader is no broken one (LC-30)', async (t) => {
+  let level = 1;
+  const x = lab(t, { pressure: () => Promise.resolve(level) });
+  for (let n = 1; n <= 4; n++) {
+    level = 1;
+    await x.soon(ask(x.reader, 'hello'));
+    await x.clock.advance(31_000);
+    assert.ok(x.reader.pid !== undefined);
+    level = 2;
+    await x.clock.advance(31_000);
+    await until('it has ended', () => x.reader.pid === undefined);
+    assert.equal(x.reader.why, 'memory');
+  }
+  assert.equal(x.starts(), 4);
+});
+
 test(
   'reader.sandbox: a program in it opens its own socket and reaches no network and no file of the owner',
   ON_MAC,

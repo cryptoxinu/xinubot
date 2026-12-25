@@ -112,7 +112,10 @@ function things(pieces: readonly Piece[], kept: (p: Piece) => string): Gathered[
       lastOf.set(kind, mine);
     }
     if (doubt !== undefined) mine.isDoubtful = true;
-    if (isSecret) byValue.set(value, mine);
+    if (!isSecret) continue;
+    byValue.set(value, mine);
+    // Once more in its shorter reading, it is the same thing as well.
+    if (doubt?.first !== undefined) byValue.set(value.slice(0, doubt.first), mine);
   }
   return out;
 }
@@ -184,7 +187,7 @@ const isNameWord = (t: Token): boolean =>
   /^["'“(]?[\p{L}][\p{L}'’&+-]*[)"'”.,;:!?]*$/u.test(t.text) &&
   t.text.length <= 24 &&
   !/^\p{Ll}+\p{Lu}/u.test(t.text);
-const isNoName = (t: Token): boolean => SMALL.has(bare(t.text)) || NO_NAMES.has(bare(t.text));
+export const isNoName = (t: Token): boolean => SMALL.has(bare(t.text)) || NO_NAMES.has(bare(t.text));
 const shown = (words: readonly Token[]): string =>
   words
     .map((t) => t.text.replace(/^["'“(]+|[)"'”.,;:!?]+$/g, ''))
@@ -367,6 +370,9 @@ function repeats(texts: readonly string[], pieces: readonly Piece[]): Piece[] {
     const value = texts[p.block]?.slice(p.start, p.end) ?? '';
     if (!isSecretField(p.kind, p.field) || value.length < SHORTEST_REPEAT || isPlain(value)) continue;
     if (!values.has(value)) values.set(value, p);
+    const { doubt, ...plain } = p;
+    const short = value.slice(0, doubt?.first ?? 0);
+    if (short.length >= SHORTEST_REPEAT && !isPlain(short) && !values.has(short)) values.set(short, plain);
   }
   return texts.flatMap((text, block) => {
     const taken = pieces.filter((p) => p.block === block);

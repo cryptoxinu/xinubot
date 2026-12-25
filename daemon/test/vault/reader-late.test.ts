@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FakeReader } from '../support/fake-reader.ts';
+import { VaultRefusal } from '../support/fake-vault.ts';
 import { until } from '../support/model-lab.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
@@ -280,4 +281,174 @@ test('reader.late: a word that stops a run waits for no other message (LC-16)', 
   await x.say(thread, 'stop', await x.add('mac'));
   answer('NONE');
   await first;
+});
+
+test('reader.late: a password in words has its doubt whenever it is read, and the longer one lies beside it (LC-28)', async (t) => {
+  const text = 'my hulu one is salt and pepper';
+  for (const when of ['in time', 'late'] as const) {
+    const reader = new FakeReader(() => 'salt and pepper');
+    const x = await vaultLab(t, { reader });
+    const thread = x.g.thread();
+    let id: string;
+    if (when === 'late') {
+      const m = await late(x, reader, thread, text);
+      m.answer('salt and pepper');
+      id = m.messageId;
+      await until('it is put right', () => x.text(id).includes('Hulu'));
+    } else id = (await x.say(thread, text)).messageId;
+    assert.equal(x.text(id), 'my hulu one is [vault: Hulu, end in doubt]', when);
+    assert.deepEqual(
+      kept(x).map((i) => i.fields()),
+      [{ password: 'salt', longer: 'salt and pepper' }],
+      when,
+    );
+  }
+});
+
+test('reader: the whole of a password takes the place of the part that code found, in time and late (LC-26)', async (t) => {
+  const text = 'my netflix password is live and let die';
+  for (const when of ['in time', 'late'] as const) {
+    const reader = new FakeReader(() => 'live and let die');
+    const x = await vaultLab(t, { reader });
+    const thread = x.g.thread();
+    let id: string;
+    if (when === 'late') {
+      const m = await late(x, reader, thread, text);
+      id = m.messageId;
+      assert.match(x.text(id), /\[vault: Netflix, end in doubt\] and let die$/);
+      m.answer('live and let die');
+      await until('it is put right', () => !x.text(id).includes('let die'));
+    } else id = (await x.say(thread, text)).messageId;
+    assert.equal(x.text(id), 'my netflix password is [vault: Netflix, end in doubt]', when);
+    await until('one item is left', () => kept(x).length === 1);
+    assert.deepEqual(kept(x)[0]?.fields(), { password: 'live', longer: 'live and let die' }, when);
+    assert.ok(!x.database().includes('let die'), when);
+  }
+});
+
+test('reader.late: a user name stays with the password that is longer than code thought (LC-26)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const text = 'netflix login sam@example.com, password is live and let die';
+  const m = await late(x, reader, x.g.thread(), text);
+  m.answer('live and let die');
+  await until('it is put right', () => !x.text(m.messageId).includes('let die'));
+  await until('one item is left', () => kept(x).length === 1);
+  assert.deepEqual(kept(x)[0]?.fields(), {
+    ...{ user: 'sam@example.com', password: 'live', longer: 'live and let die' },
+  });
+});
+
+test('reader.late: a message that fails does not let the next one past the one before it (LC-31)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const answer = reader.waits();
+  const first = x.say(thread, HULU);
+  await until('the reader is asked', () => reader.asked.length === 1);
+  reader.answer = () => 'NONE';
+  // The second one has a value and nobody seals it.
+  const { vault } = x.mac;
+  vault.seal = () => {
+    throw new VaultRefusal('no key');
+  };
+  await assert.rejects(x.say(thread, 'the gate code is 4471', await x.add('mac')));
+  Reflect.deleteProperty(vault, 'seal');
+  const third = x.say(thread, 'and what is for lunch?', await x.add('mac'));
+  for (let i = 0; i < 5; i++) await x.phone.call('GET', '/inbox');
+  answer('NONE');
+  const ids = [(await first).messageId, (await third).messageId];
+  const rows = x.g.rows("SELECT id FROM messages WHERE source = 'owner' ORDER BY id");
+  assert.deepEqual(
+    rows.map((r) => r['id']),
+    ids,
+  );
+});
+
+/** What the owner says next, while the first message is held. */
+const NEXT = 'did you get marigold right?';
+test('reader.late: the next message that says a word of what is held is held as well, and settled with it (LC-29)', async (t) => {
+  for (const [answer, now] of [
+    ['marigold', 'did you get [vault: Hulu] right?'],
+    ['NONE', NEXT],
+    [null, 'did you get [vault: Held back] right?'],
+  ] as const) {
+    const reader = new FakeReader();
+    const x = await vaultLab(t, { reader });
+    const thread = x.g.thread();
+    const m = await late(x, reader, thread, HULU);
+    // The reader alone would say nothing of the second one.
+    reader.answer = () => 'NONE';
+    const next = await x.say(thread, NEXT);
+    assert.equal(x.text(next.messageId), 'did you get [vault: Held back] right?');
+    assert.ok(!x.database().includes('marigold'));
+    const other = await x.say(thread, 'and what is for lunch then?');
+    assert.equal(x.text(other.messageId), 'and what is for lunch then?', 'a word of every day is none');
+    m.answer(answer);
+    if (answer === null) {
+      await x.g.clock.advance(1_000);
+      const more = await x.say(thread, 'marigold it is');
+      assert.equal(x.text(more.messageId), '[vault: Held back] it is', 'nobody has read it');
+      await x.g.clock.advance(5 * 60_000);
+    }
+    await until('both are settled', () => x.text(next.messageId) === now);
+    if (answer === 'marigold') {
+      assert.deepEqual(
+        kept(x).map((i) => [i.title, i.fields()]),
+        [['Hulu', { password: 'marigold' }]],
+      );
+      assert.ok(!x.database().includes('marigold'));
+    }
+  }
+});
+
+test('reader.late: without a reader the repeat is held too, and another space knows nothing of it (LC-29)', async (t) => {
+  const x = await vaultLab(t, {});
+  const thread = x.g.thread();
+  const { card } = question(x, thread, 'What is the password of your wifi?');
+  await x.phone.answer(card, { text: 'tangerine' });
+  const next = await x.say(thread, 'or is it tangerine with a big T');
+  assert.equal(x.text(next.messageId), 'or is it [vault: Held back] with a big T');
+  const other = await x.say(x.g.thread({ space: 'personal' }), 'a tangerine please');
+  assert.equal(x.text(other.messageId), 'a tangerine please');
+  // Much later nobody knows the word any more: the daemon keeps none.
+  await x.g.clock.advance(6 * 60_000);
+  const much = await x.say(thread, 'buy a tangerine');
+  assert.equal(x.text(much.messageId), 'buy a tangerine');
+});
+
+test('reader.late: messages sent in one go: the second waits for the hold of the first, and the third for both (LC-29, LC-31)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const { promise, resolve } = Promise.withResolvers<string>();
+  reader.answer = ({ text }) => (text === HULU ? promise : 'NONE');
+  const first = x.say(thread, HULU);
+  await until('the reader is asked', () => reader.asked.length === 1);
+  const second = x.say(thread, NEXT, await x.add('mac'));
+  const third = x.say(thread, 'and what is for lunch then?', await x.add('mac'));
+  for (let i = 0; i < 5; i++) await x.phone.call('GET', '/inbox');
+  await x.g.clock.advance(2_000);
+  const ids = [(await first).messageId, (await second).messageId, (await third).messageId];
+  assert.equal(x.text(ids[1]!), 'did you get [vault: Held back] right?');
+  assert.deepEqual(
+    x.g.rows("SELECT id FROM messages WHERE source = 'owner' ORDER BY id").map((r) => r['id']),
+    ids,
+  );
+  resolve('marigold');
+  await until('it is settled', () => x.text(ids[1]!) === 'did you get [vault: Hulu] right?');
+});
+
+test('reader.late: a daemon that ended meanwhile settles both (LC-29)', async (t) => {
+  const reader = new FakeReader();
+  const x = await vaultLab(t, { reader });
+  const thread = x.g.thread();
+  const m = await late(x, reader, thread, HULU);
+  reader.answer = () => 'NONE';
+  const next = await x.say(thread, NEXT);
+  await x.g.stop();
+  reader.answer = ({ text }) => (text.includes('hulu') ? 'marigold' : 'NONE');
+  await x.g.restart();
+  await until('it is settled', () => x.text(next.messageId) === 'did you get [vault: Hulu] right?');
+  assert.equal(x.text(m.messageId), 'my hulu one is [vault: Hulu] and lunch was great');
 });

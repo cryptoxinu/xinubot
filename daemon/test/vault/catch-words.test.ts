@@ -313,3 +313,21 @@ test('a second catch of one value: the first provider stays known, and the bot s
   );
   assert.deepEqual(seen[0], earlier);
 });
+
+test('the fourth value: "Save this" takes it, and the bot says it no more (LC-25)', async (t) => {
+  const all = ['Heron#Lamp', 'Tulip#Boat', 'Cedar#Spoon', 'Maple#Drum'];
+  const d = await wholeDaemon(t, [
+    ...all.map((v) => catches(v)),
+    says('Is Maple#Drum one more? Then tap "Save this".'),
+    says('Fine.'),
+  ]);
+  const threadId = await d.thread();
+  await d.ask(threadId, `over there they know me as ${all.join(' or ')}`);
+  assert.match(String(textsOf(d, threadId, 'owner')[0]), /Maple#Drum$/);
+  const [said] = d.rows("SELECT id FROM messages WHERE role = 'owner'");
+  await d.phone.change('POST', '/vault/save', { messageId: String(said?.['id']) });
+  for (const v of all) assert.deepEqual(finds(v, await everywhere(d)), [], v);
+  assert.match(String(textsOf(d, threadId, 'bot')[0]), /^Is \[vault: [^\]]+\] one more\?/);
+  await d.ask(threadId, 'never mind');
+  assert.doesNotMatch(requests(d, 5), /Maple/);
+});
