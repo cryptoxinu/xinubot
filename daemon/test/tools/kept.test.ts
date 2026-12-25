@@ -13,6 +13,10 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { jobs } from '../../src/engine/registry.ts';
+import { retentionModule } from '../../src/retention/module.ts';
+import { noteNight } from '../../src/retention/night.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { words } from '../support/core-tools.ts';
@@ -298,10 +302,42 @@ test('kept.undo', async (t) => {
     x.p.tx((tx) => {
       kept.expire(tx);
     });
+    assert.equal(x.rows().length, 1, 'no night has counted since');
+    noteNight({ store: () => x.p.f.store ?? assert.fail() }, x.p.clock.now(), x.p.clock.now());
+    x.p.tx((tx) => {
+      kept.expire(tx);
+    });
     assert.deepEqual([refs(x, digest('one')), x.rows().length], [before - 1, 0]);
     assert.equal(x.notices('files_changed')[0]?.state, 'resolved');
     assert.equal(textOf(x.path('a.txt')), 'two');
   });
+});
+
+test('kept.clock: a clock that is ahead for a while takes no version from before (OA-11)', async (t) => {
+  const x = await papers(t, { more: (root) => [retentionModule({ dir: dataDir(root) })] });
+  const run = async (name: string): Promise<void> => {
+    await (jobs.get(name) ?? assert.fail(name)).fn();
+  };
+  const night = async (): Promise<void> => {
+    await x.p.clock.jump(DAY);
+    await run('retention');
+    await run('core-tools.upkeep');
+  };
+  x.put('papers/a.txt', 'one');
+  isFree(await x.write(await x.p.atWork(), 'a.txt', 'two'));
+  await run('retention');
+  await night();
+  const real = x.p.clock.now();
+  await x.p.clock.jump(365 * DAY);
+  await run('core-tools.upkeep');
+  assert.equal(x.rows().length, 1, 'before a night');
+  await run('retention');
+  await run('core-tools.upkeep');
+  assert.equal(x.rows().length, 1, 'after the first night');
+  await x.p.clock.jump(real - x.p.clock.now());
+  await night();
+  await x.undo();
+  assert.equal(textOf(x.path('a.txt')), 'one', 'and it goes back');
 });
 
 test('kept.stays_untrusted: no change and no undo makes a file of the owner trusted', async (t) => {

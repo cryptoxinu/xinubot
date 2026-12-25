@@ -8,6 +8,7 @@ import { PresenceBook } from '../../src/gateway/presence.ts';
 import { Streams } from '../../src/gateway/stream.ts';
 import { idMaker } from '../../src/ids.ts';
 import { MAX_ITEM_BYTES } from '../../src/store/index.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { putCard, question } from '../support/cards.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
@@ -341,7 +342,9 @@ test('inbox.after_reconnect: right within two seconds, with no push', async (t) 
   await phone.resume();
   await until(() => phone.cursor === g.host.store.head().seq);
   const inbox = await phone.call('GET', '/inbox');
-  assert.ok(performance.now() - began < 2000);
+  const took = performance.now() - began;
+  sayMetric(t, 'inbox.after_reconnect', took);
+  assert.ok(took < 2000);
   assert.deepEqual((inbox['cards'] as { id: string }[]).map((c) => c.id).sort(), [...cards].sort());
   const told = phone
     .applied()

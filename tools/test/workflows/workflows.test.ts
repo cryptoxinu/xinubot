@@ -62,7 +62,7 @@ const good: [string, string, Parts][] = [
   ['the base', 'ci.yml', {}],
   ['a local action', 'ci.yml', { steps: '\n      - uses: ./.github/actions/setup' }],
   ['a nightly schedule', 'evals.yml', { on: cron(NIGHTLY) }],
-  ['a secret in live', 'live.yml', { on: MANUAL, job: env('live'), steps: SECRET }],
+  ['a secret in live on main', 'live.yml', { on: MANUAL, job: env('live', MAIN), steps: SECRET }],
   [
     'a secret in testflight on main',
     'testflight.yml',
@@ -146,6 +146,12 @@ const bad: [string, string, Parts, string][] = [
     'a secret outside a job',
     'other.yml',
     { top: 'permissions: { contents: read }\nenv: { K: "${{ secrets.K }}" }' },
+    'secret-not-allowed',
+  ],
+  [
+    'a secret in live from any branch',
+    'live.yml',
+    { on: MANUAL, job: env('live'), steps: SECRET },
     'secret-not-allowed',
   ],
   ['a secret without an environment', 'live.yml', { on: MANUAL, steps: SECRET }, 'secret-not-allowed'],
@@ -339,6 +345,11 @@ test('workflows.table: the jobs that read the history stay whole', () => {
     assert.deepEqual(rulesOf('ci.yml', flow().replace(from, to)), ['history-job-changed'], to);
   }
   assert.deepEqual(rulesOf('pushed.yml', flow()), ['history-job-changed']);
+  const leaks = '      - run: pnpm check:leaks';
+  const beside = flow().replace(leaks, `${leaks}\n      - run: pnpm evals:log-check`);
+  assert.deepEqual(rulesOf('ci.yml', beside), []);
+  const instead = flow().replace(leaks, '      - run: pnpm evals:log-check');
+  assert.deepEqual(rulesOf('ci.yml', instead), ['history-job-changed']);
 });
 
 test('workflows.table: a workflow says what starts it', () => {
