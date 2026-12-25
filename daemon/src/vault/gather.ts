@@ -168,6 +168,7 @@ const NO_NAMES = wordSet(
   'email e-mail mail correo courriel posta nummer número numéro numero nombre name one ones thing stuff details info',
   'says say said saying told tells tell reads read quote quoted wrote writes wait hang hold hm hmm uh um uhm er well anyway like ends',
   'sagt sagte schreibt moment warte dice dijo espera dit attends aspetta',
+  'melde melden meld geh gehe dich mich nimm logge log entra inicia entre connecte connecte-toi toi accedi neem',
   'nein nope sorry oops doch unlocks unlock disarm spin turn twist mot mio mia',
   'reminder shared guest guests access actual secret word words answer sitter babysitter cleaner downstairs upstairs',
   'haben habe hat hatte wir ich du ihr sie er man neue neuer neues neuen alte alter jetzt noch immer schon wieder ausschalten',

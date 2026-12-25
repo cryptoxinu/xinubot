@@ -15,7 +15,7 @@ import {
   isPasswordWord,
   isTopic,
 } from './cues.ts';
-import { beforeJob, beginning, isBeginning } from './doubt.ts';
+import { beforeJob, beginning, isBeginning, thatWorks } from './doubt.ts';
 import type { Found, Kind } from './kinds.ts';
 import {
   COSTS,
@@ -244,7 +244,7 @@ function valueAfter(list: readonly Token[], at: number, cue: Cue, dictated: bool
         if (linked || spoken) return withoutAsking(list, last, span(list, from, last));
       }
       if (!linked && i === at + 1 && (!taken || isBeginning(word)) && !OTHER_AFTER.has(word)) {
-        const last = beforeJob(list, at);
+        const last = beforeJob(list, at) ?? thatWorks(list, at);
         if (last !== undefined && list.slice(i, last + 1).every((x) => cueOf(bare(x.text)) === undefined))
           return span(list, i, last);
       }

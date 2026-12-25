@@ -1,6 +1,8 @@
 import { ABOUT_A_VALUE } from '../../redact/patterns.ts';
 import { LINK, SAID_OF_IT, STILL, UNIT, cueOf } from '../cues.ts';
+import { goesOn } from '../doubt.ts';
 import { isClockOrSize } from '../locks.ts';
+import { givesNext } from '../next-sentence.ts';
 import { isOtherFigure, isPlainThing } from '../ordinary.ts';
 import { hasPhoneForm, isPhone } from '../phone.ts';
 import { isNumberOfAThing } from '../reference.ts';
@@ -141,6 +143,12 @@ function clauses(text: string, list: readonly Token[], from: number, to: number)
   let begin = from;
   for (let i = from; i <= to; i++) {
     const isBreak = BREAKS.test(bare(list[i]!.text));
+    // "And book me a table": an order, and no second thought of what the value is.
+    if (isBreak && goesOn(list, i) === 'job') {
+      if (i > begin && !isOpen(text, list, begin, 'ask') && !isRemark(list, begin))
+        out.push(span(list, begin, Math.min(i - 1, begin + MOST_WORDS - 1)));
+      return out;
+    }
     if (!isBreak && i < to && !/[,;:]$/.test(list[i]!.text)) continue;
     const end = isBreak ? i - 1 : i;
     if (end >= begin && !isOpen(text, list, begin, 'ask') && !isRemark(list, begin))
@@ -169,6 +177,8 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
   );
   const list = tokens(blank);
   const out: Place[] = [];
+  // What the sentence before a value names is asked about, but held only while somebody will say what it is.
+  const given = how === 'late' ? givesNext(blank, list) : [];
   for (const { from, to } of sentences(blank, list)) {
     const sentence = blank.slice(list[from]!.start, list[to]!.end);
     const names = isNamed(sentence);
@@ -188,8 +198,12 @@ export function held(text: string, taken: readonly Place[], how: How, about: Abo
       how === 'ask'
         ? about.isKnown !== true && about.follows !== true && !isNamed(blank)
         : !names || out.length > before
-    )
+    ) {
+      const at = given.find((g) => from < g.from && g.to === to);
+      if (at !== undefined && out.length === before && !isRemark(list, at.from))
+        out.push(...[span(list, at.from, Math.min(to, at.from + MOST_WORDS - 1))].filter(isFree));
       continue;
+    }
     out.push(...behindName(blank, list, { from, to }, how, about).filter(isFree));
   }
   if (how === 'ask' && about.isKnown === true) out.push(...inAList(blank, list));

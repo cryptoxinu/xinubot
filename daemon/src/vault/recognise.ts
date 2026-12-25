@@ -12,6 +12,7 @@ import { type Found, type FoundBy, isSecretField } from './kinds.ts';
 export type { Before, Found };
 export { contextOf };
 import { isMoment } from './moment.ts';
+import { nextSentence } from './next-sentence.ts';
 import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
 import { cells, isDocument, isTold, unmarked } from './markup.ts';
@@ -229,7 +230,13 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const byNet = net(text).map((f) => asUser(text, f));
   const cards = [...byNet, ...byForm].filter((f) => f.kind === 'card').flatMap((c) => cardParts(text, c));
   const { more, exact } = clauses(said, list);
-  const wide = [...words(said, list), ...figures(said, list), ...phrases(said, list), ...more];
+  const wide = [
+    ...words(said, list),
+    ...figures(said, list),
+    ...phrases(said, list),
+    ...more,
+    ...nextSentence(said, list),
+  ];
   const named = [
     ...exact,
     ...wide

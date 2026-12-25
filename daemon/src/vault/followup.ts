@@ -2,6 +2,7 @@ import { LINK, cueOf } from './cues.ts';
 import type { Found, Kind } from './kinds.ts';
 import { asks } from './locks.ts';
 import { isOfAClock } from './moment.ts';
+import { namesNew, nextMessage } from './next-sentence.ts';
 import {
   isMadeUp,
   isNumbered,
@@ -39,6 +40,8 @@ export interface Before {
   gave: boolean;
   /** It gave the beginning of one. */
   part?: true;
+  /** It says that there is a new one, and not which. */
+  isNew?: true;
   /** It says that the value comes next, so plain words can be one. After any other message only figures are. */
   open?: true;
 }
@@ -83,7 +86,12 @@ export function contextOf(text: string, gave: readonly { kind: Kind; field: stri
       COMES.test(text) ||
       asks(list, i);
     const isName = list.length <= 6 && rest.length <= 4 && !rest.some((t) => LINK.test(bare(t.text)));
-    if (isOpen || isName) return { ...ofKind(list, i, cue.kind, cue.field), gave: false, ...open };
+    const isNew = namesNew(text, list);
+    if (isOpen || isName || isNew)
+      return {
+        ...ofKind(list, i, cue.kind, cue.field),
+        ...{ gave: false, ...open, ...(isNew ? { isNew } : {}) },
+      };
   }
   // "My Hilton Honors number is": a number that has a name.
   if (
@@ -205,6 +213,11 @@ export function follows(text: string, before: Before): Found[] {
   const rest = restIn(text, before);
   if (rest !== undefined) return [rest];
   const isWord = !NUMBERS.has(before.field) && before.kind !== 'card';
+  const given =
+    before.isNew === true
+      ? nextMessage(text, tokens(text), { kind: before.kind, field: before.field, isNumber: !isWord })
+      : [];
+  if (given.length > 0) return given;
   const about = DESCRIBES.exec(text);
   if (about === null) return following(text, before);
   // "The one ending in 88 is right, teapot88"
