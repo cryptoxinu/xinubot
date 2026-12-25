@@ -146,7 +146,7 @@ public struct UpdatePrevious: Codable, Sendable, Equatable {
   }
 }
 
-/// ways: whether this Mac can be updated from elsewhere at all.
+/// ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces.
 public struct UpdateStatus: Codable, Sendable, Equatable {
   public var current: UpdateCurrent
   public var available: UpdateOffer?
@@ -154,14 +154,16 @@ public struct UpdateStatus: Codable, Sendable, Equatable {
   public var state: UpdateState?
   public var checkedAt: Millis?
   public var ways: Ways
+  public var updater: String?
 
-  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways) {
+  public init(current: UpdateCurrent, available: UpdateOffer? = nil, previous: UpdatePrevious? = nil, state: UpdateState? = nil, checkedAt: Millis? = nil, ways: Ways, updater: String? = nil) {
     self.current = current
     self.available = available
     self.previous = previous
     self.state = state
     self.checkedAt = checkedAt
     self.ways = ways
+    self.updater = updater
   }
 
   public enum Ways: OpenEnum {

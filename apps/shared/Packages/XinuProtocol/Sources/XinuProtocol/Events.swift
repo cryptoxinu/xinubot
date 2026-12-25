@@ -300,7 +300,7 @@ public struct LeaseChanged: Codable, Sendable, Equatable {
   }
 }
 
-/// Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. reason: a code, for refused, went_back and waits_for_owner; went_back has none when the owner signed for it.
+/// Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it.
 public struct UpdateState: Codable, Sendable, Equatable {
   public var state: State
   public var at: Millis
@@ -318,23 +318,27 @@ public struct UpdateState: Codable, Sendable, Equatable {
     case checking
     case verified
     case installing
+    case trial
     case good
     case wentBack
     case waitsForOwner
     case refused
+    case rescue
     case unknown(String)
 
-    public static let known: [Self] = [.checking, .verified, .installing, .good, .wentBack, .waitsForOwner, .refused]
+    public static let known: [Self] = [.checking, .verified, .installing, .trial, .good, .wentBack, .waitsForOwner, .refused, .rescue]
 
     public init(rawValue: String) {
       switch rawValue {
       case "checking": self = .checking
       case "verified": self = .verified
       case "installing": self = .installing
+      case "trial": self = .trial
       case "good": self = .good
       case "went_back": self = .wentBack
       case "waits_for_owner": self = .waitsForOwner
       case "refused": self = .refused
+      case "rescue": self = .rescue
       default: self = .unknown(rawValue)
       }
     }
@@ -344,10 +348,12 @@ public struct UpdateState: Codable, Sendable, Equatable {
       case .checking: "checking"
       case .verified: "verified"
       case .installing: "installing"
+      case .trial: "trial"
       case .good: "good"
       case .wentBack: "went_back"
       case .waitsForOwner: "waits_for_owner"
       case .refused: "refused"
+      case .rescue: "rescue"
       case .unknown(let value): value
       }
     }

@@ -1709,9 +1709,9 @@ export interface LeaseChanged {
   lease: LeaseRecord;
 }
 
-/** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. reason: a code, for refused, went_back and waits_for_owner; went_back has none when the owner signed for it. */
+/** Where an update of Xinu Bot stands. version: the build that is meant, for went_back the one that was left. trial: the new build runs and the bots work on it, and it is good after ten minutes. rescue: Xinu Bot does not come up, and nothing but this is answered. reason: a code, for refused, went_back, waits_for_owner and rescue; went_back has none when the owner signed for it. */
 export interface UpdateState {
-  state: "checking" | "verified" | "installing" | "good" | "went_back" | "waits_for_owner" | "refused";
+  state: "checking" | "verified" | "installing" | "trial" | "good" | "went_back" | "waits_for_owner" | "refused" | "rescue";
   at: Millis;
   version?: string;
   reason?: string;
@@ -2204,7 +2204,7 @@ export interface UpdatePrevious {
   dataFrom?: Millis;
 }
 
-/** ways: whether this Mac can be updated from elsewhere at all. */
+/** ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
@@ -2212,6 +2212,7 @@ export interface UpdateStatus {
   state?: UpdateState;
   checkedAt?: Millis;
   ways: "ready" | "no_updater" | "no_source";
+  updater?: string;
 }
 
 /** A ClientEntry with its ledger line n; seqs as in purge.applied. */
@@ -3484,13 +3485,14 @@ export interface ReleaseEntry {
   notes?: string;
 }
 
-/** The image lies in update/staging of the data folder, under its digest. */
-export interface UpdateVerifyParams {
+/** The owner's word for one build, as it comes in. It counts for this digest, for a day and one install. */
+export interface UpdateOrderParams {
   authority: OwnerSigned;
   release: ReleaseEntry;
 }
 
-export interface UpdateInstallParams {
+/** The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest. */
+export interface UpdateBuildParams {
   digest: string;
 }
 
@@ -3498,10 +3500,11 @@ export interface UpdateBackParams {
   authority: OwnerSigned;
 }
 
-/** What the program that puts builds in place says. repository: where releases lie, as this build was made; empty: nowhere. */
+/** What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere. */
 export interface UpdateSeen {
-  state: "none" | "staged" | "placing" | "watching" | "good" | "back";
+  state: "none" | "staged" | "placing" | "watching" | "good" | "returned" | "rescue" | "back";
   updater: boolean;
+  updaterVersion?: string;
   repository: string;
   from?: string;
   to?: string;
@@ -4528,8 +4531,9 @@ export interface HelperParams {
   "system.grant_revoked": GrantRevokedParams;
   "system.device_enrol": DeviceEnrolParams;
   "system.update.state": Nothing;
-  "system.update.verify": UpdateVerifyParams;
-  "system.update.install": UpdateInstallParams;
+  "system.update.order": UpdateOrderParams;
+  "system.update.verify": UpdateBuildParams;
+  "system.update.install": UpdateBuildParams;
   "system.update.back": UpdateBackParams;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
@@ -4623,6 +4627,7 @@ export interface HelperResults {
   "system.grant_revoked": GrantRevokedResult;
   "system.device_enrol": StoredResult;
   "system.update.state": UpdateSeen;
+  "system.update.order": Done;
   "system.update.verify": Done;
   "system.update.install": Done;
   "system.update.back": Done;

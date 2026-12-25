@@ -101,7 +101,7 @@
       }
     },
     "UpdateStatus": {
-      "description": "ways: whether this Mac can be updated from elsewhere at all.",
+      "description": "ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces.",
       "type": "object",
       "additionalProperties": false,
       "required": ["current", "ways"],
@@ -111,7 +111,8 @@
         "previous": { "$ref": "#/$defs/UpdatePrevious" },
         "state": { "$ref": "events.json#/$defs/UpdateState" },
         "checkedAt": { "$ref": "common.json#/$defs/Millis" },
-        "ways": { "type": "string", "enum": ["ready", "no_updater", "no_source"] }
+        "ways": { "type": "string", "enum": ["ready", "no_updater", "no_source"] },
+        "updater": { "type": "string" }
       }
     },
     "MissedEntry": {

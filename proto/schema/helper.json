@@ -301,8 +301,8 @@
         "notes": { "type": "string", "maxLength": 4000 }
       }
     },
-    "UpdateVerifyParams": {
-      "description": "The image lies in update/staging of the data folder, under its digest.",
+    "UpdateOrderParams": {
+      "description": "The owner's word for one build, as it comes in. It counts for this digest, for a day and one install.",
       "type": "object",
       "additionalProperties": false,
       "required": ["authority", "release"],
@@ -311,7 +311,8 @@
         "release": { "$ref": "#/$defs/ReleaseEntry" }
       }
     },
-    "UpdateInstallParams": {
+    "UpdateBuildParams": {
+      "description": "The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest.",
       "type": "object",
       "additionalProperties": false,
       "required": ["digest"],
@@ -324,13 +325,17 @@
       "properties": { "authority": { "$ref": "signing.json#/$defs/OwnerSigned" } }
     },
     "UpdateSeen": {
-      "description": "What the program that puts builds in place says. repository: where releases lie, as this build was made; empty: nowhere.",
+      "description": "What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state", "updater", "repository"],
       "properties": {
-        "state": { "type": "string", "enum": ["none", "staged", "placing", "watching", "good", "back"] },
+        "state": {
+          "type": "string",
+          "enum": ["none", "staged", "placing", "watching", "good", "returned", "rescue", "back"]
+        },
         "updater": { "type": "boolean" },
+        "updaterVersion": { "type": "string" },
         "repository": { "type": "string" },
         "from": { "type": "string" },
         "to": { "type": "string" },
@@ -1458,16 +1463,22 @@
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/UpdateSeen" }
     },
+    "system.update.order": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/UpdateOrderParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "system.update.verify": {
       "from": "daemon",
       "changes": true,
-      "params": { "$ref": "#/$defs/UpdateVerifyParams" },
+      "params": { "$ref": "#/$defs/UpdateBuildParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "system.update.install": {
       "from": "daemon",
       "changes": true,
-      "params": { "$ref": "#/$defs/UpdateInstallParams" },
+      "params": { "$ref": "#/$defs/UpdateBuildParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "system.update.back": {

@@ -536,8 +536,8 @@ public struct ReleaseEntry: Codable, Sendable, Equatable {
   }
 }
 
-/// The image lies in update/staging of the data folder, under its digest.
-public struct UpdateVerifyParams: Codable, Sendable, Equatable {
+/// The owner's word for one build, as it comes in. It counts for this digest, for a day and one install.
+public struct UpdateOrderParams: Codable, Sendable, Equatable {
   public var authority: OwnerSigned
   public var release: ReleaseEntry
 
@@ -547,7 +547,8 @@ public struct UpdateVerifyParams: Codable, Sendable, Equatable {
   }
 }
 
-public struct UpdateInstallParams: Codable, Sendable, Equatable {
+/// The build that was ordered. For verify its image lies in update/staging of the data folder, under this digest.
+public struct UpdateBuildParams: Codable, Sendable, Equatable {
   public var digest: String
 
   public init(digest: String) {
@@ -563,19 +564,21 @@ public struct UpdateBackParams: Codable, Sendable, Equatable {
   }
 }
 
-/// What the program that puts builds in place says. repository: where releases lie, as this build was made; empty: nowhere.
+/// What the program that puts builds in place says. returned: the build before runs again and has yet to show that it does. rescue: neither came up, so the new one answers what it can. repository: where releases lie, as this build was made; empty: nowhere.
 public struct UpdateSeen: Codable, Sendable, Equatable {
   public var state: State
   public var updater: Bool
+  public var updaterVersion: String?
   public var repository: String
   public var from: String?
   public var to: String?
   public var reason: String?
   public var previous: String?
 
-  public init(state: State, updater: Bool, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil) {
+  public init(state: State, updater: Bool, updaterVersion: String? = nil, repository: String, from: String? = nil, to: String? = nil, reason: String? = nil, previous: String? = nil) {
     self.state = state
     self.updater = updater
+    self.updaterVersion = updaterVersion
     self.repository = repository
     self.from = from
     self.to = to
@@ -589,10 +592,12 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
     case placing
     case watching
     case good
+    case returned
+    case rescue
     case back
     case unknown(String)
 
-    public static let known: [Self] = [.none, .staged, .placing, .watching, .good, .back]
+    public static let known: [Self] = [.none, .staged, .placing, .watching, .good, .returned, .rescue, .back]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -601,6 +606,8 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
       case "placing": self = .placing
       case "watching": self = .watching
       case "good": self = .good
+      case "returned": self = .returned
+      case "rescue": self = .rescue
       case "back": self = .back
       default: self = .unknown(rawValue)
       }
@@ -613,6 +620,8 @@ public struct UpdateSeen: Codable, Sendable, Equatable {
       case .placing: "placing"
       case .watching: "watching"
       case .good: "good"
+      case .returned: "returned"
+      case .rescue: "rescue"
       case .back: "back"
       case .unknown(let value): value
       }
@@ -2422,6 +2431,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemGrantRevoked = "system.grant_revoked"
   case systemDeviceEnrol = "system.device_enrol"
   case systemUpdateState = "system.update.state"
+  case systemUpdateOrder = "system.update.order"
   case systemUpdateVerify = "system.update.verify"
   case systemUpdateInstall = "system.update.install"
   case systemUpdateBack = "system.update.back"

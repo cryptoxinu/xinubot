@@ -34739,7 +34739,7 @@ return errors === 0;
 }
 
 const checkUpdateState = validate919;
-const schema290 = {"type":"object","additionalProperties":false,"required":["state","at"],"properties":{"state":{"type":"string","enum":["checking","verified","installing","good","went_back","waits_for_owner","refused"]},"at":{"$ref":"#/$defs/Millis"},"version":{"type":"string"},"reason":{"type":"string"}}};
+const schema290 = {"type":"object","additionalProperties":false,"required":["state","at"],"properties":{"state":{"type":"string","enum":["checking","verified","installing","trial","good","went_back","waits_for_owner","refused","rescue"]},"at":{"$ref":"#/$defs/Millis"},"version":{"type":"string"},"reason":{"type":"string"}}};
 
 function validate919(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -34768,7 +34768,7 @@ if(typeof data0 !== "string"){
 validate919.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((((((data0 === "checking") || (data0 === "verified")) || (data0 === "installing")) || (data0 === "good")) || (data0 === "went_back")) || (data0 === "waits_for_owner")) || (data0 === "refused"))){
+if(!(((((((((data0 === "checking") || (data0 === "verified")) || (data0 === "installing")) || (data0 === "trial")) || (data0 === "good")) || (data0 === "went_back")) || (data0 === "waits_for_owner")) || (data0 === "refused")) || (data0 === "rescue"))){
 validate919.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/enum",keyword:"enum",params:{allowedValues: schema290.properties.state.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -41646,7 +41646,7 @@ return errors === 0;
 }
 
 const checkUpdateStatus = validate1117;
-const schema363 = {"type":"object","additionalProperties":false,"required":["current","ways"],"properties":{"current":{"$ref":"#/$defs/UpdateCurrent"},"available":{"$ref":"#/$defs/UpdateOffer"},"previous":{"$ref":"#/$defs/UpdatePrevious"},"state":{"$ref":"#/$defs/UpdateState"},"checkedAt":{"$ref":"#/$defs/Millis"},"ways":{"type":"string","enum":["ready","no_updater","no_source"]}}};
+const schema363 = {"type":"object","additionalProperties":false,"required":["current","ways"],"properties":{"current":{"$ref":"#/$defs/UpdateCurrent"},"available":{"$ref":"#/$defs/UpdateOffer"},"previous":{"$ref":"#/$defs/UpdatePrevious"},"state":{"$ref":"#/$defs/UpdateState"},"checkedAt":{"$ref":"#/$defs/Millis"},"ways":{"type":"string","enum":["ready","no_updater","no_source"]},"updater":{"type":"string"}}};
 
 function validate1117(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -41661,7 +41661,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "current") || (key0 === "available")) || (key0 === "previous")) || (key0 === "state")) || (key0 === "checkedAt")) || (key0 === "ways"))){
+if(!(((((((key0 === "current") || (key0 === "available")) || (key0 === "previous")) || (key0 === "state")) || (key0 === "checkedAt")) || (key0 === "ways")) || (key0 === "updater"))){
 validate1117.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -41743,6 +41743,19 @@ var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.updater !== undefined){
+const _errs9 = errors;
+if(typeof data.updater !== "string"){
+validate1117.errors = [{instancePath:instancePath+"/updater",schemaPath:"#/properties/updater/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -66817,7 +66830,7 @@ validate1733.errors = vErrors;
 return errors === 0;
 }
 
-const checkUpdateVerifyParams = validate1734;
+const checkUpdateOrderParams = validate1734;
 const schema583 = {"type":"object","additionalProperties":false,"required":["authority","release"],"properties":{"authority":{"$ref":"#/$defs/OwnerSigned"},"release":{"$ref":"#/$defs/ReleaseEntry"}}};
 
 function validate1734(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -66876,7 +66889,7 @@ validate1734.errors = vErrors;
 return errors === 0;
 }
 
-const checkUpdateInstallParams = validate1737;
+const checkUpdateBuildParams = validate1737;
 const schema584 = {"type":"object","additionalProperties":false,"required":["digest"],"properties":{"digest":{"type":"string","maxLength":64}}};
 
 function validate1737(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -66969,7 +66982,7 @@ return errors === 0;
 }
 
 const checkUpdateSeen = validate1740;
-const schema586 = {"type":"object","additionalProperties":false,"required":["state","updater","repository"],"properties":{"state":{"type":"string","enum":["none","staged","placing","watching","good","back"]},"updater":{"type":"boolean"},"repository":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"reason":{"type":"string"},"previous":{"type":"string"}}};
+const schema586 = {"type":"object","additionalProperties":false,"required":["state","updater","repository"],"properties":{"state":{"type":"string","enum":["none","staged","placing","watching","good","returned","rescue","back"]},"updater":{"type":"boolean"},"updaterVersion":{"type":"string"},"repository":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"reason":{"type":"string"},"previous":{"type":"string"}}};
 
 function validate1740(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -66984,7 +66997,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((((key0 === "state") || (key0 === "updater")) || (key0 === "repository")) || (key0 === "from")) || (key0 === "to")) || (key0 === "reason")) || (key0 === "previous"))){
+if(!((((((((key0 === "state") || (key0 === "updater")) || (key0 === "updaterVersion")) || (key0 === "repository")) || (key0 === "from")) || (key0 === "to")) || (key0 === "reason")) || (key0 === "previous"))){
 validate1740.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -66998,7 +67011,7 @@ if(typeof data0 !== "string"){
 validate1740.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((data0 === "none") || (data0 === "staged")) || (data0 === "placing")) || (data0 === "watching")) || (data0 === "good")) || (data0 === "back"))){
+if(!((((((((data0 === "none") || (data0 === "staged")) || (data0 === "placing")) || (data0 === "watching")) || (data0 === "good")) || (data0 === "returned")) || (data0 === "rescue")) || (data0 === "back"))){
 validate1740.errors = [{instancePath:instancePath+"/state",schemaPath:"#/properties/state/enum",keyword:"enum",params:{allowedValues: schema586.properties.state.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -67020,10 +67033,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.repository !== undefined){
+if(data.updaterVersion !== undefined){
 const _errs6 = errors;
-if(typeof data.repository !== "string"){
-validate1740.errors = [{instancePath:instancePath+"/repository",schemaPath:"#/properties/repository/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.updaterVersion !== "string"){
+validate1740.errors = [{instancePath:instancePath+"/updaterVersion",schemaPath:"#/properties/updaterVersion/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs6 === errors;
@@ -67032,10 +67045,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.from !== undefined){
+if(data.repository !== undefined){
 const _errs8 = errors;
-if(typeof data.from !== "string"){
-validate1740.errors = [{instancePath:instancePath+"/from",schemaPath:"#/properties/from/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.repository !== "string"){
+validate1740.errors = [{instancePath:instancePath+"/repository",schemaPath:"#/properties/repository/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs8 === errors;
@@ -67044,10 +67057,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.to !== undefined){
+if(data.from !== undefined){
 const _errs10 = errors;
-if(typeof data.to !== "string"){
-validate1740.errors = [{instancePath:instancePath+"/to",schemaPath:"#/properties/to/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.from !== "string"){
+validate1740.errors = [{instancePath:instancePath+"/from",schemaPath:"#/properties/from/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs10 === errors;
@@ -67056,10 +67069,10 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.reason !== undefined){
+if(data.to !== undefined){
 const _errs12 = errors;
-if(typeof data.reason !== "string"){
-validate1740.errors = [{instancePath:instancePath+"/reason",schemaPath:"#/properties/reason/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.to !== "string"){
+validate1740.errors = [{instancePath:instancePath+"/to",schemaPath:"#/properties/to/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs12 === errors;
@@ -67068,16 +67081,29 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.previous !== undefined){
+if(data.reason !== undefined){
 const _errs14 = errors;
-if(typeof data.previous !== "string"){
-validate1740.errors = [{instancePath:instancePath+"/previous",schemaPath:"#/properties/previous/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+if(typeof data.reason !== "string"){
+validate1740.errors = [{instancePath:instancePath+"/reason",schemaPath:"#/properties/reason/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
 var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.previous !== undefined){
+const _errs16 = errors;
+if(typeof data.previous !== "string"){
+validate1740.errors = [{instancePath:instancePath+"/previous",schemaPath:"#/properties/previous/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+var valid0 = _errs16 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -87564,8 +87590,8 @@ export const validateGrantRevokedParams: Validator<T.GrantRevokedParams> = valid
 export const validateGrantRevokedResult: Validator<T.GrantRevokedResult> = validator(checkGrantRevokedResult);
 export const validateDeviceEnrolParams: Validator<T.DeviceEnrolParams> = validator(checkDeviceEnrolParams);
 export const validateReleaseEntry: Validator<T.ReleaseEntry> = validator(checkReleaseEntry);
-export const validateUpdateVerifyParams: Validator<T.UpdateVerifyParams> = validator(checkUpdateVerifyParams);
-export const validateUpdateInstallParams: Validator<T.UpdateInstallParams> = validator(checkUpdateInstallParams);
+export const validateUpdateOrderParams: Validator<T.UpdateOrderParams> = validator(checkUpdateOrderParams);
+export const validateUpdateBuildParams: Validator<T.UpdateBuildParams> = validator(checkUpdateBuildParams);
 export const validateUpdateBackParams: Validator<T.UpdateBackParams> = validator(checkUpdateBackParams);
 export const validateUpdateSeen: Validator<T.UpdateSeen> = validator(checkUpdateSeen);
 export const validatePolicyRule: Validator<T.PolicyRule> = validator(checkPolicyRule);
@@ -87716,8 +87742,9 @@ export const helperMethods: {
   'system.grant_revoked': { from: 'daemon', changes: true, params: validateGrantRevokedParams, result: validateGrantRevokedResult },
   'system.device_enrol': { from: 'daemon', changes: true, params: validateDeviceEnrolParams, result: validateStoredResult },
   'system.update.state': { from: 'daemon', changes: false, params: validateNothing, result: validateUpdateSeen },
-  'system.update.verify': { from: 'daemon', changes: true, params: validateUpdateVerifyParams, result: validateDone },
-  'system.update.install': { from: 'daemon', changes: true, params: validateUpdateInstallParams, result: validateDone },
+  'system.update.order': { from: 'daemon', changes: true, params: validateUpdateOrderParams, result: validateDone },
+  'system.update.verify': { from: 'daemon', changes: true, params: validateUpdateBuildParams, result: validateDone },
+  'system.update.install': { from: 'daemon', changes: true, params: validateUpdateBuildParams, result: validateDone },
   'system.update.back': { from: 'daemon', changes: true, params: validateUpdateBackParams, result: validateDone },
   'system.policy_known': { from: 'daemon', changes: false, params: validateNothing, result: validatePolicyKnown },
   'system.policy_seen': { from: 'daemon', changes: true, params: validatePolicyRule, result: validatePolicyVerdict },
