@@ -23,6 +23,15 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 4. **Until L82a is merged** no line has the source `vault` (R-503, point 2): `plan` lists such a field as a gap,
    and the owner types it on the card. Nothing else of this lane waits for the vault. Test: `sources.vault_absent`.
 
+## Added by the owner's word on orders (R-547)
+
+A support chat is an errand of L46b. The owner says what is wanted ("get my money back for order 4711"), and the bot writes
+in the chat as the owner, in the first person, from the facts it has, and adds nothing about a program. What the desk asks for
+and the bot does not know is one question to the owner while the chat stays open; "Take over" gives the owner the window. An
+offer that binds the owner (a refund in place of a repair, a new contract) is shown before it is accepted, unless the
+order covered it. Asked whether a person or a program is writing, rule 6 of R-547 holds. Test: `support.as_owner`: a fake desk
+with a notice against programs, a check of who is speaking, a missing order date, an offer, and the outright question.
+
 ## What is there already
 
 Read on `build/next` and on the branch of L17, which is in work. A builder checks each line before relying on it.

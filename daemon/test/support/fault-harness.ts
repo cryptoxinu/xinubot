@@ -125,12 +125,17 @@ function lookAt(path: string, fn: KillCase['left']): void {
 
 type Row = Record<string, string | number | null>;
 
+/** What the cases until now left behind, for the evals. Each of them must stay zero. */
+export const left = { cases: 0, doubled: 0, lost: 0 };
+
 function check(path: string, done: { key: string; text: string }[], said: string[], canLook: boolean): void {
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     const all = (sql: string): Row[] => db.prepare(sql).all() as Row[];
     // No effect twice, neither under one key nor under another.
     const texts = done.map((d) => d.text);
+    left.cases += 1;
+    left.doubled += texts.length - new Set(texts).size;
     assert.deepEqual(texts, [...new Set(texts)]);
     const keys = new Set(done.map((d) => d.key));
     assert.equal(keys.size, done.length);
@@ -154,7 +159,9 @@ function check(path: string, done: { key: string; text: string }[], said: string
 
     // Every message that was accepted is there once, and was read by a run.
     const messages = all("SELECT client_op_id, run_id FROM messages WHERE role = 'owner'");
-    assert.deepEqual(messages.map((m) => m['client_op_id']).sort(), ['four', 'one', 'three', 'two']);
+    const sent = ['four', 'one', 'three', 'two'];
+    left.lost += sent.filter((id) => !messages.some((m) => m['client_op_id'] === id)).length;
+    assert.deepEqual(messages.map((m) => m['client_op_id']).sort(), sent);
     const runs = all('SELECT id, parent_id, state, needs, lease_owner FROM runs');
     assert.equal(runs.filter((r) => r['parent_id'] === null).length, 4, 'a message sent again makes no run');
     for (const line of said.filter((l) => l.startsWith('accepted '))) {
