@@ -521,8 +521,12 @@ function maySayMore(sentence: string, around: Around): boolean {
     around.recent != null || namedTask(said, tasks) !== null || tasksAt(said, tasks).length > 0;
   return isOfTask && CHANGING.test(said);
 }
+/** "Whenever I ask for a meal, ..." after another one: it has a moment of its own, so it is a job of its own. */
+const OPENS_A_JOB =
+  /^(?:and |also |then )*(?:when(?:ever)?|every ?time|each time|any ?time|if|sobald|immer wenn|wenn|cada vez que|cuando|chaque fois que|quand) (?:i|we|ich|wir|yo|je) (?:ask|say|want|need|tell|request|frage|sage|will|pido|digo|demande|dis)(?![\p{L}])/u;
 const belongsToTask = (said: string, r: Reading): boolean => {
   if (forOnce(said) || /\?$/u.test(said)) return false;
+  if (r.home === 'task' && OPENS_A_JOB.test(said)) return false;
   if (r.home === 'all_bots_rule' || r.home === 'routine') return false;
   if (r.home === 'bot_rule') return !cue.MANNER.test(said) || cue.THIS_JOB.test(said);
   if (r.home === 'memory') return GOES_ON.test(said) && tells(said);

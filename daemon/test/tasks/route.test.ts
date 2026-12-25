@@ -100,6 +100,18 @@ describe('route-homes', () => {
     found.forEach((s, n) => assert.ok(s.start >= (found[n - 1]?.end ?? 0), 'no two share a character'));
   });
 
+  it('makes two tasks of two jobs in one message, and one of a job with its steps', () => {
+    const two = 'Whenever I ask for a trip, check Kestrel. Whenever I ask for a meal, check Ladle.';
+    assert.deepEqual(
+      readWords(two).map((s) => [s.home, two.slice(s.start, s.end)]),
+      [
+        ['task', 'Whenever I ask for a trip, check Kestrel.'],
+        ['task', 'Whenever I ask for a meal, check Ladle.'],
+      ],
+    );
+    assert.equal(readWords('Whenever I ask for a trip, check Kestrel. Then compare them.').length, 1);
+  });
+
   it('keeps nothing of a question, a request for once and small talk', () => {
     assert.deepEqual(readWords("What's the weather? Find me a flight to Lisbon. Thanks!"), []);
   });

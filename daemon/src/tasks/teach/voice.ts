@@ -26,13 +26,15 @@ const SHOWN = new RegExp(
   `(?:(?<!\\p{L})(?:the|my|our|your|this|that) )?(?:(?<!\\p{L})(${NOUN})(?: is| to|:)? )?${STAND_IN.source}`,
   'giu',
 );
-/** What a stand-in says of the thing: "point.me, ann ending 11" is of point.me. */
-const nameOf = (title: string): string =>
-  title
+/** What a stand-in says of the thing: "point.me, ann ending 11" and "Log, point.me" are of point.me. */
+function nameOf(title: string): string {
+  const parts = title
     .replace(DOUBTFUL, '')
     .replace(/ ending \S+$/u, '')
-    .replace(/,.*$/u, '')
-    .trim();
+    .split(',')
+    .map((x) => x.trim());
+  return parts.find((x) => /^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}$/u.test(x)) ?? parts[0] ?? '';
+}
 /** A value of the vault as a person says it: "your password for point.me", "your company code". */
 export const withoutStandIns = (words: string): string =>
   words.replace(SHOWN, (_all, noun: string | undefined, title: string) => {
@@ -44,6 +46,11 @@ export const withoutStandIns = (words: string): string =>
       return `your ${/^\p{Lu}\p{Ll}+(?: \p{Ll}+)*$/u.test(name) ? small : name}`;
     return `your ${said ?? 'codes'} for ${name}`;
   });
+/** An item as these words speak of it: "the password is [vault: Log, point.me]" is "your password for point.me". */
+export function itemIn(words: string, title: string): string {
+  const beside = [...words.matchAll(SHOWN)].find((m) => m[2]?.replace(DOUBTFUL, '').trim() === title);
+  return withoutStandIns(beside?.[0] ?? `[vault: ${title}]`).trim();
+}
 
 export function voiced(words: string): string {
   // What stands inside a stand-in is a name, and no word of anybody.

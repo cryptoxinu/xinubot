@@ -58,7 +58,7 @@ import { learntLine, listed } from './receipt.ts';
 import { type RuleLine, STANDING, rulesOf, withRuleLine, withoutRuleLine } from './rules.ts';
 import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
-import { confirmed, confirmedForAll, forAll, voiced } from './voice.ts';
+import { confirmed, confirmedForAll, forAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
 
 export type { Wish } from './asks.ts';
@@ -343,8 +343,11 @@ export class Keep {
     const now = hasMore ? ruled(next, said, at) : next;
     const about = { home: 'task_rule' as const, task: task.id };
     const places = sources.filter((x) => gives.items.some((i) => x.items?.includes(i.item)));
-    const what = listed(gives.items.map((i) => `your ${lowerOf(i.title)}`));
-    const where = places.length === 0 ? '' : ` at ${listed(places.map((x) => nameOf(x)))}`;
+    const what = listed(gives.items.map((i) => itemIn(words, i.title)));
+    const elsewhere = places
+      .map((x) => nameOf(x))
+      .filter((x) => !what.toLowerCase().includes(x.toLowerCase()));
+    const where = elsewhere.length === 0 ? '' : ` at ${listed(elsewhere)}`;
     if (same(task, now)) {
       // The reference is there already. A new value came to the item that it names, so the next run uses that.
       const isNew = gives.items.some((i) => isNewValue(r, at.messageId, i.item));
@@ -689,7 +692,5 @@ const isNewValue = (r: Reader, messageId: string, item: string): boolean => {
 
 /** A task as the reader of sentences knows it. */
 export const known = (t: TaskJson) => ({ name: t.name, title: t.title, places: placesOf(t) });
-const lowerOf = (title: string): string =>
-  /^\p{Lu}\p{Ll}+(?: \p{Ll}+)*$/u.test(title) ? title.charAt(0).toLowerCase() + title.slice(1) : title;
 const nameOf = (s: TaskJson['sources'][number]): string =>
   /\p{Lu}[\p{L}\p{N}&]*(?: \p{Lu}[\p{L}\p{N}&]*)*/u.exec(s.label)?.[0] ?? voiced(s.label);
