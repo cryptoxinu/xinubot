@@ -759,9 +759,11 @@ func botMessage(_ text: String, _ daemon: FakeDaemon) async -> MessageRecord {
   @Test func wordsThatDoNotCountGoAtOnce() async throws {
     let live = LiveTexts(frame: .milliseconds(1))
     let taken = MessageDelta(messageId: "msg_1", blockIndex: 0, text: "", restart: true)
-    live.add(MessageDelta(messageId: "msg_1", blockIndex: 0, text: "I would rather not."), thread: thread)
+    live.add(
+      MessageDelta(messageId: "msg_1", blockIndex: 0, text: "I would rather not."), thread: thread)
     // Of another message it takes nothing.
-    live.add(MessageDelta(messageId: "msg_0", blockIndex: 0, text: "", restart: true), thread: thread)
+    live.add(
+      MessageDelta(messageId: "msg_0", blockIndex: 0, text: "", restart: true), thread: thread)
     #expect(live.byThread[thread] != nil)
     live.add(taken, thread: thread)
     #expect(live.byThread[thread] == nil)
