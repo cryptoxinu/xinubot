@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
+import { routes } from '../../src/routes.ts';
+import { dropDevice } from '../../src/vault/setup.ts';
 import { live, rowsOf } from '../support/lived.ts';
 import { filesIn, finds } from '../support/spellings.ts';
 import { SAY_FIRST, itIsMine, says, withStranger } from '../support/strangers.ts';
 import { PairOfKeys } from '../support/vault-keys.ts';
-import { vaultLab } from '../support/vault-lab.ts';
+import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
 import { vaultOwner } from '../support/vault-owner.ts';
 
 const WIFI = 'the wifi password at the cabin is quillmast7';
@@ -201,6 +203,70 @@ test('keys.last_device: what comes after the last device that opened the vault w
     'each can still be opened by somebody',
   );
   assert.equal(x.mac.vault.chosen.get(cabin.id)?.choice, 'ask');
+});
+
+/** The phone opens nothing any more, as after it was revoked. */
+const dropPhone = (x: VaultLab): void =>
+  x.g.host.store.tx((tx) => dropDevice(tx, x.phone.id, x.g.clock.now()));
+
+test('keys.last_device: when it goes while Xinu Host seals a new value, the value is sealed once more and stays open for this Mac', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  const mac = await x.add('mac');
+  const { vault } = x.mac;
+  const seal = vault.seal.bind(vault);
+  const before = vault.seals;
+  vault.seal = (p) => {
+    const answer = seal(p);
+    if (p.ownerPub !== undefined) dropPhone(x);
+    return answer;
+  };
+  await x.say(x.g.thread(), WIFI, mac);
+  assert.equal(vault.seals - before, 2, 'the first envelope was for a key that nobody has any more');
+  const [item] = x.items();
+  assert.equal(item?.state, 'provisional');
+  assert.equal(item.fields()['password'], 'quillmast7');
+  assert.deepEqual(x.g.rows('SELECT 1 FROM vault_versions WHERE host_wrap IS NULL'), []);
+});
+
+test('keys.last_device: when it goes while Xinu Host closes what was waiting, that stays open for this Mac', async (t) => {
+  const x = await vaultLab(t);
+  await x.say(x.g.thread(), WIFI);
+  const { vault } = x.mac;
+  const settle = vault.settle.bind(vault);
+  let closed = 0;
+  vault.settle = (p) => {
+    const answer = settle(p);
+    closed += answer.items.length;
+    dropPhone(x);
+    return answer;
+  };
+  await x.setUp();
+  assert.ok(closed > 0);
+  const [item] = x.items();
+  assert.equal(item?.state, 'provisional');
+  assert.equal(item.fields()['password'], 'quillmast7');
+});
+
+test('keys.apps_only: a sealed item goes to a phone or a Mac and to no other kind of device, whatever lies in the vault for it', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  await x.say(x.g.thread(), WIFI);
+  const id = x.items()[0]?.id ?? '';
+  // The gateway refuses the others before that, so the route is asked by itself, for a device that has a way in.
+  const route = routes.get('GET /vault/items/{id}/envelope');
+  assert.ok(route !== undefined);
+  const as = (kind: 'phone' | 'mac' | 'cli' | 'node'): unknown =>
+    x.g.host.store.tx((tx) =>
+      route.handle(
+        tx,
+        { params: { id }, query: {}, body: undefined },
+        { deviceId: x.phone.id, kind, epoch: x.phone.epoch },
+        undefined,
+      ),
+    );
+  for (const kind of ['phone', 'mac'] as const) assert.equal((as(kind) as { status: number }).status, 200);
+  for (const kind of ['cli', 'node'] as const) assert.throws(() => as(kind), { code: 'needs_device' });
 });
 
 describe('the started daemon', { concurrency: 2 }, () => {

@@ -36,6 +36,13 @@ const versions = (x: VaultLab): Rows => x.g.rows(VERSIONS);
 const post = (x: VaultLab, authority: OwnerSigned): Promise<JsonObject> =>
   x.phone.change('POST', '/vault/rekey', { authority: authority as unknown as JsonObject });
 
+/** The phone lets another device in with the owner's key. */
+function letIn(x: VaultLab, device: string, chip: PairOfKeys, owner = x.owner): Promise<JsonObject> {
+  const { deviceId: forDevice, ...its } = owner.letIn(device, chip.pub);
+  const authority = x.phone.own({ kind: 'vault_device', ownerPub: owner.pub, forDevice, ...its });
+  return x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
+}
+
 /** Two items, one of them with an older version and on "Always". */
 async function twoItems(x: VaultLab): Promise<{ cabin: string; office: string; threadId: string }> {
   const threadId = x.g.thread();
@@ -54,9 +61,7 @@ test('revoke.wrap_gone: after another key took the place of the old one, no lock
   const { cabin, office } = await twoItems(x);
   const mac = await x.add('mac');
   const chip = new PairOfKeys();
-  const { deviceId: forDevice, ...its } = x.owner.letIn(mac.id, chip.pub);
-  const authority = x.phone.own({ kind: 'vault_device', ownerPub: x.owner.pub, forDevice, ...its });
-  await x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
+  await letIn(x, mac.id, chip);
   const { ownerWrap: wrapped } = (await mac.call(
     'GET',
     `/vault/items/${cabin}/envelope`,
@@ -264,9 +269,7 @@ test('rekey.nobody_left: a new key whose only device is revoked while it waits t
   const { cabin } = await twoItems(x);
   const mac = await x.add('mac');
   const chip = new PairOfKeys();
-  const { deviceId: forDevice, ...its } = x.owner.letIn(mac.id, chip.pub);
-  const authority = x.phone.own({ kind: 'vault_device', ownerPub: x.owner.pub, forDevice, ...its });
-  await x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
+  await letIn(x, mac.id, chip);
   await lostAnswer(x, await x.prepareRekey());
   await mac.change('POST', `/devices/${x.phone.id}/revoke`);
   await x.g.host.port('vault').settle();
@@ -279,6 +282,46 @@ test('rekey.nobody_left: a new key whose only device is revoked while it waits t
     openedBy(x.mac.vault, versions(x), [x.owner, last]),
     versions(x).map(() => [1]),
   );
+  assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
+});
+
+test('rekey.device_gone: a device that is gone is not among those that get the new key, so the change goes through', async (t) => {
+  const x = await vaultLab(t);
+  const { cabin } = await twoItems(x);
+  const [stays, goes] = [await x.add('mac'), await x.add('mac')];
+  const chip = new PairOfKeys();
+  await letIn(x, stays.id, chip);
+  await letIn(x, goes.id, new PairOfKeys());
+  const named = async (): Promise<string[]> => (await x.keys()).holders.map((h) => h.recipient).sort();
+  assert.deepEqual(await named(), [x.phone.id, stays.id, goes.id].sort());
+
+  await x.phone.change('POST', `/devices/${goes.id}/revoke`);
+  assert.deepEqual(await named(), [x.phone.id, stays.id].sort());
+  // As the app does it: a wrap for each one that the daemon names.
+  const { holders } = await x.keys();
+  const next = await x.prepareRekey();
+  const wraps = holders.map((h) => next.owner.letIn(h.recipient, h.vaultPub));
+  await post(x, x.phone.own({ ...next.body, wraps }));
+  assert.deepEqual(await named(), [x.phone.id, stays.id].sort());
+  const own = vaultOwner(stays, x.mac.vault, { owner: next.owner, chip });
+  assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
+});
+
+test('rekey.nobody_added: while a new key waits no device is let in with the old one, and afterwards it is with the new one', async (t) => {
+  const x = await vaultLab(t);
+  const { cabin } = await twoItems(x);
+  const mac = await x.add('mac');
+  const chip = new PairOfKeys();
+  const next = await x.prepareRekey();
+  await lostAnswer(x, next);
+  await assert.rejects(letIn(x, mac.id, chip), { code: 'conflict' });
+  assert.equal(isWaiting(x), true, 'that is why, and not another key');
+  assert.deepEqual(x.g.rows('SELECT 1 FROM vault_keys WHERE recipient = ?', mac.id), []);
+
+  await x.g.clock.advance(3000);
+  await until(() => !isWaiting(x), 'the new key');
+  await letIn(x, mac.id, chip, next.owner);
+  const own = vaultOwner(mac, x.mac.vault, { owner: next.owner, chip });
   assert.equal((await own.open(cabin))['password'], 'birch-lane-52');
 });
 
