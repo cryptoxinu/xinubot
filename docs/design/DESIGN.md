@@ -464,8 +464,9 @@ What follows says how those two look.
 - **List and item** (Vault, What a bot can do): a list of 372 and the item on a `side` panel with padding 34 and 40.
 - **The signed sheet:** 560 wide, radius 28, `raised`, `pop` shadow, 16 above the window's lower edge in the chat's
   column, with the `scrim` over the whole window. It never covers the message it belongs to.
-- Pointer targets at least 24 by 24. Hover puts `fillSoft` under a row. The system's focus ring. Escape answers "Not
-  now". Return does not sign.
+- Pointer targets at least 24 by 24. Hover puts `fillSoft` under a row. The system's focus ring. Escape puts the
+  signed sheet away without an answer, as a swipe does on the phone: "Not now" is final, and a key pressed by mistake
+  refuses nothing. Return does not sign.
 
 ## 11. Signed decisions
 
@@ -481,6 +482,9 @@ These rules keep what a bot sends apart from what the app asks. They come before
    nowhere else in the app, and no avatar colour is near it.
 5. **The question names the act** ("Pay 18.40 EUR?"), and under it **the place** in `lead` semibold: the domain
    without "https://". Then what, with what, and who asked.
+   For a purchase the signed target carries the sum as `total` ("18.40 EUR": one number, a space, the currency) and
+   the card as `card`. The checkout (L83) gives both, read by code from the shop's last page, never by the bot. Without
+   a plain sum the question is "Pay at this shop?" and the pill "Pay once".
 6. **One black pill** with the Face ID or Touch ID glyph, and on it the act: "Pay 18.40 EUR", "Sign in once", "Send
    mail". Under it "Not now" as a grey word. Nothing is signed without the system's own Face ID or Touch ID prompt.
 7. **"Always" is a line, then a step.** The line says what it would cover: "Always at shop.example, up to 100 EUR". It
