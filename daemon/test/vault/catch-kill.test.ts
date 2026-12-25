@@ -6,7 +6,7 @@ import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore } from '../../src/store/index.ts';
 import { type DaemonProcess, startDaemon } from '../support/daemon-process.ts';
-import { signed } from '../support/engine-start.ts';
+import { owner, signed } from '../support/engine-start.ts';
 import { until } from '../support/model-lab.ts';
 import { freePort } from '../support/program.ts';
 import { quickStore } from '../support/quick-store.ts';
@@ -58,7 +58,7 @@ async function killedAt(t: TestContext, point: string, isDone: boolean): Promise
 
   let last: DaemonProcess | null = null;
   const start = async (fault?: string): Promise<DaemonProcess> => {
-    const kept = last === null ? {} : { vault: last.helper.vault };
+    const kept = last === null ? {} : { memory: last.helper.memory, vault: last.helper.vault };
     const secrets = last === null ? { [KEY]: 'a-key-of-the-test' } : Object.fromEntries(last.helper.secrets);
     const env = fault === undefined ? {} : { XINU_FAULT: fault };
     last = await startDaemon(t, { data, port, env, helper: { fixtures: {}, secrets, ...kept } });
@@ -87,13 +87,20 @@ async function killedAt(t: TestContext, point: string, isDone: boolean): Promise
     }),
   );
 
+  // The Mac knows who has signed them.
+  first.helper.memory.trust(owner);
   const killed = await start(`${point}:1`);
+  // A run that begins before the models are listed finds none to talk with, and then nothing is caught.
+  await killed.logged('models.catalogue');
   // The daemon can end before its answer to the phone is read. Then the phone sends it once more.
   const isHeard = await phone.send(threadId, `i always say ${VALUE} when they call me back`).then(
     () => true,
     () => false,
   );
-  assert.equal((await killed.ended).signal, 'SIGKILL', killed.lines().slice(-5).join('\n'));
+  let signal: unknown;
+  void killed.ended.then((e) => (signal = e.signal));
+  await until('it was killed', () => signal !== undefined);
+  assert.equal(signal, 'SIGKILL', killed.lines().slice(-5).join('\n'));
 
   const again = await start();
   if (!isHeard) await phone.resend(phone.outbox()[0] ?? '');
