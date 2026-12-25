@@ -206,8 +206,8 @@ test('newcomer.purge: a stranger purges neither the card about itself nor the wa
   ] as const) {
     const { messageId, runId } = (await mac.send(threadId, words)) as { messageId: string; runId: string };
     assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
-    const found = async (by: typeof mac): Promise<JsonObject> =>
-      (await by.call('GET', `/memory/search?places=1&refs=${messageId}`)) as JsonObject;
+    const found = (by: typeof mac): Promise<JsonObject> =>
+      by.call('GET', `/memory/search?places=1&refs=${messageId}`);
     assert.ok(JSON.stringify((await found(phone))[list]).includes(card), list);
     const told = JSON.stringify(await found(mac));
     assert.ok(!told.includes(card), list);
