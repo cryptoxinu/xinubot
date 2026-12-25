@@ -75,8 +75,11 @@ export async function setting(ownSkills: readonly Findable[] = TAUGHT) {
 }
 
 /** The tokens that the whole set sends once, by our own estimate. */
-export async function tokensOf(sentences: readonly Said[] = SENTENCES): Promise<number> {
-  const { prefix, beside } = await setting();
+export async function tokensOf(
+  sentences: readonly Pick<Said, 'say'>[] = SENTENCES,
+  ownSkills: readonly Findable[] = TAUGHT,
+): Promise<number> {
+  const { prefix, beside } = await setting(ownSkills);
   const fixed = toolTokens(prefix.tools) + prefix.system.reduce((n, s) => n + textTokens(s.text), 0);
   return sentences.reduce((n, s) => n + fixed + textTokens(beside(s.say)) + textTokens(s.say), 0);
 }

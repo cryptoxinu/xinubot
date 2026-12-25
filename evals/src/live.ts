@@ -7,6 +7,8 @@ import trace from '../../daemon/test/scripts/ten-turns.json' with { type: 'json'
 import { isMain } from '../../tools/src/lib.ts';
 import { PROVIDERS } from '../live/models/providers.ts';
 import { tokensOf } from '../live/skills/find.ts';
+import { REQUESTS, taskSkills } from '../live/tasks/pick.ts';
+import { ownSentences } from '../live/tasks/route.ts';
 import { drawFrom } from './tasks/draw.ts';
 import { TASKS } from './tasks/manifest.ts';
 
@@ -52,12 +54,19 @@ export function tasksLoad(): Load {
     ...{ cacheWrite: turns.length * PREFIX_CAP, output: requests * SHORT_ANSWER, only: 'anthropic' },
   };
 }
+/** One request for each sentence, with nothing kept from the one before. */
+const oneEach = (requests: number, input: number): Load => ({
+  ...{ requests, input, cachedRead: 0, cacheWrite: 0, output: requests * SHORT_ANSWER },
+});
 export const LIVE: Readonly<Record<string, () => Promise<Load> | Load | null>> = {
   prefix: () => ({ requests: 1, input: PREFIX_CAP, cachedRead: 0, cacheWrite: 0, output: SHORT_ANSWER }),
   'cache-share': traceLoad,
-  skills: async () => {
-    const input = await tokensOf();
-    return { requests: 64, input, cachedRead: 0, cacheWrite: 0, output: 64 * SHORT_ANSWER };
+  skills: async () => oneEach(64, await tokensOf()),
+  'task-picks': async () => oneEach(REQUESTS.length, await tokensOf(REQUESTS, taskSkills())),
+  // At most: code answers some of the sentences by itself.
+  'task-routes': async () => {
+    const all = ownSentences();
+    return oneEach(all.length, await tokensOf(all, []));
   },
   // What it sends depends on what each model can do, or on what it says.
   tasks: tasksLoad,
