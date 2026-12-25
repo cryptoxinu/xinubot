@@ -7,6 +7,7 @@ import {
   judgedAs,
   nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
+import type { SignIn } from '../../../daemon/test/support/sign-in.ts';
 import type { fakeTool } from '../../../daemon/test/support/tool-start.ts';
 import { SECOND } from '../../../daemon/test/support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../../../daemon/test/support/whole-daemon.ts';
@@ -37,7 +38,12 @@ export interface Played extends WholeDaemon {
 export async function talks(
   t: TestContext,
   turns: Record<string, Turn[]>,
-  o: { judge?: (Verdict | Turn)[]; tools?: ReturnType<typeof fakeTool>[]; alone?: true } = {},
+  o: {
+    judge?: (Verdict | Turn)[];
+    tools?: ReturnType<typeof fakeTool>[];
+    alone?: true;
+    signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+  } = {},
 ): Promise<Played> {
   const judge = [...(o.judge ?? [])];
   const left = structuredClone(turns);
@@ -50,7 +56,7 @@ export async function talks(
     },
     {
       judge: true,
-      signIns: o.alone === true ? [] : [OTHERS],
+      signIns: o.alone === true ? [] : [OTHERS, ...(o.signIns ?? [])],
       ...(o.tools === undefined ? {} : { tools: o.tools }),
     },
   );
