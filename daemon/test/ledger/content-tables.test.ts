@@ -52,6 +52,10 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ house_log: 'value_from value_to cause', house_days: 'counts meter_sum' },
   },
   'the documents that were read (L45a, its own rows in the list of L12)': { doc_files: 'place name' },
+  // The digest goes from the counts of the day too, which stay.
+  'the pictures that were read (L48b, its own rows in the list of L12)': {
+    ...{ picture_refs: 'blob name description', blob_notes: 'blob taken_at text', picture_reads: 'blob' },
+  },
   'with the fact or the chunk that they were made of (L12)': { vectors: 'v' },
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',
