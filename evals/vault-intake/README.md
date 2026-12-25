@@ -168,6 +168,11 @@ the model, which the system can drop. A first start took up to 27 seconds then. 
 past prompts by default, which had it ended over and over by our limit; it is started with `--cache-ram 0`. At rest
 there is no program. Of 30 short everyday messages five go to the reader, of ten long ones one.
 
+**What one password costs in a long history** (LC-39), measured once with `history.ts` on 20,000 messages, on a Mac of
+GitHub's (M1, three cores): an ordinary message is stored after 29 to 58 ms. A password that stands nowhere else takes 0.6
+seconds, one that is an ordinary word 0.3. One that stands in 500 other messages takes 2.9 seconds, and for 2.5 of them in
+one stretch the daemon does nothing else, as all of it is one transaction.
+
 A text from outside can steer the small model, and what it reaches is this: words of its own message are marked and lie
 in the vault with Undo, or the reader stays silent about that message. What code finds goes out all the same.
 
