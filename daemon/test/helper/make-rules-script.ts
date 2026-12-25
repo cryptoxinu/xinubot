@@ -19,6 +19,7 @@ import { keyIdOf } from '@xinu/proto/keys';
 import { actionDigest, canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { HostMemory } from '../support/host-memory.ts';
 import { type Signer, newSigner } from '../support/signer.ts';
+import { type Fill, fill, knownIn } from './fill.ts';
 
 const START = 1_800_000_000_000;
 const EPOCH = 7;
@@ -41,10 +42,13 @@ interface Step {
   at?: number;
   /** Before this step it gets to know the key that signed all along. */
   learns?: true;
+  /** Before this step its health check has run. */
+  prunes?: true;
   params: JsonObject;
   answer: Answer;
 }
 const nowKnown = (s: Step): Step => ({ ...s, learns: true });
+const checked = (s: Step): Step => ({ ...s, prunes: true });
 const seen = (rule: PolicyRule, answer: Answer, at?: number): Step => ({
   ...{ method: 'system.policy_seen', params: rule as unknown as JsonObject, answer },
   ...(at === undefined ? {} : { at }),
@@ -110,7 +114,7 @@ function proposal(text: string, at: number): PolicyRule {
 /** The first right of a bot that the owner made with one approval. */
 function newBot(
   decision: 'once' | 'never',
-  o: { operation?: string; says?: string; key?: string; by?: Signer } = {},
+  o: { operation?: string; says?: string; key?: string; by?: Signer; at?: number } = {},
 ): PolicyRule {
   const { by = phone } = o;
   const text = 'A new bot: ada\nbot_permission ada.spaces: not set -> ["work"]';
@@ -119,7 +123,7 @@ function newBot(
     ...{ machine: 'host', binding: 0, target: {}, payloadSha256: sha256Hex(text) },
   };
   const body = {
-    ...common({ by }),
+    ...common({ by, at: o.at ?? MINUTE }),
     kind: 'approval',
     actionId: 'act_1',
     digest: actionDigest(action),
@@ -348,6 +352,66 @@ const CASES: Record<string, Step[]> = {
       seen(rule(false, { ...LOCAL, version: 3, epoch: START / 1000 }), 'current'),
     ],
   ),
+  'a closing that is told late, and what was signed after it': same(
+    () => rule(false, { ...LOCAL, version: 4 }),
+    (open) => [
+      seen(open, 'current'),
+      closed({ ...local, earlier: until(4) }),
+      seen(open, 'current'),
+      // It names the body itself, or a later moment.
+      closed({ ...local, earlier: until(4, open) }),
+      seen(open, 'old'),
+      seen(rule(false, { ...LOCAL, version: 5 }), 'current'),
+      closed({ ...local, earlier: until(6) }),
+      seen(rule(false, { ...LOCAL, version: 5 }), 'old'),
+    ],
+  ),
+  'no room for a closing, and a bot that is removed and comes back': same(
+    () =>
+      [
+        rule('run_everything', { ...MODE, version: 2 }),
+        { ...newBot('once'), earlier: until(4) },
+        rule('ask', { ...MODE, version: 4 }),
+      ] as const,
+    ([before, first, mode]) => [
+      seen(before, 'current'),
+      closed({ ...ALL_OF_ADA, earlier: until(4, before) }, 'refused'),
+      ...[seen(before, 'old'), seen(first, 'current'), seen(mode, 'current')],
+      closed({ ...ALL_OF_ADA, earlier: until(4, before) }, 'refused'),
+      // Also when a health check has run after the day of the first rights.
+      ...[seen(first, 'current'), checked(seen(mode, 'current', 40 * DAY))],
+      closed({ ...ALL_OF_ADA, earlier: until(4, before) }, 'refused'),
+      ...[seen(first, 'current'), seen(mode, 'current'), seen(before, 'old')],
+    ],
+  ),
+  'a name does not end while its rule is closed': same(
+    () => rule(false, { ...LOCAL, version: 2, epoch: START / 1000, by: late }),
+    (open) => [
+      seen(open, 'refused'),
+      closed({ ...local, earlier: { ...until(3, open), epoch: START / 1000 } }),
+      ...[nowKnown(seen(open, 'old', 20 * DAY)), checked(seen(open, 'old', 32 * DAY))],
+      seen(rule(false, { ...LOCAL, version: 3, epoch: START / 1000 }), 'current'),
+      seen(open, 'old'),
+    ],
+  ),
+  'names that have ended make room': same(
+    () => newBot('once', { by: late, at: 400 * DAY + MINUTE }),
+    (first) => [
+      closed({ ...ALL_OF_ADA, earlier: until(4, first) }, 'current', 400 * DAY),
+      nowKnown(seen(first, 'old')),
+    ],
+  ),
+  'a raise for one run that was closed, and a health check': same(
+    () => limit(50, MINUTE, { run: 'run_1', by: late }),
+    (raise) => [
+      seen(raise, 'refused'),
+      closed({ kind: 'limit', key: 'run:run_1', earlier: until(START + MINUTE, raise) }),
+      closed({ kind: 'limit', key: 'run:run_2', earlier: until(START + MINUTE) }),
+      nowKnown(checked(seen(raise, 'old', DAY))),
+      seen(limit(50, MINUTE, { run: 'run_2', by: late }), 'old'),
+      checked(seen(raise, 'refused', 40 * DAY)),
+    ],
+  ),
   'a folder that was closed, and a refusal for good': [
     closed({ kind: 'folder', key: 'fld_1' }),
     closed({ kind: 'denial', key: 'act_2' }, 'refused'),
@@ -366,25 +430,34 @@ const CASES: Record<string, Step[]> = {
   ],
 };
 
+/** What fills a list before the case begins: so many closings, each with so many names. They are not in `known`. */
+const FILLS: Record<string, Fill> = {
+  'no room for a closing, and a bot that is removed and comes back': { rules: 2000, names: 0 },
+  'names that have ended make room': { rules: 32, names: 64 },
+};
 const cases = Object.entries(CASES).map(([name, steps]) => {
   const memory = new HostMemory();
   for (const s of [phone, laptop]) memory.trust(s, EPOCH);
   let now = 0;
   memory.now = () => START + now;
+  const filled = FILLS[name];
+  if (filled !== undefined) fill(memory, EPOCH, filled);
   return {
-    name,
-    steps: steps.map(({ method, at, learns, params, answer }, i) => {
+    ...{ name, ...(filled === undefined ? {} : { fill: filled }) },
+    steps: steps.map(({ method, at, learns, prunes, params, answer }, i) => {
       now = at ?? now;
       if (learns) memory.trust(late, EPOCH);
+      if (prunes) memory.prune();
       let said: Answer = 'done';
       if (method === 'system.policy_seen') said = memory.seen(params as unknown as PolicyRule);
       else if (method === 'system.policy_closed') said = memory.closed(params as unknown as PolicyClosed);
       else memory.hear(method, params);
       if (said !== answer) throw new Error(`${name}, step ${i}: ${said} and not ${answer}`);
       return {
-        ...{ method, ...(at === undefined ? {} : { at }), ...(learns ? { learns } : {}), params },
+        ...{ method, ...(at === undefined ? {} : { at }), ...(learns ? { learns } : {}) },
+        ...{ ...(prunes ? { prunes } : {}), params },
         ...(answer === 'done' ? {} : { verdict: answer }),
-        known: structuredClone(memory.known()),
+        known: knownIn(memory.known()),
       };
     }),
   };
@@ -392,7 +465,7 @@ const cases = Object.entries(CASES).map(([name, steps]) => {
 const keysOf = ({ deviceId, keyId, pub }: Signer) => ({ deviceId, keyId, pub });
 const script = {
   about:
-    'Made by make-rules-script.ts. One script of signed rules for Xinu Host and for its twin in the tests of the daemon. Each case begins with a memory that knows the two keys. `at`: milliseconds after the start, from this step on. `learns`: from this step on it knows the key `late` too.',
+    'Made by make-rules-script.ts. One script of signed rules for Xinu Host and for its twin in the tests of the daemon. Each case begins with a memory that knows the two keys. `at`: milliseconds after the start, from this step on. `learns`: from this step on it knows the key `late` too. `prunes`: its health check runs before this step. `fill`: before the first step so many rules `fill.<n>` are closed, each naming so many bodies, the digests of `<n>-<i>`; `known` leaves them out.',
   ...{ start: START, epoch: EPOCH, keys: [phone, laptop].map(keysOf), late: keysOf(late) },
   cases,
 };

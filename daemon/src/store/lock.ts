@@ -1,29 +1,47 @@
 import { XinuError } from '../errors.ts';
 import type { DataDir } from './datadir.ts';
+import type { SqlDriver } from './driver.ts';
 import { touchPrivate } from './datadir.ts';
 import { openDatabase } from './driver-node-sqlite.ts';
 
-/**
- * The brief gives a second one second to be refused. SQLite waits in many short sleeps, and a busy Mac makes each longer:
- * 500 took 1,018 there.
- */
-const WAIT_MS = 200;
+/** Two that start in the same moment can disturb each other. Each try takes far less than a millisecond. */
+const TRIES = 1000;
 
 /**
  * Makes this process the only writer until it ends or lets go. The lock is a transaction held open on an empty SQLite
  * file, so it vanishes with the process and a crash never leaves one behind.
+ *
+ * Nobody waits for it. SQLite would, by sleeping: it counts the time it asked for and not the time that went by, and a
+ * busy Mac makes each short sleep many times longer, so that a wait of 200 ms has taken 1,517.
  */
 export function takeWriterLock(dir: DataDir): { release(): void } {
   touchPrivate(dir.lock);
-  const db = openDatabase(dir.lock, { waitMs: WAIT_MS });
+  const db = openDatabase(dir.lock, { waitMs: 0 });
   try {
-    db.exec('BEGIN EXCLUSIVE');
+    for (let left = TRIES; !took(db); left--) {
+      // Xinu Host reads the reason and waits for the other one, as for a port that is taken.
+      if (left === 0 || held(db))
+        throw new XinuError('conflict', 'another process holds the database', { reason: 'writer_taken' });
+    }
   } catch (e) {
     db.close();
-    // Xinu Host reads the reason and waits for the other one, as for a port that is taken.
-    if (e instanceof XinuError && e.code === 'conflict')
-      throw new XinuError(e.code, e.message, { reason: 'writer_taken' });
     throw e;
   }
   return { release: () => db.close() };
 }
+
+const free = (fn: () => void): boolean => {
+  try {
+    fn();
+    return true;
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'conflict') return false;
+    throw e;
+  }
+};
+const took = (db: SqlDriver): boolean => free(() => db.exec('BEGIN EXCLUSIVE'));
+/**
+ * Whoever has the lock lets nobody read. One that is only trying does so too for an instant, but then it is refused by
+ * nobody else, so of all that start together one always gets it.
+ */
+const held = (db: SqlDriver): boolean => !free(() => db.exec('SELECT count(*) FROM sqlite_schema'));

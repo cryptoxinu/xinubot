@@ -37,6 +37,7 @@ import { confirm, stage } from '../support/policy-changes.ts';
 const SEND = '*/*/fixture_send.send';
 const SKILL = 'skill:shared/notes';
 const DAY = 24 * 60 * 60_000;
+const RUN = `run_${'1'.padStart(26, '0')}`;
 
 /** One rule: what the owner said first, what they said last, and how much it lets happen at a moment. */
 interface Family {
@@ -73,6 +74,9 @@ const limit = (key: string, width: Family['width'] = (r) => ceiling(r, key)): Fa
   ...{ kind: 'limit', key, wide: { ceilingMicro: 9_000_000 }, narrow: { ceilingMicro: 1_000_000 }, width },
 });
 const lengthOf = (v: unknown): number => (Array.isArray(v) ? v.length : 0);
+/** A raise for one run has the id of the run beside its name. */
+const limitOf = (key: string): { limit: string; runId?: string } =>
+  key.startsWith('run:') ? { limit: 'run', runId: key.slice('run:'.length) } : { limit: key };
 const FAMILIES: Family[] = [
   setting(SEND, 'allow', 'block', (r) => RANK[settingOf(r, send)]),
   setting('*/work/fixture_other.do', 'allow', 'always_ask', (r) => {
@@ -115,6 +119,7 @@ const FAMILIES: Family[] = [
   limit('automation:ada/morning'),
   // A raise for one run counts only where it is higher than this, so without it there is less.
   limit('run', (r) => runCeiling(r, () => 5_000_000)),
+  limit(`run:${RUN}`, (r) => Math.max(5_000_000, ceilingOf(r, `run:${RUN}`) ?? 0)),
 ];
 
 /** The real policy, bots and purge, with a Xinu Host that remembers as the real one does. */
@@ -133,6 +138,16 @@ async function lab(t: TestContext) {
   const { ask, restart } = await meets(b);
   await b.made('ada');
   await b.made('ben');
+  const thread = b.thread();
+  b.tx((t) =>
+    t
+      .prepare(
+        `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
+           spent_micro, generation, created_at)
+         VALUES (?1, ?1, ?2, 'primary', 'work', 'owner', 'ask', 1, 'needs_owner', '', 'native', 5000000, 0, 0, 0)`,
+      )
+      .run([RUN, thread]),
+  );
   return {
     ...{ b, memory, mac, ask, restart },
     says: async ({ kind, key }: Pick<Family, 'kind' | 'key'>, value: Json, by?: Signer): Promise<void> => {
@@ -140,7 +155,7 @@ async function lab(t: TestContext) {
         await b.clock.advance(1000);
         await b.signedRoute(
           'POST /limits/raise',
-          { kind: 'limit', limit: key, ...(value as { ceilingMicro: number }) },
+          { kind: 'limit', ...limitOf(key), ...(value as { ceilingMicro: number }) },
           by === undefined ? {} : { by },
         );
         return;
