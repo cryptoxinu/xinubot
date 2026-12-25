@@ -18,12 +18,22 @@ interface Started {
   started: boolean;
   ready: boolean;
 }
+interface LoggedIn {
+  runtime: string;
+  provider: string;
+  account: string;
+  /** The installed program's full path, or null when it is not installed yet. */
+  program: string | null;
+  done: boolean;
+  step: string;
+}
 
 /** How often to poll `status` while an install runs, and for how long before giving up. */
 const POLL_MS = 1_000;
 const POLL_MAX = 20 * 60; // 20 minutes of one-second polls
 
-/** `xinu runtime status` and `xinu runtime install <runtime>`: the one runtime that is fetched on the owner's order. */
+/** `xinu runtime status`, `xinu runtime install claude`, and `xinu runtime login <account>`: the one runtime that is
+ *  fetched and signed in on the owner's order. */
 export async function runtime(client: Client, out: Output, action: string, which?: string): Promise<void> {
   if (action === 'status') {
     const s = await client.get<Status>('/runtime/status');
@@ -60,5 +70,14 @@ export async function runtime(client: Client, out: Output, action: string, which
     }
     throw failed(`the ${begun.runtime} runtime install did not finish in time; read \`xinu runtime status\``);
   }
-  throw failed('say `xinu runtime status` or `xinu runtime install claude`');
+  if (action === 'login') {
+    if (which === undefined || which === '') throw failed('say which account: `xinu runtime login <account>`');
+    // The account names the sign-in; the daemon makes its settings folder and hands back the exact, unmodified step to
+    // run the vendor's own `/login` there, plus the installed program's full path. No token is read, copied or printed.
+    const r = await client.post<LoggedIn>(`/runtime/login/${encodeURIComponent(which)}`);
+    const program = r.program === null ? '' : ` Its full path is ${r.program}.`;
+    out.put({ login: r }, `${r.step}.${program}`);
+    return;
+  }
+  throw failed('say `xinu runtime status`, `xinu runtime install claude`, or `xinu runtime login <account>`');
 }

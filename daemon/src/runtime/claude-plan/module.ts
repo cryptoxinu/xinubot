@@ -122,7 +122,10 @@ export interface ClaudePlanOptions {
    * token. Default: make the folder 0700 and hand the owner the exact command to run; a real spawn and a test stand-in
    * both go here. Real sign-in waits for the owner, so the default performs none.
    */
-  login?: (o: { loginDir: string }) => Promise<{ done: boolean; step: string }>;
+  login?: (o: {
+    loginDir: string;
+    program: string | null;
+  }) => Promise<{ done: boolean; step: string }>;
   /** Fetches one pinned tarball's bytes; default is the guarded egress. Injected by the install test. */
   fetchTarball?: FetchTarball;
   /** The platform the pins are chosen for; default this Mac. Injected by the install test. */
@@ -137,6 +140,15 @@ const MAX_TARBALL_BYTES = 256 * 1024 * 1024;
 const TARBALL_TIMEOUT_MS = 120_000;
 
 const DEFAULT_MAX_TURNS = 24;
+
+/**
+ * The account the login route signs in, from the `{account}` path segment. It falls back to the provider slug when the
+ * segment is empty, so a one-account owner's `xinu runtime login` still works. The gateway has already matched the
+ * route, so this only narrows the `string | undefined` the generic route input hands over (LN-3).
+ */
+function loginAccountOf(account: string | undefined, fallback: string): string {
+  return account !== undefined && account !== '' ? account : fallback;
+}
 
 /** A base env the child may start from: a copy with any key that would bill a key removed (R-147). */
 function cleanEnv(src: Readonly<Record<string, string | undefined>>): Record<string, string | undefined> {
@@ -195,11 +207,21 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
   // a future real wiring, injects its own.
   const login =
     o.login ??
-    (async ({ loginDir: dir }: { loginDir: string }): Promise<{ done: boolean; step: string }> => {
+    (async ({
+      loginDir: dir,
+      program,
+    }: {
+      loginDir: string;
+      program: string | null;
+    }): Promise<{ done: boolean; step: string }> => {
       await mkdir(dir, { recursive: true, mode: 0o700 });
+      const which =
+        program === null
+          ? 'the installed Claude Code (run `xinu runtime install claude` first)'
+          : `the installed Claude Code at ${program}`;
       return {
         done: false,
-        step: `sign in by running the installed Claude Code with CLAUDE_CONFIG_DIR=${dir} and its own \`/login\`; it reads and writes only that folder`,
+        step: `sign in by running ${which} with CLAUDE_CONFIG_DIR=${dir} and its own \`/login\`; it reads and writes only that folder`,
       };
     });
 
@@ -406,14 +428,24 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         },
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
       });
-      // `xinu models login claude-plan` reaches the lane here (LN-3). It makes the sign-in's settings folder 0700 and
-      // starts (or, by default, names) the vendor's own unmodified sign-in there; it reads, copies and prints no token.
-      mount<RouteInput, Json>('POST /runtime/login', {
-        prepare: async () => ({
-          runtime: 'claude',
-          provider: subscriptionProvider,
-          ...(await login({ loginDir: loginDir(subscriptionProvider) })),
-        }),
+      // `xinu runtime login <account>` reaches the lane here (LN-3). The account names the sign-in, so the settings
+      // folder is `loginDir(account)` — the very folder the runtime opens the child against, keyed by the account/
+      // profile, not the provider slug. It makes that folder 0700, names the installed program's full path so the owner
+      // knows which binary to run `/login` with, and starts (or, by default, names) the vendor's own unmodified sign-in
+      // there; it reads, copies and prints no token.
+      mount<RouteInput, Json>('POST /runtime/login/{account}', {
+        prepare: async (q) => {
+          const account = loginAccountOf(q.params['account'], subscriptionProvider);
+          const ready = await check();
+          const program = ready.ready ? ready.entry : null;
+          return {
+            runtime: 'claude',
+            provider: subscriptionProvider,
+            account,
+            program,
+            ...(await login({ loginDir: loginDir(account), program })),
+          };
+        },
         handle: (_t, _q, _c, prepared) => ({ status: 200, response: prepared as Json }),
       });
     },

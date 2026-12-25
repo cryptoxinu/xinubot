@@ -91,4 +91,33 @@ test('runtime.routes: status names the install command, install lays the runtime
   const again = await phone.call('POST', '/runtime/install');
   assert.equal(again['already'], true, 'installing again does nothing');
   assert.equal(again['started'], false);
+
+  // LN-3: the login route is keyed by the account, so its settings folder is the very one the runtime opens the child
+  // against — `loginDir(account)`, not the provider slug — and it names the installed program's full path.
+  const login = await phone.call('POST', '/runtime/login/acct-7');
+  assert.equal(login['runtime'], 'claude');
+  assert.equal(login['account'], 'acct-7', 'the account is echoed back');
+  const program = login['program'];
+  assert.equal(typeof program, 'string', 'the installed program path is named');
+  assert.ok((program as string).endsWith('sdk.mjs'), 'it is the installed entry file');
+  const step = login['step'] as string;
+  assert.match(step, /logins\/acct-7/, 'the sign-in folder is keyed by the account, not the provider slug');
+  assert.ok(!/logins\/anthropic/.test(step), 'it is not the provider-slug folder');
+  assert.match(step, new RegExp((program as string).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'the step names the program path');
+});
+
+test('runtime.login_before_install: the login route works before an install and says to install first', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'xinu-runtime-'));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const pins = await fakePins(t);
+  const { phone } = await wholeDaemon(t, [], {
+    swap: (m) =>
+      m.name === 'claude-plan'
+        ? claudePlanModule({ dataDir, platform: 'test-plat', pins, fetchTarball: get })
+        : m,
+  });
+  const login = await phone.call('POST', '/runtime/login/acct-7');
+  assert.equal(login['account'], 'acct-7');
+  assert.equal(login['program'], null, 'nothing is installed yet, so there is no program path');
+  assert.match(login['step'] as string, /install claude/, 'it points the owner at the install first');
 });
