@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { rest } from '../support/engine-start.ts';
+import { GB, rest } from '../support/engine-start.ts';
 import { fakeEngine } from '../support/fake-engine.ts';
 import { type FakeStart, fakeStart } from '../support/fake-start.ts';
 import { shippedWithHost } from '../support/shipped.ts';
-import { DEVICE, NO_LABELS, typed } from '../support/temp-store.ts';
+import { DEVICE, NO_LABELS, codeIs, typed } from '../support/temp-store.ts';
 
 const events = (f: FakeStart): string[] =>
   (f.store?.readEvents({ after: 0, limit: 100 }) ?? []).map((e) => e.type);
@@ -31,6 +31,20 @@ test('module.reachable', async (t) => {
   // The engine took it. The work fails, as no provider is set up here.
   assert.deepEqual({ ...run }, { state: 'failed', generation: 1 });
   assert.equal(await daemon.need('engine'), 'ready');
+});
+
+test('module.reachable: what macOS says of its memory reaches every large part', async (t) => {
+  const f = fakeStart(t);
+  const { helper, entries } = await shippedWithHost(f);
+  helper.macMemory = { freeBytes: 20 * GB, pressure: 1, swappedOutBytes: 0 };
+  await f.start(entries.slice(1));
+  const { host } = f;
+  assert.ok(host !== null);
+  const pieces = host.port('bigPieces');
+  (await pieces.take('browser', { memoryBytes: GB }))();
+  helper.macMemory = { ...helper.macMemory, pressure: 4 };
+  await assert.rejects(pieces.take('browser', { memoryBytes: GB }), codeIs('host_busy'));
+  assert.equal(pieces.level, 'short');
 });
 
 test('fake_engine.pause', async (t) => {

@@ -134,7 +134,15 @@ test('embedder.lifecycle: nothing runs before a question may come, nor five minu
   await x.clock.advance(31_000);
   await settle();
   assert.deepEqual([x.slept, x.child.pid], [2, undefined]);
-  assert.deepEqual(x.reports, [null, null]);
+
+  x.kb = 1_000;
+  // Others need the memory: it ends at once, and the next question starts another one.
+  await x.awake();
+  x.child.rest();
+  assert.deepEqual([x.slept, x.child.pid], [3, undefined]);
+  await x.awake();
+  assert.equal(x.started, 4);
+  assert.deepEqual(x.reports, [null, null, null, null]);
 });
 
 test('embedder.digest: another file is refused, and three starts that fail are the last ones', async (t) => {

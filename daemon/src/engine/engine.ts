@@ -12,6 +12,7 @@ import { Admission } from './admission.ts';
 import { AuditTrail } from './audit-trail.ts';
 import { Budgets } from './budget.ts';
 import { cancelRun } from './cancel.ts';
+import { HostPieces } from './big-pieces.ts';
 import { HostRoom } from './disk.ts';
 import { StoredEffects } from './effects.ts';
 import { fault } from './fault.ts';
@@ -58,6 +59,7 @@ export class Engine implements EngineControl {
   readonly workers: Workers;
   readonly queue: Queue;
   readonly host: HostRoom;
+  readonly pieces: HostPieces;
   readonly admission: Admission;
   readonly planner: Planning;
   readonly ownerDispatch: OwnerDispatch;
@@ -90,6 +92,7 @@ export class Engine implements EngineControl {
     this.workers = new Workers(this);
     this.queue = new Queue(this);
     this.host = new HostRoom(this);
+    this.pieces = new HostPieces(this);
     this.admission = new Admission(this);
     this.planner = new Planning(this);
     this.ownerDispatch = new OwnerDispatch(this);

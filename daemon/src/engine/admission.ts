@@ -17,7 +17,7 @@ export class Admission {
     const { host } = this.#e;
     if (host.room === 'none') return false;
     if (host.room === 'low' && !(run.source === 'owner' && run.attended)) return false;
-    if (run.source !== 'owner' && host.tooBusy) return false;
+    if (run.source !== 'owner' && (host.tooBusy || this.#e.pieces.level !== 'calm')) return false;
     return run.automation === undefined || this.#modulesSettled(run);
   }
 

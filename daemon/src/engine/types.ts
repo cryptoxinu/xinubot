@@ -430,7 +430,27 @@ export interface ResourceLeases {
 }
 
 export interface HostProbe {
-  sample(): Promise<{ loadPerCore: number; freeDiskBytes: number }>;
+  sample(): Promise<{ loadPerCore: number; freeDiskBytes: number; memory?: HostMemory }>;
+}
+/** `freeBytes`: free pages with the file cache. `pressure`: the system's own sign; 1 is normal. `swappedOutBytes`: since its start. */
+export interface HostMemory {
+  freeBytes: number;
+  pressure: number;
+  swappedOutBytes: number;
+}
+/** `tight`: the first to go goes, and nothing large starts. `short`: every large part goes. */
+export type MemoryLevel = 'calm' | 'tight' | 'short';
+/** `machine`: a bot's own Mac. `reader`: a local model that reads. */
+export type Piece = 'machine' | 'browser' | 'reader' | 'embedder';
+export interface BigPieces {
+  readonly level: MemoryLevel;
+  /**
+   * Before a large part starts, with the most it may hold. Throws `host_busy` or `disk_low`, and then nothing may be
+   * started. What it returns is called once, when the part has ended.
+   */
+  take(piece: Piece, need: { memoryBytes: number; diskBytes?: number }): Promise<() => void>;
+  /** In `wire`: how the part ends when memory is short. A machine is told at each level, the others at `short`. */
+  onShort(piece: Piece, giveUp: (level: MemoryLevel) => void | Promise<void>): void;
 }
 /** `engine`: step results and prefixes. `files`: other blobs. */
 export type RoomKind = 'engine' | 'files' | 'browser' | 'logs';

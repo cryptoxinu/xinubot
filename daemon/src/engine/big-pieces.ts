@@ -1,0 +1,148 @@
+import { XinuError } from '../errors.ts';
+import type { Engine } from './engine.ts';
+import { putNotice } from './health.ts';
+import { MemorySigns } from './memory-signs.ts';
+import type { BigPieces, HostMemory, MemoryLevel, Piece } from './types.ts';
+
+const GB = 1024 ** 3;
+/** What stays free beside a piece when it starts: more than the mark at which the first one has to go again. */
+const BESIDE = { machine: 8 * GB, reader: 8 * GB, browser: 7 * GB, embedder: 7 * GB } as const;
+/** What a machine leaves free on the disk, with its own disk at its full size: others on this host need it. */
+export const MACHINE_DISK_FLOOR = 100 * GB;
+/** A piece that has just started does not hold yet what it will hold, so its whole limit counts for so long. */
+const SETTLES_MS = 2 * 60_000;
+/** The first to go stands first. The daemon is in no list: it is never given up. */
+const ORDER = ['machine', 'browser', 'reader', 'embedder'] as const satisfies readonly Piece[];
+const GOES_AT: Readonly<Record<Piece, MemoryLevel>> = {
+  ...{ machine: 'tight', browser: 'short', reader: 'short', embedder: 'short' },
+};
+const NAMES: Readonly<Record<Piece, string>> = {
+  machine: "a bot's Mac",
+  browser: 'the browser',
+  reader: 'the reader',
+  embedder: 'the search by meaning',
+};
+const RANK: Readonly<Record<MemoryLevel, number>> = { calm: 0, tight: 1, short: 2 };
+const DAY_MS = 24 * 60 * 60_000;
+const DAYS_KEY = 'memory_short_days';
+
+interface Held {
+  piece: Piece;
+  bytes: number;
+  since: number;
+}
+
+/** Which of the large parts may run beside the other work of this host, and which has to go first (R-560). */
+export class HostPieces implements BigPieces {
+  readonly #e: Engine;
+  readonly #held = new Set<Held>();
+  readonly #givers = new Map<Piece, ((level: MemoryLevel) => void | Promise<void>)[]>();
+  readonly #signs = new MemorySigns();
+  #memory: HostMemory | null = null;
+  #level: MemoryLevel = 'calm';
+
+  constructor(e: Engine) {
+    this.#e = e;
+  }
+
+  get level(): MemoryLevel {
+    return this.#level;
+  }
+  /** Something large is up, so the host is looked at more often. */
+  get any(): boolean {
+    return this.#held.size > 0;
+  }
+
+  onShort(piece: Piece, giveUp: (level: MemoryLevel) => void | Promise<void>): void {
+    this.#givers.set(piece, [...(this.#givers.get(piece) ?? []), giveUp]);
+  }
+
+  async take(piece: Piece, need: { memoryBytes: number; diskBytes?: number }): Promise<() => void> {
+    const disk = await this.#e.host.look();
+    // From here on without a wait, so that two that ask at once cannot both count on the same memory.
+    this.#refuseOver(piece, need.memoryBytes);
+    if (piece === 'machine' && (disk === null || disk - (need.diskBytes ?? 0) < MACHINE_DISK_FLOOR))
+      throw new XinuError('disk_low', "there is not enough free disk on this Mac for a bot's Mac");
+    const held: Held = { piece, bytes: need.memoryBytes, since: this.#e.clock.elapsed() };
+    this.#held.add(held);
+    this.#e.host.hurry();
+    return () => void this.#held.delete(held);
+  }
+
+  #refuseOver(piece: Piece, bytes: number): void {
+    const busy = (why: string): never => {
+      throw new XinuError('host_busy', `this Mac has no room for ${NAMES[piece]} now: ${why}`);
+    };
+    const isLarge = piece === 'machine' || piece === 'reader';
+    if (isLarge && [...this.#held].some((h) => h.piece === 'machine' || h.piece === 'reader'))
+      busy('another large part is at work');
+    if (this.#memory === null) {
+      // Only a large one needs to know: a development build has nobody to ask.
+      if (isLarge) busy('its free memory is not known');
+      return;
+    }
+    if (this.#level !== 'calm' || this.#memory.pressure !== 1) busy('its memory is short');
+    const now = this.#e.clock.elapsed();
+    const coming = [...this.#held].reduce((n, h) => n + (now - h.since < SETTLES_MS ? h.bytes : 0), 0);
+    if (this.#memory.freeBytes - coming < bytes + BESIDE[piece]) busy('other work needs its memory');
+  }
+
+  /** What the host has free, at each look. Undefined when nobody could say; then what was known no longer counts. */
+  saw(memory: HostMemory | undefined): void {
+    this.#memory = memory ?? null;
+    if (memory === undefined) return;
+    const before = this.#level;
+    this.#level = this.#signs.level(this.#e.clock.elapsed(), memory);
+    if (this.#level === before) return;
+    this.#e.log.info('engine.memory', {
+      level: this.#level,
+      freeMb: Math.round(memory.freeBytes / 1024 ** 2),
+    });
+    if (RANK[this.#level] > RANK[before]) this.#giveUp(before);
+    this.#tell();
+  }
+
+  /** Each part is told once at each level that concerns it, the first to go first. One that fails holds up no other. */
+  #giveUp(before: MemoryLevel): void {
+    const level = this.#level;
+    for (const piece of ORDER) {
+      if (RANK[level] < RANK[GOES_AT[piece]] || (piece !== 'machine' && RANK[before] >= RANK[GOES_AT[piece]]))
+        continue;
+      for (const giveUp of this.#givers.get(piece) ?? [])
+        void Promise.try(() => giveUp(level)).catch((error: unknown) =>
+          this.#e.log.error('engine.give_up', error, { piece }),
+        );
+    }
+  }
+
+  #tell(): void {
+    const e = this.#e;
+    try {
+      e.store.tx((t) => {
+        e.health.report(t, 'host_memory', this.#level === 'calm' ? 'ok' : 'degraded', WORDS[this.#level]);
+        if (this.#level !== 'short') return;
+        const today = Math.floor(e.clock.now() / DAY_MS);
+        const row = t.prepare('SELECT value FROM meta WHERE key = ?').get([DAYS_KEY]);
+        const known = row === undefined ? [] : (JSON.parse(String(row['value'])) as number[]);
+        // A clock that was ahead leaves no day that has not come yet.
+        const week = known.filter((d) => d > today - 7 && d < today);
+        const isNew = !known.includes(today);
+        t.prepare(
+          `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+           ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        ).run([DAYS_KEY, JSON.stringify([...week, today]), e.clock.now()]);
+        if (isNew && week.length === MOST_DAYS - 1) putNotice(t, { code: 'memory_short', text: TOO_OFTEN });
+      });
+    } catch (error) {
+      e.log.error('engine.memory', error);
+    }
+  }
+}
+const MOST_DAYS = 3;
+const TOO_OFTEN =
+  'The memory of your Mac was short on 3 days of this week. Xinu Bot answered, but large parts such as the browser had to close. Free some memory there, or give the other work on it less.';
+const WORDS: Readonly<Record<MemoryLevel, string>> = {
+  calm: 'Your Mac has enough free memory again.',
+  tight: "Your Mac is short of memory. Xinu Bot answers; a bot's Mac and work in the background wait.",
+  short: 'Your Mac is very short of memory. Xinu Bot answers; the browser and other large parts wait.',
+};

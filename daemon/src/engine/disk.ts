@@ -11,6 +11,8 @@ export const DISK_FLOOR = 5 * GB;
 const LAST = 500 * 1024 ** 2;
 const SPARE = GB;
 const EVERY_MS = 60_000;
+/** While something large is up, others may need its memory at any moment. */
+const HURRY_MS = 10_000;
 /** The owner's question does not wait longer than this for what the host has free. */
 const ANSWER_MS = 2000;
 const MAX_LOAD = 1.5;
@@ -41,27 +43,46 @@ export class HostRoom {
 
   /** Before a run. While the last answer is late, what is known stands and no run waits for another. */
   async read(): Promise<void> {
-    if (!this.#late) await this.#ask();
+    if (!this.#late) await this.look();
   }
 
-  /** Asks now, and again in a minute. A probe that fails changes nothing. */
-  async #ask(): Promise<void> {
+  /** Something large has begun, so the next look comes sooner. */
+  hurry(): void {
+    this.#again(HURRY_MS);
+  }
+
+  #again(ms: number): void {
     const e = this.#e;
-    try {
-      const sample = (async () => e.probe.sample())();
-      this.#take(await withDeadline(e.clock, ANSWER_MS, sample, () => new Late()));
-      this.#late = false;
-    } catch (error) {
-      this.#late = error instanceof Late;
-      e.log.error('engine.host_probe', error);
-    }
-    e.wakes.set('host', e.clock.now() + EVERY_MS, () => {
-      void this.#ask().then(() => e.queue.roomChecked());
+    e.wakes.set('host', e.clock.now() + ms, () => {
+      void this.look().then(() => e.queue.roomChecked());
     });
   }
 
-  #take({ loadPerCore, freeDiskBytes }: HostSample): void {
+  /**
+   * Asks now, and again in a minute. Answers how much of the disk is free, or null when the host did not say; that changes
+   * nothing.
+   */
+  async look(): Promise<number | null> {
+    const e = this.#e;
+    let free: number | null = null;
+    try {
+      const asked = (async () => e.probe.sample())();
+      const sample = await withDeadline(e.clock, ANSWER_MS, asked, () => new Late());
+      this.#take(sample);
+      free = sample.freeDiskBytes;
+      this.#late = false;
+    } catch (error) {
+      this.#late = error instanceof Late;
+      e.pieces.saw(undefined);
+      e.log.error('engine.host_probe', error);
+    }
+    this.#again(e.pieces.any ? HURRY_MS : EVERY_MS);
+    return free;
+  }
+
+  #take({ loadPerCore, freeDiskBytes, memory }: HostSample): void {
     this.#load = loadPerCore;
+    this.#e.pieces.saw(memory);
     const before = this.#room;
     const floor = before === 'enough' ? DISK_FLOOR : DISK_FLOOR + SPARE;
     this.#room = freeDiskBytes < LAST ? 'none' : freeDiskBytes < floor ? 'low' : 'enough';

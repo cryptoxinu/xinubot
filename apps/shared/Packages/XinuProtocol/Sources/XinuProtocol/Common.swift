@@ -334,6 +334,7 @@ public enum ErrorCode: OpenEnum {
   case voiceNotQualified
   case paused
   case diskLow
+  case hostBusy
   case sandboxUnavailable
   case unsupported
   case clientTooOld
@@ -347,7 +348,7 @@ public enum ErrorCode: OpenEnum {
   case needsDevice
   case unknown(String)
 
-  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .sandboxUnavailable, .unsupported, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .vaultUnavailable, .intakeMissed, .needsDevice]
+  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .vaultUnavailable, .intakeMissed, .needsDevice]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -392,6 +393,7 @@ public enum ErrorCode: OpenEnum {
     case "voice_not_qualified": self = .voiceNotQualified
     case "paused": self = .paused
     case "disk_low": self = .diskLow
+    case "host_busy": self = .hostBusy
     case "sandbox_unavailable": self = .sandboxUnavailable
     case "unsupported": self = .unsupported
     case "client_too_old": self = .clientTooOld
@@ -450,6 +452,7 @@ public enum ErrorCode: OpenEnum {
     case .voiceNotQualified: "voice_not_qualified"
     case .paused: "paused"
     case .diskLow: "disk_low"
+    case .hostBusy: "host_busy"
     case .sandboxUnavailable: "sandbox_unavailable"
     case .unsupported: "unsupported"
     case .clientTooOld: "client_too_old"
