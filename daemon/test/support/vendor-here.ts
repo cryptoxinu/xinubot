@@ -10,7 +10,7 @@ const LINE = /(#vendorHere\s*=\s*)vendorHere\w*;/;
 registerHooks({
   load(url, context, next) {
     const loaded = next(url, context);
-    if (!/\/(models\/policy-filter\.ts|xinud\.mjs)$/.test(url)) return loaded;
+    if (!/\/(models\/policy-filter\.ts|(xinud|world)\.mjs)$/.test(url)) return loaded;
     const { source } = loaded;
     const text = typeof source === 'string' ? source : Buffer.from(source as Uint8Array).toString();
     if (!LINE.test(text)) throw new Error('the filter of the models is written in another way now');

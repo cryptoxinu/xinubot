@@ -92,7 +92,9 @@ test('before_each: whoever closes the gateway closes what is open too, and only 
   await until(() => mac.closed !== null, 'the stream of the Mac');
   assert.equal(mac.closed?.code, 1008);
   assert.equal(p.phone.closed, null);
-  await p.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
-  await until(() => p.phone.applied().some((e) => e.type === 'thread.created'), 'the event');
-  assert.ok(!mac.applied().some((e) => e.type === 'thread.created'));
+  const { thread } = await p.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
+  const { id } = thread as { id: string };
+  const has = (d: typeof mac): boolean => d.applied().some((e) => e.threadId === id);
+  await until(() => has(p.phone), 'the event');
+  assert.ok(!has(mac));
 });

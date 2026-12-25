@@ -49,6 +49,8 @@ const CASE_MS = Number(process.env['XINU_EVALS_WAIT_MS'] ?? 60_000);
 const RESTS = 20;
 const LOOK_MS = 25;
 const KEY = 'provider.fake';
+/** The model of the story stands for a vendor's, and not for one that listens on a port of this Mac (R-273). */
+const VENDOR_HERE = new URL('../../../daemon/test/support/vendor-here.ts', import.meta.url).href;
 
 export interface StartOptions {
   /** The value of `XINU_FAULT`: the daemon kills itself there. */
@@ -84,9 +86,13 @@ export class DaemonRun {
       ...(s.fault === undefined ? {} : { XINU_FAULT: s.fault }),
       ...(s.fails === undefined ? {} : { XINU_FAULT_FAIL: s.fails }),
     };
-    this.child = spawn(process.execPath, [...flagsOf(o.plant), main, JSON.stringify(o)], {
-      ...{ env, detached: s.leads === true, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'ipc'] },
-    });
+    this.child = spawn(
+      process.execPath,
+      ['--import', VENDOR_HERE, ...flagsOf(o.plant), main, JSON.stringify(o)],
+      {
+        ...{ env, detached: s.leads === true, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'ipc'] },
+      },
+    );
     killOnEnd(t, this.child);
     this.helper = new FakeHelper({ fixtures: {}, ...mac, stream: this.child.stdio[3] as Duplex });
     for (const stream of [this.child.stdout, this.child.stderr] as Readable[])
@@ -212,6 +218,12 @@ export class World {
     await d.wait();
     // Its first request makes its approval key active.
     await d.call('GET', '/inbox');
+    // Nothing that it says or signs counts before the owner has said that it is theirs (R-541).
+    const [asked] = await this.rows(
+      `SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.device.id') = ?`,
+      d.id,
+    );
+    await this.phone.answer(String(asked?.['id']), { action: 'ack' });
     return d;
   }
 
@@ -574,6 +586,8 @@ function seed(root: string, clock: MovableClock, server: WireServer, settings: J
         signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at });
       for (const [key, value] of Object.entries(settings))
         signed(tx, { kind: 'thing_setting', key, value, at });
+      // The key that signed this is a row of the test. As an app of the owner it would be asked about their phone.
+      tx.prepare("UPDATE devices SET kind = 'node'").run();
     });
   } finally {
     store.close();
