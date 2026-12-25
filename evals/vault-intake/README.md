@@ -25,6 +25,12 @@ asked, `read`, or `unread`), `ms`, and `late` when it took longer than the two s
 come at the end on the other channel; with a message that nobody read the command ends with 1. `--code` leaves the reader
 out. `set:<name>[,<name>]` in the place of a file is one of the sets here.
 
+With `--steps` it writes what steps 1 to 4 leave of each message, as `evals/live/vault/steps.json` holds it for the hard
+kinds. There the model that answers gets them, with the prompt and the tool that ship, and the gate is held over steps 1 to
+5. It costs money and runs in the workflow `live.yml` alone:
+`node evals/src/live.ts --suite vault --cap 5` says how much, and sends nothing. **It has not run yet.** Steps 1 to 4 leave
+10 of 161 values there and take 4 of 137 clean messages wrongly, with the rules made in view of these sets.
+
 `node evals/vault-intake/reader-times.ts` says how long a start and each message take, and the memory.
 
 ## The study
@@ -51,6 +57,7 @@ out. `set:<name>[,<name>]` in the place of a file is one of the sets here.
 | `last` (`corpus-last.ts`) | 45 | 45 | 60 | Written after rules had been repaired with the two kept ones in view; one run, then in view as well |
 | `round`, `round-kept` (`corpus-round.ts`) | 60, 87 | 81, 115 | 65, 90 | The hard kinds alone: in pieces, several at once, told in passing, a plain word, a bare answer. `round` was worked on; `round-kept`: one run with the rules frozen, then in view |
 | `fresh` (`corpus-fresh.ts`) | 50 | 63 | 60 | Written after the rules were frozen, committed before its one run, then in view |
+| `everyday` (`corpus-everyday.ts`) | 28 | 31 | 32 | After the third round: messages of every day, with parcel numbers and bare answers among them. A commit of its own before its one run, then in view |
 
 In `taken.ts` the sets of the study are `old-dev`, `old-held` and `check`.
 
@@ -99,6 +106,18 @@ Code and the reader of the daemon (Qwen3.5-4B), each set as it was **first** rea
 | `last`                     | 8.9 (4 of 45)                 | 5.0 (3 of 60)     |
 | `round-kept`, second round | **18.3 (21 of 115)**          | **7.8 (7 of 90)** |
 | `fresh`, second round      | **4.8 (3 of 63)**             | **1.7 (1 of 60)** |
+| `everyday`, third round    | **0.0 (0 of 31)**             | **0.0 (0 of 32)** |
+
+**A set that the builder never saw** says more. The auditor's, read once after the second round, with 0.6 seconds at the
+median and 1.3 at the 95th percentile (of the hard kinds 0.5 and 1.4):
+
+| Hidden set                | Missed           | False            |
+| ------------------------- | ---------------- | ---------------- |
+| Messages of every day     | 0.6 (1 of 167)   | 4.0 (6 of 150)   |
+| The hard kinds alone      | 8.0 (17 of 212)  | 8.3 (15 of 180)  |
+
+The third round repaired two classes of its wrong takes, the number of a parcel and a bare answer to a question that asked
+for no secret, and made no more rules for plain words. What is left of the hard kinds is the work of step 5 (R-538).
 
 And all of them with the rules as they are now, in view, so this says only what a repair can reach:
 
@@ -110,8 +129,8 @@ And all of them with the rules as they are now, in view, so this says only what 
 
 A value counts as missed also when only a word between its parts stayed ("turn to [vault] then back to [vault]").
 
-**So the gate of 2 missed and 3 false in 100 is not met on unseen text.** On messages of every day it misses about 5 in
-100, on the hard kinds about 18. The sets that were worked on stand at 0 to 6, so the rules know those kinds and not all
+**So the gate of 2 missed and 3 false in 100 is not met on unseen text.** On the builder's own sets of the second round it
+missed about 5 in 100 on messages of every day and about 18 on the hard kinds. The sets that were worked on stand at 0 to 6, so the rules know those kinds and not all
 that people write.
 
 In the second round code asks the reader about each place that it would have held back, one by one, and the reader can

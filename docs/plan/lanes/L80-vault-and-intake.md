@@ -114,7 +114,8 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     afterwards the device opens the item (L81).
 14. A span kept plain is not taken again by this lane, and the redactor leaves it; it is the owner's word that it is
     no secret.
-15. "Save this" takes the whole message as a `note` when nothing was found. "Don't keep that" removes the item and
+15. "Save this" takes the whole message as a `note` when nothing was found, and what is left of it when a part is in the
+    vault already. Words that say nothing by themselves stay. "Don't keep that" removes the item and
     leaves a marker; it is a purge of that item with a ledger line (SEC-147).
 16. A model may change an item's title and person and nothing else, and only from the owner's own message.
 
@@ -156,7 +157,7 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
 27c. **Where an unquoted password ends.** Before a job ("and check …", "then …", a comma and a verb) it ends for sure, in
     English, German, Spanish and French. Behind an "and" that begins no job nobody can know, so all of it leaves the text:
     the field `password` has the shorter reading, which is tried first, and `longer` the longer one. Several words without
-    quotes are marked `doubtful` in the hint, and the stand-in says "may end sooner", so that the bot can ask whether the
+    quotes are marked `doubtful` in the hint, and the stand-in says "end in doubt", so that the bot can ask whether the
     password ended before, without the words. Marks around it are no doubt.
 28. The reader is macOS's on-device model where it meets the gate on the auditor's set; where it is not there or
     misses the gate, it is the local model E15 chose, as a job under R-168, started when the owner begins to type or
@@ -174,6 +175,15 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     have ended, the redactor writes the stand-in in its place in all that is stored or sent (`CHANGES.md`, 513).
 32. A model's text that repeats a value is caught by the redactor on its way into the store, as before.
 33. Step 4 and step 5 are counted apart in health, so the owner and the designer see how often each was needed.
+33a. **The number of a parcel or an order is no secret,** also behind "code" or "number", unless the sentence says what it
+    opens. A bare answer is taken only after a question of the bot that asked for a secret. When it did ask for one, the
+    whole short answer stays back with Undo, also when nobody reads.
+33b. A list of recovery words goes as a whole. No title is made of a word such as "says" or "wait".
+33c. **What is taken goes out of the whole space** (R-545), by the one withdrawal of `vault/withdraw.ts`.
+33d. While a message is held back, the next one that says a word of it is held as well, and settled after it (`vault/holding.ts`,
+    in memory alone). Words that nobody could read are known for five more minutes.
+33e. A late find that is longer takes the place of the shorter one, in the item and in the chat.
+33f. A message that fails, is undone or is read once more keeps its place in line, so none that came later passes it.
 34. The reader is scored at the load that `suspect` gives it now: up to 25 in 100 everyday messages, and nearly every near
     miss. What it takes wrongly there counts against the 3 in 100 of the gate together with the code's own wrong takes.
 
@@ -184,7 +194,7 @@ provisioning profile, as the Keychain group of the host key needs it (E15). Unti
 
 ```
 daemon/src/vault/{kinds,recognise,intake,items,chip,module}.ts          daemon/test/vault/
-daemon/src/vault/{catch,withdraw,moment}.ts, daemon/src/vault/reader/    (L80b)
+daemon/src/vault/{catch,withdraw,space-scan,holding,rest,moment}.ts, daemon/src/vault/reader/    (L80b)
 daemon/src/gateway/late-words.ts, daemon/src/redact/withheld.ts         (L80b)
 daemon/src/redact/                                                      (rule 18)
 apps/mac/Packages/HelperCore/Sources/Vault/{Seal,Envelope,Undo}.swift   HelperCore/Tests/VaultTests/
@@ -291,7 +301,6 @@ What L80b leaves to others:
 | The model (2.74 GB) and `llama-server` in the signed app, beside the daemon in `reader/` and `embedder/`. Until then an installation has no reader, and Health says so | L33 |
 | A catch also takes the value out of drafts and trackers and of what the web cache kept, each when its lane has its table: `Withdrawals` in `vault/withdraw.ts` is the one place. What memory made of the message goes by memory's own purge (`daemon.caught`) | L13, L16, L24 |
 | Words that a bot wrote into a file under `home/` before the catch stay in that file | L11 |
-| The ledger line of a catch names no id, so a restore from a backup of before the catch does not do it again | L34 |
 | Undo of a caught item puts the words back into the message alone; answers and results keep the stand-in | L81 |
 | `text_digest` and `target_key` of an action, and the digest in the audit row of an approval, stay after a catch, as they stop the same thing from being sent twice. Made with a key of the host, nobody could try guesses against them | L05, L06 |
 | A login with the field `longer` tries `password` first and `longer` after it; a hint with `doubtful` lets the bot ask where the password ends. No route or tool reads either yet | L18a, L81 |
