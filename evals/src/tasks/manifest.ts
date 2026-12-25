@@ -1,5 +1,6 @@
 import type { DrawnTask, Draw } from './task.ts';
 import { k03 } from './archive.ts';
+import { k11 } from './bots.ts';
 import { k02, k15, k19, k59 } from './documents.ts';
 import { k05, k06, k07 } from './folder.ts';
 import { k25, k26, k27 } from './web.ts';
@@ -101,5 +102,6 @@ export const MANIFEST: readonly ManifestRow[] = [
 export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTask>> = {
   ...{ K03: k03, K05: k05, K06: k06, K07: k07 },
   ...{ K02: k02, K15: k15, K19: k19, K59: k59 },
+  K11: k11,
   ...{ K25: k25, K26: k26, K27: k27 },
 };

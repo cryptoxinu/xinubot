@@ -34,7 +34,7 @@ export async function runDaemon(o: {
   delete env['XINU_FAULT'];
   delete env['XINU_CHILD_WRITE'];
   // Hundreds of starts: only the first one compiles the sources.
-  env['NODE_COMPILE_CACHE'] = join(dirname(dirname(o.root)), 'compiled');
+  env['NODE_COMPILE_CACHE'] ??= join(dirname(dirname(o.root)), 'compiled');
   if (o.fault !== undefined) env[o.fault.includes(' ') ? 'XINU_CHILD_WRITE' : 'XINU_FAULT'] = o.fault;
   const args = [CHILD, o.root, o.port, o.client, String(o.began), ...(o.list === true ? ['list'] : [])];
   const p = spawn(process.execPath, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });

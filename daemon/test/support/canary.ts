@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { inflateSync } from 'node:zlib';
+import type { Labels } from '@xinu/proto';
 import type { SqlValue, Tx } from '../../src/store/index.ts';
 import { openOf } from '../../src/store/index.ts';
 import type { MemoryTest } from './memory-start.ts';
@@ -137,17 +138,43 @@ const PREFIX: Readonly<Record<string, string>> = {
 /** Columns that hold a stored file by name. */
 const BLOB = /_blob$|^blob$|^earlier$/;
 
-/** A row of its own in every table with content, with the canary in every column that is marked. */
-function plantRows(x: MemoryTest, t: Tx): void {
+/** The columns by which a row says from which account it came. */
+const ACCOUNT = ['account_id', 'account'];
+/** What hangs on a device of an account, and names it by the device alone. */
+const OF_DEVICES = ['house_parts', 'house_state', 'house_log', 'house_days'];
+/** Every table with such a column, or with labels, which can name one, and what hangs on it. */
+export const tablesOfAccounts = (x: MemoryTest): string[] => [
+  ...OF_DEVICES,
+  ...x.store.readTx((r) =>
+    r
+      .prepare(
+        `SELECT DISTINCT m.name FROM sqlite_schema m, pragma_table_info (m.name) c
+         WHERE m.type = 'table' AND c.name IN ('labels', 'account_id', 'account') ORDER BY m.name`,
+      )
+      .all()
+      .map((row) => String(row['name'])),
+  ),
+];
+
+/**
+ * A row of its own in every table with content, with the canary in every column that is marked. `from`: only in the tables
+ * that can say so, as rows that came from this account.
+ */
+function plantRows(x: MemoryTest, t: Tx, from?: string): void {
+  const only = from === undefined ? null : new Set(tablesOfAccounts(x));
   const { db } = openOf(t);
   const run =
     x.count('SELECT count(*) FROM runs') > 0 ? String(db.prepare('SELECT id FROM runs').get()?.['id']) : '';
   const thread = String(db.prepare('SELECT thread_id FROM runs').get()?.['thread_id']);
-  const labels = JSON.stringify(NO_LABELS);
+  const labels = JSON.stringify(
+    from === undefined ? NO_LABELS : { ...NO_LABELS, private: true, privateSources: [`${from}/a-thread`] },
+  );
   let n = 100;
   for (const [table, content] of inventory().tables) {
     // Its rows are those of `home/`, and the change of a chain is not planted.
     if (table === 'home_paths' || table === 'audit_log' || table === 'vectors') continue;
+    // A thread holds what was read, and is not read itself.
+    if (only !== null && (!only.has(table) || table === 'threads' || table === 'sessions')) continue;
     n += 1;
     // Without those that the store works out itself.
     const columns = db
@@ -161,9 +188,10 @@ function plantRows(x: MemoryTest, t: Tx): void {
       const needed = (c['notnull'] === 1 || c['pk'] !== 0) && c['dflt_value'] === null;
       const json = db.prepare("SELECT sql FROM sqlite_schema WHERE type = 'table' AND name = ?").get([table]);
       const isJson = new RegExp(`json_valid ?\\(${name}\\)`).test(String(json?.['sql']));
-      if (given !== undefined) row[name] = given;
+      if (from !== undefined && ACCOUNT.includes(name)) row[name] = from;
+      else if (given !== undefined) row[name] = given;
       else if (content.includes(name) && BLOB.test(name))
-        row[name] = blob(x, t, `{"v":1,"${table}.${name}":"It says ${CANARY}."}`);
+        row[name] = blob(x, t, `{"v":1,"${table}.${name}":"It says ${CANARY}."}`, labels);
       else if (name === 'blocks') row[name] = JSON.stringify([{ type: 'text', text: `It says ${CANARY}.` }]);
       else if (content.includes(name)) row[name] = isJson ? JSON.stringify({ a: [CANARY] }) : CANARY;
       else if (name === 'id' && PREFIX[table] !== undefined) row[name] = ulid(PREFIX[table], n);
@@ -190,8 +218,7 @@ function plantRows(x: MemoryTest, t: Tx): void {
     if (table === 'events')
       row['seq'] = Number(db.prepare('SELECT max(seq) + 1 AS n FROM events').get()?.['n']);
     if (table === 'owner_state') row['state_seq'] = 900;
-    if (table === 'telegram_messages') need(db, 'accounts', ulid('acc', 500));
-    if (table === 'record_history') need(db, 'records', ulid('rec', 500));
+    if (table === 'record_history') needRecord(db, ulid('rec', 500));
     const names = Object.keys(row);
     db.prepare(`INSERT INTO ${table} (${names.join()}) VALUES (${names.map(() => '?').join()})`).run(
       Object.values(row),
@@ -201,25 +228,19 @@ function plantRows(x: MemoryTest, t: Tx): void {
         [`It says ${CANARY}.`, String(row['id'])],
       );
   }
-  x.port('auditLog').append(t, { kind: 'send.reported', body: { a: CANARY } });
+  if (from === undefined) x.port('auditLog').append(t, { kind: 'send.reported', body: { a: CANARY } });
 }
 type Db = ReturnType<typeof openOf>['db'];
-/** A row that another one refers to. */
-function need(db: Db, table: 'accounts' | 'records', id: string): void {
-  if (table === 'accounts')
-    db.prepare(
-      `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-       VALUES (?, 'work', 'telegram', 'a', 'ok', 0, 1, 1, 1, '{}', 0)`,
-    ).run([id]);
-  else
-    db.prepare(
-      `INSERT INTO records (id, space, collection, data, rev, origin, labels, created_at)
-       VALUES (?, 'work', 'c', '{}', 1, 'agent', '{}', 0)`,
-    ).run([id]);
+/** The row that its history refers to. */
+function needRecord(db: Db, id: string): void {
+  db.prepare(
+    `INSERT INTO records (id, space, collection, data, rev, origin, labels, created_at)
+     VALUES (?, 'work', 'c', '{}', 1, 'agent', '{}', 0)`,
+  ).run([id]);
 }
-function blob(x: MemoryTest, t: Tx, text: string): string {
+function blob(x: MemoryTest, t: Tx, text: string, labels: string): string {
   const { sha256 } = x.port('blobs').putIn(t, Buffer.from(text), {
-    ...{ mediaType: 'application/json', origin: 'agent', labels: NO_LABELS },
+    ...{ mediaType: 'application/json', origin: 'agent', labels: JSON.parse(labels) as Labels },
   });
   x.port('blobs').addRef(t, sha256);
   return sha256;
@@ -244,6 +265,9 @@ export function plant(x: MemoryTest): string {
   writeFileSync(join(x.dir.blobs, 'a'.repeat(64)), CANARY, { mode: 0o600 });
   return String(x.rows(`value = '${CANARY}'`)[0]?.id);
 }
+
+/** The same of one account: rows in every table that can name it. */
+export const plantFrom = (x: MemoryTest, account: string): void => x.tx((t) => plantRows(x, t, account));
 
 /** The columns that still hold a trace, whatever the inventory says of them. */
 export function columnsWith(x: MemoryTest): string[] {
