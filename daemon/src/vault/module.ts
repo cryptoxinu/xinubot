@@ -18,7 +18,17 @@ import { asksIn, checkPaper, noteAsk, noteHost } from './asks.ts';
 import { type Wanted, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
-import { type Rename, forgetAgain, forgottenIn, keptWords, leftOpen, rename, writeSettled } from './items.ts';
+import {
+  type Rename,
+  countsNow,
+  forgetAgain,
+  forgottenIn,
+  keptWords,
+  leftOpen,
+  rename,
+  throwAway,
+  writeSettled,
+} from './items.ts';
 import { lostAnswer } from './lost.ts';
 import { dropRekey, finishRekey, noteRekey, opensNext, sealsFor, waitingRekey } from './rekey.ts';
 import {
@@ -92,6 +102,16 @@ const NOBODY_OPENS =
 
 const notOpened = (n: number): string =>
   `${n === 1 ? '1 item' : `${n} items`} of the vault cannot be opened on this Mac, so I left ${n === 1 ? 'it' : 'them'} as ${n === 1 ? 'it is' : 'they are'}. This happens after a backup of another Mac was read back.`;
+
+/** For the owner, of values that a device gave which was never theirs. */
+const saidOf = (n: number): string[] =>
+  n === 0
+    ? []
+    : [
+        n === 1
+          ? 'Thrown away: another value that it gave for one thing in your vault. Yours was in use all the time.'
+          : `Thrown away: other values that it gave for ${n} things in your vault. Yours were in use all the time.`,
+      ];
 
 /** The part of the daemon that keeps the vault between messages. What takes a value in is the gateway's `Intake`. */
 export function vaultModule(): DaemonModule {
@@ -362,7 +382,11 @@ export function vaultModule(): DaemonModule {
       host = h;
       // Wired anew it begins anew, as in a new process.
       [health, follows, hasStopped] = [new HealthReports(), false, false];
-      h.extend('devices', (d) => d.onRevoked((t, id, { approvalOnly }) => hasEnded(t, id, approvalOnly)));
+      h.extend('devices', (d) => {
+        d.onRevoked((t, id, { approvalOnly }) => hasEnded(t, id, approvalOnly));
+        d.onVouched((t, id) => countsNow(t, id, parts()));
+        d.onDisowned((t, { devices }) => saidOf(throwAway(t, devices, parts())));
+      });
       h.provide('vault', {
         ...{ settle, setUp, keysFor, letIn },
         settleSoon: () => later(WAITS[0]),

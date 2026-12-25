@@ -264,7 +264,7 @@ export function mountVault(p: Parts): void {
       const { messageId } = body;
       // The message is the one that was sealed: only the intake and these routes change one, and neither did.
       if (JSON.stringify(blocks) === JSON.stringify(taken.blocks)) hidden('message');
-      words.write(t, spaceIn(t, threadId), taken);
+      words.write(t, c, spaceIn(t, threadId), taken);
       eraseWords(t, messageId, taken.blocks);
       t.rewriteMessage(messageId, taken.blocks);
       words.note(t, { messageId }, threadId, taken);

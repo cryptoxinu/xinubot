@@ -309,7 +309,7 @@ export function mountVaultItems(p: Parts): void {
       const given = body.item as VaultGivenItem;
       const card = given.cardId === undefined ? null : formOf(t, given.cardId, c);
       const space = card === null ? (given.space ?? '') : spaceOf(t, card.threadId, c.deviceId);
-      const [its] = words.write(t, space, taken);
+      const [its] = words.write(t, c, space, taken);
       if (its === undefined) throw new XinuError('tool_failed', 'nothing was kept');
       const { title, leftOut } = typedOf(given);
       if (title !== '') t.prepare("UPDATE vault_items SET title_by = 'owner' WHERE id = ?").run([its.item]);

@@ -1,6 +1,10 @@
 -- The lock of this version for the next key of the owner, until `vault_rekey` puts all of them in force at once.
 ALTER TABLE vault_versions ADD COLUMN next_owner TEXT CHECK (next_owner IS NULL OR json_valid(next_owner));
 
+-- The device that gave this version while the owner was still asked about it. It waits beside the one in force until the
+-- owner has answered: then it is put in force, or gone (R-541).
+ALTER TABLE vault_versions ADD COLUMN held_by TEXT;
+
 -- The public key that a wrap is for, and the word of who held the owner's key then that it may have it.
 ALTER TABLE vault_keys ADD COLUMN vault_pub TEXT;
 ALTER TABLE vault_keys ADD COLUMN proof TEXT;

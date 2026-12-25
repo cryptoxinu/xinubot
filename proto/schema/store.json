@@ -752,7 +752,11 @@
       "columns": {
         "n": { "type": "integer", "mark": "metadata" },
         "id": { "type": "text", "mark": "metadata" },
-        "kind": { "type": "text", "values": ["fact", "decision", "promise", "preference"], "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["fact", "decision", "promise", "preference"],
+          "mark": "metadata"
+        },
         "scope": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "optional": true, "mark": "metadata" },
         "subject": { "type": "text", "mark": "content" },
@@ -1419,7 +1423,20 @@
         "space": { "type": "text", "mark": "metadata" },
         "kind": {
           "type": "text",
-          "values": ["login", "card", "identity", "bank", "wifi", "code", "licence", "key", "recovery", "note", "address", "membership"],
+          "values": [
+            "login",
+            "card",
+            "identity",
+            "bank",
+            "wifi",
+            "code",
+            "licence",
+            "key",
+            "recovery",
+            "note",
+            "address",
+            "membership"
+          ],
           "mark": "metadata"
         },
         "title": { "type": "text", "mark": "content" },
@@ -1467,7 +1484,8 @@
         "fields": { "type": "json", "mark": "metadata" },
         "hint": { "type": "json", "mark": "content" },
         "plain": { "type": "json", "mark": "content" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "held_by": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["item_id", "version"]
     },

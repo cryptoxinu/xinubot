@@ -8,6 +8,7 @@ import type { Typed } from '../vault/left-out.ts';
 import { type Source, isMoved, noteTakes, writeItems } from '../vault/items.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
+import { isHeld } from './held.ts';
 import { Visibility, hidden } from './private.ts';
 
 type How = NonNullable<Parameters<Intake['take']>[1]>;
@@ -72,7 +73,7 @@ export class OwnerWords {
       if (b.type === 'attachment' && !files.mayName(b.blob, m.threadId)) hidden('file');
     // A word that stops a run is heard whatever has become of the bot.
     if (m.stops === undefined) this.#requireBot(t, m.threadId);
-    const chips = this.write(t, space, taken);
+    const chips = this.write(t, c, space, taken);
     const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: taken.blocks, chips });
     this.note(t, { messageId: accepted.messageId }, m.threadId, taken);
     this.#devices.ownerActed(t, c.deviceId);
@@ -85,9 +86,15 @@ export class OwnerWords {
     if (row !== undefined) this.#h().optional('roster')?.require(t, String(row['bot']), String(row['space']));
   }
 
-  write(t: Tx, space: string, { items, stamp }: Taken): ReturnType<typeof writeItems> {
+  write(
+    t: Tx,
+    { deviceId }: Pick<CallContext, 'deviceId'>,
+    space: string,
+    { items, stamp }: Taken,
+  ): ReturnType<typeof writeItems> {
     const { clock } = this.#h();
-    return writeItems(t, { space, items, stamp, clock, audit: this.#h().port('audit') });
+    const heldBy = isHeld(t, deviceId) ? deviceId : undefined;
+    return writeItems(t, { space, items, stamp, heldBy, clock, audit: this.#h().port('audit') });
   }
   note(t: Tx, source: Source, threadId: string, { items }: Taken): void {
     noteTakes(t, { source, threadId, items, clock: this.#h().clock });

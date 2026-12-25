@@ -194,6 +194,14 @@ export const isMoved = (e: unknown): boolean =>
 
 const row = (r: Reader, item: string): Row | undefined =>
   r.prepare("SELECT * FROM vault_items WHERE id = ? AND state <> 'removed'").get([item]);
+/** Whether a device gave this version of which the owner has still to say that it is theirs (R-541). */
+const isHeldUp = (r: Reader, { item, version }: Pick<SealedItem, 'item' | 'version'>): boolean =>
+  r
+    .prepare('SELECT 1 FROM vault_versions WHERE item_id = ? AND version = ? AND held_by IS NOT NULL')
+    .get([item, version]) !== undefined;
+/** What came of it: such a version waits beside the one in force. */
+const cameAs = (r: Reader, s: SealedItem): How => (s.how === 'version' && isHeldUp(r, s) ? 'pending' : s.how);
+
 /** What an item shows, with what was learnt of it since. */
 function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; plain: object; places: string } {
   const old = row(r, s.item);
@@ -221,13 +229,22 @@ export function shownAs(r: Reader, s: SealedItem): { title: string; hint: VaultH
 
 /**
  * Writes what a message brought, in the message's own transaction and before the message, which then carries the chips.
- * The takes come after it, as they name it: `noteTakes`.
+ * The takes come after it, as they name it: `noteTakes`. `heldBy`: the device that gave it, while the owner is still asked
+ * about that device. Such a value changes nothing of an item that is there. It is kept beside the one in force until the
+ * owner has answered: `countsNow` or `throwAway`.
  */
 export function writeItems(
   t: Tx,
-  o: { space: string; items: readonly SealedItem[]; stamp: string | null; clock: Clock; audit: AuditSink },
+  o: {
+    space: string;
+    items: readonly SealedItem[];
+    stamp: string | null;
+    heldBy?: string | undefined;
+    clock: Clock;
+    audit: AuditSink;
+  },
 ): VaultChip[] {
-  const { items, clock } = o;
+  const { items, clock, heldBy } = o;
   if (items.length === 0) return [];
   const kinds = [...new Set(items.map((s) => s.kind))];
   if (o.stamp !== null && stamp(candidates(t, o.space, kinds)) !== o.stamp) moved();
@@ -245,7 +262,7 @@ export function writeItems(
         ...[s.item, o.space, s.kind, clean, s.person ?? null, places, ...shows],
         ...[s.envelope?.owner === undefined ? 'provisional' : 'in_force', at, at],
       ]);
-    } else {
+    } else if (heldBy === undefined) {
       t.prepare(
         'UPDATE vault_items SET title = ?, person = ifnull(person, ?), places = ?, updated_at = ? WHERE id = ?',
       ).run([clean, s.person ?? null, places, at, s.item]);
@@ -254,19 +271,20 @@ export function writeItems(
       if (s.envelope === undefined) throw new XinuError('tool_failed', 'a version came without its envelope');
       if (!mayWrite(t, s.envelope)) moved();
       t.prepare(
-        `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, created_at, held_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
         ...[s.item, s.version, JSON.stringify(s.envelope)],
         ...[s.hostWrap === undefined ? null : JSON.stringify(s.hostWrap)],
-        ...[JSON.stringify(s.envelope.fields), ...shows, at],
+        ...[JSON.stringify(s.envelope.fields), ...shows, at, s.how === 'new' ? null : (heldBy ?? null)],
       ]);
     }
-    if (s.how === 'version') inForce(t, s.item, s.version);
-    if (s.how === 'pending')
+    const what = cameAs(t, s);
+    if (what === 'version') inForce(t, s.item, s.version);
+    if (what === 'pending')
       t.prepare("UPDATE vault_items SET state = 'pending_same' WHERE id = ?").run([s.item]);
     prune(t, s.item);
-    const body = { item: s.item, kind: s.kind, by: s.by, what: s.how, version: s.version };
+    const body = { item: s.item, kind: s.kind, by: s.by, what, version: s.version };
     o.audit.append(t, { kind: 'vault', body });
   }
   FAULT: fault('vault.items_written');
@@ -282,6 +300,58 @@ export function inForce(t: Tx, item: string, version: number): void {
          THEN 'pending_same' ELSE 'in_force' END
      FROM vault_versions v WHERE vault_items.id = ?1 AND v.item_id = ?1 AND v.version = ?2`,
   ).run([item, version]);
+}
+
+/** Makes the version in force of an item the newest of these, and tells the clients. */
+function putInForce(t: Tx, item: string, version: number, clock: Clock): void {
+  inForce(t, item, version);
+  t.prepare('UPDATE vault_items SET updated_at = ? WHERE id = ?').run([clock.now(), item]);
+  t.append({ type: 'vault.changed', payload: { chip: chip(t, item) ?? moved(), version } });
+}
+
+/**
+ * The owner has said that this device is theirs. The newest value that it gave for an item counts from now on, unless the
+ * owner gave a later one. One that this Mac could not compare waits on, as it would from any device of the owner.
+ */
+export function countsNow(t: Tx, device: string, o: { audit: AuditSink; clock: Clock }): void {
+  const given = t
+    .prepare(
+      `SELECT i.id, i.kind, max(v.version) AS version FROM vault_versions v JOIN vault_items i ON i.id = v.item_id
+       WHERE v.held_by = ? AND v.version > i.version AND EXISTS (SELECT 1 FROM vault_takes k
+         WHERE k.item_id = v.item_id AND k.version = v.version AND k.how = 'version')
+       GROUP BY i.id ORDER BY i.id`,
+    )
+    .all([device]);
+  t.prepare('UPDATE vault_versions SET held_by = NULL WHERE held_by = ?').run([device]);
+  for (const x of given) {
+    const [item, version] = [String(x['id']), Number(x['version'])];
+    putInForce(t, item, version, o.clock);
+    o.audit.append(t, {
+      kind: 'vault',
+      body: { item, kind: String(x['kind']), by: 'owner', what: 'version', version },
+    });
+  }
+}
+
+/** The owner has said that these devices were never theirs: what they gave beside a value is gone. For how many items? */
+export function throwAway(t: Tx, devices: readonly string[], o: { audit: AuditSink; clock: Clock }): number {
+  const held = 'held_by IN (SELECT value FROM json_each(?))';
+  const its = t
+    .prepare(
+      `SELECT id, kind, version FROM vault_items WHERE id IN (SELECT item_id FROM vault_versions WHERE ${held}) ORDER BY id`,
+    )
+    .all([JSON.stringify(devices)]);
+  t.prepare(`DELETE FROM vault_versions WHERE ${held}`).run([JSON.stringify(devices)]);
+  for (const x of its) {
+    const [item, version] = [String(x['id']), Number(x['version'])];
+    // The same one as before. Only what waited beside it is no more.
+    inForce(t, item, version);
+    o.audit.append(t, {
+      kind: 'vault',
+      body: { item, kind: String(x['kind']), by: 'owner', what: 'thrown_away', version },
+    });
+  }
+  return its.length;
 }
 
 /** Ten are kept, whatever their age the one in force, and each that a message or a card still names. */
@@ -312,7 +382,7 @@ export function noteTakes(
     t.append({
       ...{ type: 'vault.saved', threadId: o.threadId },
       payload: {
-        ...{ chip: chip(t, s.item) ?? moved(), version: s.version, how: s.how },
+        ...{ chip: chip(t, s.item) ?? moved(), version: s.version, how: cameAs(t, s) },
         ...{ ...o.source, ...s.at },
       },
     });
@@ -385,7 +455,10 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
   }
   const kind = its['kind'] as Kind;
   const last = t
-    .prepare('SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ?')
+    .prepare(
+      // Never one that a device gave which the owner is asked about.
+      'SELECT max(version) AS n FROM vault_versions WHERE item_id = ? AND version <= ? AND held_by IS NULL',
+    )
     .get([item, Number(its['version'])])?.['n'];
   const left = typeof last === 'number';
   if (left) inForce(t, item, last);

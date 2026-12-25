@@ -193,7 +193,7 @@ export function mountCards(p: Parts): void {
       const ranges = said?.type === 'text' && said.ranges !== undefined ? { answerRanges: said.ranges } : {};
       const patch =
         typeof outcome === 'object' && 'final' in outcome ? { body: { ...outcome.final, ...ranges } } : {};
-      if (taken !== undefined) words.write(t, spaceOf(t, card.threadId, c.deviceId), taken);
+      if (taken !== undefined) words.write(t, c, spaceOf(t, card.threadId, c.deviceId), taken);
       if (isFinal && typeof item === 'string') settleItem(t, card, item, c.deviceId, patch);
       else if (isFinal) t.updateCard(card.id, { ...patch, state: 'resolved', resolvedBy: c.deviceId });
       if (taken !== undefined) words.note(t, { cardId: card.id }, card.threadId, taken);
