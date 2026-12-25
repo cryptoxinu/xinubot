@@ -75,7 +75,8 @@ export function runTests(
   const usual = LIMITS(process.platform, process.env['GITHUB_ACTIONS'] === 'true');
   const { stdio = 'inherit', name, fileMs = usual.fileMs, limitMs = usual.limitMs } = o;
   const end = performance.now() + limitMs;
-  const scratch = mkdtempSync(join(tmpdir(), 'xinu-tests-'));
+  // Short: a socket has room for a path of 103 bytes, and every daemon of a test makes two.
+  const scratch = mkdtempSync(join(tmpdir(), 'xt-'));
   const list = mkdtempSync(join(tmpdir(), 'xinu-tests-list-'));
   try {
     const done: string[] = [];

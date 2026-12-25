@@ -65,7 +65,8 @@ export class Refused extends Error {
 }
 
 export interface World {
-  daemon: () => { port: number; host?: string };
+  /** `named`: the name in `Host`, where the port is not that of the daemon itself. */
+  daemon: () => { port: number; named?: string };
   clock: Clock;
   random: (below: number) => number;
 }
@@ -105,6 +106,11 @@ export class ScriptedDevice {
     return this.#w.daemon().port;
   }
 
+  #named(): Record<string, string> {
+    const { named } = this.#w.daemon();
+    return named === undefined ? {} : { host: named };
+  }
+
   nonce(): string {
     const bytes = Buffer.from(Array.from({ length: 16 }, () => this.#w.random(256)));
     return bytes.toString('base64url');
@@ -139,7 +145,7 @@ export class ScriptedDevice {
       const req = request(
         {
           ...{ host: '127.0.0.1', port: this.port, method, path: full, agent: this.#agent, timeout: 20_000 },
-          headers: { ...(f.endless === true ? {} : length), ...headers },
+          headers: { ...(f.endless === true ? {} : length), ...this.#named(), ...headers },
         },
         (res) => {
           const parts: Buffer[] = [];
@@ -252,6 +258,7 @@ export class ScriptedDevice {
     o: {
       approve?: boolean;
       hostInstalled?: boolean;
+      linkPub?: string;
       issuedAt?: number;
       life?: number;
       offerId?: string;
@@ -268,6 +275,7 @@ export class ScriptedDevice {
         signPub: this.sign.publicKey,
       },
       ...(o.approve === true && this.approve !== null ? { approvePub: this.approve.publicKey } : {}),
+      ...(o.linkPub === undefined ? {} : { linkPub: o.linkPub }),
       ...{
         hostInstalled: o.hostInstalled ?? false,
         issuedAt,
@@ -294,6 +302,7 @@ export class ScriptedDevice {
       ...{ kind: 'device', offerId: o.offerId, offerIssuedAt: o.issuedAt, offerExpiresAt: o.expiresAt },
       ...{ name: o.name, deviceKind: o.kind, signPub: o.signPub, hostInstalled: o.hostInstalled },
       ...(o.approvePub === undefined ? {} : { approvePub: o.approvePub }),
+      ...(o.linkPub === undefined ? {} : { linkPub: o.linkPub }),
       ...change,
     });
   }
@@ -440,7 +449,9 @@ export class ScriptedDevice {
   ): Promise<void> {
     const path = `/v1${o.path ?? '/stream'}`;
     const headers = this.headers('GET', path, '', { epoch: null, ...o.forged });
-    const ws = new WebSocket(`ws://127.0.0.1:${this.port}${path}`, { headers, perMessageDeflate: false });
+    const ws = new WebSocket(`ws://127.0.0.1:${this.port}${path}`, {
+      ...{ headers: { ...this.#named(), ...headers }, perMessageDeflate: false },
+    });
     this.ws = ws;
     this.closed = null;
     ws.on('close', (code) => {
@@ -518,7 +529,7 @@ export class ScriptedClients {
   readonly #all: ScriptedDevice[] = [];
   readonly seed: number;
 
-  constructor(t: TestContext, daemon: { port: number; clock: Clock }, seed = 1) {
+  constructor(t: TestContext, daemon: { port: number; clock: Clock; named?: string }, seed = 1) {
     this.seed = seed;
     this.#world = { daemon: () => daemon, clock: daemon.clock, random: randomFrom(seed) };
     t.after(() => {
