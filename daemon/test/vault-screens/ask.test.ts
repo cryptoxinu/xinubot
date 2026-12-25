@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { JsonObject, VaultEnvelope } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { textOf } from '../support/fake-vault.ts';
+import { isTheirs } from '../support/newcomers.ts';
 import { PairOfKeys } from '../support/vault-keys.ts';
 import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
 import { askOf, vaultOwner } from '../support/vault-owner.ts';
@@ -18,6 +19,7 @@ test('ask.other_device: a new Mac asks, the phone hears its key from Xinu Host a
   await x.say(x.g.thread(), WIFI);
   const [item] = x.items();
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   const its = vaultOwner(mac, x.mac.vault, { owner: x.owner, chip: new PairOfKeys() });
   x.mac.vault.signPubOf = (id) => [x.phone, mac].find((d) => d.id === id)?.sign.publicKey;
   assert.deepEqual(await its.ask(), { opens: false });
@@ -43,6 +45,7 @@ test('ask.forged: only the device itself asks for itself, and Xinu Host names no
   const x = await vaultLab(t);
   await x.setUp();
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   const chip = new PairOfKeys();
   const post = (ask: object): Promise<JsonObject> => mac.change('POST', '/vault/ask', { ask: asJson(ask) });
   await assert.rejects(post(askOf(x.phone, chip)), { code: 'invalid_argument' });
@@ -80,6 +83,7 @@ test('restore.paper_only: with no device left the key that was typed from paper 
   const [item] = x.items();
 
   const next = await x.add('mac');
+  await isTheirs(x, next);
   await next.change('POST', `/devices/${x.phone.id}/revoke`);
   const its = vaultOwner(next, vault, { owner: x.owner, chip: new PairOfKeys() });
   assert.deepEqual(await its.ask(), { opens: false });
@@ -128,6 +132,7 @@ test('restore.paper_replaced: once only a paper key that was replaced opens the 
   vault.recoveryPub = old.pub;
   await x.letPaperIn();
   const next = await x.add('mac');
+  await isTheirs(x, next);
   await next.change('POST', `/devices/${x.phone.id}/revoke`);
   // Nobody told the daemon that there is another paper key now.
   vault.recoveryPub = fresh.pub;
@@ -152,6 +157,7 @@ test('keys.set_up_again: a device that is not let in hears so, and not that all 
   await x.setUp();
   await x.setUp();
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   const its = vaultOwner(mac, x.mac.vault, { owner: x.owner, chip: new PairOfKeys() });
   await assert.rejects(its.setUp(), { code: 'needs_device' });
   assert.equal((await mac.call('GET', '/vault/items'))['opens'], false);

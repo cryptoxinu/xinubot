@@ -6,6 +6,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import { locksText } from '../../src/vault/rekey.ts';
 import type { FakeVault } from '../support/fake-vault.ts';
 import { live, rowsOf } from '../support/lived.ts';
+import { isTheirs } from '../support/newcomers.ts';
 import { until } from '../support/scripted-client.ts';
 import { filesIn, finds } from '../support/spellings.ts';
 import { PairOfKeys } from '../support/vault-keys.ts';
@@ -60,6 +61,7 @@ test('revoke.wrap_gone: after another key took the place of the old one, no lock
   const x = await vaultLab(t);
   const { cabin, office } = await twoItems(x);
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   const chip = new PairOfKeys();
   await letIn(x, mac.id, chip);
   const { ownerWrap: wrapped } = (await mac.call(
@@ -268,6 +270,7 @@ test('rekey.nobody_left: a new key whose only device is revoked while it waits t
   const x = await vaultLab(t);
   const { cabin } = await twoItems(x);
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   const chip = new PairOfKeys();
   await letIn(x, mac.id, chip);
   await lostAnswer(x, await x.prepareRekey());
@@ -288,7 +291,11 @@ test('rekey.nobody_left: a new key whose only device is revoked while it waits t
 test('rekey.device_gone: a device that is gone is not among those that get the new key, so the change goes through', async (t) => {
   const x = await vaultLab(t);
   const { cabin } = await twoItems(x);
-  const [stays, goes] = [await x.add('mac'), await x.add('mac')];
+  const stays = await x.add('mac');
+  await isTheirs(x, stays);
+  const goes = await x.add('mac');
+  // The phone let it in, so the other one says it.
+  await isTheirs(x, goes, stays);
   const chip = new PairOfKeys();
   await letIn(x, stays.id, chip);
   await letIn(x, goes.id, new PairOfKeys());
@@ -311,6 +318,7 @@ test('rekey.nobody_added: while a new key waits no device is let in with the old
   const x = await vaultLab(t);
   const { cabin } = await twoItems(x);
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   const chip = new PairOfKeys();
   const next = await x.prepareRekey();
   await lostAnswer(x, next);
@@ -329,6 +337,7 @@ test('rekey: when no device opens the vault any more, a new key begins it again,
   const x = await vaultLab(t);
   const { cabin, threadId } = await twoItems(x);
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   await mac.change('POST', `/devices/${x.phone.id}/revoke`);
   const own = vaultOwner(mac, x.mac.vault);
   const list = await mac.call('GET', '/vault/items');

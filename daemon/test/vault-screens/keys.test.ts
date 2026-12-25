@@ -6,6 +6,7 @@ import { routes } from '../../src/routes.ts';
 import { dropDevice } from '../../src/vault/setup.ts';
 import { live, rowsOf } from '../support/lived.ts';
 import { filesIn, finds } from '../support/spellings.ts';
+import { isTheirs } from '../support/newcomers.ts';
 import { SAY_FIRST, itIsMine, says, withStranger } from '../support/strangers.ts';
 import { PairOfKeys } from '../support/vault-keys.ts';
 import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
@@ -87,6 +88,7 @@ test('keys.setup: a further device that approves opens the vault once the first 
   const [item] = x.items();
   assert.ok(item !== undefined);
   const [mac, cli] = [await x.add('mac'), await x.add('cli')];
+  await isTheirs(x, mac);
   const at = `/vault/items/${item.id}/envelope`;
   await assert.rejects(mac.call('GET', at), { code: 'needs_device' });
 
@@ -148,6 +150,23 @@ test('keys.in_question: a device that the owner is still asked about sets no vau
   await itIsMine(d, mac);
   await letIn();
   assert.equal((await mac.call('GET', '/vault/items'))['opens'], true);
+
+  // Asked about once more, it is none of those that open the vault, whatever it was given before.
+  const open = (): string[] =>
+    d.host
+      .port('devices')
+      .list()
+      .flatMap((x) => (x.opensVault === true ? [x.id] : []));
+  assert.deepEqual(open().sort(), [d.phone.id, mac.id].sort());
+  const settled = (at: number | null): void =>
+    d.store.tx((tx) => tx.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([at, mac.id]));
+  settled(null);
+  assert.deepEqual(open(), [d.phone.id], 'without the phone nobody would open it');
+  assert.equal((await mac.call('GET', '/vault/items'))['opens'], false);
+  await assert.rejects(mac.call('GET', `/vault/items/${item}/envelope`), { code: 'needs_device' });
+  settled(1);
+  assert.deepEqual(open().sort(), [d.phone.id, mac.id].sort());
+  assert.equal((await mac.call('GET', '/vault/items'))['opens'], true);
 });
 
 test('keys.last_device: what comes after the last device that opened the vault went stays open for this Mac, and the owner hears of it at once', async (t) => {
@@ -166,6 +185,7 @@ test('keys.last_device: what comes after the last device that opened the vault w
       .map((d) => d.id);
   assert.deepEqual(opensVault(), [x.phone.id], 'Xinu Host says it before the last one is revoked');
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   const health = (): unknown[] =>
     x.g
       .rows(
@@ -213,6 +233,7 @@ test('keys.last_device: when it goes while Xinu Host seals a new value, the valu
   const x = await vaultLab(t);
   await x.setUp();
   const mac = await x.add('mac');
+  await isTheirs(x, mac);
   const { vault } = x.mac;
   const seal = vault.seal.bind(vault);
   const before = vault.seals;
