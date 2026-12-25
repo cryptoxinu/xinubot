@@ -9,7 +9,6 @@ import type {
   HouseGroupPatch,
   HousePairAnswer,
   HousePairRequest,
-  HousePart,
   HousePartPatch,
   HouseReadAnswer,
   HouseReadRequest,
@@ -104,7 +103,7 @@ export function mountHouse(o: {
 
   mount<RouteInput<HouseReadRequest>, HouseReadAnswer>('POST /house/read', {
     prepare: ({ body }) => house().read(body.part),
-    handle: (_t, _q, _c, part) => ok({ part: part as HousePart }),
+    handle: (_t, _q, _c, answer) => ok(answer as HouseReadAnswer),
   });
 
   mount<RouteInput<Operation>, HouseFindAnswer>('POST /house/find', {

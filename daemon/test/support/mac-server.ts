@@ -8,7 +8,8 @@ import { FakeHelper } from './fake-helper.ts';
  * The real daemon with a Mac that says yes, for the tests of the apps: `node mac-server.ts --data <folder> --port <n>`.
  * For each line `pair` on the input it prints the text of a new QR code. With `--asks` its model asks the owner for an
  * approval with each message, on a port of its own. For a line `house` a simulated house starts beside it, and the code
- * of its desk lamp is printed.
+ * of its desk lamp is printed, for `door` that of its front door. `door locks`, `door sticks`, `door stays` and
+ * `door opens` go to that door, and are printed when they are done.
  */
 if (process.argv.includes('--asks')) await import('./asking-server.ts');
 const MAIN = join(import.meta.dirname, '../../src/main.ts');
@@ -28,26 +29,38 @@ daemon.once('exit', (code) => {
 });
 process.once('SIGTERM', end);
 
-/** Starts the house in the same data folder and gives the code of its desk lamp once it runs. */
-async function startHouse(): Promise<string> {
+let words: AsyncIterator<string> | undefined;
+const codes = new Map<string, string>();
+/** Starts the house in the same data folder and returns once it runs. */
+async function startHouse(): Promise<void> {
   const data = process.argv[process.argv.indexOf('--data') + 1] ?? '';
   const main = join(import.meta.dirname, '../../../fakes/house/main.ts');
   const child = spawn(process.execPath, [main, 'simulate', '--data', data], {
-    stdio: ['ignore', 'pipe', 'inherit'],
+    stdio: ['pipe', 'pipe', 'inherit'],
     env: {},
   });
   house = child;
-  let code = '';
-  for await (const line of createInterface(child.stdout)) {
-    if (line.endsWith('\tDesk lamp')) code = line.split('\t')[0] ?? '';
-    if (line.startsWith('The house runs')) break;
+  words = createInterface(child.stdout)[Symbol.asyncIterator]();
+  for (let line = await words.next(); line.done !== true; line = await words.next()) {
+    if (line.value.startsWith('The house runs')) return;
+    const [code = '', name = ''] = line.value.split('\t');
+    codes.set(name, code);
   }
-  return code;
+}
+async function tellDoor(word: string): Promise<string> {
+  house?.stdin?.write(`${word}\n`);
+  const done = await words?.next();
+  return done?.done === false ? done.value : 'the house is gone';
 }
 
 for await (const line of createInterface(process.stdin)) {
   if (line === 'pair') console.log((await mac.call('daemon.pairing_begin', {})).qr);
-  if (line === 'house') console.log(await startHouse());
+  if (line === 'house') {
+    await startHouse();
+    console.log(codes.get('Desk lamp'));
+  }
+  if (line === 'door') console.log(codes.get('Front door'));
+  if (line.startsWith('door ')) console.log(await tellDoor(line.slice('door '.length)));
 }
 // The tests are gone.
 end();

@@ -1927,7 +1927,26 @@ public struct HouseCounts: Codable, Sendable, Equatable {
   }
 }
 
-/// names: what the owner also calls a part or a group.
+/// name is its model or its maker, as it says itself.
+public struct HouseDevice: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+  public var kind: HouseKind
+  public var reach: HouseReach
+  public var since: Millis
+  public var room: RoomId?
+
+  public init(id: DeviceId, name: String, kind: HouseKind, reach: HouseReach, since: Millis, room: RoomId? = nil) {
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.reach = reach
+    self.since = since
+    self.room = room
+  }
+}
+
+/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs.
 public struct HouseView: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var place: Place
@@ -1938,9 +1957,10 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var links: [HouseLink]
   public var candidates: [HouseCandidate]
   public var names: [HouseName]
+  public var bare: [HouseDevice]?
   public var counts: HouseCounts
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], counts: HouseCounts) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, counts: HouseCounts) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -1950,6 +1970,7 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.links = links
     self.candidates = candidates
     self.names = names
+    self.bare = bare
     self.counts = counts
   }
 

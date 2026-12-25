@@ -8,6 +8,8 @@ import type { End } from './results.ts';
 export const NOT_HOME = 'The server is not at home.';
 export const NEVER_HOME = 'The server Mac is not at your home, so it cannot see your devices by itself.';
 export const RECONNECTING = 'Reconnecting to the house';
+export const saysNothingYet = (n: number): string =>
+  n === 1 ? '1 device has not said yet what it is.' : `${n} devices have not said yet what they are.`;
 export const NOTHING_YET = 'No devices yet. Put one in pairing mode, or tell me what you have.';
 export const WHICH = 'Which one?';
 export const NOT_OPENED: Partial<Record<HouseKind, string>> & { any: string } = {
@@ -83,7 +85,7 @@ const wouldBe = (d: Deed): string =>
 export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): string | null {
   const { name, kind, ability, value } = w;
   if (result === 'confirmed') return null;
-  if (result === 'replaced') return `${name}: something else was asked of it since.`;
+  if (result === 'replaced') return replaced(name);
   if (result === 'failed')
     return ability === 'lock' ? `${thing(name, kind)} is jammed. It did not lock.` : `${name} is stuck.`;
   if (isQuiet) return `${name} did not take back its old ${ability === 'level' ? 'brightness' : 'colour'}.`;
@@ -94,6 +96,7 @@ export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): str
 }
 
 export const noAnswer = (what: string): string => `${what} did not answer.`;
+export const replaced = (name: string): string => `${name}: something else was asked of it since.`;
 
 const degrees = (tenths: number): string => `${tenths / 10}°`;
 /** A value in one or two words, for a line that says what was done. */
@@ -196,23 +199,29 @@ interface Said {
   reach: string;
   asked?: HouseSetting;
 }
-/** The one sentence above the rooms: how much is on, the door, and then what is wrong, or how warm it is. */
+/** What somebody goes to bed on: a lock, a garage door, a gate. */
+const isWay = (p: Said): boolean => p.kind === 'lock' || p.kind === 'garage' || p.kind === 'gate';
+/** So many ways are named. The others are counted. */
+const NAMED = 3;
+/**
+ * The one sentence above the rooms: how much is on, the door, and then what is wrong, or how warm it is. A lock is said
+ * to be locked by its own newest word alone (R-537), and one that is silent is called by its name.
+ */
 export function sentence(parts: readonly Said[], on: number): string {
   const said = [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
   const lockOf = (p: Said): Value | undefined =>
     p.kind === 'lock' ? stateOf(p.state, 'lock')?.value : undefined;
-  const still = parts.filter((p) => p.asked === undefined);
+  const isKnown = (p: Said): boolean => p.reach === 'ok' || p.reach === 'sleeping';
+  const still = parts.filter((p) => p.asked === undefined && isKnown(p));
+  const lost = parts.find((p) => p.asked === undefined && p.reach === 'unconfirmed');
   const is = (what: string): Said | undefined => still.find((p) => lockOf(p) === what);
   const asked = parts.find((p) => p.asked !== undefined);
   const door = is('jammed') ?? asked ?? is('unlocked') ?? is('locked');
-  if (door?.asked !== undefined) said.push(isAsked({ ...door, ...door.asked }));
+  if (lost !== undefined) said.push(`${thing(lost.name, lost.kind)} did not confirm. Look at it.`);
+  else if (door?.asked !== undefined) said.push(isAsked({ ...door, ...door.asked }));
   else if (door !== undefined) said.push(`${thing(door.name, door.kind)} is ${lockOf(door) as string}.`);
   const silent = parts.filter((p) => p.reach === 'no_answer');
-  const [first] = silent;
-  if (first !== undefined)
-    said.push(
-      silent.length === 1 ? `${first.name} does not answer.` : `${silent.length} things do not answer.`,
-    );
+  if (silent.length > 0) said.push(doNotAnswer(silent));
   else {
     const warm = parts.flatMap((p) => {
       const v = (stateOf(p.state, 'sensor')?.value as { temperature?: number } | undefined)?.temperature;
@@ -222,6 +231,17 @@ export function sentence(parts: readonly Said[], on: number): string {
     if (inside !== undefined) said.push(`${degrees(inside.v)} inside.`);
   }
   return said.join(' ');
+}
+function doNotAnswer(silent: readonly Said[]): string {
+  if (silent.length === 1) return `${silent[0]?.name ?? ''} does not answer.`;
+  const named = silent
+    .filter(isWay)
+    .slice(0, NAMED)
+    .map((p) => p.name);
+  if (named.length === 0) return `${silent.length} things do not answer.`;
+  const more = silent.length - named.length;
+  const all = more === 0 ? named : [...named, more === 1 ? '1 other thing' : `${more} other things`];
+  return `${listed(all)} do not answer.`;
 }
 export const heard = (n: number): string => `I can hear ${n === 1 ? '1 thing' : `${n} things`} at home.`;
 

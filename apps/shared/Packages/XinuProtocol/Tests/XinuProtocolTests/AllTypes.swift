@@ -210,6 +210,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "HouseLink": HouseLink.self,
   "HouseCandidate": HouseCandidate.self,
   "HouseCounts": HouseCounts.self,
+  "HouseDevice": HouseDevice.self,
   "HouseView": HouseView.self,
   "HouseName": HouseName.self,
   "EventFields": EventFields.self,

@@ -1640,8 +1640,12 @@
     "HouseReadAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["part"],
-      "properties": { "part": { "$ref": "entities.json#/$defs/HousePart" } }
+      "description": "asOf: the time of the house at which part is so, in the same order as that of GET /house and house.now.",
+      "required": ["part", "asOf"],
+      "properties": {
+        "part": { "$ref": "entities.json#/$defs/HousePart" },
+        "asOf": { "$ref": "common.json#/$defs/Millis" }
+      }
     },
     "HouseFindAnswer": {
       "type": "object",

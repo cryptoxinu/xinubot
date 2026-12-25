@@ -3175,11 +3175,14 @@ public struct HouseReadRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// asOf: the time of the house at which part is so, in the same order as that of GET /house and house.now.
 public struct HouseReadAnswer: Codable, Sendable, Equatable {
   public var part: HousePart
+  public var asOf: Millis
 
-  public init(part: HousePart) {
+  public init(part: HousePart, asOf: Millis) {
     self.part = part
+    self.asOf = asOf
   }
 }
 

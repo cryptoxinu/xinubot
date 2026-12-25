@@ -1,4 +1,12 @@
-import type { HouseAbility, HouseKind, HouseLimits, HouseState, Json, JsonObject } from '@xinu/proto';
+import type {
+  HouseAbility,
+  HouseKind,
+  HouseLimits,
+  HousePart,
+  HouseState,
+  Json,
+  JsonObject,
+} from '@xinu/proto';
 
 export type Ability = HouseAbility;
 export type Kind = HouseKind;
@@ -130,8 +138,16 @@ const only = (v: Value | undefined): Value[] => (v === undefined || v === null ?
 export const stateOf = (states: readonly HouseState[], ability: Ability): HouseState | undefined =>
   states.find((s) => s.ability === ability);
 
-/** Whether a part counts as on, for "everything" and for the sentence above the rooms. */
-export const isOn = (states: readonly HouseState[]): boolean => stateOf(states, 'power')?.value === 'on';
+/** Whether a part counts as on for the sentence above the rooms: it burns, plays or cleans, and has said so itself. */
+export function isOn({ reach, state }: Pick<HousePart, 'reach' | 'state'>): boolean {
+  if (reach !== 'ok' && reach !== 'sleeping') return false;
+  const media = stateOf(state, 'media')?.value;
+  return (
+    stateOf(state, 'power')?.value === 'on' ||
+    (isObject(media) && media['play'] === 'playing') ||
+    stateOf(state, 'vacuum')?.value === 'cleaning'
+  );
+}
 
 /** The icon goes by the kind, and for a plug by what the owner says it runs. */
 export const iconOf = (kind: Kind, runs?: string): string => (runs === undefined ? kind : `runs:${runs}`);

@@ -1526,7 +1526,17 @@ export interface HouseCounts {
   speakers: number;
 }
 
-/** names: what the owner also calls a part or a group. */
+/** name is its model or its maker, as it says itself. */
+export interface HouseDevice {
+  id: DeviceId;
+  name: string;
+  kind: HouseKind;
+  reach: HouseReach;
+  since: Millis;
+  room?: RoomId;
+}
+
+/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -1537,6 +1547,7 @@ export interface HouseView {
   links: HouseLink[];
   candidates: HouseCandidate[];
   names: HouseName[];
+  bare?: HouseDevice[];
   counts: HouseCounts;
 }
 
@@ -2066,7 +2077,7 @@ export interface ModelPickerCard {
   change?: ModelPickerChange;
 }
 
-/** state is what the card did to it. */
+/** state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here. */
 export interface HouseCardPart {
   id: PartId;
   name: string;
@@ -2074,6 +2085,8 @@ export interface HouseCardPart {
   icon: string;
   room?: string;
   state?: HouseSetting;
+  at?: Millis;
+  source?: "told" | "read" | "set" | "assumed";
 }
 
 export interface HouseUndo {
@@ -3167,8 +3180,10 @@ export interface HouseReadRequest {
   part: PartId;
 }
 
+/** asOf: the time of the house at which part is so, in the same order as that of GET /house and house.now. */
 export interface HouseReadAnswer {
   part: HousePart;
+  asOf: Millis;
 }
 
 export interface HouseFindAnswer {

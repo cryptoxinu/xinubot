@@ -6,6 +6,7 @@ import type {
   HouseNow,
   HousePairAnswer,
   HousePart,
+  HouseReadAnswer,
   HouseView,
   PartId,
 } from '@xinu/proto';
@@ -30,6 +31,7 @@ import type { HostSide } from './ports.ts';
 import {
   type PartRow,
   hasDevices,
+  readBare,
   readGroups,
   readHouse,
   readLinks,
@@ -154,8 +156,8 @@ export class House {
   }
   #nowOf(r: Reader, part: string | null): HouseNow | null {
     const parts = this.#shown(readParts(r));
-    const on = parts.filter((p) => isOn(p.state)).length;
-    const line = this.#line(parts, on, this.#heard.list(r).length);
+    const on = parts.filter(isOn).length;
+    const line = this.#line(r, parts, on);
     if (part === null) return { parts: [], line, on, again: true };
     const p = parts.find((x) => x.id === part);
     if (p === undefined) return null;
@@ -214,11 +216,12 @@ export class House {
   view(r: Reader): HouseView {
     const parts = this.#shown(readParts(r));
     const candidates = this.#heard.list(r);
-    const on = parts.filter((p) => isOn(p.state)).length;
+    const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
     return {
       ...{ asOf: this.#o.clock.now(), place: this.keeper.place, parts, candidates },
-      line: this.#line(parts, on, candidates.length),
+      line: this.#line(r, parts, on),
+      bare: readBare(r),
       ...{ rooms: readRooms(r), groups: readGroups(r), links: readLinks(r), names: readNames(r) },
       counts: {
         ...{ on, candidates: candidates.length, hubs, speakers },
@@ -233,10 +236,13 @@ export class House {
       return { ...shownPart(row), ...(asked === undefined ? {} : { asked }) };
     });
   }
-  #line(parts: readonly HousePart[], on: number, candidates: number): string {
+  #line(r: Reader, parts: readonly HousePart[], on: number): string {
     const isAway = this.keeper.place === 'away';
     if (parts.length === 0) {
+      const bare = readBare(r).length;
+      if (bare > 0) return words.saysNothingYet(bare);
       if (isAway) return words.NEVER_HOME;
+      const candidates = this.#heard.list(r).length;
       return candidates === 0 ? words.NOTHING_YET : words.heard(candidates);
     }
     if (isAway) return words.NOT_HOME;
@@ -257,7 +263,7 @@ export class House {
   }
 
   /** Asks one part once what it is. */
-  async read(part: string): Promise<HousePart> {
+  async read(part: string): Promise<HouseReadAnswer> {
     const { store } = this.#o;
     if (store().readTx((r) => readPart(r, part)) === null)
       throw new XinuError('not_found', 'no such part in the house');
@@ -270,7 +276,7 @@ export class House {
         const row = readPart(t, part);
         if (row === null) throw new XinuError('not_found', 'no such part in the house');
         const [shown = shownPart(row)] = this.#shown([row]);
-        return shown;
+        return { part: shown, asOf: this.#o.clock.now() };
       });
     } finally {
       this.#reading.delete(part);

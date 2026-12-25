@@ -1,5 +1,6 @@
 import type {
   HouseAbility,
+  HouseDevice,
   HouseGroup,
   HouseKind,
   HouseLimits,
@@ -105,6 +106,24 @@ export const readNames = (r: Reader): HouseName[] =>
   }));
 export const hasDevices = (r: Reader): boolean =>
   r.prepare('SELECT 1 AS n FROM house_devices LIMIT 1').get([]) !== undefined;
+
+/**
+ * Devices that were added and have not said yet what they are. Without a part they stand on no page, so this is the way
+ * to see and to remove them. What hangs on a bridge goes with the bridge.
+ */
+export const readBare = (r: Reader): HouseDevice[] =>
+  all(
+    r,
+    `SELECT d.* FROM house_devices d LEFT JOIN house_links l ON l.id = d.link_id
+     WHERE COALESCE(l.kind, '') <> 'bridge'
+       AND NOT EXISTS (SELECT 1 FROM house_parts p WHERE p.device_id = d.id)
+     ORDER BY d.added_at, d.id`,
+  ).map((row) => ({
+    ...{ id: text(row['id']), kind: row['kind'] as HouseKind },
+    name: text(row['model'] ?? row['maker'] ?? 'Device'),
+    ...{ reach: row['reach'] as HouseReach, since: Number(row['reach_since']) },
+    ...(row['room_id'] === null ? {} : { room: text(row['room_id']) }),
+  }));
 
 export interface HouseRow {
   marks: string[];

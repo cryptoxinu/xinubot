@@ -50,7 +50,9 @@ export function cardPart(p: PartRow, rooms: readonly HouseRoom[], ability?: Abil
   return {
     ...{ id: p.id, name: p.name, kind: p.kind, icon: p.icon },
     ...(room === undefined ? {} : { room }),
-    ...(state === undefined ? {} : { state: { ability: state.ability, value: state.value } }),
+    ...(state === undefined
+      ? {}
+      : { state: { ability: state.ability, value: state.value }, at: state.at, source: state.source }),
   };
 }
 

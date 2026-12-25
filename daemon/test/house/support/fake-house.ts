@@ -259,12 +259,15 @@ export async function fakeHouse(
   );
   const newId = idMaker(clock);
   /** What a phone that looks at the house was told live: the last word on each key, and how often there was one. */
-  const live = { last: new Map<string, HouseNow>(), count: 0 };
+  const live: { last: Map<string, HouseNow>; count: number; told: (now: HouseNow) => void } = {
+    ...{ last: new Map(), count: 0, told: () => undefined },
+  };
   const look = (key: string, make: () => HouseNow | null): void => {
     const now = make();
     if (now === null) return;
     live.last.set(key, now);
     live.count += 1;
+    live.told(now);
   };
   const make = (): House => new House({ host, clock, log: () => log, store: () => store, newId, live: look });
   const house = make();

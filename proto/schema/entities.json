@@ -730,8 +730,22 @@
         "speakers": { "type": "integer", "minimum": 0 }
       }
     },
+    "HouseDevice": {
+      "description": "name is its model or its maker, as it says itself.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "reach", "since"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "kind": { "$ref": "#/$defs/HouseKind" },
+        "reach": { "$ref": "#/$defs/HouseReach" },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "room": { "$ref": "common.json#/$defs/RoomId" }
+      }
+    },
     "HouseView": {
-      "description": "names: what the owner also calls a part or a group.",
+      "description": "names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -756,6 +770,7 @@
         "links": { "type": "array", "items": { "$ref": "#/$defs/HouseLink" }, "maxItems": 200 },
         "candidates": { "type": "array", "items": { "$ref": "#/$defs/HouseCandidate" }, "maxItems": 500 },
         "names": { "type": "array", "items": { "$ref": "#/$defs/HouseName" }, "maxItems": 5000 },
+        "bare": { "type": "array", "items": { "$ref": "#/$defs/HouseDevice" }, "maxItems": 2000 },
         "counts": { "$ref": "#/$defs/HouseCounts" }
       }
     },

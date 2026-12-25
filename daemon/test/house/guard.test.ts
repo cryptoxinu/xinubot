@@ -123,6 +123,7 @@ test('house.guard: a lock, a door, an alarm, a valve and a heater that say nothi
       'Kettle did not say that it is off.',
     ],
   );
+  assert.deepEqual(new Set(h.view().parts.map((p) => p.reach)), new Set(['unconfirmed']));
   // After a restart the log says the same.
   const again = h.make();
   assert.deepEqual(
