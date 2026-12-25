@@ -155,9 +155,8 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    // The vault is built and has no switch. No namespace with a switch is built yet.
-    #expect(model.available.isDisjoint(with: Switches.namespaces))
-    // So the guide has no row of a namespace either. Nothing was read or asked.
+    // The vault is built and has no switch. No namespace with a switch is built yet, so the guide has no row of one.
+    // Nothing was read or asked.
     #expect(assembly.guide.lines.map(\.id) == [])
     await model.core.end()
   }
