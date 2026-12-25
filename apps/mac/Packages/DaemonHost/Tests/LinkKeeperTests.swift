@@ -99,6 +99,27 @@ private struct Bench {
     #expect(b.run.records().all.isEmpty && b.launcher.last.signals == [SIGTERM])
   }
 
+  @Test(
+    "link.path: the daemon's word that nobody gets in ends the link and is what the owner reads")
+  func theDaemonCouldNotOpenItsSide() async throws {
+    let b = try await Bench()
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 1 && !b.run.records().all.isEmpty }
+    var off = b.list
+    off.off = "The path is too long."
+    let ending = Task { [off] in await b.keeper.admit(off) }
+    await b.pass(LinkKeeper.orderly)
+    await ending.value
+    #expect(b.run.records().all.isEmpty && b.keeper.health == .off("The path is too long."))
+    let failure = #expect(throws: HelperFailure.self) { try b.keeper.place() }
+    #expect(failure?.code == .conflict && failure?.message == "The path is too long.")
+    // Its next list is as ever, and so is the link.
+    await b.keeper.admit(b.list)
+    await until { b.launcher.count == 2 }
+    #expect(b.keeper.health == .starting)
+    await b.stopped()
+  }
+
   @Test func theFreeRelayIsChosenOnceAndTheCodeNamesIt() async throws {
     let b = try await Bench()
     await b.keeper.admit(b.list)

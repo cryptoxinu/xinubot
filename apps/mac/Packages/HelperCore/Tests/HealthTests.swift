@@ -450,7 +450,7 @@ private func findings(
     let states: [(LinkHealth, String, HealthRow.Weight)] = [
       (.waiting, "waiting", .notice), (.starting, "starting", .notice), (.on, "ok", .fine),
       (.noRelay, "no_relay", .fault), (.down, "down", .fault), (.blocked, "blocked", .fault),
-      (.isolated, "isolated", .notice),
+      (.isolated, "isolated", .notice), (.off("The path is too long."), "off", .fault),
     ]
     for (link, state, weight) in states {
       inputs.link = link
@@ -467,6 +467,18 @@ private func findings(
 }
 
 @Suite("health-states") struct HealthStateTests {
+  /// Beside the link, whose own row says it, and alone in a build without one.
+  @Test func whatTheDaemonSaysOfTheLinkIsThereOnce() {
+    var inputs = HealthInputs()
+    inputs.reported = [.init(component: "link", state: "off", detail: "The path is too long.")]
+    let said = { (i: HealthInputs) in
+      healthRows(i).filter { $0.sentence == "The path is too long." }.map(\.component)
+    }
+    #expect(said(inputs) == ["link"])
+    inputs.link = .off("The path is too long.")
+    #expect(said(inputs) == ["address"])
+  }
+
   private func row(_ component: String, _ change: (inout HealthInputs) -> Void) -> HealthRow? {
     var inputs = HealthInputs()
     change(&inputs)
