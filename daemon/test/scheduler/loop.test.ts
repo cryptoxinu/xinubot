@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WHY, automation, every } from '../support/automations.ts';
+import { registerTrigger } from '../../src/scheduler/registries.ts';
 import { rest } from '../support/engine-start.ts';
 import { DAY, HOUR, MINUTE, id, schedulerLab, tells } from '../support/scheduler-lab.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 
 const report = (text: string) => ({ result: 'report', text });
 
@@ -134,6 +136,48 @@ test('holds.pairs: nothing starts while any one stands', async (t) => {
     }
 });
 
+test('holds.account: a connection that does not work keeps back what names it, and nothing else', async (t) => {
+  const lab = await schedulerLab(t, {
+    wire: () =>
+      registerTrigger('message', {
+        ...{ check: () => undefined, arm: () => undefined, disarm: () => undefined },
+        ...{ describe: () => 'when a message comes', firedBy: 'message' },
+      }),
+  });
+  const [one, other] = ['acc_01JZZZZZZZZZZZZZZZZZZZZZZ1', 'acc_01JZZZZZZZZZZZZZZZZZZZZZZ2'];
+  lab.b.tx((x) => {
+    for (const account of [one, other])
+      x.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, 'personal', 'mail', 'Mail', 'ok', 0, 1, 1, 1, '{}', 0)`,
+      ).run([account]);
+  });
+  const by = (account: string) =>
+    automation({ slug: 'by-mail', trigger: { kind: 'message', account, filter: [] } });
+  await lab.make(by(one));
+  await lab.make(automation({ trigger: every('0 * * * *') }));
+  const says = lab.b.port('accountHolds');
+  const comes = (key: string) =>
+    lab.b.tx((x) => lab.b.port('fire')(x, id('by-mail'), { key, labels: NO_LABELS }));
+
+  lab.b.tx((x) => says.hold(x, one));
+  comes('first');
+  await lab.pass(HOUR);
+  assert.deepEqual([lab.states('by-mail'), lab.states()], [['due'], ['nothing_to_do']]);
+  lab.b.tx((x) => says.release(x, other));
+  await rest();
+  assert.deepEqual(lab.states('by-mail'), ['due'], 'another one works again');
+  lab.b.tx((x) => says.release(x, one));
+  await rest();
+  assert.deepEqual(lab.states('by-mail'), ['nothing_to_do'], 'what came meanwhile is done');
+
+  // A version that names another one waits for the first no more, which may never come back.
+  lab.b.tx((x) => says.hold(x, one));
+  assert.equal(lab.stored('by-mail').holds.length, 1);
+  await lab.make(by(other));
+  assert.deepEqual(lab.stored('by-mail').holds, []);
+});
+
 test('digest.change_stops: a change on the disk stops it with one notice, and the old file lets it go on', async (t) => {
   const lab = await schedulerLab(t);
   await lab.make(automation({ trigger: every('0 * * * *') }));
@@ -203,4 +247,39 @@ test('jobs.busy_host', async (t) => {
   lab.b.host.loadPerCore = 0;
   await lab.pass(MINUTE);
   assert.equal(lab.scripts.seen.length, 2);
+});
+
+test('jobs.busy_host: while the Mac is short of memory it waits, too', async (t) => {
+  const lab = await schedulerLab(t);
+  await lab.make(automation({ trigger: every('0 * * * *') }));
+  lab.b.host.memoryPressure = 'warning';
+  await lab.pass(HOUR + 5 * MINUTE, MINUTE);
+  assert.equal(lab.scripts.seen.length, 0);
+  lab.b.host.memoryPressure = 'normal';
+  await lab.pass(MINUTE);
+  assert.equal(lab.scripts.seen.length, 1);
+});
+
+test('jobs.busy_host: five that were missed in an hour are made up for once each, one at a time', async (t) => {
+  const lab = await schedulerLab(t);
+  for (const n of [0, 1, 2, 3, 4])
+    await lab.make(automation({ slug: `job-${n}`, trigger: every(`${n * 5} * * * *`) }));
+  const ends: (() => void)[] = [];
+  lab.scripts.answer = () =>
+    new Promise((resolve) => {
+      ends.push(() => resolve({ result: 'nothing' }));
+    });
+  await lab.b.crash(() => {
+    lab.b.clock.set(HOUR + MINUTE);
+  });
+  await lab.pass(MINUTE);
+  assert.equal(lab.scripts.seen.length, 0, 'the daemon has only just started');
+  await lab.pass(MINUTE);
+  for (const n of [1, 2, 3, 4, 5]) {
+    assert.equal(lab.scripts.seen.length, n, 'the next one waits for the end of this one');
+    ends[n - 1]?.();
+    await rest();
+  }
+  assert.deepEqual([lab.scripts.seen.length, lab.scripts.most], [5, 1]);
+  for (const n of [0, 1, 2, 3, 4]) assert.deepEqual(lab.states(`job-${n}`), ['nothing_to_do']);
 });

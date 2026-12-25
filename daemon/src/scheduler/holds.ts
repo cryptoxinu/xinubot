@@ -1,3 +1,4 @@
+import type { AccountHolds } from '../connections/parts.ts';
 import { noticeThread, putNotice } from '../engine/health.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -26,6 +27,7 @@ import {
   automationsWhere,
   findAutomation,
   patchStored,
+  readStored,
 } from './rows.ts';
 
 export type On = AutomationId | 'all' | { account: string };
@@ -59,6 +61,14 @@ export function holdWords(cause: string): string {
   const prefix = `${cause.split(':', 1)[0] ?? ''}:`;
   return words.get(cause) ?? words.get(prefix) ?? WORDS[cause] ?? WORDS[prefix] ?? 'It is held.';
 }
+
+/** The cause that stands while this connection does not work. */
+const ofAccount = (id: string): HoldCause => `account:${id}`;
+/** What Connections says of one of them, in its own transaction (L36, rule 23). */
+export const accountHolds = (holds: Holds): AccountHolds => ({
+  hold: (t, account) => holds.add(t, { account }, ofAccount(account)),
+  release: (t, account) => holds.end(t, { account }, ofAccount(account)),
+});
 
 export const HELD = 'automation_held';
 const cardKey = (id: AutomationId): string => `held_card:${nameOf(id)}`;
@@ -127,7 +137,10 @@ export class StoredHolds implements Holds {
   }
 
   end(t: Tx, on: On, cause: HoldCause): void {
-    for (const s of this.#those(t, on)) {
+    // By the hold and not by what it names now: a version since may name another connection.
+    const those =
+      typeof on === 'object' && 'account' in on ? automationsWhere(t, "holds <> '[]'") : this.#those(t, on);
+    for (const s of those) {
       const holds = s.holds.filter((h) => h.cause !== cause);
       if (holds.length === s.holds.length) continue;
       // Nobody knows what it did since the backup, so nothing of that time is made up for (rule 14).
@@ -135,6 +148,13 @@ export class StoredHolds implements Holds {
       this.#write(t, s, holds);
       if (holds.length === 0) this.#ended();
     }
+  }
+
+  /** A connection that the version now in force does not name keeps it waiting no more. */
+  endStrange(t: Tx, id: AutomationId, a: Automation): void {
+    const named = accountsOf(a).map(ofAccount);
+    for (const { cause } of readStored(t, id).holds)
+      if (cause.startsWith(ofAccount('')) && !named.includes(cause)) this.end(t, id, cause);
   }
 
   nameOf(r: Reader, id: AutomationId): string | null {

@@ -60,7 +60,7 @@ export interface EngineTest {
   audit: DevAuditSink;
   worker: ScriptedWorker;
   service: Counting;
-  host: { loadPerCore: number; freeDiskBytes: number };
+  host: Awaited<ReturnType<HostProbe['sample']>>;
   /** Answers what the host has free: `host`, unless the test says otherwise. */
   sample: HostProbe['sample'];
   cost: number;

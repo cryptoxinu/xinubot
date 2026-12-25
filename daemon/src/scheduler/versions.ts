@@ -296,6 +296,7 @@ export class Versions implements Automations, AutomationDigests {
     lapseOffers(t, id, this.#proposals());
     this.#arm(t, id, before, a, isNew || !s.enabled);
     if (why.by === 'signed') this.#endHolds(t, id);
+    this.#holds.endStrange(t, id, a);
     announce(t, id);
     return { version, free: why.by === 'free', ref };
   }

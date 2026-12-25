@@ -73,6 +73,36 @@ test('notify.quiet: what comes at night is told in one line in the morning, and 
   );
 });
 
+test('remind.quiet: at night and with the cap full the owner’s own reminder rings, and one of a bot waits', async (t) => {
+  const lab = await schedulerLab(t);
+  const both = (name: string, at: string): void =>
+    lab.b.tx((x) => {
+      for (const by of ['owner', 'bot'] as const)
+        lab.b.port('reminders').make(
+          x,
+          { text: `${name} of the ${by}`, when: { at }, space: 'personal', slug: `r-${name}-${by}` },
+          {
+            ...{ bot: 'primary', by, provenance: by === 'owner' ? 'user' : 'bot', given: [] },
+            labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+          },
+        );
+    });
+  both('tea', '2027-01-18T15:00');
+  both('run', '2027-01-19T06:30');
+  for (let n = 0; n < 8; n++)
+    assert.equal(lab.pushes.ask({ kind: 'result', id: `r_${n}` }, 'active', NINE)?.as, 'send');
+  const rang = (): unknown[] => {
+    const texts = new Map(lab.b.cards('reminder').map((c) => [`card:${c.id}`, c.body['text']]));
+    return lab.pushes.sent.map((s) => texts.get(s.subject));
+  };
+  await lab.pass(6 * HOUR + MINUTE, MINUTE * 7);
+  assert.deepEqual(rang(), ['tea of the owner']);
+  await lab.pass(15 * HOUR + 30 * MINUTE, 10 * MINUTE);
+  assert.deepEqual(rang(), ['tea of the owner', 'run of the owner']);
+  assert.equal(lab.pushes.held.length, 1);
+  assert.equal(lab.told('reminder').length, 4, 'each of them is a card');
+});
+
 test('notify.ceiling: how loud a piece of work may be, and no louder', async (t) => {
   const lab = await schedulerLab(t);
   lab.scripts.answer = () => REPORT;

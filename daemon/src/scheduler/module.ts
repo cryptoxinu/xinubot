@@ -21,7 +21,7 @@ import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
-import { type Holds, StoredHolds, inForce } from './holds.ts';
+import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { type Fired, type Firing, fire, foldedIn, labelsOfAll } from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
 import { registerReminderJob } from './reminder-job.ts';
@@ -103,6 +103,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       registerSystemJob('automations.log', 'daily@04:45', () => p.runLog.renew());
       h.provide('automationDigests', versions);
       h.provide('holds', holds);
+      h.provide('accountHolds', accountHolds(holds));
       const decisions = new Decisions({ store: () => h.store, log: () => h.log });
       const read = <T>(fn: (r: Reader) => T): T => h.store.readTx(fn);
       h.extend('attention', (at) => at.install(ownerGate({ read, decisions, work: workBehind(p) })));
