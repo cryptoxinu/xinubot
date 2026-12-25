@@ -102,7 +102,7 @@ export class Fits {
   readonly #isWide: FitsOf['isWide'];
   readonly #hasGroups: boolean;
   readonly #parts: Uint8Array;
-  /** 1 for each row that looks like a sum by its names. */
+  /** 1 for each row with a wide name, or without the one that tells the others apart. */
   readonly #said: Uint8Array;
   /** For the sums of the names, made once: there are never more names than rows. */
   #left = 0;
@@ -119,12 +119,20 @@ export class Fits {
     this.#names = o.names.slice(0, MOST_NAMES);
     this.#keys = this.#names.flatMap(({ ids }) => (isRepeated(ids) ? [ids] : []));
     this.#hasGroups = this.#names.some(({ ids, isName }) => isName && isRepeated(ids));
-    const own = [...this.#keys];
+    const keys = [...this.#keys];
     // Two together, as each region of each year.
-    if (own.length < 5)
-      for (const [i, a] of own.entries()) for (const b of own.slice(i + 1)) this.#keys.push(both(a, b));
+    if (keys.length < 5)
+      for (const [i, a] of keys.entries()) for (const b of keys.slice(i + 1)) this.#keys.push(both(a, b));
     this.#isWide = o.isWide;
-    this.#said = o.parts.map((_, row) => (this.isSaid(row) ? 1 : 0));
+    // A region that is written once is missing in the rows below it, and yet each of them has a name of its own.
+    const own = this.#names
+      .filter((n) => n.isName && n.isMost)
+      .map(({ ids }) => ({ ids, count: ids.reduce((n, id) => Math.max(n, id + 1), 0) }))
+      .reduce<{ ids: Int32Array; count: number } | null>(
+        (a, b) => (a !== null && a.count >= b.count ? a : b),
+        null,
+      );
+    this.#said = o.parts.map((_, row) => (this.#isWide(row) || (own?.ids[row] ?? 0) < 0 ? 1 : 0));
   }
 
   /**
@@ -142,7 +150,7 @@ export class Fits {
       const { hits, looked } = this.#look(open, numbers, level === 0);
       if (level === 0) isChance = looked >= MANY && this.#isChance(open, numbers, { hits, looked });
       // Then only a row counts that says more than its number.
-      const kept = isChance ? new Map([...hits].filter(([row]) => this.#said[row] === 1)) : hits;
+      const kept = isChance ? new Map([...hits].filter(([row]) => this.isSaid(row))) : hits;
       for (const row of this.#saidBeside(open, numbers))
         if (!kept.has(row)) kept.set(row, { isLikely: true });
       if (kept.size === 0) break;
@@ -288,11 +296,12 @@ export class Fits {
           hits.push([row, n]);
         else if (n + 1 >= EDGED) loose.push([row, n]);
       }
-      if (loose.length > 0) {
+      // One among many groups is chance. The total of each year is none.
+      const isEach = (n: number): boolean => groups === 1 || (n > 1 && (n + hits.length) * 2 >= groups);
+      if (loose.length > 0 && isEach(loose.length)) {
         const edges = edgesOf(c, rows, ids);
         const own = loose.filter(([row]) => edges.has(row));
-        // One among many groups is chance. The total of each year is none.
-        if (groups === 1 || (own.length > 1 && (own.length + hits.length) * 2 >= groups)) hits.push(...own);
+        if (isEach(own.length)) hits.push(...own);
       }
       looked = Math.max(looked, groups);
       if (hits.length === 0) continue;

@@ -83,7 +83,7 @@ export class Reader {
     const t = fields.table;
     const o: Others = { totals: [], rows: [], names: [], notes: [], told: new Set() };
     const base = new Set(choice.rows);
-    for (const u of choice.open) {
+    for (const u of choice.open.flatMap((u) => apart(t, u))) {
       const rows = u.rows.filter((at) => u.isOut !== base.has(at));
       if (this.meeting(rows).length === 0) continue;
       const own = new Set(rows);
@@ -215,6 +215,13 @@ function figuresIn(q: SheetQuery, main: Output, other: Output): string {
   });
   const gone = [...known.values()].map((r) => `there is no ${r.slice(0, keys).map(textOf).join(', ')}`);
   return listed([...said, ...gone], 3);
+}
+
+/** A row that is called a total, or nothing, is told apart from those that only fit: often one alone is a sum. */
+function apart(t: Table, u: Unsure): Unsure[] {
+  if (u.kind !== 'total') return [u];
+  const [said, others] = [u.rows.filter((at) => t.isSaid(at)), u.rows.filter((at) => !t.isSaid(at))];
+  return said.length === 0 || others.length === 0 ? [u] : [said, others].map((rows) => ({ ...u, rows }));
 }
 
 /** One sentence on rows that can be meant otherwise: what was done, what else comes out, and how to settle it. */

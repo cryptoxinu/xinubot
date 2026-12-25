@@ -176,6 +176,17 @@ total that adds it up, and a name that most often stands at rows that are no sum
 over shifted numbers tells how many fit by chance, and when as many do, only rows without a name or with one such as
 `World` stay in doubt. `fits.test.ts` holds it with 1,000 tables with totals of any name and 1,000 without.
 
+**A list with subtotals over some of its rows (second round, R1 to R6).** In `Rent, Food, Groceries, Restaurants, Phone`
+nothing but the names says that Food holds the two rows below it, and in honest lists a row equals its neighbours by
+chance too. So the name decides (`Fits.saidBeside`, `query/subtotals.ts`): with a wide name (`World`, `All regions`) or
+none it is a doubt; with any other name `exact` stays, for the arithmetic is right, and a note names the row, its
+neighbours and the other figure. A row that is named as a whole and is the sum of nothing gets such a note as well. The
+tool's own text has the bot say it when the owner asks for a total. The limit of 1 % does not hold for a wide or a missing
+name, nor for the first or the last row against four others or more: 45 above 12, 13, 12 and 7 is 1 off. An empty cell below
+a year, a whole number or a code says what stands above it where the question filters or groups by equal values; in a
+column that is put together or compared by size only years and days do. Neighbours are
+looked at in answers over 2,000 rows at most.
+
 ### Opening a file (L45a)
 
 | # | Rule |
@@ -269,6 +280,7 @@ evals/test/journey-s13/
 | `query.conditions` | unit | Each kind of value against each kind of column: compared, or refused with the form and an example |
 | `real` | unit | Counts and sums of the three public files equal those of another program |
 | `fits.*` | unit | A survey with a total of all industries that is up to 2 off its parts, by year: never doubled. Head counts, round budgets and thousands with totals of nine names and none. 1,000 random tables with such totals: 0 wrong and `exact`; 1,000 without: fewer than 3 in 100 doubted |
+| `lists.*` | unit | The tables of the audit's second round: names written once (years, orders, codes, days), a subtotal over some neighbours with six names, small figures rounded one by one, World beside countries. 400 random lists of each kind in the usual run: a subtotal is always told, one with a wide name is never `exact`, and fewer than 3 in 100 honest lists are doubted |
 | `open.limits`, `open.hostile` | integration | A bomb, 3,000 parts, two parts of one name, an entity, a relation that leaves, a parser that hangs and one that eats memory each end one call; peak memory, processor time and scratch are recorded and under rule 1; the scratch folder is gone; health stays under 200 ms (ST-100) |
 | `tables.find`, `tables.totals` | unit | 20 sheets. A last sale of 30 after 10 and 20 is `maybe`: the answer names both figures; a marked totals row is left out and named |
 | `doubts.*`, `random` | unit | The cases of the second look, S1 to S14. 800 tables from a grammar in the usual run, thousands by `RANDOM_TABLES`: 0 wrong and `exact`, fewer than 3 in 100 plain ones doubted; seeds that failed once stay |
