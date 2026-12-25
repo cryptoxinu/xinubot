@@ -89,7 +89,8 @@ export function mountPolicy(o: RouteParts): void {
         throw new XinuError('unsupported', 'what a bot may do without asking is signed as a mandate now');
       if (authority === undefined) throw new XinuError('needs_approval', 'this needs a signature');
       ownerDecided(t, c.deviceId, o.clock.now());
-      return ok({ policyVersion: policyVersion(t), rules: confirmChange(t, o, authority, c) });
+      const rules = confirmChange(t, o, authority, c);
+      return ok({ policyVersion: policyVersion(t), rules });
     },
     async after({ rules }) {
       await o.confirmed();
