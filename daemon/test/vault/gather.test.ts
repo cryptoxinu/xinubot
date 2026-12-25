@@ -97,6 +97,9 @@ test('chip: ranges move with the text, and a stand-in goes back or becomes a mar
 
 test('gather: a title names a site, a lock or a thing, and no verb, adverb or "Email"', () => {
   for (const [text, title] of [
+    ['wait, the password is heron77', ''],
+    ['anna said code 5512', ''],
+    ['the sign says: gate code 5512', 'Gate code'],
     ['elevator needs 4471', 'Elevator'],
     ['Alarm ausschalten mit 9034', 'Alarm'],
     ['el código de la alarma ahora es 9034', 'Alarma'],

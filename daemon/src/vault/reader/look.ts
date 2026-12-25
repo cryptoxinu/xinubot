@@ -7,6 +7,7 @@ import { isNumberOfAThing } from '../reference.ts';
 import { MOST_AFTER, isNamed, suspect } from '../suspect.ts';
 import { isMoment } from '../moment.ts';
 import { tokens } from '../text.ts';
+import { withWholeLists } from '../word-list.ts';
 import { type Said, type Turn, valuesIn } from './ask.ts';
 import type { Asks, VaultReader } from './child.ts';
 import { held } from './hold.ts';
@@ -223,7 +224,7 @@ async function readOne(
   const stays = (f: Found): boolean =>
     o.found.some((x) => x.kind === f.kind && isSecretField(x.kind, x.field) && !no.includes(x));
   const drop = o.found.filter((f) => no.includes(f) || (no.length > 0 && isGuess(f) && !stays(f)));
-  return { more, drop, left };
+  return { more: withWholeLists(text, [...stay, ...more]).filter((f) => !stay.includes(f)), drop, left };
 }
 interface Read1 {
   more: Found[];
