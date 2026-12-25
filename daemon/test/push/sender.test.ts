@@ -194,6 +194,7 @@ test('push: of bots that work together the owner hears the news once, where they
     x.ends(x.run(other, { source: bot, parent: asked, link }), `of a ${link}`);
   // The news of a child of that task goes on among the bots, too.
   const task = x.run(other, { source: bot, parent: asked, link: 'handoff' });
+  x.ends(task, 'of the task');
   x.ends(x.run(other, { source: bot, parent: task, link: 'result' }), 'of the news below');
   const first = x.run(talk, { source: bot, parent: asked, link: 'report' });
   x.ends(first, 'Research has found it.');
