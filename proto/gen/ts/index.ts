@@ -74,6 +74,9 @@ export type ItemId = string;
 /** A bot, space, voice, automation, skill or tracker. */
 export type Slug = string;
 
+/** 32 bytes: a secret, or a proof under one. */
+export type Base64Url32 = string;
+
 export type Sha256 = string;
 
 /** Made by the client, once for each mutation. */
@@ -2029,13 +2032,21 @@ export interface GrantRenewalCard {
   dueAt: Millis;
 }
 
-export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open";
+export type NoticeAction = "ack" | "undo" | "undo_all" | "keep" | "raise" | "open" | "not_me";
 
 export interface NoticeCard {
   code: string;
   text: string;
   actions: NoticeAction[];
+  device?: NoticeDevice;
   chips?: VaultChip[];
+}
+
+/** The device that a notice is about. Only those in `shownTo` get the notice, and answer it. `letInBy`, when a device let it in: while another app is asked too, an `ack` from that one is refused, so it is offered none. */
+export interface NoticeDevice {
+  id: DeviceId;
+  shownTo: DeviceId[];
+  letInBy?: DeviceId;
 }
 
 export interface ModelRef {
@@ -2166,6 +2177,21 @@ export interface HelloAnswer {
   protocol: ProtocolRange;
   refused?: "client_too_old" | "daemon_too_old";
   signature: string;
+}
+
+/** Of a device that does not say who it is, to a daemon with another key than the one it was paired with. */
+export interface SuccessorRequest {
+  nonce: string;
+}
+
+/** One proof for each device that a restore cut off. A device pairs again only when its own is there. */
+export interface SuccessorAnswer {
+  proofs: Base64Url32[];
+}
+
+export interface ContinuityRequest {
+  clientOpId: ClientOpId;
+  secret: Base64Url32;
 }
 
 /** A ClientEntry with its ledger line n; seqs as in purge.applied. */
@@ -3141,6 +3167,17 @@ export interface DropApprovalRequest {
   hostInstalled?: boolean;
 }
 
+/** `about`: what the owner says, as the device goes, of devices that they are still asked about. `later` leaves such a question open. Needed only when the last one that could answer removes itself. */
+export interface RevokeRequest {
+  clientOpId: ClientOpId;
+  about?: WhoseDevice[];
+}
+
+export interface WhoseDevice {
+  deviceId: DeviceId;
+  is: "mine" | "not_me" | "later";
+}
+
 /** tTap is the time of the tap by the clock of the phone. */
 export interface HouseActRequest {
   clientOpId: ClientOpId;
@@ -3339,10 +3376,11 @@ export interface SecretValue {
   value: string;
 }
 
-/** For connector.<account id> the value is {entry, value}. */
+/** For connector.<account id> the value is {entry, value}. by: the device that gave it, while the owner is still asked whether it is theirs. Then nothing that is there is replaced, and a new one is kept aside until system.device_vouched. */
 export interface SecretPutParams {
   name: string;
   value: Json;
+  by?: DeviceId;
 }
 
 export interface SecretStoreParams {
@@ -3396,6 +3434,11 @@ export interface LocalAuthParams {
 export interface DeviceRevokedParams {
   deviceId: DeviceId;
   keyIds: string[];
+}
+
+/** The owner has said that this device is theirs. Until then no signature of one that came in through another device counts. */
+export interface DeviceVouchedParams {
+  deviceId: DeviceId;
 }
 
 export interface DeviceRevokedResult {
@@ -4329,6 +4372,7 @@ export const ROUTES = {
   "POST /pair/complete": {"method":"POST","path":"/pair/complete","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /pair/status": {"method":"GET","path":"/pair/status","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /hello": {"method":"POST","path":"/hello","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /pair/successor": {"method":"POST","path":"/pair/successor","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /hooks/{hook}": {"method":"POST","path":"/hooks/{hook}","auth":"none","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /snapshot": {"method":"GET","path":"/snapshot","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /sync": {"method":"GET","path":"/sync","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -4428,6 +4472,7 @@ export const ROUTES = {
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /blobs": {"method":"POST","path":"/blobs","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /blobs/{sha}": {"method":"GET","path":"/blobs/{sha}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /devices/continuity": {"method":"POST","path":"/devices/continuity","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /push/register": {"method":"POST","path":"/push/register","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "WS /computer/{id}": {"method":"WS","path":"/computer/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /vault/items/{id}/put-back": {"method":"POST","path":"/vault/items/{id}/put-back","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -4467,6 +4512,7 @@ export interface HelperParams {
   "system.secret_delete": SecretName;
   "system.local_auth": LocalAuthParams;
   "system.pairing_cancel": PairingCancelParams;
+  "system.device_vouched": DeviceVouchedParams;
   "system.device_revoked": DeviceRevokedParams;
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
@@ -4559,6 +4605,7 @@ export interface HelperResults {
   "system.secret_delete": DeletedResult;
   "system.local_auth": Done;
   "system.pairing_cancel": Done;
+  "system.device_vouched": Done;
   "system.device_revoked": DeviceRevokedResult;
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;

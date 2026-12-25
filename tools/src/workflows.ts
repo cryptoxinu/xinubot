@@ -5,7 +5,16 @@ import { type Finding, ROOT, isMain, report } from './lib.ts';
 
 /** Every hosted runner a job may use. A label that is not here, `self-hosted` among them, is refused. */
 const HOSTED = ['ubuntu-24.04', 'macos-26', 'xcode-27'];
-const FORBIDDEN_TRIGGERS = ['pull_request_target', 'workflow_run'];
+/** Five of these run at once, for every repository of the account together. */
+const MACS = ['macos-26', 'xcode-27'];
+/** The end of the condition of a job on a Mac that a pull request starts, and what has to start its workflow. */
+const NO_DRAFT = 'github.event.pull_request.draft != true';
+const READY_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
+/**
+ * What may start a workflow. Any other event, a comment, an issue or `pull_request_target` among them, runs with the
+ * rights and the cache of `main` when somebody from outside wants it.
+ */
+const TRIGGERS = ['push', 'pull_request', 'workflow_dispatch', 'schedule', 'workflow_call'];
 /** Which environment each workflow with secrets belongs to, and what a job must require of the ref. */
 const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: string }>> = {
   'live.yml': { environment: 'live', ref: "github.ref == 'refs/heads/main'" },
@@ -72,15 +81,38 @@ function imagesPinned(value: unknown): boolean {
   });
 }
 
-/** The job reads the whole history with both checks, and a failure of either fails it. */
-function historyWhole(job: Map_): boolean {
+const SETUP = './.github/actions/setup';
+const HISTORY_RUNS = ['pnpm check:secrets', 'pnpm check:leaks'];
+/** It needs the whole history as well, and may stand beside them. */
+const ALSO_THERE = 'pnpm evals:log-check';
+const only = (part: Map_, ...keys: string[]): boolean => Object.keys(part).every((k) => keys.includes(k));
+
+/**
+ * The job reads the whole history with both checks, and a failure of either fails it. It has these steps and nothing
+ * else: a condition, another shell, folder or ref, a matrix without rows or a job before it could each make it green
+ * without a look.
+ */
+function historyWhole(doc: Map_, job: Map_): boolean {
   const steps = list(job['steps']).map(map);
-  const ran = steps.map((s) => s['run']);
-  const depth = steps.some(
-    (s) => /^actions\/checkout@/i.test(text(s['uses'])) && map(s['with'])['fetch-depth'] === 0,
+  const isKnown = (s: Map_): boolean => {
+    if (/^actions\/checkout@/i.test(text(s['uses'])))
+      return (
+        only(s, 'uses', 'with') &&
+        only(map(s['with']), 'persist-credentials', 'fetch-depth') &&
+        map(s['with'])['fetch-depth'] === 0
+      );
+    return s['uses'] === SETUP
+      ? only(s, 'uses')
+      : only(s, 'run') && [...HISTORY_RUNS, ALSO_THERE].includes(text(s['run']));
+  };
+  return (
+    doc['defaults'] === undefined &&
+    doc['env'] === undefined &&
+    only(job, 'runs-on', 'timeout-minutes', 'steps') &&
+    steps.every(isKnown) &&
+    /^actions\/checkout@/i.test(text(steps[0]?.['uses'])) &&
+    HISTORY_RUNS.every((run) => steps.some((s) => s['run'] === run))
   );
-  const loose = [job, ...steps].some((s) => s['continue-on-error'] !== undefined || s['if'] !== undefined);
-  return depth && !loose && ran.includes('pnpm check:secrets') && ran.includes('pnpm check:leaks');
 }
 
 /** The events that must start each workflow of `HISTORY_JOBS`: every pull request, and every push of a branch or tag. */
@@ -88,6 +120,36 @@ function startsWhenNeeded(name: string, source: string): boolean {
   const on = triggers(map(parse(source, { merge: true }))['on']);
   if (name === 'ci.yml') return 'pull_request' in on && on['pull_request'] === null;
   return JSON.stringify(on) === JSON.stringify({ push: { branches: ['**'], tags: ['**'] } });
+}
+
+/** The kinds of machine that a job asks for. A group of runners counts as a label that no list has. */
+function labelsOf(job: Map_): string[] {
+  const on = job['runs-on'];
+  const labels = isMap(on) ? (on['group'] === undefined ? on['labels'] : 'group') : on;
+  return list(labels).flat().map(text);
+}
+
+/**
+ * What is wrong with the Mac jobs that a pull request starts. A draft takes no Mac. GitHub counts a skipped check as
+ * passed, so one job waits for all others, runs in any case, and says for a draft that nothing was tried.
+ */
+function draftFaults(on: Map_, jobs: Map_): string[] {
+  const macs = Object.keys(jobs).filter((id) => labelsOf(map(jobs[id])).some((l) => MACS.includes(l)));
+  if (!('pull_request' in on) || macs.length === 0) return [];
+  const faults = macs.filter((id) => {
+    const condition = text(map(jobs[id])['if']);
+    return !condition.endsWith(NO_DRAFT) || /\|\||\b(always|failure|cancelled)\s*\(/.test(condition);
+  });
+  const types = list(map(on['pull_request'])['types']);
+  if (!READY_TYPES.every((t) => types.includes(t))) faults.push('the types of pull_request');
+  const isEnd = ([id, job]: [string, unknown]): boolean =>
+    map(job)['if'] === 'always()' &&
+    Object.keys(jobs).every((other) => other === id || list(map(job)['needs']).includes(other)) &&
+    list(map(job)['steps']).some((s) =>
+      text(map(map(s)['env'])['DRAFT']).includes('github.event.pull_request.draft == true'),
+    );
+  if (!Object.entries(jobs).some(isEnd)) faults.push('no job that tells for all');
+  return faults;
 }
 
 /** Rules 10 to 14 of lane L00 for one workflow or composite action. */
@@ -143,7 +205,8 @@ export function checkWorkflow(file: string, source: string): Finding[] {
 
   const name = basename(file);
   const on = triggers(doc['on']);
-  for (const t of FORBIDDEN_TRIGGERS) if (t in on) add('forbidden-trigger', t);
+  for (const t of Object.keys(on)) if (!TRIGGERS.includes(t)) add('forbidden-trigger', t);
+  if (Object.keys(on).length === 0) add('forbidden-trigger', 'none is named');
   if ('schedule' in on && (name !== 'evals.yml' || !schedulesAllowed(on['schedule'], jobs)))
     add('schedule-not-allowed');
   if (JSON.stringify(doc['permissions']) !== JSON.stringify({ contents: 'read' }))
@@ -151,8 +214,9 @@ export function checkWorkflow(file: string, source: string): Finding[] {
   for (const part of [doc, ...Object.values(jobs).map(map)]) {
     if (text(part['defaults']).includes('${{')) add('expression-in-script', 'defaults');
   }
+  for (const fault of draftFaults(on, jobs)) add('mac-for-a-draft', fault);
   const history = HISTORY_JOBS[name];
-  if (history !== undefined && !historyWhole(map(jobs[history]))) add('history-job-changed', history);
+  if (history !== undefined && !historyWhole(doc, map(jobs[history]))) add('history-job-changed', history);
   if (secretsIn({ ...doc, jobs: null }).length > 0) add('secret-not-allowed', 'outside a job');
 
   const secretRule = SECRET_WORKFLOWS[name];
@@ -161,11 +225,9 @@ export function checkWorkflow(file: string, source: string): Finding[] {
     const job = map(raw);
     const secrets = secretsIn(job);
     const environment = isMap(job['environment']) ? job['environment']['name'] : job['environment'];
-    const labels = isMap(job['runs-on'])
-      ? [job['runs-on']['group'] === undefined ? job['runs-on']['labels'] : 'group']
-      : list(job['runs-on']);
+    const labels = labelsOf(job);
     const reusable = job['uses'] !== undefined;
-    if (!reusable && (labels.length === 0 || labels.flat().some((l) => !HOSTED.includes(text(l))))) {
+    if (!reusable && (labels.length === 0 || labels.some((l) => !HOSTED.includes(l)))) {
       add('runner-not-hosted', id);
     }
     if (name !== 'evals.yml' && writes(job['permissions']) && !MAY_WRITE.includes(`${name}/${id}`)) {

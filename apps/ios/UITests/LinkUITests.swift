@@ -38,11 +38,11 @@ final class LinkUITests: DemoCase {
     start("talks")
     open("poppy")
     send("impostor")
-    // From here the other one has answered a greeting. What was on its way to the Mac before that does not count.
     banner("This is not your Mac")
     send("a secret")
     seeText("Waiting to send")
-    stays("given_away", 0)
+    // Not the count of all requests: one that left before the change can be counted late.
+    stays("strayed", 0)
     XCTAssertEqual(fact("messages"), 1)
   }
 

@@ -29,7 +29,7 @@ export async function cancelActive(e: Engine, by: string): Promise<void> {
   );
 }
 
-interface Stopped {
+export interface Stopped {
   runId: string;
   end: End;
   working: boolean;
@@ -73,7 +73,7 @@ function cancelOne(e: Engine, t: Tx, run: Run, end: End): Stopped {
   return { runId: run.id, end, working };
 }
 
-async function finishStops(e: Engine, stopped: readonly Stopped[]): Promise<void> {
+export async function finishStops(e: Engine, stopped: readonly Stopped[]): Promise<void> {
   await Promise.all(stopped.filter((s) => s.working).map((s) => e.workers.stop(s.runId, s.end)));
 }
 
