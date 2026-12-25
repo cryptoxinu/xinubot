@@ -13,6 +13,7 @@
     let trouble: Demo.Trouble
     let pace: Duration
     let isDark: Bool?
+    let isLarge: Bool
     /// What the window shows: "bot.mara", "inbox", "vault", "can-do.atlas".
     let place: String?
     /// "computer", "computer.full", "comparison", "sign", "search" or "sidebar", with commas between them.
@@ -25,7 +26,8 @@
       return DemoStart(
         scenario: scenario, trouble: Demo.Trouble(environment["XINU_TROUBLE"] ?? ""),
         pace: .milliseconds(environment["XINU_PACE"].flatMap(Int.init) ?? 60),
-        isDark: environment["XINU_DARK"].map { $0 == "1" }, place: environment["XINU_PLACE"],
+        isDark: environment["XINU_DARK"].map { $0 == "1" },
+        isLarge: environment["XINU_LARGE"] == "1", place: environment["XINU_PLACE"],
         layers: (environment["XINU_LAYER"] ?? "").split(separator: ","),
         picture: WindowPicture(environment))
     }()
@@ -42,6 +44,7 @@
           client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens
         )
         .preferredColorScheme(start.isDark.map { $0 ? .dark : .light })
+        .dynamicTypeSize(start.isLarge ? .accessibility3 : .large)
         .task { await arrange() }
       } else {
         Tint.canvas.task {
