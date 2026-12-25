@@ -6,6 +6,10 @@ type Back = (t: Tx, from: number) => void;
 const backs = new Registry<string, Back>('listener for the return of the owner');
 /** In `wire`. Called with the time of the sign before this one, in the transaction of the first after a while. */
 export const onOwnerBack = (fn: Back): void => backs.add('back', fn);
+type Right = (t: Tx) => void;
+const rights = new Registry<string, Right>('listener for a clock that is right');
+/** Runs in the transaction of each decision of the owner, which says that the clock is right as it is. */
+export const onClockRight = (fn: Right): void => rights.add('right', fn);
 /** So long without a sign is a while. */
 const AWAY_MS = 24 * 60 * 60_000;
 /** Devices in the hand of the owner. A command line may be a script, and a node only works. In a `WHERE` on `devices`. */
@@ -21,7 +25,10 @@ export function ownerActed(t: Tx, deviceId: string, now: number): void {
 
 /** The same for something that they decided there: it also says that the clock is right as it is (R-156, point 4). */
 export function ownerDecided(t: Tx, deviceId: string, now: number): void {
-  if (isInHand(t, deviceId) && isPossible(t, now)) setClockRight(t, now);
+  if (isInHand(t, deviceId) && isPossible(t, now)) {
+    setClockRight(t, now);
+    rights.get('right')?.(t);
+  }
   ownerActed(t, deviceId, now);
 }
 

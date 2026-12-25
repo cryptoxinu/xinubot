@@ -54,7 +54,7 @@ export interface SchedulerParts extends WorkParts {
   probe: () => HostProbe;
   notify: (threadId: string) => void;
   firstCost: () => FirstCost | null;
-  runLog: Pick<RunLog, 'more'>;
+  runLog: Pick<RunLog, 'open' | 'more' | 'close'>;
 }
 interface AtWork {
   abort: AbortController;
@@ -98,6 +98,7 @@ export class Scheduler {
       store.onCommit((events) => this.#saw(events)),
       store.onState((states) => this.#opened([], states)),
     ];
+    this.#p.runLog.open();
     this.#open = true;
     this.pulse();
   }
@@ -107,6 +108,7 @@ export class Scheduler {
     this.#wakes.close();
     this.#stopWork();
     await Promise.all([...this.#work.values()].map((w) => w.ended.promise));
+    await this.#p.runLog.close();
   }
   /** What is at work here ends without a word, and begins again later. */
   #stopWork(): void {

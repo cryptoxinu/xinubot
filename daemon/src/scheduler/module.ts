@@ -5,7 +5,7 @@ import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationWork, Run } from '../engine/types.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
-import { onOwnerBack } from '../gateway/owner-act.ts';
+import { onClockRight, onOwnerBack } from '../gateway/owner-act.ts';
 import { ownerGate } from '../attention/gate.ts';
 import { Decisions } from '../attention/log.ts';
 import type { DataDir } from '../store/datadir.ts';
@@ -32,6 +32,7 @@ import { automationsWhere, findAutomation, readOccurrence } from './rows.ts';
 import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
+import { setTimesRight } from './set-right.ts';
 import { heldFirings } from './upcoming.ts';
 import { Versions } from './versions.ts';
 
@@ -120,6 +121,9 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         },
       });
       onOwnerBack((t, from) => ownerBack(p, t, from));
+      onClockRight((t) => {
+        if (setTimesRight(p, t)) queueMicrotask(pulse);
+      });
       onCardAnswer('digest', answerDigest);
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {

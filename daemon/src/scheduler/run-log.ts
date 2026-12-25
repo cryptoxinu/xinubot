@@ -22,14 +22,38 @@ export class RunLog {
   readonly #p: Pick<Parts, 'store' | 'clock'>;
   readonly #folder: string;
   #since: { at: number; id: string } | null = null;
+  #open = true;
+  #writing: Promise<unknown> = Promise.resolve();
 
   constructor(p: Pick<Parts, 'store' | 'clock'>, folder: string) {
     this.#p = p;
     this.#folder = folder;
   }
 
+  open(): void {
+    this.#open = true;
+  }
+  /** Settles when nothing is written any more. */
+  async close(): Promise<void> {
+    this.#open = false;
+    await this.#writing;
+  }
   /** Adds those that have ended since the last call. */
-  async more(): Promise<void> {
+  more(): Promise<void> {
+    return this.#write(() => this.#more());
+  }
+  /** Once a day: each file anew from the rows, with the newest thousand of the last week. */
+  renew(): Promise<void> {
+    return this.#write(() => this.#renew());
+  }
+  #write(fn: () => Promise<void>): Promise<void> {
+    if (!this.#open) return Promise.resolve();
+    const work = fn();
+    this.#writing = Promise.allSettled([this.#writing, work]);
+    return work;
+  }
+
+  async #more(): Promise<void> {
     const since = (this.#since ??= { at: this.#p.clock.now(), id: '' });
     const rows = this.#read((r) =>
       r
@@ -47,8 +71,7 @@ export class RunLog {
     }
   }
 
-  /** Once a day: each file anew from the rows, with the newest thousand of the last week. */
-  async renew(): Promise<void> {
+  async #renew(): Promise<void> {
     const from = this.#p.clock.now() - KEPT_MS;
     const all = this.#read((r) =>
       r.prepare('SELECT DISTINCT bot, automation FROM occurrences WHERE ended_at IS NOT NULL').all([]),
