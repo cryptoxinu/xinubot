@@ -9,6 +9,7 @@ import type {
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
+import { linkKeyIn } from '../pairing.ts';
 import type { Parts } from '../parts.ts';
 
 const OF_ACCOUNT = /^connector\.(acc_[0-9A-HJKMNP-TV-Z]{26})$/;
@@ -62,6 +63,7 @@ export function mountDevices(p: Parts): void {
       devices.enrol(t, {
         ...{ id: deviceId, name: offer.name, kind: offer.kind, signPub: offer.signPub, signKeyId },
         ...{ hostInstalled: offer.hostInstalled, hostTag: body.hostTag },
+        ...linkKeyIn(offer),
       });
       if (keyId !== undefined && offer.approvePub !== undefined) {
         devices.addApprovalKey(t, {

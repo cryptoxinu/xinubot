@@ -64,8 +64,16 @@ class Listener {
   }
 
   async open(): Promise<void> {
-    const [mdns, ssdp] = await Promise.all([this.#o.dialer.udp('mdns'), this.#o.dialer.udp('ssdp')]);
-    this.#sockets = { mdns, ssdp };
+    const joining = [this.#o.dialer.udp('mdns'), this.#o.dialer.udp('ssdp')] as const;
+    try {
+      const [mdns, ssdp] = await Promise.all(joining);
+      this.#sockets = { mdns, ssdp };
+    } catch (e) {
+      // The one that was joined is of no use alone, and left open it would keep the program from ending.
+      for (const j of await Promise.allSettled(joining)) if (j.status === 'fulfilled') await j.value.close();
+      throw e;
+    }
+    const { mdns, ssdp } = this.#sockets;
     if (this.#isClosed) return this.close();
     mdns.onDatagram((d) => this.#heard(d.data, d.address));
     ssdp.onDatagram((d) => this.#answered(Buffer.from(d.data).toString('utf8'), d.address));
