@@ -331,6 +331,32 @@ private let new = "home/new.md"
     #expect(bench.scratch.files("data") == files)
   }
 
+  /// BR-34: "Stop Restoring…" failed halfway, and the restore goes on. The order does not come back from the copy later.
+  @Test func anOrderThatFailedHalfwayIsForgotten() throws {
+    let bench = try used()
+    try begin(bench)
+    try isHalfPlaced(bench)
+    bench.killer.after(2)
+    #expect(throws: Killer.Dead.self) { try aside(bench).giveUp(at: bench.clock.now()) }
+    bench.killer.after(nil)
+    let both = {
+      try ["aside.json", "aside.copy.json"].map {
+        try Data(contentsOf: bench.data.appending(path: "restore/\($0)"))
+      }
+    }
+    var notes = try both()
+    #expect(notes[0] != notes[1], "only the copy has the order")
+
+    #expect(bench.parts.aside.reasonNotToStart() == nil)
+    notes = try both()
+    #expect(notes[0] == notes[1])
+    try bench.scratch.write("data/restore/aside.json", "{")
+    #expect(bench.parts.aside.reasonNotToStart() == nil)
+    #expect(bench.parts.files.look() != .none, "it is still under way")
+    let database = try Data(contentsOf: bench.data.appending(path: "xinu.db"))
+    #expect(database == Data("restored".utf8))
+  }
+
   /// BR-30: from the word of the owner on there is one Mac, and a damaged note of its restore takes nothing back.
   @Test func afterTheReportADamagedJournalIsNoWayBack() async throws {
     let bench = try used()

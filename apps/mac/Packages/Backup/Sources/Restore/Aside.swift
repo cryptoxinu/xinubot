@@ -183,7 +183,8 @@ public struct Aside: Sendable {
     }
     if note.step == .lies {
       guard isUnderWay else { return try forgetNote() }
-      if [file, second].contains(where: { (try? read($0)) == nil }) { try write(note) }
+      // One is damaged, or still says what failed before the other said it too, as an order to give up.
+      if [file, second].contains(where: { (try? read($0)) != note }) { try write(note) }
       return
     }
     let left = folders.appending(path: Self.name(note.at) + Self.ofRestore)
