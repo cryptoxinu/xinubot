@@ -52,7 +52,7 @@ import XinuSigning
     let loads = previews.map { data in
       Task { try await workspace.unaskedBlob(sha256Hex(data)) }
     }
-    try await eventually("no more previews go") { workspace.engine.transfers.waiting == 3 }
+    try await eventually("no more previews go") { await workspace.engine.transfers.waiting == 3 }
     try await eventually("seven are asked for") { await asked().count == 7 }
     let tap = Task { try await workspace.blob(sha256Hex(tapped)) }
     try await eventually("the tapped one is asked for") {
