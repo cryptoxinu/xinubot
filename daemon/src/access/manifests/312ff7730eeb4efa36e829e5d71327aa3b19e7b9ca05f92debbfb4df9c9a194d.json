@@ -317,6 +317,87 @@
       "lane": "L12"
     },
     {
+      "rowId": "bots.ask",
+      "kind": "operation",
+      "tool": "consult_bot",
+      "operation": "consult",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L14"
+    },
+    {
+      "rowId": "work.spawn",
+      "kind": "operation",
+      "tool": "spawn_task",
+      "operation": "spawn",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "work.check",
+      "kind": "operation",
+      "tool": "spawn_task",
+      "operation": "check",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L14"
+    },
+    {
+      "rowId": "work.message",
+      "kind": "operation",
+      "tool": "spawn_task",
+      "operation": "message",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "work.stop",
+      "kind": "operation",
+      "tool": "spawn_task",
+      "operation": "stop",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "tasks.list",
+      "kind": "operation",
+      "tool": "task",
+      "operation": "list",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L14"
+    },
+    {
+      "rowId": "tasks.create",
+      "kind": "operation",
+      "tool": "task",
+      "operation": "create",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "tasks.update",
+      "kind": "operation",
+      "tool": "task",
+      "operation": "update",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
+      "rowId": "tasks.hand_on",
+      "kind": "operation",
+      "tool": "task",
+      "operation": "handoff",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L14"
+    },
+    {
       "rowId": "house.find",
       "kind": "operation",
       "tool": "house",
