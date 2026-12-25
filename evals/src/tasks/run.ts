@@ -105,8 +105,13 @@ const watched = (m: DaemonModule, { ledger }: Live, asked: ModelRequest[]): Daem
       h.provide(k, { catalogue: () => real.catalogue(), stream } as typeof v);
     },
   }));
+/** What a daemon needs for a live run, in the place of a script. */
+export const liveParts = (live: Live, asked: ModelRequest[]) => ({
+  swap: (m: DaemonModule): DaemonModule => (m.name === 'models' ? watched(m, live, asked) : m),
+  real: { ...live.model, dayMicro: live.ledger.capMicro },
+});
 /** Until the run rests, or for as long as a live one may take. */
-async function rests(d: WholeDaemon, runId: string): Promise<string> {
+export async function rests(d: WholeDaemon, runId: string): Promise<string> {
   const state = (): string => String(d.rows('SELECT state FROM runs WHERE id = ?', runId)[0]?.['state']);
   const end = performance.now() + LIVE_MS;
   while (['queued', 'running'].includes(state()) && performance.now() < end)

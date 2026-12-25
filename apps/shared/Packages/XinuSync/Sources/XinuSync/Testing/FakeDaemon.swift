@@ -123,6 +123,9 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    private var tasks = FakeTasks()
+    /// Changes of rules that were taken back.
+    public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
     private var active: [RunId: RunState] = [:]
     private var startedAt: [RunId: Millis] = [:]
@@ -258,6 +261,12 @@
       cards.append(card)
       append(.cardCreated(CardChanged(card: card)), in: card.threadId)
       inboxChanged()
+    }
+
+    /// A task that the owner taught or that a bot picked up. Returns the id of the change.
+    @discardableResult
+    public func keep(_ task: TaskNote, _ what: String, at: Date? = nil) -> String {
+      tasks.keep(task, what, at: (at ?? now()).millis)
     }
 
     /// A file that a card or a message names.
@@ -465,6 +474,14 @@
             stateSeq: isLast ? stateSeq : page.last?.stateSeq ?? 0, entries: page, more: !isLast))
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
+      case ("GET", "tasks", 2):
+        let line = { (note: TaskNote) in
+          note.lines.filter { $0.part == .where }.map(\.text).joined(separator: ", ") + "."
+        }
+        return try json(tasks.list(words[1], line: line))
+      case ("GET", "tasks", 3):
+        guard let note = tasks.note(words[1], words[2]) else { throw refusal(.notFound) }
+        return try json(note)
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -500,7 +517,34 @@
     private func act(
       _ words: [String], _ fields: JSONObject, _ body: Data, _ device: String, _ op: String
     ) throws -> Data {
+      if words[0] == "tasks", words.count > 2 {
+        let version: String? =
+          if case .string(let id)? = fields["version"] { id } else { nil }
+        let answer = tasks.change(
+          words[1], words[2], words.count > 3 ? words[3] : "remove", version: version,
+          line: words.count > 4 ? words[4] : nil, at: now().millis)
+        guard let answer else { throw refusal(.conflict) }
+        return try json(answer)
+      }
       switch (words[0], words.last ?? "") {
+      case ("rules", "undo"):
+        guard case .string(let version)? = fields["version"] else {
+          throw refusal(.invalidArgument)
+        }
+        rulesUndone.append(version)
+        return try json(TaskChangeAnswer(version: "\(version)-undone", gone: true))
+      case ("rules", "apply"):
+        let request = try read(RulesApplyRequest.self, body)
+        try said(request.messageId)
+        return try json(TaskChangeAnswer(version: "\(request.version)-applied", gone: false))
+      case ("vault", "put-back"):
+        // Under a line of code only the value goes back: the message stays as it is.
+        let request = try read(VaultPutBackRequest.self, body)
+        guard request.valueOnly == true else { throw refusal(.invalidArgument) }
+        return try json(["threadId": JSONValue.string(try said(request.messageId))])
+      case ("vault", "use"):
+        let request = try read(VaultUseRequest.self, body)
+        return try json(["threadId": JSONValue.string(try said(request.messageId))])
       case ("threads", "threads"):
         let request = try read(ThreadRequest.self, body)
         let thread = ThreadRecord(
@@ -583,6 +627,15 @@
       default: break
       }
       return Data("{}".utf8)
+    }
+
+    /// The thread of a message of the owner. Anything else is refused, as the daemon does.
+    @discardableResult
+    private func said(_ id: MessageId?) throws -> ThreadId {
+      guard let message = messages.first(where: { $0.id == id && $0.role == .owner }) else {
+        throw refusal(.notFound)
+      }
+      return message.threadId
     }
 
     private func proposal(in card: CardRecord) -> ProposalId? {

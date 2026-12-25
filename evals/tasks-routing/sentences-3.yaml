@@ -1,0 +1,109 @@
+# The third set of the same builder, written and measured as the second one was. The first figure is in README.md.
+task:
+  - Whenever I ask for flights to see my parents, only look at Friday evenings and Sunday nights.
+  - Anytime I need a gift for a colleague, look under thirty euros and nothing with alcohol.
+  - "Rental car search goes like this: open Rondo, open Kestrel, enter our codes, write down the total."
+  - When I ask for a quote, read the mail from the client, use the price list, and make a PDF.
+  - I'll show you how I like the monthly report, are you ready?
+  - Every time I hand you a bank statement, sort it by category and point out subscriptions.
+  - When I ask what's for dinner, check the calendar for guests and suggest something under forty minutes.
+  - Please remember how to do this, we'll do it again.
+  - That's how I want the packing list from now on, by day and then by bag.
+  - Whenever I ask for a restaurant in a city I don't know, prefer places locals write about.
+  - If somebody asks me for my availability and I pass it to you, offer three slots next week.
+  - When I say goodnight, turn my notes of the day into three lines and set the alarm list for tomorrow.
+  - Whenever I'm asking for insurance offers, compare the deductible first, then the price.
+  - Whenever a trip is what I ask for, begin with my points balance.
+  - As soon as I ask for a hotel in Paris, look at the three small ones I saved and then at Innfinder.
+  - Next time I ask you for this, start with the points.
+  - From now on do travel like this, points first, then cash fares, then the car.
+  - When I need a photo picked, look for sharp eyes and good light and give me your top two.
+  - I'd like you to do all my grocery orders the same way, cheapest store first, no plastic if possible.
+  - When I'm asking about medicine, quote the leaflet and tell me to call the pharmacist.
+task_rule:
+  - { say: "No layovers in winter through Chicago, ever.", after: true }
+  - { say: "Kestrel first, always.", after: true }
+  - { say: "It must never log in to my bank.", after: true }
+  - { say: "Prices per person from now on.", after: true }
+  - { say: "Stop looking at Wayline.", after: true }
+  - { say: "Always ask for dates first.", after: true }
+  - { say: "The trip search takes too long, limit it to three sites.", after: false }
+  - { say: "And never anything before 8 in the morning.", after: true }
+  - { say: "you can leave out the award seats", after: true }
+  - { say: "Take the train as well next time.", after: true }
+bot_rule:
+  - Always use my timezone.
+  - Never open attachments from strangers.
+  - From now on you write in lower case only.
+  - You never have to thank me.
+  - Quit saying "certainly".
+  - I want short answers, always.
+  - Whenever you quote a price, add the tax.
+  - Always wait for my yes before you post.
+  - Never send mails after eight in the evening.
+  - Always spell my name with a k.
+  - In future, tell me first what you plan to do.
+  - Don't you ever give my address to a shop.
+  - Never pretend you read something you didn't.
+  - Before you delete, always show me the list.
+  - Always put links at the end.
+all_bots_rule:
+  - Every one of my bots should use the metric system.
+  - I don't want any of you to write to clients without me.
+  - All of you please be brief.
+  - From now on everyone checks with me before booking.
+  - No bot ever gets to spend more than 50 without me.
+  - You're all supposed to answer in German from now on.
+  - None of you should trust links in mails.
+  - Let all bots know, never use my private number.
+  - It's a rule for all of you that I decide about money.
+  - Bots, stop using emojis.
+memory:
+  - I turned forty last week.
+  - My brother and I don't talk much.
+  - I always get a headache on planes.
+  - Lunch is at one in our office.
+  - Anna prefers to be called in the evening.
+  - I don't like it when a hotel is on a busy street.
+  - We're expecting a baby in May.
+  - My phone is an iPhone 17.
+  - I never learnt to swim.
+  - The dog is called Bruno.
+  - I usually buy my shoes at Fellmark.
+  - You should know that I have diabetes.
+  - I'm more of a morning person.
+  - I've got a gluten intolerance.
+  - My father is eighty-one and lives alone.
+vault:
+  - The lock box at the flat opens with 7719.
+  - The hotel portal wants dana.k and the password Foxglove#31
+  - Hertz CDP 1884402
+  - My United MileagePlus is NZ556677.
+  - our promo code with Kestrel, SPRING-KX9
+  - Insurance policy number HV-2231-88192
+  - my library card number is 20019944512
+  - Guest wifi is Marina2024, password blue-heron-12
+routine:
+  - Every weekday morning before seven, check the trains.
+  - Tell me if it's going to rain on Saturday.
+  - On Sundays send me a plan for the week.
+  - Let me know once the refund is on my account.
+  - Every quarter, remind me about the tax payment.
+  - Look at the flat listings each evening and send me new ones.
+  - As soon as a new episode comes out, tell me.
+  - Once a month go through the invoices and list what's unpaid.
+  - Message me when the washing machine is on sale.
+  - I'd like a reminder on Thursday to water the plants.
+  - Whenever Lena writes, tell me at once.
+  - Give me a heads-up two days before a bill is due.
+none:
+  - Which hotel did we take in Oslo?
+  - Try Rondo.
+  - What's my company code for Hertz?
+  - I need a flight to Rome on Friday.
+  - Put it in a table.
+  - That's too expensive.
+  - Cancel that.
+  - Can you explain the second point?
+  - Please find me a dentist in Lyon.
+  - Not now.

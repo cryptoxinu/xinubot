@@ -46,6 +46,8 @@ export type StyleEventId = string;
 
 export type TaskId = string;
 
+export type TaskRunId = string;
+
 export type RecordId = string;
 
 export type WikiSourceId = string;
@@ -813,6 +815,26 @@ export interface CardBlock {
   cardId: CardId;
 }
 
+/** One thing that is still open after a teaching, with one button. say: what the button puts into the composer. */
+export interface ReceiptLine {
+  text: string;
+  action: "say" | "open_list" | "open_vault" | "unknown";
+  say?: string;
+}
+
+/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. offered is of the vault as well: other people's words gave another value for item, the owner's own holds, and the app offers "Use this one". kept_own changed nothing: single bots keep a rule of their own beside the one for all bots that version brought and messageId said, and the app offers to apply it to them too. */
+export interface ReceiptBlock {
+  type: "receipt";
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced" | "offered" | "kept_own" | "unknown";
+  version?: string;
+  item?: ItemId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  task?: Slug;
+  title?: string;
+  lines: ReceiptLine[];
+}
+
 /** A tap on a view that asks the bot something. Code writes it from the stored view. It is the word of a program and never the owner's (R-414). */
 export interface ViewActionBlock {
   type: "view_action";
@@ -828,7 +850,7 @@ export interface ViewActionBlock {
   device: DeviceId;
 }
 
-export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ViewActionBlock | UnknownMember;
+export type MessageBlock = TextBlock | AttachmentBlock | CardBlock | ReceiptBlock | ViewActionBlock | UnknownMember;
 
 export type RunState = "queued" | "running" | "needs_owner" | "succeeded" | "nothing_to_do" | "failed" | "cancelled" | "outcome_unknown" | "out_of_budget" | "unknown";
 
@@ -1337,6 +1359,15 @@ export interface MemoryKept {
   undone?: boolean;
 }
 
+/** A task of a bot was learnt, changed, picked up, taken back or removed: ids only. */
+export interface TaskSaved {
+  bot: Slug;
+  task: Slug;
+  version: string;
+  messageId?: MessageId;
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "unknown";
+}
+
 export interface LeaseChanged {
   lease: LeaseRecord;
 }
@@ -1381,11 +1412,11 @@ export interface RecordChanged {
   rev: number;
 }
 
-/** An item was made, got a new version, or was given once more. `messageId` or `cardId` says where it stood. */
+/** An item was made, got a new version, or was given once more. offered: other people's words gave a value for it, which is not in force. `messageId` or `cardId` says where it stood. */
 export interface VaultSaved {
   chip: VaultChip;
   version: number;
-  how: "new" | "version" | "same" | "pending" | "unknown";
+  how: "new" | "version" | "same" | "pending" | "offered" | "unknown";
   messageId?: MessageId;
   cardId?: CardId;
   blockIndex?: number;
@@ -2348,6 +2379,84 @@ export interface AddFactAnswer {
   id: string;
 }
 
+/** name: the id of the task, which an app passes on and never shows. line: what it does, in one sentence made by code. used: how many runs have followed it. */
+export interface TaskRow {
+  name: Slug;
+  title: string;
+  when: string;
+  line: string;
+  used: number;
+  madeBy: "owner" | "bot" | "unknown";
+  space: Slug;
+  lastUsedAt?: Millis;
+}
+
+/** What a bot can do, in the words of the owner turned to the bot's voice by code. */
+export interface TaskList {
+  bot: Slug;
+  tasks: TaskRow[];
+}
+
+/** addedAt: when it came in, for a line that was not there at first. */
+export interface TaskLine {
+  id: string;
+  part: "where" | "step" | "rule" | "asks" | "unknown";
+  text: string;
+  addedAt?: Millis;
+}
+
+/** what: what this version changed, in a few words made by code. */
+export interface TaskEarlier {
+  version: string;
+  at: Millis;
+  by: "owner" | "bot" | "unknown";
+  what: string;
+}
+
+export interface TaskNote {
+  bot: Slug;
+  name: Slug;
+  title: string;
+  when: string;
+  version: string;
+  madeBy: "owner" | "bot" | "unknown";
+  learntAt: Millis;
+  used: number;
+  lastUsedAt?: Millis;
+  lines: TaskLine[];
+  earlier: TaskEarlier[];
+}
+
+/** version: the change to take back. Without it, the last one. */
+export interface TaskUndoRequest {
+  clientOpId: ClientOpId;
+  version?: string;
+}
+
+export interface TaskBringBackRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version: the change of a rule for one bot or for all of them that is taken back. */
+export interface RulesUndoRequest {
+  clientOpId: ClientOpId;
+  version: string;
+}
+
+/** version: the change that brought a rule for all bots. messageId: the owner's message that said it, from the receipt kept_own. */
+export interface RulesApplyRequest {
+  clientOpId: ClientOpId;
+  version: string;
+  messageId: MessageId;
+}
+
+/** version is the new change. gone: the task is there no more. */
+export interface TaskChangeAnswer {
+  version: string;
+  gone: boolean;
+}
+
 export interface PurgeRequest {
   clientOpId: ClientOpId;
   refs: string[];
@@ -2798,8 +2907,16 @@ export interface PushRequest {
   buildExpiresAt?: Millis;
 }
 
-/** Where the value stood. The answer never holds it: the message comes back with its event. */
+/** Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
 export interface VaultPutBackRequest {
+  clientOpId: ClientOpId;
+  messageId?: MessageId;
+  cardId?: CardId;
+  valueOnly?: boolean;
+}
+
+/** "Use this one": the value that other people's words in this message or card gave for the item takes the place of the owner's own. */
+export interface VaultUseRequest {
   clientOpId: ClientOpId;
   messageId?: MessageId;
   cardId?: CardId;
@@ -3946,6 +4063,7 @@ export type EventFrame =
   | (EventFields & { type: "proposal.created"; payload: ProposalChanged })
   | (EventFields & { type: "proposal.resolved"; payload: ProposalChanged })
   | (EventFields & { type: "memory.kept"; payload: MemoryKept })
+  | (EventFields & { type: "task.saved"; payload: TaskSaved })
   | (EventFields & { type: "purge.applied"; payload: PurgeApplied })
   | (EventFields & { type: "lease.changed"; payload: LeaseChanged })
   | (EventFields & { type: "health.changed"; payload: HealthChanged })
@@ -4009,6 +4127,7 @@ export interface ReceivedTypes {
   "TombstoneId": TombstoneId;
   "StyleEventId": StyleEventId;
   "TaskId": TaskId;
+  "TaskRunId": TaskRunId;
   "RecordId": RecordId;
   "WikiSourceId": WikiSourceId;
   "WikiPageId": WikiPageId;
@@ -4150,6 +4269,8 @@ export interface ReceivedTypes {
   "TextBlock": TextBlock;
   "AttachmentBlock": AttachmentBlock;
   "CardBlock": CardBlock;
+  "ReceiptLine": ReceiptLine;
+  "ReceiptBlock": ReceiptBlock;
   "ViewActionBlock": ViewActionBlock;
   "MessageBlock": MessageBlock;
   "RunState": RunState;
@@ -4224,6 +4345,7 @@ export interface ReceivedTypes {
   "ProposalChanged": ProposalChanged;
   "PurgeApplied": PurgeApplied;
   "MemoryKept": MemoryKept;
+  "TaskSaved": TaskSaved;
   "LeaseChanged": LeaseChanged;
   "HealthChanged": HealthChanged;
   "DeviceChanged": DeviceChanged;
@@ -4378,6 +4500,16 @@ export interface ReceivedTypes {
   "AudienceAnswer": AudienceAnswer;
   "AddFactRequest": AddFactRequest;
   "AddFactAnswer": AddFactAnswer;
+  "TaskRow": TaskRow;
+  "TaskList": TaskList;
+  "TaskLine": TaskLine;
+  "TaskEarlier": TaskEarlier;
+  "TaskNote": TaskNote;
+  "TaskUndoRequest": TaskUndoRequest;
+  "TaskBringBackRequest": TaskBringBackRequest;
+  "RulesUndoRequest": RulesUndoRequest;
+  "RulesApplyRequest": RulesApplyRequest;
+  "TaskChangeAnswer": TaskChangeAnswer;
   "PurgeRequest": PurgeRequest;
   "TombstoneAnswer": TombstoneAnswer;
   "EntitiesQuery": EntitiesQuery;
@@ -4448,6 +4580,7 @@ export interface ReceivedTypes {
   "BlobAnswer": BlobAnswer;
   "PushRequest": PushRequest;
   "VaultPutBackRequest": VaultPutBackRequest;
+  "VaultUseRequest": VaultUseRequest;
   "VaultPutBackAnswer": VaultPutBackAnswer;
   "VaultForgetAnswer": VaultForgetAnswer;
   "VaultSaveRequest": VaultSaveRequest;
