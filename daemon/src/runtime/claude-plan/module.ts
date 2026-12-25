@@ -76,6 +76,12 @@ export interface ClaudePlanStatus {
    * plan-only login; an unproven one takes the native lane and the bot's next model instead.
    */
   billingSafe(profile: string): boolean;
+  /**
+   * Until when a reached plan limit of this sign-in holds it back (epoch ms), or null when it is not held. The planner
+   * reads it so that when only a held plan is set up — no other model to answer — the run still takes the runtime lane,
+   * whose held-path names the limit and its reset to the owner on every message, not only the first (LN-33).
+   */
+  planLimited(profile: string): number | null;
 }
 
 declare module '../../host.ts' {
@@ -442,6 +448,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
         installing: () => installing,
         lastError: () => lastError,
         billingSafe: (profile) => admit.billing(profile).planOnly,
+        planLimited: (profile) => breakers.limited(planProfile({ provider: subscriptionProvider, profile })),
         startInstall: () => {
           if (installing !== null) return; // one is already running (installs are serialized anyway)
           installing = 'starting';

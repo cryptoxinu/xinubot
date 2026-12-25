@@ -412,6 +412,74 @@ test('a reached plan limit is reported to the breaker, keyed by this sign-in wit
   assert.deepEqual(limits, [{ p: { provider: 'anthropic', profile: 'anthropic' }, resetsAt }]);
 });
 
+// LN-33: an HTTP 429 on the result — with no rate-limit frame at all — is a reached limit, not the native "credit used
+// up" with no way forward. It holds the sign-in and hands on to the next model.
+test('LN-33: an HTTP 429 result is a reached plan limit, held and handed on', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    onTurn: () => [resultOk({ is_error: true, api_error_status: 429 })],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', '429 is a limit');
+  assert.equal(d.error?.details?.['ownText'], true, 'told as a plan limit, not the native line');
+  assert.equal(limits.length, 1, 'the sign-in is held so the next model answers');
+});
+
+// LN-33: a `rate_limit` error carried on an assistant frame is a reached limit too, even when the result that follows
+// reports no HTTP status.
+test('LN-33: a rate_limit error on an assistant frame is a reached plan limit', async () => {
+  const limits: { provider: string; profile: string }[] = [];
+  const m = makeRuntime({
+    reportLimit: (p) => limits.push(p),
+    onTurn: () => [{ type: 'assistant', message: { content: [] }, error: 'rate_limit' }, resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'a rate_limit error is a limit');
+  assert.equal(d.error?.details?.['ownText'], true);
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
+// LN-33: a "rejected" frame with no result ever following must not hang until the long idle deadline; after a short
+// wait the turn ends as a limit so the next model answers promptly.
+test('LN-33: a "rejected" frame with no result ends as a limit after the short wait', async () => {
+  const limits: { resetsAt: number | undefined }[] = [];
+  const resetsAt = 1_800_000_100_000;
+  const m = makeRuntime({
+    reportLimit: (_, r) => limits.push({ resetsAt: r }),
+    onTurn: () => [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } }],
+  });
+  const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
+  const started = m.rt.start(spec);
+  const { ctx } = fakeRunContext({});
+  const w = fakeTurnInput({ ctx });
+  const ran = drain(m.rt.send(w.input));
+  await m.clock.advance(5_000);
+  const events = (await ran) as RuntimeEvent[];
+  await started.catch(() => undefined);
+  const d = done(events);
+  assert.equal(d.error?.code, 'provider_quota', 'the turn ends as a limit, not after the 90s idle');
+  assert.equal(d.error?.details?.['resetsAt'], resetsAt, 'the frame’s reset is kept');
+  assert.equal(limits.length, 1, 'the sign-in is held at the breaker');
+});
+
+// LN-33: a reached-limit frame that arrives BEFORE the first `init` frame must be kept, not dropped by readInit; it
+// ends the turn as a held limit so the next model answers.
+test('LN-33: a limit frame before init is kept, not dropped', async () => {
+  const limits: { resetsAt: number | undefined }[] = [];
+  const resetsAt = 1_800_000_100_000;
+  const m = makeRuntime({
+    reportLimit: (_, r) => limits.push({ resetsAt: r }),
+    preInit: [{ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt } }],
+    onTurn: () => [resultOk()],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_quota', 'the pre-init limit is honoured');
+  assert.equal(d.error?.details?.['ownText'], true);
+  assert.equal(d.error?.details?.['resetsAt'], resetsAt, 'the reset time from the pre-init frame is kept');
+  assert.equal(limits.length, 1, 'the sign-in is held');
+});
+
 // LN-21: a `credits_required` frame carries status `allowed`, not `rejected`, so only the dedicated branch ends the
 // turn. Without it the frame is ignored and the turn ends as a plain answer (RED). It must end as a plan limit, held
 // at the breaker, and told honestly as needing bought credits (LN-20), not the native "credit used up".
@@ -1071,13 +1139,15 @@ test('§5.6: a later frame that changes the tool list breaks the session', async
   );
 });
 
-test('§5.7: a session that never becomes ready is given up after the start-up deadline', async () => {
-  // No init frame ever arrives (init: null) and the child emits nothing at all, so readiness — which the real
-  // program signals with the init frame it sends after the first message (LN-2) — can only end by the deadline.
+test('LN-33: a session that never becomes ready holds the sign-in briefly and hands on to the next model', async () => {
+  // No init frame ever arrives (init: null) and the child emits nothing at all. A hung start must NOT end `unsupported`
+  // and be retried on the same silent child every start; it ends as a held plan limit, so the next model answers (LN-33).
+  const limits: { resetsAt: number | undefined }[] = [];
   const m = makeRuntime({
     onTurn: () => new Promise<SdkMessage[]>(() => undefined),
     init: null,
     startupMs: 10_000,
+    reportLimit: (_, resetsAt) => limits.push({ resetsAt }),
   });
   const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
   const started = m.rt.start(spec);
@@ -1089,17 +1159,28 @@ test('§5.7: a session that never becomes ready is given up after the start-up d
   await started.catch(() => undefined);
   const d = done(events);
   assert.equal(d.reason, 'error');
-  assert.equal(d.error?.code, 'unsupported');
-  assert.match(d.error?.message ?? '', /did not become ready/);
+  assert.equal(d.error?.code, 'provider_quota', 'a hung start is a held limit, not an unsupported build');
+  assert.equal(
+    d.error?.details?.['ownText'],
+    true,
+    'the plan-specific sentence is shown, not the native one',
+  );
+  assert.equal(limits.length, 1, 'the sign-in is held at the breaker');
+  assert.ok(
+    (limits[0]?.resetsAt ?? 0) > 0,
+    'with a brief hold so the plan is tried again, not asked each start',
+  );
 });
 
-test('LN-24: an initializationResult that never settles is given up after the start-up deadline', async () => {
-  // The login neither answers nor errors: initializationResult() hangs. Without the race in #openSession the turn
-  // would block forever; the start-up deadline must end it `unsupported`, and the child must be closed.
+test('LN-24/33: an initializationResult that never settles holds the sign-in and hands on, closing the child', async () => {
+  // The login neither answers nor errors: initializationResult() hangs. The start-up deadline ends it as a held plan
+  // limit (LN-33), the child is closed, and the owner message is left for the next model to pick up.
+  const limits: { resetsAt: number | undefined }[] = [];
   const m = makeRuntime({
     onTurn: () => [say('ok'), resultOk()],
     initHangs: true,
     startupMs: 10_000,
+    reportLimit: (_, resetsAt) => limits.push({ resetsAt }),
   });
   const spec = fakeSpec({ tools: m.executor, toolNames: TOOLS });
   const started = m.rt.start(spec);
@@ -1111,8 +1192,9 @@ test('LN-24: an initializationResult that never settles is given up after the st
   await started.catch(() => undefined);
   const d = done(events);
   assert.equal(d.reason, 'error');
-  assert.equal(d.error?.code, 'unsupported');
-  assert.match(d.error?.message ?? '', /did not become ready/);
+  assert.equal(d.error?.code, 'provider_quota');
+  assert.equal(d.error?.details?.['ownText'], true);
+  assert.equal(limits.length, 1, 'the sign-in is held so the next model answers');
   assert.equal(m.transport.sessions[0]?.closed, true, 'the hanging child was closed');
   assert.ok(!w.taken(), 'the owner message is not consumed, so it resurfaces next turn');
 });

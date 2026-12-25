@@ -258,22 +258,56 @@ export const withoutState = (e: Entry): Entry =>
  * The plan lane writes a turn's tool calls and their results into one assistant entry; the native lane keeps a call's
  * result in a user entry right behind the call that made it. When the native lane takes over a history the plan lane
  * wrote (a fallback to the next model, LN-29), move each assistant entry's tool results into a user entry right behind
- * it, so the native lane reads the calls as answered rather than as not started. Idempotent: a native-written assistant
- * entry holds no results, so it is left as it is.
+ * the entry that holds its OWN call — not merely behind the entry the result sat in — so a result that an approved send
+ * recorded in a later turn ("Sent it.") lands directly behind the call it answers, as a vendor requires. A call keeps
+ * exactly one result: a later real result replaces an earlier "still waiting" placeholder, so no call carries two. Only
+ * results the plan lane wrote into assistant entries move; results already in user entries (a native-written history)
+ * are left as they are, so the split is idempotent.
  */
 export function splitResults(entries: readonly Entry[]): Entry[] {
-  return entries.flatMap((e) => {
-    if (e.role !== 'assistant' || !has(e, 'result')) return [e];
-    const results = e.parts.filter((p) => p.kind === 'result');
-    const rest = e.parts.filter((p) => p.kind !== 'result');
-    const behind: Entry = {
-      role: 'user',
-      parts: results,
-      ...(e.at === undefined ? {} : { at: e.at }),
-      ...(e.run === undefined ? {} : { run: e.run }),
-    };
-    return rest.length === 0 ? [behind] : [{ ...e, parts: rest }, behind];
+  // The first assistant entry that holds each call, so a result lands directly behind its own call.
+  const callAt = new Map<string, number>();
+  entries.forEach((e, i) => {
+    if (e.role !== 'assistant') return;
+    for (const p of e.parts)
+      if (p.block.type === 'tool_call' && !callAt.has(p.block.id)) callAt.set(p.block.id, i);
   });
+  // Each call's result the plan lane wrote, deduped so a later result (the real one) replaces an earlier "still waiting"
+  // placeholder of the same id. A Map keeps the last seen, which is the real result (LN-29).
+  const kept = new Map<string, { part: Part; from: Entry }>();
+  for (const e of entries) {
+    if (e.role !== 'assistant') continue;
+    for (const p of e.parts)
+      if (p.kind === 'result' && p.block.type === 'tool_result')
+        kept.set(p.block.callId, { part: p, from: e });
+  }
+  if (kept.size === 0) return [...entries];
+  // Which results are emitted right after each original entry index: behind the entry holding the call, or — when no
+  // such call entry is found — behind the entry the result sat in, as the old split did.
+  const after = new Map<number, { part: Part; from: Entry }[]>();
+  for (const [callId, r] of kept) {
+    const at = callAt.get(callId) ?? entries.indexOf(r.from);
+    const here = after.get(at) ?? [];
+    here.push(r);
+    after.set(at, here);
+  }
+  const userBehind = (r: { part: Part; from: Entry }): Entry => ({
+    role: 'user',
+    parts: [r.part],
+    ...(r.from.at === undefined ? {} : { at: r.from.at }),
+    ...(r.from.run === undefined ? {} : { run: r.from.run }),
+  });
+  const out: Entry[] = [];
+  entries.forEach((e, i) => {
+    if (e.role === 'assistant' && has(e, 'result')) {
+      const rest = e.parts.filter((p) => p.kind !== 'result');
+      if (rest.length > 0) out.push({ ...e, parts: rest });
+    } else {
+      out.push(e);
+    }
+    for (const r of after.get(i) ?? []) out.push(userBehind(r));
+  });
+  return out;
 }
 
 /** Puts more of the user's side behind what is there: results and new words go out in one message. */

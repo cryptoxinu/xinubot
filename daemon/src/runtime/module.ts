@@ -103,7 +103,16 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
               { bot: run.bot, space: run.space, threadId: run.threadId, runId: run.id },
               policy,
             );
-            return resolved.outcome === 'ok' ? (resolved.now ?? null) : null;
+            if (resolved.outcome === 'ok') return resolved.now ?? null;
+            // No model resolves now. If the bot's own primary is a plan sign-in HELD at the breaker — and nothing else
+            // can answer — keep the run on the runtime lane so its held-path names the limit and its reset to the owner
+            // on this message too, not a bare "no model can be reached now" (LN-33). Any other reason the plan cannot run
+            // (space forbids, not signed) stays native.
+            const primary = h.optional('botModels')?.of(run.bot, run.space)?.primary ?? null;
+            const mc = h.optional('modelControl');
+            if (primary === null || mc === null || mc.runtimeOf(primary) === null) return null;
+            const held = h.optional('claudePlan')?.planLimited(primary.profile ?? primary.provider) ?? null;
+            return held !== null ? primary : null;
           },
         }),
       );

@@ -26,7 +26,11 @@ export function startupDeadline(
   let cancel: () => void = () => undefined;
   const promise = new Promise<never>((_, reject) => {
     const timer = clock.setTimer(ms, () =>
-      reject(new XinuError('unsupported', 'the runtime did not become ready in time')),
+      // `startTimeout` marks this as a hung start, not a lockdown failure: the runtime treats it as a brief limit and
+      // hands the turn to the owner's next model rather than retrying the same silent child every start (LN-33).
+      reject(
+        new XinuError('unsupported', 'the runtime did not become ready in time', { startTimeout: true }),
+      ),
     );
     cancel = (): void => timer.cancel();
   });
@@ -47,6 +51,17 @@ export async function readInit(
       const msg = step.value;
       if (msg.type === 'result')
         throw new XinuError('provider_error', 'the runtime produced a result before it was ready');
+      // A reached-limit frame can arrive before the first `init` frame; without this it would be dropped and the start
+      // would only end by the deadline (LN-33). Surface it as a limit the caller holds the sign-in on, carrying the
+      // reset when the frame gives one, so the next model answers.
+      if (msg.type === 'rate_limit_event') {
+        const info = msg.rate_limit_info;
+        if (info.status === 'rejected' || info.errorCode === 'credits_required')
+          throw new XinuError('unsupported', 'the plan limit was reached before the runtime became ready', {
+            planLimitFrame: true,
+            ...(info.resetsAt === undefined ? {} : { resetsAt: info.resetsAt }),
+          });
+      }
       if (msg.type === 'system' && msg.subtype === 'init') return msg;
     }
   } finally {

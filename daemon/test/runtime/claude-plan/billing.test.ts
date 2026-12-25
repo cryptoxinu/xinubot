@@ -21,6 +21,13 @@ import { withoutHost } from '../../support/without-host.ts';
 
 const ACCOUNT = 'acc_00000000000000000000000001';
 
+/** A billing statement as the owner signs it: it names the account it is about, so one login's statement cannot free
+ * another (LN-34). The tests pass the plan/overage words; `storeWith` names the account. */
+const naming = (billing: Json | undefined, account: string): Json | undefined =>
+  billing === undefined || typeof billing !== 'object' || Array.isArray(billing)
+    ? billing
+    : { ...billing, account };
+
 /** A store with one Anthropic provider account, and an optional signed `billing` statement on its Personal entry. */
 function storeWith(t: TestContext, billing: Json | undefined): OpenedStore {
   const root = mkdtempSync(join(tmpdir(), 'xinu-billing-'));
@@ -34,7 +41,12 @@ function storeWith(t: TestContext, billing: Json | undefined): OpenedStore {
       `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
        VALUES (?, 'personal', 'provider', 'Claude', 'ok', 0, 1, 1, 1, ?, 0)`,
     ).run([ACCOUNT, JSON.stringify({ provider: { slug: 'anthropic' } })]);
-    const value: Json = { slug: 'anthropic', kind: 'model', ...(billing === undefined ? {} : { billing }) };
+    const named = naming(billing, ACCOUNT);
+    const value: Json = {
+      slug: 'anthropic',
+      kind: 'model',
+      ...(named === undefined ? {} : { billing: named }),
+    };
     signed(tx, { kind: 'provider_entry', key: 'personal/anthropic', value, at: 0 });
   });
   // This is a unit test with no Xinu Host, so each signed rule counts by its signature alone (post-merge trust model).
@@ -62,7 +74,80 @@ test('billing.unsigned: no billing statement at all is unproven, so not plan-saf
   assert.deepEqual(signedBilling(() => store)(ACCOUNT), { planOnly: false, overageEnabled: false });
 });
 
-const PLAN_ONLY: Json = { slug: 'anthropic', kind: 'model', billing: { plan: true, overage: false } };
+const B = 'acc_00000000000000000000000002';
+
+/** A store holding several provider accounts and the signed provider entries named, for the two-login cases (LN-34). */
+function twoLogins(
+  t: TestContext,
+  accounts: { id: string; space: string }[],
+  entries: { key: string; billing: Json }[],
+): OpenedStore {
+  const root = mkdtempSync(join(tmpdir(), 'xinu-billing-two-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const redactor = new PatternRedactor();
+  const log = createLogger({ write: () => undefined, clock: systemClock, redactor });
+  const store = quickStore({ dir: openDataDir(root), clock: systemClock, redactor, log });
+  t.after(() => store.close());
+  store.tx((tx) => {
+    for (const a of accounts)
+      tx.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, ?, 'provider', 'Claude', 'ok', 0, 1, 1, 1, ?, 0)`,
+      ).run([a.id, a.space, JSON.stringify({ provider: { slug: 'anthropic' } })]);
+    for (const e of entries)
+      signed(tx, {
+        kind: 'provider_entry',
+        key: e.key,
+        value: { slug: 'anthropic', kind: 'model', billing: e.billing },
+        at: 0,
+      });
+  });
+  return withoutHost(store);
+}
+
+// LN-34: one signed statement must not cover every login of that vendor. A plan-only statement signed for the Personal
+// login must NOT make a second login in Work look plan-safe — else a login the owner never cleared could cost money.
+test('billing.cross_space: a plan-only statement in one space does not free a login in another (LN-34)', (t) => {
+  const store = twoLogins(
+    t,
+    [
+      { id: ACCOUNT, space: 'personal' },
+      { id: B, space: 'work' },
+    ],
+    [{ key: 'personal/anthropic', billing: { plan: true, overage: false, account: ACCOUNT } }],
+  );
+  assert.equal(signedBilling(() => store)(ACCOUNT).planOnly, true, 'the named Personal login is plan-safe');
+  assert.deepEqual(
+    signedBilling(() => store)(B),
+    { planOnly: false, overageEnabled: false },
+    'the unsigned Work login is NOT plan-safe, even though the vendor matches',
+  );
+});
+
+// LN-34: two logins of the vendor can stand in one space. The signed statement names the account it is about, so a
+// statement for one login does not free the other that shares the space-and-provider key.
+test('billing.same_space_named: a statement naming one login does not free the other in the same space (LN-34)', (t) => {
+  const store = twoLogins(
+    t,
+    [
+      { id: ACCOUNT, space: 'personal' },
+      { id: B, space: 'personal' },
+    ],
+    [{ key: 'personal/anthropic', billing: { plan: true, overage: false, account: ACCOUNT } }],
+  );
+  assert.equal(signedBilling(() => store)(ACCOUNT).planOnly, true, 'the named login is plan-safe');
+  assert.equal(
+    signedBilling(() => store)(B).planOnly,
+    false,
+    'the other login in the same space is NOT freed by a statement that names only the first',
+  );
+});
+
+const PLAN_ONLY: Json = {
+  slug: 'anthropic',
+  kind: 'model',
+  billing: { plan: true, overage: false, account: ACCOUNT },
+};
 
 // LN-23: a frame that reports paid use lapses the plan-only billing; the pause must stand until the owner signs a
 // plan-only statement ANEW. No timer ends it, and an unchanged old statement does not quietly let the plan run again.
