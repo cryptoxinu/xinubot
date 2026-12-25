@@ -99,7 +99,7 @@ final class ConnectionsUITests: DemoCase {
   /// A server that no list has: its address, what it is, and then what each of its tools may do.
   private func addsAServer() {
     begin(["XINU_OPEN": "connections"])
-    reach("service.mcp_address")
+    reach("service.mcp.address")
     comesToRest("address.words")
     tap("address.words")
     app.typeText("mcp.garden.example/mcp")

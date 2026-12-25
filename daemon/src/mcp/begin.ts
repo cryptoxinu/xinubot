@@ -12,6 +12,7 @@ import type { Folders } from '../tools/paths/folders.ts';
 import type { Http } from '../web/http.ts';
 import { type Place, checkPlace, definitionDigest, readConfig, slugOf } from './config.ts';
 import { type SignInFacts, discover } from './discovery.ts';
+import { ADDRESS, listedId } from './descriptors.ts';
 import { type Listed, knownOf } from './entry.ts';
 import type { PinnedCopies } from './pinned-copy.ts';
 import { connectionReason } from './reach.ts';
@@ -123,7 +124,7 @@ export async function begin(
       ...(listed === null ? {} : { entry: knownOf(listed) }),
     };
     return {
-      service: listed?.entry.id ?? 'mcp_address',
+      service: listed === null ? ADDRESS : listedId(listed.entry.id),
       label,
       config: row as unknown as JsonObject,
       made(t, a) {

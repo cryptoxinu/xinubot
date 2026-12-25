@@ -44,7 +44,7 @@ async function lab(t: TestContext, o: { days?: number; more?: Partial<DirectoryE
     },
   ];
   x.hub.directory(() => list);
-  const add = () => x.add('example_tasks', { space: 'work' });
+  const add = () => x.add('mcp.example_tasks', { space: 'work' });
   const values = (sheet: { items: { key: string; value: JsonObject }[] } | null) =>
     Object.fromEntries((sheet?.items ?? []).map((i) => [i.key.split(':')[2] ?? 'server', i.value]));
   const signIn = async (id: string): Promise<void> => {
@@ -138,15 +138,14 @@ test('entry.gone: a service that left our list works as it was signed, says so, 
   const { id } = await add();
   await signIn(id);
   await x.sign(id);
+  const offered = async () => (await x.list()).services.map((v) => v.id);
+  assert.ok((await offered()).includes('mcp.example_tasks'));
   const before = JSON.stringify(x.mcp(id).entry);
   drop();
   await x.restart();
   await x.rest();
   assert.match((await x.view(id)).label, /no longer in the list/);
-  assert.equal(
-    (await x.list()).services.some((v) => v.id === 'example_tasks'),
-    false,
-  );
+  assert.equal((await offered()).includes('mcp.example_tasks'), false);
   await assert.rejects(add());
   assert.match(words(await x.call(await x.atWork(), 'mcp:example-tasks:find_tasks', { q: 'a' })), /is done/);
   assert.equal(JSON.stringify(x.mcp(id).entry), before);

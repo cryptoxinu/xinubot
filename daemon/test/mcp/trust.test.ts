@@ -473,7 +473,7 @@ test('no_model_admin: no tool adds, signs, switches on or signs in, and none can
   const x = await mcpStart(t);
   const s = fakeServer(x.web);
   const { id } = await x.put({ url: s.url });
-  for (const name of ['mcp:tasks', 'mcp:tasks:sign', 'mcp', 'connections', 'mcp_address', `mcp:${id}`])
+  for (const name of ['mcp:tasks', 'mcp:tasks:sign', 'mcp', 'connections', 'mcp.address', `mcp:${id}`])
     for (const op of ['call', 'add', 'confirm', 'enable', 'sign_in']) {
       const v = await x.atWork({ thread: x.thread() });
       assert.equal((await x.call(v, name, { url: s.url }, op)).isError, true, `${name}.${op}`);
@@ -481,7 +481,7 @@ test('no_model_admin: no tool adds, signs, switches on or signs in, and none can
     }
   const w = await x.atWork({ thread: x.thread() });
   const found = words(await x.search(w, 'add connect install a server connector sign in'));
-  assert.doesNotMatch(found, /mcp_address|"name":"mcp/);
+  assert.doesNotMatch(found, /mcp.address|"name":"mcp/);
   assert.equal(s.messages.length, 0);
   assert.notEqual(await x.sheet(id), null);
 });

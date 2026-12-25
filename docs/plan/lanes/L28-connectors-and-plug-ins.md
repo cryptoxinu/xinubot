@@ -147,8 +147,8 @@ type TrustItem = { id: string; text: string; state: 'can_enable' | 'needs_contai
 
 An action has subject `{kind: 'account', account}`, the canonical arguments as payload, the account's `binding`, and as
 target an `McpTarget`: account, server, issuer, resource with its path, tool and `toolDigest`; issuer and resource are
-empty for a local server. **Descriptor** registered with L36a: `mcp_address` ("Add by address"), `accountKind: mcp`,
-`route: 'mcp'`; each row says by itself whether it wants a sign-in, a key or neither. The hub gives every
+empty for a local server. **Descriptor** registered with L36a: `mcp.address` ("Add by address"), `accountKind: mcp`,
+`route: 'mcp'`; a service of L36b's list is offered as `mcp.<id of its entry>`, while the row keeps the bare id; each row says by itself whether it wants a sign-in, a key or neither. The hub gives every
 descriptor of kind `mcp`, L36b's too, its `oauth`, `identity`, `proof` (the name of the account, else the server and its
 number of tools) and `health` (one tool list; for a local server the digest check). No tool installs, enables,
 configures, updates or signs in. **Module** (R-101): `{ name: 'mcp', core: false }`. It provides `mcpHub`, gives the

@@ -4,7 +4,7 @@ import { SPACES } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Bundles } from './bundle.ts';
-import type { Calls } from './calls.ts';
+import { type Calls, during } from './calls.ts';
 import { mayPush, settleCards } from './cards.ts';
 import { type Guides, openGuide } from './guides.ts';
 import type { Health } from './health.ts';
@@ -39,6 +39,7 @@ import type {
   Credentials,
   GuideAnswer,
   OAuthStart,
+  Proof,
   Redirect,
   SignInAnswer,
   Use,
@@ -104,10 +105,8 @@ export class Connections {
       if (a === null || a.space !== space) throw new XinuError('not_found', 'there is no such account');
       return [...new Set([a.id, rootOf(r, a).id])];
     });
-    const work = async (s: AbortSignal): Promise<T> => {
-      const c = await this.#o.access.credentials(accountId);
-      return fn({ ...c, token: () => unlessEnded(s, c.token()) }, s);
-    };
+    const work = async (s: AbortSignal): Promise<T> =>
+      fn(during(s, await this.#o.access.credentials(accountId)), s);
     return this.#o.calls.run(ids, work, signal);
   }
   /** A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person. */
@@ -327,16 +326,27 @@ export class Connections {
     if (stateOf(root).inForce === 0)
       throw new ConnectionError(d?.signIn === 'key' ? 'key_missing' : 'expired');
     if (a.paused || root.paused) throw new XinuError('paused', 'the owner has paused this account');
-    const reason = await this.#o.health.look(a.id);
-    if (reason !== null) throw new ConnectionError(reason);
-    return { status: 'connected', ...(await this.#proof(a)) };
+    try {
+      const reason = await this.#o.health.look(a.id);
+      if (reason !== null) throw new ConnectionError(reason);
+      return { status: 'connected', ...(await this.#proof(a)) };
+    } catch (e) {
+      // What a pause has ended says nothing of the service.
+      const now = this.#p.store().readTx((r) => [findRow(r, a.id), findRow(r, root.id)]);
+      if (now.some((x) => x?.paused === true))
+        throw new XinuError('paused', 'the owner has paused this account');
+      throw e;
+    }
   }
-  async #proof(a: Account): Promise<{ proof?: { account: string; item: string } }> {
+  async #proof(a: Account): Promise<{ proof?: Proof }> {
     const rows = this.#p.store().readTx((r) => (isRoot(a) ? [a, ...partRows(r, a.id)] : [a]));
     const of = rows.find((x) => suiteOf(stateOf(x).service) === undefined && x.state === 'ok' && !x.paused);
     const d = of === undefined ? null : await descriptorOf(of);
     if (of === undefined || d === null) return {};
-    return { proof: await this.#o.flow.proofOf(d, of, await this.#o.access.credentials(of.id)) };
+    const { access, calls, flow } = this.#o;
+    const work = async (s: AbortSignal): Promise<Proof> =>
+      flow.proofOf(d, of, during(s, await access.credentials(of.id)));
+    return { proof: await calls.run([of.id, a.id], work) };
   }
 
   /** One value that the owner typed, for a guide or as a key. It waits under `entered` until it is tried. */
@@ -422,17 +432,6 @@ export class Connections {
   }
 }
 const KEY = { name: 'key' };
-
-/** A renewal goes on after a pause and keeps what it got, but nobody who was ended waits for it. */
-function unlessEnded<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const end = (): void => reject(new XinuError('paused', 'what used this account was ended'));
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', end));
-    if (signal.aborted) end();
-    else signal.addEventListener('abort', end);
-  });
-}
-
 function checkSpace(space: string): void {
   if (!SPACES.some((s) => s === space))
     throw new XinuError('invalid_argument', 'there is no such space', { field: 'space' });

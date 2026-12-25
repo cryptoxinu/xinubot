@@ -22,7 +22,7 @@ import type { DeferredSource, FoundTool, Tool, ToolContext } from '../tools/type
 import type { Http } from '../web/http.ts';
 import { type Beginning, begin } from './begin.ts';
 import { LONGEST_MS, type McpCalls } from './calls.ts';
-import { type HubPart, addressDescriptor, listedDescriptor } from './descriptors.ts';
+import { type HubPart, addressDescriptor, listedDescriptor, listedId } from './descriptors.ts';
 import { discover } from './discovery.ts';
 import type { Listed } from './entry.ts';
 import type { Lists } from './lists.ts';
@@ -175,7 +175,7 @@ export class McpHub implements DeferredSource, HubPart {
     const settle = (t: Tx, s: Server): void => void this.#p.sheets.settle(t, s);
     const p = { ...this.#p, settle };
     if (definition !== null) return begin(p, definition, q, this.#end.signal);
-    const listed = this.#listed().find((l) => l.entry.id === q.service);
+    const listed = this.#listed().find((l) => listedId(l.entry.id) === q.service);
     if (listed === undefined)
       throw new XinuError('invalid_argument', 'this needs the address of a server', { field: 'definition' });
     const given = { mcpServers: { [listed.entry.id]: listed.server } };

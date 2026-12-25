@@ -105,7 +105,7 @@ test('add.who: of a program that we cannot help to its key the sheet says how it
 test('add: the row of a server says itself what it wants of the owner, for it is in no list', async (t) => {
   const x = await mcpStart(t);
   const { services } = await x.list();
-  const byAddress = services.filter((v) => v.id.startsWith('mcp_address'));
+  const byAddress = services.filter((v) => v.id.startsWith('mcp.address'));
   assert.deepEqual(
     byAddress.map((v) => v.name),
     ['Add by address'],

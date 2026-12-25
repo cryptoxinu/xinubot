@@ -29,7 +29,7 @@ export function ownerOf(d: WholeDaemon) {
       return ((await phone.call('GET', '/accounts')) as unknown as { accounts: ConnectionView[] }).accounts;
     },
     async add(definition: JsonObject, more: JsonObject = {}): Promise<ConnectionView> {
-      const body = { service: 'mcp_address', space: 'personal', definition, ...more };
+      const body = { service: 'mcp.address', space: 'personal', definition, ...more };
       const said = (await phone.change('POST', '/accounts', body)) as unknown as {
         accounts: ConnectionView[];
       };

@@ -129,7 +129,7 @@ test('always.settings: what would change nothing is not signed: only a tool that
   // The page of the connector promises what is so.
   const { services } = await x.list();
   assert.match(
-    services.find((s) => s.id === 'mcp_address')?.can?.asks.join() ?? '',
+    services.find((s) => s.id === 'mcp.address')?.can?.asks.join() ?? '',
     /unless you said "Always"/,
   );
 });

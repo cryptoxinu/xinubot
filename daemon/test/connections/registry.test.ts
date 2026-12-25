@@ -2,12 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { connectionsModule } from '../../src/connections/module.ts';
 import {
+  descriptorNamed,
   faultsOf,
   guardNames,
   refuseOrphans,
   registerConnection,
+  registerConnectionSource,
   registerSuite,
 } from '../../src/connections/registry.ts';
+import { consentAddress } from '../../src/connections/oauth.ts';
 import { googleSuite } from '../../src/connections/suites/google.ts';
 import type { ConnectionDescriptor } from '../../src/connections/types.ts';
 import { Tools } from '../../src/tools/registry.ts';
@@ -64,10 +67,86 @@ test('registry.complete: a descriptor without one of its parts is found', (t) =>
       assert.deepEqual(faultsOf().faults, [
         'lame has no proof',
         'lame has no oauth',
+        'lame has no granted',
         'lame has no removeBy',
         'lame has no guide nowhere',
       ]);
     });
+});
+
+test('registry.sources: what a source offers never leads to a service that is built in', async (t) => {
+  const of = (id: string, more: Partial<ConnectionDescriptor> = {}): ConnectionDescriptor => ({
+    ...bare,
+    ...{ id, name: `The other ${id}`, ...more },
+  });
+  const x = await connectionsStart(t, {
+    more: () =>
+      registerConnectionSource('mcp', {
+        list: () => [
+          ...[of('slack'), of('google'), of('models', { group: 'models' }), of('mcp.Bad name')],
+          ...[of('mcp.maker', { group: 'models' }), of('mcp.wiki'), of('mcp.wiki', { name: 'A second' })],
+        ],
+        get: () => null,
+      }),
+  });
+  const { services } = await x.list();
+  const ids = services.map((s) => s.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.deepEqual(
+    services.filter((s) => s.name.startsWith('The other') || s.name === 'A second').map((s) => s.id),
+    ['mcp.wiki'],
+  );
+  assert.equal(descriptorNamed('slack')?.name, 'Slack');
+  assert.equal(descriptorNamed('google'), undefined);
+  assert.equal(descriptorNamed('mcp.maker'), undefined);
+  assert.deepEqual(faultsOf().faults, [
+    ...['slack', 'google', 'models', 'mcp.Bad name'].map((id) => `mcp offers ${id}, which is not mcp.<name>`),
+    ...['mcp offers mcp.maker as a maker of models', 'mcp offers mcp.wiki twice'],
+  ]);
+  // Without a name of its own it is not even begun.
+  await assert.rejects(x.add('mcp.maker'), missing);
+});
+
+test('registry.built_in: two services with the same id stop the start', async (t) => {
+  const f = fakeStart(t);
+  await f.start([
+    fakeModule('some', {
+      wire() {
+        registerConnection(bare);
+        assert.throws(() => registerConnection({ ...bare, name: 'Another' }));
+        assert.throws(() => registerConnection({ ...bare, id: 'mcp.plain' }));
+      },
+    }),
+  ]);
+});
+
+test('registry.extra: a descriptor cannot replace what the sign-in itself says in the address', async (t) => {
+  const f = fakeStart(t);
+  const extra = { ...{ scope: 'everything', state: 'x', prompt: 'consent' }, code_challenge_method: 'plain' };
+  const q = { endpoints: { authorize: 'https://a.example/', token: 'https://a.example/t' }, extra };
+  const oauth = { signIn: 'oauth', redirect: 'loopback' } as const;
+  await f.start([
+    fakeModule('some', {
+      wire() {
+        const granted = (): Promise<'yes'> => Promise.resolve('yes');
+        const other = { ...q, scopeParam: 'user_scope', extra: { user_scope: 'everything' } };
+        registerConnection({ ...bare, ...oauth, granted, oauth: () => q });
+        registerConnection({ ...bare, ...oauth, id: 'by_other_name', granted, oauth: () => other });
+      },
+    }),
+  ]);
+  assert.deepEqual(faultsOf().faults, [
+    'plain takes over scope, state, code_challenge_method in the address of the consent',
+    'by_other_name takes over user_scope in the address of the consent',
+  ]);
+  const c = { id: 'program', endpoints: q.endpoints };
+  const o = { redirect: 'http://127.0.0.1:49391', state: 'ours', verifier: 'v' };
+  const said = (scopes: string[]): Record<string, string> =>
+    Object.fromEntries(new URL(consentAddress(c, { ...q, scopes }, o)).searchParams);
+  const { scope, state, prompt, code_challenge_method: method } = said(['read']);
+  assert.deepEqual([scope, state, prompt, method], ['read', 'ours', 'consent', 'S256']);
+  // Also when nothing is asked for.
+  assert.equal(said([])['scope'], undefined);
 });
 
 test('registry.orphan_part: a part without its suite, and a suite without a part, stop the start', async (t) => {

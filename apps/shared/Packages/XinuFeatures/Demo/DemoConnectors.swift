@@ -94,7 +94,7 @@
 
   extension DemoConnections {
     static let address = ServiceView(
-      id: "mcp_address", name: "Add by address", aliases: ["mcp"], group: "other", route: "mcp",
+      id: "mcp.address", name: "Add by address", aliases: ["mcp"], group: "other", route: "mcp",
       setup: .none, available: true, signIn: .oauth, redirect: .loopback, can: toolsCan)
     private static let toolsCan = ConnectionCan(
       reads: ["what its tools bring"],
@@ -124,12 +124,12 @@
       waiting: ProposalId? = nil, change: (inout ConnectionView) -> Void = { _ in }
     ) -> ConnectionView {
       var row = ConnectionView(
-        id: id, service: "mcp_address", space: space, label: label, rev: 1, words: .notFinished,
+        id: id, service: "mcp.address", space: space, label: label, rev: 1, words: .notFinished,
         paused: false, next: .signature, pendingId: waiting, deadlines: [], bots: ["poppy"],
         can: toolsCan)
       row.settings = thing
       row.own = ServiceView(
-        id: "mcp_address", name: label, aliases: [], group: "other", route: "mcp", setup: .none,
+        id: "mcp.address", name: label, aliases: [], group: "other", route: "mcp", setup: .none,
         available: true, signIn: ServiceView.SignIn.none, can: toolsCan)
       change(&row)
       return row

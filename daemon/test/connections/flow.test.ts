@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { slackRequest } from '../../src/connections/guides/slack.ts';
+import { registerConnection } from '../../src/connections/registry.ts';
 import { GOOGLE_CLIENT, connectionsStart, over, refused } from '../support/connections-start.ts';
 import { alex, sam, samAtWork } from '../support/fake-auth/profiles.ts';
 import type { Person } from '../support/fake-auth/server.ts';
@@ -328,4 +330,36 @@ test('flow.two_devices: the later start wins, the first finish wins, and the oth
   assert.ok(x.events('connection.changed').length > before);
   assert.equal(v.on, 'A device');
   assert.equal((await x.list(mac)).accounts[0]?.on, undefined);
+});
+
+test('flow.more_access: a service that stands alone is asked what it gave, and writing is never taken for granted', async (t) => {
+  const x = await connectionsStart(t, {
+    more: () =>
+      // One that forgot to look: `check:descriptors` names it, and here it can read and no more.
+      registerConnection({
+        ...{ id: 'silent', name: 'Silent', group: 'other', accountKind: 'mcp', route: 'built_in' },
+        ...{ signIn: 'oauth', redirect: 'loopback', registration: 'slack' },
+        ...{ can: { reads: ['your notes'], asks: [] } },
+        oauth: () => slackRequest(['channels:history']),
+        proof: () => Promise.resolve({ account: 'x', item: 'x' }),
+        health: () => Promise.resolve(null),
+      }),
+  });
+  const at = x.auth.slack;
+  const useOf = (id: string): unknown =>
+    (JSON.parse(String(x.row(id)['config'])) as { connection: { use?: string } }).connection.use;
+  const signIn = async (id: string, use: string, untick: string[] = []) => {
+    const { url } = await x.open(id, { use });
+    return x.finish(id, at.consent(url, { as: sam, untick }));
+  };
+  const v = await x.connect('slack', at, sam);
+  await assert.rejects(signIn(v.id, 'read_write', ['chat:write']), refused('more_access_needed'));
+  assert.equal(useOf(v.id), undefined);
+  assert.equal((await signIn(v.id, 'read_write')).status, 'connected');
+  assert.equal(useOf(v.id), 'read_write');
+
+  const { id } = await x.add('silent');
+  await x.setUp(id, { client_id: '1111.2222' });
+  await assert.rejects(signIn(id, 'read_write'), refused('more_access_needed'));
+  assert.equal((await signIn(id, 'read')).status, 'connected');
 });

@@ -17,7 +17,7 @@ struct AddByAddress: View {
   @State private var inside = ""
 
   /// The service of the list that opens this page.
-  static let service = "mcp_address"
+  static let service = "mcp.address"
 
   var body: some View {
     let given = GivenServer(words)

@@ -1,7 +1,7 @@
 import { putNotice } from '../engine/health.ts';
 import { isPaused } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
-import type { Calls } from './calls.ts';
+import { type Calls, during } from './calls.ts';
 import { settleCards } from './cards.ts';
 import { plain } from './identity.ts';
 import { reasonOf } from './oauth.ts';
@@ -31,7 +31,7 @@ const AGAIN_MS = [1, 5, 15].map((m) => m * MINUTE);
 const TRIES = AGAIN_MS.length + 4;
 /** An account that no poll has touched for so long is looked at. */
 const QUIET_MS = 6 * 60 * MINUTE;
-/** A token that is refused so soon after its renewal does not become better by another one. */
+/** Of a token that is refused so soon after a renewal nobody knows whether it was the new one. */
 const FRESH_MS = MINUTE;
 
 /** How a connection is, and what follows from it. A connector says only what it met (rule 19). */
@@ -44,11 +44,20 @@ export class Health {
   onStopped: (t: Tx, id: string) => void = () => undefined;
   readonly #renewed = new Map<string, number>();
   readonly #catching = new Set<string>();
+  readonly #looking = new Set<string>();
   #stopped = false;
 
   constructor(p: Parts, access: Access, calls: Calls) {
     [this.#p, this.#access, this.#calls] = [p, access, calls];
-    access.onFailed = (id, reason) => this.#met(id, reason);
+    access.onFailed = (id, reason, slot) => {
+      if (!this.#stopped && !this.#isOld(id, slot)) this.#met(id, reason);
+    };
+  }
+
+  /** The owner has signed in again since: what was met with the access before says nothing of this one. */
+  #isOld(id: string, slot: number | undefined): boolean {
+    const a = this.#p.store().readTx((r) => findRow(r, id));
+    return slot !== undefined && a !== null && stateOf(a).inForce !== slot;
   }
 
   stop(): void {
@@ -70,11 +79,21 @@ export class Health {
     const { a, root } = row;
     if (reason !== 'expired' && reason !== 'revoked') return this.#met(a.id, reason);
     const at = this.#renewed.get(root.id);
-    if (at !== undefined && this.#p.clock.elapsed() - at < FRESH_MS) return this.#met(root.id, reason);
+    // It may have been refused with the token before that one, so the service is asked, and the report not believed.
+    if (at !== undefined && this.#p.clock.elapsed() - at < FRESH_MS) return this.#lookOnce(root.id);
     this.#access.renew(root.id).then(
       () => void this.#renewed.set(root.id, this.#p.clock.elapsed()),
       () => undefined,
     );
+  }
+
+  /** However many parts report the same at once, the service is asked once. */
+  #lookOnce(id: string): void {
+    if (this.#stopped || this.#looking.has(id)) return;
+    this.#looking.add(id);
+    this.look(id)
+      .catch((e: unknown) => this.#p.log().error('connections.look', e, { account: id }))
+      .finally(() => this.#looking.delete(id));
   }
 
   #met(id: string, reason: ConnectionReason): void {
@@ -149,7 +168,7 @@ export class Health {
     });
     if (a.paused || root.paused || a.state === 'removing' || root.state === 'removing') return null;
     const stamp = stampOf(a.id === root.id ? [a] : [a, root]);
-    const met = await this.#calls.run([a.id, root.id], () => this.#ask(a, root));
+    const met = await this.#calls.run([a.id, root.id], (s) => this.#ask(a, root, s));
     if (met.reason !== null) {
       const holds = p.store().readTx((r) => stillHolds(r, stamp));
       if (holds && met.reason === 'server_unreachable') this.#again(id);
@@ -173,31 +192,55 @@ export class Health {
     return null;
   }
 
-  async #ask(a: Account, root: Account): Promise<{ reason: ConnectionReason | null; shown?: string }> {
+  async #ask(
+    a: Account,
+    root: Account,
+    signal: AbortSignal,
+  ): Promise<{ reason: ConnectionReason | null; shown?: string }> {
+    const credentials = async (): Promise<Credentials> =>
+      during(signal, await this.#access.credentials(a.id, true));
     try {
-      const c = await this.#access.credentials(a.id, true);
-      let reason = await this.#healthOf(a, root, c);
+      const c = await credentials();
+      let reason = await this.#healthOf(a, root, c, signal);
       if (reason === 'expired') {
         await this.#access.renew(root.id);
-        reason = await this.#healthOf(a, root, await this.#access.credentials(a.id, true));
+        reason = await this.#healthOf(a, root, await credentials(), signal);
       }
       if (reason !== null) return { reason };
       const shown = (await this.identityOf(root, c))?.shown;
       return { reason, ...(shown === undefined ? {} : { shown: plain(shown) }) };
     } catch (e) {
       const reason = reasonOf(e);
-      if (reason === null) this.#p.log().error('connections.health', e, { account: a.id });
+      if (reason === null && !signal.aborted) this.#p.log().error('connections.health', e, { account: a.id });
       return { reason: reason ?? 'server_unreachable' };
     }
   }
-  async #healthOf(a: Account, root: Account, c: Credentials): Promise<ConnectionReason | null> {
-    // The health of a suite is that of its parts.
-    const parts = a.id !== root.id ? [] : this.#p.store().readTx((r) => partRows(r, a.id));
-    const of =
-      suiteOf(stateOf(a).service) === undefined ? [a] : parts.filter((x) => !x.paused && isCovered(x, root));
-    for (const x of of) {
+  async #healthOf(
+    a: Account,
+    root: Account,
+    c: Credentials,
+    signal: AbortSignal,
+  ): Promise<ConnectionReason | null> {
+    const one = async (x: Account, with_: Credentials): Promise<ConnectionReason | null> => {
       const d = await descriptorOf(x);
-      const reason = d === null ? 'not_supported' : await d.health(x, c);
+      return d === null ? 'not_supported' : d.health(x, with_);
+    };
+    if (suiteOf(stateOf(a).service) === undefined) return one(a, c);
+    // The health of a suite is that of its parts. One that is paused meanwhile is not asked, and its answer is nobody's.
+    for (const { id } of this.#p.store().readTx((r) => partRows(r, a.id))) {
+      const x = this.#p.store().readTx((r) => findRow(r, id));
+      if (x === null || x.paused || !isCovered(x, root)) continue;
+      const ask = async (s: AbortSignal): Promise<ConnectionReason | null> => {
+        const isAlone = (): boolean => s.aborted && !signal.aborted;
+        try {
+          const met = await one(x, during(s, c));
+          return isAlone() ? null : met;
+        } catch (e) {
+          if (isAlone()) return null;
+          throw e;
+        }
+      };
+      const reason = await this.#calls.run([id], ask, signal);
       if (reason !== null) return reason;
     }
     return null;

@@ -224,7 +224,7 @@
       _ state: inout State, _ body: JSONObject, _ text: (String) -> String?
     ) throws -> (any Encodable, AccountId?) {
       if let reason = state.guardReason { throw refusal(reason) }
-      if text("service") == "mcp_address" { return try addServer(&state, body, text) }
+      if text("service") == "mcp.address" { return try addServer(&state, body, text) }
       guard
         let service = state.services.first(where: {
           $0.id == text("service") || $0.parts?.contains { $0.id == text("service") } == true

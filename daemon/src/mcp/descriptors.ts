@@ -55,6 +55,8 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
       const who = personOf(c.claims());
       return { account: who?.shown ?? a.label, item: `${String(n)} ${n === 1 ? 'tool' : 'tools'}` };
     },
+    // The list of tools is the proof, and what each of them may do is decided by the policy, tool by tool.
+    granted: () => Promise.resolve('yes'),
     identity(a, c): Promise<Identity | null> {
       const [s, who] = [serverOf(a), personOf(c.claims())];
       if (s === null || who === null) return Promise.resolve(null);
@@ -98,15 +100,19 @@ function personOf(claims: JsonObject | null): Pick<Identity, 'principal' | 'tena
   return { principal: sub, tenant: iss, shown: shown ?? 'The person who signed in' };
 }
 
+/** The ids of a source begin with its kind, so that none of them can be taken for a service of ours. */
+export const ADDRESS = 'mcp.address';
+export const listedId = (entry: string): string => `mcp.${entry}`;
+
 /** How a server that nobody knows is offered. Its row says by itself whether it wants a sign-in, a key or neither. */
 export const addressDescriptor = (hub: HubPart): ConnectionDescriptor => ({
-  ...{ ...common(hub), id: 'mcp_address', name: 'Add by address' },
+  ...{ ...common(hub), id: ADDRESS, name: 'Add by address' },
   aliases: ['mcp', 'connector', 'server', 'add by address'],
   ...{ signIn: 'oauth', redirect: 'loopback', oauth: () => ({}), removeBy: REMOVE_BY },
 });
 /** A service of our own list, as the page offers it. What becomes a row of it is looked at first (`McpHub.begin`). */
 export const listedDescriptor = (hub: HubPart, l: Listed): ConnectionDescriptor => ({
-  ...{ ...common(hub), id: l.entry.id, name: l.entry.name, group: l.group, signIn: l.signIn },
+  ...{ ...common(hub), id: listedId(l.entry.id), name: l.entry.name, group: l.group, signIn: l.signIn },
   removeBy: REMOVE_BY,
   ...(l.signIn === 'oauth' ? { redirect: 'loopback' as const, oauth: () => ({}) } : { entries: [] }),
   ...(l.aliases === undefined ? {} : { aliases: l.aliases }),

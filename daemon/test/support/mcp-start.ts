@@ -107,7 +107,7 @@ export async function mcpStart(t: TestContext, o: { wire?: (h: Host) => void } =
     async put(config: JsonObject, w: { name?: string; more?: JsonObject; folder?: JsonObject } = {}) {
       const { name = 'tasks', more = {}, folder } = w;
       const definition = { mcpServers: { [name]: config }, ...(folder === undefined ? {} : { folder }) };
-      const view = await c.add('mcp_address', { space: 'work', definition, ...more });
+      const view = await c.add('mcp.address', { space: 'work', definition, ...more });
       await x.rest();
       return view;
     },

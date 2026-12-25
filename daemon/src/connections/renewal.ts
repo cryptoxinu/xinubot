@@ -80,8 +80,8 @@ export class Access {
   readonly #renewals = new Map<string, Promise<Renewed>>();
   readonly #unsaved = new Map<string, Unsaved>();
   readonly #addresses = new Map<string, { authorize: string; token: string; register?: string }>();
-  /** Told of a renewal that failed. */
-  onFailed: (rootId: string, reason: ConnectionReason) => void = () => undefined;
+  /** Told of a renewal that failed, and of which slot it was, if it came so far. */
+  onFailed: (rootId: string, reason: ConnectionReason, slot: number | undefined) => void = () => undefined;
 
   constructor(p: Parts) {
     this.#p = p;
@@ -183,22 +183,24 @@ export class Access {
   renew(rootId: string): Promise<Renewed> {
     const known = this.#renewals.get(rootId);
     if (known !== undefined) return known;
-    const run = this.#renew(rootId).finally(() => this.#renewals.delete(rootId));
+    let slot: number | undefined;
+    const run = this.#renew(rootId, (n) => (slot = n)).finally(() => this.#renewals.delete(rootId));
     this.#renewals.set(rootId, run);
     run.catch((e: unknown) => {
       const reason = reasonOf(e);
       if (reason === null) this.#p.log().error('connections.renewal', e, { account: rootId });
-      this.onFailed(rootId, reason ?? 'server_unreachable');
+      this.onFailed(rootId, reason ?? 'server_unreachable', slot);
     });
     return run;
   }
 
-  async #renew(rootId: string): Promise<Renewed> {
+  async #renew(rootId: string, begins: (slot: number) => void): Promise<Renewed> {
     const p = this.#p;
     // Nothing is renewed from a token that only this process knows.
     await this.#save(rootId);
     const root = p.store().readTx((r) => rowOf(r, rootId));
     const { inForce } = stateOf(root);
+    begins(inForce);
     const bundle = await p.bundles.read(rootId);
     const last = bundle.slots[inForce]?.tokens;
     if (last === undefined) throw new ConnectionError('expired');
