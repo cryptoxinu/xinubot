@@ -186,13 +186,13 @@ struct Sidebar: View {
   /// The words give way to the marks. The number stays.
   private var foot: some View {
     ViewThatFits(in: .horizontal) {
-      foot(isShort: false)
-      foot(isShort: true)
+      marks(isShort: false)
+      marks(isShort: true)
     }
     .padding(.horizontal, Space.m).padding(.top, Space.ten).padding(.bottom, Space.m)
   }
 
-  private func foot(isShort: Bool) -> some View {
+  private func marks(isShort: Bool) -> some View {
     HStack(spacing: Space.xs) {
       if model.needsCount > 0 {
         NeedPill(
