@@ -6737,6 +6737,28 @@ Settled:
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
 
+**R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of
+the environment of another program with the rules of the shell (LK-10). Measured on macOS 27.3 (26C62, Apple silicon):
+
+1. The system answers `KERN_PROCARGS2` when either of two rules allows it: `sysctl-read` under the name `kern.proc…`,
+   or `process-info*` for the process. `(deny default)` says nothing of `process-info`, so a profile that does not name
+   it allows it. `(target others)` leaves out the caller's own process group. Both must be refused, the second without a
+   filter, and then `(target same-sandbox)` allowed: that is one start of one sandbox, not all with the same rules.
+2. Every profile of ours has these three lines, after `sysctl-read` is allowed. A list of the exact names of the sysctls
+   does not replace the prefix.
+3. Signing does not replace them. The hardened runtime hides nothing. The flag `restrict` hides the environment and not
+   the arguments, and only programs of ours could carry it.
+4. An account of its own for each installation (R-260) keeps the programs of other accounts out, the owner's and those of
+   another installation: Apple's published kernel refuses across accounts. That is read there and not measured, so L71
+   proves it with two accounts on the host. Until the installation has its own account nothing but the rules holds.
+   Within an account the rules are the only wall, and a program that runs there without a sandbox of ours reads its
+   neighbours. So no secret is ever an argument, and a secret in an environment is one that every unsandboxed program of
+   the account may know.
+5. What stays open inside the sandbox: the signing name and the entitlements of a process whose number is guessed
+   (`csops`), for which there is no rule.
+
+Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
+
 **R-537. A state is of now only with the word of the house for it.** The audit of L92i found three ways in which
 "Locked" stood on a screen while the door was open: an answer that came late, a link that broke for a moment, and a
 lock that said yes and did nothing. Each was right in the order in which it arrived. Settled:
