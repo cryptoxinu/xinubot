@@ -16,6 +16,8 @@ public enum Place: Hashable, Sendable {
   case you
   case mac
   case device
+  /// A page of another lane, by its line in `Registrations.swift`.
+  case surface(SurfaceRoute)
 }
 
 /// The phone: one page at a time. The bars of the system are hidden; every page brings its own header.
@@ -92,6 +94,7 @@ struct PhoneShell: View {
       case "you": return showsYou ? nil : .you
       case "mac": return .mac
       case "device": return .device
+      case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
       }
@@ -102,6 +105,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mac", "device",
+    /// the name of a surface,
     /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
@@ -143,6 +147,7 @@ struct PlaceView: View {
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .mac: MacPage(workspace: workspace, roster: roster)
     case .device: DevicePage(workspace: workspace)
+    case .surface(let route): stage.catalog.screen(route, stage)
     }
   }
 }

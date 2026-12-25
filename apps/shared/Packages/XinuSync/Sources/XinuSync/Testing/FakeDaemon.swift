@@ -85,6 +85,9 @@
     public var script: Script?
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
+    public var beside:
+      (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
     /// The bytes one message may have as it is sent.
     public var largestMessage = 1_000_000
     /// What it speaks, and what a client said of itself.
@@ -425,6 +428,8 @@
     private func answer(
       _ method: String, _ path: String, _ body: Data, _ device: String
     ) async throws -> Data {
+      let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
+      if let answer = try beside?(method, path, fields) { return answer }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))
       let number = { (name: String) in

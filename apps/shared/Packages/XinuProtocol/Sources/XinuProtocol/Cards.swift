@@ -776,10 +776,14 @@ public struct ChallengeCard: Codable, Sendable, Equatable {
 public struct SignInCard: Codable, Sendable, Equatable {
   public var accountId: AccountId
   public var reason: String
+  public var name: String?
+  public var ahead: Millis?
 
-  public init(accountId: AccountId, reason: String) {
+  public init(accountId: AccountId, reason: String, name: String? = nil, ahead: Millis? = nil) {
     self.accountId = accountId
     self.reason = reason
+    self.name = name
+    self.ahead = ahead
   }
 }
 
@@ -827,10 +831,11 @@ public enum NoticeAction: OpenEnum {
   case keep
   case raise
   case open
+  case answerNow
   case notMe
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .notMe]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open, .answerNow, .notMe]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -840,6 +845,7 @@ public enum NoticeAction: OpenEnum {
     case "keep": self = .keep
     case "raise": self = .raise
     case "open": self = .open
+    case "answer_now": self = .answerNow
     case "not_me": self = .notMe
     default: self = .unknown(rawValue)
     }
@@ -853,6 +859,7 @@ public enum NoticeAction: OpenEnum {
     case .keep: "keep"
     case .raise: "raise"
     case .open: "open"
+    case .answerNow: "answer_now"
     case .notMe: "not_me"
     case .unknown(let value): value
     }

@@ -224,6 +224,11 @@ public final class Workspace {
       Mutation(kind: .cancel, route: "POST /runs/\(run)/cancel", threadId: thread))
   }
 
+  /// The system's own sign-in window. The app sees only the address that it comes back with.
+  public func consent(_ url: URL, callbackScheme: String) async throws -> URL {
+    try await links.consent(url, callbackScheme: callbackScheme)
+  }
+
   /// The card was in front of the owner for a second.
   public func seen(_ card: CardRecord) async {
     _ = try? await engine.now(
