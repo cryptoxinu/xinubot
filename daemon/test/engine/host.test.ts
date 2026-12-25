@@ -240,6 +240,27 @@ test('jobs.registry', async (t) => {
     ['job.five', 'ok'],
   ]);
 
+  // At rest a job of ten minutes writes its due time and nothing else, and one of fewer minutes writes nothing.
+  const changes = (): number =>
+    Number(x.f.store?.readTx((r) => r.prepare('SELECT total_changes() AS n').get([]))?.['n']);
+  ran.length = 0;
+  const written = changes();
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual([ran, changes() - written], [['five'], 0]);
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual([ran.sort(), changes() - written], [['five', 'five', 'two'], 1]);
+  // After a crash the first has no due time but an old one, so it runs once; that of the other was written.
+  ran.length = 0;
+  await x.crash();
+  await x.clock.advance(0);
+  await rest();
+  assert.deepEqual(ran, ['five']);
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual(ran, ['five', 'five']);
+
   const zone = 'Europe/Berlin';
   const at = (s: string): number => Temporal.PlainDateTime.from(s).toZonedDateTime(zone).epochMilliseconds;
   const due = (schedule: string, now: string): string =>
@@ -473,7 +494,10 @@ test('jobs.clock: a clock that was ahead for a while leaves no job waiting for t
     x.clock.set(YEAR);
     await x.clock.advance(2 * MINUTE);
     await rest();
-    assert.ok(new Set(ran).size === 3 && due().every((at) => at > x.clock.now() - MINUTE), ran.join());
+    // The due time of the job of each minute is in memory, so its row says nothing of it: that it ran twice does.
+    const [dailyAhead = 0, , weeklyAhead = 0] = due();
+    assert.ok([dailyAhead, weeklyAhead].every((at) => at > x.clock.now() - MINUTE));
+    assert.deepEqual([...ran].sort(), ['daily', 'minute', 'minute', 'weekly']);
     x.clock.set(-YEAR);
     if (restart) {
       // The daemon goes down in the wrong time, and the clock is right at the next start.

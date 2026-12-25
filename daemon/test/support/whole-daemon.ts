@@ -107,6 +107,13 @@ export interface WholeDaemon {
   signIn(): void;
 }
 
+/** A provider that is asked in the place of the script, and what it may cost in a day. */
+export interface RealModel {
+  at: Pick<SignIn, 'slug' | 'wire' | 'baseUrl' | 'model' | 'published'>;
+  key: string;
+  dayMicro: number;
+}
+
 /** What the Mac of each data folder knows, which outlives a daemon. */
 const macs = new Map<string, FakeHelper['memory']>();
 
@@ -122,6 +129,7 @@ export function knowsModel(
     spaces?: string[];
     background?: boolean;
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
+    real?: RealModel;
     by?: Signer;
   } = {},
 ): void {
@@ -131,12 +139,14 @@ export function knowsModel(
   }));
   store.tx((tx) => {
     for (const s of [...first, ...(o.signIns ?? [])]) {
-      const keyName = first.includes(s) ? KEY : keyOf(s.id);
-      const by = o.by === undefined ? {} : { by: o.by };
-      putSignIn(tx, { ...s, baseUrl: baseUrl(s.wire), keyName, store: () => store, clock, ...by });
+      const isFirst = first.includes(s);
+      const at = { baseUrl: baseUrl(s.wire), keyName: isFirst ? KEY : keyOf(s.id) };
+      const signs = { store: () => store, clock, ...(o.by === undefined ? {} : { by: o.by }) };
+      putSignIn(tx, { ...s, ...at, ...(isFirst ? o.real?.at : {}), ...signs });
     }
+    const ceilingMicro = o.real?.dayMicro ?? 100_000_000;
     for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() }, o.by);
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro }, at: clock.now() }, o.by);
   });
 }
 
@@ -168,6 +178,8 @@ export async function wholeDaemon(
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule, root: string) => DaemonModule;
+    /** In the place of the script, which then is asked nothing. For a live run, which the owner starts. */
+    real?: RealModel;
     /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
     backup?: { root: string; key: string };
     /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
@@ -239,7 +251,7 @@ export async function wholeDaemon(
     ...(before === undefined ? {} : { memory: before }),
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
-      [KEY]: 'a-key-of-the-test',
+      [KEY]: o.real?.key ?? 'a-key-of-the-test',
       ...(o.backup === undefined ? {} : { 'backup.key': o.backup.key }),
       ...o.secrets,
       ...o.again?.secrets,

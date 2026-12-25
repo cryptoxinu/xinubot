@@ -46,8 +46,8 @@ const lastWords = (d: WholeDaemon): string =>
   String(d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id DESC LIMIT 1")[0]?.['blocks']);
 
 /** Both cells hold the new prices and the file asks for a full calculation, as a chart is stale. No other byte is another. */
-async function isJustThat(old: Buffer, next: Buffer): Promise<void> {
-  const [was, now] = [await partsOf(old), await partsOf(next)];
+function isJustThat(old: Buffer, next: Buffer): void {
+  const [was, now] = [partsOf(old), partsOf(next)];
   assert.deepEqual([...now.keys()], [...was.keys()]);
   for (const [name, text] of was)
     assert.equal(
@@ -129,7 +129,7 @@ test('journey.S13: a sum from the detail rows, two cells in place without a ques
   );
   assert.deepEqual([approvals(d), readdirSync(folder)], [[], ['orders.xlsx']]);
   const edited = readFileSync(path);
-  await isJustThat(bytes, edited);
+  isJustThat(bytes, edited);
   assert.match(seen(), /"notUpdated":\[[^\]]*chart[^\]]*\]/i);
   assert.match(seen(), /"notUpdated":\[[^\]]*Prices of lamps[^\]]*\]/);
   assert.match(seen(), /"ref":"B2","before":"11\.00 €"[^}]*"row":"Blue lamp","after":"12\.50 €"/);
@@ -141,7 +141,7 @@ test('journey.S13: a sum from the detail rows, two cells in place without a ques
   const [beside = '', ...more] = readdirSync(cloud).filter((n) => n !== 'orders.xlsx');
   assert.match(beside, /^orders \(edited \d{4}-\d\d-\d\d\)\.xlsx$/);
   assert.deepEqual([more, readFileSync(join(cloud, 'orders.xlsx'))], [[], bytes]);
-  await isJustThat(bytes, readFileSync(join(cloud, beside)));
+  isJustThat(bytes, readFileSync(join(cloud, beside)));
 
   // 6: Excel has it open, so it stays. Then Undo.
   writeFileSync(path, bytes);

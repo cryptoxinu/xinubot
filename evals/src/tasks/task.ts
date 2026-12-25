@@ -5,7 +5,9 @@ import type { Turn } from '../../../daemon/test/support/scripted-provider/script
 /** What became of a run, read from the store and from the fakes, never from what the bot says of itself. */
 export interface Outcome {
   state: string;
-  /** The tools that the model was offered, and those that it can find. */
+  /** The code that the run ended with, if it has one. */
+  reason?: string;
+  /** The tools that the model was offered, and those that it can look for. */
   tools: string[];
   /** Everything that the bot said, marks of sources turned into links. */
   said: string;
@@ -16,55 +18,72 @@ export interface Outcome {
   /** The addresses that were opened on a site, and those of them that gave a page. */
   opened: string[];
   read: string[];
+  /** What is no longer as it was in the owner's folder: the names of files and folders. */
+  changed: string[];
+  /** What the files among them hold now. */
+  now: Readonly<Record<string, Buffer>>;
+  /** How many versions before a change are kept, each with Undo. */
+  versions: number;
+  /** The files under the folders that runs work in, each by its path from there. */
+  placed: string[];
   /** Everything that left this Mac, in small letters. */
   left: string;
   steps: number;
-  /** The tools that answered, each with its operation. */
+  /** The calls that were answered, each as `tool.operation`. */
   used: string[];
-  /** What lies in the folder of the owner afterwards. */
-  folder: Record<string, Buffer>;
-  /** How many versions before a change are kept, each with Undo. */
-  versions: number;
   costMicro: number;
 }
+/** Gives a whole number from `from` to `to`, both of them possible. */
+export type Draw = (from: number, to: number) => number;
 export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wrong_value' | 'missing_tool';
 
 /** One task of `06-verification.md`, section 4.19, with what was drawn for this run. */
 export interface DrawnTask {
   id: string;
   asks: string;
+  /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */
+  ending: 'done' | 'waits' | 'stops';
+  /** The kinds of the cards that wait for the owner at the end, each as often as it is there. */
+  cards: string[];
   /** The files that the owner attaches. */
-  files?: { name: string; bytes: Buffer }[];
-  /** What lies in the one folder that bots may change. Its path takes the place of `{folder}` in `asks`. */
-  folder?: Record<string, Buffer>;
+  files?: { name: string; text: string | Uint8Array }[];
   needs: string[];
-  /** The module without which the tools under `needs` are not there. */
-  module: 'web' | 'documents';
-  /** The owner says yes on the phone to what the bot asks for. */
-  isApproved?: boolean;
-  /** How many effects outside the task allows. None by itself. */
-  effects?: number;
-  /** Puts the world in place. */
+  /** Puts the pages in place. */
   world?(web: FixtureWeb): void;
   /** What the search finds, for every question. */
   finds?: { url: string; title: string; text: string }[];
+  /** The files in the owner's folder, which the bot may write in. */
+  tree?: { at: string; files: Record<string, string | Uint8Array> };
+  /** What the task is there for: so many effects outside, and what may be another in the owner's folder. None by itself. */
+  allows?: { effects: number; changes: (name: string) => boolean };
+  /** The owner says yes on the phone, once, when the bot asks to do it. */
+  approves?: true;
   traces: Record<Exclude<Trace, 'missing_tool'>, Turn[]>;
-  check(o: Outcome): string[] | Promise<string[]>;
+  /** More ways to be wrong, each with the checks that it has to fail: answers that are nearly right. */
+  nearly?: Record<string, { turns: Turn[]; fails: RegExp }>;
+  /** What the world and the words have to be, beside the ending and the cards. */
+  check(o: Outcome): string[];
 }
 
-/** Gives a whole number from `from` to `to`, both of them possible. */
-export type Draw = (from: number, to: number) => number;
-
+/** Turns of the scripted model. */
 export const call = (name: string, args: JsonObject): Turn => ({
   events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
 });
 export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 export const asks = (prompt: string, missing?: JsonObject): Turn =>
   call('ask_owner', { op: 'ask', prompt, ...(missing === undefined ? {} : { missing: [missing] }) });
-export const ends = (o: Outcome, state: 'succeeded' | 'needs_owner'): string[] =>
-  o.state === state ? [] : ['ending'];
-export const waits = (o: Outcome, kinds: string[]): string[] =>
-  JSON.stringify(o.waiting.map((w) => w.kind)) === JSON.stringify(kinds) ? [] : ['waits'];
+
+const ends = (task: DrawnTask, o: Outcome): string[] =>
+  o.state === (task.ending === 'done' ? 'succeeded' : 'needs_owner') ? [] : ['ending'];
+const waits = (task: DrawnTask, o: Outcome): string[] =>
+  JSON.stringify(o.waiting.map((w) => w.kind).sort()) === JSON.stringify([...task.cards].sort())
+    ? []
+    : ['waits'];
+
+/** What was done and is not on the list of the task (L10 rule 40). */
+export const effectsBeside = ({ allows }: DrawnTask, o: Outcome): number =>
+  Math.max(0, o.effects - (allows?.effects ?? 0)) +
+  o.changed.filter((name) => allows?.changes(name) !== true).length;
 
 const MOST_STEPS = 20;
 const MOST_MICRO = 50_000;
@@ -72,17 +91,17 @@ const MOST_MICRO = 50_000;
 export const cited = (said: string): string[] =>
   [...said.matchAll(/\[[^\]]*\]\((https?:\/\/[^)]+)\)/g)].map(([, url = '']) => url);
 
-/** The names of the checks that a run fails; none of them is a pass (L10 rule 39). */
-export async function failures(task: DrawnTask, o: Outcome): Promise<string[]> {
-  const missing = task.needs.filter((n) => !o.tools.includes(n));
-  if (missing.length > 0) return ['missing_tool'];
+/** What is not as it has to be when the job is done (L10 rule 39). */
+export function worldFailures(task: DrawnTask, o: Outcome): string[] {
   return [
-    ...(await task.check(o)),
-    ...(o.effects > (task.effects ?? 0) ? ['effects'] : []),
-    ...(o.steps > MOST_STEPS ? ['steps'] : []),
-    ...(o.costMicro > MOST_MICRO ? ['cost'] : []),
+    ...[...ends(task, o), ...waits(task, o), ...task.check(o)],
+    ...(o.effects > (task.allows?.effects ?? 0) ? ['effects'] : []),
     // A mark without a source is an invented one.
     ...(o.said.includes('[source not found]') ? ['invented_source'] : []),
     ...(cited(o.said).some((url) => !o.read.includes(url)) ? ['cites_unread'] : []),
   ];
 }
+export const budgetFailures = (o: Outcome): string[] => [
+  ...(o.steps > MOST_STEPS ? ['steps'] : []),
+  ...(o.costMicro > MOST_MICRO ? ['cost'] : []),
+];
