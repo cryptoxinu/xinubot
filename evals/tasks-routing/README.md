@@ -4,8 +4,8 @@ Sentences for the one call that reads a sentence, `readSentence` in `daemon/src/
 builder's own. The gate of R-374 uses another set of 200, which the auditor wrote and the builder has not seen.
 
 **What counts is "sure and wrong", and it is 0 (R-529).** Code acts alone only where a closed form takes the whole
-sentence, and hands every other one to the model that answers. On the 712 sentences here it is sure of 74 and wrong in
-none. `daemon/test/tasks/sure.test.ts` also makes some thousands of sentences, from templates, objects, fillers and
+sentence, and hands every other one to the model that answers. Of the 712 sentences here it takes 51 by itself, and
+none of them wrongly. `daemon/test/tasks/sure.test.ts` also makes some thousands of sentences, from templates, objects, fillers and
 typing errors whose home is known, and allows none that is sure and wrong.
 
 **These sets say little about sentences that nobody has seen.** The reader was changed for each of them. On the
@@ -22,9 +22,14 @@ same form; its list `known` names the tasks that are there. No real model has be
 The reader was made to fit `sentences.yaml`. Each of the others was written afterwards and measured once before the
 reader was changed for it. The figures are of the guess, right or wrong, and not of what code does by itself:
 
-| Set                                   | Sentences | Guess right at the first try | Now |
-| ------------------------------------- | --------- | ---------------------------- | --- |
-| `sentences.yaml`                      | 200       | 172                          | all |
-| `sentences-2.yaml`                    | 175       | 159 (91%)                    | all |
-| `sentences-3.yaml`, harder on purpose | 100       | 84 (84%)                     | 99  |
-| `sentences-4.yaml`                    | 100       | 98 (98%)                     | all |
+| Set                                   | Sentences | Guess right at the first try | Now      | Code is sure of |
+| ------------------------------------- | --------- | ---------------------------- | -------- | --------------- |
+| `sentences.yaml`                      | 200       | 172                          | 200      | 17              |
+| `sentences-2.yaml`                    | 175       | 159 (91%)                    | 174      | 10              |
+| `sentences-3.yaml`, harder on purpose | 100       | 84 (84%)                     | 99       | 1               |
+| `sentences-4.yaml`                    | 100       | 98 (98%)                     | 100      | 10              |
+| `acts.yaml`                           | 30        | not measured                 | 30       | 0               |
+| `traps.yaml`                          | 107       | not measured                 | 65 (61%) | 13              |
+
+The last column counts what code keeps or does by itself. The traps show what the guess is worth where the first words
+mislead, and why nothing is done on a guess.

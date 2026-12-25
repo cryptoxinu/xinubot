@@ -6,7 +6,7 @@ import { FakeSearch } from '../../../daemon/test/support/fake-search.ts';
 import { PUBLIC } from '../../../daemon/test/support/fake-network.ts';
 import { page, startFixtureWeb } from '../../../daemon/test/support/fixture-web.ts';
 import type { Seen, Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
-import { calls, proposal, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
+import { calls, decidesBy, proposal, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { type DrawnTask, type Outcome, type Trace, cited } from './task.ts';
 
 /** What became of a run of a bot that can be taught. */
@@ -44,7 +44,11 @@ export async function runTaught(t: TestContext, task: TaughtTask, trace: Trace):
     ...{ web, secrets: { 'provider.tavily': 'a-key-of-tavily' } },
     ...(trace === 'missing_tool' ? { without: 'web' } : {}),
     writes: () => task.teaches?.proposal,
-    chat: () => turns.shift(),
+    // That the lesson teaches is the model's to say where code is not sure of it. The trace is of the chat after that.
+    chat: decidesBy(
+      (words) => (task.teaches?.say.startsWith(words.slice(0, 40)) === true ? { as: 'task' } : null),
+      () => turns.shift() ?? says('All right.'),
+    ),
   });
   const entry = { kind: 'provider_entry', key: 'personal/tavily', value: { kind: 'search' }, at: Date.now() };
   d.store.tx((tx) => signed(tx, entry));
@@ -67,7 +71,8 @@ export async function runTaught(t: TestContext, task: TaughtTask, trace: Trace):
     receipt = d.said(lesson).text;
     d.later(7 * DAY);
   }
-  const [before, changed, chats] = [tasks(), changes(), d.chats().length];
+  const spent = (): number => Number(d.rows('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage')[0]?.['n']);
+  const [before, changed, chats, lessonCost] = [tasks(), changes(), d.chats().length, spent()];
 
   const threadId = await d.thread();
   const { runId } = (await d.phone.send(threadId, task.asks)) as { runId: string };
@@ -88,7 +93,7 @@ export async function runTaught(t: TestContext, task: TaughtTask, trace: Trace):
       .join('\n')
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool' AND run_id = ?", runId).length,
-    costMicro: Number(d.rows('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage')[0]?.['n']),
+    costMicro: spent() - lessonCost,
     ...{ before, after: tasks(), receipt, changes: changes() - changed },
     loaded: d.rows('SELECT task FROM task_runs WHERE run_id = ?', runId).map((x) => String(x['task'])),
     known: before.every((x) => JSON.stringify(request ?? '').includes(x.name)),
