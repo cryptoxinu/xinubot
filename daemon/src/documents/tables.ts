@@ -47,6 +47,10 @@ export interface Table {
   isSaid: Totals['isSaid'];
   /** The rows that can be the sum of others of their group in an answer, and whether that is likely. */
   among: Totals['among'];
+  /** Rows of an answer that equal some rows beside them, by any name, and what a row is called. */
+  beside: Totals['beside'];
+  wide: Totals['wide'];
+  nameOf: Totals['nameOf'];
   /** Rows among those of the table that are surely no data, as units below the names. They are not among `rows`. */
   asides: ReadonlyMap<AsideKind, readonly number[]>;
   /** Rows that go on below a blank row, or below the end of a named table. Their data is among `rows`. */
@@ -273,7 +277,7 @@ function build(book: Book, o: Made): Table {
     unsure.flatMap((u) => (u.isOut ? u.rows : [])),
   );
   const first = over(records);
-  const { proven, likely, maybe, named, kinds, signs, isSaid, among } = totalsOf({
+  const { proven, likely, maybe, named, kinds, signs, ...of } = totalsOf({
     grid,
     range,
     rows: records,
@@ -298,8 +302,7 @@ function build(book: Book, o: Made): Table {
       maybeRows,
       unsure,
       signs,
-      isSaid,
-      among,
+      ...{ isSaid: of.isSaid, among: of.among, beside: of.beside, wide: of.wide, nameOf: of.nameOf },
       asides: asides.out,
       below: [...below],
     },

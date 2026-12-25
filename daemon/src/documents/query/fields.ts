@@ -5,7 +5,7 @@ import { wrong } from '../limits.ts';
 import { placeText, refOf } from '../refs.ts';
 import { type Table, indexOf, unknown } from '../tables.ts';
 import type { ColumnInfo } from '../types.ts';
-import { type Blanks, blanksOf } from './blanks.ts';
+import { type Blanks, type Use, blanksOf } from './blanks.ts';
 import { type Compared, PARTS, type Part } from './conditions.ts';
 
 /** One row of the question: a row of the table, and the row of the other one that belongs to it. */
@@ -98,7 +98,7 @@ export function comparedOf(f: Field): Compared {
 export class Fields {
   readonly table: Table;
   readonly #taken = new Map<string, { table: Table; index: number; label: string }>();
-  readonly #blanks = new Map<Table, Map<number, Blanks | null>>();
+  readonly #blanks = new Map<Table, Record<Use, Map<number, Blanks | null>>>();
   /** Whether an empty cell says what the one above it says, where that can be. Null: where it is likely. */
   isFilled: boolean | null = null;
 
@@ -122,18 +122,18 @@ export class Fields {
   }
 
   /** The empty cells of a field that can say what the cell above them says. */
-  blanks(f: Field): Blanks | null {
+  blanks(f: Field, use: Use): Blanks | null {
     let known = this.#blanks.get(f.table);
-    if (known === undefined) this.#blanks.set(f.table, (known = new Map<number, Blanks | null>()));
+    if (known === undefined) this.#blanks.set(f.table, (known = { name: new Map(), size: new Map() }));
     const index = f.column.column - f.table.range.left;
-    let own = known.get(index);
-    if (own === undefined) known.set(index, (own = blanksOf(f.table, index)));
+    let own = known[use].get(index);
+    if (own === undefined) known[use].set(index, (own = blanksOf(f.table, index, use, known.name)));
     return own;
   }
   /** A field as a name of its rows: in a condition, in a group or for the order. */
-  asName(name: string): Field {
+  asName(name: string, use: Use = 'name'): Field {
     const f = this.get(name);
-    const blanks = this.blanks(f);
+    const blanks = this.blanks(f, use);
     if (blanks === null) return f;
     const isTaken = f.isTaken;
     return {

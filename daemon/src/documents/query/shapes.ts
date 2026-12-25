@@ -4,10 +4,19 @@ import { wrong } from '../limits.ts';
 import { orderOf } from '../periods.ts';
 import { plural } from '../telling.ts';
 import type { CellValue, SheetQuery } from '../types.ts';
-import { checkOpen, folded, hintOf } from './conditions.ts';
+import type { Use } from './blanks.ts';
+import { type Op, checkOpen, folded, hintOf } from './conditions.ts';
 import type { Field, Fields, Row } from './fields.ts';
 import { Figure, checkMeasure, faultOf, isKnown, sorted, valueOf } from './figures.ts';
 import { type Skipped, keyOf } from './skipped.ts';
+
+/** Whether a figure puts the cells of this column together. */
+export const isPutTogether = (q: SheetQuery, name: string): boolean =>
+  (q.measures ?? []).some((m) => m.column === name && m.fn !== 'count_distinct');
+const BY_SIZE: readonly Op[] = ['lt', 'lte', 'gt', 'gte'];
+/** What a condition with this comparison, or a group, takes the column for. */
+export const useOf = (q: SheetQuery, name: string, op?: Op): Use =>
+  (op !== undefined && BY_SIZE.includes(op)) || isPutTogether(q, name) ? 'size' : 'name';
 
 export const SHARE = 'a share: 0.25 is 25 %';
 
@@ -31,7 +40,7 @@ export function listing(q: SheetQuery, fields: Fields, rows: readonly Row[], ski
   const names = q.columns ?? [...fields.table.names, ...fields.taken];
   const shown = names.map((n) => fields.get(n));
   const order = (q.sort ?? []).map((s) => {
-    const field = fields.asName(s.field);
+    const field = fields.asName(s.field, 'size');
     checkOpen(field.label, field.info, 'sorted');
     const values = new Map(rows.map((r) => [r, usable(field, r, skipped)]));
     const placed = inOrder(field, [...values.values()], doubts);
@@ -105,7 +114,7 @@ interface Group {
 
 export function grouped(q: SheetQuery, fields: Fields, rows: readonly Row[], skipped: Skipped): Output {
   const [doubts, notes]: [string[], string[]] = [[], []];
-  const by = (q.groupBy ?? []).map((n) => fields.asName(n));
+  const by = (q.groupBy ?? []).map((n) => fields.asName(n, useOf(q, n)));
   const measures = (q.measures ?? []).map((m) => ({
     m,
     field: m.column === undefined ? null : fields.get(m.column),

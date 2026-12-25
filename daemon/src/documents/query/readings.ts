@@ -3,11 +3,12 @@ import { DocFault } from '../limits.ts';
 import { type Table, type Unsure, rowsText, unsureText } from '../tables.ts';
 import { listed, plural } from '../telling.ts';
 import type { CellValue, SheetQuery } from '../types.ts';
+import type { Use } from './blanks.ts';
 import type { Choice } from './choice.ts';
 import { type Test, type Verdict, testOf } from './conditions.ts';
 import { type Field, type Fields, type Row, comparedOf } from './fields.ts';
 import type { Join } from './join.ts';
-import { type Output, grouped, listing } from './shapes.ts';
+import { type Output, grouped, listing, useOf } from './shapes.ts';
 import { Skipped } from './skipped.ts';
 
 /** One way to read the table, worked out. */
@@ -34,9 +35,6 @@ interface Tested {
   test: Test;
 }
 const toRow = (at: number): Row => ({ at, other: null });
-/** Whether a figure puts the cells of this column together. */
-export const isPutTogether = (q: SheetQuery, name: string): boolean =>
-  (q.measures ?? []).some((m) => m.column === name && m.fn !== 'count_distinct');
 
 export class Reader {
   readonly #q: SheetQuery;
@@ -48,7 +46,7 @@ export class Reader {
     [this.#q, this.#fields, this.#join] = [q, fields, join];
     this.#tests = (q.where ?? []).map((c) => {
       const isBare = c.op === 'empty' || c.op === 'not_empty';
-      const field = isBare ? fields.get(c.field) : fields.asName(c.field);
+      const field = isBare ? fields.get(c.field) : fields.asName(c.field, useOf(q, c.field, c.op));
       return { field, test: testOf(c.op, c.value, comparedOf(field)) };
     });
   }
@@ -97,15 +95,15 @@ export class Reader {
       (u.kind === 'total' ? o.totals : o.rows).push(lineOf(t, { ...u, rows }, said, q.totals));
       for (const at of rows) o.told.add(at);
     }
-    const names = [
-      ...(q.where ?? []).map((c) => c.field),
-      ...(q.groupBy ?? []),
-      ...this.#sorted(),
-      ...this.#keys(),
+    const names: [name: string, use: Use][] = [
+      ...(q.where ?? []).map((c): [string, Use] => [c.field, useOf(q, c.field, c.op)]),
+      ...(q.groupBy ?? []).map((n): [string, Use] => [n, useOf(q, n)]),
+      ...this.#sorted().map((n): [string, Use] => [n, 'size']),
+      ...this.#keys().map((n): [string, Use] => [n, 'name']),
     ];
-    const blanks = names.flatMap((n) => {
+    const blanks = names.flatMap(([n, use]) => {
       const f = fields.get(n);
-      const b = fields.blanks(f);
+      const b = fields.blanks(f, use);
       return b === null ? [] : [{ f, b }];
     });
     for (const isFilled of [false, true]) {
@@ -126,6 +124,12 @@ export class Reader {
     this.#sayPairs(main, o);
     this.#sayAsked(main, choice, o);
     return o;
+  }
+
+  /** What the answer would be without some of its rows, null when it is the same. */
+  without(main: Worked, rows: readonly number[], some: readonly number[]): string | null {
+    const own = new Set(some);
+    return this.#difference(main.out, () => this.read(rows.filter((at) => !own.has(at))).out);
   }
 
   /** Several totals that were asked for: one can hold the others. */
