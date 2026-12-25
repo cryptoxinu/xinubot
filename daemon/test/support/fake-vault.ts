@@ -17,16 +17,16 @@ import type {
   VaultSettled,
   VaultWrap,
 } from '@xinu/proto';
+import { keyIdOf } from '@xinu/proto/keys';
 import { PairOfKeys, lock, sealFor, unlock } from './vault-keys.ts';
 
 /** The key of a version for one recipient, and the same as one text. */
-export function wrapOf(text: string, name: string): VaultWrap {
+export function wrapOf(text: string, pub: string): VaultWrap {
   const [encapsulated = '', sealed = ''] = text.split('.');
-  return { key: name, encapsulated, sealed };
+  return { key: keyIdOf(pub), encapsulated, sealed };
 }
 export const textOf = (w: VaultWrap | undefined): string => `${w?.encapsulated ?? ''}.${w?.sealed ?? ''}`;
-const wrap = (key: Buffer, pub: string, name: string): VaultWrap =>
-  wrapOf(sealFor(pub, key.toString('base64url')), name);
+const wrap = (key: Buffer, pub: string): VaultWrap => wrapOf(sealFor(pub, key.toString('base64url')), pub);
 const RANK = { never: 0, ask: 1, always: 2 } as const;
 
 const MOST_GUESSES = 20;
@@ -62,12 +62,14 @@ export class FakeVault {
     this.#guesses.clear();
   }
 
-  seal({ space, items }: VaultSealParams): { items: VaultSealed[] } {
+  /** For another key than the devices hold nobody could open it, so it stays open for this Mac until one is agreed. */
+  seal({ space, items, ownerPub }: VaultSealParams): { items: VaultSealed[] } {
     this.seals += 1;
-    return { items: items.map((g) => this.#seal(g, space)) };
+    const owner = ownerPub !== undefined && ownerPub === this.ownerPub ? ownerPub : null;
+    return { items: items.map((g) => this.#seal(g, space, owner)) };
   }
 
-  #seal(g: VaultSealItem, space: string): VaultSealed {
+  #seal(g: VaultSealItem, space: string, owner: string | null): VaultSealed {
     const opened = g.known.flatMap((k) =>
       k.hostWrap === undefined || k.envelope.installation !== this.installation
         ? []
@@ -90,11 +92,12 @@ export class FakeVault {
         ...next.fields.map((f) => g.fields.find((x) => x.name === f.name) ?? f),
         ...g.fields.filter((f) => !next.fields.some((x) => x.name === f.name)),
       ];
-      return { ...this.#write(g, next.k, fields, space, 'version'), ...ending };
+      return { ...this.#write(g, next.k, fields, space, 'version', owner), ...ending };
     }
     const closed = g.known.find((k) => k.hostWrap === undefined);
-    if (closed !== undefined) return { ...this.#write(g, closed, g.fields, space, 'pending'), ...ending };
-    return { ...this.#write(g, null, g.fields, space, 'new'), ...ending };
+    if (closed !== undefined)
+      return { ...this.#write(g, closed, g.fields, space, 'pending', owner), ...ending };
+    return { ...this.#write(g, null, g.fields, space, 'new', owner), ...ending };
   }
 
   #mayGuess(item: string): boolean {
@@ -109,6 +112,7 @@ export class FakeVault {
     fields: VaultField[],
     space: string,
     how: VaultSealed['how'],
+    owner: string | null,
   ): VaultSealed {
     const key = randomBytes(32);
     const [item, version] = [of?.envelope.item ?? g.item, (of?.newest ?? 0) + 1];
@@ -116,13 +120,13 @@ export class FakeVault {
       ...{ v: 1, installation: this.installation, item, version, space, kind: g.kind },
       fields: fields.map(({ name, secret }) => ({ name, secret })),
       sealed: lock(key, JSON.stringify(fields)),
-      ...(this.ownerPub === null ? {} : { owner: wrap(key, this.ownerPub, 'owner') }),
+      ...(owner === null ? {} : { owner: wrap(key, owner) }),
     };
     this.#hold(item, version, key);
     return {
       ...{ item, version, how, envelope, said: lock(key, JSON.stringify(g.said)) },
-      ...(this.ownerPub === null || this.chosen.get(item)?.choice === 'always'
-        ? { hostWrap: wrap(key, this.#host.pub, 'host') }
+      ...(owner === null || this.chosen.get(item)?.choice === 'always'
+        ? { hostWrap: wrap(key, this.#host.pub) }
         : {}),
     };
   }
@@ -186,7 +190,7 @@ export class FakeVault {
         this.#used.add(p.owner.body);
       }
       if (p.choice === 'always') {
-        const hostWrap = wrapOf(body.hostWrap ?? '', 'host');
+        const hostWrap = wrapOf(body.hostWrap ?? '', this.#host.pub);
         const { envelope } = p;
         if (envelope?.version !== body.version) throw new VaultRefusal('another item', 'approval_mismatch');
         this.#open(envelope, hostWrap);
@@ -218,7 +222,7 @@ export class FakeVault {
           ...{ item, version },
           envelope: {
             ...envelope,
-            ...{ sealed: lock(key, JSON.stringify(old.fields)), owner: wrap(key, ownerPub, 'owner') },
+            ...{ sealed: lock(key, JSON.stringify(old.fields)), owner: wrap(key, ownerPub) },
           },
           said: said.map((s) => lock(key, unlock(old.key, s))),
         };

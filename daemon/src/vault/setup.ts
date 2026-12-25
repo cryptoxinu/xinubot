@@ -1,4 +1,4 @@
-import type { OwnerBody } from '@xinu/proto';
+import type { OwnerBody, VaultEnvelope } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -30,6 +30,33 @@ export function wrapFor(r: Reader, deviceId: string): string | null {
     )
     .get([deviceId]);
   return row === undefined ? null : String(row['wrap']);
+}
+
+/** The devices that open the vault now: each approves, and holds the owner's key that is in force. */
+export const openers = (r: Reader): string[] =>
+  r
+    .prepare(
+      `SELECT v.recipient FROM vault_keys v JOIN devices d ON d.id = v.recipient
+       JOIN approval_keys k ON k.device_id = d.id
+       WHERE v.state = 'in_force' AND d.state = 'enrolled' AND k.state = 'active' ORDER BY v.recipient`,
+    )
+    .all()
+    .map((x) => String(x['recipient']));
+
+/**
+ * The key that something may be sealed for now. When no device opens it there is none: what comes in then stays open for
+ * this Mac until one does, as before the first set-up, so that it is not lost with the last device (VK-2).
+ */
+export function sealsFor(r: Reader): string | undefined {
+  const owner = ownerKeyOf(r);
+  return owner !== null && openers(r).length > 0 ? owner.pub : undefined;
+}
+
+/** Whether a device opens this envelope, or Xinu Host does until it is sealed for one. No other may be written. */
+export function mayWrite(r: Reader, e: VaultEnvelope): boolean {
+  if (e.owner === undefined) return true;
+  const pub = sealsFor(r);
+  return pub !== undefined && e.owner.key === keyIdOf(pub);
 }
 
 const canApprove = (r: Reader, deviceId: string): boolean =>

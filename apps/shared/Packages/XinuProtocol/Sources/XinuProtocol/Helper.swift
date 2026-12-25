@@ -2005,14 +2005,17 @@ public struct VaultSealItem: Codable, Sendable, Equatable {
   }
 }
 
+/// `ownerPub`: the key of the owner that the devices hold by what the daemon knows. With another one than here the items are provisional, as nobody could open them else.
 public struct VaultSealParams: Codable, Sendable, Equatable {
   public var op: ClientOpId
   public var space: Slug
+  public var ownerPub: String?
   public var items: [VaultSealItem]
 
-  public init(op: ClientOpId, space: Slug, items: [VaultSealItem]) {
+  public init(op: ClientOpId, space: Slug, ownerPub: String? = nil, items: [VaultSealItem]) {
     self.op = op
     self.space = space
+    self.ownerPub = ownerPub
     self.items = items
   }
 }

@@ -71,6 +71,9 @@ final class VaultUITests: DemoCase {
     let secret = see("composer.secret")
     see("vault.not_yet")
     secret.typeText("4417-heron")
+    // One button sends, so that nobody wonders what goes out.
+    XCTAssertTrue(element("composer.secret.send").exists)
+    XCTAssertFalse(element("composer.send").exists)
     picture("vault-lock")
     tap("composer.secret.send")
     isGone("composer.secret")

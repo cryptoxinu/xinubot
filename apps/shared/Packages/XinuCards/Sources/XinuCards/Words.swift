@@ -143,6 +143,8 @@ public enum Words {
 
   private static func vault(_ problem: VaultProblem) -> String {
     switch problem {
+    case .notYet:
+      "You can open this here once your recovery key works for the vault too. Until then your Mac keeps it."
     case .cannotOpen:
       "This \(Compat.deviceWord) cannot open the vault yet. Use the device you set it up with."
     case .notReady: "The vault on your Mac does not answer right now. Try again in a moment."

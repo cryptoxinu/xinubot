@@ -131,7 +131,10 @@ public final class VaultSealer: NamespaceHandling {
 
   private func seal(_ p: JSONObject) throws -> VaultSealResult {
     let space = p["space"]?.text ?? ""
-    let owner = try ownerKey()
+    // For another key than the devices hold nobody could open it, so it stays open for this Mac until one is agreed.
+    let owner = try ownerKey().flatMap { key in
+      p["ownerPub"]?.text == base64url(key.x963Representation) ? key : nil
+    }
     let installation = try ownInstallation()
     let items = try (p["items"]?.items ?? []).map { item in
       try seal(Given(item.fields), space: space, owner: owner, in: installation)

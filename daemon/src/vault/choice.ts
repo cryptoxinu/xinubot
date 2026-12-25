@@ -18,6 +18,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
 import { noItem, openVersions, writeSettled } from './items.ts';
+import { sealsFor } from './setup.ts';
 
 FAULT: defineFaultPoints('vault_choice', ['vault.choice_noted', 'vault.choice_held']);
 
@@ -87,7 +88,8 @@ export function wanted(
 ): Wanted {
   const row = itemRow(r, item);
   const version = Number(row['version']);
-  const open = openVersions(r, item).map((o) => o.call);
+  // For a key that no device holds it would be closed for good, so it waits for one that opens.
+  const open = sealsFor(r) === undefined ? [] : openVersions(r, item).map((o) => o.call);
   if (signed !== undefined && body.authority !== undefined) {
     if (signed.item !== item)
       throw new XinuError('approval_mismatch', 'The choice was signed for another item.');
@@ -163,7 +165,7 @@ export function writeChoice(
     t.prepare('UPDATE vault_versions SET host_wrap = ? WHERE item_id = ? AND version = ?').run([
       ...[JSON.stringify(held.hostWrap), w.item, w.version],
     ]);
-  if (w.choice !== 'always') writeSettled(t, openVersions(t, w.item), held.items);
+  if (w.choice !== 'always' && held.items.length > 0) writeSettled(t, openVersions(t, w.item), held.items);
   const body = { item: w.item, kind: String(row['kind']), by: o.by, what: 'choice', choice: w.choice };
   o.audit.append(t, { kind: 'vault', body: { ...body, signed: w.signed !== undefined } });
   const shown = chip(t, w.item);

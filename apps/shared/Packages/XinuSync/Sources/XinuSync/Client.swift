@@ -37,6 +37,7 @@ public final class Client {
   @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
+  @ObservationIgnored private let setsUpVault: Bool
   @ObservationIgnored private var leftAt: Date?
   @ObservationIgnored private var asking = false
   /// Closing the Face ID prompt makes the app active again. That must not bring the next prompt.
@@ -46,13 +47,14 @@ public final class Client {
   public init(
     platform: Platform, identities: any IdentityStore,
     transport: @escaping Ways, clock: any Clock<Duration> = ContinuousClock(),
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = VaultSetUp.isOn
   ) {
     self.platform = platform
     self.identities = identities
     self.transport = transport
     self.clock = clock
     self.now = now
+    self.setsUpVault = setsUpVault
   }
 
   public func start() async {
@@ -100,7 +102,8 @@ public final class Client {
     try await store.speak(as: identity.deviceId, former: former, at: now().millis)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, transport: transport, clock: clock,
-      now: now, onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
+      now: now, setsUpVault: setsUpVault,
+      onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) })
     // A wipe may have begun while the store was opened.
     guard isPresent(identity.keys) else {

@@ -1137,12 +1137,14 @@
       }
     },
     "VaultSealParams": {
+      "description": "`ownerPub`: the key of the owner that the devices hold by what the daemon knows. With another one than here the items are provisional, as nobody could open them else.",
       "type": "object",
       "additionalProperties": false,
       "required": ["op", "space", "items"],
       "properties": {
         "op": { "$ref": "common.json#/$defs/ClientOpId" },
         "space": { "$ref": "common.json#/$defs/Slug" },
+        "ownerPub": { "type": "string", "maxLength": 128 },
         "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSealItem" }, "maxItems": 50 }
       }
     },

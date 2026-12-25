@@ -291,7 +291,7 @@ test('item.versions: for an item that this Mac cannot open the value waits as a 
   const x = await vaultLab(t);
   const thread = x.g.thread();
   await x.say(thread, 'netflix sam@example.com / Trout77!x');
-  x.mac.vault.ownerPub = x.owner.pub;
+  await x.setUp();
   await x.g.host.port('vault').settle();
   const { messageId } = await x.say(thread, 'netflix sam@example.com / Trout77!x');
   const [item, ...more] = x.items();
@@ -307,7 +307,7 @@ test('provisional: sealed to the Mac before there is a key of the owner, and to 
   assert.notEqual(wraps()[0], null);
   await x.g.host.port('vault').settle();
   assert.equal(x.items()[0]?.state, 'provisional');
-  x.mac.vault.ownerPub = x.owner.pub;
+  await x.setUp();
   // A start does it as well, should the daemon have been away when the owner's key came.
   await x.g.restart();
   await x.g.host.settled(['vault']);
@@ -330,7 +330,7 @@ test('provisional: what this Mac cannot open is left out, health says so, and ev
         "UPDATE vault_versions SET envelope = json_set(envelope, '$.installation', ?) WHERE item_id = ?",
       ).run(['A'.repeat(22), id ?? '']);
   });
-  x.mac.vault.ownerPub = x.owner.pub;
+  await x.setUp();
   const settle = (): Promise<void> => x.g.host.port('vault').settle();
   const states = (): unknown[] => x.items().map((i) => [i.id, i.state]);
   const told = (): unknown[] =>

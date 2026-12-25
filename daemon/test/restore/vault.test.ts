@@ -9,7 +9,7 @@ import { openSet } from '../support/backup-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { gitIn } from '../support/real-git.ts';
 import { tempRoot } from '../support/temp-store.ts';
-import { onNewMac, rested, says } from '../support/used-daemon.ts';
+import { onNewMac, pairAgain, rested, says } from '../support/used-daemon.ts';
 import { PairOfKeys } from '../support/vault-keys.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -95,8 +95,18 @@ test('restore.vault: items come back as they were sealed, one that was removed s
   assert.equal(d.rows('SELECT id FROM tombstones')[0]?.['id'], tombstoneId);
   assert.ok(!readFileSync(join(d.root, 'xinu.db')).includes(String(sealed[1]?.at(-1)?.['envelope'])));
 
-  // What only the old Mac could open stays closed here, and says so once the owner has a key again.
-  d.mac.vault.ownerPub = new PairOfKeys().pub;
+  const itsHome = join(d.root, 'home');
+  assert.equal(names(itsHome), byHand);
+  const [, commit = ''] = byHand.split('\n')[0]?.split(' ') ?? [];
+  assert.match(gitIn(itsHome, 'show', `${commit}:${SOUL}`), /A thought of mine\./);
+  assert.equal(gitIn(itsHome, 'fsck', '--strict', '--no-dangling'), '');
+
+  // What only the old Mac could open stays closed here, and says so once a device of the owner opens the vault again.
+  d.mac.vault.ownerPub = ownerPub;
+  const again = await pairAgain(d, was.phone);
+  d.host.store.tx((tx) =>
+    tx.prepare('UPDATE vault_keys SET recipient = ? WHERE recipient = ?').run([again.id, was.phone.id]),
+  );
   await d.host.port('vault').settle();
   const [told] = d.rows(
     "SELECT payload FROM events WHERE type = 'health.changed' AND json_extract(payload, '$.component') = 'vault' ORDER BY seq DESC",
@@ -104,11 +114,6 @@ test('restore.vault: items come back as they were sealed, one that was removed s
   assert.match(String(told?.['payload']), /1 item of the vault cannot be opened on this Mac/);
   assert.deepEqual(left(vaultOf(d))[1], left(sealed)[1]);
 
-  const itsHome = join(d.root, 'home');
-  assert.equal(names(itsHome), byHand);
-  const [, commit = ''] = byHand.split('\n')[0]?.split(' ') ?? [];
-  assert.match(gitIn(itsHome, 'show', `${commit}:${SOUL}`), /A thought of mine\./);
-  assert.equal(gitIn(itsHome, 'fsck', '--strict', '--no-dangling'), '');
   // The vault and the purger of memory both know of what was removed: a ledger that is made again has it once.
   await d.stop();
   const ledger = join(d.root, 'ledger', 'revocations.jsonl');

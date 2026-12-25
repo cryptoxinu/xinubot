@@ -503,6 +503,7 @@
       }
     },
     "DeviceRecord": {
+      "description": "`opensVault`: it can show what the vault keeps. Without any such device nothing of it opens.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "name", "kind", "state", "canApprove", "hostInstalled", "presence"],
@@ -514,6 +515,7 @@
         "revokedAt": { "$ref": "common.json#/$defs/Millis" },
         "lastSeenAt": { "$ref": "common.json#/$defs/Millis" },
         "canApprove": { "type": "boolean" },
+        "opensVault": { "type": "boolean" },
         "approvalKeyId": { "type": "string" },
         "hostInstalled": { "type": "boolean" },
         "presence": { "type": "string", "enum": ["active", "idle", "offline"] }

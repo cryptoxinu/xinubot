@@ -1037,6 +1037,7 @@ export interface ProposalRecord {
   createdAt: Millis;
 }
 
+/** `opensVault`: it can show what the vault keeps. Without any such device nothing of it opens. */
 export interface DeviceRecord {
   id: DeviceId;
   name: string;
@@ -1045,6 +1046,7 @@ export interface DeviceRecord {
   revokedAt?: Millis;
   lastSeenAt?: Millis;
   canApprove: boolean;
+  opensVault?: boolean;
   approvalKeyId?: string;
   hostInstalled: boolean;
   presence: "active" | "idle" | "offline" | "unknown";
@@ -3728,9 +3730,11 @@ export interface VaultSealItem {
   known: VaultKnown[];
 }
 
+/** `ownerPub`: the key of the owner that the devices hold by what the daemon knows. With another one than here the items are provisional, as nobody could open them else. */
 export interface VaultSealParams {
   op: ClientOpId;
   space: Slug;
+  ownerPub?: string;
   items: VaultSealItem[];
 }
 

@@ -38,9 +38,10 @@ private let values = [
 
   /// Opens the app on a vault with one login in it.
   private func open(
-    setUp: Bool = true, _ item: VaultItem = login(), clock: any Clock<Duration> = StoppedClock()
+    setUp: Bool = true, _ item: VaultItem = login(), clock: any Clock<Duration> = StoppedClock(),
+    setsUp: Bool = true
   ) async throws -> (Device, Workspace) {
-    let device = try await Device(daemon, id: "dev_1", clock: clock)
+    let device = try await Device(daemon, id: "dev_1", clock: clock, setsUpVault: setsUp)
     let pub = try device.vault.vaultKey(device.keys)
     if setUp {
       try await daemon.setUpVault(for: "dev_1", vaultPub: pub)
@@ -145,6 +146,28 @@ private let values = [
     #expect(workspace.secrets.shown?.text("password") == secret)
     _ = try await workspace.resumeForTest()
     #expect(prompts(device).last?.contains("vault") == false)
+    await workspace.close()
+  }
+
+  /// Until the recovery key opens the vault too, no ordinary approval may close it for all but this device (VK-1).
+  @Test func anOrdinaryApprovalLeavesNoVaultBehindWhileTheSwitchIsOff() async throws {
+    #expect(!VaultSetUp.isOn)
+    let (device, workspace) = try await open(setUp: false, setsUp: VaultSetUp.isOn)
+    try await eventually("the list says so") { workspace.secrets.content.isRead }
+    _ = try await workspace.resumeForTest()
+    #expect(prompts(device).count == 1)
+    #expect(prompts(device).first?.contains("vault") == false)
+    let item = try #require(workspace.secrets.item("itm_1"))
+    await #expect(throws: VaultProblem.notYet) { try await workspace.secrets.show(item) }
+    var wish = VaultWish(of: item)
+    wish.choice = .always
+    await #expect(throws: VaultProblem.notYet) {
+      try await workspace.secrets.choose(wish, for: item, reason: "")
+    }
+    // Nobody was asked for a face in vain, and nothing went out that would set it up.
+    #expect(prompts(device).count == 1)
+    #expect(await !sent().contains("vault_setup"))
+    #expect(await !daemon.isVaultSetUp)
     await workspace.close()
   }
 

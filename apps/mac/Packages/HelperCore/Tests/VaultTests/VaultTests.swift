@@ -42,7 +42,10 @@ private struct Bench {
     ]
     let answer = try await (other ?? sealer).handle(
       .vaultSeal,
-      .object(["op": .string("op-1"), "space": .string(space), "items": .array([.object(one)])]))
+      .object([
+        "op": .string("op-1"), "space": .string(space), "items": .array([.object(one)]),
+        "ownerPub": .string(base64url(owner.publicKey.x963Representation)),
+      ]))
     return try #require(try fromJSON(VaultSealResult.self, answer).items.first)
   }
   func known(_ s: VaultSealed, named: Bool = true, newest: Int? = nil) throws -> VaultKnown {

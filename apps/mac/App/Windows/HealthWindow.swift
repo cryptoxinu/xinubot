@@ -93,8 +93,8 @@ struct HealthWindow: View {
     ) { device in
       Button("Revoke", role: .destructive) { Task { await revoke(device) } }
       Button("Cancel", role: .cancel) { revoking = nil }
-    } message: { _ in
-      Text("It can no longer read, write or approve. To use it again you pair it anew.")
+    } message: { device in
+      Text(devices.revocationWords(device))
     }
   }
 

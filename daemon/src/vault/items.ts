@@ -18,6 +18,7 @@ import { type KeptWords, sentenceOf } from '../redact/kept.ts';
 import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
+import { mayWrite } from './setup.ts';
 import { atMost } from './text.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -248,6 +249,7 @@ export function writeItems(
     }
     if (s.how !== 'same') {
       if (s.envelope === undefined) throw new XinuError('tool_failed', 'a version came without its envelope');
+      if (!mayWrite(t, s.envelope)) moved();
       t.prepare(
         `INSERT INTO vault_versions (item_id, version, envelope, host_wrap, fields, hint, plain, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -536,6 +538,8 @@ export function writeSettled(t: Tx, open: readonly Open[], items: readonly Vault
     const { envelope, said } = sealed ?? {};
     if (!isSame || envelope?.owner === undefined || said?.length !== o.sources.length)
       throw new XinuError('tool_failed', 'an item came back in another form');
+    // The last device that opens went in between, so it stays open for this Mac.
+    if (!mayWrite(t, envelope)) continue;
     const { changes } = t
       .prepare(
         'UPDATE vault_versions SET envelope = ?, host_wrap = NULL WHERE item_id = ? AND version = ? AND envelope = ?',
