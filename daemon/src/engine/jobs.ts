@@ -5,6 +5,8 @@ import { nextLocal, ownerZone } from './zone.ts';
 const FAILURES_TOLD = 3;
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const MINUTE = 60_000;
+/** How often the due times are held against the clock, which can be set back at any moment. */
+const LOOK_MS = 10 * MINUTE;
 
 /** The first due time after `at`. */
 export function nextDue(schedule: string, at: number, zone: string): number {
@@ -29,7 +31,10 @@ export class SystemJobs {
     this.#e = e;
   }
 
-  /** At a start: a row for each registered job, with its due time kept when it was missed. */
+  /**
+   * A row for each registered job, with its due time kept when it was missed. One that lies behind the next time from now
+   * was written while the clock was ahead, and waits for a time that is not to come so soon.
+   */
   reconcile(): void {
     const e = this.#e;
     e.store.tx((t) => {
@@ -37,18 +42,24 @@ export class SystemJobs {
       const zone = ownerZone(t);
       for (const name of jobs.keys()) {
         const schedule = jobs.get(name)?.schedule ?? '';
-        const row = t.prepare('SELECT schedule FROM system_jobs WHERE name = ?').get([name]);
-        if (row?.['schedule'] === schedule) continue;
+        const row = t.prepare('SELECT schedule, next_due_at FROM system_jobs WHERE name = ?').get([name]);
+        const next = nextDue(schedule, now, zone);
+        if (row?.['schedule'] === schedule && Number(row['next_due_at']) <= next) continue;
         t.prepare(
           `INSERT INTO system_jobs (name, schedule, next_due_at, failure_count, created_at) VALUES (?, ?, ?, 0, ?)
            ON CONFLICT (name) DO UPDATE SET schedule = excluded.schedule, next_due_at = excluded.next_due_at`,
-        ).run([name, schedule, nextDue(schedule, now, zone), now]);
+        ).run([name, schedule, next, now]);
       }
     });
   }
 
   /** In `work`: a job may run once the module that registered it has had its first try, ready or off. */
   begin(): void {
+    this.#e.wakes.every(LOOK_MS, () => {
+      if (this.#e.stopping) return;
+      if (this.#isAhead()) this.reconcile();
+      this.#next();
+    });
     for (const name of jobs.keys()) {
       const module = this.#e.h.moduleOf('job', name);
       const own = module === null || module === 'engine';
@@ -60,6 +71,20 @@ export class SystemJobs {
         (error: unknown) => this.#e.log.error('engine.job', error, { job: name }),
       );
     }
+  }
+
+  #isAhead(): boolean {
+    const now = this.#e.clock.now();
+    return this.#e.store.readTx((r) => {
+      const zone = ownerZone(r);
+      return r
+        .prepare('SELECT name, next_due_at FROM system_jobs')
+        .all()
+        .some((row) => {
+          const job = jobs.get(String(row['name']));
+          return job !== undefined && Number(row['next_due_at']) > nextDue(job.schedule, now, zone);
+        });
+    });
   }
 
   #next(): void {
