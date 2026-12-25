@@ -28,13 +28,15 @@ public struct HealthRow: Sendable, Equatable, Identifiable {
 public enum DaemonCondition: Sendable, Equatable {
   /// It just said that it serves.
   case running
-  case starting, retrying, stopping, stopped
+  case starting, restoring, retrying, stopping, stopped
   /// It runs and does not answer.
   case silent
   /// A Stop was asked for, and something may still run.
   case stopIncomplete
   /// Why, in one sentence.
   case down(String)
+  /// Why a restore stands still. The window "Backup" has what to do.
+  case restoreWaits(String)
 }
 
 /// What texting is on this host. Spike E6 has not measured it, so the careful form is shown.
@@ -155,6 +157,8 @@ func daemonRow(_ daemon: DaemonCondition) -> HealthRow {
   switch daemon {
   case .running: return .init("daemon", "ok", "Xinu Bot is running.", .fine)
   case .starting: return .init("daemon", "starting", "Xinu Bot is starting.", .notice)
+  case .restoring:
+    return .init("daemon", "restoring", "Xinu Bot is being brought back from a backup.", .notice)
   case .retrying:
     return .init("daemon", "retrying", "Xinu Bot ended and starts again soon.", .fault)
   case .silent:
@@ -170,6 +174,8 @@ func daemonRow(_ daemon: DaemonCondition) -> HealthRow {
   case .stopped:
     return .init("daemon", "stopped", "You stopped Xinu Bot. Start it from the menu.", .notice)
   case .down(let why): return .init("daemon", "down", why, .critical)
+  case .restoreWaits(let why):
+    return .init("daemon", "restore_waits", "\(why) Backup says what to do.", .critical)
   }
 }
 
@@ -256,6 +262,7 @@ private func reportedRow(_ row: HealthComponent, key: String) -> HealthRow {
   let title = row.title.map { plainText($0).trimmingCharacters(in: .whitespaces) }.flatMap {
     $0.isEmpty ? nil : $0
   }
+  if row.title == nil, row.detail == nil, let known = backupRow(row, key) { return known }
   let state = row.state.replacing("_", with: " ")
   let weight: HealthRow.Weight =
     switch row.state {
@@ -274,6 +281,50 @@ private func reportedRow(_ row: HealthComponent, key: String) -> HealthRow {
       }
     }()
   return .init(row.component, row.state, sentence, weight, key: key, title: title)
+}
+
+/// What the daemon says of the backups in a word, as a sentence. The window "Backup" has what to do.
+private func backupRow(_ row: HealthComponent, _ key: String) -> HealthRow? {
+  let (sentence, weight): (String, HealthRow.Weight)
+  switch (row.component, row.state) {
+  case ("backup", "ok"): (sentence, weight) = ("Backups work.", .fine)
+  case ("backup", "running"): (sentence, weight) = ("A backup is being made.", .fine)
+  case ("backup", "not_configured"):
+    (sentence, weight) = ("There is no backup yet. Choose a place in Backup.", .notice)
+  case ("backup", "late"): (sentence, weight) = ("No backup was made for two nights.", .fault)
+  case ("backup", "destination_missing"):
+    (sentence, weight) = ("The backup disk is not connected.", .fault)
+  case ("backup", "destination_full"): (sentence, weight) = ("The backup disk is full.", .fault)
+  case ("backup", "failed"):
+    (sentence, weight) = ("The last backup did not work. It is tried again by itself.", .fault)
+  case ("backup", "prune_pending"):
+    (sentence, weight) = ("Older backups wait until a new one is good.", .notice)
+  case ("backup", "superseded"):
+    (sentence, weight) = (
+      "Another Mac has taken over from this one. Stop Xinu Bot here.", .critical
+    )
+  case ("ledger", "ok"): (sentence, weight) = ("The list of what you deleted is whole.", .fine)
+  case ("ledger", "behind"):
+    (sentence, weight) = ("The backup disk does not know yet what you deleted last.", .notice)
+  case ("ledger", "corrupt"):
+    (sentence, weight) = ("The list of what you deleted was damaged and is made again.", .critical)
+  case ("restore_test", "ok"): (sentence, weight) = ("The last backup was tried out.", .fine)
+  case ("restore_test", "never"):
+    (sentence, weight) = ("No backup was tried out yet.", .notice)
+  case ("restore_test", "failed"):
+    (sentence, weight) = ("The last backup did not open when it was tried out.", .fault)
+  case ("restore_test", "drill_due"):
+    (sentence, weight) = ("Try your recovery key from paper.", .notice)
+  case ("restore", "none"): (sentence, weight) = ("Nothing is being restored.", .fine)
+  case ("restore", "awaiting_owner"):
+    (sentence, weight) = ("Read what the restore changed, in Backup.", .fault)
+  case ("restore", "failed"):
+    (sentence, weight) = ("The restore has stopped. Backup says why.", .critical)
+  case ("restore", _):
+    (sentence, weight) = ("Xinu Bot is being brought back from a backup.", .notice)
+  default: return nil
+  }
+  return .init(row.component, row.state, sentence, weight, key: key)
 }
 
 public func namespaceTitle(_ name: String) -> String {

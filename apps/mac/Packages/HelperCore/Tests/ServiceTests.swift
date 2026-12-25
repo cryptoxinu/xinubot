@@ -294,8 +294,26 @@ private struct Spy: NamespaceHandling {
   }
 }
 
+/// Chance that can be had again: a test that fails names its seed.
+private struct Seeded: RandomNumberGenerator {
+  var state: UInt64
+  mutating func next() -> UInt64 {
+    state &+= 0x9E37_79B9_7F4A_7C15
+    var x = state
+    x = (x ^ (x >> 30)) &* 0xBF58_476D_1CE4_E5B9
+    x = (x ^ (x >> 27)) &* 0x94D0_49BB_1331_11EB
+    return x ^ (x >> 31)
+  }
+}
+private func isAnswer(_ line: Data) -> Bool {
+  guard case .object(let fields)? = try? JSONDecoder().decode(JSONValue.self, from: line) else {
+    return false
+  }
+  return fields["jsonrpc"] == .string("2.0") && fields["method"] == nil
+}
+
 @Suite("schema-fuzz") struct SchemaFuzzTests {
-  @Test func hostileLinesReachNoHandler() async throws {
+  @Test(.timeLimit(.minutes(2))) func hostileLinesReachNoHandler() async throws {
     let reached = Mutex(0)
     let host = try TestHost(handlers: ["apple.notes": Spy { _, _ in reached.withLock { $0 += 1 } }])
     try host.state.change { $0.switches = ["apple.notes"] }
@@ -314,11 +332,16 @@ private struct Spy: NamespaceHandling {
       #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list ","params":{}}"#,
       #"{"jsonrpc":"2.0","id":1,"method":"daemon.pause","params":{}}"#,
       #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","parans":{"limit":0}}"#,
+      // Without a method it is an answer, and to nothing that was asked: it gets none. Chance makes such lines below.
+      #"{"jsonrpc":"2.0","id":1,"méthod":"apple.notes.list","params":{"limit":0}}"#,
+      #"{"jsonrpc":"2.0","id":1}"#,
       String(repeating: "[", count: 5000),
     ]
     for line in lines { wire.send(line) }
-    var random = SystemRandomNumberGenerator()
-    var sent = lines.count
+    #expect(lines.filter { isAnswer(Data($0.utf8)) }.count == 2)
+    let seed = UInt64.random(in: 0...UInt64.max)
+    var random = Seeded(state: seed)
+    var refused = lines.count - 2
     let good = Array(
       #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","params":{"limit":0}}"#.utf8)
     for _ in 0..<500 {
@@ -328,14 +351,12 @@ private struct Spy: NamespaceHandling {
           UInt8.random(in: 128...255, using: &random)
       }
       wire.channel.send(Data(bytes))
-      sent += 1
+      if !isAnswer(Data(bytes)) { refused += 1 }
     }
-    // Every one of them gets a refusal.
-    var answered = 0
-    while answered < sent {
-      let answer = try #require(await wire.next())
-      #expect(answer["error"] != nil)
-      answered += 1
+    // Every request gets a refusal, and nothing else gets a word: the next one is the answer to the greeting.
+    for n in 0..<refused {
+      let answer = try #require(await wire.next(), "\(n) of \(refused), seed \(seed)")
+      #expect(answer["error"] != nil, "seed \(seed)")
     }
     #expect(reached.withLock { $0 } == 0)
     try await wire.greet()

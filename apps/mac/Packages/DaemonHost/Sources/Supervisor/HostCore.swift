@@ -17,12 +17,16 @@ public enum HostState: Sendable, Equatable {
   /// A Stop was asked for, and something may still run.
   case stopIncomplete
   case starting
+  /// It puts a backup in place, which takes as long as it takes.
+  case restoring
   case serving
   /// It runs, and does not answer.
   case silent
   case retrying
   case busy(HeldBy)
   case down(String)
+  /// A restore stands still until its owner has said how it goes on.
+  case waitsForOwner(String)
   case notOurs
 }
 
@@ -70,6 +74,23 @@ public final class HostCore: Sendable {
     public var notices: any Notifying
     /// The jobs of launchd that a Stop turned off.
     public var labels: [String]
+    public var restore: Restoring
+
+    /// A restore that the daemon carries through, as its notes on the disk say.
+    public struct Restoring: Sendable {
+      var isUnderWay: @Sendable () -> Bool
+      var staysDown: @Sendable () -> String?
+      var beforeStart: @Sendable () -> String?
+      public init(
+        isUnderWay: @escaping @Sendable () -> Bool = { false },
+        staysDown: @escaping @Sendable () -> String? = { nil },
+        beforeStart: @escaping @Sendable () -> String? = { nil }
+      ) {
+        self.isUnderWay = isUnderWay
+        self.staysDown = staysDown
+        self.beforeStart = beforeStart
+      }
+    }
     /// The way in for the owner's devices.
     public var link: LinkKeeper?
 
@@ -77,7 +98,8 @@ public final class HostCore: Sendable {
       service: HelperService, monitor: HealthMonitor, state: StateBox, clock: any HostClock,
       run: RunFolder, table: any ProcessTable, launchd: any Launchd,
       launcher: any DaemonLaunching, isOurs: @escaping @Sendable () -> Bool,
-      notices: any Notifying, labels: [String], link: LinkKeeper? = nil
+      notices: any Notifying, labels: [String], restore: Restoring = .init(),
+      link: LinkKeeper? = nil
     ) {
       self.service = service
       self.monitor = monitor
@@ -90,6 +112,7 @@ public final class HostCore: Sendable {
       self.isOurs = isOurs
       self.notices = notices
       self.labels = labels
+      self.restore = restore
       self.link = link
     }
   }
@@ -138,7 +161,8 @@ public final class HostCore: Sendable {
           let _: Done? = try? await peer.call(.daemonShutdown, Nothing())
         },
         notify: { code, text in _ = await notices.show(title: noticeTitle(code), text: text) },
-        isRecorded: { Self.writeDown(parts) }, run: parts.run, table: parts.table,
+        isRecorded: { Self.writeDown(parts) }, staysDown: parts.restore.staysDown,
+        beforeStart: parts.restore.beforeStart, run: parts.run, table: parts.table,
         clock: parts.clock))
   }
 
@@ -210,6 +234,34 @@ public final class HostCore: Sendable {
     return true
   }
 
+  /// False from the first file of a restore to its last. An older version may not read what is being put in place, and how
+  /// a restore goes says nothing about a version (L86).
+  public var mayChangeBuild: Bool { !parts.restore.isUnderWay() }
+
+  /// Does this while no daemon runs. `xinu-link` ends after it and comes back with the daemon's list: a restore takes away
+  /// the key that it runs with, and a code for a phone must name the new one.
+  public func whileStopped(_ work: @Sendable () throws -> Void) async throws -> Bool {
+    do {
+      guard try await supervisor.whileStopped(work) else { return false }
+    } catch {
+      await parts.link?.stop()
+      throw error
+    }
+    await parts.link?.stop()
+    return true
+  }
+
+  /// Why the daemon does not run and will not by itself. Nil while it runs or is about to.
+  public func standsStill() async -> String? {
+    if isStopped { return "You stopped Xinu Bot. Start it from the menu." }
+    return switch await supervisor.condition {
+    case .down(let why), .waitsForOwner(let why): why
+    case .busy(let what): what.sentence
+    case .notOurs: "A part of Xinu Bot does not match its signature, so it was not started."
+    case .stopped, .starting, .greeted, .retrying: nil
+    }
+  }
+
   /// Cuts this Mac off from every device, and keeps it so until `rejoin` (SEC-129). What runs goes on.
   public func isolate() async throws { try await parts.link?.isolate() }
   public func rejoin() async throws { try await parts.link?.rejoin() }
@@ -256,9 +308,12 @@ public final class HostCore: Sendable {
     case .retrying: return .retrying
     case .busy(let why): return .busy(why)
     case .down(let why): return .down(why)
+    case .waitsForOwner(let why): return .waitsForOwner(why)
     case .notOurs: return .notOurs
     case .greeted:
-      if let status { return status.serving ? .serving : .starting }
+      if let status, status.serving { return .serving }
+      if parts.restore.isUnderWay() { return .restoring }
+      if status != nil { return .starting }
       let isNew = line.now.withLock { now in
         guard let now else { return true }
         return !now.hasAnswered
@@ -280,11 +335,13 @@ public final class HostCore: Sendable {
       case .stopped: .stopped
       case .stopIncomplete: .stopIncomplete
       case .starting: .starting
+      case .restoring: .restoring
       case .serving: .running
       case .silent: .silent
       case .retrying: .retrying
       case .busy(let what): .down(what.sentence)
       case .down(let why): .down(why)
+      case .waitsForOwner(let why): .restoreWaits(why)
       case .notOurs: .down("Xinu Bot was not started.")
       }
     inputs.signatureFault = state == .notOurs

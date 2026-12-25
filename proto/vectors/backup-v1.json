@@ -21,7 +21,8 @@
         "xhAmRgg"
       ],
       "fingerprint": "2272152becaa27ab",
-      "vaultPoint": "BBNcjCAh1pJKCzlKVVtjl__PcxpOEpETauOfkWrt5csKKPQ9TpTkYwr2ZIGrtibqdMGAjd788GiCFbGpKfErGqk"
+      "vaultPoint": "BBNcjCAh1pJKCzlKVVtjl__PcxpOEpETauOfkWrt5csKKPQ9TpTkYwr2ZIGrtibqdMGAjd788GiCFbGpKfErGqk",
+      "exportPub": "age180kur92qtr74dmr0adea3nttsd4ypvyw35zlsh6zdvvr8r5u7s2qegxayl"
     },
     {
       "name": "zeros",
@@ -44,7 +45,8 @@
         "e4qJOz0"
       ],
       "fingerprint": "0470438d76b680b7",
-      "vaultPoint": "BO9cK2JwzOIELWh4yoU0ckmjMq0QnTHNK7Do3O495XwEwwRT2z2HD_pVVNpc5cvMrrbGPUSuy6CPFUWGlrV8gBU"
+      "vaultPoint": "BO9cK2JwzOIELWh4yoU0ckmjMq0QnTHNK7Do3O495XwEwwRT2z2HD_pVVNpc5cvMrrbGPUSuy6CPFUWGlrV8gBU",
+      "exportPub": "age1r68x79x3fzjxka8evkr5zqd0aap5s72qdephut6mdj77xj6qu98qjqwv89"
     },
     {
       "name": "ones",
@@ -67,7 +69,8 @@
         "TYUNn3M"
       ],
       "fingerprint": "9350f24f283c633d",
-      "vaultPoint": "BMP33ApUps7dNXcknOlEyahWW31E25RbUNVVBbBQb4TZKJMrR5kxxysDPFI13TktuUZzeIFo4GiXzqVJe21legM"
+      "vaultPoint": "BMP33ApUps7dNXcknOlEyahWW31E25RbUNVVBbBQb4TZKJMrR5kxxysDPFI13TktuUZzeIFo4GiXzqVJe21legM",
+      "exportPub": "age19taa7e9hxsaaakkvt5rg8gnep8r38kd76w78s7xys0gzeraqnskqelmdre"
     },
     {
       "name": "steps",
@@ -90,7 +93,8 @@
         "Q2XxTUs"
       ],
       "fingerprint": "589fc9656b39003d",
-      "vaultPoint": "BHLhzfwHzlEIslOXjcdSB-cxmNrRzWbp16YpzbUb-q3ThB5ySx9o-LotlmS8JiriHmJVZTaqGZ5MSWt63pKTmtc"
+      "vaultPoint": "BHLhzfwHzlEIslOXjcdSB-cxmNrRzWbp16YpzbUb-q3ThB5ySx9o-LotlmS8JiriHmJVZTaqGZ5MSWt63pKTmtc",
+      "exportPub": "age1r5v4d48nx8m0paz55lust86fugwckefmc6fxp08mtwqh9sjn3e9qwhkmc5"
     }
   ],
   "typed": [
@@ -112,6 +116,11 @@
     {
       "name": "O for 0 and l for 1",
       "text": "OOOG-4OR4-OM3O-E2O9-l85G-R38E-lW8l-24GK-2GAH-C5RR-34Dl-P7OX-3RFG-KR3P",
+      "same": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P"
+    },
+    {
+      "name": "as the picture says it",
+      "text": "xinu-recovery:000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P",
       "same": "000G-40R4-0M30-E209-185G-R38E-1W81-24GK-2GAH-C5RR-34D1-P70X-3RFG-KR3P"
     },
     {

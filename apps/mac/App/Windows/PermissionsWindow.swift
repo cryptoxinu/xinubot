@@ -33,9 +33,9 @@ struct PermissionsWindow: View {
     let isBuilt = model.available.contains(name) || name == Switches.textGrants
     LabeledContent {
       if on.contains(name) {
-        Button("Turn Off") {
+        Button(name == "backup" ? "Turn Off…" : "Turn Off") {
           Task {
-            await model.attempt { try model.core.service.switches.turnOff(name) }
+            await model.turnOff(name)
             read()
           }
         }
