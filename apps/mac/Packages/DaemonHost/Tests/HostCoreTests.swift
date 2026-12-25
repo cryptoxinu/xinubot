@@ -7,7 +7,7 @@ import XinuProtocol
 
 @testable import DaemonHost
 
-final class Memory: SecretVault, StateStorage {
+final class HostMemory: SecretVault, StateStorage {
   private let items = Mutex<[String: Data]>([:])
   func read(_ name: String) throws -> Data? { items.withLock { $0[name] } }
   func write(_ name: String, _ value: Data) throws { items.withLock { $0[name] = value } }
@@ -112,7 +112,7 @@ struct HostBench {
     scratch = try Scratch()
     run = RunFolder(data: scratch.url)
     let quiet = Quiet(yes: yes)
-    let memory = Memory()
+    let memory = HostMemory()
     let state = try StateBox(storage: memory)
     let posture = Posture(
       commands: quiet, home: scratch.url.path, privateFolders: [], programs: [], browsers: [],

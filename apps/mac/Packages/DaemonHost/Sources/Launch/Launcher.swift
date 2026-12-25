@@ -85,7 +85,7 @@ public protocol DaemonLaunching: Sendable {
   func launch(rescues: Bool) throws -> any RunningDaemon
 }
 extension DaemonLaunching {
-  func launch() throws -> any RunningDaemon { try launch(rescues: false) }
+  public func launch() throws -> any RunningDaemon { try launch(rescues: false) }
 }
 
 public struct Launcher: DaemonLaunching {

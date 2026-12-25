@@ -110,7 +110,7 @@ private actor JoinedMac: Starting {
   private let scratch: Scratch
   private let node: String
   private let port: Int
-  private let memory = Memory()
+  private let memory = HostMemory()
   private let vault = SoftwareHostKey()
   private let isAllowed: Bool
   let phone: Phone
