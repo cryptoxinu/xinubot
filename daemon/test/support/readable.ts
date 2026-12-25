@@ -187,11 +187,10 @@ function* words(frames: Buffer): Generator<{ at: number; bytes: Buffer }> {
       [count, at] = numberAt(frames, at);
       for (let i = 0; i < 1 + count * 2 + (kind === 3 ? 3 : 0); i++) [, at] = numberAt(frames, at);
     } else if (kind === 6) {
-      let [offset, length] = [0, 0];
-      [offset, at] = numberAt(frames, at + 1);
-      [length, at] = numberAt(frames, at);
-      yield { at: offset, bytes: frames.subarray(at, at + length) };
-      at += length;
+      const [offset, next] = numberAt(frames, at + 1);
+      const [length, start] = numberAt(frames, next);
+      at = start + length;
+      yield { at: offset, bytes: frames.subarray(start, at) };
     } else return;
   }
 }

@@ -66,18 +66,20 @@ function frame(bytes: Buffer, first: number, isMasked: boolean): Buffer {
 const unmasked = (bytes: Buffer, mask: Buffer): Buffer =>
   Buffer.from(bytes.map((b, i) => b ^ (mask[i & 3] ?? 0)));
 
+interface Heard {
+  isSocket: (head: string) => boolean;
+  head: (bytes: Buffer) => void;
+  plain: (bytes: Buffer) => void;
+  message: (bytes: Buffer, first: number) => void;
+}
+
 /** Cuts a stream into its head and the frames behind it. Without a WebSocket all of it goes on as it comes. */
 class Reader {
   #rest: Buffer = Buffer.alloc(0);
   #state: 'head' | 'frames' | 'plain' = 'head';
-  readonly #o: {
-    isSocket: (head: string) => boolean;
-    head: (bytes: Buffer) => void;
-    plain: (bytes: Buffer) => void;
-    message: (bytes: Buffer, first: number) => void;
-  };
+  readonly #o: Heard;
 
-  constructor(o: Reader['#o']) {
+  constructor(o: Heard) {
     this.#o = o;
   }
 

@@ -35,7 +35,7 @@ interface Way {
   code: string;
   thread: string;
   /** The end of the link that the phone uses now. */
-  end: { failures: () => string[]; end: () => void };
+  end: Awaited<ReturnType<RealLink['dial']>>;
 }
 
 /** A phone that has paired through the relay, by the way of the code and then by its own. */
