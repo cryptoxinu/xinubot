@@ -4044,8 +4044,8 @@ A task's text is never a right. It can make a bot do less, and never more than t
 idea can never make or change a task in force.
 
 1. Only messages of R-372 start the writer, and the writer reads only those words (R-371, point 3).
-2. The model that answers has one operation, `skill.teach`, with two arguments: ids of the owner's messages in this
-   thread, and optionally the name of a task. It can pass no text. A model that a page talked into calling it can
+2. The model that answers has one operation, `skill.teach`: ids of the owner's messages in this thread, and optionally
+   the name of a task, the number of a sentence and what it is (R-529). It can pass no text. A model that a page talked into calling it can
    point at his real words and at nothing else, and the answer with Undo shows what came of it.
 3. In a session that has read outside text, a change that would remove or loosen one of his rules is not made: one
    card asks "Replace?" and shows both (as R-305 does for a fact).
@@ -6492,7 +6492,8 @@ home when only tasks, rules and memory existed. Reminders, tracking by talking, 
 it, each with a reader of its own.
 
 1. **The order** of `registerTurnHandler` is fixed here and nowhere else: tasks 5 and the model's switch 10, which
-   are built; reminders 20 (L91a); capture 30 (L91c). A later lane takes a number above 30 by a ruling.
+   are built; reminders 20 (L91a); capture 30 (L91c); the house 40 (R-527). A later lane takes a number above 40 by
+   a ruling.
 2. A handler answers only when it accounts for the whole message, and passes when the message begins with a
    phrase of a class of L12 that another home owns (`task`, `standing`, `forget`, `wiki_add`, `wiki_page`).
 3. **R-374's table gains three rows.** Something that happened, with a number, a unit or a state: a row of a
@@ -6736,3 +6737,51 @@ Settled:
    window is the same act there.
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
+
+**R-527. The house has a number of its own, and no number is given twice.** R-509 kept 20 for reminders, and the
+house (L92) had registered there before reminders were built. Settled:
+
+1. The order of `registerTurnHandler` is: tasks 5, the model's switch 10, reminders 20, capture 30, the house 40.
+2. Two handlers at one number are refused when the second one registers, so the daemon does not start with them.
+
+Tests: `daemon/test/runtime/turn-handlers.test.ts`.
+
+**R-528. A task has an id that says nothing.** Its folder is named after its title, so that the owner can read his
+`home/`. That name went into tables and events as well, which are kept as metadata and outlive a purge. Settled:
+
+1. `task.json` holds `id`: the prefix `tsk-` and a ULID in small letters, made once and never changed. `taught.task`,
+   `task_runs.task`, the question on a card, the receipt, `task.saved` and the routes of the apps carry this id. The
+   name of the folder stands only in `home/`, in `home_paths.path` and in what a model is told, and all of these go
+   with a purge.
+2. **A purge knows what a message taught.** A task holds parts of his message and never all of it, so a search for the
+   whole message does not find it. Code reads from `taught` which tasks the message made or changed, and offers each as
+   one place in `home/`. Ticked, the task goes whole: its folder in every version of the history and its paths. A task
+   with a hole in it would be no task. A line of a rule goes in the same way, by the message that it names.
+3. The files of a conversation that hold the first words, the steps or the rules of such a task go with it, since the
+   index of the skills stands in them.
+
+Test: `tasks.purge`, over the whole daemon: after a full purge with the places of the home ticked no table, event, file,
+stored file or object of git holds a word that the owner had opened with.
+
+**R-529. Code acts alone only on what it can prove, and one check stands before every loss.** The reader had acted on
+its best guess, and of the sentences that nobody had shown it one in eight went wrong. Settled:
+
+1. **"Sure" is earned.** Code acts without a model only when one closed form takes the whole sentence: a lasting word or
+   the word "task" or "rule", an object that is known, and nothing left over. A question, reported speech, a verb of
+   ordinary work, "this time", "today", "for now" and an object that is only guessed are not sure.
+2. **What is left goes to the model that answers, in the turn that it runs anyway.** The note beside the message lists
+   those sentences with what code takes them for and the tasks that there are. The model answers with `skill.teach`: the
+   message, the number of the sentence, `as` (what it is) and `task`. It can still pass no word (R-373, point 2, is
+   amended by `as` and `sentence`), and code holds his words against what it asks for.
+3. **Ordinary work is never a removal.** "Cancel the rental car" is a request, whoever takes it for more. Something of
+   his teaching is taken away only where "task", "rule", "forget" or a lasting word stands. When both can be meant the
+   bot does the request and takes nothing away.
+4. **One check before every loss.** Whatever takes away or loosens something he taught, by a sentence, a tool, an undo or
+   a rename, passes one function, which compares the files before and after. In a thread that has read text from outside
+   it asks with a card; otherwise it is done at once, with Undo. There the model can also add nothing by itself: what
+   code is not sure of is asked with a card too.
+5. The figure that counts is "sure and wrong", and it must be 0 over the builder's sentences, over some thousands
+   that a generator makes with fillers and typing errors, and over the auditor's hidden set. How often code hands over
+   is only reported. The 190 of 200 of R-374 are judged with the model in the loop (`live.yml`, suite `task-routes`).
+
+Tests: `sure-is-earned`, `ordinary-work`, `tainted`, `teach-from-outside` (ST-240, ST-241).
