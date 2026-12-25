@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { rowOf } from '../../src/connections/rows.ts';
+import type { Credentials } from '../../src/connections/types.ts';
 import { connectionsStart, over } from '../support/connections-start.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { confirm, setting, stage } from '../support/policy-changes.ts';
@@ -42,6 +44,33 @@ test('pause.free: a pause from any device answers once nothing of the account ru
   await x.route('POST /accounts/{id}/pause', { params: { id: v.id } });
   await assert.rejects(x.port('connections').use(mail, 'personal', (c) => c.token()));
   assert.ok(x.holds.on.has(v.id));
+});
+
+test('identity.binding: work that was looked at for one account gets nothing of the next', async (t) => {
+  const x = await connectionsStart(t);
+  const v = await x.connect('google', x.auth.google, sam);
+  const mail = v.parts?.[0]?.id ?? '';
+  const { binding } = x.read((r) => rowOf(r, v.id));
+  const other = { code: 'superseded', details: { reason: 'other_account' } };
+  const as = (n: number | undefined, fn: (c: Credentials) => Promise<unknown>) =>
+    x.port('connections').use(mail, 'personal', fn, undefined, n);
+  const next = () =>
+    x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1 WHERE id = ?').run([v.id]));
+  assert.notEqual(await as(binding, (c) => c.token()), '');
+  await assert.rejects(
+    as(binding, async (c) => {
+      assert.notEqual(await c.token(), '');
+      next();
+      return c.token();
+    }),
+    other,
+  );
+  let hasBegun = false;
+  const begins = as(binding, () => Promise.resolve((hasBegun = true)));
+  await assert.rejects(begins, other);
+  assert.equal(hasBegun, false);
+  // Whoever names none is not asked, as before.
+  assert.notEqual(await as(undefined, (c) => c.token()), '');
 });
 
 test('pause.resume_signed: only the signature of an approving device ends a pause', async (t) => {

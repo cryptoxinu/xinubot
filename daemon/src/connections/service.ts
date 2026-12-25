@@ -53,6 +53,9 @@ const UNFINISHED_MS = 7 * 24 * 60 * MINUTE;
 const MOST_CHOICES = 200;
 const CHOICE_TEXT = 200;
 
+/** Why `use` refuses a binding that is not in force any more. */
+export const OTHER_ACCOUNT = { reason: 'other_account' } as const;
+
 /** What a model may know of an account (rule 30). */
 export interface KnownAccount {
   id: string;
@@ -92,21 +95,31 @@ export class Connections {
 
   /**
    * One piece of work of a connector at a service. `space`: that of the bot, and an account of another one is not there
-   * for it. A pause or a removal ends the signal, and nothing begins after it.
+   * for it. A pause or a removal ends the signal, and nothing begins after it. `binding`: the one of the
+   * account, or of its suite, when the work was looked at. Once somebody else may have signed in, the work gets no token
+   * and no key any more, so nothing of the one before goes out to them.
    */
   async use<T>(
     accountId: string,
     space: string,
     fn: (c: Credentials, signal: AbortSignal) => Promise<T>,
     signal?: AbortSignal,
+    binding?: number,
   ): Promise<T> {
-    const ids = this.#p.store().readTx((r) => {
-      const a = findRow(r, accountId);
-      if (a === null || a.space !== space) throw new XinuError('not_found', 'there is no such account');
-      return [...new Set([a.id, rootOf(r, a).id])];
-    });
-    const work = async (s: AbortSignal): Promise<T> =>
-      fn(during(s, await this.#o.access.credentials(accountId)), s);
+    const look = (): string[] =>
+      this.#p.store().readTx((r) => {
+        const a = findRow(r, accountId);
+        if (a === null || a.space !== space) throw new XinuError('not_found', 'there is no such account');
+        const root = rootOf(r, a);
+        if (binding !== undefined && root.binding !== binding)
+          throw new XinuError('superseded', 'somebody else may have signed in since', OTHER_ACCOUNT);
+        return [...new Set([a.id, root.id])];
+      });
+    const ids = look();
+    const work = async (s: AbortSignal): Promise<T> => {
+      const c = await this.#o.access.credentials(accountId);
+      return fn(during(s, c, binding === undefined ? undefined : look), s);
+    };
     return this.#o.calls.run(ids, work, signal);
   }
   /** A connector never writes a state; it says what it met (rule 19). `detail` is of the connector and names no person. */
