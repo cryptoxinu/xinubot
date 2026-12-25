@@ -21,7 +21,7 @@ messages that sound right. The browser, the credential broker and the wider web 
 | 3 | Channels and schedule | L16, L13b, L19a, L19b, L20b, L21, L22, L23, L24, L28a, L36b, L37a, L38a, L38b | Sending mail, calendar, contacts, Slack, Telegram, texting, a directory of outside services, trackers, search and fetch, scheduled and watched jobs. **Milestone "Daily"**: the owner can use Xinu Bot in place of the reference product for accounts reachable by API. |
 | 4 | Browser and sign-in | L17, L18a, L18b | A real browser with tab limits and challenge hand-off, owner-assisted sign-in, then stored-credential fill. The full web ladder of journey S6. |
 | 5 | Phone polish and extension | L25a, L25b, L26, L35b, L27, L28b, L25c | The full phone app, voice, skills the bots improve, the bot designer and plug-ins. **Milestone "Extended"**. |
-| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
+| 6 | Reach | E4, L29, L30, L33; on demand L31, E2, L32 (Codex opened early, R-565) | Desktop control on a node, hardening, the soak; the container tier, a virtual machine and vendor runtimes when a real task needs them. |
 
 If spike E5 shows that an account the owner depends on cannot be reached by API or IMAP, lane L17 moves into Phase 3
 ahead of L22 to L24, and the Phase 3 gate lists which triggers the browser cannot replace. Spike E5 may authorise
@@ -1381,7 +1381,7 @@ key, subject to eligibility, remaining credit and the owner's spend settings - n
 paid fallback. Steering is cancel-and-prompt-again, the run token is the module's
 binding not the child's, and "nothing private to a provider that may train" (R-114) is checked before every prompt,
 resume, handover and each tool result. This is a Phase-1 native-lane provider (`claude-plan`), distinct from L32's
-on-demand ACP runtime lane (which keeps Codex and Antigravity). There is no separate network endpoint: the daemon calls
+ACP runtime lane (Antigravity, on demand; Codex was opened on 2026-12-25 and is built on this lane's parts, R-565). There is no separate network endpoint: the daemon calls
 the runtime in its own process, which gives a bot what the owner's proxy gave it without another door to guard (the
 round-A audit removed the earlier optional loopback endpoint, L39-A10).
 
@@ -7013,3 +7013,29 @@ site says so". Lane L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+## 32. OpenAI's models on the owner's own plan
+
+**R-565. Codex is opened now, on the parts of L39.** On 2026-12-25 the owner asked to use OpenAI's models on their own
+ChatGPT plan. That replaces, for Codex alone, the condition of R-126 that a real task must have failed first. OpenAI's
+pages were read the same day (`spike-results/E2.md`): the documented way for another program is Codex's `app-server` with
+its own sign-in; commercial and hosted use is barred, and automation is pointed to a key.
+
+1. **One engine, two plans.** `ClaudePlanRuntime` drives any `SubscriptionSession`; Codex supplies one. Policy, labels, run
+   token, tool executor, limits and audit are the same code. Nothing changes for the Claude plan.
+2. **Attended only.** The plan answers a message that the owner has just written. For all else the resolver takes the next
+   allowed way and says so in the one line; it asks only when nothing is left.
+3. **Nothing of the owner goes in before the lock is seen to hold:** the real program's offer of tools is recorded at a
+   stand-in of ours, a call that was never offered must do nothing, and the real thread must confirm its isolation. Any
+   doubt ends the program.
+4. **Never credits, never a second plan.** A turn that would draw on paid credits is refused, and no move from one ChatGPT
+   sign-in to another happens by itself.
+5. **Private content waits for the owner's word** that "Improve the model for everyone" is off (R-114). It is asked once,
+   while signing in. The program cannot confirm it.
+6. **The version is pinned and raised by a change of this repository,** checked on a runner and shipped with an update that
+   the owner signs (`dependencies.md`, L86).
+7. **Not in a hosted installation (L70):** OpenAI's terms bar it.
+8. **"Sign in with ChatGPT"** is OpenAI's advice for new applications. It is not built. It would replace the sign-in alone.
+
+*Tests:* `daemon/test/runtime/codex-plan/`, against a stand-in that can lie: it says yes to the isolation and still offers a
+tool, adds one later, calls one that was never offered.

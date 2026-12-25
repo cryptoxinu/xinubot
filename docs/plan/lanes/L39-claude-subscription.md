@@ -109,7 +109,8 @@ Only these. Do not load the rest of the plan.
   sends. They stay native-only (L14, L19). Behaviour rule 1 refuses them before a child starts.
 - Automatic switching **between two Claude plan sign-ins** to stretch usage: for Claude that is a one-tap card, not
   automatic (R-147, and L40's per-vendor matrix). Switching plan→API, or to another provider, is L40's and is automatic.
-- Other vendors' runtimes (Codex, Antigravity): L32, on demand, over ACP. This lane is Claude only, through the SDK.
+- Other vendors' runtimes: L32. This lane is Claude only, through the SDK. Codex runs on this lane's parts (R-565);
+  Antigravity stays on demand, over ACP.
 - The profile store, the cross-bot resolver, the switching modes and the Models screens: L40.
 - Vendor computer-use tools and the larger desktop prefix cap (R-072): a desktop session, L29/L32, not here.
 

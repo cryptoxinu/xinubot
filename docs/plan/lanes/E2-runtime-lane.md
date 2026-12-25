@@ -24,6 +24,12 @@ L39 through the official Claude Agent SDK, so this spike no longer needs to run 
 Claude adapter: run E2 for **Codex and Antigravity** (and keep Claude Code here only if a future ACP-specific need for
 Claude appears). Everything else in this spike is unchanged.
 
+**Codex done early (2026-12-25, R-565).** The owner asked for OpenAI's models on their own ChatGPT plan, so the Codex part
+ran before Phase 6 and in another form: the pages were read by the builder and recorded with address and date, the
+unmodified program was started on a GitHub runner **without a login**, and it was driven through its own `app-server`
+and not over ACP. `spike-results/E2.md` says what that shows and what only the first real sign-in can show. What follows
+holds for the next vendor.
+
 ## What needs the owner
 
 The first item comes before any code runs. Without it the spike does not start.

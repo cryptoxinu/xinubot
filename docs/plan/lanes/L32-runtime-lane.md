@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Phase | 6 |
+| Phase | Codex: opened on 2026-12-25 (R-565); any other vendor: 6 |
 | Size | M |
-| Needs | E2, L05, L28a |
+| Needs | Codex: E2 for Codex, L05, L07, L16, L39, L40; any other vendor: E2, L05, L28a |
 | Unblocks | none; L33 waits for it only once it is opened |
 | Branch | `lane/L32-runtime-lane` |
 
@@ -24,11 +24,15 @@ served by lane **L39** in Phase 1, which drives Anthropic's own unmodified Claud
 SDK behind `AgentRuntime`/`ModelClient` - the path Anthropic documents for its own tool
 (`support.claude.com/en/articles/15036540`). So L32's Claude Code adapter is **not needed for ordinary attended use**; it
 stays in this brief only for the ACP route and is built only if the owner later names a real task that L39's SDK path
-cannot serve and E2 proves it for Claude. Codex and Antigravity are unchanged here. Everything L32 says about lockdown,
+cannot serve and E2 proves it for Claude. Antigravity is unchanged here; for Codex see below. Everything L32 says about lockdown,
 the tool-list check, the run token, the one tool executor, provider policy and "nothing private to a vendor that may
 train" applies equally to L39; L39's brief restates them for the SDK path.
 
-**When this lane is opened.** A subscription login that would be nice to use is no reason. The owner names a real task
+**Opened for Codex (2026-12-25, R-565).** The owner asked to use OpenAI's models on their own ChatGPT plan. This part is
+built now and does not wait for Phase 6. It differs from the ACP design below, and where the two differ the section
+"Codex, as built" wins. Antigravity and Claude Code over ACP stay on demand.
+
+**When this lane is opened for another vendor.** A subscription login that would be nice to use is no reason. The owner names a real task
 that failed on the native lane and that a vendor's program would have done (R-126). The designer writes run id, date,
 error code and why no other way served into the git-ignored `docs/build/on-demand.md`, puts one neutral sentence and the
 date in the notes of E2 and L32 in the public `PROGRESS.md`, and opens E2. This lane follows only when E2 passes. With
@@ -79,7 +83,7 @@ Only these. Do not load the rest of the plan.
 | Vendor program | How it speaks ACP | Selects the installed program | Settings folder |
 |---|---|---|---|
 | Claude Code | adapter `@agentclientprotocol/claude-agent-acp` | `CLAUDE_CODE_EXECUTABLE` | `CLAUDE_CONFIG_DIR` |
-| Codex CLI | adapter `@agentclientprotocol/codex-acp` | `CODEX_PATH` | `CODEX_HOME` |
+| Codex | not over ACP: its own documented `app-server`, JSON lines on standard input and output (R-565) | the pinned file in `runtimes/codex/<version>/` | `CODEX_HOME` |
 | Antigravity | native, `agy acp` | absolute path | as recorded in E2 |
 
 The adapters are Apache-2.0 dependencies pinned to the version E2 tested. The vendor programs are not dependencies: the
@@ -88,7 +92,7 @@ owner installs them.
 ```ts
 // daemon/src/runtime/acp/
 interface VendorAdapter {
-  id: 'claude-code' | 'codex' | 'antigravity';           // the provider slug is `runtime-<id>`
+  id: 'claude-code' | 'antigravity';           // the provider slug is `runtime-<id>`
   program: { path: string; signingIdentity: string; versions: string };   // absolute, pinned, tested range
   launch(s: { settingsDir: string; workDir: string }): { file: string; args: string[]; env: Record<string, string> };
   lockdown(): SettingsFile[];                            // the documented settings that switch things off, from E2
@@ -195,7 +199,31 @@ differ.
 | S2 | **Nothing private in arguments (SEC-303).** The prefix, the memory files and the task reach the child through its standard input or the protocol, never as an argument or an environment value. `HOME` and `PATH` are built for the child and are not the caller's. |
 | S3 | **Transcripts go at archive and at purge.** The session folder is deleted as one unit when its thread is archived and when it is purged, and a start sweeps folders whose thread is gone. |
 
+### Codex, as built (R-565)
+OpenAI's Codex runs on the parts of L39: `ClaudePlanRuntime` drives any `SubscriptionSession`, and
+`daemon/src/runtime/codex-plan/` supplies one that speaks the program's `app-server`. The policy, labels, run token,
+digests, pictures, step limits and audit are the same code for both plans. `spike-results/E2.md` holds the terms and what
+was seen of the real program.
+
+| # | Rule |
+|---|---|
+| C1 | **Attended only.** Only a message that the owner has just written is answered on this plan. Automations, watchers, digests, children and unattended sends never are; the resolver takes the next allowed way, says so in the one line, and asks only when nothing is left. |
+| C2 | **The program is pinned.** Version and sha512 of each package, the digest of the whole tree and that of the program itself stand in `codex-pins.json`. It is fetched only once the owner has chosen to sign in to OpenAI or orders it, never when the daemon starts, through the one guarded way out. Its bytes are checked against the pins before it is first run, file by file, and checked again before each start. Its own update check, telemetry, crash reports and feedback are off in its settings, and their hosts are refused at the proxy. |
+| C3 | **Who raises the version.** A change of this repository, never the installation and never the program: new pins, then `tools/check-codex.ts` on a runner (Linux and macOS), which installs with the shipping installer, prints the digests, starts the real program without a login and runs the same look at the real tool list as every turn. It reaches an installation with an update that the owner signs (L86). |
+| C4 | **The order is the lock.** Limits are read; then a look: a thread with a made-up text is pointed at a stand-in of ours on the loopback, which records what tools the program really offers a model, in two rounds, and asks for one that was never offered. Then the real thread must confirm that it is isolated, has no surroundings of the machine and carries the settings we sent. Only then does the first word of the owner go in. Anything else ends the process and the turn. |
+| C5 | **During the turn** a call of a tool that was not offered, a request for a command, a file, a permission or an input, an item of a kind that we do not know, or a changed model or setting ends the program at once. |
+| C6 | **Settings.** Every built-in tool, plug-in, skill, hook, app, memory, web search and project file of the program is off through documented settings, passed at each start with strict checking, so that an unknown key is an error and not a silence. |
+| C7 | **Folders.** One settings folder for each account, `runtimes/logins/codex/<account>`, mode 0700, that no tool of a bot can reach. Each run gets an empty home and an empty folder of its own, which go when it ends, with the program's logs and session files. `runtimes/` is in no backup, and a purge clears it as a whole. |
+| C8 | **Network.** The proxy lets the program reach OpenAI's named hosts and nothing else; the loopback port of the stand-in is open for the look alone. |
+| C9 | **The sign-in** is the program's own, with a one-time code on OpenAI's page. The daemon passes on the page and the code, and learns only "signed in", the plan and a masked address. A sign-in with a key is refused, since that would bill per use. |
+| C10 | **Limits.** At the plan's limit the profile cools until the time that the program names. Paid credits are never used: a turn that would draw on them is refused before it starts. The program's own call that spends a reset is never made. |
+| C11 | **Training.** Until the owner has confirmed that the switch "Improve the model for everyone" in ChatGPT's settings is off, nothing labelled `private` goes to this plan. It is asked once, while signing in. That is the owner's word: the program cannot tell us. |
+| C12 | **Models** come from the program's own list for the signed-in plan. One that fails the look is not offered. The size of its window is the program's own statement; the longest answer is not told, and so not given. |
+
 ## Files
+- For Codex: `daemon/src/runtime/codex-plan/`, `daemon/src/models/plan-door.ts`, `daemon/src/runtime/plan-routes.ts`,
+  `tools/check-codex.ts`; tests in `daemon/test/runtime/codex-plan/` with `daemon/test/support/fake-codex.ts`, a stand-in
+  that can lie
 - `daemon/src/runtime/acp/`: `client.ts`, `session.ts`, `supervisor.ts`, `toolcheck.ts`, `handover.ts`,
   `vendors/<id>.ts`; `daemon/src/mcp/server.ts`; `daemon/src/mcp/bridge/`
 - Vendor logins through L34's `LossList.source`, one `LossItem` for each
