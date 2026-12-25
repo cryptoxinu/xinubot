@@ -52,8 +52,21 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm check:licences
-      - run: pnpm check:vulns
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm check:vulns
       - run: pnpm check:workflows
+
+  # Our relay, built and tried as its platform runs it. Nothing is published.
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: sh relay/test/image.sh
 
   history:
     runs-on: ubuntu-24.04
@@ -84,7 +97,7 @@ jobs:
 
   ci:
     if: always()
-    needs: [static, test, supply, history, guard]
+    needs: [static, test, supply, image, history, guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

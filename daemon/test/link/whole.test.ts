@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { JsonObject, LinkView } from '@xinu/proto';
 import { linkKeyOf, linkSecretOfCode } from '@xinu/proto/keys';
 import { systemClock } from '../../src/clock.ts';
 import { TOO_LONG } from '../../src/gateway/link.ts';
@@ -112,6 +113,89 @@ void test('link.whole: a daemon that was killed takes its socket back, and gives
   await until(() => mac.admitted !== null, 'the list of the new start');
   assert.deepEqual(mac.admitted, { devices: [mine] });
   await phone.call('GET', '/inbox');
+});
+
+/** The hermetic part of OJ10. Which relay carries a connection is the matter of `xinu-link`; the daemon sees two ways. */
+void test('journey.OJ10: the relays change under a conversation, and nothing is lost or doubled', async (t) => {
+  const d = await wholeDaemon(t, [
+    { events: [{ text: 'One.' }, { stop: 'end' }] },
+    { events: [{ text: 'Two.' }, { stop: 'end' }] },
+  ]);
+  const [ours, free] = ['https://relay.example/', 'https://free.example/'];
+  const seen = (freeOn: boolean, ownOn: boolean): Promise<unknown> =>
+    d.mac.call('daemon.link_seen', { free, freeOn, ownOn });
+  const view = async (device: ScriptedDevice): Promise<LinkView> =>
+    (await device.call('GET', '/link')) as unknown as LinkView;
+
+  // A second phone, which talks over the link. It is let in as the first test shows.
+  const way = new LinkWay(t, d.root, () => d.mac);
+  const at = { port: 0 };
+  const phone = clientsOver(t, at).device('phone');
+  const { code, qr } = await d.mac.call('daemon.pairing_begin', { link: HOST_LINK });
+  await until(() => d.mac.admitted?.code === keyOfCode(code), 'the list');
+  at.port = (await way.dial(keyOfCode(code))).port;
+  const mine = newLinkKey();
+  const claimed = await phone.raw('POST', '/pair/complete', phone.claim(qr, { linkPub: mine }), {
+    unsigned: true,
+  });
+  const { deviceId = '', daemonPub = '' } = claimed.body as Record<string, string>;
+  phone.daemonPub = daemonPub;
+  await phone.raw('POST', '/pair/complete', phone.answerPairing(deviceId, true), { unsigned: true });
+  await until(() => d.mac.admitted?.devices.includes(mine) === true, 'its own key on the list');
+  at.port = (await way.dial(mine)).port;
+  await phone.wait();
+
+  // The owner enters a relay of their own on the first phone, with the approval key. Xinu Host hears where to go.
+  await seen(true, false);
+  const authority = d.phone.own({ kind: 'link_relay', url: ours, billDay: 14 }) as unknown as JsonObject;
+  await d.phone.change('PUT', '/link/relay', { authority });
+  await until(() => d.mac.admitted?.own?.url === ours, 'our relay at Xinu Host');
+  await assert.rejects(d.phone.change('PUT', '/link/choice', { choice: 'own', rev: 1 }), {
+    code: 'conflict',
+  });
+  await seen(true, true);
+  await phone.connect();
+
+  // The way goes in the middle of a send: the daemon has the message, and the answer never came.
+  const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
+  const threadId = (thread as { id: string }).id;
+  const count = (): number =>
+    d.rows('SELECT id FROM messages WHERE thread_id = ? AND role = ?', threadId, 'owner').length;
+  const sending = phone.send(threadId, 'One?');
+  sending.catch(() => undefined);
+  await until(() => count() === 1, 'the message at the daemon');
+  way.cut();
+  await sending.catch(() => undefined);
+  await until(() => phone.closed !== null, 'the cut');
+  at.port = (await way.dial(mine)).port;
+  await phone.connect();
+  for (const id of phone.outbox()) await phone.resend(id);
+  assert.equal(count(), 1, 'sent again over the other way, and there once');
+  const [first] = d.rows('SELECT id FROM runs WHERE thread_id = ?', threadId);
+  assert.equal(await d.settled(String(first?.['id'])), 'succeeded', d.lines.slice(-8).join(''));
+
+  // The choice is made on one phone, and the other hears of it and finds it when it was away.
+  const rev = (await view(d.phone)).rev;
+  await d.phone.change('PUT', '/link/choice', { choice: 'own', rev });
+  const heard = (): unknown[] =>
+    phone.frames('link.changed').filter(({ frame }) => JSON.stringify(frame).includes('"choice":"own"'));
+  await until(() => heard().length > 0, 'the word of the choice');
+  way.cut();
+  await until(() => phone.closed !== null, 'the second cut');
+  await seen(false, true);
+  await d.mac.call('daemon.link_choose', { choice: 'auto', rev: rev + 1 });
+  await phone.connect();
+  const now = await view(phone);
+  assert.deepEqual([now.choice, now.freeOn, now.ownOn], ['auto', false, true]);
+  assert.deepEqual(now.relays, [
+    { kind: 'free', url: free },
+    { kind: 'own', url: ours },
+  ]);
+
+  const second = (await phone.send(threadId, 'Two?'))['runId'] as string;
+  assert.equal(await d.settled(second), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(count(), 2);
+  assert.ok(!d.lines.join('\n').includes('.example'), 'no address of a relay in the log');
 });
 
 void test('link.path: a data folder whose path is too long for a socket costs the link and nothing else', async (t) => {

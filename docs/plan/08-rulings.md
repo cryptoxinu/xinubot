@@ -3883,7 +3883,7 @@ of ours in one small container. The owner puts it on Railway, where they have a 
    again from the host after a restart.
    Its own log is one line at its start. The platform's edge keeps its own request log with callers' addresses; the door
    drops those headers.
-4. **Limits.** One copy, 96 MB, half a processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
+4. **Limits.** One copy, 96 MB, a quarter of a processor, 200 connections, 4 MB/s for each. Restart at every exit; health at
    `/healthz`. No overlap of an old and a new copy, or a phone could sit on one and the host on the other. Somebody who
    has not proved a listed key has 10 seconds for it and one of 32 places, 8 for each address, and is answered at the pace of
    one address (20 at once, then one every 2 seconds) and of all together (60, then 5 a second); beyond that the line is
@@ -3908,7 +3908,7 @@ of ours in one small container. The owner puts it on Railway, where they have a 
 **R-358. No name service.** The library can publish a key's addresses at its maker's name service, so that others find it. Ours
 does not: the apps know both relays from pairing, and the host is on both (R-353). So nothing of the owner's is published,
 nothing has to be looked up, and one part fewer can fail. The host stays on one named free relay, the nearest at set-up, and tells its
-devices the address in the signed greeting. If that one is gone for 10 minutes it moves to another and says so the same
+devices the address over the signed way (`GET /link`). If that one is gone for 10 minutes it moves to another and says so the same
 way; a device that finds it nowhere tries the maker's other public relays side by side.
 
 **R-359. On the phone and the Mac.**

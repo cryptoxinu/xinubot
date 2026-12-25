@@ -77,7 +77,9 @@ jobs:
       - run: pnpm codegen:check
       - run: pnpm build --release
       - run: pnpm check:licences
-      - run: pnpm check:vulns
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm check:vulns
       - run: pnpm check:workflows
       - run: pnpm check:seams
       - run: pnpm check:parity

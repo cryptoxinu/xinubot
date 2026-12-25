@@ -47,8 +47,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://<name>/healthz      # 200
 about it. Without the limits a fault or an attack could use, and bill, all that the plan allows. With them it is one copy, a
 quarter of a processor and 96 MB, a health check, and a restart at each exit.
 
-Then, at the host or in either app: Settings, Connection, "Our relay", enter `https://<name>/`. The host connects, sends
-its list of devices, and the app shows "Our relay" with a green mark after both ends have used it once.
+Then in either app: "This Mac", "Connection", "Add your own relay". The page shows the key for `HOST_KEYS` too. Enter
+`https://<name>/`. The host connects and sends its list of devices, and the page says "Both ends have used it" once that is so.
 
 **Set an e-mail alert for usage, not a hard limit,** if other projects share the workspace: the hard limit takes all of them
 offline.
@@ -59,9 +59,9 @@ offline.
 - **A new or a lost phone:** nothing. The host tells the relay within a second.
 - **A new version:** change `VERSION` and both digests in the `Dockerfile` in a reviewed change, then `railway up` and the check as above.
   Take a release that is at least seven days old, unless it repairs a published fault.
-- **Each deploy or restart** cuts the connections that pass through the relay. The apps go over to the free relay by
-  themselves within about 10 seconds and come back later. No message is lost or doubled.
-- **Remove it:** choose "Free relay" in the app first, then `railway delete --project xinu-relay`.
+- **Each deploy or restart** cuts the connections that pass through the relay. Whoever is on it goes over to the free relay by
+  itself within about 10 seconds, unless "Our relay only" is chosen; then it connects again when the relay is back. No message is lost or doubled.
+- **Remove it:** "Stop using it" on that page first, then `railway delete --project xinu-relay`.
 
 ## Try it
 
