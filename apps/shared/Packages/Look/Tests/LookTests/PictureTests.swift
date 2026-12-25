@@ -160,8 +160,9 @@ import Testing
   }
 
   /// A page has no ground of its own, so a part of it can be bare and is drawn all the same.
-  @Test func aLongPageWithABareEndIsLookedAt() {
-    let page = Text(verbatim: "Sage").frame(height: 5_000, alignment: .top)
+  @Test(arguments: [2_000.4, 4_099.8, 5_000]) func aLongPageWithABareEndIsLookedAt(height: CGFloat)
+  {
+    let page = Text(verbatim: "Sage").frame(height: height, alignment: .top)
     #expect(AddedHyphens.look(at: page).texts == 1)
   }
 }

@@ -18,8 +18,9 @@
       guard let context = Self.canvas(Int((size.width * scale).rounded(.up)), Int(height)) else {
         return nil
       }
-      // Less than a whole row at the end is no strip of its own.
-      for top in stride(from: 0, to: height - 1, by: Self.strip) {
+      // The last window ends with the view, over a part of the one before: the phone draws none that is nearly bare.
+      let last = height - Self.strip
+      for top in Array(stride(from: 0, to: last, by: Self.strip)) + [last] {
         let part = ImageRenderer<AnyView>(
           content: AnyView(
             content.frame(width: size.width, height: size.height, alignment: .top)
