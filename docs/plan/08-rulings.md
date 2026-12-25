@@ -6736,3 +6736,29 @@ Settled:
    window is the same act there.
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
+
+**R-530. While the question about a device is open, that device can do nothing that "This was not me" could not take
+back.** A device that another one let in works at once, and the owner may see the card only hours later. Until then a
+stranger who holds it could purge the card about itself and the way back of a rule, and end the phone that would have
+said no. Settled:
+
+1. Each route that changes something has one way for such a device, in the table `WHILE_ASKED` of the gateway
+   (`daemon/src/gateway/under-question.ts`): the tap takes it back (`back`); it is about the device itself or leaves
+   nothing (`own`); no code takes it back, so it is noted with the device and the card names it (`named`); or it is
+   refused (`refused`) with `policy_blocked` and the plain line "First say on your other device that this Mac is
+   yours". A route without an entry does not compile, and is refused.
+2. Refused are above all: a purge, going on after a pause, the prices, deleting a bot, an import, the extensions, the
+   way back of a file, the vault's own acts, how the house is set up, and every route that no lane serves yet. The
+   lane that builds one decides its way, with the part that takes it back or the line that names it.
+3. It ends no device but itself and those that came in through it.
+4. What it did meanwhile is kept as the route and the name or id of the thing, never what it said, and is forgotten
+   when the owner says OK.
+5. No purge takes out a card with an open question about a device, whoever asks (`conflict`). The search for the
+   places of a thing shows a device nothing that is kept from it elsewhere.
+6. What was learnt from a stranger goes from memory, but no file of `home/` is touched for it: the owner may have
+   written the same words there. The card names those files and offers no deletion.
+7. The audit log gets the name of every secret that is put in and the device that did it, also in ordinary use, and
+   never the value.
+8. A device that was paired at Xinu Host itself has no open question of this kind, so a first set-up is not held up.
+
+Tests: `under_question.*`, `newcomer.purge`, `named.*`, `disowned.*`, `house.disowned`, `forget.not_me`.
