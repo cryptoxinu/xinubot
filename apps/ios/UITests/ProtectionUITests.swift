@@ -21,6 +21,9 @@ final class ProtectionUITests: DemoCase {
     question.buttons.firstMatch.tap()
     let settings = see("camera.settings")
     XCTAssertTrue(settings.isHittable)
+    XCTAssertEqual(settings.label, "Open Settings")
+    // The page is still the one for the code, so nothing takes it for another.
+    see("pairing.scan")
     picture("camera refused")
   }
 
