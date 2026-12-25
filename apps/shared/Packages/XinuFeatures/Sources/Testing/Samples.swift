@@ -231,6 +231,8 @@
           pinnedUntil: at(minutes: 9)))
     }
 
+    public static let lostConnection = CardRecord.Body.signIn(
+      SignInCard(accountId: "acc_google", reason: "expired", name: "Google"))
     public static let signIn = CardRecord.Body.signIn(
       SignInCard(accountId: "me@example.com", reason: "expired"))
 
@@ -383,6 +385,8 @@
       case .signIn:
         return [
           Self.signIn, .signIn(SignInCard(accountId: word, reason: long)),
+          Self.lostConnection, .signIn(SignInCard(accountId: word, reason: long, name: trick)),
+          .signIn(SignInCard(accountId: "acc_1", reason: "expired", name: "", ahead: 0)),
           .signIn(SignInCard(accountId: "", reason: "")),
           .signIn(SignInCard(accountId: trick, reason: Self.lookAlike)),
         ]

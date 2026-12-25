@@ -163,6 +163,14 @@
           "14:10", .bot, "On it. I’ll show you the form before anything is sent.")
         let run = await talk.work("14:10", "Reading the two that don’t match")
         await talk.show("14:10", samples, Self.papers, of: run)
+      case "connections", "connections_lost":
+        let talk = await talk("poppy", "Your day", "8:00")
+        await talk.say("8:00", .owner, "What’s on today?")
+        await talk.say(
+          "8:01", .bot, "Lunch with Kim at 12:30. I can’t see your work calendar right now.")
+        await talk.show(
+          "8:01", samples,
+          .signIn(SignInCard(accountId: "acc_firm", reason: "expired", name: "Microsoft 365")))
       case "heard":
         let talk = await dinner()
         await talk.answered("9:37", samples, Self.tables("Friday at 19:00"))

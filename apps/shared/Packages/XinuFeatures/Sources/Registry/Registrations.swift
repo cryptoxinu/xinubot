@@ -17,4 +17,6 @@ public let registrations: [Registration] = [
   .card(GrantRenewalModule.self),
   .card(NoticeModule.self),
   .card(SecretFormModule.self),
+  .part(SignInPart.self),
+  .surface(ConnectionsSurface.self),
 ]

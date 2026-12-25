@@ -17,7 +17,8 @@ export class Admission {
     const { host } = this.#e;
     if (host.room === 'none') return false;
     if (host.room === 'low' && !(run.source === 'owner' && run.attended)) return false;
-    if (run.source !== 'owner' && host.tooBusy) return false;
+    // What the owner waits for goes on: a bot that another one asked for them is part of their own run.
+    if (run.source !== 'owner' && !(run.link !== undefined && run.attended) && host.tooBusy) return false;
     return run.automation === undefined || this.#modulesSettled(run);
   }
 
