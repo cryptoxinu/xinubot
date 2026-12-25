@@ -90,8 +90,11 @@ test('keys.setup: a further device that approves opens the vault once the first 
 
   const chip = new PairOfKeys();
   const add = (forDevice: string): Promise<JsonObject> => {
-    const { deviceId: _, ...its } = x.owner.letIn(forDevice, chip.pub);
-    const authority = x.phone.own({ kind: 'vault_device', ownerPub: x.owner.pub, forDevice, ...its });
+    const { deviceId, ...its } = x.owner.letIn(forDevice, chip.pub);
+    const authority = x.phone.own({
+      ...{ kind: 'vault_device', ownerPub: x.owner.pub, forDevice: deviceId },
+      ...its,
+    });
     return x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
   };
   await add(mac.id);
@@ -107,6 +110,17 @@ test('keys.setup: a further device that approves opens the vault once the first 
   assert.deepEqual(x.g.rows('SELECT wrap, state FROM vault_keys WHERE recipient = ?', mac.id), [
     { wrap: '', state: 'revoked' },
   ]);
+});
+
+test('keys.last_device: a new face on the only device closes the vault, and the owner hears of it in the same step', async (t) => {
+  const x = await vaultLab(t);
+  await x.setUp();
+  assert.equal((await x.ask())['opens'], true, 'its key opens the vault, so nothing changes');
+  assert.equal((await x.ask(new PairOfKeys()))['opens'], false);
+  const said = x.g
+    .rows("SELECT payload FROM events WHERE type = 'health.changed'")
+    .map((r) => String(r['payload']));
+  assert.equal(said.filter((p) => p.includes('vault_key') && p.includes('degraded')).length, 1);
 });
 
 test('keys.last_device: what comes after the last device that opened the vault went stays open for this Mac, and the owner hears of it at once', async (t) => {

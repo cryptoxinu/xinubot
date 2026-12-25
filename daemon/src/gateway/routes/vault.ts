@@ -14,7 +14,7 @@ import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
 import { type KeptWords } from '../../redact/kept.ts';
-import { type TextRange, without } from '../../vault/chip.ts';
+import { type TextRange, chip, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
 import {
   type Source,
@@ -106,7 +106,13 @@ export function mountVault(p: Parts): void {
         .onDisk(there.path, (text) => wordsBack(text, there.standIn, said)?.text ?? null);
   }
 
-  type PutBack = { runId?: string; threadId: string; file?: { source: string; item: string } };
+  type PutBack = {
+    runId?: string;
+    threadId: string;
+    file?: { source: string; item: string };
+    /** Nothing is left of this item. */
+    removed?: string;
+  };
   /** The owner's words, and what takes back that the redactor leaves them alone. */
   type Words = { said: string[]; unkeep: (() => void)[] };
   mount<RouteInput<VaultPutBackRequest>, PutBack>('POST /vault/items/{id}/put-back', {
@@ -146,7 +152,8 @@ export function mountVault(p: Parts): void {
         putBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
         withoutChip(t, visibleCard(t, there.source, c.deviceId), item, c.deviceId);
         p.devices.ownerActed(t, c.deviceId);
-        return { status: 200, response: { threadId, file: { source: there.source, item } } };
+        const removed = chip(t, item) === null ? { removed: item } : {};
+        return { status: 200, response: { threadId, ...removed, file: { source: there.source, item } } };
       }
       if ('messageId' in source) {
         const { blocks } = ownMessage(t, source.messageId, c.deviceId);
@@ -159,12 +166,14 @@ export function mountVault(p: Parts): void {
       noteKept(t, source, h().clock);
       putBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
       p.devices.ownerActed(t, c.deviceId);
-      return { status: 200, response: { threadId, ...(runId === null ? {} : { runId }) } };
+      const removed = chip(t, item) === null ? { removed: item } : {};
+      return { status: 200, response: { threadId, ...removed, ...(runId === null ? {} : { runId }) } };
     },
-    after(r) {
+    async after(r) {
       if (r.runId !== undefined) h().port('engine').notify(r.threadId);
       const { file } = r;
       if (file !== undefined) onDisk(file);
+      if (r.removed !== undefined) await h().port('vault').removed(r.removed);
     },
     present: (_, { runId }): VaultPutBackAnswer & Record<string, string> =>
       runId === undefined ? {} : { runId },
@@ -189,7 +198,10 @@ export function mountVault(p: Parts): void {
       p.devices.ownerActed(t, c.deviceId);
       return { status: 200, response: { tombstoneId, item } };
     },
-    after: ({ item }) => intake.forget(item),
+    after({ item }) {
+      intake.countForgotten();
+      return h().port('vault').removed(item);
+    },
     present: (_, { tombstoneId }) => ({ tombstoneId }),
   });
 

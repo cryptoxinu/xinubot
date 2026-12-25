@@ -22,7 +22,8 @@ import { readingOf } from './file-text.ts';
 import { isCorrection } from './followup.ts';
 import { type Gathered, type Place, brandOf, gather, valueOf } from './gather.ts';
 import { type Outline, type SealedItem, type Take, knownFor, shownAs, tooLate } from './items.ts';
-import { type Kind, KINDS, isSecretField } from './kinds.ts';
+import { KINDS, isSecretField } from './kinds.ts';
+import type { Typed } from './left-out.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
 import { sealsFor } from './rekey.ts';
 import { fileNameInShort } from './short.ts';
@@ -61,14 +62,6 @@ interface How {
   /** Typed under the lock: this part of the first block is a value, whatever it looks like. */
   hidden?: { start: number; end: number };
 }
-/** The fields of one thing, as they were typed into a form. */
-export interface Typed {
-  kind: Kind;
-  title: string;
-  /** An origin. */
-  site?: string;
-  fields: readonly { name: string; value: string }[];
-}
 export interface TakeInput {
   blocks: readonly MessageBlock[];
   space: string;
@@ -90,6 +83,7 @@ const MAX_FIELD_BYTES = 65_536;
 const MOST_ITEMS = 50;
 const MOST_CHARS = 1024 * 1024;
 const MOST_PLACES = 1000;
+const LONGEST_TITLE = 200;
 const SLOW_MS = 200;
 /** How far back the thread is looked through for the site it is about. */
 const MESSAGES_BACK = 20;
@@ -250,7 +244,9 @@ export class Intake {
       if (file !== undefined) return { outlines, known: [], stamp: null };
       return { outlines, ...knownFor(r, input.space, outlines) };
     });
-    const parts = groups.map((g, i): VaultSealItem => sealItem(g, texts, newId('itm'), known[i] ?? []));
+    const parts = groups.map((g, i): VaultSealItem =>
+      sealItem(g, texts, { item: newId('itm'), title: outlines[i]?.title ?? '', known: known[i] ?? [] }),
+    );
     FAULT: await faultAt('intake.before_seal');
     const answers = await this.#ask(input, parts);
     FAULT: await faultAt('intake.after_seal');
@@ -379,11 +375,10 @@ export class Intake {
     return answer.said;
   }
 
-  /** The item is gone. The helper holds nothing of it for longer than 10 minutes, so a failure is only logged. */
-  async forget(item: string): Promise<void> {
+  countForgotten(): void {
     this.#count.forgotten += 1;
-    await this.#forget(item);
   }
+  /** Of a value that was never written. The helper holds nothing of it for longer than 10 minutes. */
   async #forget(item: string): Promise<void> {
     try {
       await this.#o.helper()?.call('vault.forget', { item });
@@ -555,11 +550,17 @@ const isSameName = (title: string, host: string): boolean =>
     .slice(0, -1)
     .includes(title.toLowerCase().replace(/[^a-z\d]+/g, ''));
 
-function sealItem(g: Gathered, texts: readonly string[], item: string, known: VaultKnown[]): VaultSealItem {
+function sealItem(
+  g: Gathered,
+  texts: readonly string[],
+  { item, title, known }: { item: string; title: string; known: VaultKnown[] },
+): VaultSealItem {
   const said = g.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '');
   if (said.length > MOST_PLACES)
     throw new XinuError('invalid_argument', 'The same value stands here too often to save. Send it once.');
-  return { item, kind: g.kind, fields: valuesOf(g, texts), said, known };
+  // Bound into the seal, so that a device can tell what it opens from what it is called here (VK-15).
+  const name = atMost(title === '' ? KINDS[g.kind].title : title, LONGEST_TITLE);
+  return { item, kind: g.kind, title: name, fields: valuesOf(g, texts), said, known };
 }
 
 /** The things of a long paste, in calls that each fit into a line of the channel. */

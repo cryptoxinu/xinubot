@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { JsonObject, VaultItem } from '@xinu/proto';
+import type { JsonObject, VaultChip, VaultItem } from '@xinu/proto';
 import { ownerRoot } from '../support/folders.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { until } from '../support/scripted-client.ts';
@@ -32,7 +32,7 @@ function places(x: WholeDaemon): Map<string, Buffer | string> {
 }
 
 test('form.never_a_message: what is typed under the lock is an item, and the thread and the model have its stand-in', async (t) => {
-  const x = await wholeDaemon(t, [NOTED, NOTED, NOTED]);
+  const x = await wholeDaemon(t, [NOTED, NOTED, NOTED, NOTED]);
   const { phone } = x;
   const owner = vaultOwner(phone, x.mac.vault);
   const threadId = await x.thread();
@@ -44,6 +44,15 @@ test('form.never_a_message: what is typed under the lock is an item, and the thr
     [
       { before: 'the lantern is ', secret: 'behind the third heron', after: ' as ever' },
       'behind the third heron',
+    ],
+    // It stands in the words around it too.
+    [
+      {
+        before: 'not past a fourth heron, past a fourth heron is what I ',
+        secret: 'past a fourth heron',
+        after: '',
+      },
+      'past a fourth heron',
     ],
     [{ before: 'my netflix login is sam@example.com / ', secret: 'Trout77!x', after: '' }, 'Trout77!x'],
     [{ before: '', secret: 'marmaladejar7', after: '' }, 'marmaladejar7'],
@@ -157,4 +166,106 @@ test('form.says_outside: a form that a bot asks for after it read the words of o
   const then = await x.phone.send(threadId, 'Now read the letter.');
   assert.equal(await x.settled(then['runId'] as string), 'needs_owner', x.lines.slice(-5).join(''));
   assert.deepEqual(outside(), [undefined, true]);
+});
+
+test('form.left_out: a secret that stands in an open place too is left out there from the first write on', async (t) => {
+  const x = await wholeDaemon(t, [NOTED]);
+  const { phone } = x;
+  const owner = vaultOwner(phone, x.mac.vault);
+  await phone.sync();
+  await phone.connect();
+  await owner.setUp();
+  const add = (item: JsonObject): Promise<JsonObject> =>
+    phone.change('POST', '/secrets/vault', { item: { space: 'personal', ...item } });
+  const password = 'Marmalade#8842x';
+  const login = (title: string, user: string): JsonObject => ({
+    ...{ kind: 'login', title },
+    fields: [
+      { name: 'user', value: user },
+      { name: 'password', value: password },
+    ],
+  });
+  const both = await add(login(`Mail: ${password}`, password));
+  assert.deepEqual(both['leftOut'], ['title', 'user']);
+  assert.deepEqual(both['chip'], { ...(both['chip'] as JsonObject), title: 'Mail', hint: {} });
+  const { item } = both['chip'] as unknown as VaultChip;
+  assert.deepEqual(await owner.open(item), { password });
+  // Nothing but the secret: the item is then called what it is.
+  const only = await add(login(password.toLowerCase(), 'sam@example.com'));
+  assert.deepEqual([(only['chip'] as JsonObject)['title'], only['leftOut']], ['Login', ['title']]);
+  // The digits of a card with other gaps are the same number; three digits stand anywhere by chance.
+  const card = await add({
+    ...{ kind: 'card', title: 'Visa 4111-1111-1111-1111 (123)' },
+    fields: [
+      { name: 'number', value: '4111 1111 1111 1111' },
+      { name: 'code', value: '123' },
+    ],
+  });
+  assert.deepEqual([(card['chip'] as JsonObject)['title'], card['leftOut']], ['Visa (123)', ['title']]);
+  const clean = await add(login('Harbour Cinema', 'sam@example.com'));
+  assert.equal(clean['leftOut'], undefined);
+  for (const value of [password, '4111-1111-1111-1111', '4111111111111111'])
+    assert.deepEqual(finds(value, places(x)), [], value);
+});
+
+test('form.removed: a removed item leaves neither its name nor its user name behind, and a repeat says so', async (t) => {
+  const x = await wholeDaemon(t, [askSecret({ kind: 'login', why: 'To sign in.' }), NOTED]);
+  const { phone } = x;
+  const threadId = await x.thread();
+  await phone.sync();
+  await phone.connect();
+  const { runId } = await phone.send(threadId, 'Sign in at the cinema');
+  assert.equal(await x.settled(runId as string), 'needs_owner');
+  const [form] = x.rows("SELECT id FROM cards WHERE kind = 'secret_form'");
+  const fields = [
+    { name: 'user', value: 'quentinfrost' },
+    { name: 'password', value: 'Heron#Mast77' },
+  ];
+  const given = [
+    { kind: 'login', title: 'Harbour Cinema', fields, cardId: String(form?.['id']) },
+    { kind: 'login', title: 'Lantern Library', fields, space: 'personal' },
+  ];
+  for (const item of given) {
+    const { chip } = await phone.change('POST', '/secrets/vault', { item });
+    await phone.change('POST', `/vault/items/${(chip as { item: string }).item}/forget`);
+  }
+  assert.equal(await x.settled(runId as string, 'needs_owner'), 'succeeded');
+  const stored = x.rows("SELECT response FROM client_ops WHERE route = 'POST /secrets/vault'");
+  assert.equal(stored.length, 2);
+  const kept = JSON.stringify([
+    ...stored,
+    ...x.rows('SELECT * FROM vault_items'),
+    ...x.rows('SELECT * FROM cards'),
+    ...x.rows('SELECT payload FROM events'),
+  ]);
+  for (const word of ['Harbour Cinema', 'Lantern Library', 'quentinfrost'])
+    assert.ok(!kept.includes(word), word);
+});
+
+test('form.not_now: after "Not now" a run asks once more at the most, and each form has words for an older app', async (t) => {
+  const ask = (why: string): Turn => askSecret({ kind: 'code', why });
+  const x = await wholeDaemon(t, [
+    ask('For the alarm.'),
+    ask('Please, for the alarm.'),
+    ask('It is urgent.'),
+    NOTED,
+  ]);
+  const { phone } = x;
+  const threadId = await x.thread();
+  await phone.sync();
+  const { runId } = await phone.send(threadId, 'Set the alarm');
+  const forms = (): Record<string, unknown>[] =>
+    x.rows("SELECT id, fallback FROM cards WHERE kind = 'secret_form' ORDER BY id");
+  assert.equal(await x.settled(runId as string), 'needs_owner');
+  assert.match(String(forms()[0]?.['fallback']), /^Your bot asks for something secret: “For the alarm\.”/);
+  await phone.answer(String(forms()[0]?.['id']), { action: 'decline' });
+  await until(() => forms().length === 2, 'the second form');
+  await phone.answer(String(forms()[1]?.['id']), { action: 'decline' });
+  await until(
+    () => x.rows("SELECT id FROM runs WHERE state = 'succeeded'").length === 1,
+    'the end of the run',
+  );
+  assert.equal(forms().length, 2);
+  assert.match(x.script.seen.map(heard).join(''), /has said no to your form/);
+  x.script.check();
 });

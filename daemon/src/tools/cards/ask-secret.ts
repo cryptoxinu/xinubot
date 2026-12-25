@@ -1,6 +1,6 @@
 import type { Json, Labels, SecretFormCard, VaultKind } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import type { Store } from '../../store/index.ts';
+import type { Store, Tx } from '../../store/index.ts';
 import { standIn } from '../../vault/chip.ts';
 import { KINDS, isSecretField } from '../../vault/kinds.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
@@ -11,12 +11,30 @@ interface SecretArgs {
   fields?: string[];
   why: string;
 }
+/** Forms of one run, once the owner has said "Not now" to one of them (VK-12). */
+const FORMS_AFTER_NO = 2;
 const ANSWER_MS = 24 * 60 * 60_000;
 /** What a form asks for when the bot names no field. */
 const USUAL: Partial<Record<VaultKind, readonly string[]>> = {
   login: ['user', 'password'],
   card: ['number', 'expiry', 'code'],
 };
+
+/** Asking again with other words is no way around "Not now". */
+function checkForms(t: Pick<Tx, 'prepare'>, runId: string): void {
+  const { forms, declined } =
+    t
+      .prepare(
+        `SELECT count(*) AS forms, count(*) FILTER (WHERE state = 'resolved' AND json_extract(body, '$.saved') IS NULL)
+           AS declined FROM cards WHERE run_id = ? AND kind = 'secret_form'`,
+      )
+      .get([runId]) ?? {};
+  if (Number(declined) > 0 && Number(forms) >= FORMS_AFTER_NO)
+    throw new XinuError(
+      'policy_blocked',
+      'The owner has said no to your form. Go on without it, or say what you cannot do.',
+    );
+}
 
 /**
  * Asks the owner to type a secret into masked fields. What they type goes to the vault from their device, so neither the
@@ -62,7 +80,14 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
         fields: names.map((name) => ({ name, secret: isSecretField(kind, name) })),
         ...(o.labels(ctx.threadId).untrusted ? { outside: true } : {}),
       };
-      const cardId = ctx.cards.create('secret_form', body as unknown as Json);
+      const cardId = ctx.cards.create('secret_form', (t) => {
+        checkForms(t, ctx.runId);
+        return {
+          body: body as unknown as Json,
+          // For an app that does not know the form yet. The words of the bot stand as its words.
+          fallback: `Your bot asks for something secret: “${why}” Update the Xinu app to answer, or do it on another device.`,
+        };
+      });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
         wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },

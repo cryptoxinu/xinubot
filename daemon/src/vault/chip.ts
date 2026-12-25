@@ -99,7 +99,7 @@ export function forgotten(v: Json, item: string): Json {
   for (const [name, inner] of Object.entries(v)) {
     if (name === 'chips' && Array.isArray(inner))
       out[name] = inner.filter((c) => !isObject(c) || c['item'] !== item);
-    else if (name === 'chip' && isObject(inner) && inner['item'] === item)
+    else if ((name === 'chip' || name === 'saved') && isObject(inner) && inner['item'] === item)
       out[name] = { ...inner, title: 'removed', hint: {} };
     else out[name] = forgotten(inner, item);
   }

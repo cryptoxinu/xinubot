@@ -46,6 +46,8 @@ export class VaultRefusal extends Error {
   }
 }
 
+const titled = (title: string | undefined): { title?: string } => (title === undefined ? {} : { title });
+
 /** The vault of Xinu Host as `Seal.swift` has it, with keys that live in the test: nothing it gives holds a value. */
 export class FakeVault {
   readonly #host = new PairOfKeys();
@@ -124,7 +126,8 @@ export class FakeVault {
     const [item, version] = [of?.envelope.item ?? g.item, (of?.newest ?? 0) + 1];
     const envelope: VaultEnvelope = {
       ...{ v: 1, installation: this.installation, item, version, space, kind: g.kind },
-      ...(g.title === undefined ? {} : { title: g.title }),
+      // A later version keeps the name of the first, as the row does.
+      ...titled(of?.envelope.title ?? g.title),
       fields: fields.map(({ name, secret }) => ({ name, secret })),
       sealed: lock(key, JSON.stringify(fields)),
       ...(owner === null ? {} : { owner: wrap(key, owner) }),

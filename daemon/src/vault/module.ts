@@ -14,7 +14,7 @@ import { HealthReports } from '../engine/health.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
-import { HOST_KEY, asksIn } from './asks.ts';
+import { HOST_KEY, asksIn, noteAsk } from './asks.ts';
 import { type Wanted, withoutBot } from './choice.ts';
 import { type Chosen, Choices } from './choices.ts';
 import { keptInFiles, leaveFiles, withoutItem } from './files.ts';
@@ -45,6 +45,10 @@ export interface VaultPort {
   choose(by: string, read: (t: Tx) => Wanted): Promise<Chosen>;
   /** What Xinu Host says of the public halves, signed for the device that sent the nonce. */
   keysFor(nonce: string): Promise<VaultWord>;
+  /** Tells Xinu Host that an item is gone, so that nothing is chosen for its id any more. */
+  removed(item: string): Promise<void>;
+  /** A device with a new vault key asks to be let in, in the route's own step. True: it opens the vault already. */
+  ask(t: Tx, deviceId: string, ask: VaultWord): boolean;
   /** Asks Xinu Host to let a device in with the paper key, if that was typed there (rule 31). */
   letIn(deviceId: string): Promise<void>;
   /** The one change a model may make, from the owner's own words (rule 16). */
@@ -270,6 +274,14 @@ export function vaultModule(): DaemonModule {
       h.provide('vault', {
         ...{ settle, setUp, rekey, keysFor, letIn },
         choose: (by, read) => choices.choose(by, read),
+        removed: (item) => choices.removed(item),
+        ask(t, deviceId, ask) {
+          const isSetUp = ownerKeyOf(t) !== null;
+          const opens = noteAsk(t, deviceId, ask, h.clock);
+          // Its former key opens nothing any more, and it may have been the last that did.
+          if (!opens && isSetUp) sayWhoOpens(t);
+          return opens;
+        },
         rename: (t, o) => rename(t, { ...o, clock: h.clock, audit: h.port('audit') }),
       });
       onBotRemoved((t, { slug }) => {

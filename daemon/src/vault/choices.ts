@@ -97,6 +97,22 @@ export class Choices {
     if (failed.length > 0) throw failed[0];
   }
 
+  /** An item was removed just now. While Xinu Host does not answer, the row waits for it. */
+  async removed(item: string): Promise<void> {
+    // A repeated request, or a start since then.
+    if (
+      !this.#o
+        .store()
+        .readTx(unsettled)
+        .some((x) => x.item === item)
+    )
+      return;
+    await this.#forget(item).catch((e: unknown) => {
+      this.#o.log().error('vault.forget_waits', e, { item });
+      this.#o.later();
+    });
+  }
+
   /** From then on Xinu Host takes no choice for this id any more (VK-14). */
   async #forget(item: string): Promise<void> {
     const host = this.#o.helper();

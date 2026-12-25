@@ -5,8 +5,10 @@ import { withoutBot } from '../../src/vault/choice.ts';
 import { KINDS, type Kind } from '../../src/vault/kinds.ts';
 import { live, rowsOf } from '../support/lived.ts';
 import { textOf } from '../support/fake-vault.ts';
+import { until } from '../support/scripted-client.ts';
 import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
 import { vaultOwner } from '../support/vault-owner.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const WIFI = 'the wifi password at the cabin is quillmast7';
 const ASK = { places: [], everyBot: true, bots: [] };
@@ -276,6 +278,40 @@ test('choice.bot_removed: a bot that is gone is in no choice any more, and nothi
     [id, other].map((i) => x.mac.vault.chosen.get(i)?.choice),
     ['ask', 'always'],
   );
+});
+
+test('choice.bot_removed: in the started daemon, removing a bot takes back what it might open', async (t) => {
+  const making = {
+    ...{
+      slug: 'ada',
+      spaces: ['personal'],
+      name: 'Ada',
+      soul: 'Ada reads.',
+      reason: 'You asked for a reader',
+    },
+  };
+  const args = { op: 'call', name: 'bot_admin', operation: 'create', args: making };
+  const x = await wholeDaemon(t, [
+    { events: [{ tool_call: { name: 'tool_call', args } }, { stop: 'tool_calls' }] },
+    { events: [{ text: 'Ada is there.' }, { stop: 'end' }] },
+  ]);
+  const { vault } = x.mac;
+  const owner = vaultOwner(x.phone, vault);
+  await x.phone.sync();
+  await x.phone.connect();
+  await owner.setUp();
+  assert.equal(await x.ask(await x.thread(), 'Make me a reader.'), 'needs_owner');
+  assert.equal(await x.settled(await x.approve(), 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
+  const { chip } = await x.phone.change('POST', '/secrets/vault', {
+    item: { kind: 'code', title: 'Alarm', fields: [{ name: 'code', value: '447182' }], space: 'personal' },
+  });
+  const { item } = chip as { item: string };
+  await owner.choose(item, 'always', { everyBot: false, bots: ['ada'] });
+  assert.equal(vault.chosen.get(item)?.choice, 'always');
+  await x.phone.change('DELETE', '/bots/ada', { keepKnowledge: false });
+  await until(() => vault.chosen.get(item)?.choice === 'ask', 'the word to Xinu Host');
+  const now = (await x.phone.call('GET', `/vault/items/${item}`))['item'] as unknown as VaultItem;
+  assert.deepEqual([now.choice, now.bots], ['ask', []]);
 });
 
 describe('the started daemon', { concurrency: 2 }, () => {

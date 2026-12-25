@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { JsonObject, OwnerSigned, VaultEnvelope } from '@xinu/proto';
+import type { JsonObject, OwnerSigned, VaultEnvelope, VaultEnvelopeAnswer } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { sha256Hex } from '@xinu/proto/signing';
 import { locksText } from '../../src/vault/rekey.ts';
@@ -56,7 +56,10 @@ test('revoke.wrap_gone: after another key took the place of the old one, no lock
   const { deviceId: forDevice, ...its } = x.owner.letIn(mac.id, chip.pub);
   const authority = x.phone.own({ kind: 'vault_device', ownerPub: x.owner.pub, forDevice, ...its });
   await x.phone.change('POST', '/vault/device', { authority: authority as unknown as JsonObject });
-  const wrapped = String((await mac.call('GET', `/vault/items/${cabin}/envelope`))['ownerWrap']);
+  const { ownerWrap: wrapped } = (await mac.call(
+    'GET',
+    `/vault/items/${cabin}/envelope`,
+  )) as unknown as VaultEnvelopeAnswer;
 
   await x.phone.change('POST', `/devices/${mac.id}/revoke`);
   assert.ok((await mac.raw('GET', `/vault/items/${cabin}/envelope`)).status >= 400);
