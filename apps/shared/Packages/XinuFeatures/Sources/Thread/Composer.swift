@@ -114,7 +114,7 @@ struct Composer: View {
   /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
   private var actions: some View {
     // The circles are smaller than what a finger hits, and that must not touch either.
-    HStack(spacing: 2 * rim + Space.m) {
+    HStack(spacing: Space.m + 2 * rim) {
       if model.canStop {
         button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
           Task { await model.stop() }
