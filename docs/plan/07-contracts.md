@@ -970,8 +970,10 @@ and `system.pairing_cancel(pairingId)` closes its window when the daemon ends th
 Then `daemon.oauth_start`, `daemon.oauth_finish`, `daemon.pause(expectedBackAt?)`, `daemon.resume` (after local
 authentication), `daemon.device_list`, `daemon.device_revoke`, `daemon.loss_list` (names of every account, key and
 session to end if the host is lost, never a value), `daemon.backup_configure`, `daemon.backup_status`,
-`daemon.backup_keep`, `daemon.restore_drill(set?)` (tries a whole backup, after Xinu Host has compared the key typed from
-paper; how it went is in `daemon.backup_status`), `daemon.backup_put_back` (files that are damaged on this Mac and
+`daemon.backup_keep`, `daemon.backup_look` (the owner has turned the backups on or off at the Mac: the hourly look of the
+backups is taken now), `daemon.restore_drill(set?)` (tries a whole backup, after Xinu Host has compared the key typed from
+paper; how it went is in `daemon.backup_status`, whose `reason` and `testReason` say in one sentence why the last backup or
+the last test failed and what to do), `daemon.backup_put_back` (files that are damaged on this Mac and
 could not be put back by the daemon itself come back from the backup), `daemon.backup_let_go(files)` (the owner lets go
 of the damaged files that nobody has a good copy of; `files` is the count that was shown, and another count answers
 `conflict`; an attachment or a card `file` then has `lost: true`, which no caller can set), `daemon.restore_status` and
