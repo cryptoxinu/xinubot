@@ -98,9 +98,11 @@ public struct PairingScreen: View {
         Task { await pairing.scanned(text, deviceName: Compat.deviceName) }
       }
       .onPreferenceChange(CameraRefused.self) { isRefused = $0 }
-      .accessibilityLabel("Camera, looking for the code")
-      if !isRefused { Viewfinder() }
+      if !isRefused {
+        Viewfinder().accessibilityElement().accessibilityLabel("Camera, looking for the code")
+      }
     }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.scan")
   }
 
   private var hint: some View {
@@ -115,7 +117,6 @@ public struct PairingScreen: View {
     }
     .ignoresSafeArea()
     .allowsHitTesting(false)
-    .accessibilityElement(children: .contain).accessibilityIdentifier("pairing.scan")
   }
 
   private func match(_ digits: String) -> some View {
