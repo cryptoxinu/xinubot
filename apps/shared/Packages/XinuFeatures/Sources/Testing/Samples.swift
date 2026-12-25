@@ -376,7 +376,7 @@
           Self.notice(trick, code: "new_thing"),
           Self.notice(
             "The phone “Kitchen” can talk to your bots now. It was added on the Mac “Desk”.",
-            code: "device_enrolled", [.ack, NoticeAction(rawValue: "not_me")]),
+            code: "device_enrolled", [.ack, .notMe]),
         ]
       default: return []
       }

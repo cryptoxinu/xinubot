@@ -23,7 +23,7 @@ import { visible } from '../../policy/odd-characters.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
-import { linesGone } from '../forget.ts';
+import { NOT_ME, linesGone } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
@@ -56,6 +56,7 @@ import {
   rowsOf,
   searchRows,
 } from './rows.ts';
+import { askedAbout, shownTo } from './shown.ts';
 import { finderOf } from './texts.ts';
 
 const POINTS = ['record', 'ledger', 'places', 'rows', 'history', 'compact'] as const;
@@ -86,6 +87,8 @@ export interface PurgerParts {
 /** What a purge of some refs takes, and what else holds the same words. */
 export interface Gathered {
   named: PlaceItem[];
+  /** Those of the named that no purge takes out now: open cards about a device. */
+  stay: string[];
   /** Goes with them, whether the owner names it or not. */
   going: PlaceItem[];
   elsewhere: (PlaceItem & { place: string })[];
@@ -190,10 +193,12 @@ export class DataPurger implements Purger {
     const theirs = new Map<string, PlaceItem>();
     const accounts = accountsIn(given);
     const runs = read((r) => runsOf(r, accounts));
-    let refs = [...new Set([...given, ...filesOfRuns(root, runs, digest)])];
+    const stay = read(askedAbout);
+    const going = (some: Iterable<string>): string[] => [...new Set(some)].filter((ref) => !stay.has(ref));
+    let refs = going([...given, ...filesOfRuns(root, runs, digest)]);
     for (let size = 0; size !== refs.length;) {
       size = refs.length;
-      const more = new Set([...refs, ...read((r) => this.#with(r, refs))]);
+      const more = new Set(going([...refs, ...read((r) => this.#with(r, refs))]));
       for (const p of this.#given) {
         const with_ = await p.derived?.(refs);
         for (const item of with_?.items ?? []) theirs.set(item.ref, item);
@@ -274,16 +279,14 @@ export class DataPurger implements Purger {
       const paths = view === null ? [] : linesGone(r, view, refs).map((f) => f.path);
       return [...paths.map((path) => homeRef(digest, path)), ...notesOf(r, paths, notes)];
     });
-    refs = [
-      ...new Set([
-        ...refs,
-        ...files.flatMap((f) => (f.session ? [f.item.ref] : [])),
-        ...inFiles,
-        ...written.map((h) => h.ref),
-      ]),
-    ];
+    refs = going([
+      ...refs,
+      ...files.flatMap((f) => (f.session ? [f.item.ref] : [])),
+      ...inFiles,
+      ...written.map((h) => h.ref),
+    ]);
     const all = new Set(refs);
-    const later = new Set(read((r) => this.#later(r, refs, digest)));
+    const later = new Set(going(read((r) => this.#later(r, refs, digest))));
     const items = [...new Map([...mine, ...theirs.values()].map((i) => [i.ref, i])).values()];
     const asked = new Set(given);
     const left = [...new Map(found.map((i) => [i.ref, i])).values()].filter(
@@ -299,6 +302,7 @@ export class DataPurger implements Purger {
     const goes = lines.filter((h) => all.has(h.ref));
     return {
       named: items.filter((i) => asked.has(i.ref)),
+      stay: [...asked].filter((ref) => stay.has(ref)),
       going: [
         ...items.filter((i) => !asked.has(i.ref)),
         ...goes.map((h): PlaceItem => ({ ref: h.ref, kind: 'file', at: 0, preview: h.preview })),
@@ -345,11 +349,18 @@ export class DataPurger implements Purger {
     return blobsWith(r, refs, ofRows);
   }
 
-  async card(refs: readonly string[]): Promise<PurgeCard> {
-    const g = await this.gather(refs);
+  /** `deviceId`: who asks. What is kept from that device is not on the card either. */
+  async card(refs: readonly string[], deviceId: string): Promise<PurgeCard> {
+    const { store, clock } = this.#p;
+    const shown = <T extends { ref: string }>(items: readonly T[]): T[] =>
+      store().readTx((r) => {
+        const isShown = shownTo(r, { store: store(), deviceId, now: clock.now(), digest: digests(r) });
+        return items.filter((i) => isShown(i.ref));
+      });
+    const g = await this.gather(shown(refs.map((ref) => ({ ref }))).map((i) => i.ref));
     return {
-      items: [...g.named, ...g.going.map((i) => ({ ...i, goesWith: true as const }))],
-      places: g.elsewhere,
+      items: [...shown(g.named), ...shown(g.going).map((i) => ({ ...i, goesWith: true as const }))],
+      places: shown(g.elsewhere),
       clearOnly: [...WHOLE, ...this.#given.filter((p) => p.clearOnly === true).map((p) => p.name)],
       notSearched: [
         ...['binary_files', 'linked_files', 'short_values'],
@@ -400,6 +411,8 @@ export class DataPurger implements Purger {
 
   /** Records and begins, for the owner's route. */
   begin(t: Tx, g: Gathered, keepOldSets: boolean): string {
+    if (g.named.length === 0 && g.stay.length > 0)
+      throw new XinuError('conflict', 'Answer this card first. After that it can go');
     if (g.named.length === 0) throw new XinuError('not_found', 'none of these is here');
     return this.record(t, g, { keepOldSets });
   }
@@ -528,10 +541,11 @@ export class DataPurger implements Purger {
     FAULT: await faultAt('purge_after_places');
     store().tx((t) => {
       // What has come to it since the tombstone was written.
-      let refs = match.refs;
+      const stay = askedAbout(t);
+      let refs = match.refs.filter((ref) => !stay.has(ref));
       for (let size = 0; size !== refs.length;) {
         size = refs.length;
-        refs = [...new Set([...refs, ...this.#with(t, refs)])];
+        refs = [...new Set([...refs, ...this.#with(t, refs)])].filter((ref) => !stay.has(ref));
       }
       this.#setMatch(t, id, { refs, closed: [...closed].sort() });
       const files = new Set([
@@ -545,8 +559,8 @@ export class DataPurger implements Purger {
       });
       // The last ones, as each change before may have written one more.
       const events = this.#rows.filter((p) => p.table === 'events');
-      const seqs = [...new Set([...refs, ...this.#later(t, refs, digest)])].filter((x) =>
-        x.startsWith('evt:'),
+      const seqs = [...new Set([...refs, ...this.#later(t, refs, digest)])].filter(
+        (x) => x.startsWith('evt:') && !stay.has(x),
       );
       for (const p of events) removeRows(t, p, { ...about, refs: seqs });
       this.#withoutTarget(t, refs);
@@ -685,13 +699,14 @@ export class DataPurger implements Purger {
     const rows = this.#p
       .store()
       .readTx((r) =>
-        r.prepare('SELECT id, mode, match, created_at FROM tombstones ORDER BY created_at, id').all(),
+        r.prepare('SELECT id, mode, match, reason, created_at FROM tombstones ORDER BY created_at, id').all(),
       );
     return rows.map((x) => {
       const [tombstoneId, at] = [String(x['id']), Number(x['created_at'])];
       if (x['mode'] === 'purge') return this.#entry(tombstoneId);
       const { refs } = JSON.parse(String(x['match'])) as Match;
-      return { v: 1, kind: 'forget', tombstoneId, at, refs };
+      const notMe = x['reason'] === NOT_ME ? { notMe: true as const } : {};
+      return { v: 1, kind: 'forget', tombstoneId, at, refs, ...notMe };
     });
   }
 
