@@ -5,17 +5,19 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { findAccount } from './case.ts';
-import { accountOf, bindingOf, longestGrant } from './grants.ts';
+import { accountOf, bindingOf, longestGrant, toolDigestOf } from './grants.ts';
 import { mint } from './minting.ts';
 import { oddCharacters } from './odd-characters.ts';
-import { applierOf } from './registries.ts';
+import { applierOf, changeRulesOf } from './registries.ts';
 import { SETTING_KEY, TOOLS_KEY, loosenedBy } from './loosens.ts';
-import { isLocalOnlyKey, isSetting } from './settings.ts';
+import { isLocalOnlyKey, isSetting, mcpServer } from './settings.ts';
 import { HOST_APPROVAL, MAX_UNDO_SECONDS, countingValue, itemLine, signedItem } from './signed-items.ts';
 import { refusedWhom } from './untold.ts';
 
 /** What one change may hold (R-143). */
 const MAX_ITEMS = 20;
+/** Of a connector: the server, each of its tools and the bots that get it are read and signed as one (L28a, rule 4). */
+const MAX_OF_SERVER = 250;
 
 /** One form for every key, so that none can write a second line into the text that the owner signs. */
 export const ITEM_KEY = /^[\w:.*/@+-]{1,512}$/;
@@ -57,11 +59,24 @@ const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !==
 
 /** The items of one change, all of one kind. Anything that nobody would read later is refused here. */
 export function settingItems(given: readonly Json[]): SettingItem[] {
-  if (given.length < 1 || given.length > MAX_ITEMS) wrong('a change has 1 to 20 items');
+  if (given.length < 1 || given.length > MAX_OF_SERVER) wrong('a change has 1 to 20 items');
   const items = given.map(settingItem);
-  if (new Set(items.map((i) => i.kind)).size > 1) wrong('the items of a change are of one kind');
+  if (!isOfOneServer(items)) {
+    if (items.length > MAX_ITEMS) wrong('a change has 1 to 20 items');
+    if (new Set(items.map((i) => i.kind)).size > 1) wrong('the items of a change are of one kind');
+  }
   if (new Set(items.map((i) => i.key)).size < items.length) wrong('an item is there twice');
   return items;
+}
+
+/** Whether they are what the owner signs of one connector, and the bots that may use it. */
+function isOfOneServer(items: readonly SettingItem[]): boolean {
+  const servers = items.flatMap((i) => (i.kind === 'thing_setting' ? [mcpServer(i.key)] : []));
+  const [server] = servers;
+  if (server === undefined || server === null || servers.some((s) => s !== server)) return false;
+  return items.every(
+    (i) => i.kind === 'thing_setting' || (i.kind === 'bot_permission' && TOOLS_KEY.test(i.key)),
+  );
 }
 
 export function settingItem(v: Json): SettingItem {
@@ -180,9 +195,13 @@ export function mintFrom(
   }
   o.bots.require(t, bot, space);
   const kind = accountOf(subject) === null ? null : (findAccount(t, accountOf(subject) ?? '')?.kind ?? null);
+  const toolDigest = toolDigestOf(t, { tool, operation });
+  if (toolDigest === null)
+    throw new XinuError('superseded', 'this tool is not what you have signed, so there is nothing to allow');
   const minted = mint({
     ...{ grantId: o.grantId, tool, operation, subject, bot, space, epoch: epochOf(t) },
     ...{ binding: bindingOf(t, subject), notAfter: o.now + longestGrant({ tool, operation, kind }) },
+    toolDigest,
     ...(codeSource === undefined ? {} : { codeSource }),
   });
   try {
@@ -207,9 +226,15 @@ export function itemTexts(r: Reader, items: readonly SettingItem[]): string[][] 
       : [
           itemLine(kind, key, countingValue(r, kind, key), value, loose.has(key)),
           ...(kind === 'thing_setting' && key === HOST_APPROVAL && value === 'allow' ? [HOST_RISK] : []),
+          ...changeRulesOf(kind, key)
+            .flatMap((rule) => rule.words?.(r, { key, value }, items) ?? [])
+            .map(under),
         ],
   );
 }
+
+/** One line that stands further in. Some of its words can be those of a stranger. */
+const under = (line: string): string => `  ${line.replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ')}`;
 
 function takenBack(r: Reader, id: string): string {
   const row = r.prepare('SELECT tool, operation, subject, bot FROM denials WHERE id = ?').get([id]);
@@ -245,6 +270,7 @@ export function grantText(body: GrantBody, covers: { tainted: boolean; disclosur
     ...(covers.tainted ? ['Also after reading something from outside, if you turn that on.'] : []),
     ...(covers.disclosure ? ['Also when it tells something private, if you turn that on.'] : []),
     ...(body.codeSource === undefined ? [] : [`Codes are read from the account ${body.codeSource}`]),
+    ...(body.toolDigest === undefined ? [] : ['It ends as soon as the tool is another one.']),
     `It ends on ${new Date(body.notAfter).toISOString().slice(0, 10)}`,
   ];
 }
