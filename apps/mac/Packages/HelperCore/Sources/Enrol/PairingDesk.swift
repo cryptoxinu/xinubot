@@ -91,7 +91,9 @@ public actor PairingDesk {
     }
     current?.pairingId = begun.pairingId
     do { begun.qr = try text(of: begun, link) } catch {
-      if let current { await end(current, "The code could not be made.") }
+      // The daemon has opened its code already, so it must hear that nobody will scan it.
+      current?.stage = .ended("The code could not be made.")
+      await Self.cancel(begun.pairingId, daemon)
       throw error
     }
     current?.stage = .code(begun)

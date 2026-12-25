@@ -27,6 +27,7 @@ import XinuVerify
     try await eventually("the talk is here") {
       try await workspace.store.thread(thread, limit: 1).thread != nil
     }
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
     await mac.turn { $0.unreachable = .hostSilent }
     let file = try await workspace.attach(
       Data("canary file".utf8), name: "c.txt", mediaType: "text/plain")
@@ -188,28 +189,34 @@ import XinuVerify
     phone.mirror.breaks.withLock { $0 = true }
     await phone.client.wipe()
     #expect(phone.client.beginPairing(.first) == .alreadyPaired)
-    #expect(await other.seen.isEmpty)
-    #expect(await other.greetings == 0)
+    // It was asked once for its proof, and heard nothing of who asks.
+    #expect(await other.seen.map(\.path) == ["/pair/successor"])
+    #expect(await other.seen.allSatisfy { $0.device.isEmpty })
+    await isClean(other)
   }
 
-  /// The journal says what comes before it is done.
+  /// The journal says what comes before it is done. The last word is that the Mac has the secret of this device.
   @Test func everyStepIsWrittenDownFirst() async throws {
     defer { clean() }
     let phone = phone()
     await phone.client.start()
     phone.end.forget()
-    try await phone.pair(.first, mac).pauseSync()
+    let first = try await phone.pair(.first, mac)
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    await first.pauseSync()
     #expect(
       phone.end.log == [
-        "unpaired", "device key", "approval key", "paired", "other keys go", "store",
+        "unpaired", "device key", "approval key", "paired", "other keys go", "store", "paired",
       ])
     phone.end.forget()
     phone.vault.state.withLock { $0.changeFaces() }
     await mac.showCode()
-    try await phone.pair(.newKeys, mac).pauseSync()
+    let second = try await phone.pair(.newKeys, mac)
+    try await eventually("it has the new one") { phone.identity?.gaveSecret == true }
+    await second.pauseSync()
     #expect(
       phone.end.log == [
-        "refreshing", "device key", "approval key", "paired", "other keys go", "store",
+        "refreshing", "device key", "approval key", "paired", "other keys go", "store", "paired",
       ])
     phone.end.forget()
     await phone.client.wipe()

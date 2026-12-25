@@ -155,7 +155,10 @@ import XinuVerify
     }
     #expect(phone.identity == before)
     #expect(phone.vault.state.withLock { $0.device.count } == 1)
-    #expect(try await workspace.store.outbox().map(\.state) == [.queued])
+    // While the old Mac is silent they go back and forth between waiting and a try.
+    try await eventually("the words still wait for the old Mac") {
+      try await workspace.store.outbox().map(\.state) == [.queued]
+    }
     await workspace.close()
   }
 
@@ -191,7 +194,10 @@ import XinuVerify
     #expect(pairing.step == .failed(.declined))
     #expect(phone.identity == before)
     #expect(phone.vault.state.withLock { Array($0.device.keys) } == [before?.keys])
-    #expect(try await workspace.store.outbox().map(\.state) == [.queued])
+    // While the old Mac is silent they go back and forth between waiting and a try.
+    try await eventually("the words still wait for the old Mac") {
+      try await workspace.store.outbox().map(\.state) == [.queued]
+    }
     await workspace.close()
   }
 
@@ -214,6 +220,8 @@ import XinuVerify
       await mac.turn {
         $0.refusals["/threads"] = ErrorBody(code: .conflict, message: "", retryable: false)
       }
+      // The first Mac never hears them, so they still wait when the other one takes over.
+      await first.pauseSync()
       try await first.say("canary words")
       await new.restore(from: mac.backup)
       phone.end.after(steps)
