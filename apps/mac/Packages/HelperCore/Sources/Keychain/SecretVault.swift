@@ -123,7 +123,8 @@ public final class Secrets: Sendable {
     try turn.withLock { _ in try vault.delete(Self.aside(deviceId)) }
   }
   /// No name of a secret, so it is neither read, listed nor deleted by one.
-  private static func aside(_ deviceId: String) -> String { "aside.\(deviceId)" }
+  private static func aside(_ deviceId: String) -> String { waiting + deviceId }
+  static let waiting = "aside."
 
   /// What the daemon obtained or renewed. It cannot read through this.
   public func store(_ name: String, _ text: String) throws {

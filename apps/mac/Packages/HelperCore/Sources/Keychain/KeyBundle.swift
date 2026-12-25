@@ -73,8 +73,9 @@ extension Secrets {
 
   // -- A restore
 
-  /// No name that the daemon can say begins so.
-  static let aside = "aside."
+  /// No name that the daemon can say begins so, and neither does one that waits for the owner's word on its device
+  /// (`waiting`): that one belongs to the host that is here, and only a restore ends it.
+  static let aside = "before."
 
   /// Before a restore: a second copy of what the restore ends or writes over. The state of the helper notes that all of
   /// it is there, and only then does any of it go.

@@ -24,6 +24,8 @@ enum AtRestore {
       case VaultSealer.installationName, EnclaveHostKey.name: self = .mayChange
       // An older count would allow more guesses.
       case VaultGuesses.storeName: self = .stays
+      // From a device that the owner was still asked about (R-541). No device outlives a restore.
+      case _ where name.hasPrefix(Secrets.waiting): self = .ends
       default: return nil
       }
     }

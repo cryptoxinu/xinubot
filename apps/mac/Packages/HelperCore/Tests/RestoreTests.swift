@@ -32,11 +32,11 @@ import Testing
     // The epoch is not that of the restore before the owner has read what it changed.
     #expect(now.epoch == 7)
     #expect(
-      names.filter { !$0.hasPrefix("aside.") }
+      names.filter { !$0.hasPrefix("before.") }
         == ["backup.key", "provider.a", "site.a.b", "vault.recovery_pub"])
     #expect(try host.ownPub != old)
     // The daemon has no name for what lies aside.
-    for name in names where name.hasPrefix("aside.") { #expect(SecretName(name) == nil) }
+    for name in names where name.hasPrefix("before.") { #expect(SecretName(name) == nil) }
   }
 
   /// BR-3: given up, this Mac is what it was, to the last item.
@@ -68,7 +68,7 @@ import Testing
     for name in own + ["vault.guesses"] { try host.vault.write(name, Data(name.utf8)) }
     let items = host.vault.items.withLock { $0 }
     _ = try host.service.prepareRestore(bundle)
-    #expect(own.allSatisfy { names.contains("aside.\($0)") })
+    #expect(own.allSatisfy { names.contains("before.\($0)") })
     #expect(!names.contains("vault.owner_pub"))
     // They open what lies in the backup, when it is of this Mac.
     #expect(names.contains("vault.host") && names.contains("vault.installation"))
@@ -82,6 +82,22 @@ import Testing
     #expect(after["vault.guesses"] == Data("more".utf8))
     after["vault.guesses"] = items["vault.guesses"]
     #expect(after.filter { $0.key != "daemon.identity" } == items)
+  }
+
+  /// R-541: it waits for the owner's word on its device, through each start of this app. A restore ends it with the
+  /// device, and one that is given up brings it back.
+  @Test func whatWaitsForTheOwnersWordIsNoLeftoverOfARestore() throws {
+    try host.secrets.putAside("provider.a", .string("from a phone in question"), by: "dev_new")
+    let items = host.vault.items.withLock { $0 }
+    try host.service.tidyKeys()
+    #expect(host.vault.items.withLock { $0 } == items)
+    _ = try host.service.prepareRestore(bundle)
+    #expect(!names.contains("aside.dev_new"))
+    try host.secrets.releaseAside(of: "dev_new")
+    #expect(!names.contains("provider.a"), "nobody says yes to it any more")
+    try host.service.undoRestore()
+    try host.secrets.releaseAside(of: "dev_new")
+    #expect(try host.secrets.get("provider.a") == "from a phone in question")
   }
 
   /// A lane that adds something to the state of the helper says here whether it is of the Mac that was here, and then adds
@@ -119,7 +135,7 @@ import Testing
     try host.add(TestDevice("1"))
     try host.vault.write("connector.a", Data("x".utf8))
     _ = try host.service.prepareRestore(bundle)
-    #expect(names.contains("aside.connector.a"))
+    #expect(names.contains("before.connector.a"))
     host.prompts.says { false }
     #expect(try await !host.service.acceptRestore(epoch: 9))
     #expect(host.state.now.epoch == 7 && !host.service.hasAccepted(epoch: 9))
@@ -127,7 +143,7 @@ import Testing
     #expect(try await host.service.acceptRestore(epoch: 9))
     #expect(host.state.now.epoch == 9 && host.service.hasAccepted(epoch: 9))
     // What lay aside for a way back goes with the word.
-    #expect(host.state.now.aside == nil && !names.contains { $0.hasPrefix("aside.") })
+    #expect(host.state.now.aside == nil && !names.contains { $0.hasPrefix("before.") })
     #expect(host.prompts.asked.withLock { $0.count } == 2)
     // An older report asks nobody.
     #expect(await lateCode { try await host.service.acceptRestore(epoch: 8) } == .staleEpoch)
