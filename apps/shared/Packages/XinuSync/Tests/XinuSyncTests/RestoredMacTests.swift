@@ -88,6 +88,7 @@ import XinuVerify
       return
     }
     #expect(pairing.reason == .afterRestore)
+    #expect(pairing.waiting == 1 && pairing.earlier == .quiet)
     #expect(phone.identity == before, "nothing counts before both answers")
     await pairing.answer(match: true)
     #expect(pairing.step == .done)
@@ -128,6 +129,32 @@ import XinuVerify
     }
     #expect(await new.secrets[now.deviceId] != mac.secrets[old])
     await second.close()
+  }
+
+  @Test("a first Mac that still answers is named, and paused once")
+  func twoMacs() async throws {
+    defer { clean() }
+    await mac.add(thread: plainThread())
+    let phone = Phone([mac, new], folder: folder)
+    await phone.client.start()
+    _ = try await phone.pair(.first, mac)
+    try await eventually("the Mac has the secret") { phone.identity?.gaveSecret == true }
+    await new.restore(from: mac.backup)
+    await mac.turn { $0.lostRoutes["/pause"] = 1 }
+    let pairing = try await scan(new, phone)
+    try await eventually("it is named") { pairing.earlier == .answers }
+    #expect(pairing.waiting == 0)
+    await pairing.pauseEarlier()
+    #expect(pairing.earlier == .notPaused)
+    await pairing.pauseEarlier()
+    #expect(pairing.earlier == .paused)
+    await pairing.pauseEarlier()
+    let pauses = await mac.seen.filter { $0.path == "/pause" }.map(\.body)
+    #expect(pauses.count == 2 && Set(pauses).count == 1, "the same order, so it counts once")
+    #expect(await !new.seen.contains { $0.path == "/pause" })
+    await pairing.answer(match: true)
+    #expect(pairing.step == .done)
+    if case .open(let second) = phone.client.phase { await second.close() }
   }
 
   /// Which Mac answers, and why its proof is none.

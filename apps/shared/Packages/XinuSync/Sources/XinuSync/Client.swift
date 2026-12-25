@@ -186,15 +186,18 @@ public final class Client {
   public func beginPairing(_ reason: PairingReason) -> PairingStart {
     guard pairing == nil else { return .busy }
     var current: Identity?
+    var former: FormerMac?
     switch (reason, phase) {
     case (.first, .unpaired): break
-    case (.newKeys, .open), (.afterRestore, .open):
+    case (.newKeys, .open(let workspace)), (.afterRestore, .open(let workspace)):
       current = try? identities.identity()
+      former = workspace.former
       guard current != nil else { return .alreadyPaired }
     default: return .alreadyPaired
     }
     pairing = Pairing(
-      reason, current: current, vault: platform.keys, transport: transport, clock: clock, now: now,
+      reason, current: current, former: former, vault: platform.keys, transport: transport,
+      clock: clock, now: now,
       onKeys: { [weak self] in
         guard let self else { throw PairingFailure.declined }
         try willMake($1, for: $0)

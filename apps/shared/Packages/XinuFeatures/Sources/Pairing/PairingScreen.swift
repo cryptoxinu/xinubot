@@ -29,6 +29,7 @@ public struct PairingScreen: View {
   /// Then the camera says what helps, and there is no code to look for.
   @State private var isRefused = false
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.dynamicTypeSize) private var textSize
 
   /// `remove` ends the present pairing with everything it left on this device.
   public init(
@@ -122,7 +123,10 @@ public struct PairingScreen: View {
 
   private func match(_ digits: String) -> some View {
     ViewThatFits(in: .vertical) {
-      FirstPlace.number { number(digits) }.ignoresSafeArea()
+      // With large letters the words about a restore would end behind the buttons.
+      if !(textSize.isAccessibilitySize && pairing.reason == .afterRestore) {
+        FirstPlace.number { number(digits) }.ignoresSafeArea()
+      }
       ScrollView { number(digits).padding(.vertical, Space.xl) }
     }
     .safeAreaInset(edge: .bottom) {
@@ -147,9 +151,49 @@ public struct PairingScreen: View {
         .lineLimit(1).minimumScaleFactor(Fade.shrink)
         .accessibilityLabel(digits.map(String.init).joined(separator: " "))
         .accessibilityIdentifier("pairing.digits")
+      if pairing.reason == .afterRestore { restored }
     }
     .multilineTextAlignment(.center).padding(.horizontal, Space.xl)
     .frame(maxWidth: .infinity)
+  }
+
+  /// What the restored Mac changes on this device, before the owner says yes (L34 rule 32).
+  private var restored: some View {
+    VStack(spacing: Space.card) {
+      Text(
+        "This Mac came back from a backup. Your talks are read from it again, and what you wrote here stays."
+      )
+      if pairing.waiting > 0 {
+        Text(Self.waiting(pairing.waiting)).accessibilityIdentifier("pairing.waiting_here")
+      }
+      earlier
+    }
+    .font(Letters.second).foregroundStyle(Tint.text2)
+    .fixedSize(horizontal: false, vertical: true)
+    .padding(.top, Space.l)
+  }
+
+  @ViewBuilder private var earlier: some View {
+    switch pairing.earlier {
+    case .quiet: EmptyView()
+    case .answers, .pausing, .notPaused:
+      Text("Your earlier Mac still answers. With both at work, things can happen twice.")
+        .foregroundStyle(Tint.ink)
+      if pairing.earlier == .notPaused {
+        Text("It did not take the pause.").foregroundStyle(Tint.danger)
+      }
+      WordButton("Pause the earlier Mac", .ink, id: "pairing.pause_earlier") {
+        Task { await pairing.pauseEarlier() }
+      }
+      .frame(minHeight: Size.touch).disabled(pairing.earlier == .pausing)
+    case .paused: Text("Your earlier Mac is paused.").foregroundStyle(Tint.ink)
+    }
+  }
+
+  static func waiting(_ count: Int) -> LocalizedStringKey {
+    count == 1
+      ? "1 message waits here until you send it."
+      : "\(count) messages wait here until you send them."
   }
 
   // MARK: When it does not work

@@ -67,6 +67,8 @@
       public static let slowList = Trouble(rawValue: 1024)
       /// The Mac is gone for good, and the other one was made from its backup.
       public static let replacedMac = Trouble(rawValue: 2048)
+      /// The other one was made from its backup, and the first still answers.
+      public static let twoMacs = Trouble(rawValue: 4096)
 
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
@@ -74,6 +76,7 @@
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
         "slow-list": .slowList, "replaced-mac": .replacedMac,
+        "two-macs": .twoMacs,
       ]
 
       public init(_ text: String) {
@@ -164,7 +167,7 @@
         }
         daemon.lostRoutes = trouble.contains(.lostAnswers) ? ["/decision": 2, "/messages": 2] : [:]
       }
-      if trouble.contains(.replacedMac) {
+      if !trouble.isDisjoint(with: [.replacedMac, .twoMacs]) {
         await otherMac.restore(from: daemon.backup)
         await otherMac.turn { $0.macSaysYes = true }
       }

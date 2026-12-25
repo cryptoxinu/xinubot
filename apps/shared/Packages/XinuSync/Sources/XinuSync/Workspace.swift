@@ -125,6 +125,29 @@ public final class Workspace {
     await touched()
   }
 
+  /// This pairing, for the one that may take its place after a restore.
+  var former: FormerMac {
+    FormerMac(
+      waiting: { [store] in
+        let left = (try? await store.outbox()) ?? []
+        // What the earlier daemon took may be missing from the backup, so it waits too.
+        return left.count {
+          $0.mutation.kind == .message && [.queued, .sending, .accepted, .held].contains($0.state)
+        }
+      },
+      answers: { [engine] in
+        let daemon = await engine.daemon
+        do {
+          try await daemon.hello()
+          return true
+        } catch DaemonError.tooOld { return true } catch { return false }
+      },
+      pause: { [engine] id in
+        let order: JSONObject = ["clientOpId": .string(id.uuidString.lowercased())]
+        let _: JSONObject = try await engine.daemon.call("POST", "/pause", order)
+      })
+  }
+
   func close() async {
     for task in watching { task.cancel() }
     idling?.cancel()

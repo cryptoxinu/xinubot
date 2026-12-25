@@ -109,9 +109,27 @@ final class PairingUITests: DemoCase {
     picture("mac-replaced")
     tap("link.pair_again")
     reads("demo.other_code")
+    seeText("This Mac came back from a backup")
+    picture("mac-restored")
     tap("pairing.match")
     see("bot.poppy")
     isGone("link.banner")
+    wait(for: "keys", 1)
+  }
+
+  /// The first Mac was not gone after all. Two at work would do things twice.
+  func testTheEarlierMacIsPausedBeforeTheOtherTakesOver() {
+    start("talks", trouble: "other-face,two-macs")
+    tap("key.notice")
+    tap("key.pair_again")
+    reads("demo.other_code")
+    seeText("Your earlier Mac still answers")
+    picture("earlier-mac")
+    tap("pairing.pause_earlier")
+    seeText("Your earlier Mac is paused")
+    XCTAssertEqual(fact("pauses"), 1)
+    tap("pairing.match")
+    see("bot.poppy")
     wait(for: "keys", 1)
   }
 

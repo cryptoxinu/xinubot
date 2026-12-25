@@ -34,6 +34,23 @@ public enum PairingFailure: Error, Equatable {
   case refused
 }
 
+/// The Mac that this device belonged to, while a restored one takes its place (L34 rule 32). Two that work at once would
+/// do things twice, so the owner is told when the earlier one still answers with its key.
+public enum EarlierMac: Sendable, Equatable {
+  /// It did not answer, or was not asked.
+  case quiet
+  case answers, pausing, paused, notPaused
+}
+
+/// What the pairing asks of the device as it was before.
+struct FormerMac: Sendable {
+  /// How many messages stay here until the owner sends them.
+  let waiting: @Sendable () async -> Int
+  let answers: @Sendable () async -> Bool
+  /// The same id again pauses once.
+  let pause: @Sendable (UUID) async throws -> Void
+}
+
 /// Pairs this device with the daemon whose code was scanned. Until both screens have said yes no key counts, and any
 /// other end removes what was made here.
 @MainActor @Observable
@@ -49,10 +66,16 @@ public final class Pairing {
 
   public private(set) var step: Step = .scan
   public private(set) var reason: PairingReason
+  /// After a restore: the messages that wait here, and whether the earlier Mac still answers.
+  public private(set) var waiting = 0
+  public private(set) var earlier = EarlierMac.quiet
 
   @ObservationIgnored private let vault: any KeyVault
   /// The pairing that gets new keys. Nil for the first one.
   @ObservationIgnored private let current: Identity?
+  @ObservationIgnored private let former: FormerMac?
+  @ObservationIgnored private let pauseId = UUID()
+  @ObservationIgnored private var looking: Task<Void, Never>?
   @ObservationIgnored private let transport: Ways
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
@@ -84,7 +107,7 @@ public final class Pairing {
   }
 
   init(
-    _ reason: PairingReason, current: Identity?, vault: any KeyVault,
+    _ reason: PairingReason, current: Identity?, former: FormerMac?, vault: any KeyVault,
     transport: @escaping Ways, clock: any Clock<Duration>,
     now: @escaping @Sendable () -> Date,
     onKeys: @escaping @MainActor (Pairing, KeyRef) throws -> Void,
@@ -93,6 +116,7 @@ public final class Pairing {
   ) {
     self.reason = reason
     self.current = current
+    self.former = former
     self.vault = vault
     self.transport = transport
     self.clock = clock
@@ -141,6 +165,7 @@ public final class Pairing {
     for task in listening { task.cancel() }
     for way in ways { way.close() }
     (listening, ways) = ([], [])
+    looking?.cancel()
   }
 
   /// The app is in front again. The connection from before may be dead without a word.
@@ -237,10 +262,32 @@ public final class Pairing {
       listen(to: own)
       paired = speaks(own)
     }
+    if before != nil, let former {
+      waiting = await former.waiting()
+      try checkOwnerIsHere()
+      look(at: former)
+    }
     claim = Claim(
       daemon: daemon, paired: paired, place: place, deviceId: deviceId, keyHash: code.daemonKeyHash,
       hostSignPub: code.hostSignPub)
     step = .match(digits: digits)
+  }
+
+  private func look(at former: FormerMac) {
+    looking = Task { [weak self] in
+      guard await former.answers(), !Task.isCancelled else { return }
+      self?.earlier = .answers
+    }
+  }
+
+  /// The one button beside "Your earlier Mac still answers".
+  public func pauseEarlier() async {
+    guard let former, [.answers, .notPaused].contains(earlier) else { return }
+    earlier = .pausing
+    do {
+      try await former.pause(pauseId)
+      earlier = .paused
+    } catch { earlier = .notPaused }
   }
 
   /// Throws unless the daemon holds the secret that this device gave to the one before it. Nothing in the question says
@@ -354,6 +401,7 @@ public final class Pairing {
   private func fail(_ error: any Error) {
     if let keys { onFailed(keys) }
     (claim, keys) = (nil, nil)
+    (waiting, earlier) = (0, .quiet)
     step = .failed(Self.failure(error))
   }
 
