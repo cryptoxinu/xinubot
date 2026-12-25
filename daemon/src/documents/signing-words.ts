@@ -118,14 +118,15 @@ const THING = list(`
   est ouest nouveau nouvelle premier première dernier dernière bleu rouge noir blanc vert encre papier main janvier
   février mars avril juin juillet août septembre octobre novembre décembre lundi mardi mercredi jeudi vendredi samedi
   dimanche merci cordialement salutations avec sans pour selon entre depuis sur sous dans le les une des du au aux et ou
-  son sa ses mon ma mes votre notre leur nous vous ils elles sont était sera`);
+  en de del son sa ses mon ma mes votre notre leur nous vous ils elles sont était sera`);
 
 /** Words of these lists that people are called as well. Beside another name they are one. */
 const ALSO_NAMES = new Set(
   list(`brown black white green grey gray gold silver park garden bridge road page price may june april august day long
-  young winter summer west bank banks field church house stone will an my do on due hand mai juni juli januar abril julio
+  young winter summer west bank banks field church house stone will an my do due hand mai juni juli januar abril julio
   domingo blanco verde blanc noël sommer schwarz weiß roth groß stein kunde vogt richter jung bau land stadt works good
-  major minor marshall royal grand son les mars noir mario main tutor witness parker case fee drew temple frost wing`),
+  major minor marshall royal grand son les mars noir mario main tutor witness parker case fee drew temple frost wing
+  mark per best post sellers freitag sonntag`),
 );
 
 const NO_NAME = new Set([...STATE, ...LABEL, ...FIRM, ...THING].map((w) => w.toLowerCase()));
@@ -139,11 +140,15 @@ const NO_NAME_ENDS =
 
 const bare = (word: string): string =>
   word.toLowerCase().replaceAll(/^[^\p{L}]+|[^\p{L}.]+$|(?<=\p{L}{3})\.$/gu, '');
-/** What a word may be: a part of a name, one only beside another name, or none, as it says something. */
-export function kindOfWord(word: string): 'name' | 'either' | 'word' {
+/**
+ * What a word may be: a part of a name, one only beside another name, or none, as it says something. `ending`: it is in no
+ * list and only ends as such words do.
+ */
+export function kindOfWord(word: string): 'name' | 'either' | 'word' | 'ending' {
   const w = bare(word);
   if (ALSO_NAMES.has(w)) return 'either';
-  return NO_NAME.has(w) || NO_NAME.has(w.replace(/\.$/, '')) || NO_NAME_ENDS.test(w) ? 'word' : 'name';
+  if (NO_NAME.has(w) || NO_NAME.has(w.replace(/\.$/, ''))) return 'word';
+  return NO_NAME_ENDS.test(w) ? 'ending' : 'name';
 }
 /** Whether it is the name of a company, an office or a club, by what such names have in them. */
 export const isFirm = (text: string): boolean => text.split(/[\s,&+]+/).some((w) => FIRMS.has(bare(w)));

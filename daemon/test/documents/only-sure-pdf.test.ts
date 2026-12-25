@@ -98,7 +98,7 @@ test('signed.only_sure.pdf: an order takes nothing out of a form but what is sur
       say((await marksOf(next)) === marks - off, `${await marksOf(next)} of ${marks} drawings are left`);
       say(
         (answer['takenOut'] as string[]).length === gone.length + off,
-        `out: ${String(answer['takenOut'])}`,
+        `out: ${JSON.stringify(answer['takenOut'])}`,
       );
       if (off === 2) say(/the old signature and its day are not in it/.test(notes), notes);
     }

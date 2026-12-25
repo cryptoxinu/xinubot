@@ -70,6 +70,12 @@ const WORDS: Words[] = [
   ['and somebody says what they are', 'signed', [`Signature: ${NAME}, Director`], [`Signature: |${NAME}`]],
   ['with a name that is a word as well', 'signed', ['Signature: John Brown'], ['Signature: |John Brown']],
   [
+    'with a name that is a state as well',
+    'signed',
+    ['Signature: Mark Example'],
+    ['Signature: |Mark Example'],
+  ],
+  [
     'below the day of the contract',
     'signed',
     ['Contract date: 1 May 2026', `Signature: ${NAME}`],
@@ -131,6 +137,7 @@ const WORDS: Words[] = [
     ],
   ],
   ['a logo above an empty line', 'cannot tell', [inPara(picture('logo')), 'Signature: ____________']],
+  ['a name that ends as a word does', 'cannot tell', ['Signature: Mark Fleming']],
   ['a word that a list may not know', 'cannot tell', ['Signature: Zirkumflex']],
   ['a picture that is called so', 'cannot tell', [inPara(picture('ink', 'my signature.png'))]],
   ['a drawing by hand', 'cannot tell', [inPara(picture('ink', 'Ink 3'))]],
@@ -144,7 +151,15 @@ const WORDS: Words[] = [
   ['a sentence', 'not signed', ['Signed by both parties, the contract begins on 1 May.']],
   ...[
     ...['Pending', 'Required', 'Not Received', 'Yes', 'To Follow', 'See Attached', 'On File', 'Blue Ink'],
-    ...['Siehe Anlage', 'Ausstehend', 'Wird Nachgereicht', 'Pendiente', 'Ver Anexo', 'En Attente'],
+    ...[
+      'Siehe Anlage',
+      'Ausstehend',
+      'Wird Nachgereicht',
+      'Pendiente',
+      'Ver Anexo',
+      'En Attente',
+      'Will Follow',
+    ],
   ].map((w): Words => [`the word ${w}`, 'not signed', [`Signature: ${w}`, 'Date: 4 March 2026']]),
   ['what a program cannot do', 'not signed', ['Digital signature: Not Supported']],
   ['a name behind an empty line', 'not signed', [`Signature: ______ ${NAME}`, 'Date: 4 March 2026']],

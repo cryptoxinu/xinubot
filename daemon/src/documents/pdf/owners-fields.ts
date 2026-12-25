@@ -282,15 +282,20 @@ export function ownersPlaces(
   const fields = annotations.flatMap((a) =>
     a.subtype === 'Widget' && a.fieldName != null && !isUnseen(a) ? [{ ...a, name: a.fieldName }] : [],
   );
+  const saidOf = (a: Annotation & { name: string }): string[] => {
+    const beside = nearest(a, texts, fields);
+    if (a.name !== DRAWN) return [a.alternativeText ?? '', words(a.name), ...beside];
+    const own = under(a, texts);
+    // On the line of a caption it belongs to that one, whatever stands left of it: `Signature ____ Date ____`.
+    const onLine = own.filter((s) => /_{3}/.test(s) && (DATE.test(s) || isToSign(s)));
+    return onLine.length > 0 ? onLine : [...own, ...beside];
+  };
   const texted = fields
     // Some forms take a picture of a signature on a button.
     .filter((a) => a.fieldType === 'Tx' || a.pushButton === true)
     .map((a) => ({
       a,
-      said: [
-        ...(a.name === DRAWN ? under(a, texts) : [a.alternativeText ?? '', words(a.name)]),
-        ...nearest(a, texts, fields),
-      ].map(ends),
+      said: saidOf(a).map(ends),
     }));
   const isAmongNames = (a: Annotation): boolean =>
     texted.some(

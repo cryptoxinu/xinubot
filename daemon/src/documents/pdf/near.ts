@@ -118,6 +118,8 @@ export class Ground {
   at(mark: Rect): PlaceNear | null {
     let [own, other]: [{ c: Caption; far: number } | null, number] = [null, Infinity];
     for (const c of this.captions) {
+      // Words that stand at a place are no caption of themselves.
+      if (c.rect[0] === mark[0] && c.rect[1] === mark[1]) continue;
       const far = this.#gap(c, mark);
       if (far === null || (c.isName && mark[0] < c.rect[2])) continue;
       if (c.asks === null) other = Math.min(other, far);

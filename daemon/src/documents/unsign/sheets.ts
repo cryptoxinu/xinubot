@@ -366,7 +366,7 @@ function search(
     let left = c.text;
     for (const { from, to } of all.sort((a, b) => b.from - a.from))
       left = left.slice(0, from) + left.slice(to);
-    found.cells.push({ sheet, ref: c.ref, value: left.trim() === '' ? null : left.trimEnd() });
+    found.cells.push({ sheet, ref: c.ref, value: left.trim() === '' ? null : left });
   }
   return [...taken.keys()].flatMap((c) => (c.shared === undefined ? [] : [c.shared]));
 }

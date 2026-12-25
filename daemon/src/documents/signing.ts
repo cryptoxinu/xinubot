@@ -58,7 +58,7 @@ export function personAt(text: string, mayBeOne = false): Person | null {
     if (words > 0 && between !== '' && !between.split(/\s+/).every((w) => SMALL.test(w))) break;
     if (words > 0 && SMALL.test(word)) continue;
     const kind = NAME.test(word) && !IS_DAY.test(text.slice(at)) ? kindOfWord(word) : 'word';
-    if (kind === 'word' || words === MOST_WORDS) break;
+    if (kind === 'word' || kind === 'ending' || words === MOST_WORDS) break;
     if (kind === 'name' && word.replaceAll(/\P{L}/gu, '').length > 1) sure++;
     words++;
     to = at + word.length;
@@ -84,7 +84,8 @@ export function isNameNear(text: string): boolean {
     /^[\p{Ll}\s.'\u2019-]+$/u.test(said) &&
     words.length > 1 &&
     words.length < 4 &&
-    words.every((w) => w.length > 1 && kindOfWord(w) === 'name')
+    !words.every((w) => SMALL.test(w)) &&
+    words.every((w) => w.length > 1 && (SMALL.test(w) || kindOfWord(w) === 'name'))
   );
 }
 
@@ -139,7 +140,10 @@ function saysNothing(text: string): boolean {
   // Large letters alone may be the initials of somebody.
   if (/^[\p{Lu}.]{1,5}$/u.test(text))
     return /^(NO|YES|NONE|NA|N\.A\.|TBD|TBA|TBC|OK|JA|NEIN|SI|OUI|NON|VOID)$/u.test(text);
-  const said = words.filter((w) => kindOfWord(w) === 'word').length;
+  const kinds = words.map(kindOfWord);
+  // `Will Follow` says what is to come, and `Mark Fleming` may be somebody.
+  if (kinds.includes('word') && !kinds.includes('name')) return true;
+  const said = kinds.filter((k) => k === 'word' || k === 'ending').length;
   return said === words.length || (words.length > 4 && said > 0);
 }
 
