@@ -2706,7 +2706,7 @@ export interface AddFactAnswer {
   id: string;
 }
 
-/** line: what it does, in one sentence made by code. used: how many runs have followed it. */
+/** name: the id of the task, which an app passes on and never shows. line: what it does, in one sentence made by code. used: how many runs have followed it. */
 export interface TaskRow {
   name: Slug;
   title: string;

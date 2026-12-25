@@ -1461,7 +1461,7 @@ public struct AddFactAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// line: what it does, in one sentence made by code. used: how many runs have followed it.
+/// name: the id of the task, which an app passes on and never shows. line: what it does, in one sentence made by code. used: how many runs have followed it.
 public struct TaskRow: Codable, Sendable, Equatable {
   public var name: Slug
   public var title: String

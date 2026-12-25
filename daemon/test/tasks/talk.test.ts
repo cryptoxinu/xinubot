@@ -118,6 +118,26 @@ test('teach-ids-only: the bot can say which message teaches, and never what', as
     await tell('What a day.');
     assert.match(refused, /policy_blocked[^]*only what the owner said in this chat can teach/);
   }
+  // Its own words are none of the arguments: only the number of a sentence that is there, and one of the kinds.
+  for (const [more, why] of [
+    [{ sentence: 9 }, /invalid_argument[^]*that message has 1 sentences/],
+    [{ as: 'keep_it' }, /invalid_argument/],
+    [{ words: 'never pay' }, /invalid_argument/],
+    [{ as: 'task_rule', task: 'no-such' }, /not_found[^]*no task of that name/],
+  ] as const) {
+    let refused = '';
+    bot.next = (seen) => {
+      if (lastOf(seen).includes('tool_result')) {
+        refused = lastOf(seen);
+        return says('I could not.');
+      }
+      const [mine] = d.rows("SELECT id FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1");
+      const args = { messageIds: [String(mine?.['id'])], ...more };
+      return calls('tool_call', { op: 'call', name: 'skill', operation: 'teach', args });
+    };
+    await tell('What a day.');
+    assert.match(refused, why, JSON.stringify(more));
+  }
   assert.equal(d.rows("SELECT 1 FROM home_changes WHERE origin = 'owner'").length, 0);
 
   // Words that code is not sure of are pointed out to it, and what it names is kept in the owner's words.

@@ -895,7 +895,7 @@
     "TaskRow": {
       "type": "object",
       "additionalProperties": false,
-      "description": "line: what it does, in one sentence made by code. used: how many runs have followed it.",
+      "description": "name: the id of the task, which an app passes on and never shows. line: what it does, in one sentence made by code. used: how many runs have followed it.",
       "required": ["name", "title", "when", "line", "madeBy", "space", "used"],
       "properties": {
         "name": { "$ref": "common.json#/$defs/Slug" },
