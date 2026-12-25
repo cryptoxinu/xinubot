@@ -81,7 +81,9 @@ import XinuStore
     try await workspace.send([words("elsewhere")], in: other)
     try await eventually("the other talk goes on") { await daemon.messages.count == 1 }
     #expect(await daemon.messages.first?.threadId == other)
-    #expect(try await workspace.store.outbox().map(\.state) == [.queued, .queued])
+    try await eventually("the film and what was said behind it wait") {
+      try await workspace.store.outbox().map(\.state) == [.queued, .queued]
+    }
     await daemon.letFilesGo()
     try await eventually("both are there") { await daemon.messages.count == 3 }
     #expect(await daemon.messages.dropFirst().map(\.blocks) == [film, [words("what is this?")]])

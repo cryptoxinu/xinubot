@@ -433,27 +433,28 @@ import XinuVerify
     await workspace.close()
   }
 
-  /// The first of two files is still on its way when another program takes the place of the host. What waits behind it
-  /// stays here, also when the real host's answer to that file comes in late.
+  /// The first of two files, or of two versions of an unsent text, is still on its way when another program takes the
+  /// place of the host. What waits behind it stays here, also when the real host's answer to it comes in late.
   @Test(arguments: [true, false])
-  func whatWaitsBehindAFileGoesToNoImpostor(isDraft: Bool) async throws {
+  func whatWaitsGoesToNoImpostor(isDraft: Bool) async throws {
     let daemon = FakeDaemon()
     await daemon.add(thread: plainThread())
     let workspace = try await Device(daemon, id: "dev_1").open()
-    let files = [
-      try await workspace.attach(Data("one".utf8), name: "1.txt", mediaType: "text/plain"),
-      try await workspace.attach(Data("two".utf8), name: "2.txt", mediaType: "text/plain"),
-    ]
-    await daemon.turn { $0.holds = "/blobs" }
+    let held = isDraft ? "/state/unsent" : "/blobs"
+    await daemon.turn { $0.holds = held }
     if isDraft {
-      await workspace.ownerState.type(
-        UnsentText(text: "a secret", ranges: [], attachments: files), in: thread)
+      await workspace.ownerState.type(unsent("a secret"), in: thread)
     } else {
+      let files = [
+        try await workspace.attach(Data("one".utf8), name: "1.txt", mediaType: "text/plain"),
+        try await workspace.attach(Data("two".utf8), name: "2.txt", mediaType: "text/plain"),
+      ]
       try await workspace.send(files.map { .attachment($0) }, in: thread)
     }
-    try await eventually("a file is on its way") {
-      await daemon.seen.contains { $0.path == "/blobs" }
+    try await eventually("the first is on its way") {
+      await daemon.seen.contains { $0.path.hasPrefix(held) }
     }
+    if isDraft { await workspace.ownerState.type(unsent("another secret"), in: thread) }
     await daemon.turn {
       $0.impostor = true
       $0.cut()
@@ -465,8 +466,10 @@ import XinuVerify
     #expect(await daemon.seen.count == before)
     await daemon.turn { $0.impostor = false }
     try await eventually("then it goes") {
-      isDraft
-        ? await daemon.state["unsent:\(thread)"] != nil : await daemon.messages.count == 1
+      let text = await daemon.state["unsent:\(thread)"].flatMap {
+        Lenient.decode($0.value) as UnsentText?
+      }
+      return isDraft ? text?.text == "another secret" : await daemon.messages.count == 1
     }
     await workspace.close()
   }
