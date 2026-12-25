@@ -16,7 +16,8 @@ export interface Untold {
 
 /**
  * What the rows say and Xinu Host has not taken, in the order in which it happened: a rule that was signed, one that was
- * taken away, a folder that was closed, a refusal for good and the end of one.
+ * taken away, a folder that was closed, a refusal for good and the end of one. The order is that in which the rows were
+ * written, not that of their times, which a clock that was wrong once has set.
  */
 export const untold = (r: Reader): Untold[] => [...rules(r), ...folders(r), ...denials(r)];
 
@@ -35,7 +36,7 @@ function rules(r: Reader): Untold[] {
   const rows = r
     .prepare(
       `SELECT id, kind, key, value, signature FROM policy_items WHERE signature IS NOT NULL OR state = 'pending'
-       ORDER BY created_at, rowid`,
+       ORDER BY rowid`,
     )
     .all();
   return rows.flatMap((x): Untold[] => {
@@ -164,7 +165,7 @@ function denials(r: Reader): Untold[] {
   const rows = r
     .prepare(
       `SELECT id, tool, operation, subject, bot, reason, id ${NOT_TOLD} 'denial') AS is_new FROM denials
-       WHERE is_new OR reason <> '${NEVER}' ORDER BY created_at, rowid`,
+       WHERE is_new OR reason <> '${NEVER}' ORDER BY rowid`,
     )
     .all();
   return rows.flatMap((x): Untold[] => {

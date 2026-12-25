@@ -206,10 +206,9 @@ export async function connectionsStart(
       return v;
     },
     async add(service: string, more: JsonObject = {}) {
-      const { ids } = await inner.route<{ ids: string[] }>('POST /accounts', {
+      const said = await inner.route<AccountsAnswer>('POST /accounts', {
         body: { clientOpId: `add${++ops}`, service, space: 'personal', ...more },
       });
-      const said = inner.read((r) => inner.port('connections').show(r, ids, inner.phone.deviceId));
       const [v] = said.accounts;
       if (v === undefined) throw new Error('nothing was made');
       return v;
