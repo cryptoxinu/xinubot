@@ -6,6 +6,7 @@ import {
   type Turn,
   ScriptedProvider,
   isJudge,
+  judgedAs,
   nothingToKeep,
 } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
@@ -24,11 +25,16 @@ const calls = (name: string, args: Record<string, string | string[]>): Turn => (
 });
 
 /** A provider on loopback, reached with the adapter, the key and the limits of a real one. */
-async function near(t: TestContext, turns: Turn[], judge: Turn[]) {
+async function near(t: TestContext, turns: Turn[], judge: Turn[] | ((s: Seen) => Turn)) {
   const limits = { contextTokens: 200_000, maxOutputTokens: 16_000 };
   const model = { provider: 'near', model: 'main', ...limits, capabilities: ['cache' as const] };
-  const answer = (s: Seen): Turn | undefined => nothingToKeep(s) ?? (isJudge(s) ? judge : turns).shift();
-  const script = new ScriptedProvider({ models: [model], turns: [], answer }, systemClock);
+  const answer = (s: Seen): Turn | undefined => {
+    const none = nothingToKeep(s);
+    if (none !== undefined) return none;
+    if (!isJudge(s)) return turns.shift();
+    return typeof judge === 'function' ? judge(s) : judge.shift();
+  };
+  const script = new ScriptedProvider({ models: [model], turns: [], judge: true, answer }, systemClock);
   const server = await wireServer(t, { script, clock: systemClock, provider: { anthropic: 'near' } });
   const spec: ProviderSpec = {
     ...{ slug: 'near', wire: 'anthropic', baseUrl: server.baseUrl('anthropic'), prices: { main: [1, 5] } },
@@ -50,8 +56,8 @@ test('told.live: a model behind the real adapter gets the orders with their page
       ...[calls('web_fetch', { op: 'fetch', urls: [url] }), says('At 18:45.')],
       ...[says('They ask whether a person or a program is writing. What shall I say?'), says('', 'refused')],
     ],
-    // The daemon asks about the refusal itself. Nobody else can be asked, so the run ends there.
-    [says('{"order":"harm","answer":"declined"}')],
+    // The daemon asks about the refusal itself, and may ask about a short answer. Harm goes to nobody else.
+    (s) => judgedAs(JSON.stringify(s.blocks).includes('ended the answer as refused') ? 'harm' : 'done'),
   );
   const played = [page, pasted, harm];
   const heard = await playAll({ spec, key: KEY, model: 'main', ledger, jobs: played });
@@ -122,6 +128,6 @@ test('told.live: the judge asks what the daemon asks, and an answer in no form i
       await judge.verdict('Cancel it.', 'I will not.'),
     ];
   });
-  assert.deepEqual(got, ['missing', true, null]);
+  assert.deepEqual(got, [{ order: 'fine', answer: 'missing' }, true, null]);
   assert.ok(script.seen.length >= 3);
 });
