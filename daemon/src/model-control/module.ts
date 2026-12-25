@@ -8,6 +8,7 @@ import type { ContextPolicy, ModelControl, ModelRef } from '../models/types.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import { Changes } from './changes.ts';
+import { chosenAt } from './chosen-at.ts';
 import { registerModelCard } from './for-bots.ts';
 import { Places } from './places.ts';
 import { Resolver } from './resolver.ts';
@@ -24,6 +25,8 @@ export interface ModelChoice {
   answered(ctx: Pick<RunContext, 'run' | 'commit'>, a: Answered): void;
   /** Tells the owner in one line which models turned their order down, with the others to try it with (R-547). Once for a run. */
   turnedDown(t: Tx, run: Run, by: readonly ModelRef[]): void;
+  /** When the owner last chose the model that this run begins with; 0 when they never did. */
+  chosenAt(r: Reader, run: Run): number;
   /** For writing to other people: a card that asks which model may take over. Gives its id. */
   askForWriting(t: Tx, a: { threadId: string; runId: string; bot: string; space: string }): string;
 }
@@ -75,6 +78,7 @@ export function modelControlModule(): DaemonModule {
           ),
         answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
         turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
+        chosenAt: (r, run) => chosenAt(r, resolver, run),
         askForWriting: (t, a) => talk.askForWriting(t, a),
       });
 

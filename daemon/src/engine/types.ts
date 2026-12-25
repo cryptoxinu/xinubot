@@ -249,8 +249,11 @@ export interface EngineSignals {
    */
   takeUp(t: Tx, runId: string): TakenUp;
 }
-/** `gone_on`: another run has read the talk since, or the order is gone. `unknown`: a step of it has no clear result. */
-export type TakenUp = { runId: string } | { not: 'gone_on' | 'unknown' };
+/**
+ * `gone_on`: another run has read the talk since, or the order is gone. `unknown`: a step of it has no clear result.
+ * `routine`, `not_owners`: it was not the owner who gave the order in this talk, but a routine or something else.
+ */
+export type TakenUp = { runId: string } | { not: 'gone_on' | 'unknown' | 'routine' | 'not_owners' };
 
 export interface RunPlan {
   mode: Mode;

@@ -28,8 +28,9 @@ export const runsOfOrder = (run: string): string =>
 /** The owner wants an order done that was turned down. It is queued once more, without a second message. */
 export function takeUp(e: Engine, t: Tx, runId: string): TakenUp {
   const run = findRun(t, runId);
-  if (run?.stateReason !== DECLINED || run.source !== 'owner' || !run.attended || run.parentId !== undefined)
-    return { not: 'gone_on' };
+  if (run?.stateReason !== DECLINED) return { not: 'gone_on' };
+  if (run.automation !== undefined) return { not: 'routine' };
+  if (run.source !== 'owner' || !run.attended || run.parentId !== undefined) return { not: 'not_owners' };
   // Something that it began outside has no clear end, so nobody can say what is left to do.
   if (run.state === 'outcome_unknown') return { not: 'unknown' };
   if (hasGoneOn(t, run)) return { not: 'gone_on' };

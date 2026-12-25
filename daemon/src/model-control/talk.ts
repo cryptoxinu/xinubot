@@ -54,6 +54,8 @@ type Wide = 'thread' | 'bot' | 'space' | 'everyone';
 const NOT_SENT: Readonly<Record<Extract<TakenUp, { not: string }>['not'], string>> = {
   gone_on: ' Your order was not sent again, because the talk has gone on since.',
   unknown: ' Your order was not sent again, because it is not clear whether a step of it took effect.',
+  routine: ' The order was not sent again, because it came from a routine and not from you.',
+  not_owners: ' The order was not sent again, because it did not come from you.',
 };
 /** What a card offers. `wish`: the one that is marked, as the owner has named it. */
 interface Offer {

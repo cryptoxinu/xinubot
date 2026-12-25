@@ -70,6 +70,7 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
             allowed: () => h.port('allowedChain'),
             control,
             resolveModels,
+            chosenAt: (r, run) => choice()?.chosenAt(r, run) ?? 0,
             late: (l) => verdicts.add(l),
           }),
       );

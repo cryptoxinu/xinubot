@@ -113,3 +113,18 @@ test('told.try_with: when that one turns it down too, none of the three is offer
   assert.equal(cards(d, 'model_picker', id).length, 1);
   assert.equal(told(d, id).at(-1), 'third turned this down. No other model may be used here now.');
 });
+
+test('told.try_with: under a run of a routine a tap changes the model, and says why the order is not sent again', async (t) => {
+  const { d, id } = await turnedDown(t, both);
+  await d.ask(id, ORDER);
+  d.store.tx((tx) => tx.prepare("UPDATE runs SET automation = 'morning', attended = 0").run([]));
+  const [card] = cards(d, 'model_picker', id);
+  const [option] = card?.body['options'] as { ref: Record<string, string> }[];
+  await d.phone.change('POST', `/cards/${card?.id ?? ''}/answer`, {
+    answer: { action: 'set', ref: option?.ref ?? null },
+  });
+  assert.equal(runsOf(d, id).length, 1);
+  assert.deepEqual(told(d, id), [
+    'This talk uses third from now on. The order was not sent again, because it came from a routine and not from you.',
+  ]);
+});

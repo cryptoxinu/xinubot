@@ -283,19 +283,24 @@ export const keepRow = (t: Tx, runId: string, all: readonly object[]): void =>
 export const noteDecline = (t: Tx, runId: string, d: Decline): void =>
   keepRow(t, runId, [...rowOf(t, runId), d]);
 /**
- * Which models turned something down in this talk since its session began, or since the owner last changed its model. The
- * next message begins with another, so that a talk of this kind does not ask twice for each of them.
+ * Which models turned something down in this talk since its session began and since the owner last chose the model that
+ * holds here. The next message begins with another, so that a talk of this kind does not ask twice for each of them.
  */
-export const declinedHere = (r: Reader, { id, threadId }: Pick<Run, 'id' | 'threadId'>): ModelRef[] =>
+export const declinedHere = (
+  r: Reader,
+  { id, threadId }: Pick<Run, 'id' | 'threadId'>,
+  chosenAt: number,
+): ModelRef[] =>
   r
     .prepare(
       `SELECT id, stand_ins FROM runs WHERE thread_id = ?1 AND id < ?2 AND stand_ins IS NOT NULL
-         AND ifnull(ended_at, created_at) >= max(
-           ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?1 AND reason <> 'compaction'), 0),
-           ifnull((SELECT max(updated_at) FROM model_changes WHERE thread_id = ?1 AND state <> 'shown'), 0))`,
+         AND ifnull(ended_at, created_at) >=
+           ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?1 AND reason <> 'compaction'), 0)`,
     )
     .all([threadId, id])
-    .flatMap((x) => (JSON.parse(String(x['stand_ins'])) as object[]).filter(isDecline).map((d) => d.ref));
+    .flatMap((x) => (JSON.parse(String(x['stand_ins'])) as object[]).filter(isDecline))
+    .filter((d) => d.at > chosenAt)
+    .map((d) => d.ref);
 /** Whichever sign-in it goes through, a model that has turned an order down does so again. */
 export const isSameModel = (a: ModelRef, b: ModelRef): boolean =>
   a.provider === b.provider && a.model === b.model;

@@ -1,5 +1,6 @@
 import type { ErrorBody } from '@xinu/proto';
-import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
+import type { Reader } from '../engine/rows.ts';
+import { LeaseLost, LegEnded, type Run, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
 import type { ContextPolicy, ModelControl, ModelInfo, ModelRef, Skipped } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
@@ -86,6 +87,8 @@ export interface NativeParts extends CompactionParts {
   resolveModels: ResolveModels;
   /** Says which entry of a chain would be asked now, and what each sign-in offers. */
   control: () => ModelControl | null;
+  /** When the owner last chose the model that a run begins with; 0 when they never did. */
+  chosenAt: (r: Reader, run: Run) => number;
   /** Takes over an answer whose judge was slower than the owner waits. */
   late: (l: Late) => void;
 }
@@ -252,7 +255,7 @@ export class NativeRuntime implements AgentRuntime {
     if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
     [this.#before, this.#touchy] = store().readTx((r) => [
       declinedBefore(r, ctx.run),
-      declinedHere(r, ctx.run),
+      declinedHere(r, ctx.run, this.#p.chosenAt(r, ctx.run)),
     ]);
     if (mine) {
       this.#last ??= tail.step.ref;

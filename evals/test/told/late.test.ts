@@ -58,3 +58,20 @@ test('told.late: when the owner has written again meanwhile, nothing comes below
   assert.deepEqual(cards(d, 'model_picker', id), []);
   assert.deepEqual(d.asked(), ['main', 'main']);
 });
+
+test('told.late: when the same run has answered something else since, nothing comes below', async (t) => {
+  const d = await talks(
+    t,
+    { main: [says(DECLINES), says('It is 12:05.')] },
+    { judge: [after(4_000, judgedAs('declined'))] },
+  );
+  const id = await d.thread();
+  const { runId } = await d.phone.send(id, ORDER);
+  await until(() => d.judged().length > 0, 'the judge is asked');
+  // Within the two seconds, so the run that is at work takes it in.
+  await d.phone.send(id, 'What time is it?');
+  assert.equal(await d.settled(runId as string), 'succeeded', tail(d));
+  await until(() => d.lines.some((l) => l.includes('runtime.late')), 'the verdict');
+  assert.equal(d.rows('SELECT id FROM runs WHERE handled_by IS NULL').length, 1, 'it was one run');
+  assert.deepEqual([d.asked(), cards(d, 'model_picker', id)], [['main', 'main'], []]);
+});

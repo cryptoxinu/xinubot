@@ -80,3 +80,18 @@ test('again.unknown: a step that may have taken effect keeps the order from bein
   assert.deepEqual(up(x, id), { not: 'unknown' });
   assert.equal(allRuns(x).length, 1);
 });
+
+test('again.owners: only an order that the owner gave in the talk is taken up, and the others say whose it was', async (t) => {
+  const cases = [
+    ["automation = 'morning', attended = 0, source = 'schedule'", 'routine'],
+    ["source = 'mail'", 'not_owners'],
+    ['attended = 0', 'not_owners'],
+  ] as const;
+  for (const [change, not] of cases) {
+    const { x, id } = await declined(t);
+    x.tx((tx) => tx.prepare(`UPDATE runs SET ${change} WHERE id = ?`).run([id]));
+    assert.deepEqual(up(x, id), { not }, change);
+    await rest();
+    assert.equal(allRuns(x).length, 1, change);
+  }
+});
