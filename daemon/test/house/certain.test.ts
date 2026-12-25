@@ -240,7 +240,7 @@ test('house.certain: "I do not know" takes away the old state of every kind of t
       // "Locked" waits for what may stand open, and not for a lamp.
       const isEntry = ['lock', 'garage', 'gate', 'sensor'].includes(thing.kind);
       assert.equal(/is locked/.test(h.view().line), !isEntry, h.view().line);
-      h.driver.tells(1, ability, Object.values(thing.told)[0] ?? null);
+      h.driver.tells(1, ability, Object.values(thing.told as FakePart['told'])[0] ?? null);
       await h.clock.advance(1);
       assert.equal(h.part(1)?.reach, 'ok');
     });
@@ -316,13 +316,15 @@ test('house.certain: from one home to the other no door is of now, before the pr
   const h = await fakeHouse(t, { named: true, has: (d) => d.has(1, door).has(2, lamp) });
   h.store.tx((x) => h.house.confirm(x, 'office'));
   await h.house.keeper.settle();
-  h.live.last.clear();
+  // What the page of who looks at it says at each word that it gets.
+  const seen: (string | undefined)[] = [];
+  h.live.told = () => void seen.push(h.part(1)?.reach);
   h.host.isBroken = true;
   h.host.moves('office');
   // Nobody waits for a second: who looks at it hears it in the same moment.
   await h.house.keeper.settle();
   await h.clock.advance(1);
-  assert.equal(h.live.last.get('')?.again, true);
+  assert.equal(seen.at(-1), 'lost');
   assert.deepEqual([h.part(1)?.reach, h.part(2)?.reach], ['lost', 'ok']);
   assert.doesNotMatch(h.view().line, /is locked/);
 });

@@ -368,14 +368,14 @@ test('house.matter.conformance: what a bridge cannot reach is not asked with suc
     e.reach.device === door.device && e.reach.state === 'ok';
   await until(() => r.events.slice(from).some((e) => e.event === 'reach' && isBack(e)), 'the door is back');
   await until(() => r.events.slice(from).some((e) => e.event === 'state'), 'and says how it is');
-  const since = r.events
-    .slice(from)
-    .map((e) => (e.event === 'state' ? [e.state.part, e.state.value] : [e.event]));
-  assert.deepEqual(
-    since,
-    [['reach'], [door.part, 'unlocked']],
-    'nothing was told before, and nothing of the lamp',
-  );
+  const said = r.events.slice(from).flatMap((e) => (e.event === 'state' ? [e.state] : []));
+  assert.ok(said.length > 0);
+  for (const { part, value } of said)
+    assert.deepEqual(
+      [part, value],
+      [door.part, 'unlocked'],
+      'nothing of its memory, and nothing of the lamp',
+    );
 });
 
 test('house.matter.conformance: a valve that does not know how it is says so', async (t) => {

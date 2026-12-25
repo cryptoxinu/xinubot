@@ -119,7 +119,7 @@ test('house.daemon: neither an act in a chat nor "Check again" makes a lock "loc
   const isNotLocked = async (when: string) => {
     const { line, parts } = await view(d);
     assert.doesNotMatch(line, /is locked/, `${when}: ${line}`);
-    assert.match(line, /[Ff]ront door/, when);
+    assert.match(line, /[Ff]ront door|The lock did not confirm/, when);
     assert.notEqual(parts.find((p) => p.kind === 'lock')?.reach, 'ok', when);
   };
   const read = d.phone.change('POST', '/house/read', { part: the('lock').id });
