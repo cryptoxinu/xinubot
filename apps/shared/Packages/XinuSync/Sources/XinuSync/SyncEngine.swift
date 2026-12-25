@@ -633,8 +633,9 @@ public actor SyncEngine {
 
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
   func read(_ path: String, isUnasked: Bool = false) async throws -> Data {
+    let daemon = try proven()
     let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
-    return try await proven().send("GET", path, atMost: isUnasked ? limit : nil)
+    return try await daemon.send("GET", path, atMost: isUnasked ? limit : nil)
   }
 
   /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.

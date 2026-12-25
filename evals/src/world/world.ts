@@ -223,7 +223,7 @@ export class World {
       `SELECT id FROM cards WHERE state = 'open' AND json_extract(body, '$.device.id') = ?`,
       d.id,
     );
-    // What came in through the phone is said to be theirs on another device, once there is one.
+    // Said on the Mac where there is one: it did not let this one in.
     const by = (this.mac as ScriptedDevice | undefined) ?? this.phone;
     await by.answer(String(asked?.['id']), { action: 'ack' });
     return d;

@@ -165,6 +165,25 @@ test('trust.feed', async (t) => {
     await rest();
     assert.deepEqual(said(helper.heard), [`grant ${id}`]);
   });
+
+  await t.test('a host that is lost while the daemon stops is not asked again', async (t) => {
+    const lost: ((e: Error) => void)[] = [];
+    const p = await policyStart(t, {
+      wire: (h) => h.provide('hostTrust', () => new Promise((_, no) => void lost.push(no))),
+    });
+    const id = grant(p);
+    p.tx((t) => p.port('grants').revoke(t, id, 'owner'));
+    await rest();
+    await p.crash();
+    await rest();
+    const asked = lost.length;
+    assert.ok(asked > 0);
+    await p.f.stop();
+    for (const no of lost) no(new Error('the connection is gone'));
+    await p.clock.advance(10 * 60_000);
+    assert.equal(lost.length, asked);
+    assert.equal(p.clock.waiting, 0);
+  });
 });
 test('trust.chain', async (t) => {
   const { p, devices, helper } = await trustStart(t);
