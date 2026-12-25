@@ -1,4 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { Tx } from '../store/index.ts';
 import type { TokenAddress } from './oauth.ts';
 
 /** Why a connection does not do what it should. The apps have one sentence and one button for each. */
@@ -12,8 +14,18 @@ export const CONNECTION_REASONS = [
   ...(['admin_must_approve', 'already_connected', 'setup_incomplete', 'restore_not_proven'] as const),
   // `access_unknown`: the service did not say whether a part is allowed, and no cheap read could tell.
   ...(['drill_overdue', 'host_permission', 'access_unknown'] as const),
+  // `interrupted`: Xinu Bot ended in the middle of the first try, so it does not begin another one by itself.
+  ...(['interrupted'] as const),
+  // Of an address or a program that the owner has entered: there is no such server, its address leads to another host
+  // (`leadsTo`), nobody can read what it answers, a folder that it needs is not open to it, or its files have changed.
+  ...(['no_server', 'moved', 'bad_answer', 'folder_closed', 'files_changed'] as const),
+  // It answers that it lets nobody in, or nobody for now.
+  ...(['turned_away'] as const),
 ] as const;
 export type ConnectionReason = (typeof CONNECTION_REASONS)[number];
+/** It can be over by itself, so it is tried again before the owner hears of it. */
+export const mayPass = (reason: ConnectionReason | null): boolean =>
+  reason === 'server_unreachable' || reason === 'turned_away';
 
 export type SignInLasts = { days: number; counted: 'from_sign_in' | 'from_last_renewal' };
 export type Use = 'read' | 'read_write';
@@ -44,6 +56,8 @@ export interface ConnectionState {
   /** The number of the slot in force; 0: never connected. A part has the number of its suite. */
   inForce: number;
   reason?: ConnectionReason;
+  /** With the reason `moved`: the host to which the address leads. */
+  leadsTo?: string;
   shown?: string;
   guide?: string;
   setupStep?: number;
@@ -158,6 +172,8 @@ export interface ConnectionDescriptor {
   signInLasts?: SignInLasts;
   keyPage?: string;
   entries?: Entry[];
+  /** Of a service with a page to sign in at: entries that it needs beside the sign-in. They came with the row. */
+  keeps?: string[];
   oauth?(a: Account, use: Use): OAuthRequest;
   /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
   granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;
@@ -166,13 +182,20 @@ export interface ConnectionDescriptor {
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
   catchUp?(a: Account): Promise<void>;
   ownStep?(a: Account, c: Credentials, step: number): Promise<{ url?: string; missing?: string }>;
-  revoke?(a: Account, c: LastCredentials): Promise<void>;
+  /** Ends the access at the service. `registration`: of this program, for a service that wants to see it too. */
+  revoke?(a: Account, c: LastCredentials, registration?: Record<string, string>): Promise<void>;
   stop?(a: Account, reason: string): Promise<void>;
   forget?(a: Account): Promise<void>;
   choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
   removeBy?: string;
   /** The line under which the page lists this account, when the module knows more of it than its name. */
   line?(a: Account): string;
+  /** The address that the owner has entered, for a row that never worked. */
+  address?(a: Account): string | null;
+  /** The change that waits for the owner's signature before this account goes on, or before all of it can be used. */
+  waits?(r: Reader, a: Account): string | null;
+  /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */
+  settings?(a: Account): string | null;
   /** Rows of `accounts.config` beside `connection` that this service begins with. */
   config?(id: string): JsonObject;
   /** Shown on the sheet before anything is asked, for example whether a model provider trains on what it gets. */
@@ -251,6 +274,22 @@ export interface ConnectionSource {
   list(): ConnectionDescriptor[];
   /** Of a row that exists. */
   get(a: Account): Promise<ConnectionDescriptor | null> | ConnectionDescriptor | null;
+  /**
+   * It looks at the service before there is a row, and writes none. `definition`: what the owner describes by hand; null
+   * for a service of its own list.
+   */
+  begin?(definition: Json | null, q: { service: string; space: string; label?: string }): Promise<Begun>;
+}
+/** A row that is about to be. */
+export interface Begun {
+  /** The id of the descriptor under which it is listed from now on. */
+  service: string;
+  label: string;
+  config: JsonObject;
+  /** In the transaction of the row, once it is there. */
+  made(t: Tx, a: Account): void;
+  /** The row did not come: whatever was made for it goes. */
+  undo(): Promise<void>;
 }
 
 /** The bundle `connector.<account id>`. Only the slot that the row names counts. */
