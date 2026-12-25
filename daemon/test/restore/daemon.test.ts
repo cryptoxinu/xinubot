@@ -127,7 +127,7 @@ test('restore.report_lost: damaged or gone before the owner has read it, the rep
   const path = join(mac.root, 'restore', 'report.json');
   const damaged = (text: string) => () => writeFileSync(path, text);
   const status = (d: WholeDaemon) => d.mac.call('daemon.restore_status', {});
-  const stateOf = async (d: WholeDaemon) => (await status(d))['state'];
+  const stateOf = async (d: WholeDaemon) => ((await status(d)) as unknown as { state: string }).state;
   const before = setsIn(disk);
   const made = mac.files.report<RestoreReport>();
   assert.ok(made !== null);
