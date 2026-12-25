@@ -25,7 +25,8 @@ struct ReceiptView: View {
           stage: stage, act: act)
       }
     }
-    .accessibilityElement(children: .contain).accessibilityIdentifier("receipt")
+    // The name of the message would reach every line in it otherwise. So this part has none of its own, and its lines do.
+    .accessibilityElement(children: .contain)
   }
 
   private var act: QuietLine.Act {

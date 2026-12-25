@@ -5,7 +5,7 @@ final class TaskUITests: DemoCase {
   private func talk() {
     start("tasks")
     open("atlas")
-    see("receipt")
+    see("line.undo")
   }
 
   private func list() {
@@ -63,11 +63,15 @@ final class TaskUITests: DemoCase {
 
   func testNoteBringsBackAnEarlierVersion() {
     note()
-    seeText("Skip basic economy")
+    // A line is read with its number and its day. What an earlier version changed is said below, and stays.
+    let rule = app.descendants(matching: .any).matching(
+      NSPredicate(
+        format: "label CONTAINS %@ AND NOT label CONTAINS %@", "Skip basic economy",
+        "Skip basic economy added")
+    ).firstMatch
+    XCTAssertTrue(comes(rule), "the rule stands in the note")
     picture("tasks-note")
     tap("task.bring_back")
-    let rule = app.staticTexts.matching(NSPredicate(format: "label == %@", "Skip basic economy"))
-      .firstMatch
     XCTAssertTrue(!rule.exists || rule.waitForNonExistence(timeout: Self.patience))
   }
 
