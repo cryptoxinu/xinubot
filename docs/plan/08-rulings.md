@@ -6736,3 +6736,24 @@ Settled:
    window is the same act there.
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
+
+## 32. After the audits of what is built
+
+**R-531. A login made by naming a site serves what the owner began.** With R-498 a site is connected when he names it,
+and he signs in there once. The audit of L17 showed that from then on every run of that bot acted there as him, also
+one that a mail or a timer began, and that a task given on by the bot, or a sentence such as "never go there again",
+connected a site as well. Settled:
+
+1. The bot he has named a site to may use the login he made there until he signs a list (`browser.account.<id>`), in
+   runs whose root is his own message and in no automation. A signed list always wins, also one whose signature no
+   longer holds.
+2. A bot that was only given a task by that bot may not. Naming counts in the talk where he named it, and nowhere
+   above or below it. A login of the vault proves a site only for the bot he talks to.
+3. An automation of a bot he named the site to asks once: a card "Use your login at <site> also in runs that begin by
+   themselves" that leads to the signed list. His "no" stands until he changes the list in Settings. A run of the
+   program, or of a mail, never asks and never gets in.
+4. A sentence that forbids a site connects nothing, in any talk of the space, and ends what was connected by naming.
+   Code reads it by a reviewed list in English, German, French and Spanish. What is not clear counts as "no": then the
+   bot asks him. A list that he signed is his to change, so no sentence ends that.
+
+Tests: `signin.by_site`, `signin.only_own_runs`, `signin.forbidden_words` (L17).

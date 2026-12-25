@@ -817,7 +817,8 @@ interface ConnectionView { id: string; service: string; space: string; label: st
 //            an account id opens the profile, after that account's permission and identity check (R-121)
 // L17: runId is null where the owner opened the tab. A reference counts only with the snapshot it came from. Tabs that a
 // run holds itself do not make it wait. ensureSite looks the proof up itself: an address of the site in the owner's own
-// words in this thread or the one above it, or a kept login in a run that comes from him; null when there is neither.
+// words in this thread, or a kept login; both only in a run that his own message began, and never against his "no" to
+// the site (R-531). Null when there is neither. A Snapshot has `note` when a part of the page is closed to every reader.
 interface BrowserService {
   lease(runId: string, as: 'public' | { account: string },
     o?: { wait?: boolean; signal?: AbortSignal; space?: string }): Promise<TabLease>;
@@ -1362,7 +1363,7 @@ lanes are codes that exist.
 | L54 | socket | `want` gains `at?` (a lease of that computer); `control` gains `also?` (`at`, `name`); `record_stop` | Which tab the picture shows; the run's other tabs in work, by the site's name; the end of a recording that leaves the take (R-500) |
 | L54, L89g | interface | `registerRecorder(TakeRecorder)`; `OwnerAct` (`takeId`, `n`, `origin`, `path`, `role`, `label`, `kind`, `text?`) | One recorder at most. The judge hands it each applied event of a take with `record`, never a frame, never the text of a secret field (R-385, R-500) |
 | L17 | `ComputerSource`, more | `allowed(id, scope, { at?, point?, signed })`; `target(id, at, point?)`; `shown(id, at?)`; `also(id, at?)`; `watch(id)`, all in `daemon/src/browser/computer.ts`; the first two answer with a promise | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
-| L17 | function, tool | `ensureSite(space, origin, by: { runId })`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498). `config.namedTo` holds the bots he named it to; it counts only while he has signed no list `browser.account.<id>` |
+| L17 | function, tool | `ensureSite(space, origin, by: { runId })`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498). `config.namedTo` holds the bots he named it to; it counts only while he has signed no list `browser.account.<id>`, and only in runs whose root is his own message (R-531). An automation of such a bot stages that list once, as a `proposal` card |
 | L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
 | L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
 | L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |
