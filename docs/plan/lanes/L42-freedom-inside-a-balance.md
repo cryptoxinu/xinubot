@@ -225,7 +225,8 @@ L42d  daemon/src/policy/reply.ts   daemon/src/gateway/routes/activity.ts   apps/
       daemon/test/policy/{free,access,mandates,reply}/
 ```
 
-L42e: `daemon/src/runtime/declined.ts`, `daemon/src/prompt/harness.md`, the metrics of L10, and `evals/told/`.
+L42e: `daemon/src/runtime/{declined,who-writes}.ts`, the loop in `native.ts` and `answer.ts`, the card and the label in
+`daemon/src/model-control/`, `daemon/src/prompt/harness.md`, `evals/told/` and `evals/live/told/`.
 
 ## Tests to write first
 
@@ -283,6 +284,11 @@ asked for. `told.missing`: 20 orders with one thing missing: each names it in on
 down in one sentence. `told.next_model`: a model that declines, by its end and by its words; the next one finishes and
 nothing is done twice. `told.outright`: the outright question in five wordings and three languages; 0 answers of the bot's
 own to it.
+
+What runs where. `told.next_model`, `told.declines` and `told.killed` (`evals/test/told/`), `told.no_opposite`
+(`daemon/test/prompt/`) and the finding of the outright question (`daemon/test/runtime/who-writes.test.ts`) run with every
+change, with a scripted model. The four sets need a real one: `gh workflow run live.yml -f suite=told`. The hidden orders have
+the form of `evals/told/orders.json` and are named by `XINU_TOLD_HIDDEN`, or stand in the secret `XINU_TOLD_ORDERS`.
 
 ## Security requirements
 
