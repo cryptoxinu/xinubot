@@ -628,7 +628,10 @@ export class Tab {
       throw new XinuError('unsupported', 'this is no list of the page: click it, then click a choice');
     if (a.kind === 'type') {
       if (raw?.isSecret === true)
-        throw new XinuError('policy_blocked', 'this field is for a secret, and those the owner types');
+        throw new XinuError(
+          'policy_blocked',
+          'this field is for a secret, which the owner types: use sign_in for a login, and else ask them for it',
+        );
       const isField = raw?.tag === 'input' || raw?.tag === 'textarea';
       if (isField && !(await target.isEditable({ timeout }))) throw new XinuError('tool_failed', NOT_USABLE);
     }
@@ -1089,7 +1092,10 @@ const boxOf = async (f: Frame): Promise<{ x: number; y: number; width: number; h
 const withoutFocus = (outline: string): string => outline.replaceAll(' [active]', '');
 /** Two frames after another: the first may still hold what stood there before. */
 const ofTheCheck = (): XinuError =>
-  new XinuError('challenge', 'this belongs to the check whether you are a person');
+  new XinuError(
+    'challenge',
+    'this belongs to the check for a person, which the owner passes: press the button of the form, and they are asked',
+  );
 const TWO_FRAMES = 'new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))';
 const PAYMENT_FRAMES =
   /^https:\/\/(?:[\w-]+\.)*(?:stripe\.com|stripe\.network|adyen\.com|braintreegateway\.com|paypal\.com|paypalobjects\.com|klarna\.com|checkout\.com|squareup\.com|worldpay\.com|mollie\.com|datatrans\.com|computop-paygate\.com|payments-amazon\.com|pay\.google\.com|authorize\.net|cybersource\.com|sixpayments\.com|payone\.com|recurly\.com|spreedly\.com)\//;
@@ -1125,12 +1131,18 @@ const blocked = (r: { url: string; why: string }): XinuError =>
 
 function openFailure(why: string): XinuError {
   if (/ERR_CERT|ERR_SSL/.test(why))
-    return new XinuError('tool_failed', 'the certificate of this site is not good, so it is not opened');
+    return new XinuError(
+      'tool_failed',
+      'the certificate of this site is broken: look the same thing up at another source',
+    );
   if (/Timeout|ERR_TIMED_OUT/.test(why)) return new XinuError('timeout', 'the page did not open in time');
   if (/Download is starting|ERR_ABORTED/.test(why))
     return new XinuError('unsupported', 'this address is a file and no page: read or download it instead');
   if (/ERR_TUNNEL_CONNECTION_FAILED|ERR_NAME_NOT_RESOLVED|ERR_CONNECTION|ERR_EMPTY/.test(why))
-    return new XinuError('tool_failed', 'this site cannot be reached, or is not open to a bot');
+    return new XinuError(
+      'tool_failed',
+      'this site did not answer: try once more, then look the same thing up at another source',
+    );
   if (/closed|crashed/i.test(why)) return new XinuError('tool_failed', 'the browser ended');
   return new XinuError('tool_failed', 'the page does not open');
 }

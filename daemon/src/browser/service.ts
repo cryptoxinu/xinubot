@@ -19,7 +19,7 @@ import { ChromePages } from './chrome-pages.ts';
 import type { BrowserAct, SiteRule } from './classify.ts';
 import { TabFiles } from './files.ts';
 import { endForbidden, ensureSite } from './new-site.ts';
-import { type RefusalSeen, refusalText } from './page/refusals.ts';
+import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
 import { Running } from './running.ts';
 import { type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
@@ -388,7 +388,7 @@ export class Browser implements BrowserService {
       this.#plain.set(o.id, new Set([...(this.#plain.get(o.id) ?? []), origin]));
     const host = URL.parse(url)?.host ?? '';
     if (this.challenges.isTooMany(o.runId, host))
-      throw new XinuError('challenge', 'this site asked for a person three times, so it is not opened again');
+      throw new XinuError('challenge', `this site asked for a person three times. ${ELSEWHERE}`);
     const refusal = this.#refused.get(o.runId ?? '')?.get(host);
     if (refusal !== undefined) throw new XinuError('tool_failed', refusalText(host, refusal));
     return this.#in(

@@ -53,11 +53,14 @@ export function kindOf(name: string, head: Uint8Array): string {
   const hex = Buffer.from(head.subarray(0, 16)).toString('hex');
   if (mediaType === undefined || PROGRAMS.some((p) => hex.startsWith(p)))
     throw new XinuError(
-      'policy_blocked',
-      'files of this kind are not downloaded: only documents, pictures, data',
+      'unsupported',
+      'only documents, pictures and data are taken in, and this is of another kind: look for one of those on the page',
     );
   if (begins?.some((b) => hex.startsWith(b)) === false || (TEXT.test(mediaType) && head.includes(0)))
-    throw new XinuError('policy_blocked', 'this file is not of the kind that its name says');
+    throw new XinuError(
+      'unsupported',
+      'what came is not of the kind that its name says: look for another link to it',
+    );
   return mediaType;
 }
 

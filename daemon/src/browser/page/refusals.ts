@@ -15,8 +15,10 @@ export function refusalIn(status: number, text: string): RefusalSeen | null {
   return text.length < SHORT && SAID.test(text) ? { status: null } : null;
 }
 
+/** What to do when a source has ended for this task. */
+export const ELSEWHERE =
+  'This site is over for this task: look the same thing up at another source, and say in one sentence what happened ' +
+  'here and what you used instead.';
 /** One plain sentence, and what to do now (R-547). */
 export const refusalText = (host: string, { status }: RefusalSeen): string =>
-  `${host} ${status === null ? 'answered that it gets too many requests' : `answered ${status}`} and showed no page, ` +
-  'so this site is over for this task. Look the same thing up at another source, and say in one sentence what the site ' +
-  'answered and what you used instead.';
+  `${host} ${status === null ? 'answered that it gets too many requests' : `answered ${status}`} and showed no page. ${ELSEWHERE}`;

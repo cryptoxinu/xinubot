@@ -329,8 +329,8 @@ describe('the tool browser', { skip: noChrome }, () => {
     const { path } = said(good) as { path: string };
     const known = x.p.port('workspace').labelsOf(w.run.id, path);
     assert.deepEqual([known.origin, known.labels.untrusted], ['untrusted', true]);
-    refusedWith(await get('Tool'), 'policy_blocked', /kind/);
-    refusedWith(await get('Brochure'), 'policy_blocked', /kind/);
+    refusedWith(await get('Tool'), 'unsupported', /kind/);
+    refusedWith(await get('Brochure'), 'unsupported', /kind/);
     // A press that is no download, on a link that is one.
     const c = await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'link', 'Price list') });
     assert.doesNotMatch(words(c), /tent;120/);

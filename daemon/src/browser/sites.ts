@@ -297,9 +297,9 @@ export class Sites {
 }
 
 const WHY_NOT = {
-  ask: 'the owner has not said yet whether a run that begins by itself may use their login there',
+  ask: 'the owner has not said yet whether a run that begins by itself may use their login there; what is public opens without `account`',
   cli: 'a command line had a word in this chat, so the owner’s login is not used in it: they can ask in a new chat, or put this bot on the list of the site in Settings',
-  no: 'this bot may not use the signed-in site; the owner can allow it in Settings',
+  no: 'this bot may not use the login there yet: the owner puts it on the list of the site in Settings. What is public there opens without `account`',
 } as const;
 
 /** The page that the owner left still wants somebody to sign in, and so does the site when it is opened anew. */
