@@ -7195,3 +7195,19 @@ site says so". Lane L42e builds and measures it; every lane holds it.
    such words: it cannot stop a bot either.
 
 Tests: `told.*` (L42e), `sites.owner_named` (L89d), `watch.owner_named` (L19a), `support.as_owner` (L46b).
+
+**R-564. After a restore the owner reads what it changed before anything goes on.** A set can be old, and a phone may have
+seen things that it does not hold. The owner has to know that before their bots work again. Lane L34 builds it.
+
+1. **A phone that is not paired is told nothing of a set.** The time of the set, and how many entries of the audit log
+   came after it, stand on the page `put-back`, which opens right after pairing. The page of rule 32 of L34 shows neither.
+2. **Until it was read, no way to go on does.** `POST /resume`, `daemon.resume` and every later way are refused with
+   `conflict` and the reason `restore_unread`, with which an app opens the page. The daemon refuses, not the app.
+3. **To say so is one act,** of a paired phone or Mac that the owner is not still asked about, or of Xinu Host when the
+   owner accepts the report. A command line cannot. It names the restore by its epoch, stands after a restart and counts
+   for that restore only: the next one asks again. It is written to the audit log, and it lets nothing go on by itself.
+4. **Nobody is locked out.** An owner without a phone reads the report in Xinu Host and goes on there.
+5. **Only a device of the owner's is told.** A device that is not paired, was revoked, or about which the owner is still
+   asked gets nothing from `GET /restore`.
+
+Tests: `restore.unread` (L34), `PutBackTests`, `PutBackUITests` and `RestoreFlowTests` (Swift).
