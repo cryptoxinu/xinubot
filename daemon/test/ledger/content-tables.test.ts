@@ -55,6 +55,8 @@ const GOES: Record<string, Record<string, string>> = {
   'triggers of the store: with the talk or the message that it was chosen in (L40)': {
     model_changes: 'steps',
   },
+  // `drafts_blanked`; `drafts.purge` looks into every column after the purger has run.
+  'a trigger of the store: with the text of its draft (L13a)': { drafts: 'context' },
 };
 
 /** Tables that lanes under way bring along. Such a table is red until its columns stand above with who drops them. */
