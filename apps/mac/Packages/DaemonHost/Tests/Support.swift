@@ -146,10 +146,10 @@ final class StubTable: ProcessTable {
     if blind.withLock({ $0.groups }) { return nil }
     return rows.withLock { $0.filter { $0.value.group == group }.mapValues(facts) }
   }
-  func programs(under path: String) -> [RunningProgram]? {
+  func programs(where isWanted: (String) -> Bool) -> [RunningProgram]? {
     if blind.withLock({ $0.programs }) { return nil }
     return rows.withLock { rows in
-      rows.filter { $0.value.program.hasPrefix(path + "/") }.map {
+      rows.filter { isWanted($0.value.program) }.map {
         .init(pid: $0.key, account: $0.value.account, path: $0.value.program)
       }
     }

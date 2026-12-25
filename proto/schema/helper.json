@@ -284,6 +284,108 @@
         "offer": { "$ref": "signing.json#/$defs/PairingOffer" }
       }
     },
+    "PolicyRule": {
+      "description": "A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one \"Never\" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "key", "value", "signed"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "denial"]
+        },
+        "key": { "type": "string", "maxLength": 1024 },
+        "value": { "x-json": true, "x-maxSize": 1048576 },
+        "signed": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "diff": { "type": "string", "maxLength": 1048576 },
+        "action": { "$ref": "signing.json#/$defs/ActionContent" },
+        "earlier": { "$ref": "#/$defs/SignedEarlier" }
+      }
+    },
+    "PolicyVerdict": {
+      "description": "current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here, or beyond what is kept here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict"],
+      "properties": { "verdict": { "type": "string", "enum": ["current", "old", "refused"] } }
+    },
+    "PolicyClosed": {
+      "description": "What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a \"Never\", with what it refuses in value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "key"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "folder", "denial"]
+        },
+        "key": { "type": "string", "maxLength": 1024 },
+        "value": { "$ref": "#/$defs/RefusedForGood" },
+        "earlier": { "$ref": "#/$defs/SignedEarlier" }
+      }
+    },
+    "SignedEarlier": {
+      "description": "All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "revision", "bodies"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "bodies": { "type": "array", "maxItems": 64, "items": { "$ref": "common.json#/$defs/Sha256" } }
+      }
+    },
+    "RefusedForGood": {
+      "description": "subjectSha256: the SHA-256 of the key, a line break and the text of the subject as the daemon keeps it, so that a purge of the daemon leaves nobody's name here. bot: without one it is every bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "operation", "subjectSha256"],
+      "properties": {
+        "tool": { "type": "string", "maxLength": 256 },
+        "operation": { "type": "string", "maxLength": 128 },
+        "subjectSha256": { "$ref": "common.json#/$defs/Sha256" },
+        "bot": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ClosedThing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "key"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["folder", "denial"] },
+        "key": { "type": "string" },
+        "value": { "$ref": "#/$defs/RefusedForGood" }
+      }
+    },
+    "KnownRule": {
+      "description": "The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "key", "epoch", "revision", "digest", "removed"],
+      "properties": {
+        "kind": { "type": "string" },
+        "key": { "type": "string" },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string" },
+        "removed": { "type": "boolean" },
+        "closed": { "type": "string", "enum": ["rule", "bot"] }
+      }
+    },
+    "PolicyKnown": {
+      "description": "What Xinu Host remembers outside the reach of the daemon: the rules in force, the folders that were closed, the refusals for good, and the grants, keys and devices that have ended. remembers: false when it knows keys and no rule was ever kept with them, as after an older version of Xinu Host.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["remembers", "rules", "closed", "grants", "keys", "devices"],
+      "properties": {
+        "remembers": { "type": "boolean" },
+        "rules": { "type": "array", "items": { "$ref": "#/$defs/KnownRule" } },
+        "closed": { "type": "array", "items": { "$ref": "#/$defs/ClosedThing" } },
+        "grants": { "type": "array", "items": { "type": "string" } },
+        "keys": { "type": "array", "items": { "type": "string" } },
+        "devices": { "type": "array", "items": { "type": "string" } }
+      }
+    },
     "CredentialEntry": {
       "type": "object",
       "additionalProperties": false,
@@ -1360,6 +1462,24 @@
       "changes": true,
       "params": { "$ref": "#/$defs/DeviceEnrolParams" },
       "result": { "$ref": "#/$defs/StoredResult" }
+    },
+    "system.policy_known": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/PolicyKnown" }
+    },
+    "system.policy_seen": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PolicyRule" },
+      "result": { "$ref": "#/$defs/PolicyVerdict" }
+    },
+    "system.policy_closed": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PolicyClosed" },
+      "result": { "$ref": "#/$defs/PolicyVerdict" }
     },
     "vault.seal": {
       "from": "daemon",

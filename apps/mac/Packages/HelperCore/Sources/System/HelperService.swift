@@ -68,6 +68,7 @@ public final class HelperService: Sendable {
   public let pairing: PairingDesk
   public let offers: OfferDesk
   public let enrolment: Enrolment
+  public let policy: PolicyRules
 
   public init(_ given: Parts) {
     let mac = given.mac
@@ -78,6 +79,7 @@ public final class HelperService: Sendable {
     switches = Switches(
       state: parts.state, permissions: parts.permissions, prompts: parts.prompts)
     enrolment = Enrolment(state: parts.state)
+    policy = PolicyRules(state: parts.state)
     pairing = PairingDesk(
       state: parts.state, secrets: parts.secrets, prompts: parts.prompts, clock: parts.clock,
       wantsEnclave: parts.wantsEnclave, place: parts.place, isLocked: isLocked)
@@ -273,6 +275,15 @@ final class HelperSession: Sendable {
     case .systemDeviceEnrol:
       try service.enrolment.enrol(try fromJSON(DeviceEnrolParams.self, params))
       return .object(["stored": .bool(true)])
+    case .systemPolicyKnown: return try jsonValue(service.policy.known)
+    case .systemPolicySeen:
+      let rule = try fromJSON(PolicyRule.self, params)
+      return try jsonValue(
+        PolicyVerdict(verdict: try service.policy.seen(rule, now: parts.clock.now())))
+    case .systemPolicyClosed:
+      let closed = try fromJSON(PolicyClosed.self, params)
+      return try jsonValue(
+        PolicyVerdict(verdict: try service.policy.closed(closed, now: parts.clock.now())))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
   }

@@ -14,10 +14,13 @@ If the menu does not open, or the Mac is out of reach but you can sign in to **t
 "/Applications/Xinu Host.app/Contents/MacOS/xinu-stop"
 ```
 
-If Xinu Host lies in a folder of its own in the Applications folder, put the name of that folder into the path.
+If Xinu Host lies in a folder of its own in the Applications folder, put the name of that folder into the path. `xinu
+stop` finds the copy that runs by itself, wherever it lies.
 
 It ends the daemon, its browser, its containers and its jobs, also when the daemon hangs, and it turns the start at login
-off. It says "Stopped" and answers 0 only when it saw that nothing runs any more.
+off. It says "Stopped" and answers 0 only when it saw that nothing runs any more. It ends only what Xinu Bot wrote down
+as its own. When another copy of Xinu Host runs that is not written down, it leaves that one alone, says which folder it
+runs from, and does not say "Stopped": stop that one in its own menu.
 
 **If the menu says "Stop incomplete", or the command says anything else,** something may still run, and nothing here is
 certain. Read what it names, then run the command once more. If it still does not say "Stopped", restart the Mac and

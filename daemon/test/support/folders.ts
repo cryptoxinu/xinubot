@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Host } from '../../src/host.ts';
 import { onPolicyConfirm } from '../../src/policy/index.ts';
 import { StoredFolders } from '../../src/tools/paths/folders.ts';
 import { FileGuard } from '../../src/tools/paths/guard.ts';
@@ -42,12 +43,16 @@ export const folderAdder =
   };
 
 /** The real store, policy and signatures, with the folders and the path guard on top. */
-export async function foldersStart(t: TestContext) {
+export async function foldersStart(t: TestContext, wire: (h: Host) => void = () => undefined) {
   const made: { folders?: StoredFolders } = {};
-  const { p, devices } = await changesStart(t, () =>
-    onPolicyConfirm('folder', '', (tx, item) => made.folders?.confirm(tx, item)),
-  );
-  const folders = new StoredFolders({ read: (fn) => p.read(fn), clock: p.clock, dataRoot: p.f.dir.root });
+  const { p, devices } = await changesStart(t, (h) => {
+    onPolicyConfirm('folder', '', (tx, item) => made.folders?.confirm(tx, item));
+    wire(h);
+  });
+  const folders = new StoredFolders({
+    ...{ read: (fn) => p.read(fn), clock: p.clock, dataRoot: p.f.dir.root },
+    tell: () => p.port('hostRules').tell(),
+  });
   made.folders = folders;
   const owner = ownerRoot(t);
   const guard = new FileGuard({
