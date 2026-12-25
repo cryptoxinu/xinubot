@@ -197,7 +197,8 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
   /// `restore.is_no_bad_build`: an update that watches its new version (L86) never sees a stopped restore as a version that
   /// fell, and puts no other version in place while a restore is under way.
   @Test func aStoppedRestoreIsNoBadBuild() async throws {
-    let (why, isUnderWay) = (Mutex<String?>("The disk is not connected."), Mutex(true))
+    let why = Mutex<String?>("The disk is not connected.")
+    let isUnderWay = Mutex(true)
     let b = try Bench(
       shell("exit 1"),
       restore: .init(

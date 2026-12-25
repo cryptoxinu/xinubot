@@ -79,8 +79,9 @@ import Testing
 
   @Test func theReportIsAcceptedByTheOwnerAlone() async throws {
     try host.add(TestDevice("1"))
+    try host.vault.write("connector.a", Data("x".utf8))
     _ = try host.service.prepareRestore(bundle)
-    #expect(names.contains { $0.hasPrefix("aside.") })
+    #expect(names.contains("aside.connector.a"))
     host.prompts.says { false }
     #expect(try await !host.service.acceptRestore(epoch: 9))
     #expect(host.state.now.epoch == 7 && !host.service.hasAccepted(epoch: 9))
