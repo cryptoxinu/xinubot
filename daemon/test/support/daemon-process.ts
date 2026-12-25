@@ -7,11 +7,12 @@ import { killOnEnd } from './on-end.ts';
 import { freePort } from './program.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
+const VENDOR_HERE = new URL('./vendor-here.ts', import.meta.url).href;
 
 export interface DaemonProcess {
   child: ChildProcess;
-  helper: FakeHelper;
   port: number;
+  helper: FakeHelper;
   /** Every line the daemon logged so far. */
   lines(): string[];
   /** Resolves when a line with this event, and with these fields, was logged. */
@@ -34,15 +35,13 @@ export async function startDaemon(
     runtime?: string[];
   },
 ): Promise<DaemonProcess> {
-  const port = String(o.port ?? (await freePort()));
-  const child = spawn(
-    process.execPath,
-    [...(o.runtime ?? []), o.main ?? MAIN, '--data', o.data, '--port', port, ...(o.args ?? [])],
-    {
-      stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
-      env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
-    },
-  );
+  const port = o.port ?? (await freePort());
+  const runtime = ['--import', VENDOR_HERE, ...(o.runtime ?? [])];
+  const args = [...runtime, o.main ?? MAIN, '--data', o.data, '--port', String(port), ...(o.args ?? [])];
+  const child = spawn(process.execPath, args, {
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+    env: { HOME: '/var/empty', TMPDIR: process.env['TMPDIR'], ...o.env },
+  });
   killOnEnd(t, child);
   const helper = new FakeHelper({ fixtures: {}, ...o.helper, stream: child.stdio[3] as Duplex });
   let text = '';
@@ -56,7 +55,7 @@ export async function startDaemon(
     child.once('close', (code, signal) => resolve({ code, signal })),
   );
   return {
-    ...{ child, helper, lines, ended, port: Number(port) },
+    ...{ child, port, helper, lines, ended },
     logged(event, fields = {}) {
       return new Promise((resolve, reject) => {
         const look = (): void => {

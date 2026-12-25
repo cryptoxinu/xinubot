@@ -161,8 +161,16 @@ public actor LinkKeeper {
     return LinkPlace(id: id, relays: [LinkRelay(kind: .free, url: relay)])
   }
 
-  /// `system.link_admit`: the whole list, as the daemon has it now.
-  public func admit(_ list: LinkAdmitParams) {
+  /// `system.link_admit`: the whole list, as the daemon has it now. With `off` nothing answers behind the link, so it
+  /// ends, until a list without it comes.
+  public func admit(_ list: LinkAdmitParams) async {
+    if let why = list.off {
+      self.list = nil
+      show(.off(why))
+      await end()
+      // Wanted again meanwhile.
+      return start()
+    }
     self.list = list
     send(LinkOrder(allow: list))
     start()

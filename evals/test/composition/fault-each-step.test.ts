@@ -58,9 +58,11 @@ const NOT_DONE = 'tool_failed: it was not done';
 const DONE = ['It is on the board.', 'the wait has ended: draft', 'done: submitted', 'done: read_back'];
 /** Of a mail that the owner's card still sends, when the run went on before that. */
 const SENT_LATER = /^(this has not gone out yet\.|the owner has allowed this, and Xinu Bot sends it itself)/;
-/** Of a call at one of these points only the look-up knows. The run may go on before it, and is then told no guess. */
-const LOOKED_UP = [...around(['dispatch']).slice(1), ...around(['effect_call'], ''), 'before_receipt_commit'];
-const NOBODY_KNOWS = 'outcome_unknown: nobody knows whether it was done; it is not tried again';
+/**
+ * Of one that was still on its way or being looked up when the run went on. The kill may meet another call
+ * there than the one of the point, so this can be told at every point. That nobody knows is told at none.
+ */
+const STILL_UNDER_WAY = /^this (is on its way at this moment|has gone out, or was about to)/;
 const ENDS: Readonly<Record<string, End>> = {
   // The call was cut before anything could go out. The bot may ask or try again, and nothing does so by itself.
   'after_answer_commit:1': { out: LOST_NOTE, told: [NOT_STARTED] },
@@ -188,8 +190,10 @@ for (const count of [1, 2])
           const end = ENDS[`${point}:${count}`] ?? ALL;
           const expected = { runs: ['succeeded', 'succeeded'], others: [], told: [] as string[], ...end };
           const got = await endOf(w);
-          if (LOOKED_UP.includes(point))
-            got.told = got.told.flatMap((x) => (x === NOBODY_KNOWS ? expected.told : [x]));
+          const ended = got.told.filter((x) => !STILL_UNDER_WAY.test(x));
+          // The run went on before the look-up had found that it was not done.
+          const early = ended.length < got.told.length && !ended.includes(NOT_DONE);
+          got.told = early ? [...ended, ...expected.told.filter((x) => x === NOT_DONE)] : ended;
           if (!isDeepStrictEqual(got, expected)) t.diagnostic(await w.tail());
           assert.deepEqual(got, expected);
         }),

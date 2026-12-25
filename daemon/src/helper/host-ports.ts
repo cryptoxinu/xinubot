@@ -126,6 +126,8 @@ const hostTrust =
     if (c.kind === 'key_retired') return retire(client, c.keyId, c.activates);
     if (c.kind === 'device_revoked') {
       await client.call('system.device_revoked', { deviceId: c.deviceId, keyIds: c.keyIds });
+    } else if (c.kind === 'device_vouched') {
+      await client.call('system.device_vouched', { deviceId: c.deviceId });
     } else if (c.kind === 'grant_revoked') {
       await client.call('system.grant_revoked', { grantId: c.grantId });
     } else {
@@ -203,6 +205,9 @@ export function helperModule(o: {
         async put(name, value) {
           await client.call('system.secret_put', { name, value: carried(name, value) });
         },
+        async aside(name, value, by) {
+          await client.call('system.secret_put', { name, value: carried(name, value), by });
+        },
       };
       const secretSource: SecretSource = {
         get: async (name) => (await client.call('system.secret_get', { name })).value,
@@ -247,8 +252,7 @@ export function helperModule(o: {
       h.provide('healthParts', healthParts);
       answer(h, client, {
         ...{ port: () => port, shutdown: o.shutdown, parts: o.parts },
-        // By this row Xinu Host judges a build that it has just put in place (L86).
-        update: () => others.flatMap((rows) => rows()).filter((c) => c.component === 'update'),
+        others: () => others.flatMap((rows) => rows()),
       });
     },
     /** This part comes before every other that reads what the owner has signed. */
@@ -306,7 +310,8 @@ function answer(
     port: () => number | null;
     shutdown: () => void;
     parts: () => Health[];
-    update: () => HealthComponent[];
+    /** What the parts say of themselves beside whether they run. */
+    others: () => HealthComponent[];
   },
 ): void {
   const by = 'host';
@@ -328,16 +333,17 @@ function answer(
       state: state === 'ready' ? 'ok' : state,
       ...(reason === undefined ? {} : { detail: reason }),
     }));
-    return {
-      serving: port !== null,
-      port: port ?? 0,
-      paused: read.paused,
-      epoch,
-      counts,
-      components: [...components, ...o.update()],
-    };
+    // By the row `update` Xinu Host judges a build that it has just put in place (L86).
+    components.push(...o.others().filter(({ component: c }) => c === 'link' || c === 'update'));
+    return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
   });
-  client.handle('daemon.pairing_begin', ({ link }) => need('pairing').begin(link));
+  client.handle('daemon.pairing_begin', async ({ link }) => {
+    const pairing = need('pairing');
+    const begun = pairing.begin(link);
+    // A code that leads nowhere is not shown.
+    if (link !== undefined) await pairing.reachable(begun.pairingId);
+    return begun;
+  });
   client.handle('daemon.pairing_cancel', ({ pairingId }) => {
     need('pairing').cancel(pairingId);
     offers.delete(pairingId);

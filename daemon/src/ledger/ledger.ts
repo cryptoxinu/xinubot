@@ -29,7 +29,7 @@ import {
   nameOf,
   proofBodyOf,
 } from './entries.ts';
-import { LedgerFile, type NewLine } from './file.ts';
+import { type FileState, LedgerFile, type NewLine } from './file.ts';
 import type { LedgerState, PurgeOf, Replayed, Revocations } from './port.ts';
 import { type StopAgain, trustIn } from './trust.ts';
 
@@ -71,7 +71,9 @@ export interface LedgerParts {
  */
 export class Ledger implements Revocations, LedgerPort, LedgerSide {
   readonly #p: LedgerParts;
-  readonly #file: LedgerFile;
+  readonly #at: LedgerFile;
+  /** How the file was when it was first read. */
+  #found: FileState | null = null;
   readonly #said: Said;
   readonly #clients: Clients;
   /** Lines whose change is not in the database yet. `ledger_n` stays below the first of them. */
@@ -92,9 +94,15 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
 
   constructor(p: LedgerParts) {
     this.#p = p;
-    this.#file = new LedgerFile(p.path);
+    this.#at = new LedgerFile(p.path);
     this.#said = new Said(p.store);
     this.#clients = new Clients({ clock: p.clock, audit: p.audit });
+  }
+
+  /** Xinu Host can say at a start that a device has ended, before `reconcile`: whoever comes first reads the file. */
+  get #file(): LedgerFile {
+    this.#found ??= this.#at.open();
+    return this.#at;
   }
 
   // -- Adding
@@ -137,8 +145,11 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
     });
     open.afterCommit.push(() => void this.copyOut());
   }
-  deviceRevoked(t: Tx, deviceId: string, keyIds: string[]): void {
-    this.#inTx(t, { v: 1, kind: 'device', at: this.#p.clock.now(), deviceId, keyIds });
+  deviceRevoked(t: Tx, deviceId: string, keyIds: string[], notMe?: readonly string[]): void {
+    this.#inTx(t, {
+      ...{ v: 1, kind: 'device', at: this.#p.clock.now(), deviceId, keyIds },
+      ...(notMe === undefined ? {} : { notMe: [...notMe] }),
+    });
   }
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void {
     this.#inTx(t, { v: 1, kind: 'key', at: this.#p.clock.now(), keyId, deviceId, why });
@@ -249,7 +260,7 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
         return false;
       });
     this.#file.startAfter(noted);
-    const found = this.#file.open();
+    const found = this.#found;
     const isShort = this.#file.head() < noted;
     const isFirst = found === 'missing' && noted === 0;
     // After a restore the numbers of the copy count, and the system is paused already.

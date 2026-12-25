@@ -33,6 +33,7 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'what was decided (L05 and L06, called by L12)': {
     ...{ actions: 'target payload_blob facts receipt', grants: 'subject body', denials: 'subject reason' },
+    ...{ rule_changes: 'before after', devices: 'continuity' },
     ...{ policy_items: 'value signature', outward_text: 'origin learned_from', audit_log: 'body salt' },
   },
   // "Don't keep that" empties an item and its versions in its own transaction, and a line of the ledger does it again.

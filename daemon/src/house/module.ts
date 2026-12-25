@@ -10,6 +10,7 @@ import type { DataDir } from '../store/datadir.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { ALL } from '../update/taken.ts';
 import { registerKnownLines } from '../memory/known-lines.ts';
+import { namedOfHouse } from './disowned.ts';
 import { House } from './house.ts';
 import { knownNames } from './known.ts';
 import type { HostSide } from './ports.ts';
@@ -112,6 +113,7 @@ function build(h: Host, host: HostSide): House {
       for (const ref of refs) await goesAgain(house, store(), ref);
     }),
   );
+  h.extend('devices', (d) => d.onDisowned(namedOfHouse));
   registerFacts('house', '*', []);
   registerKnownLines('house', knownNames);
   registerTurnHandler('house', 20, async (m, ctx) => {

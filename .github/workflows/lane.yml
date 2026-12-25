@@ -21,7 +21,8 @@ env:
 
 jobs:
   # At most five jobs on a Mac run at once, for all lanes together. So a lane asks only for those it can break, and only
-  # once its fast checks have passed: one that is red already takes no Mac from the others.
+  # once its fast checks have passed: one that is red already takes no Mac from the others. The same five serve every
+  # repository of the account, so a push asks for Macs only when its message says so: "Macs: yes" on a line of its own.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -38,6 +39,10 @@ jobs:
           fetch-depth: 2
       - id: compare
         run: |
+          if ! git log -1 --format=%B | grep -qx 'Macs: yes'; then
+            echo 'No Mac was asked for: every output stays empty.'
+            exit 0
+          fi
           look() {
             name="$1"; shift
             changed=true

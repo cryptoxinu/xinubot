@@ -177,7 +177,7 @@ export async function tryRestore(
 
 /** The same new Mac and its disk once more, as they were before the first start. */
 export function copyOf(mac: NewMac, disk: string, to: string): { mac: NewMac; disk: string } {
-  const [root, itsDisk] = [join(to, 'data', 'new'), join(to, 'disk')];
+  const [root, itsDisk] = [join(to, 'new'), join(to, 'disk')];
   rmSync(to, { recursive: true, force: true });
   cpSync(mac.root, root, { recursive: true });
   cpSync(disk, itsDisk, { recursive: true });

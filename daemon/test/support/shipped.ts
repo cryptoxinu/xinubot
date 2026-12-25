@@ -8,6 +8,7 @@ import type { DataDir } from '../../src/store/datadir.ts';
 import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { WebOptions } from '../../src/web/module.ts';
 import { FakeHelper } from './fake-helper.ts';
+import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 interface Options {
   dir: DataDir;
@@ -22,6 +23,7 @@ interface Options {
 export const shipped = (o: Options, link?: () => HelperLink): ModuleEntry[] =>
   modules({
     ...{ address: { port: 0 }, shutdown: () => undefined, parts: () => [], ...o },
+    models: STANDS_FOR_VENDORS,
     link() {
       if (link === undefined) throw new Error('no Xinu Host in this test');
       return link();
