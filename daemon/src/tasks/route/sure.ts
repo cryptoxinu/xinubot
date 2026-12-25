@@ -80,11 +80,11 @@ export const isDoubtful = (sentence: string, said: string): boolean =>
 
 // -- How a bot works: every word of the sentence is known here
 
-const LASTS =
+export const LASTS =
   'from now on|from here on|from today on|from this day on|going forward|in future|in the future|always|for good|permanently';
-const LANGUAGE =
+export const LANGUAGE =
   'english|german|spanish|french|italian|portuguese|dutch|polish|turkish|russian|arabic|swedish|danish|norwegian|finnish|greek|czech|hungarian|romanian|ukrainian|hebrew|hindi|japanese|korean|chinese';
-const SPEAK = '(?:answer|reply|respond|write|speak|talk)(?: to)?(?: me)?(?: back)?(?: only)?';
+export const SPEAK = '(?:answer|reply|respond|write|speak|talk)(?: to)?(?: me)?(?: back)?(?: only)?';
 const STYLE = `(?:${LANGUAGE}|plain (?:english|words|language)|simple (?:words|language|terms)|(?:full|short|complete) sentences|one sentence|two sentences|three sentences)`;
 const BRIEF =
   '(?:very |more )?(?:short|brief|concise|simple|polite|formal|informal|direct|friendly|honest|plain|to the point)';
@@ -118,7 +118,7 @@ const A_MANNER = whole(
     `(?:from now on|going forward|in future|in the future),? (?:no more|no|stop using) ${SIGNS}`,
   ].join('|'),
 );
-const TO_ALL =
+export const TO_ALL =
   /^(?:all of you(?: bots)?|every one of you|each of you|all (?:my |the )?bots|every bot)[,:]? (?:(?:should|must|has to|have to) )?/u;
 
 function ofManner(said: string, around: Around): Reading | null {
@@ -332,11 +332,20 @@ export function certain(sentence: string, around: Around): Reading | null {
   return all.length === 1 ? (all[0] ?? null) : null;
 }
 
+/** What a joined step does: a word of work, or one of what it takes and leaves. */
+const TAKES = `(?:${WORK}|use|take|include|open|show|leave out|skip)`;
+/** "Over 90 euros a day": a number, and what it counts. */
+const LIMIT =
+  '(?: (?:over|under|above|below|for (?:more|less) than|with (?:more|less) than) [$€£]?\\d[\\d.,]*(?: \\p{L}+){0,3})?';
+const JOINS = whole(
+  `(?:(?:then|after that|afterwards|finally|at the end|never|always|only)[ ,]+)+(?:first |also |please )?(?:${TAKES}|(?<=never )(?:book|buy|order|pay|send|spend)) (?:for )?(?:${OBJECT}${LIMIT}|them(?: (?:by|with) ${NOUN})?)`,
+);
 /** "Then compare the two." after a sentence that teaches: a part of the job, and not a request beside it. */
 export const goesOn = (sentence: string): boolean => {
   const said = bare(sentence);
+  const parts = said.split(/[,;](?= )/u).map((x) => x.trim());
   return (
-    /^(?:then|after that|afterwards|finally|at the end|never|always|only)(?![\p{L}])/u.test(said) &&
+    parts.every((part, i) => JOINS.test(part) || (i > 0 && isAllSteps(part, sentence))) &&
     !isDoubtful(sentence, said) &&
     !cue.MANNER.test(said) &&
     !cue.SCHEDULE.test(said)
@@ -344,24 +353,14 @@ export const goesOn = (sentence: string): boolean => {
 };
 
 /**
- * "Book me a table for tonight." beside a sentence that teaches: a matter of its own, which says nothing of the other
- * one. What is not, like "Not today.", "Was a bad idea." or "This is what Tom wrote.", can turn all of it.
+ * What people say beside anything, and what turns nothing: a greeting, a thank-you, a yes. Every other neighbour that is
+ * no sure statement itself leaves the whole message to the model: "Not today.", "Find the mistake.", "Good idea or bad?"
+ * and "Write a sign for the office." all say what the sentence beside them is.
  */
-export const isOwnMatter = (sentence: string): boolean => {
-  const said = bare(sentence);
-  if (
-    /^(?:|(?:ok |yes )?(?:thanks|thank you|thx|please|ok|okay|alright)|good (?:morning|night|evening)|thanks a lot|perfect|great|cool|nice|yes|yep)$/u.test(
-      said,
-    )
-  )
-    return true;
-  if (POINTS_BACK.test(said)) return false;
-  const words = said.replace(/\?+$/u, '').split(' ').length;
-  if (sentence.trimEnd().endsWith('?'))
-    return words > 2 && !/^(?:or|should|would|right|really|ok)(?![\p{L}])/u.test(said);
-  return words > 2 && cue.STARTS_DO.test(said) && !TAKES_AWAY.test(said);
-};
-const POINTS_BACK =
-  /(?<![\p{L}])(?:it|its|it's|that|that's|this|these|those|them|so|either|one|both|above|before|not|only|instead|rule|task|said|kidding|joking)(?![\p{L}])/u;
-const TAKES_AWAY =
-  /^(?:forget|undo|ignore|cancel|stop|skip|drop|scratch|leave|delete|remove|take|revert|never)(?![\p{L}])/u;
+export const isSmallTalk = (sentence: string): boolean =>
+  !sentence.includes('?') &&
+  // "Hmm." is no word, and still a doubt.
+  !/^\W*(?:hm+|well|actually|basically|honestly|listen|look)\W*$/iu.test(sentence) &&
+  /^(?:|(?:(?:ok|okay|yes|great|perfect|and|hi|hello|hey|good morning)[ ,]+)?(?:(?:many )?thanks(?: a lot| so much| again| in advance)?|thank you(?: very much| so much| again| in advance)?|thx|cheers|please|ok|okay|alright|all right)|good (?:morning|afternoon|evening|day)|(?:hi|hello|hey)(?: there| again)?|perfect|great|cool|nice|yes|yep|danke|gracias|merci|hallo|hola|bonjour)$/u.test(
+    bare(sentence),
+  );

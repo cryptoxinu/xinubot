@@ -13,7 +13,7 @@ import {
 } from '../schema/types.ts';
 import { STAND_IN } from '../route/spoken.ts';
 import { checkFor } from './checks.ts';
-import { isNamed, isRule, leftOut, placeOf, sitesSaid, wordsAt } from './evidence.ts';
+import { isNamed, isRule, leftOut, openerOf, placeOf, sitesSaid, wordsAt } from './evidence.ts';
 import { giveItem } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
 import { withoutStandIns } from './voice.ts';
@@ -91,7 +91,12 @@ const COMMON = new Set(
 const startsPlainly = (said: readonly Said[], w: string): boolean =>
   isNamed(said, w) || COMMON.has(w.toLowerCase());
 export function titleFrom(said: string): string {
-  const when = said.replace(STAND_IN, ' ');
+  const spoken = said.replace(STAND_IN, ' ').replace(/[’‘]/gu, "'");
+  // "hey I want you to whenever I ask you to log into point.me": it begins where the moment does.
+  const moment = spoken.search(
+    /(?<!\p{L})(?:when(?:ever)?|every ?time|each time|any ?time|if|once) (?:i|we)(?!\p{L})/iu,
+  );
+  const when = spoken.slice(moment > 0 ? moment : openerOf(spoken));
   const about =
     /["“']([^"”']{2,40})["”']/u.exec(when)?.[1] ??
     /\b(?:for|about|to|want|need|say|send you|give you|is) (?:(?:you|a|an|the|my|some|any|to|me|new) )*(.+)$/iu.exec(
@@ -100,6 +105,10 @@ export function titleFrom(said: string): string {
     when;
   const words = clean(about)
     .replace(/[,:;!?]+.*$|\.(?:\s.*)?$/u, '')
+    .replace(
+      / (?:and |then )+(?:check|look|compare|give|find|show|tell|open|search|sort|list|sum|add|send|use)(?!\p{L}).*$/iu,
+      '',
+    )
     .replace(
       /^(?:log ?in(?:to)?(?: at| to)?|check|look (?:up|at|for|into)|find|book|compare|prepare|clean up|open|do|make|write|get|plan|search(?: for)?) (?:my |the |a |an )?(?=.)/iu,
       '',

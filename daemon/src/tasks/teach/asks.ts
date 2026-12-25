@@ -1,5 +1,6 @@
 import type { Home, Span, TaskJson } from '../schema/types.ts';
 import { type Found } from './keep-parts.ts';
+import type { Source } from '../../vault/items.ts';
 import type { Loss } from './loss.ts';
 import type { RuleHome } from './rules.ts';
 import { forAll, voiced } from './voice.ts';
@@ -14,7 +15,8 @@ export type Wish =
   | { do: 'drop_task'; task: string }
   | { do: 'drop_rule'; task?: string; rule: string }
   | { do: 'rename'; task: string; to: string }
-  | { do: 'undo'; task?: string; version: string };
+  | { do: 'undo'; task?: string; version: string }
+  | { do: 'undo_value'; item: string; source: Source };
 export interface Ask {
   prompt: string;
   options: Record<string, Wish>;
@@ -118,6 +120,8 @@ export function confirmed(
           : `Take the last change of ${title} back?${goes}`,
         'Take it back',
       );
+    case 'undo_value':
+      return ask('vault', 'Shall what you had in the vault before hold again?', 'Take the new one back');
     case 'rename':
       return ask('task', `Call ${title} "${wish.to}" from now on?`, 'Call it that');
     case 'learn':

@@ -1178,11 +1178,14 @@ export interface ReceiptLine {
   say?: string;
 }
 
-/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. */
+/** Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force. */
 export interface ReceiptBlock {
   type: "receipt";
-  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule";
+  change: "learnt" | "changed" | "picked_up" | "undone" | "removed" | "rule" | "replaced";
   version?: string;
+  item?: ItemId;
+  messageId?: MessageId;
+  cardId?: CardId;
   task?: Slug;
   title?: string;
   lines: ReceiptLine[];
@@ -3175,11 +3178,12 @@ export interface PushRequest {
   buildExpiresAt?: Millis;
 }
 
-/** Where the value stood. The answer never holds it: the message comes back with its event. */
+/** Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
 export interface VaultPutBackRequest {
   clientOpId: ClientOpId;
   messageId?: MessageId;
   cardId?: CardId;
+  valueOnly?: boolean;
 }
 
 export interface VaultPutBackAnswer {

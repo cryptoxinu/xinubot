@@ -1597,7 +1597,7 @@
       }
     },
     "VaultPutBackRequest": {
-      "description": "Where the value stood. The answer never holds it: the message comes back with its event.",
+      "description": "Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId"],
@@ -1605,7 +1605,8 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "messageId": { "$ref": "common.json#/$defs/MessageId" },
-        "cardId": { "$ref": "common.json#/$defs/CardId" }
+        "cardId": { "$ref": "common.json#/$defs/CardId" },
+        "valueOnly": { "type": "boolean" }
       }
     },
     "VaultPutBackAnswer": {

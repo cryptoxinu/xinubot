@@ -76,23 +76,6 @@ test('sure-is-earned: a slip in the last words does not hide that it is for now,
     assert.equal(readSentence(say, around).sure, true, say);
 });
 
-test('sure-is-earned: what stands beside a teaching and takes it back leaves it to the model', () => {
-  const teaches = 'Whenever I ask for a wine, check Vinolog.';
-  const isSure = (words: string) => readWords(words).some((s) => s.home === 'task' && s.sure);
-  for (const more of [
-    ...['Not today.', 'No, Tablefinch.', 'Was a bad idea.', 'That is what the old bot did.', 'Never mind.'],
-    ...['Cancel that please.', 'Stop.', 'Or would that be too much?', 'Just for the party.'],
-  ])
-    assert.equal(isSure(`${teaches} ${more}`), false, more);
-  assert.equal(isSure(`This is what Tom wrote. ${teaches}`), false);
-  for (const words of [
-    `Good morning! ${teaches}`,
-    `${teaches} Thanks!`,
-    `${teaches} How late is the shop open?`,
-  ])
-    assert.equal(isSure(words), true, words);
-});
-
 test('sure-is-earned: a task gets a name that is written as one, and no description of a name', () => {
   const around: Around = { tasks: KNOWN, recent: null };
   const isSure = (to: string) => readSentence(`Rename the Cinema task to ${to}`, around).sure;
@@ -111,6 +94,7 @@ test('sure-is-earned: a request after a teaching is not swallowed by it', () => 
   assert.deepEqual(read('Find me a flight to Lisbon.'), [
     ['task', false, `${teaches} Find me a flight to Lisbon.`],
   ]);
+  // It is no part of the task, and the model that answers it reads the teaching as well.
   for (const more of ['Book me a table for tonight.', "What's the weather in Porto?"])
-    assert.deepEqual(read(more), [['task', true, teaches]], more);
+    assert.deepEqual(read(more), [['task', false, teaches]], more);
 });

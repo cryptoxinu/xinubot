@@ -11,6 +11,7 @@ import type { EventRow, Tx } from '../store/index.ts';
 import type { QuestionPort } from '../tools/cards/ask-owner.ts';
 import type { TaskPort } from '../tools/skill/skill.ts';
 import type { ToolContext } from '../tools/types.ts';
+import { takeValueBack } from '../vault/items.ts';
 import type { Kind } from '../vault/kinds.ts';
 import { valuesFrom } from './inputs/ask.ts';
 import {
@@ -95,6 +96,7 @@ export function tasksModule(): DaemonModule {
       };
       const keep = new Keep({
         ...{ clock, newId, home },
+        takeValueBack: (t, item, source) => takeValueBack(t, item, source, { audit: h.port('audit'), clock }),
         places: (r, bot, space) => ({
           // The order of R-498: a kept item of that name, and then what the lists of L89d know.
           siteOf: (name) =>

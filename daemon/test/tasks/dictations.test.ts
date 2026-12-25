@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import type { Json, JsonObject } from '@xinu/proto';
 import { decidesBy, proposal, teachDay } from '../support/teach-day.ts';
+import { made, typed } from './words.ts';
 
 interface Parts {
   places?: string[];
@@ -106,4 +107,31 @@ test('dictations-kept: of 30 dictations at least 27 are kept whole in the first 
   // Two requests of the turn that runs anyway for each that code handed over, and none for the others.
   t.diagnostic(`${dictations.length - d.chats().length / 2} by code alone`);
   assert.ok(d.chats().length <= 2 * dictations.length);
+});
+
+test('draft.openers: what only leads up to a teaching names no task and is no place, without a writer as well', () => {
+  const of = (words: string) => {
+    const { task, notSure } = made([typed(words)]);
+    assert.deepEqual(notSure, [], words);
+    return [task.title, task.when, task.sources.map((s) => s.label), task.steps.map((s) => s.text)];
+  };
+  assert.deepEqual(
+    of(
+      'hey I want you to whenever I ask you to log into point.me check the award seats and tell me the cheapest',
+    ),
+    [
+      ...['Point.me', 'whenever I ask you to log into point.me', ['point.me']],
+      ['check the award seats', 'tell me the cheapest'],
+    ],
+  );
+  assert.deepEqual(of('Teach yourself this: for my expenses, open the ledger, then add up the month.'), [
+    ...['Expenses', 'for my expenses', [], ['open the ledger', 'add up the month']],
+  ]);
+  assert.deepEqual(of('um so whenever I ask you to compare rental cars look at Rondo and Kestrel'), [
+    ...['Rental cars', 'whenever I ask you to compare rental cars', ['Rondo', 'Kestrel']],
+    ['look at Rondo and Kestrel'],
+  ]);
+  assert.deepEqual(of('Learn this: whenever I ask about food and wine, open Stablebook.'), [
+    ...['Food and wine', 'whenever I ask about food and wine', ['Stablebook'], ['open Stablebook']],
+  ]);
 });

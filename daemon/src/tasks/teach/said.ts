@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { ownWords } from '../../memory/pass/own-words.ts';
 import { isSecretField } from '../../vault/kinds.ts';
 import { recognise } from '../../vault/recognise.ts';
+import { announcesText } from '../route/dictated.ts';
 import { DOUBTFUL } from './voice.ts';
 
 /** An item of the vault that stands in the owner's words in the place of its value. */
@@ -23,6 +24,8 @@ export interface Said {
   items: KeptItem[];
   /** Secrets that no vault has taken: they are dots here, and nothing refers to them. */
   masked: { start: number; end: number }[];
+  /** With them came something that was pasted, quoted or attached, which they can speak of. */
+  hasMore?: true;
 }
 const MASK = '•';
 type TextBlock = Extract<MessageBlock, { type: 'text' }>;
@@ -45,6 +48,9 @@ export function saidIn(messageId: string, blocks: readonly MessageBlock[]): Said
   });
   const words = ownWords(theirs);
   const items: KeptItem[] = [];
+  const all = blocks.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
+  const hasMore =
+    blocks.some((b) => b.type !== 'text') || [...all.matchAll(/\S/g)].some((m) => words[m.index] === ' ');
   let from = 0;
   for (const b of blocks) {
     if (b.type !== 'text') continue;
@@ -69,7 +75,8 @@ export function saidIn(messageId: string, blocks: readonly MessageBlock[]): Said
     (w, { start, end }) => w.slice(0, start) + w.slice(start, end).replace(/\S/g, MASK) + w.slice(end),
     words,
   );
-  return { messageId, words: plain, items, masked: left.map(({ start, end }) => ({ start, end })) };
+  const masked = left.map(({ start, end }) => ({ start, end }));
+  return { messageId, words: plain, items, masked, ...(hasMore ? { hasMore } : {}) };
 }
 
 const NOT_THEIRS = (): never => {
@@ -86,7 +93,7 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
   if (ids.length === 0) return NOT_THEIRS();
   const rows = r
     .prepare(
-      `SELECT m.id, m.blocks FROM messages m
+      `SELECT m.id, m.n, m.blocks FROM messages m
          JOIN devices d ON d.id = m.device_id AND d.kind IN ('phone', 'mac')
          LEFT JOIN runs x ON x.id = m.run_id
        WHERE m.thread_id = ? AND m.role = 'owner' AND m.origin = 'owner'
@@ -96,5 +103,21 @@ export function saidBy(r: Reader, threadId: string, messageIds: readonly string[
     )
     .all([threadId, JSON.stringify(ids)]);
   if (rows.length < ids.length) return NOT_THEIRS();
-  return rows.map((m) => saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]));
+  return rows.map((m) => {
+    const said = saidIn(String(m['id']), JSON.parse(String(m['blocks'])) as MessageBlock[]);
+    // "Translate my next message into French.": then this one is that text, and no word of it is for the bot.
+    return isAnnounced(r, threadId, Number(m['n']))
+      ? { ...said, words: said.words.replace(/\S/g, ' '), items: [], masked: [] }
+      : said;
+  });
+}
+function isAnnounced(r: Reader, threadId: string, n: number): boolean {
+  const before = r
+    .prepare(
+      "SELECT id, blocks FROM messages WHERE thread_id = ? AND n < ? AND role = 'owner' ORDER BY n DESC LIMIT 1",
+    )
+    .get([threadId, n]);
+  if (before === undefined) return false;
+  const said = saidIn(String(before['id']), JSON.parse(String(before['blocks'])) as MessageBlock[]);
+  return said.hasMore !== true && announcesText(said.words);
 }

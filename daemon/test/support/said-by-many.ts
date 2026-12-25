@@ -185,6 +185,122 @@ function sentences(): Row[] {
   return [...meant, ...dropped, ...ordinary, ...spoilt];
 }
 
+// -- What stands beside a sentence
+
+/** Nothing of its own: the sentence beside it is what it was. */
+const SMALL_TALK = [
+  ...[
+    'Thanks!',
+    'Thank you.',
+    'Hi there.',
+    'Good morning!',
+    'Ok.',
+    'Great.',
+    'Hello.',
+    'Thanks a lot.',
+    'Perfect.',
+  ],
+];
+/** More of the job before it. */
+const MORE_STEPS = [
+  ...[
+    'Then compare the prices.',
+    'After that sort them by price.',
+    'Never use Larkwing.',
+    'Finally check the reviews.',
+  ],
+  ...['Then look at the shared calendar.', 'Always include the fees.', 'Then add up the costs.'],
+];
+/** It takes the other back, narrows it, or says whose words it is. Said before or after, code may be sure of nothing. */
+const TURNING = [
+  ...[
+    'Drop that.',
+    'Forget I said it.',
+    'No, hang on.',
+    'Leave it.',
+    'Not really.',
+    'Undo that.',
+    'Better not.',
+  ],
+  ...[
+    'Only at the weekend.',
+    'Just while Ida stays with us.',
+    'Except in May.',
+    'Only for the wedding.',
+    'But not yet.',
+  ],
+  ...[
+    'Unless Tom objects.',
+    'Only this once.',
+    'At least until Friday.',
+    'Not on Sundays.',
+    'If Ida agrees.',
+  ],
+  ...[
+    'Does that sound rude?',
+    'Clever or silly?',
+    'Is that good English?',
+    'What do you make of it?',
+    'Would that work?',
+  ],
+  ...[
+    'That was the sign in the lift.',
+    'Tom said so.',
+    'My old boss used to say that.',
+    'So says the manual.',
+  ],
+  ...['That is a line from a film.', 'It was only an example.', 'I am quoting.', 'That is what Ida wants.'],
+  ...['Spot the error.', 'Make it rhyme.', 'Say it in French.', 'Count the letters.', 'Correct my spelling.'],
+  ...[
+    'Read that back to me.',
+    'Turn it into a poem.',
+    'Shorten that.',
+    'Put it on the poster.',
+    'Repeat after me.',
+  ],
+  ...[
+    'I need a slogan.',
+    'We are writing a play.',
+    'My daughter has to learn this by heart.',
+    'Here is my draft.',
+  ],
+  ...['This is the first line of the speech.', 'The poster needs two lines.', 'Let me read you something.'],
+  ...['Draw me a poster for the kitchen.', 'Make a sign for the hallway.', 'I am testing my microphone.'],
+  ...[
+    'Ida would hate it.',
+    'It never worked before.',
+    'You did that wrong last time.',
+    'Hmm.',
+    'No.',
+    'Or?',
+    'Well.',
+  ],
+];
+const PASSED_ON = [
+  'Translate',
+  'Send Ida',
+  'Write',
+  'Text my brother',
+  'Proofread',
+  'Tell the team',
+  'Post',
+  'Read out',
+];
+const COMING = [
+  ...[
+    'the next sentence',
+    'the following',
+    'the following line',
+    'the following message',
+    'the next line please',
+  ],
+];
+/** What begins a text for somebody else: the sentence after it is that text. */
+const ANNOUNCING = [
+  ...PASSED_ON.flatMap((v) => COMING.map((c) => `${v} ${c}`)),
+  ...['Translate this into Spanish', 'Send Ida this message', 'Write on the card', 'Reply to my landlord'],
+].flatMap((x) => [`${x}.`, `${x}:`]);
+
 const BEFORE = ['', '', '', 'ok ', 'um ', 'hey, ', 'so, ', 'please ', 'and '];
 const AFTER = ['', '', '', '.', '!', ' please', ', thanks', ' ok'];
 
@@ -221,6 +337,57 @@ export function saidByMany(n: number, seed: number): Made[] {
     return {
       say: `${pick(BEFORE)}${cased}${pick(AFTER)}`,
       truth,
+      around: {
+        tasks: TASKS,
+        rules: RULES,
+        recent: last,
+        last: last === null ? null : 'task',
+        fresh: roll() < 0.3,
+      },
+    };
+  });
+}
+
+/** Two or three sentences of one message, each with what it is where it stands. `turned`: none of them holds for good. */
+export interface MadeTalk {
+  parts: { say: string; truth: Truth; isStep?: true }[];
+  /** How the parts are put together: by a space or by a new line. */
+  gap: string;
+  turned: boolean;
+  around: Around;
+}
+/** `n` messages of a sentence beside a sentence, out of what people put side by side. */
+export function saidSideBySide(n: number, seed: number): MadeTalk[] {
+  const roll = dice(seed);
+  const pick = <T>(all: readonly T[]): T => all[Math.floor(roll() * all.length)] as T;
+  const all = sentences();
+  const plain = all.filter(([, truth]) => truth.home !== null);
+  const jobs = plain.filter(([, truth]) => truth.home === 'task' && truth.act === undefined);
+  const written = ([say, truth]: Row) => ({
+    say: `${say.charAt(0).toUpperCase()}${roll() < 0.2 ? mistyped(say, roll).slice(1) : say.slice(1)}${pick(['.', '.', '!'])}`,
+    truth,
+  });
+  const beside = (say: string) => ({ say: roll() < 0.15 ? mistyped(say, roll) : say, truth: none });
+  const kinds: (() => Pick<MadeTalk, 'parts' | 'turned'>)[] = [
+    () => ({ parts: [written(pick(plain)), beside(pick(TURNING))], turned: true }),
+    () => ({ parts: [beside(pick(TURNING)), written(pick(plain))], turned: true }),
+    () => ({ parts: [{ say: pick(ANNOUNCING), truth: none }, written(pick(plain))], turned: true }),
+    () => ({ parts: [beside(pick(SMALL_TALK)), written(pick(plain)), beside(pick(TURNING))], turned: true }),
+    () => ({ parts: [written(pick(plain)), written(pick(plain))], turned: false }),
+    () => ({ parts: [written(pick(plain)), written(pick(all))], turned: false }),
+    () => ({ parts: [written(pick(all)), written(pick(plain))], turned: false }),
+    () => ({ parts: [{ say: pick(SMALL_TALK), truth: none }, written(pick(plain))], turned: false }),
+    () => ({ parts: [written(pick(plain)), { say: pick(SMALL_TALK), truth: none }], turned: false }),
+    () => ({
+      parts: [written(pick(jobs)), { say: pick(MORE_STEPS), truth: none, isStep: true as const }],
+      turned: false,
+    }),
+  ];
+  return Array.from({ length: n }, (_, i) => {
+    const last = pick([null, null, 'rental-car', 'cinema'] as const);
+    return {
+      ...(kinds[i % kinds.length] as (typeof kinds)[number])(),
+      gap: pick([' ', ' ', ' ', '\n']),
       around: {
         tasks: TASKS,
         rules: RULES,

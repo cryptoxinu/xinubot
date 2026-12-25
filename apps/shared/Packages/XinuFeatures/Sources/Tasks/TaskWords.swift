@@ -58,7 +58,8 @@ enum TaskWords {
   static func receipt(_ receipt: ReceiptBlock) -> String? {
     let name = receipt.title
     return switch receipt.change {
-    case .learnt: ""
+    // The words over it have said all: only "Undo" stands there.
+    case .learnt, .replaced: ""
     case .changed: name.map { "\($0) changed" } ?? "Changed"
     case .pickedUp: name.map { "Picked up as \($0)" } ?? "Picked up"
     case .removed: name.map { "\($0) removed" } ?? "Removed"
@@ -68,8 +69,25 @@ enum TaskWords {
   }
 
   static func undo(_ receipt: ReceiptBlock, bot: Slug) -> Mutation? {
+    if receipt.change == .replaced { return olderValue(receipt) }
     guard let version = receipt.version else { return nil }
     let route = receipt.task.map { "POST /tasks/\(bot)/\($0)/undo" } ?? "POST /rules/\(bot)/undo"
     return Mutation(kind: .other, route: route, body: ["version": .string(version)])
+  }
+
+  /// A thing in the vault has a newer value: the one before it holds again, and the message that gave it stays.
+  private static func olderValue(_ receipt: ReceiptBlock) -> Mutation? {
+    guard let item = receipt.item else { return nil }
+    let source: [String: JSONValue]
+    if let message = receipt.messageId {
+      source = ["messageId": .string(message)]
+    } else if let card = receipt.cardId {
+      source = ["cardId": .string(card)]
+    } else {
+      return nil
+    }
+    return Mutation(
+      kind: .other, route: "POST /vault/items/\(item)/put-back",
+      body: source.merging(["valueOnly": .bool(true)]) { $1 })
   }
 }

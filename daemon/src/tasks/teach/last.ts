@@ -2,6 +2,7 @@ import type { MessageBlock } from '@xinu/proto';
 import { findChange } from '../../bots/home-log.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Home } from '../schema/types.ts';
+import { type Replaced, replacedIn } from '../../vault/replaced.ts';
 import { STANDING } from './rules.ts';
 
 export type Receipt = Extract<MessageBlock, { type: 'receipt' }>;
@@ -13,6 +14,8 @@ export interface Last {
   isFresh: boolean;
   home: Home | null;
   task: string | null;
+  /** The last thing that was said to have changed is a value of the vault: "undo that" is of it, and of no task. */
+  replaced: Replaced | null;
 }
 /** After so many messages of the owner "that" means something else. */
 const NEAR = 6;
@@ -26,13 +29,19 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
       )
       .get([threadId])?.['n'] ?? 0,
   );
-  const said = r
+  const told = r
     .prepare(
       `SELECT m.n, m.run_id, m.created_at, b.value AS block FROM messages m, json_each(m.blocks) b
        WHERE m.thread_id = ? AND m.role = 'bot' AND m.n >= ? AND b.value ->> 'type' = 'receipt'
-         AND b.value ->> 'version' IS NOT NULL ORDER BY m.n DESC, b.key DESC LIMIT 1`,
+         AND (b.value ->> 'version' IS NOT NULL OR b.value ->> 'change' = 'replaced') ORDER BY m.n DESC, b.key DESC LIMIT ${NEAR}`,
     )
-    .get([threadId, since]);
+    .all([threadId, since])
+    .map((row) => ({ row, receipt: JSON.parse(String(row['block'])) as Receipt }))
+    // A value that was put back already is no longer there to be taken back.
+    .map((x) => ({ ...x, value: replacedIn(r, x.receipt) }))
+    .filter((x) => x.value !== null || x.receipt.change !== 'replaced');
+  const replaced = told[0]?.value ?? null;
+  const newest = replaced === null ? told[0] : undefined;
   const ran = r
     .prepare(
       `SELECT t.task, (SELECT max(n) FROM messages m WHERE m.run_id = t.run_id) AS n
@@ -40,9 +49,10 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
     )
     .get([threadId, bot]);
   const ranTask = ran !== undefined && Number(ran['n'] ?? 0) >= since ? String(ran['task']) : null;
-  if (said === undefined)
-    return { receipt: null, isFresh: false, home: ranTask === null ? null : 'task', task: ranTask };
-  const receipt = JSON.parse(String(said['block'])) as Receipt & { version: string };
+  if (newest === undefined)
+    return { receipt: null, isFresh: false, home: ranTask === null ? null : 'task', task: ranTask, replaced };
+  const said = newest.row;
+  const receipt = newest.receipt as Receipt & { version: string };
   const paths = findChange(r, receipt.version)?.paths ?? [];
   const home: Home =
     receipt.task !== undefined ? 'task' : paths.includes(STANDING) ? 'all_bots_rule' : 'bot_rule';
@@ -59,5 +69,6 @@ export function lastOf(r: Reader, threadId: string, bot: string): Last {
     isFresh: answered === undefined,
     home,
     task: later ? ranTask : (receipt.task ?? ranTask),
+    replaced: null,
   };
 }

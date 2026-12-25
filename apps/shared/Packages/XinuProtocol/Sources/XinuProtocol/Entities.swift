@@ -284,26 +284,32 @@ public struct ReceiptLine: Codable, Sendable, Equatable {
   }
 }
 
-/// Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal.
+/// Under a short answer that says what a bot learnt: the quiet line with its Undo, made by code (R-371). version is a change id; without it nothing was changed and there is nothing to undo. Without task it is of a rule, and of a task that is gone it takes back the removal. replaced is of the vault: item got a newer value from messageId or cardId, and Undo puts the older one back in force.
 public struct ReceiptBlock: Codable, Sendable, Equatable {
   public let type: String
   public var change: Change
   public var version: String?
+  public var item: ItemId?
+  public var messageId: MessageId?
+  public var cardId: CardId?
   public var task: Slug?
   public var title: String?
   public var lines: [ReceiptLine]
 
-  public init(change: Change, version: String? = nil, task: Slug? = nil, title: String? = nil, lines: [ReceiptLine]) {
+  public init(change: Change, version: String? = nil, item: ItemId? = nil, messageId: MessageId? = nil, cardId: CardId? = nil, task: Slug? = nil, title: String? = nil, lines: [ReceiptLine]) {
     self.type = "receipt"
     self.change = change
     self.version = version
+    self.item = item
+    self.messageId = messageId
+    self.cardId = cardId
     self.task = task
     self.title = title
     self.lines = lines
   }
 
   private enum CodingKeys: String, CodingKey {
-    case type, change, version, task, title, lines
+    case type, change, version, item, messageId, cardId, task, title, lines
   }
 
   public init(from decoder: any Decoder) throws {
@@ -312,6 +318,9 @@ public struct ReceiptBlock: Codable, Sendable, Equatable {
     try decoder.require(self.type == "receipt", "type")
     self.change = try values.decode(Change.self, forKey: .change)
     self.version = try values.decodeIfPresent(String.self, forKey: .version)
+    self.item = try values.decodeIfPresent(ItemId.self, forKey: .item)
+    self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
+    self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
     self.task = try values.decodeIfPresent(Slug.self, forKey: .task)
     self.title = try values.decodeIfPresent(String.self, forKey: .title)
     self.lines = try values.decode([ReceiptLine].self, forKey: .lines)
@@ -324,9 +333,10 @@ public struct ReceiptBlock: Codable, Sendable, Equatable {
     case undone
     case removed
     case rule
+    case replaced
     case unknown(String)
 
-    public static let known: [Self] = [.learnt, .changed, .pickedUp, .undone, .removed, .rule]
+    public static let known: [Self] = [.learnt, .changed, .pickedUp, .undone, .removed, .rule, .replaced]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -336,6 +346,7 @@ public struct ReceiptBlock: Codable, Sendable, Equatable {
       case "undone": self = .undone
       case "removed": self = .removed
       case "rule": self = .rule
+      case "replaced": self = .replaced
       default: self = .unknown(rawValue)
       }
     }
@@ -348,6 +359,7 @@ public struct ReceiptBlock: Codable, Sendable, Equatable {
       case .undone: "undone"
       case .removed: "removed"
       case .rule: "rule"
+      case .replaced: "replaced"
       case .unknown(let value): value
       }
     }

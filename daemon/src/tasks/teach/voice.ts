@@ -1,5 +1,6 @@
 import { STARTS_DO } from '../route/cues.ts';
 import { STAND_IN } from '../route/spoken.ts';
+import { nameIn } from '../../vault/replaced.ts';
 
 /** The owner's words as the bot says them back: first person to second, and nothing else (R-386, point 6). */
 const TURNED: Readonly<Record<string, string>> = {
@@ -26,15 +27,7 @@ const SHOWN = new RegExp(
   `(?:(?<!\\p{L})(?:the|my|our|your|this|that) )?(?:(?<!\\p{L})(${NOUN})(?: is| to|:)? )?${STAND_IN.source}`,
   'giu',
 );
-/** What a stand-in says of the thing: "point.me, ann ending 11" and "Log, point.me" are of point.me. */
-function nameOf(title: string): string {
-  const parts = title
-    .replace(DOUBTFUL, '')
-    .replace(/ ending \S+$/u, '')
-    .split(',')
-    .map((x) => x.trim());
-  return parts.find((x) => /^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}$/u.test(x)) ?? parts[0] ?? '';
-}
+const nameOf = (title: string): string => nameIn(title.replace(DOUBTFUL, '').replace(/ ending \S+$/u, ''));
 /** A value of the vault as a person says it: "your password for point.me", "your company code". */
 export const withoutStandIns = (words: string): string =>
   words.replace(SHOWN, (_all, noun: string | undefined, title: string) => {

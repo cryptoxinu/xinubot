@@ -1,7 +1,7 @@
 import { ASKING, DO, METHOD, STARTS_DO, WANTING } from '../route/cues.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { InputType, Span } from '../schema/types.ts';
-import { clauses, isRule, sitesSaid } from './evidence.ts';
+import { clauses, isRule, openerOf, sitesSaid } from './evidence.ts';
 import type { Proposal } from './proposal.ts';
 import { titleFrom } from './proposal.ts';
 import type { Said } from './said.ts';
@@ -11,7 +11,7 @@ const NO_PLACE = new Set(
   `i i'm i'd i'll i've monday tuesday wednesday thursday friday saturday sunday january february march april may june july
   august september october november december english german french spanish italian dutch euro euros pdf ok gps usd eur gbp
   also then never always only whenever when every if for and but use check look compare give tell find show add put sort
-  take read open write list send book the a an my your this that these those here in at on from to with not no without drop skip plus instead remove forget leave exclude sort please
+  take read open write list send book teach learn hey hi listen the a an my your this that these those here in at on from to with not no without drop skip plus instead remove forget leave exclude sort please
   prices from ok compare start stop go try once again more any all each both only show`.split(/\s+/),
 );
 const NAME =
@@ -31,7 +31,8 @@ export function namesIn(said: readonly Said[], at: Span): { name: string; at: Sp
     const start = at.start + m.index;
     const [first = ''] = m[0].toLowerCase().split(' ');
     const more = m[0].split(' ');
-    const isCommon = NO_PLACE.has(first);
+    // The first word of a sentence has its capital from there: "Teach yourself this", "Track my hours".
+    const isCommon = NO_PLACE.has(first) || (start === at.start && STARTS_DO.test(first));
     if (isCommon && more.length < 2) continue;
     const from = isCommon ? start + first.length + 1 : start;
     const end = start + m[0].length;
@@ -76,8 +77,10 @@ export function draftOf(said: readonly Said[], places: readonly Span[]): Proposa
   const textOf = (at: Span): string =>
     said.find((s) => s.messageId === at.messageId)?.words.slice(at.start, at.end) ?? '';
   for (const span of spans) {
-    for (const at of clauses(said.find((s) => s.messageId === span.messageId)?.words ?? '', span)) {
+    for (const clause of clauses(said.find((s) => s.messageId === span.messageId)?.words ?? '', span)) {
+      const at = { ...clause, start: clause.start + openerOf(textOf(clause)) };
       const words = textOf(at);
+      if (!/\p{L}/u.test(words)) continue;
       const plain = spokenPlainly(words);
       const opens = ASKING.test(plain) || WANTING.test(plain);
       let looked = at;
@@ -86,7 +89,8 @@ export function draftOf(said: readonly Said[], places: readonly Span[]): Proposa
         looked = { ...at, start: at.end - parted.rest.length };
         p.when = parted.when;
         if (parted.rest !== '') p.steps.push({ words: parted.rest });
-      } else if (isRule(words)) p.rules.push({ words });
+      } else if (p.when === '' && OF_A_MATTER.test(words)) p.when = words;
+      else if (isRule(words)) p.rules.push({ words });
       else if (!METHOD.test(plain) || DO.test(plain) || STARTS_DO.test(plain)) p.steps.push({ words });
       // In the moment itself only an address is a place: "whenever I ask you to log into point.me".
       const named = [...namesIn(said, looked), ...(opens ? sitesIn(said, at) : [])];
@@ -112,10 +116,13 @@ export function draftOf(said: readonly Said[], places: readonly Span[]): Proposa
           : 'text';
   return p;
 }
+/** "For my expenses, ...": the moment is not said, and what it is for is. */
+const OF_A_MATTER =
+  /^(?:for|with|on) (?:my|our|the|a|an|any|every|each|all) [\p{L}\p{N}'’-]+(?: [\p{L}\p{N}'’-]+){0,3}$/iu;
 /** "Whenever I ask for travel find me award seats": where the moment ends without a comma. */
 function opening(words: string): { when: string; rest: string } {
   const m =
-    /^(.{12,}?)\s((?:give|find|check|look|compare|tell|show|use|always|never|open|search|list|write|read|start|put|get)\s.+)$/iu.exec(
+    /^(.{12,}?(?<!\sto))\s((?:give|find|check|look|compare|tell|show|use|always|never|open|search|list|write|read|start|put|get)\s.+)$/iu.exec(
       words,
     );
   return m === null ? { when: words, rest: '' } : { when: m[1] ?? words, rest: m[2] ?? '' };

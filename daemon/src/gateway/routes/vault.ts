@@ -27,6 +27,7 @@ import {
   putBack,
   readTake,
   sourceId,
+  takeValueBack,
 } from '../../vault/items.ts';
 import {
   inFile,
@@ -109,10 +110,13 @@ export function mountVault(p: Parts): void {
   type PutBack = { runId?: string; threadId: string; file?: { source: string; item: string } };
   /** The owner's words, and what takes back that the redactor leaves them alone. */
   type Words = { said: string[]; unkeep: (() => void)[] };
+  /** Only the newer value goes: no word comes back, so nobody has to open anything. */
+  const NO_WORDS: Words = { said: [], unkeep: [] };
   mount<RouteInput<VaultPutBackRequest>, PutBack>('POST /vault/items/{id}/put-back', {
     async prepare({ params, body }, c): Promise<Words> {
       const item = params['id'] ?? '';
       const source = sourceOf(body);
+      if (body.valueOnly === true) return NO_WORDS;
       const take = h().store.readTx((r) => {
         threadIn(r, source, c.deviceId);
         return readTake(r, item, source, h().clock.now());
@@ -134,6 +138,11 @@ export function mountVault(p: Parts): void {
       const source = sourceOf(body);
       const { said } = prepared as Words;
       const threadId = threadIn(t, source, c.deviceId);
+      if (body.valueOnly === true) {
+        takeValueBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
+        p.devices.ownerActed(t, c.deviceId);
+        return { status: 200, response: { threadId } };
+      }
       let runId: string | null = null;
       const there = inFile(t, sourceId(source), item);
       if (there !== undefined) {

@@ -4,7 +4,8 @@ import type { Home } from '../schema/types.ts';
 import { type Act, readAct, spelled } from './acts.ts';
 import * as cue from './cues.ts';
 import { STAND_IN, spokenPlainly } from './spoken.ts';
-import { bare, certain, goesOn, isDoubtful, isOwnMatter } from './sure.ts';
+import { dictatedIn } from './dictated.ts';
+import { bare, certain, goesOn, isDoubtful, isSmallTalk } from './sure.ts';
 import { read as aboutModels } from '../../model-control/words.ts';
 
 /** A task as far as a sentence can mean it. */
@@ -26,6 +27,8 @@ export interface Around {
   fresh?: boolean;
   /** The rules that hold, of the tasks, of this bot and of all bots. */
   rules?: readonly KnownRule[];
+  /** Something stands beside these words that they can speak of: what was pasted, quoted or attached with them. */
+  hasMore?: boolean;
 }
 export interface KnownRule {
   home: Extract<Home, 'task_rule' | 'bot_rule' | 'all_bots_rule'>;
@@ -455,7 +458,10 @@ const GOES_ON =
  */
 export const readWords = (words: string, around: Around = {}): ReadStatement[] =>
   readMessage(words, around).statements;
-/** The statements, and what of the message somebody else has to read. */
+/**
+ * The statements, and what of the message somebody else has to read. A sentence is read with its neighbours: code is sure
+ * of all of them or of none, since any of them can say what the others are (R-529, point 1).
+ */
 export function readMessage(
   words: string,
   around: Around = {},
@@ -464,13 +470,20 @@ export function readMessage(
   const doubts: Doubt[] = [];
   const to = addressedTo(words, around.tasks ?? []);
   let recent = around.recent ?? null;
-  let isClouded = false;
-  for (const [i, s] of sentencesIn(words).entries()) {
+  let isClouded = around.hasMore === true;
+  const dictated = to === null ? dictatedIn(words) : [];
+  const sentences = sentencesIn(words);
+  const isAlone = sentences.filter((s) => !isSmallTalk(words.slice(s.start, s.end))).length < 2;
+  for (const [i, s] of sentences.entries()) {
     const isOpening = to !== null && s.start < to.start && s.end <= to.start;
     if (isOpening) continue;
     const start = to === null ? s.start : Math.max(s.start, to.start);
     const text = words.slice(start, s.end);
     const at = { start, end: s.end };
+    if (dictated.some((d) => d.start < s.end && s.start < d.end)) {
+      isClouded = true;
+      continue;
+    }
     const reading = to === null ? readSentence(text, { ...around, recent }) : changeOf(text, around, to.task);
     const last = statements.at(-1);
     const joins = to === null && last?.home === 'task' && words.slice(last.end, start).trim() === '';
@@ -482,12 +495,11 @@ export function readMessage(
     ) {
       last.end = s.end;
       // "Find me a flight." after it can be a step and can be what is wanted now: the model that answers knows.
-      last.sure &&= goesOn(text);
+      isClouded ||= !goesOn(text);
       continue;
     }
     const isElsewhere = reading.home !== null && ['memory', 'vault', 'routine'].includes(reading.home);
-    // What stands beside a teaching and is nothing of its own can turn it: "Not today.", "This is what Tom wrote."
-    if ((reading.home === null || (isElsewhere && !reading.sure)) && !isOwnMatter(text)) isClouded = true;
+    isClouded ||= !isAlone && !(reading.home === null ? isSmallTalk(text) : standsAlone(text, reading));
     if (reading.home === null) {
       if (!reading.sure && maySayMore(text, around)) doubts.push({ n: i + 1, ...at });
       continue;
@@ -507,6 +519,16 @@ export function readMessage(
       .map((d) => (d.guess === undefined ? d : { ...d, end: d.guess.end })),
   };
 }
+/**
+ * Whether a statement says nothing of its neighbours: code is sure of it, and it is ours or the vault's. "Undo that" beside
+ * another sentence can mean that one, and a reminder can go on in the next sentence.
+ */
+const standsAlone = (text: string, r: Reading): boolean =>
+  r.sure &&
+  r.act !== 'undo' &&
+  r.home !== 'memory' &&
+  r.home !== 'routine' &&
+  !isDoubtful(text, bare(text).replace(/from now on/gu, ' '));
 /** The sentences of a message by their places. A stand-in of the vault is one word, whatever its name holds. */
 export const sentencesIn = (words: string): { start: number; end: number }[] =>
   sentencesOf(words.replace(STAND_IN, (x) => 'v'.repeat(x.length))).map(({ start, end }) => ({ start, end }));

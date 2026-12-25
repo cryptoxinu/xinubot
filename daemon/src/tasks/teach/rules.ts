@@ -1,6 +1,7 @@
 import type { HomeFile, HomeView } from '../../bots/home-repo.ts';
 import { type JournalLine, journalText, readJournal } from '../../memory/notes.ts';
 import type { Home } from '../schema/types.ts';
+import { takesThePlaceOf } from './matter.ts';
 
 export type RuleHome = Extract<Home, 'bot_rule' | 'all_bots_rule'>;
 export const STANDING = 'owner/STANDING.md';
@@ -32,12 +33,26 @@ export function rulesOf(view: HomeView | null, bot: string, space: string): Rule
   return [...own, ...all];
 }
 
-/** The file with one more rule. The same rule said twice stands there once, in its new words. */
+/**
+ * The rules that a newer one on the same matter ends. One for this bot leaves those for all bots alone, for they hold for
+ * the others; one for all bots ends that of the bot which is told as well.
+ */
+export const endedBy = (
+  view: HomeView | null,
+  bot: string,
+  home: RuleHome,
+  l: { space: string; words: string },
+): RuleLine[] =>
+  rulesOf(view, bot, l.space).filter(
+    (r) => (r.home === home || home === 'all_bots_rule') && takesThePlaceOf(l.words, r.words),
+  );
+/** The file with one more rule, without those that it ends. The same rule said twice stands there once, in its new words. */
 export function withRuleLine(
   view: HomeView | null,
   bot: string,
   home: RuleHome,
   l: Pick<JournalLine, 'time' | 'space'> & { words: string; messageId: string },
+  ended: readonly RuleLine[] = [],
 ): HomeFile {
   const path = fileOfRules(home, bot);
   const text = oneLine(l.words);
@@ -48,7 +63,8 @@ export function withRuleLine(
   const same = rulesOf(view, bot, l.space).filter(
     (r) => r.home === home && letters(r.words) === letters(text),
   );
-  const before = (view?.read(path) ?? '').split('\n').filter((x) => !same.some((r) => r.line === x));
+  const gone = [...same, ...ended.filter((r) => r.home === home)];
+  const before = (view?.read(path) ?? '').split('\n').filter((x) => !gone.some((r) => r.line === x));
   return { path, text: `${before.join('\n').trimEnd()}\n${line}\n`.replace(/^\n+/u, '') };
 }
 export function withoutRuleLine(view: HomeView | null, bot: string, r: RuleLine): HomeFile {
@@ -56,4 +72,14 @@ export function withoutRuleLine(view: HomeView | null, bot: string, r: RuleLine)
   const lines = (view?.read(path) ?? '').split('\n');
   const at = lines.indexOf(r.line);
   return { path, text: lines.filter((_, i) => i !== at).join('\n') };
+}
+/** The file of a bot without several of its lines. None, no file. */
+export function withoutRuleLines(view: HomeView | null, bot: string, gone: readonly RuleLine[]): HomeFile[] {
+  return [...Map.groupBy(gone, (r) => fileOfRules(r.home, bot))].map(([path, lines]) => ({
+    path,
+    text: (view?.read(path) ?? '')
+      .split('\n')
+      .filter((x) => !lines.some((l) => l.line === x))
+      .join('\n'),
+  }));
 }

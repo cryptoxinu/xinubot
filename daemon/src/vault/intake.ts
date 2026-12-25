@@ -13,6 +13,7 @@ import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
+import { ownWords } from '../memory/pass/own-words.ts';
 import { sitesIn } from '../policy/named-sites.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { PLACEHOLDERS, placeholder } from '../redact/patterns.ts';
@@ -177,7 +178,7 @@ export class Intake {
         : g,
     );
     groups = corrected(groups, texts, last);
-    if (file === undefined) groups = this.#ofTasks(input.thread, texts, groups);
+    if (file === undefined) groups = this.#ofTasks(input.thread, blocks, groups);
     if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
     const removed = codes.flatMap((list, block) => list.map((c) => ({ ...c, block })));
     const gone = removed.filter((c) => !groups.some((g) => g.places.some((p) => overlaps(p, c))));
@@ -189,19 +190,26 @@ export class Intake {
     return { ...written, codes: gone.length, renamed, net, stamp };
   }
 
-  /** "Change Award fares: the password is ...": it is of the site of that task, and "Change Award fares" is no name for it. */
-  #ofTasks(thread: string, texts: readonly string[], groups: Gathered[]): Gathered[] {
+  /**
+   * "Change Award fares: the password is ...": it is of the site of that task, and "Change Award fares" is no name for it.
+   * Only what the owner typed or spoke can say so. The same words in a mail that they paste are of whoever wrote it, and
+   * would put a value of theirs in the place of the owner's (R-529).
+   */
+  #ofTasks(thread: string, blocks: readonly MessageBlock[], groups: Gathered[]): Gathered[] {
     const { itemOfTask, store, log } = this.#o;
     if (itemOfTask === undefined || groups.length === 0) return groups;
+    const own = blocks.map((b) => (b.type === 'text' ? ownWords([b]) : ''));
+    const isOwn = (g: Gathered): boolean =>
+      g.places.every((p) => /\S/.test(own[p.block]?.slice(p.start, p.end) ?? ''));
     const from = (block: number): number =>
       Math.min(...groups.flatMap((g) => g.places.filter((p) => p.block === block).map((p) => p.start)));
     try {
       return store().readTx((r) =>
         groups.map((g) => {
           const [first] = g.places;
-          if (first === undefined || g.corrects !== undefined) return g;
+          if (first === undefined || g.corrects !== undefined || !isOwn(g)) return g;
           // Only what stands before every value leaves this module.
-          const before = (texts[first.block] ?? '').slice(0, from(first.block));
+          const before = (own[first.block] ?? '').slice(0, from(first.block));
           return { ...g, ...itemOfTask(r, { thread, kind: g.kind, before }) };
         }),
       );

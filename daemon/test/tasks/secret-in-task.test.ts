@@ -36,7 +36,10 @@ test('a password in a task is said as "your password", and a new one becomes the
   assert.deepEqual(items(), [{ ...first, version: Number(first?.['version']) + 1 }]);
   assert.deepEqual(d.task('award-fares')?.sources[0]?.items, [first?.['id']]);
   assert.deepEqual(d.task('award-fares')?.rules, [], 'a password is no rule');
-  assert.match(told[1] ?? '', /"Done\. I use your new password for point\.me from now on\."/);
+  assert.match(
+    told[1] ?? '',
+    /"Done\. \*\*Award fares\*\* uses your new password for point\.me from now on\."/,
+  );
   assert.doesNotMatch(told.join(), /\[vault|Change Award fares/);
 
   // Whoever writes up the next task knows the names of what is there, and no value (R-371, point 3).

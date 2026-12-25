@@ -13,6 +13,7 @@ import {
   readMessage,
   sentencesIn,
 } from '../route/read.ts';
+import { dictatedIn } from '../route/dictated.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import { bare, isDoubtful } from '../route/sure.ts';
 import { leftOver, saysNothingElse } from './items.ts';
@@ -24,6 +25,8 @@ import type { Proposal } from './proposal.ts';
 import { type Said, saidBy } from './said.ts';
 import { HOME_OF, type TeachAsk, TEACH_AS } from './kinds.ts';
 import { type TaughtRow, askedBy, markTaught, openCards, openRows, taughtOf } from './taught.ts';
+import { wordsAt } from './evidence.ts';
+import { pointsAtWork } from './undoing.ts';
 import { type Brief, type WriterParts, isOfUse, writeUp } from './writer.ts';
 
 /** The homes that this part writes. The others have an owner of their own: memory, the vault, the routines. */
@@ -87,7 +90,7 @@ export class Teacher {
     };
     const doubts: Doubted[] = [];
     const statements = said.flatMap((s) => {
-      const read = readMessage(s.words, around);
+      const read = readMessage(s.words, { ...around, hasMore: s.hasMore === true });
       const { messageId } = s;
       doubts.push(...read.doubts.map((d) => ({ ...d, messageId, words: s.words.slice(d.start, d.end) })));
       return withKept(s, read.statements).flatMap((x): Placed[] => {
@@ -149,7 +152,9 @@ export class Teacher {
    * the answer to the whole message. It waits for no longer than the writer may take.
    */
   async #written(w: Where, said: readonly Said[], all: readonly Placed[], signal: AbortSignal) {
-    const making = all.filter((s) => s.home === 'task' && s.act === undefined);
+    const making = all.filter(
+      (s) => s.home === 'task' && s.act === undefined && !pointsAtWork(wordsAt(said, s)),
+    );
     if (making.length === 0) return new Map<Placed, Proposal | null>();
     const names = await this.#p.names(w.bot, w.space);
     const found = await Promise.all(
@@ -318,9 +323,10 @@ export class Teacher {
       items: { kind: string; start: number; end: number }[];
     },
   ): void => {
+    let said: Said[];
     let statements: Placed[];
     try {
-      ({ statements } = this.read(t, m, [m.messageId]));
+      ({ said, statements } = this.read(t, m, [m.messageId]));
     } catch (e) {
       if (e instanceof XinuError && e.code === 'policy_blocked') return;
       throw e;
@@ -338,6 +344,7 @@ export class Teacher {
       const mayAgree = s.act === undefined && !isFromOutside;
       const agreed =
         mayAgree &&
+        !pointsAtWork(wordsAt(said, s)) &&
         m.items.some(
           (i) => (i.kind === 'rule' || i.kind === 'procedure') && i.start < s.end && s.start < i.end,
         );
@@ -475,7 +482,8 @@ export function saved(
   receipt: Reply['receipt'],
   messageId?: string,
 ): void {
-  if (receipt?.task === undefined || receipt.version === undefined || receipt.change === 'rule') return;
+  if (receipt?.task === undefined || receipt.version === undefined) return;
+  if (receipt.change === 'rule' || receipt.change === 'replaced') return;
   t.append({
     ...{ type: 'task.saved', ...(w.threadId === undefined ? {} : { threadId: w.threadId }) },
     payload: {
@@ -510,8 +518,10 @@ function meantIn(
   const all = sentencesIn(s.words);
   if (sentence !== undefined && all[sentence - 1] === undefined)
     throw new XinuError('invalid_argument', `that message has ${all.length} sentences`);
+  // A text for somebody else teaches nothing, whoever says that it does.
+  const taken = [...known.filter((k) => k.messageId === s.messageId), ...dictatedIn(s.words)];
   const isNew = (x: { start: number; end: number }): boolean =>
-    !known.some((k) => k.messageId === s.messageId && k.start < x.end && x.start < k.end);
+    !taken.some((k) => k.start < x.end && x.start < k.end);
   const wanted = (sentence === undefined ? all : all.slice(sentence - 1, sentence)).filter(isNew);
   const ours = statements.filter(
     (x) =>

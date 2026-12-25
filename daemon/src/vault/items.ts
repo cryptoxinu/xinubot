@@ -388,6 +388,28 @@ export function putBack(t: Tx, item: string, source: Source, o: { audit: AuditSi
     t.append({ type: 'vault.changed', payload: { chip: shown, version: Number(row(t, item)?.['version']) } });
 }
 
+/**
+ * Undo of a value that took the place of an older one: the older one holds again, and the message keeps its stand-in. No
+ * value is opened or shown. What was given after it is not taken back with it.
+ */
+export function takeValueBack(
+  t: Tx,
+  item: string,
+  source: Source,
+  o: { audit: AuditSink; clock: Clock },
+): void {
+  const take = t
+    .prepare(
+      `SELECT k.how, k.version, (SELECT max(version) FROM vault_versions WHERE item_id = k.item_id) AS newest
+       FROM vault_takes k WHERE k.source = ? AND k.item_id = ?`,
+    )
+    .get([sourceId(source), item]);
+  if (take === undefined || !['version', 'pending'].includes(String(take['how']))) throw nothingThere();
+  if (take['newest'] !== take['version'])
+    throw new XinuError('conflict', 'It was changed again since, so I left it as it is.');
+  putBack(t, item, source, o);
+}
+
 /** Leaves of an item only that it was there. */
 function drop(t: Tx, item: string): void {
   t.prepare('DELETE FROM vault_versions WHERE item_id = ?').run([item]);

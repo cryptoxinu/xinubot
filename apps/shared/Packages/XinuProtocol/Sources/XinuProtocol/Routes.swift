@@ -3158,20 +3158,22 @@ public struct PushRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the value stood. The answer never holds it: the message comes back with its event.
+/// Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is.
 public struct VaultPutBackRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var messageId: MessageId?
   public var cardId: CardId?
+  public var valueOnly: Bool?
 
-  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil) {
+  public init(clientOpId: ClientOpId, messageId: MessageId? = nil, cardId: CardId? = nil, valueOnly: Bool? = nil) {
     self.clientOpId = clientOpId
     self.messageId = messageId
     self.cardId = cardId
+    self.valueOnly = valueOnly
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, messageId, cardId
+    case clientOpId, messageId, cardId, valueOnly
   }
 
   public init(from decoder: any Decoder) throws {
@@ -3179,6 +3181,7 @@ public struct VaultPutBackRequest: Codable, Sendable, Equatable {
     self.clientOpId = try values.decode(ClientOpId.self, forKey: .clientOpId)
     self.messageId = try values.decodeIfPresent(MessageId.self, forKey: .messageId)
     self.cardId = try values.decodeIfPresent(CardId.self, forKey: .cardId)
+    self.valueOnly = try values.decodeIfPresent(Bool.self, forKey: .valueOnly)
     try decoder.require([self.messageId != nil, self.cardId != nil].count { $0 } == 1, "not exactly one of messageId, cardId")
   }
 }

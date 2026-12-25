@@ -76,6 +76,26 @@ import XinuSync
     #expect(TaskWords.undo(block(.rule, nil, nil), bot: "atlas") == nil)
   }
 
+  @Test func aNewerPasswordIsTakenBackByItself() {
+    func block(_ item: ItemId?, _ message: MessageId?, _ card: CardId?) -> ReceiptBlock {
+      ReceiptBlock(change: .replaced, item: item, messageId: message, cardId: card, lines: [])
+    }
+    // The bot's words have said it: "Your password for point.me was replaced."
+    #expect(TaskWords.receipt(block("itm_1", "msg_1", nil)) == "")
+    #expect(
+      TaskWords.undo(block("itm_1", "msg_1", nil), bot: "atlas")
+        == Mutation(
+          kind: .other, route: "POST /vault/items/itm_1/put-back",
+          body: ["messageId": .string("msg_1"), "valueOnly": .bool(true)]))
+    #expect(
+      TaskWords.undo(block("itm_1", nil, "crd_1"), bot: "atlas")
+        == Mutation(
+          kind: .other, route: "POST /vault/items/itm_1/put-back",
+          body: ["cardId": .string("crd_1"), "valueOnly": .bool(true)]))
+    #expect(TaskWords.undo(block("itm_1", nil, nil), bot: "atlas") == nil)
+    #expect(TaskWords.undo(block(nil, "msg_1", nil), bot: "atlas") == nil)
+  }
+
   @Test func theTaskGoesInFrontOfTheWords() {
     let pasted = [TextSpan(start: 0, end: 4, kind: .pasted)]
     let (words, spans) = Composition.addressed("Skip it.", pasted, to: "Trip search")

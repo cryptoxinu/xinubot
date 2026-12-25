@@ -6,6 +6,7 @@ import type { idMaker } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
 import type { Reader } from '../../engine/rows.ts';
 import type { Tx } from '../../store/index.ts';
+import type { Source } from '../../vault/items.ts';
 import { type ReadStatement, namedTask, tasksAt } from '../route/read.ts';
 import { spokenPlainly } from '../route/spoken.ts';
 import type { Home, Span, TaskJson } from '../schema/types.ts';
@@ -49,15 +50,25 @@ import {
   same,
   tasksLike,
   titled,
+  titlesIn,
   withoutTitles,
 } from './keep-parts.ts';
-import { type Receipt, lastOf } from './last.ts';
+import { type Last, type Receipt, lastOf } from './last.ts';
 import { type Loss, NeedsTap, isNoLoss, lossOf } from './loss.ts';
 import { type Places, type Proposal, madeOf } from './proposal.ts';
 import { learntLine, listed } from './receipt.ts';
-import { type RuleLine, STANDING, rulesOf, withRuleLine, withoutRuleLine } from './rules.ts';
+import {
+  type RuleLine,
+  STANDING,
+  endedBy,
+  rulesOf,
+  withRuleLine,
+  withoutRuleLine,
+  withoutRuleLines,
+} from './rules.ts';
 import type { KeptItem, Said } from './said.ts';
 import { sameTitle, titleTaken, takenTitle } from './titles.ts';
+import { pointsAtWork, saysUndo } from './undoing.ts';
 import { confirmed, confirmedForAll, forAll, itemIn, voiced } from './voice.ts';
 import { isSameTask, shared } from './words.ts';
 
@@ -97,6 +108,8 @@ export interface KeepParts {
   newId: ReturnType<typeof idMaker>;
   home: () => HomeRepo;
   places: (r: Reader, bot: string, space: string) => Places;
+  /** A value of the vault that a newer one took the place of holds again. */
+  takeValueBack: (t: Tx, item: string, source: Source) => void;
 }
 
 const reply = (a: Asked | null): Doing | null => (a === null ? null : { reply: a });
@@ -143,6 +156,9 @@ export class Keep {
     if (s.gives !== undefined) return this.#giving(r, w, said, at, s.gives);
     const { tasks } = this.around(r, w);
     const task = tasks.find((x) => x.name === s.task);
+    if ((home === 'task' || home === 'task_rule') && pointsAtWork(wordsAt(said, at)))
+      // What a run did cannot be made into a task yet (L89b), and of these words alone nothing could be learnt.
+      return { reply: { text: WHICH_WORK, home } };
     if (home === 'task')
       return { wish: { do: 'learn', ...at, ...(task === undefined ? {} : { task: task.id }) } };
     if (home === 'task_rule' && s.task === undefined) {
@@ -192,6 +208,8 @@ export class Keep {
     const { tasks } = this.around(t, w);
     const task = 'task' in wish ? tasks.find((x) => x.id === wish.task) : undefined;
     const rule = wish.do === 'drop_rule' ? this.#ruleOf(t, w, wish) : null;
+    if (loss === undefined && task !== undefined && this.#endsTask(t, w, wish))
+      loss = { tasks: [task.title], words: [] };
     return confirmedOn(wish, {
       ...{ words: 'messageId' in wish ? wordsAt(said, wish) : '' },
       ...(task === undefined ? {} : { title: task.title }),
@@ -230,6 +248,15 @@ export class Keep {
         if (id === undefined) return this.#said(t, () => this.undoRule(t, w, version), 'That rule');
         return this.#said(t, () => this.undo(t, w, id, version), task?.title ?? 'That');
       }
+      case 'undo_value':
+        return this.#said(
+          t,
+          () => {
+            this.#p.takeValueBack(t, wish.item, wish.source);
+            return { text: 'Done. What you had in the vault before holds again.', home: 'vault' };
+          },
+          'the vault',
+        );
     }
   }
   #ruleOf(r: Reader, w: Where, wish: { task?: string; rule: string }): Found | null {
@@ -352,7 +379,8 @@ export class Keep {
       // The reference is there already. A new value came to the item that it names, so the next run uses that.
       const isNew = gives.items.some((i) => isNewValue(r, at.messageId, i.item));
       const text = isNew
-        ? `Done. I use ${what.replace(/^your /u, 'your new ')}${where} from now on.`
+        ? // That the older value was replaced stands above this, with its Undo (`vault/replaced.ts`).
+          `Done. **${task.title}** uses ${what.replace(/^your /u, 'your new ')}${where} from now on.`
         : `That is so already in **${task.title}**.`;
       return () => ({ ...about, text });
     }
@@ -378,11 +406,22 @@ export class Keep {
       minute: '2-digit',
     });
     const line = { time: time.format(now), space: w.space, words, messageId: at.messageId };
-    const file = withRuleLine(this.#p.home().view(t), w.bot, home, line);
+    const view = this.#p.home().view(t);
+    // "Answer in English" ends "answer in German": two lines that say the contrary would leave it to chance.
+    const ended = endedBy(view, w.bot, home, line);
+    const files = [
+      withRuleLine(view, w.bot, home, line, ended),
+      ...withoutRuleLines(
+        view,
+        w.bot,
+        ended.filter((x) => x.home !== home),
+      ),
+    ];
     try {
-      const info = this.#commit(t, w, 'edit', [file]);
+      const info = this.#commit(t, w, 'edit', files);
+      const no = ended.map((x) => ` ${holdsNoMore(x)}`).join('');
       return {
-        text: `Done. ${home === 'all_bots_rule' ? confirmedForAll(words) : confirmed(words)}`,
+        text: `Done. ${home === 'all_bots_rule' ? confirmedForAll(words) : confirmed(words)}${no}`,
         home,
         receipt: { type: 'receipt', change: 'rule', version: info.changeId, lines: [] },
       };
@@ -407,7 +446,7 @@ export class Keep {
     const words = wordsAt(said, at);
     const plain = spokenPlainly(words);
     const task = tasks.find((x) => x.name === s.task);
-    if (s.act === 'undo') return this.#undoing(r, w, task ?? null, last.receipt);
+    if (s.act === 'undo') return this.#undo(r, w, s, words, task ?? null, last);
     if (s.act === 'rename') return this.#renaming(tasks, words, s, last.task);
     if (s.home === 'task') {
       // Whoever says which one it is may be wrong where the words fit several and name none.
@@ -440,6 +479,38 @@ export class Keep {
         },
       };
     return reply(whichRule(like, s.home));
+  }
+  /** The same look at the words as before a removal, whoever says that they take something back (R-529). */
+  #undo(
+    r: Reader,
+    w: Where,
+    s: Pick<Placed, 'sure'>,
+    words: string,
+    task: TaskJson | null,
+    last: Pick<Last, 'receipt' | 'replaced'>,
+  ): Doing | null {
+    const isNamed = task !== null && namesIt([task], words, task.name);
+    const says = s.sure ? 'yes' : saysUndo(words, task === null ? [] : titlesIn([task]));
+    if (says === 'no') return null;
+    if (last.replaced !== null && !isNamed) {
+      const wish: Wish = { do: 'undo_value', ...last.replaced };
+      return says === 'ask' ? { wish, asks: true } : { wish };
+    }
+    const doing = this.#undoing(r, w, task, last.receipt);
+    if (doing === null || !('wish' in doing) || s.sure) return doing;
+    const plain = spokenPlainly(words);
+    const isOther = task !== null && !isNamed && task.id !== last.receipt?.task;
+    const isEnough = !this.#endsTask(r, w, doing.wish) || OF_A_TASK.test(plain) || UNLEARNS.test(plain);
+    return says === 'ask' || isOther || !isEnough ? { ...doing, asks: true } : doing;
+  }
+  /** Whether nothing is left of a task once this is taken back. */
+  #endsTask(r: Reader, w: Pick<Where, 'bot'>, wish: Wish): boolean {
+    if (wish.do !== 'undo' || wish.task === undefined) return false;
+    const home = this.#p.home();
+    return (
+      taskOf(home.sides(r, wish.version).before, w.bot, wish.task) === null &&
+      taskOf(home.view(r), w.bot, wish.task) !== null
+    );
   }
   /** The last change of a task, or what was answered last. The card keeps which one, whatever comes after it. */
   #undoing(
@@ -516,7 +587,7 @@ export class Keep {
   #dropLine(t: Tx, w: Where, line: RuleLine): Reply {
     const info = this.#commit(t, w, 'edit', [withoutRuleLine(this.#p.home().view(t), w.bot, line)]);
     return {
-      text: `Done. This holds no more: "${bare(voiced(line.home === 'all_bots_rule' ? forAll(line.words) : line.words))}".`,
+      text: `Done. ${holdsNoMore(line)}`,
       home: line.home,
       receipt: { type: 'receipt', change: 'rule', version: info.changeId, lines: [] },
     };
@@ -666,6 +737,9 @@ export class Keep {
 
 /** A task that is gone is looked for among so many changes when nobody says which one took it away. */
 const GONE_AMONG = 50;
+const WHICH_WORK = 'Which one do you mean? Say in a few words what I should do, and when.';
+const holdsNoMore = (l: RuleLine): string =>
+  `This holds no more: "${bare(voiced(l.home === 'all_bots_rule' ? forAll(l.words) : l.words))}".`;
 const placeOf = ({ messageId, start, end }: Span): Span => ({ messageId, start, end });
 /** No two tasks of one space have one title, however the second came to it: by a name, an undo or a version of before. */
 function checkTitles(view: HomeView | null, bot: string, files: readonly HomeFile[]): void {

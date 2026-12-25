@@ -81,6 +81,11 @@ export function clauses(words: string, at: Span): Span[] {
   return out;
 }
 
+const OPENER =
+  /^(?:(?:hey|hi|hello|ok|okay|so|um+|uh+|well|yeah|please|listen|look|now|and|also|right|alright)[\s,.:]+|(?:(?:i|we)(?:'d like| would like| want| need) (?:you )?to(?: (?:learn|remember|know|teach you)(?: how to)?(?: (?:this|that|something(?: new)?|a (?:new )?task))?)?|(?:can|could|will|would) you|you should|let me teach you(?: something(?: new)?| this)?|(?:teach yourself|learn|remember|memori[sz]e|note|save)(?: (?:this|that|the following|something(?: new)?|a new task))?|(?:a )?new task|here(?:'s| is) (?:how|a new task|a task|the thing))(?![\p{L}'])[\s,.:;–—-]*)+/iu;
+/** How many letters of what was said only lead up to it: "hey I want you to", "Teach yourself this:". */
+export const openerOf = (words: string): number => OPENER.exec(words.replace(/[’‘]/gu, "'"))?.[0].length ?? 0;
+
 const RULE =
   /(?<!\p{L})(?:always|never|only|do not|don't|don’t|nothing|no more than|at most|at least|under|below|above|over|must|must not|without|leave out|skip|exclude|sort|rank|immer|nie|niemals|nur|höchstens|siempre|nunca|solo|toujours|jamais)(?!\p{L})/iu;
 export const isRule = (words: string): boolean => RULE.test(words);
@@ -95,7 +100,10 @@ export function leftOut(said: readonly Said[], whole: readonly Span[], used: rea
     return clauses(words, span).filter((at) => {
       const part = words.slice(at.start, at.end);
       if (TALK.test(spokenPlainly(part))) return false;
-      const all = [...part.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)].filter((m) => meant(m[0]).size > 0);
+      const opener = openerOf(part);
+      const all = [...part.matchAll(/[\p{L}\p{N}][\p{L}\p{N}'’.-]*/gu)].filter(
+        (m) => m.index >= opener && meant(m[0]).size > 0,
+      );
       const missing = all.filter((m) => {
         const start = at.start + m.index;
         return !used.some((u) => u.messageId === at.messageId && u.start <= start && start < u.end);

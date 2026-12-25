@@ -89,18 +89,28 @@ test('what a stop left open is worked after the next start: what is too long is 
 
 test('a question beside a teaching is answered, also when the first answer of the model is empty', async (t) => {
   let empty = true;
+  const answers = decidesBy(
+    (words) => (words.startsWith('Whenever') ? { as: 'task' } : null),
+    () => says('Porto is dry.'),
+  );
   const d = await teachDay(t, {
     writes,
-    chat: () => {
-      if (!empty) return says('Porto is dry.');
-      empty = false;
-      return says('');
+    chat: (seen) => {
+      if (empty) {
+        empty = false;
+        return says('');
+      }
+      // Once the teaching is written, what is left is the question.
+      return seen.blocks.at(-1)?.body.includes('tool_result') === true
+        ? says('Porto is dry.')
+        : answers(seen);
     },
   });
   const thread = await d.thread();
   assert.equal(await d.ask(thread, `${TRIP} How is the weather in Porto?`), 'succeeded');
   assert.equal(d.said(thread).text, 'Porto is dry.');
-  assert.equal(d.chats().length, 2);
+  // The empty one, the one that says what teaches, and the one that answers.
+  assert.equal(d.chats().length, 3);
   assert.ok(d.task('trip') !== null);
 });
 
