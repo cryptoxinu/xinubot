@@ -6966,6 +6966,8 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 19. **What lies in place is started also when the next step cannot be written down,** as on a full disk.
 20. **A way back ends by itself.** Its restore is over once the ledger has been gone through (`replayed`). The first backup of
     what came back is asked for apart from it, as a Mac without a backup disk never makes one. The next update is free at once.
+    Xinu Host never lets it stand still for a word at that Mac, as it does with a restore of a backup: it is tried again, and
+    its build is judged. While a backup is restored no build is judged or changed (BR-10).
 21. **One signature is enough for a way back.** The build before does not wait for a second one when the owner has signed the
     change of builds: that it runs is the proof that Xinu Host agreed.
 22. **What was purged during the trial may still stand in the newer data that goes aside,** when the newer build fell before the

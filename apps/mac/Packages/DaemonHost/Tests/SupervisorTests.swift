@@ -204,6 +204,30 @@ private final class Bench: Sendable {
     other.launcher.last.end(DaemonExit(code: nil))
   }
 
+  /// The builds are changed by another program, and that takes its time.
+  @Test func whileTheBuildsChangeNothingStartsItAndNoRestoreBegins() async throws {
+    let b = try Bench()
+    let supervisor = b.supervisor
+    await supervisor.start()
+    await b.reaches(.greeted)
+    let did = try await supervisor.whileHeld {
+      await supervisor.start()
+      let isRunning = await supervisor.isRunning
+      let restores = try await supervisor.whileStopped { Issue.record("a restore has begun") }
+      let changes = try await supervisor.whileHeld { Issue.record("two changes at once") }
+      #expect(!isRunning && !restores && !changes)
+    }
+    #expect(did && b.launcher.count == 1)
+    await supervisor.start()
+    await until { b.launcher.count == 2 }
+    await #expect(throws: HelperFailure.self) {
+      _ = try await supervisor.whileHeld { throw HelperFailure(.toolFailed, "no") }
+    }
+    await supervisor.start()
+    await until { b.launcher.count == 3 }
+    await supervisor.stop()
+  }
+
   @Test func aFallNowAndThenIsForgiven() async throws {
     let b = try Bench()
     let (launcher, clock) = (b.launcher, b.clock)

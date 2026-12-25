@@ -270,13 +270,88 @@ final class StubPlacer: Placing {
     #expect(placer.calls.withLock { $0.isEmpty })
   }
 
+  // MARK: A restore is no bad build (BR-10)
+
+  @Test func noBuildIsPutInPlaceInTheMiddleOfARestore() async throws {
+    let isUnderWay = Mutex(true)
+    let bench = try HostBench(
+      StubLauncher(), restore: .init(isUnderWay: { isUnderWay.withLock { $0 } }))
+    let (placer, left) = (StubPlacer(), Left())
+    let builds = builds(bench, placer, left)
+    let launcher = try #require(bench.launcher as? StubLauncher)
+    await bench.core.begin()
+    while launcher.count == 0 { await Task.yield() }
+    await finish(bench.clock) { await builds.make(.place(digest: "d")) }
+    #expect(placer.calls.withLock { $0.isEmpty })
+    try #require(left.count.withLock { $0 } == 0)
+    // The daemon that ended for it comes back.
+    while launcher.count < 2 { await Task.yield() }
+    isUnderWay.withLock { $0 = false }
+    await finish(bench.clock) { await builds.make(.place(digest: "d")) }
+    #expect(placer.calls.withLock { $0 } == ["place d"])
+    #expect(left.count.withLock { $0 } == 1)
+  }
+
+  @Test func aFallInTheMiddleOfARestoreIsNoFaultOfTheBuild() async throws {
+    let isUnderWay = Mutex(true)
+    let launcher = StubLauncher()
+    launcher.endsAtOnce.withLock { $0 = DaemonExit(code: 1) }
+    let bench = try HostBench(
+      launcher, table: launcher.table, restore: .init(isUnderWay: { isUnderWay.withLock { $0 } }))
+    let (placer, left) = (StubPlacer(), Left())
+    placer.now.withLock { $0 = Self.watched }
+    let builds = builds(bench, placer, left)
+    await bench.core.begin()
+    let task = Task { await builds.judge() }
+    let isLeft = { @Sendable in left.count.withLock { $0 } > 0 }
+    await finish(bench.clock) {
+      while launcher.rescues.withLock({ $0.filter { $0 }.count }) < 3, !isLeft() {
+        await Task.yield()
+      }
+    }
+    // Its time does not run out either: the one who counts it hears that it is there.
+    #expect(placer.calls.withLock { !$0.isEmpty && $0.allSatisfy { $0 == "alive 1.1.0" } })
+    #expect(!isLeft())
+    // Without a restore the same end is a fault.
+    isUnderWay.withLock { $0 = false }
+    await finish(bench.clock) { await task.value }
+    #expect(placer.calls.withLock { $0.last } == "failed 1.1.0 not_good")
+    #expect(isLeft())
+  }
+
+  @Test(arguments: [true, false])
+  func aBuildWhoseDaemonWaitsForTheOwnerIsNoBadBuild(isNew: Bool) async throws {
+    let launcher = StubLauncher()
+    let bench = try HostBench(launcher, restore: .init(beforeStart: { "The disk is full." }))
+    let (placer, left) = (StubPlacer(), Left())
+    placer.now.withLock {
+      $0 = isNew ? Self.watched : .init(.good, from: "1.0.0", to: "1.1.0", previous: "1.0.0")
+    }
+    let builds = builds(bench, placer, left)
+    await bench.core.begin()
+    let task = Task { await builds.judge() }
+    let (clock, began) = (bench.clock, bench.clock.now())
+    await finish(clock) {
+      while clock.now().timeIntervalSince(began) < 180 { await Task.yield() }
+    }
+    // Two silent minutes would end a new one.
+    let calls = placer.calls.withLock { $0 }
+    #expect(calls.isEmpty != isNew && calls.allSatisfy { $0 == "alive 1.1.0" })
+    #expect(left.count.withLock { $0 } == 0 && launcher.count == 0)
+    task.cancel()
+    await finish(clock) { await bench.core.end() }
+  }
+
   @Test func onlyADaemonThatFellTooOftenOrIsNotOursIsAFault() {
     let view = { (state: HostState) in HostView(state: state, status: nil, inputs: HealthInputs()) }
     for state in [HostState.down("x"), .notOurs] {
       #expect(BuildSwitch.verdict(view(state)) == .failed)
     }
-    for state in [HostState.starting, .retrying, .busy(.port), .silent, .stopped, .serving] {
+    for state in [
+      HostState.starting, .retrying, .busy(.port), .silent, .stopped, .serving, .restoring,
+    ] {
       #expect(BuildSwitch.verdict(view(state)) == .open)
     }
+    #expect(BuildSwitch.verdict(view(.waitsForOwner("x"))) == .alive)
   }
 }

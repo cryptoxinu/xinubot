@@ -54,22 +54,27 @@ public struct BuildSwitch: Sendable {
     self.leave = leave
   }
 
-  /// The daemon ends in order, then its files change, then this app ends: the other build is started from outside. When
-  /// nothing was changed the daemon comes back.
   public func make(_ change: UpdateDesk.Change) async {
-    await core.supervisor.stop()
-    // Its files do not change under a daemon that would not end.
-    guard await core.supervisor.condition == .stopped else { return }
-    do {
+    _ = await changes {
       switch change {
       case .place(let digest): try await placer.place(digest)
       case .back(let version): try await placer.back(to: version)
       case .again(let version): try await placer.again(version)
       }
-    } catch {
-      return await core.supervisor.start()
     }
-    await leave()
+  }
+
+  /// The daemon ends in order, then its files change, then this app ends: the other build is started from outside. When
+  /// nothing was changed the daemon comes back. Files do not change under a daemon that would not end, nor in the middle of
+  /// a restore, and no restore begins meanwhile.
+  private func changes(_ change: @Sendable () async throws -> Void) async -> Bool {
+    let isMade = try? await core.supervisor.whileHeld {
+      guard core.mayChangeBuild else { throw PlaceFault.running }
+      try await change()
+      await leave()
+    }
+    if isMade != true { await core.supervisor.start() }
+    return isMade == true
   }
 
   /// Xinu Host ends because somebody quits it: until it is there again no time counts against this build. One that nobody
@@ -90,6 +95,8 @@ public struct BuildSwitch: Sendable {
       }
     // It fell too often, or it is not what was signed.
     case .down, .notOurs: .failed
+    // A restore stands still, which says nothing about the build (BR-10).
+    case .waitsForOwner: .alive
     // The time runs elsewhere, and somebody else goes back when it is over.
     default: .open
     }
@@ -108,7 +115,9 @@ public struct BuildSwitch: Sendable {
         let isKept = now.state == .good && now.to == version && now.previous != nil
         guard isAwaited || isKept || now.state == .placing || now.state == .staged else { return }
         if isAwaited || isKept {
-          let verdict = Self.verdict(await core.look())
+          let view = await core.look()
+          // In a restore nothing that the daemon does counts against the build, and neither does the time.
+          let verdict = core.mayChangeBuild ? Self.verdict(view) : .alive
           quiet = verdict == .open ? quiet + Self.glance : 0
           switch verdict {
           case .good where isAwaited: try await placer.good(version)
@@ -151,12 +160,7 @@ public struct BuildSwitch: Sendable {
 
   /// This build ends for the other one. When nobody puts that in its place this one goes on, and is given longer each time.
   private func makesWay(after tries: Int) async -> Bool {
-    await core.supervisor.stop()
-    if (try? await placer.failed(version, .notGood)) != nil {
-      await leave()
-      return true
-    }
-    await core.supervisor.start()
+    if await changes({ try await placer.failed(version, .notGood) }) { return true }
     _ = try? await clock.sleep(
       seconds: min(Self.seldom * Double(1 << min(tries, 10)), Self.longest))
     return false
