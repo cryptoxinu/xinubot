@@ -198,7 +198,15 @@ export class UpdateMac {
       'system.update.order': on('order', ({ authority, release }) =>
         this.desk.order(authority as unknown as OwnerSigned, release as unknown as ReleaseEntry),
       ),
-      'system.update.verify': on('verify', ({ digest }) => this.desk.verify(digest as string)),
+      'system.update.verify': on('verify', ({ digest }) => {
+        const to = this.desk.verify(digest as string);
+        // From now on it speaks of this update, and no more of how the last one ended.
+        const previous = this.previous?.version;
+        this.#sees({
+          ...{ state: 'staged', from: this.placed.version, to },
+          ...(previous === undefined ? {} : { previous }),
+        });
+      }),
       'system.update.install': on('install', ({ digest }) => {
         const to = this.desk.install(digest as string);
         this.#next = () => {

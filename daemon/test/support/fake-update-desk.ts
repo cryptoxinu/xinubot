@@ -82,13 +82,15 @@ export class FakeUpdateDesk {
     if (!isVersion(r.minMacos) || isNewer(r.minMacos, macos)) throw new DeskRefusal('macos_old');
     this.#ordered = { release: r, until: now() + ORDER_MS, keyId: authority.keyId };
   }
-  verify(digest: string): void {
+  /** The version that lies ready now. */
+  verify(digest: string): string {
     this.#isReady = false;
-    const { sha256 } = this.#order(digest);
+    const { sha256, version } = this.#order(digest);
     const file = join(this.#p.staging, sha256);
     const found = existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null;
     if (found !== sha256) throw new DeskRefusal('wrong_digest');
     this.#isReady = true;
+    return version;
   }
   /** The version that goes to its place now. */
   install(digest: string): string {
