@@ -160,7 +160,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ['1/2', '2/2']
+        part: ['1/3', '2/3', '3/3']
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -170,6 +170,7 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
       # Every class of tests is in one of the parts; `tools/test/phone` makes sure of it.
+      # The simulator is not started ahead: beside it the build took 17 minutes instead of 3 (Dec 25).
       - run: |
           only="$(node tools/src/phone-tests.ts "$PART")"
           # shellcheck disable=SC2086
