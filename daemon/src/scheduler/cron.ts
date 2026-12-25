@@ -147,17 +147,26 @@ function* onDate(c: Cron, date: Temporal.PlainDate, zone: string): Generator<Due
   for (const [i, due] of found.entries()) if (due.at !== found[i - 1]?.at) yield due;
 }
 
-/** The first firing after `after`. Null for a schedule that never comes, such as the 31st of February. */
-export function nextCron(expr: string, zone: string, after: number): Due | null {
+/** Every firing after `after`, in one go. It ends for a schedule that never comes, such as the 31st of February. */
+export function* cronAfter(expr: string, zone: string, after: number): Generator<Due> {
   const c = parseCron(expr);
+  let last = after;
   let date = Temporal.Instant.fromEpochMilliseconds(after).toZonedDateTimeISO(zone).toPlainDate();
   // A zone that leaves out a whole day moves that day's times to the next.
   date = date.subtract({ days: 1 });
-  for (let n = 0; n < LONGEST_SEARCH; n++, date = date.add({ days: 1 })) {
+  for (let without = 0; without < LONGEST_SEARCH; without++, date = date.add({ days: 1 })) {
     if (!isOn(c, date)) continue;
-    for (const due of onDate(c, date, zone)) if (due.at > after) return due;
+    for (const due of onDate(c, date, zone)) {
+      if (due.at <= last) continue;
+      last = due.at;
+      without = 0;
+      yield due;
+    }
   }
-  return null;
+}
+export function nextCron(expr: string, zone: string, after: number): Due | null {
+  const [first] = cronAfter(expr, zone, after);
+  return first ?? null;
 }
 
 /** When that time on the clock comes in this zone, for a firing that has waited while its owner travelled. */

@@ -60,6 +60,23 @@ test('missed.rules: no more than a hundred rows, however long the Mac was off', 
   assert.ok(found.folded.length <= 100);
 });
 
+test('missed.rules: a long time away is gone through in one go, not once more for each firing', () => {
+  const trigger = every('*/5 * * * *', 'Europe/Berlin');
+  // Over the night in which an hour comes twice.
+  const first = firstOf(trigger, 'UTC', at('2027-10-30T12:00:00Z'));
+  const steps: Firing[] = [first];
+  for (let n = 0; n < 99; n++) steps.push(firstOf(trigger, 'UTC', steps.at(-1)?.at ?? 0));
+  const soon = decide(automation({ trigger, missed: 'run_once' }), first, 'UTC', steps.at(-1)?.at ?? 0);
+  assert.deepEqual([...soon.folded, soon.run], steps);
+
+  const began = performance.now();
+  const late = decide(automation({ trigger, missed: 'run_once' }), first, 'UTC', first.at + 39 * 24 * HOUR);
+  const took = performance.now() - began;
+  assert.equal(late.run?.at, first.at + 39 * 24 * HOUR);
+  // It took seconds when each step looked at its whole day again, with the store held all the while.
+  assert.ok(took < 500, `${took} ms`);
+});
+
 test('tz.owner: once for each local day, however the owner travels', () => {
   const trigger = every('0 9 * * *', 'owner');
   const zones = [

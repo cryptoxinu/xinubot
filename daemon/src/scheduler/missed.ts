@@ -1,5 +1,5 @@
 import { type Automation, type TimeTrigger, followsOwner } from './automation.ts';
-import { hasFixedHours, nextCron, wallAt } from './cron.ts';
+import { cronAfter, hasFixedHours, wallAt } from './cron.ts';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -25,31 +25,39 @@ export const zoneOf = (t: TimeTrigger, owner: string): string =>
   t.kind === 'cron' && t.tz !== 'owner' ? t.tz : owner;
 
 /**
- * The first firing after `after`. One with fixed hours in the owner's zone is named by its time on the clock, and none
+ * Every firing after `after`, in one go. One with fixed hours in the owner's zone is named by its time on the clock, and none
  * that is not later than `last` comes again, however the owner travels (rule 12).
  */
+function* firingsAfter(
+  t: TimeTrigger,
+  owner: string,
+  after: number,
+  last: string | null = null,
+): Generator<Firing> {
+  const zone = zoneOf(t, owner);
+  if (t.kind === 'once') {
+    const { wall } = t;
+    const due = wall === undefined ? t.at : wallAt(wall, owner);
+    const is = { at: due, key: wall === undefined ? `t:${due}` : `l:${wall}`, zone };
+    if (due > after && is.key !== last) yield is;
+    return;
+  }
+  const named = t.tz === 'owner' && hasFixedHours(t.expr);
+  let before = named ? wallOf(last) : null;
+  for (const due of cronAfter(t.expr, zone, after)) {
+    if (before !== null && due.wall <= before) continue;
+    if (named) before = due.wall;
+    yield { at: due.at, key: named ? `l:${due.wall}` : `t:${due.at}`, zone };
+  }
+}
 export function nextFiring(
   t: TimeTrigger,
   owner: string,
   after: number,
   last: string | null = null,
 ): Firing | null {
-  const zone = zoneOf(t, owner);
-  if (t.kind === 'once') {
-    const { wall } = t;
-    const due = wall === undefined ? t.at : wallAt(wall, owner);
-    const is = { at: due, key: wall === undefined ? `t:${due}` : `l:${wall}`, zone };
-    return due > after && is.key !== last ? is : null;
-  }
-  const named = t.tz === 'owner' && hasFixedHours(t.expr);
-  const before = named ? wallOf(last) : null;
-  for (let from = after; ;) {
-    const due = nextCron(t.expr, zone, from);
-    if (due === null) return null;
-    if (before === null || due.wall > before)
-      return { at: due.at, key: named ? `l:${due.wall}` : `t:${due.at}`, zone };
-    from = due.at;
-  }
+  const [first] = firingsAfter(t, owner, after, last);
+  return first ?? null;
 }
 
 /** The owner is in another zone: a time on the clock stays that time, and may be over there already. */
@@ -88,16 +96,16 @@ function windowOf(a: Automation, newest: Firing, after: Firing | null): number {
 export function decide(a: Automation, first: Firing, owner: string, now: number): Missed {
   const t = a.trigger as TimeTrigger;
   const due: Firing[] = [first];
-  let next: Firing | null;
-  let from = first;
-  for (;;) {
-    // After a very long time only what may still count is gone through.
-    const jump = now - from.at > 40 * DAY ? now - 2 * DAY : from.at;
-    next = nextFiring(t, owner, Math.max(from.at, jump), from.key);
-    if (next === null || next.at > now) break;
-    due.push(next);
+  let next: Firing | null = null;
+  // After a very long time only what may still count is gone through.
+  const from = now - first.at > 40 * DAY ? now - 2 * DAY : first.at;
+  for (const f of firingsAfter(t, owner, from, first.key)) {
+    if (f.at > now) {
+      next = f;
+      break;
+    }
+    due.push(f);
     if (due.length > MOST_ROWS) due.shift();
-    from = next;
   }
   const newest = due.at(-1) ?? first;
   const older = due.slice(0, -1);
