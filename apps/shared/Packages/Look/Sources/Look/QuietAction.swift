@@ -39,7 +39,7 @@ public struct QuietAction: View {
     }
   }
 
-  private let words: Text
+  private var words: Text
   private let before: String?
   private let leadsOn: Bool
   private let kind: WordKind
@@ -53,6 +53,14 @@ public struct QuietAction: View {
     kind = act == .stop ? .danger : .ink
     self.id = id
     self.action = action
+  }
+
+  /// One of them with words of its own: "Add a sign-in".
+  public init(
+    _ act: Act, words: LocalizedStringResource, id: String, action: @escaping () -> Void
+  ) {
+    self.init(act, id: id, action: action)
+    self.words = Text(words)
   }
 
   /// One that leads somewhere, named after the place: "All 14 rows", "Sources".

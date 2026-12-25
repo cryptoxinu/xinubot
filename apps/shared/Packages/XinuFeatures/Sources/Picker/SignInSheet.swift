@@ -1,0 +1,264 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSync
+
+/// The one sheet of a sign-in. It is as high as what it says.
+struct SignInSheet: View {
+  @State private var flow: SignInFlow
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var scenePhase
+
+  init(_ flow: SignInFlow) { _flow = State(initialValue: flow) }
+
+  var body: some View {
+    let parts = SignInParts(flow: flow)
+    AskSheet {
+      parts.words
+      if let problem = flow.problem {
+        Say(problem, font: Letters.second, colour: Tint.danger)
+          .accessibilityIdentifier("sign_in.problem")
+      }
+    } buttons: {
+      parts.buttons
+    }
+    .disabled(flow.isBusy)
+    .task(id: flow.isLive) { await flow.follow() }
+    .onChange(of: scenePhase) { if scenePhase == .background { flow.drop() } }
+    .onChange(of: flow.isDone) { _, isDone in if isDone { dismiss() } }
+    .onDisappear { flow.closed() }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("sign_in.sheet")
+  }
+}
+
+/// What stands in the sheet and what stands at its foot. A picture of it needs no sheet.
+@MainActor
+struct SignInParts {
+  @Bindable var flow: SignInFlow
+
+  init(flow: SignInFlow) { _flow = Bindable(flow) }
+
+  @ViewBuilder var words: some View {
+    if let signIn = flow.signIn {
+      switch flow.page {
+      case .start: standing(signIn)
+      case .key:
+        head(signIn)
+        KeyField(flow: flow) { await flow.handOver() }
+      case .allow: allowing(signIn)
+      case .removal:
+        VaultFace(service: signIn.vendorName)
+        HeroWords(
+          title: Text(verbatim: "Take \(signIn.label) away?").exactly(),
+          line: Text(verbatim: PickerWords.removal(signIn)).exactly())
+      case .aside:
+        head(signIn)
+        Say(
+          "Your Mac has the key and keeps it aside until you have said there that this \(Compat.deviceWord) is yours.",
+          colour: Tint.ink)
+      }
+    } else if let door = flow.door {
+      opening(door)
+    } else {
+      Avatar(.app, state: flow.model.problem == nil ? .working : .asleep, size: Size.Avatar.sheet)
+      Say(flow.model.problem ?? "One moment", colour: Tint.ink)
+    }
+  }
+
+  @ViewBuilder var buttons: some View {
+    if let signIn = flow.signIn {
+      switch flow.page {
+      case .start: acts(signIn)
+      case .key:
+        handOver { await flow.handOver() }
+        WordButton("Back", id: "sign_in.back") { flow.show(.start) }
+      case .allow:
+        BigPill("Let them use it", id: "sign_in.allow") { await flow.allow() }
+          .disabled(!flow.canAllow)
+        WordButton("Not now", id: "sign_in.not_now") { flow.close() }
+      case .removal:
+        BigPill("Take it away", .danger, id: "sign_in.remove_now") { await flow.remove() }
+          .disabled(!flow.isLive)
+        BigPill("Keep", .pale, id: "sign_in.keep") { flow.show(.start) }
+      case .aside: BigPill("OK", id: "sign_in.ok") { flow.close() }
+      }
+    } else if let door = flow.door {
+      if door.asks.contains(.plan) {
+        BigPill("Sign in", id: "sign_in.open") { await flow.open() }.disabled(!flow.canOpen)
+      } else {
+        handOver { await flow.open() }.disabled(!flow.canOpen)
+      }
+    }
+  }
+
+  private func handOver(_ action: @escaping () async -> Void) -> some View {
+    let words = flow.hasKey ? "Hand it to my Mac" : "Try this address"
+    return BigPill(words, id: "sign_in.hand_over", action: action)
+      .disabled(!flow.isLive)
+  }
+
+  @ViewBuilder private func head(_ signIn: ModelSignIn) -> some View {
+    VaultFace(service: signIn.vendorName)
+    HeroWords(
+      title: Text(verbatim: signIn.label).exactly(), line: Text(verbatim: signIn.text).exactly())
+  }
+
+  // MARK: A new one
+
+  @ViewBuilder private func opening(_ door: ModelDoor) -> some View {
+    VaultFace(service: door.name)
+    HeroWords(title: Text(verbatim: door.name).exactly(), line: nil)
+    if door.asks.contains(.plan) {
+      Say(
+        "You sign in at the company itself, and your Mac never sees your password. The plan answers when you write. Timers and routines use another way."
+      )
+    }
+    if door.asks.contains(.name) {
+      TextField("What you call it", text: $flow.name).entryLook()
+        .accessibilityIdentifier("sign_in.name")
+    }
+    if door.asks.contains(.address) {
+      TextField("Its address, with https", text: $flow.address).plainEntry().entryLook()
+        .accessibilityIdentifier("sign_in.address")
+    }
+    if door.asks.contains(.key) {
+      if flow.hasKey { KeyField(flow: flow) { await flow.open() } }
+      if flow.mayHaveNoKey {
+        AnswerRow(Text("It asks for no key"), isPicked: !flow.hasKey, id: "sign_in.no_key") {
+          flow.hasKey.toggle()
+        }
+      }
+    }
+  }
+
+  // MARK: One that is there
+
+  @ViewBuilder private func standing(_ signIn: ModelSignIn) -> some View {
+    head(signIn)
+    if signIn.state == .waiting, let code = signIn.userCode ?? signIn.command {
+      Say(
+        signIn.userCode == nil
+          ? "Type this in the Terminal of your Mac:" : "Type this code on the page that opens:")
+      Text(verbatim: code).font(Letters.address).foregroundStyle(Tint.ink)
+        .textSelection(.enabled).privacySensitive()
+        .accessibilityLabel(Text(verbatim: code.map(String.init).joined(separator: " ")))
+        .accessibilityIdentifier("sign_in.code")
+      QuietAction(.copy, id: "sign_in.copy") { Compat.copy(code) }
+    }
+    let facts = facts(signIn)
+    if !facts.isEmpty {
+      Facts {
+        ForEach(facts, id: \.name) { fact in
+          FactRow(Text(verbatim: fact.name)) { Text(verbatim: fact.value).exactly() }
+        }
+      }
+    }
+    if signIn.paid == .plan, signIn.state == .works || signIn.state == .limit {
+      Say("Answers when you write. Timers and routines use another way.", font: Letters.second)
+    }
+  }
+
+  private struct Fact {
+    let name: String
+    let value: String
+  }
+  private func facts(_ signIn: ModelSignIn) -> [Fact] {
+    let spaces = (signIn.spaces ?? []).map { Words.space($0) }
+    let isUsed = signIn.state == .works || signIn.state == .limit || signIn.state == .paused
+    return [
+      signIn.email.map { Fact(name: "Account", value: $0) },
+      signIn.plan.map { Fact(name: "Plan", value: $0) },
+      signIn.models.map { Fact(name: "Models", value: "\($0)") },
+      isUsed
+        ? Fact(name: "For", value: spaces.isEmpty ? "Nobody yet" : spaces.joined(separator: ", "))
+        : nil,
+      signIn.usedBy?.isEmpty == false
+        ? Fact(name: "Chosen by", value: (signIn.usedBy ?? []).joined(separator: ", ")) : nil,
+    ].compactMap(\.self)
+  }
+
+  @ViewBuilder private func acts(_ signIn: ModelSignIn) -> some View {
+    let isPlan = signIn.paid == .plan
+    Group {
+      switch signIn.state {
+      case .waiting:
+        if signIn.verificationUrl != nil {
+          BigPill("Open the page", id: "sign_in.browse") { await flow.browse() }
+        }
+        BigPill("Give up", .pale, id: "sign_in.give_up") { await flow.giveUp() }
+      case .signedOut: BigPill("Sign in", id: "sign_in.start") { await flow.start() }
+      case .lost where isPlan:
+        BigPill("Sign in again", id: "sign_in.start") { await flow.start() }
+      case .failed where isPlan:
+        BigPill("Try again", id: "sign_in.start") { await flow.start() }
+      case .needsKey, .lost:
+        BigPill("Paste the key", id: "sign_in.key") { flow.show(.key) }
+      case .works, .limit:
+        if signIn.spaces?.isEmpty == false {
+          BigPill("Change what may use it", .pale, id: "sign_in.change") { flow.show(.allow) }
+        } else {
+          BigPill("Let your bots use it", id: "sign_in.change") { flow.show(.allow) }
+        }
+        if signIn.keyName != nil {
+          BigPill("Another key", .pale, id: "sign_in.key") { flow.show(.key) }
+        }
+      case .failed, .gettingReady, .paused, .unknown: EmptyView()
+      }
+    }
+    .disabled(!flow.isLive)
+    WordButton("Take this sign-in away", .danger, id: "sign_in.remove") { flow.show(.removal) }
+  }
+
+  // MARK: What may use it
+
+  @ViewBuilder private func allowing(_ signIn: ModelSignIn) -> some View {
+    VaultFace(service: signIn.vendorName)
+    HeroWords(
+      title: Text("Who may use it?"),
+      line: signIn.models.map { Text(verbatim: PickerWords.opens($0)) })
+    Sentence(alignment: .center) {
+      ForEach(SignInFlow.allSpaces, id: \.self) { space in
+        PartPill(
+          name: Words.space(space), isOn: flow.spaces.contains(space), id: "sign_in.space.\(space)"
+        ) { if flow.spaces.remove(space) == nil { flow.spaces.insert(space) } }
+      }
+    }
+    VStack(alignment: .leading, spacing: 0) {
+      AnswerRow(
+        Text(verbatim: trainingAsk(signIn)).exactly(),
+        line: (signIn.trainingWhere ?? withoutYes(signIn)).map { Text(verbatim: $0).exactly() },
+        isPicked: flow.doesNotTrain, id: "sign_in.trains"
+      ) { flow.doesNotTrain.toggle() }
+      if let ask = signIn.extraUseAsk {
+        AnswerRow(Text(verbatim: ask).exactly(), isPicked: flow.hasNoExtraUse, id: "sign_in.extra")
+        { flow.hasNoExtraUse.toggle() }
+      }
+    }
+    Say(
+      "You sign once for every model of it, those of later too. The dearest ones, and any without a price, ask again.",
+      font: Letters.second)
+  }
+
+  private func trainingAsk(_ signIn: ModelSignIn) -> String {
+    signIn.trainingAsk ?? "\(signIn.vendorName) does not train on what I send"
+  }
+  /// A plan answers nothing at all without it.
+  private func withoutYes(_ signIn: ModelSignIn) -> String? {
+    signIn.paid == .plan ? nil : "Without this your bots send it only what is public."
+  }
+}
+
+/// The key goes from here to the Mac and stays nowhere on this device.
+private struct KeyField: View {
+  @Bindable var flow: SignInFlow
+  let send: () async -> Void
+
+  var body: some View {
+    SecureField(text: $flow.key, prompt: Text("Paste the key here")) { Text("Key") }
+      .plainEntry().entryLook().privacySensitive()
+      .onSubmit { Task { await send() } }
+      .accessibilityIdentifier("sign_in.secret")
+  }
+}

@@ -1,0 +1,448 @@
+#if DEBUG
+  import Foundation
+  import Synchronization
+  import XinuFeatures
+  import XinuProtocol
+  import XinuSigning
+  import XinuSync
+
+  /// The routes of the picker, of Automatic and of the sign-ins, as the daemon answers them, with invented accounts. It
+  /// stands before the other stand-ins and leaves them what is not its own.
+  public final class DemoModels: Sendable {
+    public struct State: Sendable {
+      public var signIns: [ModelSignIn] = DemoModels.signIns
+      public var groups: [PickerGroup] = DemoModels.groups
+      public var automatic = DemoModels.automatic
+      public var now = "Automatic takes Sonnet 5.6 for an ordinary question."
+      /// What is chosen at each place, by the words of its query. Without one it is Automatic.
+      public var chosen: [String: ModelRef] = [:]
+      public var lines: [JSONValue] = DemoModels.lines
+      /// The look at everyone that counts. Another one makes the next yes a conflict.
+      public var look = 1
+      /// The key that every company takes.
+      public var key = "good-key"
+      /// The Mac keeps a key aside.
+      public var keepsAside = false
+      /// So many looks at a sign-in that waits, and then somebody has signed in.
+      public var looksUntilSignedIn = 1
+      /// What was put down for a signature, by its id.
+      public fileprivate(set) var asked: [String: ModelAllowRequest] = [:]
+      public fileprivate(set) var changes: [String: String] = [:]
+      public fileprivate(set) var secrets: [String: String] = [:]
+      fileprivate var before: [String: ModelRef?] = [:]
+      fileprivate var answered: [String: Data] = [:]
+      fileprivate var count = 0
+
+      fileprivate mutating func next() -> Int {
+        count += 1
+        return count
+      }
+    }
+
+    private let state = Mutex(State())
+    private let connections: DemoConnections
+
+    public init(_ connections: DemoConnections) { self.connections = connections }
+
+    public func install(at daemon: FakeDaemon) async {
+      await daemon.turn { daemon in
+        let others = daemon.beside
+        daemon.beside = { try self.answer($0, $1, $2) ?? others?($0, $1, $2) }
+      }
+    }
+
+    @discardableResult public func turn<Value: Sendable>(
+      _ change: @Sendable (inout State) -> Value
+    ) -> Value { state.withLock { change(&$0) } }
+
+    /// The states that the design has pictures of.
+    public func fill(_ scene: String) {
+      turn { state in
+        switch scene {
+        case "models_none":
+          (state.signIns, state.groups) = ([], [])
+          state.automatic.families = []
+          state.automatic.words = "There is no model yet that it may take here."
+          state.now = "No model is signed in yet."
+        case "models_out": Self.takeOut(&state)
+        case "models_careful":
+          (state.automatic.isCareful, state.now) = (
+            true, "Haiku 5.5, because today’s spending has reached $6.00."
+          )
+        default: break
+        }
+      }
+    }
+
+    /// The strongest is at its limit, and the plan has lost its sign-in.
+    private static func takeOut(_ state: inout State) {
+      state.now = "Sonnet 5.6, because Opus 5.6 is at its limit until 18:00."
+      state.groups[0].models[1].not = PickerModelNot(text: "At its limit until 18:00")
+      state.groups[1].models[0].not = PickerModelNot(
+        text: "Needs you to sign in again", help: .signIn)
+      state.signIns[1].state = .lost
+      state.signIns[1].text = "Signed out yesterday at 21:40. Sign in again"
+    }
+
+    // MARK: The routes
+
+    private struct Empty: Encodable, Sendable {}
+
+    private func answer(_ method: String, _ path: String, _ body: JSONObject) throws -> Data? {
+      let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
+      let words = parts[0].split(separator: "/").map(String.init)
+      let isSecret = words.first == "secrets" && words.last?.hasPrefix("provider.") == true
+      guard words.first == "models" || isSecret else { return nil }
+      let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))?.queryItems
+      let text = { (name: String) -> String? in
+        if case .string(let text)? = body[name] { text } else { nil }
+      }
+      let op = method == "GET" ? nil : text("clientOpId")
+      if let before = op.flatMap({ op in turn { $0.answered[op] } }) { return before }
+      settleSigned()
+      let result: (any Encodable & Sendable)? = try state.withLock { state in
+        switch (method, words.dropFirst().joined(separator: "/"), words.count) {
+        case ("GET", "picker", _):
+          return Self.picker(state, scope: query?.first { $0.name == "scope" }?.value ?? "")
+        case ("GET", "doors", _):
+          Self.lookAgain(&state)
+          return ModelDoorsAnswer(signIns: state.signIns, doors: Self.doors)
+        case ("POST", "choice", _): return try Self.choose(&state, body, at: text("scope") ?? "")
+        case ("POST", "everyone/preview", _):
+          return Self.preview(state, keepsOwn: body["keepPerBot"] != .bool(false), body)
+        case ("POST", "everyone/apply", _):
+          guard text("digest") == Self.digest(state.look) else { throw Refusal(.conflict) }
+          return JSONValue.object(["changeId": .string(text("id") ?? "")])
+        case ("POST", "everyone/undo", _):
+          if let id = text("id"), let place = state.changes.removeValue(forKey: id) {
+            state.chosen[place] = state.before.removeValue(forKey: id) ?? nil
+          }
+          return JSONValue.object(["left": .array([])])
+        case ("POST", "automatic", _): return try Self.bound(&state, body)
+        case ("POST", "allow", _): return try self.ask(&state, body)
+        case ("POST", _, 3) where words[1] == "doors":
+          return ModelSignInAnswer(signIn: try Self.open(&state, words[2], text))
+        case ("POST", _, 3) where words[1] == "sign-ins":
+          return ModelSignInAnswer(signIn: try Self.act(&state, words[2], text("act") ?? ""))
+        case ("DELETE", _, 3) where words[1] == "sign-ins":
+          state.signIns.removeAll { $0.id == words[2] }
+          return Empty()
+        case ("POST", _, 2) where isSecret:
+          state.secrets[words[1]] = text("value")
+          return JSONValue.object(state.keepsAside ? ["waits": .bool(true)] : [:])
+        default: return nil
+        }
+      }
+      guard let result else { return nil }
+      let answer = try JSONEncoder().encode(result)
+      if let op { turn { $0.answered[op] = answer } }
+      return answer
+    }
+
+    // MARK: The picker
+
+    private static func picker(_ state: State, scope: String) -> ModelPickerAnswer {
+      var (groups, automatic) = (state.groups, state.automatic)
+      let chosen = state.chosen[scope]
+      automatic.isChosen = chosen == nil
+      guard let chosen else {
+        return ModelPickerAnswer(
+          now: state.now, space: "personal", automatic: automatic, groups: groups)
+      }
+      var name = chosen.model
+      for group in groups.indices {
+        for at in groups[group].models.indices {
+          let isIt = groups[group].models[at].ref == chosen
+          groups[group].models[at].isChosen = isIt
+          groups[group].models[at].answersNow = isIt
+          if isIt { name = groups[group].models[at].name }
+        }
+      }
+      return ModelPickerAnswer(
+        now: "\(name), because you chose it here.", space: "personal", automatic: automatic,
+        groups: groups)
+    }
+
+    private static func choose(_ state: inout State, _ body: JSONObject, at place: String) throws
+      -> JSONValue
+    {
+      guard place != "everyone", case .object(let choice)? = body["choice"],
+        case .array(let refs)? = choice["refs"]
+      else { throw Refusal(.invalidArgument) }
+      let id = "chg_\(state.next())"
+      (state.changes[id], state.before[id]) = (place, .some(state.chosen[place]))
+      state.chosen[place] = try refs.first.map {
+        try JSONDecoder().decode(ModelRef.self, from: JSONEncoder().encode($0))
+      }
+      return .object(["choice": .object(choice), "changeId": .string(id)])
+    }
+
+    private static func digest(_ look: Int) -> String { sha256Hex("look \(look)") }
+
+    private static func preview(_ state: State, keepsOwn: Bool, _ body: JSONObject) -> JSONValue {
+      let lines = state.lines.map { line -> JSONValue in
+        guard !keepsOwn, case .object(var fields) = line, fields["keeps"] != nil else {
+          return line
+        }
+        fields["keeps"] = nil
+        return .object(fields)
+      }
+      return .object([
+        "id": .string("chg_everyone_\(state.look)"), "digest": .string(digest(state.look)),
+        "lines": .array(lines), "talks": .integer(3),
+      ])
+    }
+
+    private static func bound(_ state: inout State, _ body: JSONObject) throws -> AutomaticState {
+      let ids = { (name: String) -> [String] in
+        guard case .array(let all)? = body[name] else { return [] }
+        return all.compactMap { if case .string(let id) = $0 { id } else { nil } }
+      }
+      for at in state.automatic.families.indices {
+        let family = state.automatic.families[at]
+        if ids("off").contains(family.id) { state.automatic.families[at].isOn = false }
+        if ids("on").contains(family.id) {
+          guard !family.needsSignature else { throw Refusal(.needsApproval) }
+          state.automatic.families[at].isOn = true
+        }
+      }
+      if let first = body["askFirst"] {
+        if case .string(let vendor) = first {
+          state.automatic.askFirst = vendor
+        } else {
+          state.automatic.askFirst = nil
+        }
+      }
+      if let from = body["carefulFromMicro"] {
+        if case .integer(let micro) = from {
+          (state.automatic.carefulFromMicro, state.automatic.carefulIsPreset) = (Int(micro), false)
+        } else {
+          (state.automatic.carefulFromMicro, state.automatic.carefulIsPreset) = (6_000_000, true)
+        }
+      }
+      if case .bool(let isOn)? = body["strongToday"] {
+        (state.automatic.strongToday, state.automatic.isCareful) = (isOn, !isOn)
+      }
+      return state.automatic
+    }
+
+    // MARK: The signature
+
+    /// The text that is signed stands with those of the connections, as there is one policy.
+    private func ask(_ state: inout State, _ body: JSONObject) throws -> ModelAllowAnswer {
+      var body = body
+      if body["clientOpId"] == nil { body["clientOpId"] = .string("op") }
+      let asked = try JSONDecoder().decode(
+        ModelAllowRequest.self, from: JSONEncoder().encode(body))
+      guard let signIn = state.signIns.first(where: { $0.id == asked.profile }) else {
+        throw Refusal(.notFound)
+      }
+      let id = "prp_models_\(state.next())"
+      let what =
+        asked.every == true
+        ? "every model of \(signIn.vendorName) through this sign-in"
+        : (asked.models ?? []).joined(separator: " and ")
+      let diff = asked.spaces.map { "+ \($0) may use \(what)" }.joined(separator: "\n")
+      let change = PolicyNow.Change(
+        pendingId: id, diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
+      connections.turn { $0.rules.pending.append(change) }
+      state.asked[id] = asked
+      return ModelAllowAnswer(pendingId: id)
+    }
+
+    /// What waits no longer was signed.
+    private func settleSigned() {
+      let waiting = Set(connections.turn { $0.rules.pending.map(\.pendingId) })
+      turn { state in
+        for (id, asked) in state.asked where !waiting.contains(id) {
+          state.asked[id] = nil
+          if asked.every == true,
+            let at = state.signIns.firstIndex(where: { $0.id == asked.profile })
+          {
+            state.signIns[at].spaces = asked.spaces
+          }
+          for at in state.automatic.families.indices
+          where asked.models?.contains(state.automatic.families[at].ref?.model ?? "") == true {
+            state.automatic.families[at].needsSignature = false
+            state.automatic.families[at].isOn = true
+          }
+        }
+      }
+    }
+
+    // MARK: The sign-ins
+
+    private static func open(
+      _ state: inout State, _ door: String, _ text: (String) -> String?
+    ) throws -> ModelSignIn {
+      guard let door = doors.first(where: { $0.id == door }) else { throw Refusal(.notFound) }
+      if let address = text("address"), !address.hasPrefix("https://") {
+        throw Refusal(.invalidArgument, "an address begins with https")
+      }
+      let id = "acc_model_\(state.next())"
+      let isPlan = door.asks.contains(.plan)
+      let company = door.name.split(separator: " ").first.map(String.init) ?? door.name
+      var made = ModelSignIn(
+        id: id, label: text("label") ?? door.name, vendor: company.lowercased(),
+        vendorName: text("label") ?? company, paid: isPlan ? .plan : .use,
+        state: isPlan ? .signedOut : .needsKey,
+        text: isPlan ? "Nobody is signed in" : "Waits for its key", spaces: [])
+      if isPlan {
+        made.trainingAsk = "Is training on your content switched off in that account?"
+        made.trainingWhere = "In the app of the company: Settings, then Data controls."
+        made.extraUseAsk = "Is paid extra use switched off in that account?"
+      } else {
+        made.keyName = "provider.\(company.lowercased()).\(id)"
+      }
+      state.signIns.append(made)
+      return made
+    }
+
+    /// The daemon asks again with a key that came since, and the program of a plan says when somebody has signed in.
+    private static func lookAgain(_ state: inout State) {
+      for at in state.signIns.indices {
+        let signIn = state.signIns[at]
+        if let name = signIn.keyName, let key = state.secrets.removeValue(forKey: name) {
+          let isGood = key == state.key
+          state.signIns[at].state = isGood ? .works : .lost
+          state.signIns[at].text = isGood ? "Works" : "The key was refused. Hand over another one"
+          state.signIns[at].models = isGood ? 6 : nil
+        }
+        guard signIn.state == .waiting else { continue }
+        if state.looksUntilSignedIn > 0 {
+          state.looksUntilSignedIn -= 1
+        } else {
+          (state.signIns[at].state, state.signIns[at].text) = (.works, "Signed in. 100 % left")
+          (state.signIns[at].userCode, state.signIns[at].verificationUrl) = (nil, nil)
+          (state.signIns[at].email, state.signIns[at].plan) = ("s•••@example.com", "Plus")
+          state.signIns[at].models = 4
+        }
+      }
+    }
+
+    private static func act(_ state: inout State, _ id: String, _ act: String) throws -> ModelSignIn
+    {
+      guard let at = state.signIns.firstIndex(where: { $0.id == id }) else {
+        throw Refusal(.notFound)
+      }
+      if act == "start" {
+        (state.signIns[at].state, state.signIns[at].text) = (.waiting, "Waits for you to sign in")
+        state.signIns[at].userCode = "WXYZ-1234"
+        state.signIns[at].verificationUrl = "https://signin.example.com/device"
+      } else {
+        (state.signIns[at].state, state.signIns[at].text) = (.signedOut, "Nobody is signed in")
+        (state.signIns[at].userCode, state.signIns[at].verificationUrl) = (nil, nil)
+      }
+      return state.signIns[at]
+    }
+
+    // MARK: What there is
+
+    public static let doors = [
+      ModelDoor(id: "claude-plan", name: "Claude plan", asks: [.plan]),
+      ModelDoor(id: "claude-key", name: "Claude key", asks: [.key]),
+      ModelDoor(id: "openai-plan", name: "OpenAI plan", asks: [.plan]),
+      ModelDoor(id: "openai-key", name: "OpenAI key", asks: [.key]),
+      ModelDoor(
+        id: "ambient-key", name: "Ambient key", asks: [.key, .address],
+        address: "https://models.example.com/v1"),
+      ModelDoor(id: "address", name: "Another address", asks: [.address, .name, .key]),
+    ]
+
+    public static let signIns = [
+      ModelSignIn(
+        id: "acc_claude", label: "Claude key", vendor: "claude", vendorName: "Claude", paid: .use,
+        state: .works, text: "Works. $3.10 this month", models: 7, monthMicro: 3_100_000,
+        spaces: ["personal"], usedBy: ["Mara"], keyName: "provider.anthropic.acc_claude"),
+      ModelSignIn(
+        id: "acc_openai", label: "OpenAI plan", vendor: "openai", vendorName: "OpenAI", paid: .plan,
+        state: .works, text: "Signed in. 62 % left, full again at 18:00, shared with ChatGPT",
+        models: 4, usedPct: 38, plan: "Plus", email: "s•••@example.com",
+        trainingAsk: "Is training on your content switched off in that account?",
+        trainingWhere: "In the app of the company: Settings, then Data controls.",
+        extraUseAsk: "Is paid extra use switched off in that account?", spaces: ["personal"]),
+      ModelSignIn(
+        id: "acc_ambient", label: "Ambient key", vendor: "ambient", vendorName: "Ambient",
+        paid: .use, state: .works, text: "Works", models: 2, spaces: [],
+        keyName: "provider.ambient.acc_ambient"),
+    ]
+
+    private static func model(
+      _ name: String, at signIn: Int, _ strength: PickerModel.Strength, _ goodFor: String,
+      cost micro: Int? = nil, isNewest: Bool = true, answers: Bool = false,
+      not: PickerModelNot? = nil
+    ) -> PickerModel {
+      let from = signIns[signIn]
+      return PickerModel(
+        ref: ModelRef(
+          provider: from.vendor, model: name.lowercased().replacing(" ", with: "-"),
+          profile: from.id),
+        name: name, goodFor: goodFor, strength: strength,
+        paid: from.paid == .plan ? .plan : .use, answerMicro: micro, isNewest: isNewest,
+        isChosen: false, answersNow: answers, seesPictures: signIn != 2, not: not)
+    }
+
+    public static let groups = [
+      PickerGroup(
+        vendor: "claude", name: "Claude", paid: [.use],
+        models: [
+          model(
+            "Fable 5.2", at: 0, .top, "The hardest work", cost: 90_000,
+            not: PickerModelNot(
+              text: "One of the dearest: it needs a yes of its own", help: .allow)),
+          model("Opus 5.6", at: 0, .strong, "Hard work", cost: 55_000),
+          model("Opus 5.1", at: 0, .strong, "Hard work", cost: 55_000, isNewest: false),
+          model("Sonnet 5.6", at: 0, .middle, "Everyday work", cost: 33_000, answers: true),
+          model("Haiku 5.5", at: 0, .small, "Quick questions", cost: 9_000),
+        ]),
+      PickerGroup(
+        vendor: "openai", name: "OpenAI", paid: [.plan],
+        models: [
+          model("Astra 6.3", at: 1, .strong, "Hard work"),
+          model("Luna 6.3", at: 1, .small, "Quick questions"),
+        ]),
+      PickerGroup(
+        vendor: "ambient", name: "Ambient", paid: [.use],
+        models: [
+          model(
+            "Open Frontier 3", at: 2, .strong, "Hard work", cost: 12_000,
+            not: PickerModelNot(text: "Personal may not use it yet", help: .allow))
+        ]),
+    ]
+
+    public static let automatic = AutomaticState(
+      isChosen: true,
+      words:
+        "Small things go to Haiku 5.5, ordinary ones to Sonnet 5.6, hard ones to Opus 5.6.",
+      families: [
+        AutomaticFamily(
+          id: "claude/fable", vendor: "claude", name: "Fable 5.2", strength: .top,
+          goodFor: "The hardest work", answerMicro: 90_000, isOn: false, needsSignature: true,
+          ref: groups[0].models[0].ref),
+        AutomaticFamily(
+          id: "claude/opus", vendor: "claude", name: "Opus 5.6", strength: .strong,
+          goodFor: "Hard work", answerMicro: 55_000, isOn: true, needsSignature: false),
+        AutomaticFamily(
+          id: "claude/sonnet", vendor: "claude", name: "Sonnet 5.6", strength: .middle,
+          goodFor: "Everyday work", answerMicro: 33_000, isOn: true, needsSignature: false),
+        AutomaticFamily(
+          id: "claude/haiku", vendor: "claude", name: "Haiku 5.5", strength: .small,
+          goodFor: "Quick questions", answerMicro: 9_000, isOn: true, needsSignature: false),
+      ], carefulFromMicro: 6_000_000, carefulIsPreset: true, dayLimitMicro: 10_000_000,
+      isCareful: false, strongToday: false)
+
+    private static func line(
+      _ bot: String, _ name: String, from: String, to: String, _ more: JSONObject = [:]
+    ) -> JSONValue {
+      .object(
+        [
+          "bot": .string(bot), "name": .string(name), "space": .string("personal"),
+          "from": .string(from), "to": .string(to),
+        ].merging(more) { $1 })
+    }
+    public static let lines = [
+      line("poppy", "Poppy", from: "Sonnet 5.6", to: "Opus 5.6"),
+      line("mara", "Mara", from: "Haiku 5.5", to: "Haiku 5.5", ["keeps": .string("bot")]),
+    ]
+  }
+#endif

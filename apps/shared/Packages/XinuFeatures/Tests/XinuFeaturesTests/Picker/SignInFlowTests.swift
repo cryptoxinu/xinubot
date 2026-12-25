@@ -1,0 +1,161 @@
+import Foundation
+import Testing
+import XinuDemo
+import XinuProtocol
+import XinuSync
+
+@testable import XinuCards
+@testable import XinuFeatures
+
+/// A sign-in at the company of a model, from its door to its end.
+@MainActor @Suite struct SignInFlowTests {
+  // MARK: A key
+
+  @Test func aKeyGoesToTheMacAndStaysNowhere() async throws {
+    let scene = try await PickerScene("models_none")
+    let flow = await scene.signIn(through: "claude-key")
+    #expect(!flow.canOpen)
+    flow.key = "  good-key\n"
+    #expect(flow.canOpen)
+    await flow.open()
+    #expect(flow.key.isEmpty && flow.problem == nil)
+    let signIn = try #require(flow.signIn)
+    #expect(signIn.state == .works && flow.page == .allow)
+    let sent = try #require(await scene.asked("/secrets/\(try #require(signIn.keyName))").first)
+    let body = try JSONDecoder().decode(JSONObject.self, from: sent.body)
+    #expect(body["value"] == .string("good-key"))
+    // The door hears nothing of the key.
+    let opened = try #require(await scene.asked("/models/doors/claude-key").first)
+    #expect(!String(decoding: opened.body, as: UTF8.self).contains("good-key"))
+  }
+
+  /// The sign-in is there already, so another key goes to the same one.
+  @Test func aRefusedKeyIsReplacedInTheSameSignIn() async throws {
+    let scene = try await PickerScene("models_none")
+    let flow = await scene.signIn(through: "openai-key")
+    flow.key = "worn-out"
+    await flow.open()
+    #expect(flow.page == .start && flow.signIn?.state == .lost)
+    #expect(flow.signIn?.text.contains("refused") == true)
+    flow.show(.key)
+    flow.key = "good-key"
+    await flow.handOver()
+    #expect(flow.page == .allow)
+    #expect(await scene.asked("/models/doors/openai-key").count == 1)
+    #expect(flow.model.answer?.signIns.count == 1)
+  }
+
+  @Test func aKeyThatIsKeptAsideSaysSo() async throws {
+    let scene = try await PickerScene("models_none")
+    scene.demo.models.turn { $0.keepsAside = true }
+    let flow = await scene.signIn(through: "claude-key")
+    flow.key = "good-key"
+    await flow.open()
+    #expect(flow.page == .aside && flow.key.isEmpty)
+  }
+
+  /// A key that is typed does not outlive the look at its page.
+  @Test func aTypedKeyGoesWithItsPage() async throws {
+    let scene = try await PickerScene()
+    let flow = await scene.signIn("acc_claude")
+    for leave in [{ flow.show(.start) }, { flow.drop() }, { flow.closed() }] {
+      flow.show(.key)
+      flow.key = "good-key"
+      leave()
+      #expect(flow.key.isEmpty)
+    }
+    #expect(await scene.asked("/secrets/provider.anthropic.acc_claude").isEmpty)
+  }
+
+  // MARK: An address
+
+  @Test func anotherAddressNeedsNoKeyAndSaysWhatIsWrong() async throws {
+    let scene = try await PickerScene("models_none")
+    let flow = await scene.signIn(through: "address")
+    #expect(flow.mayHaveNoKey)
+    (flow.name, flow.address, flow.hasKey) = ("Kitchen", "http://models.example.com", false)
+    await flow.open()
+    #expect(flow.problem == "Your Mac did not take this: an address begins with https.")
+    #expect(flow.signIn == nil)
+    flow.address = "https://models.example.com/v1"
+    await flow.open()
+    #expect(flow.problem == nil && flow.signIn?.label == "Kitchen")
+    let sent = try #require(await scene.asked("/models/doors/address").last)
+    let body = try JSONDecoder().decode(JSONObject.self, from: sent.body)
+    #expect(body["withoutKey"] == .bool(true))
+  }
+
+  // MARK: A plan
+
+  @Test func aPlanIsSignedInElsewhereAndThenAllowed() async throws {
+    let scene = try await PickerScene("models_none")
+    let flow = await scene.signIn(through: "openai-plan")
+    await flow.open()
+    #expect(flow.signIn?.state == .waiting && flow.signIn?.userCode != nil)
+    let follow = Task { await flow.follow() }
+    defer { follow.cancel() }
+    try await eventually("somebody has signed in") { flow.page == .allow }
+    #expect(flow.signIn?.state == .works && flow.signIn?.userCode == nil)
+
+    // Neither of its two questions can be left without a yes.
+    #expect(!flow.canAllow)
+    flow.doesNotTrain = true
+    #expect(!flow.canAllow)
+    flow.hasNoExtraUse = true
+    #expect(flow.canAllow)
+    await flow.allow()
+    #expect(flow.isDone && scene.stage.signing == nil)
+    flow.closed()
+    let policy = try await scene.policy()
+    let asked = try #require(scene.demo.models.turn { $0.asked[policy.pendingId] })
+    #expect(asked.every == true && asked.trainsNot == true && asked.noExtraUse == true)
+    #expect(asked.models == nil && asked.spaces == ["personal"])
+
+    #expect(flow.signIn?.spaces?.isEmpty == true)
+    try await scene.workspace.submit(.policy(policy), reason: "Confirm")
+    await flow.model.load()
+    #expect(flow.signIn?.spaces == ["personal"])
+  }
+
+  @Test func aPlanCanBeGivenUp() async throws {
+    let scene = try await PickerScene("models_none")
+    let flow = await scene.signIn(through: "claude-plan")
+    await flow.open()
+    #expect(flow.signIn?.state == .waiting)
+    await flow.giveUp()
+    #expect(flow.signIn?.state == .signedOut && flow.signIn?.verificationUrl == nil)
+  }
+
+  /// With a key the answer about training only decides what may go there, so it may stay open.
+  @Test func aKeyIsAllowedWithoutTheAnswerAboutTraining() async throws {
+    let scene = try await PickerScene()
+    let flow = await scene.signIn("acc_ambient")
+    flow.show(.allow)
+    #expect(flow.canAllow)
+    flow.spaces = []
+    #expect(!flow.canAllow)
+    flow.spaces = ["work", "personal"]
+    await flow.allow()
+    flow.closed()
+    let policy = try await scene.policy()
+    let asked = try #require(scene.demo.models.turn { $0.asked[policy.pendingId] })
+    #expect(asked.trainsNot == nil && asked.noExtraUse == nil)
+    #expect(asked.spaces == ["personal", "work"])
+  }
+
+  // MARK: The end
+
+  @Test func aSignInIsTakenAway() async throws {
+    let scene = try await PickerScene()
+    let flow = await scene.signIn("acc_claude")
+    let signIn = try #require(flow.signIn)
+    #expect(
+      PickerWords.removal(signIn)
+        == "Your Mac deletes the key. Mara has chosen a model of it and goes on with another one.")
+    flow.show(.removal)
+    #expect(await scene.asked("/models/sign-ins/acc_claude").isEmpty)
+    await flow.remove()
+    #expect(flow.isDone && flow.signIn == nil)
+    #expect(await scene.asked("/models/sign-ins/acc_claude").map(\.method) == ["DELETE"])
+  }
+}

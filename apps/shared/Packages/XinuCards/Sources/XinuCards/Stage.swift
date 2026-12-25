@@ -56,6 +56,15 @@ public struct LinkPrompt: Identifiable, Equatable {
   public var id: URL { url }
 }
 
+/// What was just done, in one line with a way back. It stands for some seconds where the owner is.
+public struct DoneLine: Identifiable, Equatable, Sendable {
+  public let id = UUID()
+  public let words: String
+  public let undo: Mutation?
+
+  public init(_ words: String, undo: Mutation? = nil) { (self.words, self.undo) = (words, undo) }
+}
+
 /// Runs what an action asks for and holds what lies over the thread: the signing sheet, a screen, a question.
 @MainActor @Observable
 public final class Stage {
@@ -70,6 +79,8 @@ public final class Stage {
   public var link: LinkPrompt?
   /// One sentence about an action that failed.
   public var problem: String?
+  /// One line about an action that held at once.
+  public var done: DoneLine?
   /// Cards whose action is on its way right now.
   public private(set) var busy: Set<CardId> = []
 

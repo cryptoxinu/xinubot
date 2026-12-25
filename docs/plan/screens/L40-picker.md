@@ -6,16 +6,17 @@ those of `docs/design/DESIGN.md`; nothing here is a form.
 
 ## 1. The picker
 
-**Where it opens.** From the name of the model in the head of a talk: one tap from the talk, on the phone and the Mac. On
-the phone it is a sheet of half the height that can be drawn up; on the Mac a popover below the name, as wide as the
-column of a list. Also from the page of a bot ("Thinks with") and from "Models" (for everyone).
+**Where it opens.** From the name of the model in the head of a talk: one tap from the talk, on the phone and the Mac. It
+is one sheet, on the phone half as high as the screen until it is drawn up. The app shows one sheet at a time, so the
+bounds (section 2) and the look at everyone are pages of this one with "Back", and a signature or the sheet of a sign-in
+comes when it has closed. Also from the page of a bot ("Thinks with") and from "Models" (for everyone).
 
 **What it shows,** from top to bottom, all from `GET /models/picker?scope=&id=`:
 
-1. *Who it is for:* a line with three words to tap, "This chat", "Ada", "Everyone". The one the sheet was opened for is
-   chosen. Under it, small, who is answering now and why: "Now: Opus 5.6, because this is hard work."
+1. *Who it is for:* three pills, "This chat", "Ada", "Everyone". The one the sheet was opened for is
+   chosen. Under it who is answering now and why: "Opus 5.6, because this is hard work."
 2. *Automatic,* a row of its own, first and larger: "Automatic. Small things go to Haiku 5.5, ordinary ones to Sonnet 5.6,
-   hard ones to Opus 5.6." (`automatic.words`). A tick when it is chosen. At its end "Bounds", which opens section 2.
+   hard ones to Opus 5.6." (`automatic.words`). A tick when it is chosen. Below it "What it may take", which opens section 2.
 3. *The groups:* Claude, OpenAI, Ambient, then others by the name of their sign-in. The head of a group says how it is
    paid: "On your plan", "Paid by use", or both when there are two sign-ins. A row for each model:
 
@@ -27,8 +28,9 @@ column of a list. Also from the page of a bot ("Thinks with") and from "Models" 
    versions" at the end of the group opens the rest.
 4. *One that cannot be used now* is dimmed but not hidden, and its second line says why: "At its limit until 18:00",
    "Work may not use it yet", "Its price is not known", "Needs you to sign in again". When something can be done, the
-   line ends with one button: "Allow" (a signature), "Sign in", "Tell the price". It can be chosen all the same when it
-   only waits; then the line under Automatic says who answers until then.
+   line ends with one button: "Allow", "Sign in", "Tell the price". "Allow" asks for a signature for this one model; where
+   nothing of its sign-in is allowed yet it leads to the page of section 3 that allows all of it at once. A model can be
+   chosen all the same when it only waits; then the line under Automatic says who answers until then.
 5. *At the end* "Add a sign-in", which opens section 3.
 
 **What a tap does.** For this chat or a bot it holds at once: `POST /models/choice` with `mode: "fixed"` and the `ref` as it
@@ -43,17 +45,18 @@ price goes below what it is good for, buttons below their row; nothing is cut. *
 
 ## 2. Bounds of Automatic
 
-A sheet over the picker, from `automatic` of the same answer, changed by `POST /models/automatic`.
+A page of the picker, from `automatic` of the same answer, changed by `POST /models/automatic`.
 
 - "Automatic may take": a row for each family with its tick; the top ones are off at first and say why: "Fable 5.2. The
   hardest work, about 9 cents an answer. Off until you say so." Turning a top one on asks for Face ID; all else holds at
   once.
 - "Ask first": the vendor that is asked before the others, "whoever costs least" at first.
 - "Careful from": one amount, at first "$6.00, 60 % of the day's limit". "From there on only small models and your plans."
-  It can be set lower or higher, at most to the limit of the day; changing that limit is a signature and stands under
-  "Limits".
+  It can be 40, 60, 80 or 100 % of the limit of the day, or "As at first"; changing that limit is a signature and stands
+  under "Limits".
+- When today has reached that amount: "Use the strong model today anyway", and once it is used "Undo".
 
-Each other change holds at once, with "Undo".
+Each other change holds at once, and the same tap takes it back.
 
 ## 3. Sign-ins
 
@@ -72,7 +75,7 @@ those in use.
 - *A key:* one secret field and one button, "Hand it to my Mac". The key goes from the app to the Mac and is not kept by
   the app. Then "The key works" with the models that it opens, whether the company trains on what it is sent, and for which
   spaces it is. One sentence stands over the signature: "Personal may use every model of OpenAI through this sign-in, also
-  those that come later, within your limit of 5 dollars a day." Under it "Choose single models" opens the list with ticks.
+  those that come later, within your limit of 5 dollars a day." A single model is allowed from its row in the picker.
   Below, small, what asks again on its own: "Fable, models dearer than 30 dollars for a million tokens, and models without
   a price." Nobody is asked which model does what: that is Automatic.
 - *A plan:* one page for every vendor, drawn from its `PlanDoor`. First the program ("Getting ready", or why it could not be
@@ -83,6 +86,7 @@ those in use.
   use is switched off in that account (`extraUseAsk`), as only the owner can see that; without a yes the plan answers nothing.
 - *What a plan is for:* one line, "Answers when you write. Timers and routines use another way." What is left of it are the
   numbers of its own program: "62 % left, full again at 18:00". The line of an OpenAI plan adds "shared with ChatGPT".
+- *A key that waits:* when the device is not trusted at the Mac yet, the key is kept aside there and the sheet says so.
 - *State:* working, at its limit until, needs a new sign-in, paused, the address does not answer.
 - *Take away:* at the end of a sign-in, in the words "Take this sign-in away". It asks once, says which bots chose one of
   its models, and holds at once.

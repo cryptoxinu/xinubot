@@ -30,6 +30,7 @@ import XinuSync
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
+  @Test func modelPicker() { #expect(check(PickerModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
@@ -44,8 +45,10 @@ import XinuSync
     let catalog = Catalog(registrations)
     let real = samples.card(samples.approval())
     #expect(catalog.actions(real, CardStatus()).isEmpty == false)
-    for kind in [CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice]
-    {
+    for kind in [
+      CardKind.approval, .grantRenewal, .draft, .challenge, .signIn, .proposal, .notice,
+      .modelPicker,
+    ] {
       let body = samples.fixtures(kind)[0].card.body
       #expect(catalog.actions(samples.card(body, by: .bot), CardStatus()).isEmpty, "\(kind)")
     }

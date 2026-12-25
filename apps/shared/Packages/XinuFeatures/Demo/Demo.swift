@@ -89,6 +89,7 @@
     public let notifier = TestNotifier()
     public let links = TestLinks()
     public let connections: DemoConnections
+    public let models: DemoModels
     private static let device = "dev_01JZ0000000000000000000001"
 
     public init(
@@ -100,6 +101,7 @@
       let daemon = FakeDaemon()
       self.daemon = daemon
       connections = DemoConnections(daemon)
+      models = DemoModels(connections)
       vault = SoftwareVault(biometry: biometry)
       if scenario != .unpaired {
         let keys = KeyRef(with: daemon.publicKey)
@@ -128,7 +130,11 @@
       }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)
-      if case .scene(let name) = scenario { connections.fill(name) }
+      await models.install(at: daemon)
+      if case .scene(let name) = scenario {
+        connections.fill(name)
+        models.fill(name)
+      }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }

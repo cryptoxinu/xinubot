@@ -131,6 +131,42 @@
       }
     }
 
+    /// A model, a company and an account have the names that others gave them.
+    @Test func modelsAndSignInsAddNone() async throws {
+      let name = "Internationalrestaurantreservations"
+      let scene = try await PickerScene("models_out")
+      scene.demo.models.turn { state in
+        (state.now, state.automatic.words) = ("\(name), today", "Small things go to \(name).")
+        for group in state.groups.indices {
+          for at in state.groups[group].models.indices {
+            state.groups[group].models[at].name = name
+          }
+        }
+        for at in state.automatic.families.indices { state.automatic.families[at].name = name }
+        for at in state.signIns.indices {
+          (state.signIns[at].label, state.signIns[at].email) = (name, Self.account)
+          state.signIns[at].text = Self.account
+        }
+      }
+      let picker = await scene.picker(.thread("thr_1"), .everyone)
+      expectNone(PickerPages(model: picker), "the models")
+      picker.show(.bounds)
+      expectNone(PickerPages(model: picker), "the bounds")
+      let everyone = await scene.picker(.everyone)
+      await everyone.choose(try #require(everyone.answer?.groups.first?.models.last))
+      expectNone(PickerPages(model: everyone), "the look at everyone")
+      let answered = AnsweredBy(provider: "x", model: "x", name: name, line: "\(name), hard work")
+      expectNone(
+        AnsweredLine(answered: answered, opens: SignInsSurface.list, stage: scene.stage),
+        "the line under an answer")
+      let flow = await scene.signIn("acc_openai")
+      expectNone(SignInsList(model: flow.model) { _ in }, "the sign-ins")
+      for page in [SignInFlow.Page.start, .allow, .removal] {
+        flow.show(page)
+        expectNone(SignInParts(flow: flow).words, "a sign-in, \(page)")
+      }
+    }
+
     @Test func whatNeedsTheOwnerAddsNone() {
       let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
       let question = CardRecord.Body.question(
