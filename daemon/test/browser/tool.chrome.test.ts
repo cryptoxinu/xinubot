@@ -98,13 +98,13 @@ describe('the tool browser', { skip: noChrome }, () => {
   });
 
   // What the site may have got is never told as "nothing was done".
-  for (const [path, name, state] of [
+  for (const [path, name] of [
     // It sends, and then works for longer than the browser waits for an answer.
-    ['/slow', 'Send', 'unconfirmed'],
-    ['/slow-after', 'Send', 'unconfirmed'],
-    ['/no-chooser', 'Upload a file', 'unconfirmed'],
+    ['/slow', 'Send'],
+    ['/slow-after', 'Send'],
+    ['/no-chooser', 'Upload a file'],
     // It sends each letter as it is typed.
-    ['/slow-field', 'Search', 'unconfirmed'],
+    ['/slow-field', 'Search'],
   ] as const)
     test(`act.unknown: ${path}`, async () => {
       const busy = `const e=performance.now()+17000;while(performance.now()<e);`;
@@ -142,10 +142,10 @@ describe('the tool browser', { skip: noChrome }, () => {
         return null;
       });
       assert.equal(x.web.hits('/got') - before, 1);
-      assert.equal(x.actionOf(c).state, state);
-      assert.equal(told?.['outcome'], state === 'confirmed' ? 'unverified' : undefined, JSON.stringify(told));
+      assert.equal(x.actionOf(c).state, 'unconfirmed');
+      assert.equal(told?.['outcome'], undefined, JSON.stringify(told));
       const { state: end } = await w.end();
-      assert.equal(end, state === 'confirmed' ? 'succeeded' : 'outcome_unknown');
+      assert.equal(end, 'outcome_unknown');
       await x.browser.running.close();
     });
 
