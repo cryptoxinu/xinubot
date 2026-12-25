@@ -45,10 +45,17 @@ final class Files: Sendable {
 
   func read(_ sha: String) -> Data? {
     if let data = state.withLock({ $0.memory[sha] }) { return data }
-    // Not read in before somebody looks at it, however large it is.
-    return [own, seen].compactMap { url(sha, in: $0) }.lazy.compactMap {
-      try? Data(contentsOf: $0, options: .mappedIfSafe)
-    }.first
+    // Each place is asked once, for the file can move from the first to the second meanwhile. A lazy `compactMap` asks
+    // twice, and ends the app when the second answer is another one.
+    for place in [own, seen] {
+      // Not read in before somebody looks at it, however large it is.
+      if let url = url(sha, in: place),
+        let data = try? Data(contentsOf: url, options: .mappedIfSafe)
+      {
+        return data
+      }
+    }
+    return nil
   }
 
   /// A place for a file that is on its way.

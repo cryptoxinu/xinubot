@@ -159,6 +159,29 @@ import XinuProtocol
     #expect(files.read(sha("b")) == nil && files.read(sha("c")) != nil)
   }
 
+  /// A photo is on the screen while its message goes, and moves from one folder to the other under whoever reads it.
+  @Test func aFileThatMovesWhileItIsReadIsAlwaysThere() async throws {
+    defer { clean() }
+    let files = try Files(folder)
+    for number in 0..<300 {
+      let sha = String("\(number)".reversed()).padding(toLength: 64, withPad: "0", startingAt: 0)
+      try files.keepOwn(Data("x".utf8), as: sha)
+      let (reads, begun) = AsyncStream<Void>.makeStream()
+      let reader = Task.detached {
+        var isMissed = false
+        while files.place(of: sha) != nil {
+          isMissed = files.read(sha) == nil || isMissed
+          begun.finish()
+        }
+        return isMissed
+      }
+      for await _ in reads {}
+      files.showSent(sha)
+      #expect(await reader.value == false)
+      files.drop(sha)
+    }
+  }
+
   /// The disk takes 255 bytes, and such a letter takes two or three of them.
   @Test func aVeryLongNameIsCutOnTheDisk() throws {
     defer { clean() }
