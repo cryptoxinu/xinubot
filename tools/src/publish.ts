@@ -21,7 +21,7 @@ import { type Finding, ROOT, isMain, report } from './lib.ts';
 import { privateWords, wordFinder } from './private-words.ts';
 import { type Phrases, withoutCodes } from './publish/codes.ts';
 import { theyFor, theyInComments } from './publish/people.ts';
-import { LEFT_OUT, MOVED, PATHS, PEOPLE, VERBATIM } from './publish/plan.ts';
+import { LEFT_OUT, MOVED, PAGES, PATHS, PEOPLE, VERBATIM } from './publish/plan.ts';
 
 interface Edit {
   path: string;
@@ -84,7 +84,12 @@ export function cleanEdition(
   edits: readonly Edit[],
 ): { files: Source[]; toRead: ToRead[] } {
   const toRead: ToRead[] = [];
+  const pages = sources
+    .filter((s) => s.path.startsWith(PAGES))
+    .map((s) => ({ ...s, path: s.path.slice(PAGES.length) }));
+  const isPage = new Set(pages.map((s) => s.path));
   const taken = sources.flatMap((s) => {
+    if (isPage.has(s.path)) return [];
     const parts = MOVED.filter((m) => m.from === s.path).map((m) => {
       const text = s.content.toString('utf8');
       return { ...s, path: m.to, content: Buffer.from(m.part?.(text) ?? text) };
@@ -95,7 +100,7 @@ export function cleanEdition(
     if (!taken.some((s) => s.path === m.to))
       toRead.push({ file: m.from, text: 'is gone, and the code reads it' });
   }
-  const paths = new Set(taken.map((s) => s.path));
+  const paths = new Set([...taken, ...pages].map((s) => s.path));
   const used = new Set<Edit>();
   const files = taken.map((s) => {
     if (!isText(s.content) || s.mode === '120000') return s;
@@ -123,7 +128,7 @@ export function cleanEdition(
         text: `no longer holds the words that an edit replaces: ${e.from.split('\n')[0]}`,
       })),
   );
-  return { files, toRead };
+  return { files: [...files, ...pages], toRead };
 }
 
 /** Words that speak of our work and not of the product. */
@@ -144,7 +149,9 @@ function deadLinks(files: readonly Source[]): Finding[] {
         .split('\n')
         .flatMap((line, i) => {
           const here = [
-            ...line.matchAll(/\]\((?!https?:|mailto:|#)([^)#\s]+)(?:#[^)]*)?\)|\bsrc="(?!https?:)([^"]+)"/g),
+            ...line.matchAll(
+              /\]\((?!https?:|mailto:|#)([^)#\s]+)(?:#[^)]*)?\)|\bsrc(?:set)?="(?!https?:)([^"]+)"/g,
+            ),
           ]
             .map((m) =>
               posix.normalize(posix.join(posix.dirname(f.path), m[1] ?? m[2] ?? '')).replace(/\/$/, ''),

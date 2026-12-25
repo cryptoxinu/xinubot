@@ -85,6 +85,21 @@ test('publish.tree: the plan stays out, edits are applied once, and one without 
   assert.ok(toRead.some((r) => r.file === 'a.ts' && r.text.includes('not there')));
 });
 
+test('publish.pages: a page for outsiders stands word for word in the place of one of the same path', () => {
+  const { files } = cleanEdition(
+    [
+      file('README.md', 'today'),
+      file('tools/src/publish/pages/README.md', 'He said R-101.'),
+      file('tools/src/publish/pages/docs/new.md', 'new'),
+      file('docs/plan/07-contracts.md', '\n## 1. A\n\n## 13. B'),
+    ],
+    PHRASES,
+    [],
+  );
+  assert.deepEqual(files.map((f) => f.path).sort(), ['README.md', 'docs/contracts.md', 'docs/new.md']);
+  assert.equal(files.find((f) => f.path === 'README.md')?.content.toString(), 'He said R-101.');
+});
+
 test('publish.findings: a dead link, a mention of the plan, a code in a name and a private word', () => {
   const found = findingsIn(
     [

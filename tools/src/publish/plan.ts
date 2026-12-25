@@ -12,6 +12,9 @@ export const LEFT_OUT: readonly RegExp[] = [
   /^\.github\/workflows\/lane\.yml$/,
 ];
 
+/** Pages written for the clean edition, each at its path below this folder. One takes the place of a page of that path. */
+export const PAGES = 'tools/src/publish/pages/';
+
 /** Files of the plan that the code reads: a part of each stands at a place of its own. */
 export interface Moved {
   from: string;
