@@ -27,21 +27,31 @@
       @Environment(Desk.self) private var desk
 
       var body: some View {
+        let shops = desk.bot == "mara"
         ComputerPanel(
-          desk.face(desk.bot), state: .working,
-          work: ComputerWork(
-            site: "trattoria.example",
-            steps: [
-              .init("Found Trattoria Example", .done),
-              .init("Friday evening is free in your calendar", .done),
-              .init("Choosing 19:00 for four", .now), .init("Add it to your calendar", .toCome),
-            ]), stop: desk.closePanel
+          desk.face(desk.bot), state: .working, work: shops ? Self.basket : Self.table,
+          stop: desk.closePanel
         ) {
           DrawnScreen(
-            page: .book, hour: desk.isFull ? .dusk : .day,
+            page: shops ? .checkout : .book, hour: desk.isFull ? .dusk : .day,
             cursor: desk.isFull ? CGPoint(x: 190, y: 118) : nil)
         }
       }
+
+      private static let table = ComputerWork(
+        site: "trattoria.example",
+        steps: [
+          .init("Found Trattoria Example", .done),
+          .init("Friday evening is free in your calendar", .done),
+          .init("Choosing 19:00 for four", .now), .init("Add it to your calendar", .toCome),
+        ])
+
+      private static let basket = ComputerWork(
+        site: "shop.example",
+        steps: [
+          .init("Opened the shop", .done), .init("Put the usual in the basket", .done),
+          .init("Waiting for your yes", .waiting), .init("Pay and keep the receipt", .toCome),
+        ])
     }
   }
 
@@ -98,7 +108,7 @@
 
   extension Comparison {
     fileprivate static let lisbon = Comparison(
-      task: "Trip search", line: "Lisbon · 12 to 19 March · 14 rows, seen 9:49 to 9:53",
+      task: "Trip search", line: "Lisbon · 12 to 19 March · 8 rows, seen 9:49 to 9:52",
       pick: "Fly Larkwing on points and take the Rondo car.",
       reason:
         "The points save 145 EUR against the cheapest fare. Rondo is 40 EUR under Wayline with your code.",

@@ -68,10 +68,13 @@
         await said("juno", daysAgo: 2, "10:00", "Permission slip sent. The bake sale is on Friday.")
       }
       let samples = Samples(now: now)
-      if scene == "trip" { await trip(samples) }
-      let trains = await talk("atlas", "Sunday", "8:40")
-      await trains.say("8:40", .owner, "Home from the coast on Sunday, before dinner.")
-      await trains.show("8:40", samples, Self.trains)
+      if scene == "trip" {
+        await trip(samples)
+      } else {
+        let trains = await talk("atlas", "Sunday", "8:40")
+        await trains.say("8:40", .owner, "Home from the coast on Sunday, before dinner.")
+        await trains.show("8:40", samples, Self.trains)
+      }
       await post(scene, samples)
       await ledger(scene, samples)
       await mara(samples)
@@ -87,6 +90,13 @@
       )
       await talk.say("9:54", .owner, "Always skip basic economy.")
       await talk.say("9:54", .bot, "Done. No basic economy from now on.")
+      await talk.show(
+        "9:55", samples,
+        .question(
+          QuestionCard(
+            prompt: "Shall I hold them until tonight?",
+            options: ["The flight and the car", "Only the flight", "Not yet"], allowFreeText: true))
+      )
     }
 
     private static let trains = CardRecord.Body.question(
@@ -287,8 +297,11 @@
       let site = "https://shop.example"
       let payload = "Oat milk × 2, coffee filters, dish soap refill, delivery"
       let pay = samples.action(
-        tool: "browser", operation: "act", target: ["origin": .string(site)], payload: payload,
-        bot: "mara")
+        tool: "buy", operation: "checkout",
+        target: [
+          "origin": .string(site), "total": .string("18.40 EUR"),
+          "card": .string("Visa ending 1111"),
+        ], payload: payload, bot: "mara")
       await talk.show(
         "9:38", samples,
         samples.approval(
