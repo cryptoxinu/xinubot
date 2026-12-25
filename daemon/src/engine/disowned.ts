@@ -1,3 +1,4 @@
+import { named } from '../gateway/card-lines.ts';
 import type { Disowned } from '../gateway/ports.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import { type Stopped, cancelTree, finishStops } from './cancel.ts';
@@ -35,6 +36,7 @@ export function takeBackRuns(e: Engine, t: Tx, { devices, runs, by }: Disowned):
   // Most ended with their run; one that an ended run had asked for is still there.
   for (const a of waiting()) e.states.supersede(t, a.id, 'device_revoked');
   // A question or a draft of a run that is over has nobody who would hear the answer.
+  const done = doneFor(t, devices, ofRuns);
   const open = t
     .prepare(
       `SELECT id FROM cards WHERE state = 'open' AND kind IN ('question', 'draft', 'challenge', 'sign_in')
@@ -57,7 +59,29 @@ export function takeBackRuns(e: Engine, t: Tx, { devices, runs, by }: Disowned):
       : [
           `Not asked any more: ${count(asked, 'action', 'actions')} that waited for a yes or was about to happen.`,
         ]),
+    ...(done.length === 0
+      ? []
+      : [`Done already, and not taken back: ${named(done)}. Look at it in the talk.`]),
   ];
+}
+
+/** What has happened outside, or may have, for one of its runs or on its word. */
+function doneFor(t: Tx, devices: readonly string[], runs: string): string[] {
+  const rows = t
+    .prepare(
+      `SELECT a.tool, a.operation, count(*) AS n FROM actions a
+       WHERE a.state IN ('dispatched', 'confirmed', 'unconfirmed') AND (a.run_id IN (SELECT value FROM json_each(?1))
+         OR EXISTS (SELECT 1 FROM approvals p WHERE a.authorised_by = 'approval:' || p.id
+           AND p.device_id IN (SELECT value FROM json_each(?2)))
+         OR EXISTS (SELECT 1 FROM grants g WHERE a.authorised_by = 'grant:' || g.id
+           AND g.device_id IN (SELECT value FROM json_each(?2))))
+       GROUP BY a.tool, a.operation ORDER BY min(a.created_at)`,
+    )
+    .all([runs, JSON.stringify(devices)]);
+  return rows.map(({ tool, operation, n }) => {
+    const what = `${String(tool)}.${String(operation)}`;
+    return n === 1 ? what : `${what} (${String(n)} times)`;
+  });
 }
 
 /** Whether the owner has written to this run as well, from a device that is theirs. */

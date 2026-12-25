@@ -3,11 +3,12 @@ import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
 import { signProof } from './identity.ts';
-import type { DeviceService, OnDisowned, OnRevoked } from './ports.ts';
+import type { DeviceService, Disowned, OnDisowned, OnRevoked } from './ports.ts';
 import { forgetUploadsOf } from './files.ts';
 import type { HostCalls } from './host-calls.ts';
 import type { Newcomers } from './newcomers.ts';
 import type { PresenceBook } from './presence.ts';
+import type { Deed } from './under-question.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -21,6 +22,8 @@ export interface Device {
   signPub: string;
   signKeyId: string;
   hostTag: string | null;
+  /** The device that let it in. Null: it was paired at Xinu Host. */
+  letInBy: string | null;
   lastSeenAt: number;
   createdAt: number;
 }
@@ -35,9 +38,33 @@ const toDevice = (r: Row): Device => ({
   signPub: String(r['sign_pub']),
   signKeyId: String(r['sign_key_id']),
   hostTag: r['host_tag'] as string | null,
+  letInBy: r['let_in_by'] as string | null,
   lastSeenAt: Number(r['last_seen_at']),
   createdAt: Number(r['created_at']),
 });
+
+/**
+ * The runs that heard a word of these devices, with all below them. A message that only stopped a run gave it nothing to
+ * do. Those are gathered once, in one pass over the events of the threads that these devices wrote in: the daemon stands
+ * still for as long as this takes.
+ */
+export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALIZED (
+    SELECT m.id, m.thread_id, m.run_id FROM messages m
+    WHERE m.role = 'owner' AND m.run_id IS NOT NULL AND m.device_id IN (SELECT value FROM json_each(?1))),
+  stops (id) AS MATERIALIZED (
+    SELECT json_extract(e.payload, '$.message.id') FROM (SELECT DISTINCT thread_id FROM said) s
+    CROSS JOIN events e ON e.thread_id = s.thread_id
+    WHERE e.type = 'message.created' AND json_extract(e.payload, '$.message.runId') IS NOT NULL),
+  theirs (id) AS (
+    SELECT run_id FROM said WHERE id NOT IN (SELECT id FROM stops WHERE id IS NOT NULL)
+    UNION SELECT c.run_id FROM cards c
+    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'draft')
+      AND c.resolved_by IN (SELECT value FROM json_each(?1))
+    UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
+  SELECT id FROM theirs ORDER BY id`;
+
+/** What ended, with what each part took back, in words. */
+export type Gone = Disowned & { lines: string[] };
 
 /** How long an approval key of an offer waits for its device's first signed request (rule 30). */
 export const PENDING_KEY_MS = 5 * 60_000;
@@ -234,10 +261,9 @@ export class Devices implements DeviceService {
   }
 
   /**
-   * Ends devices that were never the owner's, with all that they began, in the caller's transaction. What each part took
-   * back, in words.
+   * Ends devices that were never the owner's, with all that they began, in the caller's transaction.
    */
-  disownIn(t: Tx, devices: readonly string[], by: string): string[] {
+  disownIn(t: Tx, devices: readonly string[], by: string, deeds: readonly Deed[]): Gone {
     for (const id of devices) this.revokeIn(t, id, by);
     const all = JSON.stringify(devices);
     t.prepare('UPDATE devices SET disowned_at = ? WHERE id IN (SELECT value FROM json_each(?))').run([
@@ -246,23 +272,11 @@ export class Devices implements DeviceService {
     ]);
     for (const id of devices) forgetUploadsOf(t, id);
     const runs = t
-      .prepare(
-        // A message that only stopped a run gave it nothing to do.
-        `WITH RECURSIVE theirs (id) AS (
-           SELECT m.run_id FROM messages m
-           WHERE m.role = 'owner' AND m.run_id IS NOT NULL AND m.device_id IN (SELECT value FROM json_each(?1))
-             AND NOT EXISTS (SELECT 1 FROM events e WHERE e.thread_id = m.thread_id AND e.type = 'message.created'
-               AND json_extract(e.payload, '$.message.id') = m.id
-               AND json_extract(e.payload, '$.message.runId') IS NOT NULL)
-           UNION SELECT c.run_id FROM cards c
-           WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'draft')
-             AND c.resolved_by IN (SELECT value FROM json_each(?1))
-           UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
-         SELECT id FROM theirs ORDER BY id`,
-      )
+      .prepare(RUNS_OF)
       .all([all])
       .map((x) => String(x['id']));
-    return this.#takers.flatMap((fn) => fn(t, { devices, runs, by }));
+    const gone = { devices, runs, by, deeds };
+    return { ...gone, lines: this.#takers.flatMap((fn) => fn(t, gone)) };
   }
 
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void {

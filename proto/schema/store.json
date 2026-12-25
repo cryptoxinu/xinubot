@@ -516,6 +516,17 @@
       },
       "primaryKey": ["n"]
     },
+    "device_deeds": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "route": { "type": "text", "mark": "metadata" },
+        "what": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["n"],
+      "unique": [["device_id", "route", "what"]]
+    },
     "policy_items": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1463,7 +1474,8 @@
         "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "updated_at": { "type": "integer", "mark": "metadata" }
+        "updated_at": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "optional": true, "mark": "metadata" }
       }
     },
     "house": {

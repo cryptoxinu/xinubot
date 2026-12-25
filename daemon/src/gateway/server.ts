@@ -61,6 +61,7 @@ import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
 import { type Match, findRoute } from './router.ts';
 import { Upgrades } from './upgrade.ts';
+import { deedOf } from './under-question.ts';
 import { outside } from './versions.ts';
 
 const HEAD_BYTES = 16 * 1024;
@@ -230,6 +231,7 @@ export class GatewayServer {
       caller = this.#verify(req, match, res);
       this.#admit(caller);
       this.#ask(match.id, caller.device);
+      this.#mayStill(caller);
       await this.#serve(req, res, caller);
       this.#h.log.info('gateway.request', {
         ...{ route: match.id, status: res.statusCode, ms: this.#h.clock.now() - began },
@@ -407,7 +409,7 @@ export class GatewayServer {
     const bytes = await wholeBody(req, this.#h.clock, limits);
     if (bytes.length > 0) {
       // It can have taken minutes.
-      this.#h.store.readTx((r) => this.#stillIn(r, device.id));
+      this.#mayStill(caller);
       this.#ask(id, device);
     }
     const query = readQuery((req.url ?? '').replace(/^[^?]*\??/, ''), checks.whole);
@@ -467,12 +469,12 @@ export class GatewayServer {
     if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
     const { owners } = this.#p;
     await (route.method === 'GET' ? owners.forRead(routes.moduleOf(id)) : owners.need(routes.moduleOf(id)));
-    this.#h.store.readTx((r) => this.#stillIn(r, c.deviceId));
+    this.#mayStill(caller);
     const prepared = await h.prepare?.(q, c);
     // A read that nobody waits for any more is not made, and ends no snapshot of the same device.
     if (route.method === 'GET' && isGone(res)) throw new CutOff();
     return this.#h.store.tx((t) => {
-      this.#stillIn(t, c.deviceId);
+      this.#stillIn(t, caller);
       const { status, response } = h.handle(t, q, c, prepared);
       return { status, response: h.present === undefined ? (response as Json) : h.present(t, response, c) };
     });
@@ -493,30 +495,41 @@ export class GatewayServer {
     };
     return this.#oneAtATime(JSON.stringify([c.deviceId, clientOpId]), async () => {
       const { store } = this.#h;
-      store.readTx((r) => this.#stillIn(r, c.deviceId));
-      let first = (t: Tx): void => this.#stillPaired(t, c);
+      this.#mayStill(caller);
+      let first = (t: Tx): void => this.#stillPaired(t, caller, c);
       if (route.approvalKey !== null && store.findOp(op) === null) {
         const spend = this.#authority(caller, body, c);
         first = (t) => {
-          this.#stillPaired(t, c);
+          this.#stillPaired(t, caller, c);
           spend(t);
         };
       }
-      const answer = await this.#p.mutations.answer(op, q, c, first);
+      const last = (t: Tx, response: Json): void => {
+        const deed = deedOf(id, q, response);
+        if (deed !== null) this.#p.newcomers.did(t, c.deviceId, deed);
+      };
+      const answer = await this.#p.mutations.answer(op, q, c, { first, last });
       if (h.present === undefined) return answer;
       return { status: answer.status, response: store.tx((t) => h.present?.(t, answer.response, c) ?? null) };
     });
   }
 
-  /** Asked again after every wait: a revocation can have come meanwhile. */
-  #stillIn(r: Parameters<Serving['devices']['find']>[0], deviceId: string): void {
-    if (this.#p.devices.find(r, deviceId)?.revoked !== false)
+  /**
+   * Asked again after every wait: a revocation can have come meanwhile, and so can a question about the device, while
+   * which it does nothing that "This was not me" could not take back (R-530).
+   */
+  #stillIn(r: Parameters<Serving['devices']['find']>[0], { device, match }: Caller): void {
+    if (this.#p.devices.find(r, device.id)?.revoked !== false)
       throw new XinuError('device_revoked', 'this device was revoked');
+    this.#p.newcomers.mayCall(r, match.id, device);
+  }
+  #mayStill(caller: Caller): void {
+    this.#h.store.readTx((r) => this.#stillIn(r, caller));
   }
 
   /** The same, and a restore. */
-  #stillPaired(t: Tx, c: CallContext): void {
-    this.#stillIn(t, c.deviceId);
+  #stillPaired(t: Tx, caller: Caller, c: CallContext): void {
+    this.#stillIn(t, caller);
     if (epochOf(t) !== c.epoch) throw new XinuError('stale_epoch', 'made before a restore');
   }
 
@@ -572,7 +585,7 @@ export class GatewayServer {
     );
     // Before it is taken: a module that is off would leave it claimed for good.
     if (known === undefined) await this.#p.owners.need(transients.moduleOf(caller.match.id));
-    store.readTx((r) => this.#stillIn(r, c.deviceId));
+    this.#mayStill(caller);
     const { claimed, op } = store.claimOp({ deviceId: c.deviceId, clientOpId, route: caller.match.id });
     try {
       return claimed ? await h.run(q, c) : h.present(op, c);
@@ -594,7 +607,8 @@ export class GatewayServer {
 
   // Files.
 
-  async #upload(req: IncomingMessage, res: ServerResponse, { claims, device }: Caller): Promise<void> {
+  async #upload(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
+    const { claims, device, match } = caller;
     checkLength(req, MAX_BLOB_BYTES);
     if ((req.url ?? '').includes('?')) throw new XinuError('invalid_argument', 'the route takes no query');
     this.#continue(req, res);
@@ -610,8 +624,9 @@ export class GatewayServer {
       maxBytes: MAX_BLOB_BYTES,
     });
     const mediaType = mediaTypeOf(req.headers['content-type'] ?? '');
+    this.#ask(match.id, device);
     store.tx((t) => {
-      this.#stillIn(t, device.id);
+      this.#stillIn(t, caller);
       noteUpload(t, { deviceId: device.id, sha256, mediaType, at: clock.now() });
     });
     this.#send(res, 201, { sha256, size }, claims.nonce);
@@ -669,6 +684,7 @@ export class GatewayServer {
       caller = this.#verify(req, match);
       this.#admit(caller);
       this.#ask(match.id, caller.device);
+      this.#mayStill(caller);
       this.#fits(socket);
       await this.#upgrades.ready(caller);
       if (this.#stopping || socket.destroyed) {

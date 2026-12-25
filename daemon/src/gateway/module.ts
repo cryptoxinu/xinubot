@@ -14,7 +14,7 @@ import { OwnerSignedBodies } from './owner-signed.ts';
 import { Pairing } from './pairing.ts';
 import { onNoticeAction } from './mount.ts';
 import type { Parts, Serving } from './parts.ts';
-import type { Listener } from './ports.ts';
+import { type Listener, acknowledged } from './ports.ts';
 import { PresenceBook } from './presence.ts';
 import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
@@ -153,6 +153,7 @@ export function gatewayModule(o: {
       host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });
       onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
+      acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);

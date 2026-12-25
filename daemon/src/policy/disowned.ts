@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { named } from '../gateway/card-lines.ts';
 import type { Disowned } from '../gateway/ports.ts';
 import type { AuditSink } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
@@ -7,8 +8,6 @@ import { type PolicyChanges, policyVersion } from './changes.ts';
 import type { RuleItem } from './registries.ts';
 import { type RuleChange, changesBy, putRuleRow, ruleRow } from './rule-log.ts';
 import type { Grants } from './types.ts';
-
-const MOST_NAMED = 5;
 
 export interface TakeBackParts {
   audit: AuditSink;
@@ -77,9 +76,7 @@ const valueIn = (row: RuleChange['before']): Json | null => {
 
 function line(what: string, names: readonly string[]): string[] {
   const all = [...new Set(names)];
-  if (all.length === 0) return [];
-  const more = all.length > MOST_NAMED ? ` and ${all.length - MOST_NAMED} more` : '';
-  return [`${what}: ${all.slice(0, MOST_NAMED).join(', ')}${more}.`];
+  return all.length === 0 ? [] : [`${what}: ${named(all)}.`];
 }
 
 function nameOf({ kind, key }: RuleItem): string {

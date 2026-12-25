@@ -23,6 +23,7 @@ import type {
 } from '@xinu/proto';
 import type { PauseSwitch } from '../engine/types.ts';
 import type { Device } from './devices.ts';
+import type { Deed } from './under-question.ts';
 import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
@@ -140,6 +141,8 @@ export interface Disowned {
   runs: readonly string[];
   /** The device of the owner that said so. */
   by: string;
+  /** What they did while the owner was still asked about them, and no table of its own says whose it was. */
+  deeds: readonly Deed[];
 }
 /**
  * Takes back what these devices began. It answers with what the owner is to know of it, one sentence for each thing; they

@@ -1,4 +1,4 @@
-import type { CardRecord, Json, NoticeCard } from '@xinu/proto';
+import type { CardRecord, DeviceKind, Json, NoticeCard, RouteId } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { noticeThread } from '../engine/health.ts';
 import type { Host } from '../host.ts';
@@ -6,6 +6,8 @@ import type { CallContext } from '../ports.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import type { Device, Devices } from './devices.ts';
 import { readMeta, writeMeta } from './meta.ts';
+import { whatItDid } from './named.ts';
+import { type Changing, type Deed, sayFirst, wayOf } from './under-question.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 /** A notice of this module: it always names its device. */
@@ -17,7 +19,7 @@ export const ENDED = 'device_ended';
 /** As much of a name as a sentence on a card can take. */
 const NAME_LENGTH = 60;
 /** What a device says of itself stands on one line, and cannot end the quotation it stands in. */
-const quoted = (name: string): string =>
+export const quoted = (name: string): string =>
   `“${Array.from(name.replace(/[\s\p{C}]+/gu, ' ').replace(/[“”]/gu, '"'))
     .slice(0, NAME_LENGTH)
     .join('')
@@ -47,6 +49,7 @@ export class Newcomers {
       .all([id]);
     // Only an app shows a card.
     if (!others.some((o) => o['kind'] === 'phone' || o['kind'] === 'mac')) return;
+    forgetDeeds(t, id);
     this.#ask(t, {
       ...{ code: ENROLLED, text: wordsOf(d, this.#devices.find(t, by), isNew), actions: ['ack', 'not_me'] },
       device: { id, shownTo: others.map((o) => String(o['id'])), ...(by === 'host' ? {} : { letInBy: by }) },
@@ -65,9 +68,11 @@ export class Newcomers {
   }
 
   #drop(t: Tx, isOver: (n: Notice) => boolean): void {
+    const owed = this.#owed(t);
+    for (const n of [...openNotices(t).map((c) => c.notice), ...owed])
+      if (isOver(n)) forgetDeeds(t, n.device.id);
     for (const { id, notice } of openNotices(t))
       if (isOver(notice)) t.updateCard(id, { state: 'superseded' });
-    const owed = this.#owed(t);
     if (owed.some(isOver))
       this.#owe(
         t,
@@ -80,38 +85,60 @@ export class Newcomers {
     return this.#asked(r).some((n) => n.code === ENROLLED && n.device.id === id);
   }
 
+  /**
+   * Whether the question about a device is open that another one let in. One that was paired at Xinu Host is held up by
+   * nothing: a first installation has it, and so has an owner whose only phone is lost.
+   */
+  #isHeld(r: Reader, id: string): boolean {
+    return this.#isAsked(r, id) && this.#devices.find(r, id)?.letInBy != null;
+  }
+
+  /** Throws when this route waits until the owner has said that the device is theirs (R-530). */
+  mayCall(r: Reader, route: RouteId, d: { id: string; kind: DeviceKind }): void {
+    if (wayOf(route) === 'refused' && this.#isHeld(r, d.id))
+      throw new XinuError('policy_blocked', sayFirst(d.kind));
+  }
+
+  /** Notes what a device does while it is asked about, in the transaction in which it does it. */
+  did(t: Tx, deviceId: string, { route, what }: Deed): void {
+    if (!this.#isHeld(t, deviceId)) return;
+    t.prepare(
+      `INSERT INTO device_deeds (device_id, route, what, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (device_id, route, what) DO NOTHING`,
+    ).run([deviceId, route, what, this.#h().clock.now()]);
+  }
+
+  /** The owner has said that this device is theirs, so nobody has to know what it did before. */
+  isTheirs(t: Tx, card: CardRecord): void {
+    if (card.kind === 'notice' && card.body.device !== undefined) forgetDeeds(t, card.body.device.id);
+  }
+
   /** Throws unless an OK of this device settles the notice for all the others that are asked. */
   vouches(r: Reader, about: Notice['device'], c: Pick<CallContext, 'deviceId' | 'kind'>): void {
     const no = (why: string): never => {
       throw new XinuError('policy_blocked', why);
     };
     // A command line can take a device's rights away. That it was the owner is said on an app.
-    if (c.kind === 'cli') no('say on a phone or a Mac that this was you');
-    if (this.#isAsked(r, c.deviceId))
-      no('say first, on a device that was there before, that this one is yours');
+    if (c.kind === 'cli') no('Say on a phone or a Mac that this was you');
+    if (this.#isAsked(r, c.deviceId)) no(sayFirst(c.kind));
     const isOther = (id: string): boolean => {
       const d = id === c.deviceId ? null : this.#devices.find(r, id);
       return d?.revoked === false && ['phone', 'mac'].includes(d.kind) && !this.#isAsked(r, id);
     };
     // Whoever holds this device could let in another one with it, and answer for everybody.
     if (about.letInBy === c.deviceId && about.shownTo.some(isOther))
-      no('it came in through this device, so say on another one that this was you');
+      no('It came in through this device, so say on another one that this was you');
   }
 
   /**
-   * Throws when a device that the owner is still asked about would end one of those that are asked, or its approval key:
-   * a program is quicker than a person. One that was paired at Xinu Host may, or an owner whose only phone is lost would
-   * be locked out.
+   * Throws when a device that the owner is still asked about would end another one than itself and those that came in
+   * through it, or an approval key of one: a program is quicker than a person.
    */
-  mayEnd(r: Reader, by: string, id: string): void {
-    const about = this.#asked(r).find((n) => n.code === ENROLLED && n.device.id === by);
-    if (about?.device.shownTo.includes(id) !== true) return;
-    const row = r.prepare('SELECT let_in_by FROM devices WHERE id = ?').get([by]);
-    if (row?.['let_in_by'] === null) return;
-    throw new XinuError(
-      'policy_blocked',
-      'say first, on a device that was there before, that this one is yours',
-    );
+  mayEnd(r: Reader, by: Pick<CallContext, 'deviceId' | 'kind'>, id: string): void {
+    if (id === by.deviceId || !this.#isHeld(r, by.deviceId)) return;
+    const about = this.#asked(r).find((n) => n.code === ENROLLED && n.device.id === by.deviceId);
+    if (!cameThrough(r, by.deviceId, about?.device.shownTo ?? []).includes(id))
+      throw new XinuError('policy_blocked', sayFirst(by.kind));
   }
 
   /**
@@ -119,24 +146,18 @@ export class Newcomers {
    * stranger could else let in a second device before the owner looks, and stay. What they began ends with them, and a
    * card says what that was.
    */
-  notMe(t: Tx, card: CardRecord, c: Pick<CallContext, 'deviceId'>): 'stays' {
+  notMe(t: Tx, card: CardRecord, c: Pick<CallContext, 'deviceId' | 'kind'>): 'stays' {
     const device = card.kind === 'notice' ? card.body.device : undefined;
     if (device === undefined) throw new XinuError('invalid_argument', 'the card is about no device');
-    this.mayEnd(t, c.deviceId, device.id);
+    this.mayEnd(t, c, device.id);
     // First, so that the card says who answered it, and not only that its device is gone.
     t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
-    const strangers = t
-      .prepare(
-        `WITH RECURSIVE strangers (id) AS (
-           SELECT ?1 UNION
-           SELECT d.id FROM devices d JOIN strangers s ON d.let_in_by = s.id
-           WHERE d.id NOT IN (SELECT value FROM json_each(?2)))
-         SELECT id FROM strangers`,
-      )
-      .all([device.id, JSON.stringify(device.shownTo)])
-      .map((s) => String(s['id']));
+    const strangers = cameThrough(t, device.id, device.shownTo);
+    const deeds = deedsOf(t, strangers);
     const name = this.#devices.find(t, device.id)?.name ?? '';
-    const taken = this.#devices.disownIn(t, strangers, c.deviceId);
+    const gone = this.#devices.disownIn(t, strangers, c.deviceId, deeds);
+    const taken = [...gone.lines, ...whatItDid(t, gone, this.#h().store.ownerState({ after: 0 }))];
+    strangers.forEach((id) => forgetDeeds(t, id));
     // Of one that had gone before, the question still stood.
     this.#drop(t, (n) => n.code === ENROLLED && strangers.includes(n.device.id));
     const others =
@@ -215,3 +236,26 @@ const openNotices = (r: Reader): { id: string; notice: Notice }[] =>
     )
     .all([ENROLLED])
     .map((row) => ({ id: String(row['id']), notice: JSON.parse(String(row['body'])) as Notice }));
+
+/** A device and all that came in through it, but for those that were there before it. */
+const cameThrough = (r: Reader, id: string, before: readonly string[]): string[] =>
+  r
+    .prepare(
+      `WITH RECURSIVE strangers (id) AS (
+         SELECT ?1 UNION
+         SELECT d.id FROM devices d JOIN strangers s ON d.let_in_by = s.id
+         WHERE d.id NOT IN (SELECT value FROM json_each(?2)))
+       SELECT id FROM strangers`,
+    )
+    .all([id, JSON.stringify(before)])
+    .map((s) => String(s['id']));
+
+const deedsOf = (r: Reader, devices: readonly string[]): Deed[] =>
+  r
+    .prepare(
+      'SELECT route, what FROM device_deeds WHERE device_id IN (SELECT value FROM json_each(?)) ORDER BY n',
+    )
+    .all([JSON.stringify(devices)])
+    .map((d) => ({ route: String(d['route']) as Changing, what: String(d['what']) }));
+const forgetDeeds = (t: Tx, deviceId: string): void =>
+  void t.prepare('DELETE FROM device_deeds WHERE device_id = ?').run([deviceId]);

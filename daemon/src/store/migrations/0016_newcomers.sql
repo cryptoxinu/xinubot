@@ -22,3 +22,18 @@ CREATE TABLE rule_changes (
   created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX rule_changes_key ON rule_changes (kind, key, n);
+
+-- What a device did while the owner was still asked about it and no code takes back, so that the card can say it (R-530).
+-- The route and an id or a name, never what was said. It goes with the answer to the question.
+CREATE TABLE device_deeds (
+  n INTEGER PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  route TEXT NOT NULL,
+  -- Which thing it was. Empty where the route is about one alone.
+  what TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE (device_id, route, what)
+) STRICT;
+
+-- Who made the change of a model, so that "This was not me" can take it back.
+ALTER TABLE model_changes ADD COLUMN device_id TEXT;

@@ -13,7 +13,7 @@ const HEAD = 'audit_head';
 export const AUDIT_KINDS = new Set([
   ...['decision', 'approval', 'grant', 'revoke', 'dispatch', 'receipt', 'resolve', 'undo', 'policy', 'limit'],
   ...['pairing', 'sign_in', 'extension', 'pause', 'resume', 'update', 'purge', 'restore', 'send.reported'],
-  ...['search', 'redaction', 'price.set', 'vault'],
+  ...['search', 'redaction', 'price.set', 'vault', 'secret'],
 ]);
 
 function notedHead(r: Reader): Head | null {

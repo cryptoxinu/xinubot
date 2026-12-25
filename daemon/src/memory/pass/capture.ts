@@ -75,7 +75,11 @@ export interface CaptureParts {
   ask: AskParts;
   sinks: Sinks;
   shared: (space: string, predicate: string) => boolean;
-  forget: (refs: string[], reason: string, threadId: string) => Promise<unknown>;
+  forget: (
+    refs: string[],
+    reason: string,
+    where: { threadId: string; messageId: string },
+  ) => Promise<unknown>;
   /** Writes a preference on pages that a bot begins with, as the owner has just wanted. */
   note: (t: Tx, fact: Fact, pages: string[], deviceId: string) => void;
   /** The reason why no model reads, for the health of the module; null when one does. */
@@ -427,14 +431,15 @@ export class Capture {
           })),
         );
     }
-    if (refs.size > 0) await this.#p.forget([...refs], SAID_SO, g.threadId);
+    if (refs.size > 0)
+      await this.#p.forget([...refs], SAID_SO, { threadId: g.threadId, messageId: last.id });
   }
   #told(t: Tx, ref: string, to: Audience, m: { space: string; id: string; at: number }): void {
     const { ledger } = this.#p;
     const f = ledger.read(t, ref);
     if (f?.scope === 'owner' && f.validTo === null && to.to === 'bot')
       ledger.narrow(t, f, { bot: to.bot, space: m.space }, m);
-    else ledger.audience(t, [ref], to, 'owner');
+    else ledger.audience(t, [ref], to, 'owner', m.id);
   }
   #which(
     t: Tx,
@@ -451,6 +456,8 @@ export class Capture {
   async answered(cardId: string): Promise<void> {
     const { store, ledger } = this.#p;
     let threadId = '';
+    /** In whose words the owner asked for what is forgotten. */
+    let messageId = '';
     const refs = store().tx((t): string[] => {
       const card = t
         .prepare("SELECT body, thread_id, resolved_by FROM cards WHERE id = ? AND state = 'resolved'")
@@ -515,12 +522,13 @@ export class Capture {
         return [];
       }
       if (ref === undefined) return [];
+      messageId = p.messageId;
       if (p.do === 'forget') return [ref];
       const space = t.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space'];
       this.#told(t, ref, p.to, { space: String(space), id: p.messageId, at: this.#p.clock.now() });
       return [];
     });
-    if (refs.length > 0) await this.#p.forget(refs, SAID_SO, threadId);
+    if (refs.length > 0) await this.#p.forget(refs, SAID_SO, { threadId, messageId });
   }
   /** Answers that came while nobody listened. */
   async redoAnswers(): Promise<void> {

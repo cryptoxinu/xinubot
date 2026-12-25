@@ -1,4 +1,5 @@
 import { XinuError } from '../errors.ts';
+import { named } from '../gateway/card-lines.ts';
 import type { Disowned } from '../gateway/ports.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
@@ -8,11 +9,10 @@ import { botOf, kindOf } from './home-paths.ts';
 import type { ProposalQueue } from './proposals.ts';
 import type { Roster } from './roster.ts';
 
-const MOST_NAMED = 5;
 /** Why an automation stands still whose maker was never a device of the owner. Only the owner ends it. */
 const HOLD = 'device';
 /** What code writes there follows the rules and the accounts, so it says nothing of a hand that wrote. */
-const COPIES: ReadonlySet<string | null> = new Set(['accounts', 'providers', 'memory']);
+const COPIES: ReadonlySet<string | null> = new Set(['accounts', 'providers']);
 
 export interface TakeBackBotsParts {
   clock: Clock;
@@ -49,6 +49,12 @@ export function takeBackBots(t: Tx, p: TakeBackBotsParts, d: Disowned): string[]
     return kindOf(path) !== 'automation' && !(bot !== null && made.has(bot));
   };
   const files = [...changed].filter(isTold);
+  const touched = d.deeds.flatMap((x) => (x.route === 'POST /bots/{slug}/archive' ? [x.what] : []));
+  const moved = (isAway: boolean): string[] =>
+    p.roster
+      .all(t)
+      .filter((b) => touched.includes(b.slug) && !made.has(b.slug) && (b.state === 'archived') === isAway)
+      .map((b) => `the bot “${b.slug}”`);
   const asked = proposalsOf(t, d);
   for (const id of asked) p.proposals.lapse(t, id);
   return [
@@ -58,6 +64,8 @@ export function takeBackBots(t: Tx, p: TakeBackBotsParts, d: Disowned): string[]
     ...(stays.length === 0
       ? []
       : [`Could not be put away: ${named(stays.map((b) => `the bot “${b}”`))}. Look at it yourself.`]),
+    ...lines('It put away', 'Bring it back where your bots are', moved(true)),
+    ...lines('It woke', 'Put it away again if you want', moved(false)),
     ...(files.length === 0
       ? []
       : [
@@ -67,10 +75,8 @@ export function takeBackBots(t: Tx, p: TakeBackBotsParts, d: Disowned): string[]
   ];
 }
 
-const named = (all: readonly string[]): string =>
-  all.length <= MOST_NAMED
-    ? all.join(', ')
-    : `${all.slice(0, MOST_NAMED).join(', ')} and ${all.length - MOST_NAMED} more`;
+const lines = (what: string, then: string, names: readonly string[]): string[] =>
+  names.length === 0 ? [] : [`${what}: ${named(names)}. ${then}.`];
 
 /** Changes of files that one of these devices made or accepted, and those of its runs. */
 const THEIRS = `(c.actor IN (SELECT 'owner:' || value FROM json_each(?1)) OR c.run_id IN (SELECT value FROM json_each(?2)))`;
@@ -93,11 +99,15 @@ const changedBy = (t: Tx, d: Disowned): Set<string> =>
   new Set(
     t
       .prepare(
-        `SELECT DISTINCT p.path FROM home_paths p JOIN home_changes c ON c.n = p.n
+        `SELECT p.path, max(c.run_id IN (SELECT value FROM json_each(?2))) AS by_run
+         FROM home_paths p JOIN home_changes c ON c.n = p.n
          WHERE ${THEIRS} AND (p.path NOT GLOB 'bots/*/BOT.yaml'
-           OR p.n = (SELECT max(n) FROM home_paths WHERE path = p.path)) ORDER BY p.path`,
+           OR p.n = (SELECT max(n) FROM home_paths WHERE path = p.path))
+         GROUP BY p.path ORDER BY p.path`,
       )
       .all(both(d))
+      // Code makes the empty memory of a bot that gets a space. What stands in it, a run has written.
+      .filter((x) => kindOf(String(x['path'])) !== 'memory' || x['by_run'] === 1)
       .map((x) => String(x['path']))
       .filter((path) => !COPIES.has(kindOf(path))),
   );

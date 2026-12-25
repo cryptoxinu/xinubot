@@ -392,9 +392,15 @@ export class Ledger {
    * The only writer of `known_to`, with the audit row that the database asks for. What the owner has said of a row, no
    * rule changes; `undo` takes that audit row back.
    */
-  audience(t: Tx, refs: readonly string[], a: Audience, cause: AudienceCause): { auditId: string } {
+  audience(
+    t: Tx,
+    refs: readonly string[],
+    a: Audience,
+    cause: AudienceCause,
+    messageId?: string,
+  ): { auditId: string } {
     const knownTo = a.to === 'all' ? null : [a.bot];
-    return this.#audience(t, refs, () => knownTo, cause);
+    return this.#audience(t, refs, () => knownTo, cause, { messageId });
   }
   /** Of a fact that holds in every space the owner says that one bot alone shall know it: from now on it is of that space. */
   narrow(t: Tx, f: Fact, to: { bot: string; space: string }, m: { id: string; at: number }): void {
@@ -415,7 +421,7 @@ export class Ledger {
   ): { auditId: string } {
     const next = (f: Fact): string[] | null =>
       f.knownTo === null ? null : [...new Set([...f.knownTo, ...bots])];
-    return this.#audience(t, refs, next, cause, runId);
+    return this.#audience(t, refs, next, cause, { runId });
   }
   /** Of a bot that goes: what only it knew and is not sensitive, every bot of the space knows from now on (R-122). */
   without(t: Tx, refs: readonly string[], bot: string): { auditId: string } {
@@ -429,7 +435,7 @@ export class Ledger {
     refs: readonly string[],
     next: (f: Fact) => string[] | null,
     cause: AudienceCause,
-    runId?: string,
+    by: Said = {},
   ): { auditId: string } {
     const facts = refs.map((id) => {
       const f = this.read(t, id);
@@ -450,7 +456,7 @@ export class Ledger {
       facts,
       after.map(({ f, knownTo, by }) => ({ id: f.id, knownTo, by })),
       cause,
-      runId,
+      by,
     );
   }
 
@@ -459,13 +465,13 @@ export class Ledger {
     facts: readonly Fact[],
     after: readonly { id: string; knownTo: string[] | null; by: Fact['knownBy'] }[],
     cause: string,
-    runId?: string,
+    { runId, messageId }: Said = {},
   ): { auditId: string } {
     const before = facts.map((f) => ({ id: f.id, knownTo: f.knownTo, by: f.knownBy }));
     const shown = (l: readonly { id: string; knownTo: string[] | null; by: string }[]): string =>
       JSON.stringify(Object.fromEntries(l.map(({ id, knownTo, by }) => [id, { knownTo, by }])));
     const auditId = this.audit(t, {
-      ...{ op: 'audience', target: JSON.stringify({ refs: facts.map((f) => f.id), cause }) },
+      ...{ op: 'audience', target: JSON.stringify({ refs: facts.map((f) => f.id), cause, messageId }) },
       ...{ before: shown(before.filter((b) => after.some((a) => a.id === b.id))), after: shown(after) },
       ...{ origin: 'owner', runId },
     });
@@ -507,6 +513,12 @@ export class Ledger {
   }
 }
 
+/** Where a change was asked for. */
+interface Said {
+  runId?: string | undefined;
+  /** In whose words the owner asked for it. */
+  messageId?: string | undefined;
+}
 interface Noted {
   op: string;
   target: string;
