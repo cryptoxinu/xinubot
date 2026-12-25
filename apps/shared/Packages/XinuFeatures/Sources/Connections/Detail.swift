@@ -16,6 +16,9 @@ struct DetailPage: View {
           title: Text(verbatim: row.label).exactly(),
           line: Text(verbatim: "\(flow.name) · \(Words.space(row.space))").exactly())
         Say(ConnectionWords.state(row, flow), colour: Tint.ink)
+        if row.pendingId != nil, row.words == .working {
+          Say(ConnectionWords.toolsWait, font: Letters.second)
+        }
         if let note = row.note { NoteLines(note: note, place: row.noteWhere) }
         if row.words != .removing { facts(row) }
       } else {
@@ -146,7 +149,12 @@ private struct DetailActs: View {
   var body: some View {
     if row.words == .notFinished {
       if row.on == nil {
-        BigPill("Continue", id: "connection.continue") { await flow.repair() }
+        switch row.reason.flatMap({ flow.act(for: $0) }) {
+        case .changeAddress: Help(flow: flow, act: .changeAddress)
+        case .tryNow: Help(flow: flow, act: .tryNow)
+        case .remove: EmptyView()
+        default: BigPill("Continue", id: "connection.continue") { await flow.repair() }
+        }
       }
       WordButton("Remove", .danger, id: "connection.remove") {
         flow.show(.confirmRemoval(part: nil))
@@ -156,6 +164,13 @@ private struct DetailActs: View {
         Help(flow: flow, act: flow.act(for: reason))
       } else if row.words == .needsYou || endsSoon {
         Help(flow: flow, act: .signIn)
+      }
+      if row.settings != nil, !row.paused, row.words == .working {
+        if row.pendingId != nil {
+          BigPill("Look at its tools", id: "connection.tools") { await flow.lookAtTools() }
+        } else {
+          BigPill("Tools", .pale, id: "connection.tools") { await flow.lookAtTools() }
+        }
       }
       ButtonRow {
         if row.paused {

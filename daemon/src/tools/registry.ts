@@ -34,7 +34,10 @@ export class Tools implements ToolRegistry {
 
   addSource(s: DeferredSource): void {
     sources.add(s.pattern, s);
-    registerEffect({ tool: s.pattern, operation: '*', timeoutMs: TOOL_MS, by: 'run' });
+    registerEffect({
+      ...{ tool: s.pattern, operation: '*', timeoutMs: s.timeoutMs ?? TOOL_MS, by: 'run' },
+      ...(s.precheck === undefined ? {} : { precheck: (a) => s.precheck?.(a) ?? Promise.resolve() }),
+    });
   }
 
   all(): Tool[] {

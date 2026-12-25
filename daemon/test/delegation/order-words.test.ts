@@ -38,6 +38,7 @@ test('order.held: whom a refusal of the owner names, and whether it goes beyond 
   for (const text of HELD.bot) assert.ok(everywhere(text).includes('research'), text);
   for (const text of HELD.all) assert.ok(everywhere(text).includes(null), text);
   for (const text of HELD.chat) assert.deepEqual(everywhere(text), [], text);
+  for (const text of HELD.nothing) assert.deepEqual(heldBack(text, BOTS), [], text);
   // The others are not meant.
   assert.deepEqual(everywhere("Don't tell Research about my back."), ['research']);
   assert.deepEqual(everywhere('Keep Research out of it.'), ['research']);

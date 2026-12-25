@@ -51,6 +51,7 @@ async function measured(
     available: async () => (await real()).available(),
     isAlive: (folder) => its.host?.port('sandbox').isAlive(folder) ?? false,
     leave: (folder) => its.host?.port('sandbox').leave(folder),
+    serve: async (job, signal) => (await real()).serve(job, signal),
     run: async (job, signal) => {
       const result = await (await real()).run(job, signal);
       used.push(result.used);

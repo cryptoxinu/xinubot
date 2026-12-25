@@ -28,6 +28,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'documents',
       'web',
       'connections',
+      'mcp',
       'policy',
       'engine',
       'ledger',

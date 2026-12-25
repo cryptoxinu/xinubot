@@ -42,7 +42,8 @@ const CAME: Readonly<Record<string, string>> = {
   // A question about the account itself says its name.
   cards: `(${NAMES} OR x.body ->> 'accountId' IN (SELECT value FROM json_each(?1)))`,
   messages: `x.run_id IN ${READ} AND NOT (x.role = 'owner' AND x.source = 'owner')`,
-  proposals: `x.source ->> 'runId' IN ${READ}`,
+  // What a service says of itself stands on the sheets that ask for its tools, and no run made those.
+  proposals: `(x.source ->> 'runId' IN ${READ} OR x.source ->> 'account' IN (SELECT value FROM json_each(?1)))`,
   events: `x.type = 'step.progress' AND x.payload ->> 'runId' IN ${READ}`,
   audit_log: `x.kind = 'search' AND x.body ->> 'runId' IN ${READ}`,
 };

@@ -22,6 +22,7 @@ import { proposalRecord } from '../gateway/records.ts';
 import { closeRule } from './closed.ts';
 import { policyVersion } from './earlier.ts';
 import { checkSigned, requireHost } from './keys.ts';
+import { toolDigestOf } from './grants.ts';
 import { loosenedBy } from './loosens.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { type ChangeRule, type RuleItem, applierOf, changeRulesOf } from './registries.ts';
@@ -31,6 +32,7 @@ import {
   type KeptSignature,
   effective,
   endedRights,
+  findItem,
   hostMayApprove,
   noteSigned,
 } from './signed-items.ts';
@@ -60,7 +62,11 @@ import {
   targetOf,
 } from './waiting.ts';
 
+/** A change with more items than this stands once, in its proposal. */
+const KEPT_WITH_EACH = 20;
 const KEEP_MS = 7 * 24 * 60 * 60_000;
+/** What the owner did not want is not asked for again for so long. */
+const DECLINED_MS = 24 * 60 * 60_000;
 /** By how much more than the last one Xinu Host lets a version go up, and the last that it takes (`PolicyRules.swift`). */
 const VERSION_LEAP = 2 ** 20;
 const TOP_VERSION = 2 ** 40;
@@ -213,6 +219,52 @@ export class PolicyChanges {
     return items.every((i) => declined.some((d) => sameJson(d, i)));
   }
 
+  /**
+   * What a part of Xinu Bot asks the owner for by itself. `about` names the thing it speaks of: for each there is one
+   * change at most, and it is always what is wanted now, over the rules of now. Without items nothing is wanted any more.
+   * Null also when the owner has declined exactly this a short while ago. `account`: whose words the items hold.
+   */
+  offer(t: Tx, about: string, given: readonly SettingItem[], account?: string): string | null {
+    const items = given.length === 0 ? [] : settingItems(given.map((i) => ({ ...i })));
+    const version = policyVersion(t);
+    let open: string | null = null;
+    for (const { id, w, diff } of this.#waitingRows(t)) {
+      if (w.of !== 'items' || w.about !== about) continue;
+      // Its text may tell of more than its items, and is signed as it was shown.
+      const stands = w.policyVersion === version && sameJson(w.items, items) && itemsText(t, w) === diff;
+      if (open === null && stands) open = id;
+      else this.#settle(t, id, 'lapsed', null);
+    }
+    this.#dropLapsed(t, about);
+    if (open !== null || items.length === 0) return open;
+    const declined = t
+      .prepare(
+        `SELECT source FROM proposals WHERE kind = 'rule' AND state = 'rejected' AND created_at > ?
+           AND json_extract(source, '$.about') = ?`,
+      )
+      .all([this.#o.clock.now() - DECLINED_MS, about]);
+    if (declined.some((x) => sameJson(itemsOf(JSON.parse(String(x['source'])) as Waiting), items)))
+      return null;
+    checkItems(t, items);
+    const whose = account === undefined ? {} : { account };
+    const waiting = { of: 'items' as const, items, policyVersion: version, about, ...whose };
+    return this.#keep(t, waiting, itemsText(t, waiting)).pendingId;
+  }
+  /** Of what was asked for about one thing and is out of date, the last is kept: a device may still show it. */
+  #dropLapsed(t: Tx, about: string): void {
+    const lapsed = `FROM proposals WHERE kind = 'rule' AND state = 'lapsed' AND json_extract(source, '$.about') = ?1`;
+    t.prepare(`DELETE ${lapsed} AND rowid < (SELECT max(rowid) ${lapsed})`).run([about]);
+  }
+  /** The change that waits about this thing. */
+  offered(r: Reader, about: string): string | null {
+    const row = r
+      .prepare(
+        `SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND json_extract(source, '$.about') = ?`,
+      )
+      .get([about]);
+    return row === undefined ? null : String(row['id']);
+  }
+
   /** What a file on the disk asks for now, in the place of what it asked for before. */
   proposeFile(t: Tx, file: RulesFile, lines: FileLine[]): void {
     const [open] = this.#waitingRows(t).filter(({ w }) => w.of === 'file' && w.file === file);
@@ -257,10 +309,7 @@ export class PolicyChanges {
     const [origin, tainted] =
       waiting.of === 'file'
         ? ['untrusted', 1]
-        : [
-            'again' in waiting || 'takenBack' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner',
-            0,
-          ];
+        : [ofItself(waiting) ? 'system' : 'runId' in waiting ? 'agent' : 'owner', 0];
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
        VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,
@@ -304,13 +353,21 @@ export class PolicyChanges {
     if (waiting.of === 'file') settleEntries(t, waiting.file, lines, this.#o.clock.now());
 
     const hostCounted = hostMayApprove(t);
+    // With each of its items a large change would be there as many times as it has items. The proposal keeps it.
+    const kept = items.length > KEPT_WITH_EACH ? { ...signed } : { ...signed, diff };
+    const before = new Map(
+      items.flatMap(({ kind, key }) => {
+        const item = findItem(t, kind, key);
+        return item === null ? [] : [[key, item.value as Json] as const];
+      }),
+    );
     const loose = loosenedBy(t, items);
     for (const item of items)
       this.#apply(t, item, body.deviceId, {
-        signed: { ...signed, diff },
+        signed: kept,
         loosens: item.kind === 'denial' || loose.has(item.key),
       });
-    tellRules(t, items, body.deviceId);
+    tellRules(t, items, body.deviceId, before);
     if (automations.length > 0) this.#o.digests()?.approve(t, automations);
     if (hostCounted && !hostMayApprove(t)) this.#o.ledger()?.hostApprovalOff(t, HOST_APPROVAL);
     this.#bump(t, version + 1);
@@ -382,6 +439,13 @@ export class PolicyChanges {
     const names = (i: SettingItem): boolean => i.key.startsWith(`${bot}/`) || i.key.startsWith(`${bot}.`);
     for (const { id, w } of this.#waitingRows(t))
       if (grantsOf(w).some((g) => g.body.bot === bot) || itemsOf(w).some(names))
+        this.#settle(t, id, 'lapsed', null);
+  }
+
+  /** This tool is another one now, so a permission that was prepared for it can no longer be signed. */
+  endTool(t: Tx, tool: string): void {
+    for (const { id, w } of this.#waitingRows(t))
+      if (w.of === 'grant' && w.body.tool === tool && toolDigestOf(t, w.body) !== w.body.toolDigest)
         this.#settle(t, id, 'lapsed', null);
   }
 
@@ -484,9 +548,14 @@ export class PolicyChanges {
   /**
    * Devices that were never the owner's have ended. What they asked for and what their runs asked for waits no more, and
    * `back` are the rules whose rows are again as they were before them, or are not there. The owner is asked to sign
-   * those anew that Xinu Host knows by another signature.
+   * those anew that Xinu Host knows by another signature. `before`: what each of them said until now, by key.
    */
-  takeBack(t: Tx, back: readonly RuleItem[], { devices, runs, by }: Disowned): number {
+  takeBack(
+    t: Tx,
+    back: readonly RuleItem[],
+    before: ReadonlyMap<string, Json>,
+    { devices, runs, by }: Disowned,
+  ): number {
     let lapsed = 0;
     for (const { id, w } of this.#waitingRows(t)) {
       if (w.of === 'file') continue;
@@ -498,7 +567,7 @@ export class PolicyChanges {
     }
     if (back.length === 0) return lapsed;
     for (const item of back) applierOf(item.kind, item.key)?.fn(t, { ...item });
-    tellRules(t, back, by);
+    tellRules(t, back, by, before);
     this.#bump(t, policyVersion(t) + 1);
     this.#lapseShown(t, back.flatMap(asSetting));
     return lapsed;
@@ -595,6 +664,8 @@ export class PolicyChanges {
 }
 
 /** What is asked for as a line of a change. A limit is signed by itself, and a "Never" needs no signature. */
+/** Whether Xinu Bot asks for it by itself. */
+const ofItself = (w: Waiting): boolean => 'again' in w || 'takenBack' in w || 'about' in w;
 const asSetting = ({ kind, key, value }: RuleItem): SettingItem[] =>
   kind === 'limit' || kind === 'denial' ? [] : [{ kind, key, value } as SettingItem];
 
@@ -602,11 +673,16 @@ const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' && isLocalOnlyKey(key) && value === true;
 
 /** Each part that has a rule for some of these hears of them once, together. */
-function tellRules(t: Tx, items: readonly RuleItem[], deviceId: string): void {
+function tellRules(
+  t: Tx,
+  items: readonly RuleItem[],
+  deviceId: string,
+  before: ReadonlyMap<string, Json>,
+): void {
   const under = new Map<ChangeRule, RuleItem[]>();
   for (const i of items)
     for (const rule of changeRulesOf(i.kind, i.key)) under.set(rule, [...(under.get(rule) ?? []), i]);
-  for (const [rule, its] of under) rule.after?.(t, its, deviceId);
+  for (const [rule, its] of under) rule.after?.(t, its, deviceId, before);
 }
 
 function checkItems(t: Tx, items: readonly SettingItem[]): void {

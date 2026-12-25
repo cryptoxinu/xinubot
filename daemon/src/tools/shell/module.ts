@@ -54,6 +54,7 @@ export function coreShellModule(o: { folder: string } & ShellTestParts): DaemonM
   /** Ends what is left of earlier jobs, and lets commands run when nothing is left and the sandbox holds. */
   async function look(h: Host, mac: MacSandbox, signal: AbortSignal): Promise<void> {
     const before = finds;
+    // Also the files that are read just now, and the programs that stay.
     const busy = new Set([...atWork, ...mac.atWork()]);
     const alive = await endLeftovers(workspaces, { clock: h.clock, log: h.log, ...kept, atWork: busy });
     if (signal.aborted || finds !== before) return;

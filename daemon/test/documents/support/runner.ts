@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { createWriteStream, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Job, JobResult, SandboxRunner } from '../../../src/tools/shell/runner.ts';
+import type { Job, JobResult, SandboxRunner, ServerChild } from '../../../src/tools/shell/runner.ts';
 
 /**
  * Runs the command of a job as a plain child, for the machines that have no sandbox. It keeps to the time and says what
@@ -21,6 +21,9 @@ export class PlainRunner implements SandboxRunner {
   }
   leave(): void {
     throw new Error('nothing is ever left of a plain child');
+  }
+  serve(job: Job): Promise<ServerChild> {
+    return Promise.reject(new Error(`no program stays here: ${job.commandFile}`));
   }
   async run(job: Job, signal: AbortSignal): Promise<JobResult> {
     const result = await this.#run(job, signal);

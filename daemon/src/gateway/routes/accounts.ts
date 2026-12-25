@@ -15,6 +15,7 @@ import type {
 import type { By } from '../../connections/attempt.ts';
 import type { FinishRequest } from '../../connections/flow.ts';
 import type { Connections } from '../../connections/service.ts';
+import type { Begun } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
@@ -33,7 +34,12 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
   });
 
   mount<RouteInput<AccountRequest>, { ids: string[] }>('POST /accounts', {
-    handle: (t, { body }) => ({ status: 201, response: { ids: all().create(t, body) } }),
+    prepare: ({ body }) => all().prepare(body),
+    undo: (begun) => (begun as Begun | null)?.undo(),
+    handle: (t, { body }, _, begun) => ({
+      status: 201,
+      response: { ids: all().create(t, body, begun as Begun | null) },
+    }),
     after: ({ ids }) => all().begun(ids),
     // The rows are read when the answer goes out, so that a repeated request gives them as they are then.
     present: (t, { ids }, c) => all().show(t, ids, c.deviceId) satisfies AccountAnswer as unknown as Json,
