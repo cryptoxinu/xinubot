@@ -102,10 +102,10 @@ actor Uploads {
     do {
       if parts.isEmpty {
         try await engine.transfers.inTurn(.up, sha) {
-          try await engine.daemon.upload(file, as: sha, name: sha, share: told)
+          try await engine.provenForFiles().upload(file, as: sha, name: sha, share: told)
         }
       } else {
-        try await bring(parts, of: sha, file, engine.daemon, engine.transfers, told)
+        try await bring(parts, of: sha, file, engine, told)
       }
       guard !Task.isCancelled else { return }
       try await store.uploaded(sha, from: parts.map(\.sha), at: engine.daemon.now().millis)
@@ -127,9 +127,10 @@ actor Uploads {
 
   /// Brings the parts that are not up yet side by side, and has the host put them together.
   private func bring(
-    _ parts: [Store.Part], of sha: Sha256, _ file: Store.OwnFile, _ daemon: Daemon,
-    _ transfers: Transfers, _ share: @escaping @Sendable (Double) -> Void
+    _ parts: [Store.Part], of sha: Sha256, _ file: Store.OwnFile, _ engine: SyncEngine,
+    _ share: @escaping @Sendable (Double) -> Void
   ) async throws {
+    let (daemon, transfers) = (await engine.daemon, engine.transfers)
     let names = parts.map(\.sha)
     let up = try await store.areUp(names, at: daemon.now().millis)
     let sum = PartShares(parts, up: up, tell: share)
@@ -141,7 +142,9 @@ actor Uploads {
           do {
             let name = "\(sha)-\(number)"
             try await transfers.inTurn(.up, sha) {
-              try await daemon.upload(part.file, as: part.sha, name: name, to: "/blobs/parts") {
+              try await engine.provenForFiles().upload(
+                part.file, as: part.sha, name: name, to: "/blobs/parts"
+              ) {
                 sum.set(part.sha, $0)
               }
             }
@@ -157,12 +160,12 @@ actor Uploads {
     do {
       // What the host said counts more than a line that was cut.
       if let error = errors.first(where: { $0 is DaemonError }) ?? errors.first { throw error }
-      try await daemon.join(names, as: sha, size: parts.reduce(0) { $0 + $1.size })
+      try await engine.provenForFiles().join(names, as: sha, size: parts.reduce(0) { $0 + $1.size })
     } catch DaemonError.refused(let body) where body.code == .notFound {
       // It has them no more, as after a purge, or it is a host from before there were parts.
       try await store.forgetParts(names)
       try await transfers.inTurn(.up, sha) {
-        try await daemon.upload(file, as: sha, name: sha, share: share)
+        try await engine.provenForFiles().upload(file, as: sha, name: sha, share: share)
       }
     } catch DaemonError.refused(let body) where !body.isForNow && !body.needsSnapshot {
       // The same parts would be refused again, so "Send again" brings each of them anew.

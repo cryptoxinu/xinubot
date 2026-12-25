@@ -208,6 +208,13 @@
       "maxLength": 64,
       "examples": ["primary"]
     },
+    "Base64Url32": {
+      "description": "32 bytes: a secret, or a proof under one.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{43}$",
+      "maxLength": 43,
+      "examples": ["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]
+    },
     "Sha256": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",

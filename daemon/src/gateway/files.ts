@@ -174,6 +174,11 @@ export function eraseAll(blobs: Pick<BlobStore, 'erase'>, t: Tx, names: readonly
   if (all.size > 0) blobs.erase(t, (sha) => all.has(sha));
 }
 
+/** Of a device that was never the owner's: nothing that it sent up can be named any more. */
+export function forgetUploadsOf(t: Tx, deviceId: string): void {
+  t.prepare('DELETE FROM meta WHERE key GLOB ?').run([uploadKey(deviceId, '*')]);
+}
+
 export function forgetUploads(t: Tx, now: number): void {
   t.prepare("DELETE FROM meta WHERE key GLOB 'blob_upload:*' AND json_extract(value, '$.at') <= ?").run([
     now - SWEEP_AGE_MS,

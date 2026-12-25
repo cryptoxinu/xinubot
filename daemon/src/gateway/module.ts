@@ -8,12 +8,14 @@ import { FileIntake } from './file-intake.ts';
 import { forgetUploads } from './files.ts';
 import { HostCalls } from './host-calls.ts';
 import { Admission, AdmissionFeed } from './link.ts';
+import { ENROLLED, Newcomers } from './newcomers.ts';
 import { Offers } from './offers.ts';
 import { Owners } from './owners.ts';
 import { OwnerSignedBodies } from './owner-signed.ts';
 import { Pairing } from './pairing.ts';
+import { onNoticeAction } from './mount.ts';
 import type { Parts, Serving } from './parts.ts';
-import type { Listener } from './ports.ts';
+import { type Listener, acknowledged } from './ports.ts';
 import { PresenceBook } from './presence.ts';
 import { mountBlobs } from './routes/blobs.ts';
 import { mountCards } from './routes/cards.ts';
@@ -37,11 +39,13 @@ export function gatewayModule(o: {
   let calls: HostCalls;
   let pairing: Pairing;
   let devices: Devices;
+  let newcomers: Newcomers;
   let offers: Offers;
   let admission: Admission;
   let feed: AdmissionFeed;
   let parts: Parts;
   let serving: Serving | null = null;
+  let server: GatewayServer | null = null;
   const h = (): Host => host;
 
   const linkFault = (): string | null => o.listener.fault ?? null;
@@ -61,24 +65,27 @@ export function gatewayModule(o: {
       need: (m) => host.need(m),
     });
     const closeSync = parts.sync.open();
+    const closeNewcomers = newcomers.open();
     host.store.tx((t) => forgetUploads(t, host.clock.now()));
     const streams = new Streams({ host, devices, presence: parts.presence });
     serving = { ...parts, mutations, streams };
-    const server = new GatewayServer({ parts: serving, listener: o.listener, startedAt });
+    const made = new GatewayServer({ parts: serving, listener: o.listener, startedAt });
+    server = made;
     const stop = async (): Promise<void> => {
       try {
         tellStatus(null);
         pairing.close();
       } finally {
-        await server.stop().finally(() => {
+        await made.stop().finally(() => {
           unwatch();
           streams.close();
           closeSync();
+          closeNewcomers();
         });
       }
     };
     const unwatch = admission.open();
-    await server.listen();
+    await made.listen();
     o.listener.watch?.(() => feed.send());
     try {
       // Now that something answers behind the link, whoever starts it learns who may call.
@@ -116,7 +123,8 @@ export function gatewayModule(o: {
       });
       const owners = new Owners(h);
       calls = new HostCalls(h, owners);
-      devices = new Devices({ host: h, presence, calls });
+      devices = new Devices({ host: h, presence, calls, newcomers: () => newcomers });
+      newcomers = new Newcomers({ host: h, devices });
       offers = new Offers({ host: h, devices, newDeviceId });
       const address = (): string | null => o.listener.address;
       admission = new Admission(h, linkFault);
@@ -137,7 +145,19 @@ export function gatewayModule(o: {
       const files = new FileIntake({ host: h, intake });
       const words = new OwnerWords({ host: h, intake, devices });
       parts = {
-        ...{ host: h, devices, offers, owners, ownerSigned, pairing, presence, intake, words, files },
+        ...{
+          host: h,
+          devices,
+          newcomers,
+          offers,
+          owners,
+          ownerSigned,
+          pairing,
+          presence,
+          intake,
+          words,
+          files,
+        },
         sync: new Sync({ host: h, owners }),
       };
 
@@ -151,6 +171,7 @@ export function gatewayModule(o: {
         push: (d) => serving?.streams.push(d),
         house: (key, make) => serving?.streams.house(key, make),
       });
+      host.provide('openStreams', { askAgain: () => server?.askAgain() });
       host.provide('gateway', { listen });
       mountBlobs(parts);
       host.extend('healthParts', (health) =>
@@ -159,6 +180,8 @@ export function gatewayModule(o: {
           return detail === null ? [] : [{ component: 'link', title: 'Connection', state: 'off', detail }];
         }),
       );
+      onNoticeAction(ENROLLED, (t, card, _action, c) => newcomers.notMe(t, card, c));
+      acknowledged.add(ENROLLED, (t, card) => newcomers.isTheirs(t, card));
       mountReads(parts);
       mountTalk(parts);
       mountCards(parts);
