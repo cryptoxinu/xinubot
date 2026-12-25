@@ -349,7 +349,7 @@ docs/operations/{restore-drill,loss-export-retirement}.md
 
 ## Part 5: the owner's export
 
-Decided on 2026-12-24 (CHANGES 620 to 624). Built after part 4, once L36a is merged. It is rule S3 made exact.
+Decided on 2026-12-24 (CHANGES 620 to 624, R-532 and R-533). Built after part 4, once L36a is merged. It is rule S3 made exact.
 
 **What it is for.** The owner keeps everything of one space, readable without Xinu Bot, also years after it was retired. It is no backup: nothing restores from it, and an importer that reads one is not part of this lane.
 
@@ -357,9 +357,10 @@ Decided on 2026-12-24 (CHANGES 620 to 624). Built after part 4, once L36a is mer
 
 1. Settings, the space, "Export…". One sentence says what comes along and how large it is, one says what does not. There
    is nothing to choose: all of the space goes, and only that space.
-2. The device makes an **export key** and shows it once: "Write this down. Without it nobody can open the export, not
-   even Xinu Bot." It has the form of the recovery key, 14 groups of four with a check, and it can be copied into a
-   password manager by the owner's own tap.
+2. The device makes an **export key** and shows it once, with "Copy" for a password manager. It has the form of the
+   recovery key, 14 groups of four with a check. Below it stands "Your recovery key opens it too." So the paper that the
+   owner has already is enough, and nothing need be written down. Without a recovery key the line is "Write this down.
+   Without it nobody can open the export, not even Xinu Bot."
 3. Face ID or Touch ID signs. The host packs; the owner may go on chatting or close the app.
 4. When it is ready, a card says so, and the system's own sheet asks where to keep the file.
 5. "Open an Export…" in Xinu Host, or `xinu export open`, asks for the file, the key and an empty folder, and leaves
@@ -369,12 +370,17 @@ The key is made and not chosen, because a phrase that somebody thinks up can be 
 folder for years. A device sends only the public half. So the key is in no request, no outbox, no log and no backup, and
 the daemon cannot open the export that it has just made.
 
+**The second lock (R-532).** The export is sealed for the export key and for a pair that follows from the recovery key.
+The host has the public half of that pair alone, and never uses the lock of the backups for it. An export opens with the
+recovery key of the day it was made: a new recovery key does not open an older one, and the page of the export and the
+page that makes a new recovery key both say so.
+
 ### Interfaces
 
 | Route | Body and answer |
 |---|---|
-| `GET /exports/preview?space=` | `{ threads, messages, files, facts, notes, size, leftOut: LeftOut[] }`, `size` in bytes and rounded up |
-| `POST /exports` | `{ space, recipient, authority }` to `{ exportId }`. `authority` is an own approval of the kind `export` over `{ space, recipient }`: it holds for this space and this key alone |
+| `GET /exports/preview?space=` | `{ threads, messages, files, facts, notes, size, leftOut: LeftOut[], recovery?: Recipient }`, `size` in bytes and rounded up, `recovery` when a recovery key exists |
+| `POST /exports` | `{ space, recipients: { key: Recipient, recovery?: Recipient }, authority }` to `{ exportId }`. `authority` is an own approval of the kind `export` over `{ space, recipients }`: it holds for this space and these locks alone. `conflict` when `recovery` is not the one that the host has now, or is missing while it has one |
 | `GET /exports/{id}` | `ExportState` |
 | `GET /exports/{id}/file` | The sealed bytes, by range, for the device that signed |
 | `POST /exports/{id}/saved` | `{ sha256 }` once the device has written the file and read it back. Ends the export; the host deletes its copy |
@@ -393,15 +399,19 @@ type LeftOutKind = 'vault_values' | 'other_spaces' | 'not_known_of_which' | 'for
   | 'sign_ins' | 'permissions' | 'log' | 'working_copies';
 ```
 
-- Event `export.state` with an `ExportState`. A table `exports` (id, space, device, recipient's fingerprint, state, times,
+- Event `export.state` with an `ExportState`. A table `exports` (id, space, device, fingerprints of the recipients, state, times,
   size, digest) takes the next free migration; it holds no content and is in every set. The folder `exports/` is in none.
 - Export key: 32 random bytes, written by `writeKey`; the age identity follows from it with HKDF under the label
-  `xinu-export/age/v1`. The check has a label of its own too, so a recovery key typed here is named as one, and the
-  other way round. TypeScript and Swift share `proto/vectors/export-v1.json`. `Letters`, `KeyForm` and the derivation
+  `xinu-export/age/v1`. The check has a label of its own too, so that the program knows which
+  of the two keys was typed. TypeScript and Swift share `proto/vectors/export-v1.json`. `Letters`, `KeyForm` and the derivation
   move from the package of Xinu Host into the shared package `XinuProtocol`, for the phone.
+- The second lock: an X25519 pair that follows from the recovery key with HKDF under the label
+  `xinu-export/recovery/v1`. Xinu Host makes it in the same moment as the pair of the backups and as `vault.recovery_pub`,
+  and the daemon keeps the public half as `export.recovery_pub` in `meta`, which is in every set. An installation whose
+  recovery key is older than this gets it the next time the whole key is typed, and until then its exports have one lock.
 - CLI: `xinu export open <file> <folder>` reads the key from the terminal without showing it, or from standard input,
-  and never from an argument. It needs no running daemon and no data folder. `xinu export key` prints the key in the
-  form of the program `age`, for whoever wants to open the file without Xinu Bot.
+  and never from an argument. It needs no running daemon and no data folder. It takes either key. `xinu export key` prints either
+  one in the form of the program `age`, for whoever wants to open the file without Xinu Bot.
 
 ### Format, version 1
 
@@ -430,7 +440,7 @@ plain archive ever lies on a disk.
 |---|---|
 | E1 | **Only the owner.** The route asks for a device that may approve and for its signature. No tool, no routine and no bot has a way to it, and `exports/` lies in no folder that a tool reaches. |
 | E2 | **A list decides.** Every table and folder is "in", with the way its space is found, or "out", with the reason. A new one that is in neither turns `export.tables` red, as with the sets. |
-| E3 | **One space.** A row goes along when its own space is the chosen one **and** its labels name no other. What names another space is left out and counted. A fact about the owner that belongs to all spaces goes along when it was learnt in this space or typed by the owner there; any other is counted as `not_known_of_which`. |
+| E3 | **One space.** A row goes along when its own space is the chosen one **and** its labels name no other. What names another space is left out and counted. A fact about the owner that belongs to all spaces goes along when it was learnt in this space or typed by the owner there; any other is counted as `not_known_of_which`. A fact whose origin is not known goes into the export of Personal and is counted so in every other, so that the exports of all spaces together hold every fact (R-533). |
 | E4 | **Never in it:** a vault value or envelope, a key, a cookie, a sign-in, a grant, a setting, the log, vectors, caches, earlier versions of files, what a model was sent, and what is forgotten or purged. Where a message has a stand-in for a vault item, the export has the words of the stand-in. |
 | E5 | **It says what is missing.** The preview, `Start Here.html` and `inventory.json` carry the same `leftOut`, with counts. A file that is lost or damaged is named in its message as lost, and does not stop the export. |
 | E6 | **One moment.** It is made from the same cleaned copy of the database as a set, by the same worker, with the same limits on pauses. One export at a time; a backup and an export wait for each other. |
@@ -440,7 +450,7 @@ plain archive ever lies on a disk.
 | E10 | **A full disk.** Before it starts it needs the size of the preview, half as much again and the floor that a backup keeps free, else `disk_full` with the number that is missing. When the disk fills up on the way, the part is deleted and nothing else has suffered. The device looks at its own space before it fetches, and deletes a part that it could not finish. |
 | E11 | **It goes away.** The host deletes its copy when the device has said `saved`, after 24 hours, on `DELETE`, or when the device that signed is revoked. |
 | E12 | **After a restore** nothing is exported before the owner has resumed, and with a missing ledger not before rule S2 is met. The answer is `conflict` with the reason. |
-| E13 | **Opening.** The key is checked by its own check first: "One character is wrong". Then against the file: "This key belongs to another export". Each part is checked as it is read, and the inventory at the end. It writes into a new folder beside the chosen one and gives it its name only when all is right, so a wrong key, a changed byte, a file cut short or a full disk leaves nothing behind. It refuses a path that leads out, a link and anything but plain files and folders, and marks files as downloaded, so that macOS asks before it opens a program. |
+| E13 | **Opening.** The export key and the recovery key both open it. The key is checked by its own check first: "One character is wrong". Then against the file: "This key belongs to another export", or for a recovery key "This export was made with an earlier recovery key". Each part is checked as it is read, and the inventory at the end. It writes into a new folder beside the chosen one and gives it its name only when all is right, so a wrong key, a changed byte, a file cut short or a full disk leaves nothing behind. It refuses a path that leads out, a link and anything but plain files and folders, and marks files as downloaded, so that macOS asks before it opens a program. |
 
 ### Tests to write first
 
@@ -449,7 +459,9 @@ plain archive ever lies on a disk.
 | `export.contents` (whole daemon, **gate**) | Two spaces that were both used, a vault item in each, a forgotten and a purged fact: the export of one opens in an empty folder without a daemon, holds each message, file, fact and note of that space, and not one canary of the other space, of the vault, of a key, a cookie, a grant, the log, a vector or a forgotten thing, neither in its pages nor in `data.json`; `leftOut` counts exactly those |
 | `export.tables` | Each table and folder is in or out |
 | `export.signed`, `export.never_by_bot` | No signature, one for another space or another key, one used twice, a revoked device, a device without an approval key: refused. No tool reaches a route or the folder |
-| `export.key` | The shared vectors in both languages; a typing error, a recovery key and the key of another export each get their own sentence; the key is in no request, log, event, table or argument |
+| `export.key` | The shared vectors in both languages; a typing error, the key of another export and a later recovery key each get their own sentence; the key is in no request, log, event, table or argument |
+| `export.two_keys` | One export opened with the export key and with the recovery key, by our program and, through `xinu export key`, by the plain library for age; a new recovery key does not open it; with no recovery key there is one lock; a signature over other locks than those asked for, or over an old recovery key's, is refused; the lock of the backups opens no export, and the lock of the exports opens no set |
+| `export.every_fact` | Facts learnt in each space, typed by hand, of all spaces and of unknown origin: the exports of all spaces together hold every one that is not forgotten, and none holds one of another space |
 | `export.damaged` | A byte changed at every place of a small file, a file cut at every length, a part exchanged with one of another export: nothing is left in the folder |
 | `export.purge_during`, `export.purge_after` | E7 with a purge at each step, and E8, with the real purger |
 | `export.kills` | Killed at each step of the making, the fetching and the opening |

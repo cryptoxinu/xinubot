@@ -6736,3 +6736,22 @@ Settled:
    window is the same act there.
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
+
+**R-532. The recovery key opens an export too.** The contract of L34 for the owner's export (CHANGES 621) had one key,
+made on the device and shown once, and so a second paper to keep for years. Settled:
+
+1. An export has a key of its own, made and never chosen. When a recovery key exists, the export is also sealed for a
+   pair that follows from it under the label `xinu-export/recovery/v1`. Xinu Host makes that pair with the pair of the
+   backups, and the host keeps the public half alone.
+2. The sheet says "Your recovery key opens it too." The export key is then something to copy into a password manager.
+   Without a recovery key the sheet asks the owner to write the export key down.
+3. The owner's signature covers the space and every lock.
+4. A new recovery key does not open older exports, and the page says so.
+
+Tests: `export.two_keys`, `export.key` (L34).
+
+**R-533. The exports of all spaces together hold every fact.** A fact about the owner that belongs to all spaces goes
+into the export of the space in which it was learnt or typed (CHANGES 623). One whose origin is not known would be in no
+export at all. It goes into the export of Personal, and every other export counts it among what was left out.
+
+Tests: `export.every_fact`, `export.contents` (L34).
