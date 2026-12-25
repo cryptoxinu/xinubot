@@ -36,6 +36,7 @@ import { hasPicture, seenOnce, withLines, withoutPictures } from './pictures.ts'
 import { checked, contextPolicy } from './provider-check.ts';
 import type { ResolveModels } from './resolve-models.ts';
 import { readTo } from './input.ts';
+import { linkedInput } from './linked-input.ts';
 import { lateNote, resultsFor } from './results.ts';
 import type { Session } from './session.ts';
 import type {
@@ -236,7 +237,7 @@ export class NativeRuntime implements AgentRuntime {
     this.#tell(turn, resumed);
     const calls = callsOf(this.#history.at(-1));
     if (calls.length > 0) {
-      const results = resultsFor(store(), { calls, tail, resumed });
+      const results = [...resultsFor(store(), { calls, tail, resumed }), ...this.#aside(turn, calls.length)];
       const [head, ...rest] = turn.next;
       turn.next =
         head?.role === 'user'
@@ -602,10 +603,17 @@ export class NativeRuntime implements AgentRuntime {
       if (turn.ctx.signal.aborted) return done('interrupted');
       const wait = waitOf(results);
       if (wait !== null) return wait;
-      turn.next = [userEntry(...results.map((r, i) => resultPart(calls[i]?.id ?? '', r)))];
+      const parts = results.map((r, i) => resultPart(calls[i]?.id ?? '', r));
+      turn.next = [userEntry(...parts, ...this.#aside(turn, calls.length))];
       return null;
     }
     return this.#follow(turn, { output, reason });
+  }
+
+  /** A word of code beside what these calls have brought. After a crash it is worked out again and is the same. */
+  #aside({ ctx }: Turn, calls: number): Part[] {
+    const line = this.#p.store().readTx((r) => linkedInput()?.aside(r, ctx.run, calls)) ?? null;
+    return line === null ? [] : [line];
   }
 
   /** What comes after an answer without calls, whether it has just come or a crash came after it. Null: more to ask. */
