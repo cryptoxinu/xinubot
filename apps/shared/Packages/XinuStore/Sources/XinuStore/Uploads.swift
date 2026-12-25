@@ -1,6 +1,7 @@
 import Foundation
 import GRDB
 import XinuProtocol
+import XinuSigning
 
 /// What the messages that wait still need before they can leave.
 public struct WaitingFiles: Sendable, Equatable {
@@ -17,11 +18,44 @@ extension Store {
   /// The bytes for an upload: a file, or the bytes themselves where nothing may lie on the disk.
   public enum OwnFile: Sendable, Equatable {
     case disk(URL)
+    /// Some of the bytes of a file.
+    case slice(URL, Range<Int>)
     case memory(Data)
   }
 
+  /// A piece of a large file, which goes up on its own.
+  public struct Part: Sendable, Equatable {
+    public let sha: Sha256
+    public let size: Int
+    public let file: OwnFile
+  }
+
+  /// A larger file goes in parts of this size, so that a cut costs one of them and not the file.
+  public static let partSize = 5 << 20
+
   public func ownFile(_ sha: Sha256) -> OwnFile? {
     files.place(of: sha).map(OwnFile.disk) ?? files.read(sha).map(OwnFile.memory)
+  }
+
+  /// The parts of a large file in their order, or none where it goes as it is.
+  @concurrent public func parts(of sha: Sha256) async -> [Part] {
+    let url = files.place(of: sha)
+    guard
+      let all = url.flatMap({ try? Data(contentsOf: $0, options: .alwaysMapped) })
+        ?? files.read(sha), all.count > Self.partSize
+    else { return [] }
+    return stride(from: 0, to: all.count, by: Self.partSize).map { start in
+      let range = start..<min(start + Self.partSize, all.count)
+      let bytes = all[range]
+      return Part(
+        sha: sha256Hex(bytes), size: range.count,
+        file: url.map { .slice($0, range) } ?? .memory(Data(bytes)))
+    }
+  }
+
+  /// Those of the files that the daemon has from this device.
+  public func areUp(_ names: [Sha256], at now: Millis) async throws -> Set<Sha256> {
+    try await db.read { db in Set(try names.filter { try isUp($0, at: now, db) }) }
   }
 
   /// Without the bytes here the daemon has them already: the file came from another device.
@@ -43,11 +77,25 @@ extension Store {
     }
   }
 
-  /// The daemon answered that it has the file.
-  public func uploaded(_ sha: Sha256, at now: Millis) async throws {
+  /// The daemon answered that it has the file. The parts it was made of are no longer there.
+  public func uploaded(
+    _ sha: Sha256, from parts: [Sha256] = [], at now: Millis
+  ) async throws {
     try await db.write { db in
+      try forget(parts, db)
       try db.execute(
         sql: "INSERT OR REPLACE INTO uploads (sha256, at) VALUES (?, ?)", arguments: [sha, now])
+    }
+  }
+
+  /// The daemon has these parts no more.
+  public func forgetParts(_ parts: [Sha256]) async throws {
+    try await db.write { db in try forget(parts, db) }
+  }
+
+  private func forget(_ names: [Sha256], _ db: Database) throws {
+    for name in names {
+      try db.execute(sql: "DELETE FROM uploads WHERE sha256 = ?", arguments: [name])
     }
   }
 

@@ -42,7 +42,140 @@ import XinuStore
     await workspace.close()
   }
 
+  /// Twelve megabytes that go in three parts.
+  private static let large = Data((0..<12_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 7) })
+
+  private func partsOfLarge() -> [Sha256] {
+    stride(from: 0, to: Self.large.count, by: Store.partSize).map {
+      sha256Hex(Self.large[$0..<min($0 + Store.partSize, Self.large.count)])
+    }
+  }
+
+  /// One part breaks off, the answer to the joining is lost, and each part still goes once.
+  @Test func aLargeFileGoesInPartsAndOnlyTheMissingOneGoesAgain() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(daemon, id: "dev_1", mirror: FolderVault(folder: folder))
+    let workspace = try await device.open()
+    await daemon.turn { daemon in
+      daemon.line.cuts = [0.5]
+      daemon.lostRoutes = ["/blobs/join": 1]
+    }
+    let file = try await workspace.attach(
+      Self.large, name: "large.pdf", mediaType: "application/pdf")
+    try await workspace.send([.attachment(file)], in: thread)
+    try await eventually("it arrives") { await daemon.messages.count == 1 }
+    #expect(await daemon.taken.sorted() == partsOfLarge().sorted())
+    #expect(await daemon.line.begun == 4)
+    #expect(await daemon.blob(file.blob) == Self.large)
+    #expect(await daemon.uploads == 1 && daemon.parts.isEmpty, "no part is left")
+    try await eventually("nothing waits") { try await workspace.store.outbox().isEmpty }
+    await workspace.close()
+  }
+
+  /// The app is ended with one part missing, and starts again away from home. What is there does not cost data again.
+  @Test func afterARestartOnMobileDataOnlyTheMissingPartGoes() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let device = try await Device(
+      daemon, id: "dev_1", mirror: FolderVault(folder: folder), clock: StoppedClock())
+    let workspace = try await device.open()
+    await daemon.turn { $0.line.cuts = [0.5] }
+    let file = try await workspace.attach(
+      Self.large, name: "large.pdf", mediaType: "application/pdf")
+    try await workspace.send([.attachment(file)], in: thread)
+    try await eventually("two parts are up") {
+      let names = partsOfLarge()
+      return try await workspace.store.areUp(names, at: Date().millis).count == 2
+    }
+    await workspace.close()
+    let before = await daemon.taken
+
+    daemon.way.isCostly = true
+    let later = try await device.relaunched().open()
+    try await eventually("it arrives") { await daemon.messages.count == 1 }
+    let after = await daemon.taken.dropFirst(before.count)
+    #expect(before.count == 2 && after.count == 1)
+    #expect(Set(before + after) == Set(partsOfLarge()))
+    #expect(await daemon.blob(file.blob) == Self.large)
+    await later.close()
+  }
+
+  @Test func aHostThatHasNoPartsGetsTheFileWhole() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn {
+      $0.refusals["/blobs/parts"] = ErrorBody(code: .notFound, message: "", retryable: false)
+    }
+    let file = try await workspace.attach(
+      Self.large, name: "large.pdf", mediaType: "application/pdf")
+    try await workspace.send([.attachment(file)], in: thread)
+    try await eventually("it arrives") { await daemon.messages.count == 1 }
+    #expect(await daemon.taken == [file.blob])
+    await workspace.close()
+  }
+
   #if os(macOS)
+    /// The system ends a transfer, and the app is ended before anybody could take the answer. The next start finds it.
+    @Test func anAnswerThatNobodyTookIsThereAfterTheAppWasEnded() async throws {
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let bytes = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+      let file = folder.appending(path: "file")
+      try bytes.write(to: file)
+      let range = 1_000_000..<2_500_000
+      let copies = folder.appending(path: "copies")
+      let server = try await CuttingServer(after: .max)
+      func bring(_ carrier: UploadCarrier, _ nonce: String) async throws -> String {
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/v1/blobs")!)
+        request.httpMethod = "POST"
+        return try await carrier.carry(
+          request, .slice(file, range), name: "large-1", nonce: nonce, share: { _ in }
+        ).nonce
+      }
+      // A session of the app plays the one of the system, which a test cannot have.
+      let before = UploadCarrier(system: .ephemeral, copies: copies)
+      let waiting = Task { try await bring(before, "one") }
+      waiting.cancel()
+      _ = await waiting.result
+      try await eventually("the answer is on the disk, and the copy is gone") {
+        try FileManager.default.contentsOfDirectory(atPath: copies.path) == ["large-1.answer"]
+      }
+
+      let after = UploadCarrier(system: .ephemeral, copies: copies)
+      #expect(try await bring(after, "two") == "one")
+      #expect(server.taken.withLock { $0 } == [sha256Hex(bytes[range])])
+      // The store has noted it, so nothing of it stays.
+      await after.end("large")
+      #expect(try FileManager.default.contentsOfDirectory(atPath: copies.path).isEmpty)
+      #expect(try await bring(after, "three") == "three")
+    }
+
+    /// A transfer that was begun before the app was ended tells its answer to a carrier that knows nothing of it (FP-3).
+    @Test func theAnswerToATransferOfTheAppBeforeIsWhole() async throws {
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let server = try await CuttingServer(after: .max)
+      let carrier = UploadCarrier(system: .ephemeral, copies: folder)
+      var request = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/v1/blobs")!)
+      request.httpMethod = "POST"
+      let session = URLSession(configuration: .ephemeral, delegate: carrier, delegateQueue: nil)
+      let task = session.uploadTask(with: request, from: Data("some bytes".utf8))
+      task.taskDescription = #"{"name":"a","nonce":"one"}"#
+      task.resume()
+      try await eventually("it has ended") { task.state == .completed }
+      let (answer, nonce) = try await carrier.carry(
+        request, .memory(Data("some bytes".utf8)), name: "a", nonce: "two", share: { _ in })
+      #expect(nonce == "one" && answer.status == 201 && answer.body == Data("{}".utf8))
+      #expect(server.taken.withLock { $0.count } == 1)
+    }
+
     /// Over real HTTP: a line that is cut at some part of the file, and then holds.
     @Test(arguments: [0.1, 0.5, 0.99])
     func theCarrierSaysThatItWasCutAndThenBringsAllOfIt(part: Double) async throws {

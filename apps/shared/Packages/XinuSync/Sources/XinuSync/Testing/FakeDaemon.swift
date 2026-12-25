@@ -118,6 +118,8 @@
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
     private var blobs: [Sha256: Data] = [:]
+    /// Of large files, until they are joined.
+    public private(set) var parts: [Sha256: Data] = [:]
     /// Each upload that was taken, also when the same bytes came before.
     public private(set) var taken: [Sha256] = []
     private var runs: [RunId: ThreadId] = [:]
@@ -487,6 +489,26 @@
       case ("GET", "blobs", _):
         guard let data = blobs[words[1]] else { throw refusal(.notFound) }
         return data
+      case ("POST", "blobs", 2) where words[1] == "parts":
+        let sha = sha256Hex(body)
+        parts[sha] = body
+        taken.append(sha)
+        return try json(BlobAnswer(sha256: sha, size: body.count))
+      case ("POST", "blobs", 2):
+        let request = try read(JoinBlobs.self, body)
+        if let whole = blobs[request.sha256] {
+          return try json(BlobAnswer(sha256: request.sha256, size: whole.count))
+        }
+        let whole = try request.parts.reduce(into: Data()) { whole, part in
+          guard let data = parts[part] ?? blobs[part] else { throw refusal(.notFound) }
+          whole.append(data)
+        }
+        guard sha256Hex(whole) == request.sha256, whole.count == request.size else {
+          throw refusal(.invalidArgument)
+        }
+        for part in request.parts { parts[part] = nil }
+        blobs[request.sha256] = whole
+        return try json(BlobAnswer(sha256: request.sha256, size: whole.count))
       case ("POST", "blobs", _):
         let sha = sha256Hex(body)
         blobs[sha] = body
@@ -1011,6 +1033,7 @@
       var request = request
       switch file {
       case .disk(let url): request.body = try Data(contentsOf: url)
+      case .slice(let url, let range): request.body = try Data(Data(contentsOf: url)[range])
       case .memory(let data): request.body = data
       }
       try await daemon.carry(share)

@@ -25,6 +25,18 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     /// Ended while nobody waited for them, by the name of the file.
     var ended: [String: End] = [:]
   }
+  /// A good answer, on the disk until the store has noted the upload. The store cannot be open while the phone is locked,
+  /// and the app may be ended before it is: without this the file would go up once more.
+  private struct Kept: Codable {
+    let nonce: String
+    let status: Int
+    let headers: [String: String]
+    let body: Data
+    let at: Date
+  }
+  /// The host lets this device name an upload for a day.
+  private static let keptFor: TimeInterval = 23 * 60 * 60
+
   /// Written on each transfer, so that it is known again when the app was away.
   private struct Label: Codable {
     let name: String
@@ -39,20 +51,25 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
 
   /// `copies` is a folder for what is on its way in the system's session. The store itself cannot be read while the
   /// phone is locked. A copy here can be read on by whoever has it open already, and by nobody else.
-  public init(background: (name: String, copies: URL)? = nil) {
-    copies = background?.copies
-    super.init()
-    if let background {
-      self.background = session(.background(withIdentifier: background.name))
-    }
-    plain = session(.ephemeral)
+  public convenience init(background: (name: String, copies: URL)? = nil) {
+    self.init(
+      system: background.map { .background(withIdentifier: $0.name) }, copies: background?.copies)
   }
 
-  private func session(_ configuration: URLSessionConfiguration) -> URLSession {
+  init(system: URLSessionConfiguration?, copies: URL?) {
+    self.copies = copies
+    super.init()
+    background = system.map { session($0, atOnce: Uploads.atOnce) }
+    // One that waits for a free connection would run out of time. Ten files may be ten parts each.
+    plain = session(.ephemeral, atOnce: Uploads.atOnce * 10)
+    dropOldAnswers()
+  }
+
+  private func session(_ configuration: URLSessionConfiguration, atOnce: Int) -> URLSession {
     configuration.urlCache = nil
     configuration.httpCookieStorage = nil
     configuration.urlCredentialStorage = nil
-    configuration.httpMaximumConnectionsPerHost = Uploads.atOnce
+    configuration.httpMaximumConnectionsPerHost = atOnce
     // The host may take a while to store the last part of a large file.
     configuration.timeoutIntervalForRequest = 60
     return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
@@ -67,7 +84,7 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     share: @escaping @Sendable (Double) -> Void
   ) async throws -> Carried {
     let ended = state.withLock { $0.ended.removeValue(forKey: name) }
-    if let carried = try? ended?.result.get() { return carried }
+    if let carried = try? ended?.result.get() ?? kept(name) { return carried }
     for old in await background?.allTasks ?? [] where old.state == .running {
       if let label = Self.label(old), label.name == name {
         return try await wait(for: old, label, share)
@@ -77,8 +94,12 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     let task: URLSessionUploadTask
     switch (file, background) {
     case (.disk(let url), let background?):
-      task = background.uploadTask(with: request, fromFile: try copy(url, label))
+      task = background.uploadTask(with: request, fromFile: try copy(url, nil, label))
+    case (.slice(let url, let range), let background?):
+      task = background.uploadTask(with: request, fromFile: try copy(url, range, label))
     case (.disk(let url), nil): task = plain.uploadTask(with: request, fromFile: url)
+    case (.slice(let url, let range), nil):
+      task = plain.uploadTask(with: request, from: try Self.bytes(url, range))
     // The system takes files only, and bytes that are no file may not become one.
     case (.memory(let data), _): task = plain.uploadTask(with: request, from: data)
     }
@@ -126,10 +147,16 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     waiter?.resume(throwing: CancellationError())
   }
 
-  /// Nothing needs the file any more.
+  /// Nothing needs the transfers of this name and of its parts any more, or the store has noted them.
   func end(_ name: String) async {
-    state.withLock { $0.ended[name] = nil }
-    for task in await allTasks() where Self.label(task)?.name == name { task.cancel() }
+    let isMeant = { (other: String) in other == name || other.hasPrefix(name + "-") }
+    state.withLock { state in state.ended = state.ended.filter { !isMeant($0.key) } }
+    for task in await allTasks() {
+      if let label = Self.label(task), isMeant(label.name) { task.cancel() }
+    }
+    for (url, other) in answers() where isMeant(other) {
+      try? FileManager.default.removeItem(at: url)
+    }
   }
 
   private func allTasks() async -> [URLSessionTask] {
@@ -138,17 +165,71 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
 
   // MARK: Copies
 
-  private func copy(_ url: URL, _ label: Label) throws -> URL {
+  /// Mapped, so that the parts of many files do not fill the memory.
+  private static func bytes(_ url: URL, _ range: Range<Int>) throws -> Data {
+    let all = try Data(contentsOf: url, options: .alwaysMapped)
+    guard range.upperBound <= all.count else { throw CocoaError(.fileReadCorruptFile) }
+    return all[range]
+  }
+
+  private func copy(_ url: URL, _ range: Range<Int>?, _ label: Label) throws -> URL {
     guard let copies else { return url }
     try FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
     let copy = copies.appending(path: label.nonce)
     try? FileManager.default.removeItem(at: copy)
-    try FileManager.default.copyItem(at: url, to: copy)
+    if let range {
+      try Self.bytes(url, range).write(to: copy)
+    } else {
+      try FileManager.default.copyItem(at: url, to: copy)
+    }
     #if os(iOS)
       try FileManager.default.setAttributes(
         [.protectionKey: FileProtectionType.completeUnlessOpen], ofItemAtPath: copy.path)
     #endif
     return copy
+  }
+
+  private static let answer = "answer"
+
+  private func answers() -> [(url: URL, name: String)] {
+    let all = copies.flatMap {
+      try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)
+    }
+    return (all ?? []).filter { $0.pathExtension == Self.answer }
+      .map { ($0, $0.deletingPathExtension().lastPathComponent) }
+  }
+
+  /// Only the way it can be written while the phone is locked. It names a file by its digest and says nothing of it.
+  private func keep(_ carried: Carried, _ name: String) {
+    guard let copies, (200..<300).contains(carried.answer.status) else { return }
+    let kept = Kept(
+      nonce: carried.nonce, status: carried.answer.status, headers: carried.answer.headers,
+      body: carried.answer.body, at: Date())
+    #if os(iOS)
+      let options: Data.WritingOptions = [.atomic, .completeFileProtectionUnlessOpen]
+    #else
+      let options: Data.WritingOptions = .atomic
+    #endif
+    // Without it the file goes up once more.
+    try? JSONEncoder().encode(kept)
+      .write(to: copies.appending(path: "\(name).\(Self.answer)"), options: options)
+  }
+
+  private func kept(_ name: String) throws -> Carried? {
+    guard let url = answers().first(where: { $0.name == name })?.url else { return nil }
+    let kept = try JSONDecoder().decode(Kept.self, from: Data(contentsOf: url))
+    guard -kept.at.timeIntervalSinceNow < Self.keptFor else { return nil }
+    return (WireAnswer(status: kept.status, headers: kept.headers, body: kept.body), kept.nonce)
+  }
+
+  private func dropOldAnswers() {
+    for (url, _) in answers() {
+      let changed = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+        .contentModificationDate
+      if let changed, -changed.timeIntervalSinceNow > Self.keptFor {
+        try? FileManager.default.removeItem(at: url)
+      }
+    }
   }
 
   /// Ends every transfer, as when the pairing ends, and takes the copies away.
@@ -174,7 +255,8 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     state.withLock {
       // An answer to an upload is a line. Nobody needs more of a longer one.
       if $0.jobs[label.nonce, default: Job()].body.count < 1 << 16 {
-        $0.jobs[label.nonce]?.body.append(data)
+        // One that was begun before the app was ended has no job here yet.
+        $0.jobs[label.nonce, default: Job()].body.append(data)
       }
     }
   }
@@ -183,12 +265,13 @@ public final class UploadCarrier: NoRedirects, URLSessionDataDelegate, @unchecke
     _ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?
   ) {
     guard let label = Self.label(task) else { return }
-    if let copies { try? FileManager.default.removeItem(at: copies.appending(path: label.nonce)) }
     let answer = Result { () throws -> Carried in
       if let error { throw (error as? URLError).map(URLSessionTransport.reason) ?? error }
       let body = state.withLock { $0.jobs[label.nonce]?.body ?? Data() }
       return (try WireAnswer(task.response, body), label.nonce)
     }
+    if session === background, let carried = try? answer.get() { keep(carried, label.name) }
+    if let copies { try? FileManager.default.removeItem(at: copies.appending(path: label.nonce)) }
     let waiter = state.withLock { state in
       let waiter = state.jobs.removeValue(forKey: label.nonce)?.waiter
       if waiter == nil, copies != nil {

@@ -1,10 +1,12 @@
 #if os(macOS)
+  import CryptoKit
   import Foundation
   import Synchronization
   import Testing
   import XinuPlatform
   import XinuProtocol
   import XinuSecurity
+  import XinuSigning
   import XinuStore
   import XinuVerify
 
@@ -101,6 +103,37 @@
         guard case .attachment(let file) = block else { continue }
         #expect(try await second.blob(file.blob) == data)
       }
+      await first.close()
+      await second.close()
+    }
+
+    /// The process of the app is killed when three of five parts are up. The next one brings the other two.
+    @Test func aKillBetweenThePartsOfALargeFileCostsNothing() async throws {
+      let server = try Server()
+      defer { server.stop() }
+      let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let code = try await server.code()
+      await #expect(processExitsWith: .signal(SIGKILL)) { [path = folder.path, code] in
+        try await sendUntilKilled(URL(filePath: path), code)
+      }
+
+      let cuts = Cuts()
+      let kept = try JSONDecoder().decode(
+        KeptPairing.self, from: Data(contentsOf: folder.appending(path: "pairing")))
+      let app = try App(cuts, mirror: FolderVault(folder: folder), as: kept)
+      await app.client.start()
+      guard case .open(let first) = app.client.phase else { throw CancellationError() }
+      try await soon("nothing waits") { try await first.store.outbox().isEmpty }
+      let sha = sha256Hex(largeFile)
+      #expect(cuts.brought.count == 2)
+      #expect(cuts.brought.allSatisfy { $0.hasPrefix(sha + "-") }, "parts, and not the file")
+
+      let second = try await App(Cuts()).pair(.first, try await server.code())
+      try await soon("one message") {
+        try await second.store.thread(kept.talk, limit: 50).messages.map(\.blocks.count) == [1]
+      }
+      #expect(try await second.blob(sha) == largeFile)
       await first.close()
       await second.close()
     }
@@ -259,6 +292,34 @@
     }
   }
 
+  /// Goes in five parts.
+  private let largeFile = Data((0..<24_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 9) })
+
+  /// What the Keychain holds of a real app.
+  private struct KeptPairing: Codable {
+    let identity: Identity
+    let deviceKey: Data
+    let talk: ThreadId
+  }
+
+  /// The life of an app in a process of its own, which ends as the system ends one: without a word.
+  @MainActor
+  private func sendUntilKilled(_ folder: URL, _ code: String) async throws {
+    let cuts = Cuts(killAfter: 3)
+    let app = App(cuts, mirror: FolderVault(folder: folder))
+    let workspace = try await app.pair(.first, code)
+    let talk = try await workspace.newThread(bot: "primary", space: "work").id
+    let identity = try #require(try app.identities.identity())
+    let key = try #require(app.vault.state.withLock { $0.device[identity.keys] })
+    try JSONEncoder()
+      .encode(KeptPairing(identity: identity, deviceKey: key.rawRepresentation, talk: talk))
+      .write(to: folder.appending(path: "pairing"))
+    let file = try await workspace.attach(
+      largeFile, name: "large.pdf", mediaType: "application/pdf")
+    try await workspace.send([.attachment(file)], in: talk)
+    try await Task.sleep(for: .seconds(60))
+  }
+
   extension EventFrame {
     fileprivate var madeThread: ThreadId? {
       if case .threadCreated = payload { threadId } else { nil }
@@ -281,14 +342,23 @@
   @MainActor
   private struct App {
     let vault = SoftwareVault()
+    let identities: MemoryIdentityStore
     let client: Client
 
-    init(_ cuts: Cuts, mirror: any MirrorVault = MemoryVault()) {
+    /// The app of a pairing that was made in another process.
+    init(_ cuts: Cuts, mirror: any MirrorVault, as kept: KeptPairing) throws {
+      self.init(cuts, mirror: mirror, identity: kept.identity)
+      let key = try P256.Signing.PrivateKey(rawRepresentation: kept.deviceKey)
+      vault.state.withLock { $0.device[kept.identity.keys] = key }
+    }
+
+    init(_ cuts: Cuts, mirror: any MirrorVault = MemoryVault(), identity: Identity? = nil) {
+      identities = MemoryIdentityStore(identity)
       client = Client(
         platform: Platform(
           keys: vault, mirror: mirror, notifier: TestNotifier(), links: TestLinks(),
           session: TestSession()),
-        identities: MemoryIdentityStore(),
+        identities: identities,
         transport: { host in URLSessionTransport(host: host).map { Cutting(inner: $0, cuts: cuts) }
         })
     }
@@ -342,6 +412,28 @@
   private final class Cuts: Sendable {
     private let state = Mutex<(losses: Int, sockets: [any Socket], range: ProtocolRange?)>(
       (0, [], nil))
+    private let names = Mutex<(brought: [String], noted: Int)>(([], 0))
+    /// The process ends with this many parts up and noted, and no other on its way.
+    private let killAfter: Int?
+
+    init(killAfter: Int? = nil) { self.killAfter = killAfter }
+
+    /// The names of the transfers that were asked for.
+    var brought: [String] { names.withLock { $0.brought } }
+    func bring(_ name: String) async throws {
+      let count = names.withLock {
+        $0.brought.append(name)
+        return $0.brought.count
+      }
+      if let killAfter, count > killAfter { try await Task.sleep(for: .seconds(3600)) }
+    }
+    func note() {
+      let count = names.withLock {
+        $0.noted += 1
+        return $0.noted
+      }
+      if count == killAfter { kill(getpid(), SIGKILL) }
+    }
 
     var range: ProtocolRange? { state.withLock { $0.range } }
     func greet(as range: ProtocolRange?) { state.withLock { $0.range = range } }
@@ -388,11 +480,15 @@
       _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
       share: @escaping @Sendable (Double) -> Void
     ) async throws -> (answer: WireAnswer, nonce: String) {
+      try await cuts.bring(name)
       let answer = try await inner.upload(request, file, name: name, nonce: nonce, share: share)
       if cuts.isLost() { throw TransportError.hostSilent }
       return answer
     }
-    func endUpload(_ name: String) async { await inner.endUpload(name) }
+    func endUpload(_ name: String) async {
+      await inner.endUpload(name)
+      cuts.note()
+    }
     func open(_ request: WireRequest) async throws -> any Socket {
       let socket = try await inner.open(request)
       cuts.add(socket)

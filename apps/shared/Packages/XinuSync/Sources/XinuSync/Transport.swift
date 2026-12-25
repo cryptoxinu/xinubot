@@ -85,7 +85,7 @@ public protocol Transport: Sendable {
     _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
     share: @escaping @Sendable (Double) -> Void
   ) async throws -> (answer: WireAnswer, nonce: String)
-  /// Nothing needs the file any more, so its transfer stops.
+  /// Nothing needs the transfers of this name any more, nor those of its parts (`name-3`), nor what became of them.
   func endUpload(_ name: String) async
 }
 
