@@ -275,7 +275,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     for a meter and a temperature as R-471 says. Each write emits `house.changed` with the part's id.
 21. **Reads.** `read` is called when `GET /house` is asked for a part that cannot tell and whose value is older
     than 60 seconds, and, from L92b, for a waiting rule at most every 5 minutes. There is no other caller and no
-    timer.
+    timer. A lock, a garage, a gate, an alarm or a contact that cannot tell is refused until its driver answers for
+    how long its word holds (R-537, point 9).
 22. **Not answering.** After a failed act, or two missed keep-alives of a subscription, the device is
     `no_answer` with the time. A sensor that sleeps is `sleeping` until twice its report interval. The last
     value stays with its `at`.
@@ -459,7 +460,9 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 
 63. **`hue`, `shelly` and `hass`.** Three more drivers of the interface of L92a. Each is built only when a
     house of an installation announces its sign or its owner names such a device (R-461); his own home announces
-    none of the three (E24). `hass` runs in `xinud` when the address is public and in the process when it is in
+    none of the three (E24). Whichever is the first with a lock, a door, an alarm or a contact that cannot tell by
+    itself, or that it reaches through something else, settles R-537, points 8 and 9, first: until then
+    `xinu-house` refuses that driver. `hass` runs in `xinud` when the address is public and in the process when it is in
     the home; its token is a secret entry of its connection.
 
 64. **The list first.** "Can you reach / I have a [maker] [thing]" is answered from `makers.json` by code: the
@@ -520,7 +523,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 92. Its `Use` of kind `device` goes from the request pipe through `xinud` to `xinu-house` for that device alone.
 93. An act is a step of the system with a deadline of 5 seconds; its tile says "slower route" on its sheet.
 94. A password of his is a vault item released by L82a to the one origin the system declared.
-95. It is `open` or `safer` only; a built connector never carries a `guarded` act.
+95. R-537, points 8 and 9, hold for it as for every driver. It is `open` or `safer` only; a built connector never carries a `guarded` act.
 
 ## Files
 

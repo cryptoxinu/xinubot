@@ -687,14 +687,16 @@ public struct SteerRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// The lane that owns the card kind fixes the form of answer.
+/// The lane that owns the card kind fixes the form of answer. until: the latest time at which it may be taken, by the clock of the daemon. After it the answer is refused with house_too_late.
 public struct CardAnswerRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var answer: JSONValue
+  public var until: Millis?
 
-  public init(clientOpId: ClientOpId, answer: JSONValue) {
+  public init(clientOpId: ClientOpId, answer: JSONValue, until: Millis? = nil) {
     self.clientOpId = clientOpId
     self.answer = answer
+    self.until = until
   }
 }
 
@@ -3668,7 +3670,7 @@ public struct WhoseDevice: Codable, Sendable, Equatable {
   }
 }
 
-/// tTap is the time of the tap by the clock of the phone.
+/// tTap is the time of the tap and until the latest time at which it may be done, both by the clock of the daemon as the app knows it from the pings of the stream. After until it is refused with house_too_late.
 public struct HouseActRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var ability: HouseAbility
@@ -3676,18 +3678,20 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
   public var part: PartId?
   public var group: HouseGroupId?
   public var tTap: Millis?
+  public var until: Millis?
 
-  public init(clientOpId: ClientOpId, ability: HouseAbility, value: JSONValue, part: PartId? = nil, group: HouseGroupId? = nil, tTap: Millis? = nil) {
+  public init(clientOpId: ClientOpId, ability: HouseAbility, value: JSONValue, part: PartId? = nil, group: HouseGroupId? = nil, tTap: Millis? = nil, until: Millis? = nil) {
     self.clientOpId = clientOpId
     self.ability = ability
     self.value = value
     self.part = part
     self.group = group
     self.tTap = tTap
+    self.until = until
   }
 
   private enum CodingKeys: String, CodingKey {
-    case clientOpId, ability, value, part, group, tTap
+    case clientOpId, ability, value, part, group, tTap, until
   }
 
   public init(from decoder: any Decoder) throws {
@@ -3698,6 +3702,7 @@ public struct HouseActRequest: Codable, Sendable, Equatable {
     self.part = try values.decodeIfPresent(PartId.self, forKey: .part)
     self.group = try values.decodeIfPresent(HouseGroupId.self, forKey: .group)
     self.tTap = try values.decodeIfPresent(Millis.self, forKey: .tTap)
+    self.until = try values.decodeIfPresent(Millis.self, forKey: .until)
     try decoder.require([self.part != nil, self.group != nil].count { $0 } == 1, "not exactly one of part, group")
   }
 }
@@ -3779,11 +3784,14 @@ public struct HouseReadRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// asOf: the time of the house at which part is so, in the same order as that of GET /house and house.now.
 public struct HouseReadAnswer: Codable, Sendable, Equatable {
   public var part: HousePart
+  public var asOf: Millis
 
-  public init(part: HousePart) {
+  public init(part: HousePart, asOf: Millis) {
     self.part = part
+    self.asOf = asOf
   }
 }
 

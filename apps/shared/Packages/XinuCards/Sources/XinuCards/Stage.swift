@@ -11,6 +11,7 @@ public protocol StageHost: AnyObject {
   var canApprove: Bool { get }
   func queue(_ mutation: Mutation) async throws
   func now(_ mutation: Mutation) async throws -> JSONValue
+  func atHome(_ mutation: Mutation) async throws
   /// An answer from before the last pairing: it goes only when the owner says so once more.
   func sendAgain(_ item: String) async throws
   func discard(_ item: String) async throws
@@ -124,6 +125,7 @@ public final class Stage {
       {
         if let request { sign(request, card) }
       }
+    case .atHome(let mutation): try await host.atHome(mutation)
     case .sign(let request): sign(request, card)
     case .open(Self.cardSurface, let parameters): opened = parameters["id"] ?? card?.id
     case .open(let surface, let parameters):

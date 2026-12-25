@@ -1681,15 +1681,17 @@ public enum HouseClass: OpenEnum {
   }
 }
 
+/// unconfirmed: nobody knows how it is, for it did not confirm an act or says itself that it does not know. lost: what speaks with it is gone, so its state is of before since. It is worked out when it is asked for and never stored.
 public enum HouseReach: OpenEnum {
   case ok
   case noAnswer
   case sleeping
   case away
   case unconfirmed
+  case lost
   case unknown(String)
 
-  public static let known: [Self] = [.ok, .noAnswer, .sleeping, .away, .unconfirmed]
+  public static let known: [Self] = [.ok, .noAnswer, .sleeping, .away, .unconfirmed, .lost]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -1698,6 +1700,7 @@ public enum HouseReach: OpenEnum {
     case "sleeping": self = .sleeping
     case "away": self = .away
     case "unconfirmed": self = .unconfirmed
+    case "lost": self = .lost
     default: self = .unknown(rawValue)
     }
   }
@@ -1709,6 +1712,7 @@ public enum HouseReach: OpenEnum {
     case .sleeping: "sleeping"
     case .away: "away"
     case .unconfirmed: "unconfirmed"
+    case .lost: "lost"
     case .unknown(let value): value
     }
   }
@@ -2058,7 +2062,26 @@ public struct HouseCounts: Codable, Sendable, Equatable {
   }
 }
 
-/// names: what the owner also calls a part or a group.
+/// name is its model or its maker, as it says itself.
+public struct HouseDevice: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+  public var kind: HouseKind
+  public var reach: HouseReach
+  public var since: Millis
+  public var room: RoomId?
+
+  public init(id: DeviceId, name: String, kind: HouseKind, reach: HouseReach, since: Millis, room: RoomId? = nil) {
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.reach = reach
+    self.since = since
+    self.room = room
+  }
+}
+
+/// names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day.
 public struct HouseView: Codable, Sendable, Equatable {
   public var asOf: Millis
   public var place: Place
@@ -2069,9 +2092,11 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var links: [HouseLink]
   public var candidates: [HouseCandidate]
   public var names: [HouseName]
+  public var bare: [HouseDevice]?
+  public var often: [PartId]?
   public var counts: HouseCounts
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], counts: HouseCounts) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -2081,6 +2106,8 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.links = links
     self.candidates = candidates
     self.names = names
+    self.bare = bare
+    self.often = often
     self.counts = counts
   }
 

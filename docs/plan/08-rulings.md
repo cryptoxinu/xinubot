@@ -6971,6 +6971,65 @@ the environment of another program with the rules of the shell (LK-10). Measured
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
 
+**R-537. A state is of now only with the word of the house for it.** The audit of L92i found three ways in which
+"Locked" stood on a screen while the door was open: an answer that came late, a link that broke for a moment, and a
+lock that said yes and did nothing. Each was right in the order in which it arrived. Settled:
+
+1. Every word of the house has the daemon's own time on it: a reading its `asOf`, a frame its `at`, the outcome of an
+   act and the answer to "Check again" theirs. A word replaces another only when it is not older. The time of arrival
+   orders nothing. Words that contradict each other out of their order make the app read the house once more.
+2. An app takes all of them in at one place, which gives each part its last word and how sure that is. Tiles, sheets,
+   cards, the strip and the sentence read that and nothing else.
+3. What was heard before the link was made is not of now. A lock, a garage, a gate, an alarm and a contact read "Was
+   locked at 19:10" at once; the rest after two seconds, so that a short break is not a flicker. It is read again as
+   long as there is a link, whatever fails. The time is that of the last word on this thing, not on another.
+   The daemon does the same when its own way is gone: while the program that speaks with the things is not there, it
+   gives them the reach `lost`, at once for those five and after 5 seconds for the rest, in the view, the frame and what
+   a bot reads. No row changes, and no app has to look for this in the line.
+4. The daemon ends an act that only makes things safer and got no word with the reach `unconfirmed`, also after a
+   restart. Only the thing's own word takes that away, and neither being reachable again nor coming home does. "Not
+   known since 19:10" stands there until then. A thing's own "I do not know" is a word like any other and does the
+   same, for every kind of thing and by one rule: each has one ability that says how it is (`leadOf`: the lock, the
+   position, on or off, what plays, what it cleans, the mode of an alarm), and without a word on that one nothing is
+   known of it. A thing that never said how it is counts as not known. "Nothing is on" is not said beside one that can
+   be on and has no word on it.
+5. The head line of the page, the strip on Home and the daemon's own line speak of the ways into the house in one
+   order, what is not in order first: (a) a lock that did not confirm or is not known, and beside it anything else that
+   did not confirm; (b) a lock that is jammed; (c) a lock that is silent; (d) a garage, a gate, or a door or window with
+   a sensor, that is open or moving; (e) a lock that is unlocked; (f) a garage, a gate or a sensor that is not known
+   or silent. Each is named. The lines say all, in this order. The strip has room for one, and there what is known to be
+   open goes before what is not known: the first of (b), (d) and (e), and only without these the first of (a), (c) and
+   (f). So a lock with an empty battery hides no open garage. "Locked" is said only when there is none of these: every
+   lock has said that very word and it is of now, and every way that can tell is closed. A word that an app does not know
+   yet reads as not known. The order is kept in one place on each side, `sentence.ts` and `HouseSum.worries`.
+6. What is asked for is never told as a state: "Turning on", "Locking".
+7. An act at home goes out within 3 seconds or not at all, "Undo" on a card included. "Not sent" and "Nothing was
+   done" are said only when nothing had left; otherwise "Not known whether it was done." Of two taps on one thing the
+   later one counts, also when the earlier one arrives last.
+   What has left can be held up on a line that has just died. So each act carries `until`, 5 seconds after the tap, and
+   the daemon does nothing after it: "Not sent: it was too late." Both times are in the daemon's own time, as the app
+   knows it from the pings of the stream and a clock that only runs forward. Setting the clock of a phone changes
+   neither. No tap ends without a word, one that was refused or replaced included.
+8. What a bridge stores of a thing that it does not reach is no word of that thing, and its yes to an act is none
+   either. The driver still asks, ends the act and the reading with `no_answer`, and tells nothing of it. When the thing
+   can be reached again, all of it is told anew. This holds for every driver that speaks with a thing through another.
+9. A way into the house, an alarm or a contact that cannot tell by itself (`tells: false`) is not taken in: its
+   "locked" would stand on an open page for ever. The program of the house refuses a driver that has one, when it adds it
+   and at each start (`needTellers` in `program.ts`). Whoever builds the first such driver lifts that check together with
+   three things: how long its word holds, which is a number of that driver; `lost` for it in `House.shown` once that time
+   is over; and a reading while a page shows it, within R-471, point 3, which allows no timer at rest.
+
+Tests: `house.order`, `house.certain`, `house.stories` (its words, `proto/fixtures/house.json`, are what the apps are
+tested with), `CertaintyTests`, `SumTests`, `HouseTests`, `ServerTests.aLockSaysWhatItDidAndWhatItDidNot`. And one table
+of all combinations: six states of a lock, four of a garage door and three of the house program (`house.table` writes it to
+`proto/fixtures/house-table.json`), each with the way to the server up, broken and back. In none of them does a tile, a
+sheet, a card, a sign, the strip or a line claim more than the things have said last
+(`CertaintyTests.noSurfaceClaimsMoreThanTheThingsSaid`). The driver of that table is a stand-in, so points 4 and 8 are held
+below it as well: `house.matter.conformance` with a simulated bridge that says yes for a lock it cannot reach and with a
+valve that does not know, and `house.daemon` in one piece from that bridge to the line of the house. And 300 houses made by
+chance, with up to six things of ten sorts: `house.wide` writes them and their line to `proto/fixtures/house-wide.json`,
+and `WideTests` holds the apps to the same.
+
 **R-539. "Always" for the tool of a connector holds in daily use, and what a server told may go back to it.** An audit
 showed that a search for a tool marked the chat as having read something from outside, so "Always" never held, and that
 every second reading at a server asked whether that server may be told what it had just said. After ten such questions
