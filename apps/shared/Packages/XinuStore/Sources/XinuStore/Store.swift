@@ -117,6 +117,10 @@ public final class Store: Sendable {
             state TEXT NOT NULL DEFAULT '{}');
           """)
     }
+    migrator.registerMigration("house") { db in
+      try db.execute(
+        sql: "CREATE TABLE house (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
+    }
     return migrator
   }
 }

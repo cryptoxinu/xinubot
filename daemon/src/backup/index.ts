@@ -1,7 +1,7 @@
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { BackupManifest } from './manifest.ts';
-import { isDigest, readSetName } from './set.ts';
+import { isDigest, isStoredName, readSetName } from './set.ts';
 
 /**
  * What lies at the destination, so that a blob is sent once and no manifest is fetched to answer a question. It is a copy
@@ -27,27 +27,29 @@ export interface IndexedSet {
   lost: string[];
 }
 interface Content {
-  v: 3;
+  v: 4;
   fingerprint: string;
   blobs: Record<string, [stored: string, size: number, read: number]>;
   sets: Record<string, IndexedSet>;
   bad: string[];
   gone: Record<string, number>;
   here: Record<string, number>;
+  doubt: Record<string, number>;
 }
 
 const isCount = (v: unknown): boolean => Number.isSafeInteger(v) && Number(v) >= 0;
 const areDigests = (v: unknown): boolean => Array.isArray(v) && v.every(isDigest);
 function isContent(v: unknown): v is Content {
   const c = v as Partial<Content> | null;
-  if (c?.v !== 3 || typeof c.fingerprint !== 'string') return false;
-  if ([c.blobs, c.sets, c.gone, c.here].some((part) => typeof part !== 'object' || part === null))
+  if (c?.v !== 4 || typeof c.fingerprint !== 'string') return false;
+  if ([c.blobs, c.sets, c.gone, c.here, c.doubt].some((part) => typeof part !== 'object' || part === null))
     return false;
   return (
     areDigests(c.bad) &&
     [c.gone, c.here].every((part) =>
       Object.entries(part ?? {}).every(([name, n]) => isDigest(name) && isCount(n)),
     ) &&
+    Object.entries(c.doubt ?? {}).every(([name, at]) => isStoredName(name) && isCount(at)) &&
     Object.entries(c.blobs ?? {}).every(
       ([plain, at]) =>
         isDigest(plain) && Array.isArray(at) && isDigest(at[0]) && isCount(at[1]) && isCount(at[2]),
@@ -80,6 +82,8 @@ export class BackupIndex {
    * put back.
    */
   readonly here: Map<string, number>;
+  /** Files that the disk refuses to read while it gives others, by name, each with when that began. */
+  readonly #doubt: Map<string, number>;
 
   private constructor(path: string, part: string, c: Content) {
     this.#path = path;
@@ -92,6 +96,7 @@ export class BackupIndex {
     this.bad = new Set(c.bad);
     this.gone = new Map(Object.entries(c.gone));
     this.here = new Map(Object.entries(c.here));
+    this.#doubt = new Map(Object.entries(c.doubt));
   }
 
   /** Null when there is none that can be read for this key. */
@@ -106,7 +111,10 @@ export class BackupIndex {
     return new BackupIndex(join(root, NAME), join(root, 'backup', PART), v);
   }
   static empty(root: string, fingerprint: string): BackupIndex {
-    const none: Content = { v: 3, fingerprint, blobs: {}, sets: {}, bad: [], gone: {}, here: {} };
+    const none: Content = {
+      ...{ v: 4, fingerprint, blobs: {}, sets: {} },
+      ...{ bad: [], gone: {}, here: {}, doubt: {} },
+    };
     return new BackupIndex(join(root, NAME), join(root, 'backup', PART), none);
   }
 
@@ -128,6 +136,20 @@ export class BackupIndex {
   #dropBad(): void {
     for (const [plain, b] of this.blobs) if (this.isBad(b.stored)) this.blobs.delete(plain);
   }
+  /** The disk would not read this file. True: that has gone on for so long that it counts as damaged, until it is read. */
+  refused(name: string, now: number): boolean {
+    const since = Math.min(this.#doubt.get(name) ?? now, now);
+    this.#doubt.set(name, since);
+    return now - since >= DOUBT_MS;
+  }
+  /** It was read. */
+  gave(name: string): void {
+    this.#doubt.delete(name);
+  }
+  /** Of all others nobody asks any more. */
+  doubtOnly(names: ReadonlySet<string>): void {
+    for (const name of this.#doubt.keys()) if (!names.has(name)) this.#doubt.delete(name);
+  }
   /** Whether a set that names it lacks it. */
   isBad(stored: string): boolean {
     return this.bad.has(stored) || this.gone.has(stored);
@@ -139,11 +161,11 @@ export class BackupIndex {
   /** The whole file at once, so that a crash leaves the old one or the new one. */
   save(): void {
     const content: Content = {
-      ...{ v: 3, fingerprint: this.fingerprint },
+      ...{ v: 4, fingerprint: this.fingerprint },
       blobs: Object.fromEntries([...this.blobs].map(([k, b]) => [k, [b.stored, b.size, b.read]])),
       sets: Object.fromEntries(this.sets),
       ...{ bad: [...this.bad], gone: Object.fromEntries(this.gone) },
-      ...{ here: Object.fromEntries(this.here) },
+      ...{ here: Object.fromEntries(this.here), doubt: Object.fromEntries(this.#doubt) },
     };
     rmSync(this.#part, { force: true });
     const file = openSync(this.#part, 'wx', 0o600);
@@ -156,5 +178,7 @@ export class BackupIndex {
     renameSync(this.#part, this.#path);
   }
 }
+/** Shorter than a week, so that the second weekly test that meets it sees the end of it. */
+const DOUBT_MS = 6 * 24 * 60 * 60 * 1000;
 const NAME = 'backup-index.json';
 const PART = 'index.part';

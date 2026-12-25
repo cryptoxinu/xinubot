@@ -49,6 +49,7 @@ public enum Corner {
   public static let fileKind: CGFloat = 8
   public static let shapeCell: CGFloat = 20
   public static let pinned: CGFloat = 22
+  public static let held: CGFloat = 24
 }
 
 public enum Size {
@@ -74,6 +75,28 @@ public enum Size {
     public static let macHeader: CGFloat = 20
     public static let macRow: CGFloat = 36
     public static let macPin: CGFloat = 52
+  }
+
+  /// The owner's devices.
+  public enum House {
+    public static let disc: CGFloat = 40
+    public static let stripDisc: CGFloat = 44
+    public static let sheetDisc: CGFloat = 96
+    public static let tile: CGFloat = 76
+    public static let dot: CGFloat = 8
+    /// The bar of a level, and a colour to pick.
+    public static let level = CGSize(
+      width: Compat.isPhone ? 128 : 96, height: Compat.isPhone ? 264 : 160)
+    public static let swatch: CGFloat = Compat.isPhone ? 40 : 28
+    public static let step: CGFloat = Compat.isPhone ? 52 : 40
+    /// A held thing under its tile, in the window of the Mac.
+    public static let held: CGFloat = 232
+    /// Tiles across. The window of the Mac has fewer rather than narrower ones.
+    public static let across = Compat.isPhone ? 2 : 4
+    public static let leastTile: CGFloat = 200
+    public static let gap: CGFloat = Compat.isPhone ? 8 : 10
+    /// From the edge of the page to its tiles.
+    public static let side: CGFloat = Compat.isPhone ? 16 : 40
   }
 
   /// The chat on a wide window, and its cards.
@@ -195,4 +218,6 @@ public enum Fade {
   public static let shrinkName = 0.35
   public static let pressed = 0.7
   public static let disabled = 0.4
+  /// The symbol of a thing that does not answer. Its words stay as they are.
+  public static let silent = 0.4
 }

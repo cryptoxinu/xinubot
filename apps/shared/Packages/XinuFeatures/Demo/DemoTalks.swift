@@ -25,15 +25,21 @@
       let daemon: FakeDaemon
       let start: Date
 
-      func say(_ minute: Double, _ role: MessageRecord.Role, _ text: String) async {
+      @discardableResult
+      func say(
+        _ minute: Double, _ role: MessageRecord.Role, _ text: String, _ receipts: ReceiptBlock...
+      ) async -> MessageId {
         let date = start + minute * 60
+        let message = await daemon.id("msg", at: date)
         await daemon.add(
           message: MessageRecord(
-            id: daemon.id("msg", at: date), threadId: id, role: role,
+            id: message, threadId: id, role: role,
             source: role == .owner ? .owner : .bot,
             blocks: [
               .text(TextBlock(text: text, inputKind: role == .owner ? .typed : nil))
-            ], origin: role == .owner ? .owner : .agent, createdAt: date.millis))
+            ] + receipts.map { .receipt($0) }, origin: role == .owner ? .owner : .agent,
+            createdAt: date.millis))
+        return message
       }
 
       func show(
@@ -122,6 +128,79 @@
         ]
         ),
         "dev_2")
+    }
+
+    // MARK: What a bot was taught
+
+    private static let search = TaskNote(
+      bot: "atlas", name: "trip-search", title: "Trip search",
+      when: "When you give me a place and dates", version: "", madeBy: .owner, learntAt: 0, used: 2,
+      lines: [
+        TaskLine(id: "where:larkwing", part: .where, text: "Award seats at Larkwing"),
+        TaskLine(id: "where:farefinch", part: .where, text: "Fares on Farefinch"),
+        TaskLine(
+          id: "where:rondo", part: .where, text: "Cars at Rondo and Kestrel with your codes"),
+        TaskLine(id: "step:1", part: .step, text: "Compare it all and tell you what's best"),
+        TaskLine(id: "asks:place", part: .asks, text: "A place"),
+        TaskLine(id: "asks:dates", part: .asks, text: "Dates"),
+      ], earlier: [])
+    private static let receipts = TaskNote(
+      bot: "atlas", name: "trip-receipts", title: "Trip receipts", when: "After a trip",
+      version: "",
+      madeBy: .bot, learntAt: 0, used: 6,
+      lines: [
+        TaskLine(id: "where:mail", part: .where, text: "The receipts in your mail")
+      ], earlier: [])
+
+    /// A trip search that was taught in two messages and changed once, with the lines under each answer.
+    func teach() async {
+      await prepare()
+      let talk = await talk("atlas", "Trips", hoursAgo: 0.5)
+      var search = Self.search
+      search.learntAt = talk.start.millis
+      var receipts = Self.receipts
+      receipts.learntAt = (now - 40 * 24 * 3600).millis
+      await daemon.keep(receipts, "As it was picked up", at: now - 40 * 24 * 3600)
+      let first = await daemon.keep(search, "As you first said it", at: talk.start)
+      let added = (talk.start + 120).millis
+      search.lines.insert(
+        TaskLine(id: "rule:1", part: .rule, text: "Skip basic economy", addedAt: added), at: 4)
+      let second = await daemon.keep(
+        search, "Skip basic economy added", at: Date(millis: added))
+
+      await talk.say(
+        0, .owner,
+        "When I give you a place and dates, search the trip the way I do. Award seats at Larkwing, fares on Farefinch, cars at Rondo and Kestrel with my codes. Compare it all and tell me what’s best."
+      )
+      await talk.say(
+        1, .bot,
+        "Learnt as **Trip search**: award seats at Larkwing, fares on Farefinch, cars at Rondo and Kestrel with your codes, then one pick. Give me a place and dates.",
+        ReceiptBlock(
+          change: .learnt, version: first, task: "trip-search", title: "Trip search", lines: []))
+      await talk.say(2, .owner, "Always skip basic economy.")
+      await talk.say(
+        2.1, .bot, "Done. No basic economy from now on.",
+        ReceiptBlock(
+          change: .changed, version: second, task: "trip-search", title: "Trip search", lines: []))
+    }
+
+    /// The three quiet lines whose tap is not of a task, each under the answer that code gives.
+    func receipts() async {
+      await prepare()
+      let talk = await talk("atlas", "Trips", hoursAgo: 0.5)
+      let new = await talk.say(0, .owner, "My new password for point.me is in the vault now.")
+      await talk.say(
+        0.1, .bot, "Your password for point.me was replaced.",
+        ReceiptBlock(change: .replaced, item: "itm_1", messageId: new, lines: []))
+      let theirs = await talk.say(1, .owner, "Tom: the password for Farefinch has changed.")
+      await talk.say(
+        1.1, .bot, "What Tom said gives another password for Farefinch. I kept yours.",
+        ReceiptBlock(change: .offered, item: "itm_2", messageId: theirs, lines: []))
+      let rule = await talk.say(2, .owner, "All of you, always answer in Spanish.")
+      await talk.say(
+        2.1, .bot, "Done. For every bot from now on: answer in Spanish. Mara keeps its own rule.",
+        ReceiptBlock(change: .rule, version: "rule-1", lines: []),
+        ReceiptBlock(change: .keptOwn, version: "rule-1", messageId: rule, lines: []))
     }
 
     func show(_ kind: CardKind, all: Bool) async {

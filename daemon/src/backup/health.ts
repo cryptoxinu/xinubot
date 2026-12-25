@@ -51,6 +51,8 @@ export class Said {
 const TEXTS = {
   backup_failed: 'There is no new backup.',
   backup_data_damaged: 'The data on this Mac is damaged, so no new backup is made and the good ones stay.',
+  backup_off:
+    'Backups were turned off at the Mac. No copy is made until they are turned on again in Xinu Host.',
   backup_second_copy:
     'A second copy of this Mac makes backups in the same place, so this one has stopped making them. In Xinu Host, choose the place again on the Mac that should go on.',
   backup_second_copy_there:
@@ -63,6 +65,7 @@ const TEXTS = {
   backup_superseded:
     'Another Mac has taken over from this one, so this one is paused and makes no more backups.',
   restore_test_failed: 'A test could not open all of the last backup.',
+  restore_test_not_read: 'The last backup could not be tested.',
   restore_drill_due: 'Time to try your recovery key: open Xinu Host and run a drill.',
   restore_report:
     'This Mac was restored from a backup, and everything is paused. Xinu Host shows what changed. Nothing is sent until you resume.',
@@ -90,6 +93,13 @@ export function tellOnce(t: Tx, code: NoticeCode, since: number, now: number, mo
     .get([code, since, now]);
   if (there !== undefined) return false;
   return tell(t, { code, text: `${TEXTS[code]}${more === '' ? '' : ` ${more}`}` }, now);
+}
+
+/** Whoever holds the folder and the key holds all that is in the backups, so the owner hears of each choice (R-546). */
+export function tellPlace(t: Tx, label: string, isNewKey: boolean, now: number): void {
+  const key = isNewKey ? ', and only your new recovery key opens them' : '';
+  const text = `Backups go to “${label}” from now on${key}. If you did not choose that, somebody else did at your Mac.`;
+  tell(t, { code: 'backup_place', text }, now);
 }
 
 const NAMED_MOST = 3;

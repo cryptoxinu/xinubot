@@ -1,4 +1,12 @@
-import type { HouseAbility, HouseKind, HouseLimits, HouseState, Json, JsonObject } from '@xinu/proto';
+import type {
+  HouseAbility,
+  HouseKind,
+  HouseLimits,
+  HousePart,
+  HouseState,
+  Json,
+  JsonObject,
+} from '@xinu/proto';
 
 export type Ability = HouseAbility;
 export type Kind = HouseKind;
@@ -76,7 +84,25 @@ const TOLD: Readonly<Record<Ability, (v: unknown) => boolean>> = {
   energy: (v) => isObject(v) && whole(v['watts'], -100_000, 1_000_000),
   camera: (v) => v === 'present',
 };
-export const isTold = (ability: Ability, value: Value): boolean => TOLD[ability](value);
+/** The ability whose word says whether a way into the house is shut. */
+const WAYS: Partial<Record<Kind, Ability>> = { lock: 'lock', garage: 'cover', gate: 'cover' };
+export const wayOf = (kind: Kind): Ability | undefined => WAYS[kind];
+/** A null is the word of a thing that does not know how it is: what it said before counts no more (R-537). */
+export const isTold = (ability: Ability, value: Value): boolean => value === null || TOLD[ability](value);
+
+/** The first of these that a thing has is what it is asked about: whether it is on, open or at work. */
+const LEADS: readonly Ability[] = ['lock', 'cover', 'power', 'media', 'vacuum'];
+/** The ability without whose word nobody knows how a thing is, whatever else it tells. A sensor has none. */
+export function leadOf({ kind, abilities }: Pick<HousePart, 'kind' | 'abilities'>): Ability | undefined {
+  if (kind === 'lock') return 'lock';
+  if (kind === 'alarm' && abilities.includes('mode')) return 'mode';
+  return LEADS.find((a) => abilities.includes(a));
+}
+/** Whether a thing has no word on how it is: of its lead, or of anything where it has none (R-537, point 4). */
+export function isWordless(p: Pick<HousePart, 'kind' | 'abilities' | 'state'>): boolean {
+  const lead = leadOf(p);
+  return lead === undefined ? p.state.length === 0 : stateOf(p.state, lead) === undefined;
+}
 
 const near = (a: unknown, b: unknown, by: number): boolean =>
   typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) <= by;
@@ -130,8 +156,31 @@ const only = (v: Value | undefined): Value[] => (v === undefined || v === null ?
 export const stateOf = (states: readonly HouseState[], ability: Ability): HouseState | undefined =>
   states.find((s) => s.ability === ability);
 
-/** Whether a part counts as on, for "everything" and for the sentence above the rooms. */
-export const isOn = (states: readonly HouseState[]): boolean => stateOf(states, 'power')?.value === 'on';
+/** What a thing says of itself, or said a moment ago: a sensor with a battery sleeps between two words. */
+export const isOfNow = (reach: HousePart['reach']): boolean => reach === 'ok' || reach === 'sleeping';
+
+/** What somebody goes to bed on: a way into the house, an alarm, and a sensor on a door or a window. */
+export const isWatched = ({ kind, state }: Pick<HousePart, 'kind' | 'state'>): boolean =>
+  wayOf(kind) !== undefined || kind === 'alarm' || contactOf(state) !== undefined;
+/** What can be on, by what it can do. */
+export const canBeOn = ({ abilities }: Pick<HousePart, 'abilities'>): boolean =>
+  (['power', 'media', 'vacuum'] as const).some((a) => abilities.includes(a));
+/** Whether the door or the window that a sensor sits on is closed. */
+export function contactOf(state: readonly HouseState[]): boolean | undefined {
+  const told = stateOf(state, 'sensor')?.value;
+  return isObject(told) && typeof told['contact'] === 'boolean' ? told['contact'] : undefined;
+}
+
+/** Whether a part counts as on for the sentence above the rooms: it burns, plays or cleans, and has said so itself. */
+export function isOn({ reach, state }: Pick<HousePart, 'reach' | 'state'>): boolean {
+  if (!isOfNow(reach)) return false;
+  const media = stateOf(state, 'media')?.value;
+  return (
+    stateOf(state, 'power')?.value === 'on' ||
+    (isObject(media) && media['play'] === 'playing') ||
+    stateOf(state, 'vacuum')?.value === 'cleaning'
+  );
+}
 
 /** The icon goes by the kind, and for a plug by what the owner says it runs. */
 export const iconOf = (kind: Kind, runs?: string): string => (runs === undefined ? kind : `runs:${runs}`);

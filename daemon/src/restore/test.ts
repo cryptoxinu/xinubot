@@ -60,12 +60,16 @@ export class RestoreTests implements RestoreService {
           });
           const report = await inThread(root, trial);
           const { opened, lost } = files.found();
-          const bad = lost.flatMap((l) => l.stored ?? []);
-          await trial.noted({ set, opened, bad, broken: false }, dataDir(root).database);
+          const named = (unread: boolean): string[] =>
+            lost.flatMap((l) => ((l.unread === true) === unread ? (l.stored ?? []) : []));
+          const [bad, unread] = [named(false), named(true)];
+          await trial.noted({ set, opened, bad, unread, broken: false }, dataDir(root).database);
+          // Not a word against the set: the next test tries it again.
+          if (unread.length > 0 && bad.length === 0) throw trouble('destination_unreadable');
           return report;
         } catch (e) {
           if (BROKEN.includes(reasonOf(e) ?? ''))
-            await trial.noted({ set, opened: [], bad: [], broken: true });
+            await trial.noted({ set, opened: [], bad: [], unread: [], broken: true });
           throw e;
         }
       })

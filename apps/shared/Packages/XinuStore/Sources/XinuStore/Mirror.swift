@@ -102,7 +102,7 @@ extension Store {
     try await db.write { db in
       for table in [
         "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-        "actions", "history", "outbox", "ledger", "composer", "views",
+        "actions", "history", "outbox", "ledger", "composer", "views", "house",
       ] { try db.execute(sql: "DELETE FROM \(table)") }
       try db.execute(
         sql: """

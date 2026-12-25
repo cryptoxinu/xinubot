@@ -411,7 +411,7 @@ private let login = [("site", "shop.example"), ("user", "sam"), ("password", "ma
     try await wire.greet()
     let answer = try await wire.call("vault.forget", .object(["item": .string(itemId(1))]))
     #expect(answer.object("result")["ok"] == .bool(true))
-    for name in ["vault.host", "vault.owner_pub", "vault.recovery_pub", "vault.counts"] {
+    for name in ["vault.host", "vault.owner_pub", "vault.recovery_pub", "vault.guesses"] {
       try host.vault.write(name, Data("x".utf8))
       #expect(code { try host.secrets.get(name) } == .policyBlocked)
       #expect(code { try host.secrets.put(name, .string("y")) } == .policyBlocked)
