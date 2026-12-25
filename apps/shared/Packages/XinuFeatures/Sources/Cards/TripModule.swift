@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
@@ -26,15 +27,16 @@ private struct TripView: View {
   let inFull: Bool
 
   var body: some View {
-    VStack(alignment: .leading, spacing: Space.l) {
-      if !trip.trip.isEmpty { Text(trip.trip).font(Letters.strong) }
-      ForEach(Array(trip.segments.enumerated()), id: \.offset) { _, segment in
+    VStack(alignment: .leading, spacing: Space.m) {
+      if !trip.trip.isEmpty { Text(trip.trip).font(Letters.message.semibold) }
+      ForEach(Array(trip.segments.enumerated()), id: \.offset) { index, segment in
+        if index > 0 { Hairline() }
         SegmentView(segment: segment, inFull: inFull)
       }
       ForEach(Array(trip.gaps.enumerated()), id: \.offset) { _, gap in
         NoteLine(
           symbol: "exclamationmark.triangle.fill", text: Text("\(gap.date): \(gap.problem)"),
-          tint: Tint.warn)
+          tint: Tint.danger)
       }
     }
   }
@@ -43,39 +45,38 @@ private struct TripView: View {
 private struct SegmentView: View {
   let segment: TripSegment
   let inFull: Bool
-  @ScaledMetric(relativeTo: .body) private var icon = Space.xl
 
   var body: some View {
     HStack(alignment: .top, spacing: Space.m) {
-      Image(systemName: symbol).foregroundStyle(Tint.accent).frame(width: icon)
-        .accessibilityHidden(true)
-      VStack(alignment: .leading, spacing: Space.xs) {
-        Text(places).font(Letters.name)
-        Text(LocalTime.range(segment.start, segment.end)).font(Letters.text)
-        Text(what).font(Letters.note).foregroundStyle(Tint.quiet)
+      Tile(symbol)
+      VStack(alignment: .leading, spacing: Space.hair) {
+        Text(verbatim: places).font(Letters.message.medium)
+        Text(verbatim: LocalTime.range(segment.start, segment.end)).font(Letters.second)
+          .monospacedDigit()
+        Text(verbatim: what).font(Letters.small).foregroundStyle(Tint.text2)
         if inFull, let hours = segment.hours, !hours.isEmpty {
-          Text(hours).font(Letters.note).foregroundStyle(Tint.quiet)
+          Text(verbatim: hours).font(Letters.small).foregroundStyle(Tint.text2)
         }
         switch segment.status {
-        case .changed: note("Changed", Tint.warn)
-        case .cancelled: note("Cancelled", Tint.bad)
+        case .changed: note("Changed", Tint.danger)
+        case .cancelled: note("Cancelled", Tint.danger)
         default: EmptyView()
         }
       }
-      .strikethrough(segment.status == .cancelled, color: .secondary)
+      .strikethrough(segment.status == .cancelled, color: Tint.text2)
     }
     .accessibilityElement(children: .combine)
   }
 
   private func note(_ word: LocalizedStringKey, _ tint: Color) -> some View {
-    Text(word).font(Letters.lineButton).foregroundStyle(tint)
+    Text(word).font(Letters.small.semibold).foregroundStyle(tint)
   }
 
   private var symbol: String {
     switch segment.kind {
     case .flight: "airplane"
-    case .hotel: "bed.double.fill"
-    case .car: "car.fill"
+    case .hotel: "bed.double"
+    case .car: "car"
     default: "mappin.and.ellipse"
     }
   }

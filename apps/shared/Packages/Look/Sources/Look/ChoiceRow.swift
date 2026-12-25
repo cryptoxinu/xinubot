@@ -1,0 +1,175 @@
+import SwiftUI
+
+/// One of several things to choose from: a key with a letter, and the choice.
+public struct ChoiceRow: View {
+  public enum State: Sendable { case open, picked, passedOver }
+
+  private let key: String
+  private let text: Text
+  private let state: State
+  private let id: String
+  private let action: () -> Void
+  @SwiftUI.State private var picks = 0
+
+  public init(
+    key: String, text: Text, state: State = .open, id: String, action: @escaping () -> Void
+  ) {
+    self.key = key
+    self.text = text
+    self.state = state
+    self.id = id
+    self.action = action
+  }
+
+  /// The letter of a place in the list. After Z the numbers go on.
+  public static func key(_ index: Int) -> String {
+    guard index < 26, let letter = Unicode.Scalar(65 + index) else { return "\(index + 1)" }
+    return String(Character(letter))
+  }
+
+  public var body: some View {
+    Button {
+      picks += 1
+      action()
+    } label: {
+      HStack(spacing: Space.m) {
+        KeyCap(key, isPicked: state == .picked).accessibilityHidden(true)
+        text.font(state == .picked ? Letters.message.medium : Letters.message)
+          .foregroundStyle(state == .passedOver ? Tint.text2 : Tint.ink)
+          .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .frame(minHeight: Size.touch)
+    }
+    .buttonStyle(RowStyle())
+    .sensoryFeedback(.selection, trigger: picks)
+    .accessibilityAddTraits(state == .picked ? .isSelected : [])
+    .accessibilityIdentifier(id)
+  }
+}
+
+/// Several rows to choose from. Each is as high as a finger needs, so the first and the last stand closer to what is
+/// around them.
+public struct ChoiceList<Rows: View>: View {
+  private let rows: Rows
+
+  public init(@ViewBuilder rows: () -> Rows) { self.rows = rows() }
+
+  public var body: some View {
+    VStack(spacing: 0) { rows }.padding(.top, -Space.xs).padding(.bottom, -Space.s)
+  }
+}
+
+struct KeyCap: View {
+  let letter: String
+  let isPicked: Bool
+
+  init(_ letter: String, isPicked: Bool) {
+    self.letter = letter
+    self.isPicked = isPicked
+  }
+
+  var body: some View {
+    let shape = RoundedRectangle(cornerRadius: Corner.key)
+    Text(verbatim: letter).font(Letters.caption.medium)
+      .foregroundStyle(isPicked ? Tint.canvas : Tint.text2)
+      .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+      .frame(minWidth: Size.key, minHeight: Size.key)
+      .background(isPicked ? Tint.ink : Tint.fillSoft, in: shape)
+      .overlay { if !isPicked { shape.strokeBorder(Tint.hairline, lineWidth: Size.line) } }
+  }
+}
+
+/// One of a few answers in words, each with a line that says what it means.
+public struct AnswerRow: View {
+  private let title: Text
+  private let line: Text?
+  private let isPicked: Bool
+  private let id: String
+  private let action: () -> Void
+
+  public init(
+    _ title: Text, line: Text? = nil, isPicked: Bool, id: String, action: @escaping () -> Void
+  ) {
+    self.title = title
+    self.line = line
+    self.isPicked = isPicked
+    self.id = id
+    self.action = action
+  }
+
+  public var body: some View {
+    Button(action: action) {
+      HStack(alignment: .top, spacing: Space.card) {
+        RoundCheck(isPicked: isPicked).padding(.top, Size.line * 2)
+        VStack(alignment: .leading, spacing: 0) {
+          title.font(Letters.message.medium).foregroundStyle(Tint.ink)
+          if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .padding(.vertical, Space.m)
+    }
+    .buttonStyle(RowStyle())
+    .accessibilityAddTraits(isPicked ? .isSelected : [])
+    .accessibilityIdentifier(id)
+  }
+}
+
+struct RoundCheck: View {
+  let isPicked: Bool
+
+  var body: some View {
+    Circle().fill(isPicked ? Tint.ink : .clear)
+      .overlay {
+        if isPicked {
+          Image(systemName: "checkmark").font(Letters.chevron)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Tint.onInk)
+        } else {
+          Circle().strokeBorder(Tint.faint, lineWidth: Self.ring)
+        }
+      }
+      .frame(width: Size.pointer, height: Size.pointer)
+      .accessibilityHidden(true)
+  }
+
+  private static let ring: CGFloat = 1.5
+}
+
+/// A few answers side by side with one of them picked: "Always", "Ask me", "Never".
+public struct ThreePills: View {
+  private let titles: [LocalizedStringKey]
+  private let picked: Int
+  private let id: String
+  private let pick: (Int) -> Void
+
+  public init(
+    _ titles: [LocalizedStringKey], picked: Int, id: String, pick: @escaping (Int) -> Void
+  ) {
+    self.titles = titles
+    self.picked = picked
+    self.id = id
+    self.pick = pick
+  }
+
+  public var body: some View {
+    ButtonRow {
+      ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
+        Button {
+          pick(index)
+        } label: {
+          Text(title).font(Letters.second.medium)
+            .foregroundStyle(index == picked ? Tint.onInk : Tint.ink)
+            .padding(.horizontal, Space.s)
+            .frame(maxWidth: .infinity, minHeight: Size.touch)
+            .background(
+              index == picked ? Tint.ink : Tint.fill, in: .rect(cornerRadius: Size.touch / 2))
+        }
+        .buttonStyle(RowStyle())
+        .accessibilityAddTraits(index == picked ? .isSelected : [])
+        .accessibilityIdentifier("\(id).\(index)")
+      }
+    }
+  }
+}
