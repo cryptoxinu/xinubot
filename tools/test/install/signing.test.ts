@@ -34,7 +34,7 @@ printf '%s\\n' "$@" | tee '${list}' >> '${list}.all'
   // There is no app to sign, so it ends right after it has changed the list.
   const env = { PATH: `${root}:/usr/bin:/bin`, RUNNER_TEMP: root, CERTIFICATE: '', CERTIFICATE_PASSWORD: '' };
   const r = spawnSync('/bin/bash', ['-c', script], {
-    env: { ...env, PROFILE: '', NOTARY_KEY: '' },
+    env: { ...env, PROFILE: '', NOTARY_KEY: '', TEAM: 'TEAM', PREFIX: 'org.example' },
     encoding: 'utf8',
   });
   assert.notEqual(r.status, 0);
