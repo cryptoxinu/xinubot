@@ -4,7 +4,7 @@
 //   railway status --json | node settings.mjs --check      after each deploy: ends with 1 when they do not hold
 const DEPLOY = {
   numReplicas: 1,
-  limitOverride: { containers: { cpu: 0.5, memoryBytes: 96 * 1024 * 1024 } },
+  limitOverride: { containers: { cpu: 0.25, memoryBytes: 96 * 1024 * 1024 } },
   healthcheckPath: '/healthz',
   healthcheckTimeout: 60,
   restartPolicyType: 'ALWAYS',

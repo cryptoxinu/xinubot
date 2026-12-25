@@ -44,8 +44,8 @@ curl -sS -o /dev/null -w '%{http_code}\n' https://<name>/healthz      # 200
 ```
 
 **Do not leave out the two lines with `settings.mjs`.** Railway no longer reads a `railway.json` of a new service and says nothing
-about it. Without the limits a fault or an attack could use, and bill, all that the plan allows. With them it is one copy, half a
-processor and 96 MB, a health check, and a restart at each exit.
+about it. Without the limits a fault or an attack could use, and bill, all that the plan allows. With them it is one copy, a
+quarter of a processor and 96 MB, a health check, and a restart at each exit.
 
 Then, at the host or in either app: Settings, Connection, "Our relay", enter `https://<name>/`. The host connects, sends
 its list of devices, and the app shows "Our relay" with a green mark after both ends have used it once.

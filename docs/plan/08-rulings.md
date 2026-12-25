@@ -3950,7 +3950,8 @@ GB on 2026-12-25); builds, waiting connections and what comes in are free there.
 1. **Two limits a month, in bytes, by UTC.** The host's own is 20 GB: at most 1 dollar. The relay's own is the setting
    `MONTH_GB`, 40 GB unless it says otherwise: at most 2 dollars, whatever the host or a stolen key does. The relay counts all
    that it sends and answers each list of keys with its figure; the host keeps the larger one and gives it back with each
-   list, since a relay that was restarted has forgotten it.
+   list, since a relay that was restarted has forgotten it. Memory and processor are limited at the platform, to 96 MB and a
+   quarter of one: 100 MB passed on took 2.8 seconds of a whole one.
 2. **At the host's limit** the relay counts as one that is down until the month ends. "Automatic" goes over to the free relay by
    R-355 and says so once. "Our relay only" does not go over by itself: the app says that the month's amount is used and offers
    two taps, the free relay, or 10 GB more for this month with their price, as far as the relay's own limit goes. While the
