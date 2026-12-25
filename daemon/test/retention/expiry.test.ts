@@ -591,6 +591,26 @@ test('retention.rows: a row with a time ahead of now holds up none behind it (OA
   assert.equal(count(x, `audit_log WHERE body LIKE '%mail-%'`), 1);
 });
 
+test('retention.task_runs: with what a task was run goes after ninety days, and that it ran stays', async (t) => {
+  const x = await lab(t);
+  const { run } = await talk(x);
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at)
+         VALUES ('trn_00000000000000000000000001', ?, 'primary', 'tsk-1', 'v1', 1, '{"inputs":["Lisbon"]}', ?)`,
+      )
+      .run([run, x.clock.now()]),
+  );
+  const plans = () => rows(x, 'SELECT plan FROM task_runs').map((r) => r['plan']);
+  await x.clock.jump(80 * DAY_MS);
+  await night(x);
+  assert.deepEqual(plans(), ['{"inputs":["Lisbon"]}']);
+  await x.clock.jump(11 * DAY_MS);
+  await night(x);
+  assert.deepEqual(plans(), ['{}']);
+});
+
 test('retention.runs: a damaged step costs its own detail, and neither its run nor the night (OA-12)', async (t) => {
   for (const which of ['the first step', 'the last step']) {
     const x = await lab(t);

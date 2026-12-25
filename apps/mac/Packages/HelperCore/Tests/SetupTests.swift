@@ -47,7 +47,8 @@ import Testing
     #expect(setupHeadline(setupSteps(good, startsAtLogin: true)) == "All Set")
     #expect(setupHeadline(nil) == "Checking…")
     for daemon in [
-      DaemonCondition.starting, .silent, .retrying, .stopping, .stopped, .stopIncomplete,
+      DaemonCondition.starting, .restoring, .silent, .retrying, .stopping, .stopped,
+      .stopIncomplete,
       .down("It failed."),
     ] {
       var inputs = good

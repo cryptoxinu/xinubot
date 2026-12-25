@@ -88,16 +88,14 @@ const NAMES = wordSet(
 /** "No it was beautiful": what somebody finds of a thing. */
 const FINDS = /(?:ful|ous|able|ible|ive|less|ish|est|ing|ed|ly|ical|ment|tion|sion)$/;
 
+const isIn = (w: string, sets: readonly ReadonlySet<string>[]): boolean =>
+  sets.some((set) => set.has(w) || set.has(w.replace(/['’]s$|s$/, '')));
+/** A word of plain talk, and nobody's name: "Hello", "Monday". */
+export const isTalk = (raw: string): boolean => isIn(bare(raw), [CHAT, REMARK, STATE, WHEN, DOING]);
 /** A plain word that says something of itself, so that it is no value on its own. */
 export function isOrdinary(raw: string): boolean {
   const w = bare(raw);
-  return (
-    [CHAT, REMARK, STATE, WHEN, DOING, NAMES].some(
-      (set) => set.has(w) || set.has(w.replace(/['’]s$|s$/, '')),
-    ) ||
-    FINDS.test(w) ||
-    UNIT.test(w)
-  );
+  return isIn(w, [CHAT, REMARK, STATE, WHEN, DOING, NAMES]) || FINDS.test(w) || UNIT.test(w);
 }
 
 const NAMED_SO =

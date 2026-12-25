@@ -1,0 +1,117 @@
+import type { JsonObject } from '@xinu/proto';
+import type { HomeView } from '../../bots/home-repo.ts';
+import { lastChangeOf } from '../../bots/home-log.ts';
+import type { Reader } from '../../engine/rows.ts';
+import type { Tx } from '../../store/index.ts';
+import { type InputValue, type Resolved, resolveInputs } from '../inputs/resolve.ts';
+import { spokenPlainly } from '../route/spoken.ts';
+import type { TaskJson } from '../schema/types.ts';
+import { spaceOf, taskAt, taskFile, tasksOf } from '../teach/files.ts';
+
+export interface TaskRun extends Resolved {
+  id: string;
+  runId: string;
+  bot: string;
+  /** The id of the task. */
+  task: string;
+  version: string;
+  rev: number;
+}
+/** What L89a writes of the plan; L89b adds the places and the steps. */
+interface Plan extends Resolved {
+  asked?: true;
+}
+const read = (x: Record<string, unknown>): TaskRun & { asked: boolean } => {
+  const plan = JSON.parse(String(x['plan'])) as Partial<Plan>;
+  return {
+    ...{ id: String(x['id']), runId: String(x['run_id']), bot: String(x['bot']), task: String(x['task']) },
+    ...{ version: String(x['version']), rev: Number(x['rev']) },
+    ...{ inputs: plan.inputs ?? [], missing: plan.missing ?? [], asked: plan.asked === true },
+  };
+};
+/** The tasks that a run works on, the first one first. */
+export const taskRunsOf = (r: Reader, runId: string): (TaskRun & { asked: boolean })[] =>
+  r.prepare('SELECT * FROM task_runs WHERE run_id = ? ORDER BY rowid').all([runId]).map(read);
+
+/** The task that the owner asks for by its name or with `/name`, which code loads before the first request (rule 19). */
+export function askedByName(
+  view: HomeView | null,
+  bot: string,
+  space: string,
+  words: string,
+): TaskJson | null {
+  const said = ` ${spokenPlainly(words)} `;
+  const hits = tasksOf(view, bot, space).filter((t) => {
+    if (new RegExp(`\\s/${t.name}(?![\\w-])`).test(` ${words.toLowerCase()} `)) return true;
+    const title = t.title.toLowerCase();
+    if (
+      !new RegExp(
+        `(?<![\\p{L}\\p{N}])${title.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')}(?![\\p{L}\\p{N}])`,
+        'u',
+      ).test(said)
+    )
+      return false;
+    // One common word is a name only where little else is said: "Travel. Lisbon, 12 to 19 March."
+    return title.includes(' ') || said.trim().startsWith(title);
+  });
+  const [only] = hits;
+  return hits.length === 1 && only !== undefined && !isNotFor(only, words) ? only : null;
+}
+/** The owner has said of these very words that this task is not meant by them. */
+export function isNotFor(task: Pick<TaskJson, 'notFor'>, words: string): boolean {
+  const plain = spokenPlainly(words);
+  return task.notFor.some((n) => spokenPlainly(n) === plain);
+}
+
+/** Starts the row of a task in a run, with the inputs that code finds. A second start gives the row that is there. */
+export function startTask(
+  t: Tx,
+  o: {
+    id: string;
+    at: number;
+    view: HomeView | null;
+    bot: string;
+    /** The name of its folder, as the owner or the model says it. */
+    task: string;
+    threadId: string;
+    runId: string;
+  },
+): (TaskRun & { asked: boolean; json: TaskJson }) | null {
+  const json = taskAt(o.view, o.bot, o.task);
+  if (json === null) return null;
+  const there = taskRunsOf(t, o.runId).find((x) => x.task === json.id);
+  if (there !== undefined) return { ...there, json };
+  const where = {
+    bot: o.bot,
+    space: spaceOf(o.view, o.bot, o.task) ?? '',
+    threadId: o.threadId,
+    runId: o.runId,
+  };
+  const plan: Plan = resolveInputs(t, json, where);
+  const version = lastChangeOf(t, taskFile(o.bot, o.task))?.changeId ?? '';
+  t.prepare(
+    'INSERT INTO task_runs (id, run_id, bot, task, version, rev, plan, created_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
+  ).run([o.id, o.runId, o.bot, json.id, version, t.clean(JSON.stringify(plan)), o.at]);
+  return {
+    id: o.id,
+    runId: o.runId,
+    bot: o.bot,
+    task: json.id,
+    version,
+    rev: 1,
+    ...plan,
+    asked: false,
+    json,
+  };
+}
+export function writeInputs(
+  t: Tx,
+  row: TaskRun,
+  now: { inputs: InputValue[]; missing: string[]; asked: boolean },
+): void {
+  const old = JSON.parse(
+    String(t.prepare('SELECT plan FROM task_runs WHERE id = ?').get([row.id])?.['plan'] ?? '{}'),
+  ) as JsonObject;
+  const plan = { ...old, inputs: now.inputs, missing: now.missing, ...(now.asked ? { asked: true } : {}) };
+  t.prepare('UPDATE task_runs SET plan = ? WHERE id = ?').run([t.clean(JSON.stringify(plan)), row.id]);
+}

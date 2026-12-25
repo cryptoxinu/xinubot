@@ -1,3 +1,4 @@
+import Backup
 import DaemonHost
 import Foundation
 import HelperCore
@@ -23,6 +24,11 @@ final class MemoryStorage: StateStorage {
   let data = Mutex<Data?>(nil)
   func load() throws -> Data? { data.withLock { $0 } }
   func save(_ new: Data) throws { data.withLock { $0 = new } }
+}
+
+struct NoPlace: PlaceMemory {
+  func load() -> BackupPlace? { nil }
+  func save(_ place: BackupPlace?) {}
 }
 
 struct NoCommands: CommandRunner {
