@@ -134,7 +134,8 @@ import XinuStore
     #expect(try !#require(URLSessionTransport(host: "mac.example.net")).carriesOn)
   }
 
-  /// Seventy parts wait, and each is signed when it leaves: a signature counts for a minute (FP-14).
+  /// Fourteen parts wait, and each is signed when it leaves: a signature counts for a minute (FP-14). The films of the
+  /// tests of the link have seventy; here so many would hold up all other tests.
   @Test func sevenFilmsLeaveAFewPartsAtATimeAndStandInNobodysWay() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -152,7 +153,7 @@ import XinuStore
       films.append(
         .attachment(
           try await workspace.attach(
-            film(number), name: "\(number).mov", mediaType: "video/quicktime")))
+            film(number, size: 8_000_000), name: "\(number).mov", mediaType: "video/quicktime")))
     }
     try await workspace.send(films, in: thread)
     try await eventually("they are on their way") {
@@ -177,9 +178,9 @@ import XinuStore
     await workspace.close()
   }
 
-  /// Ten parts, no two of all films the same.
-  private func film(_ number: Int) -> Data {
-    var data = Data(count: 49_000_000)
+  /// Ten parts when it is as large as it may be. No two of all films are the same.
+  private func film(_ number: Int, size: Int = 49_000_000) -> Data {
+    var data = Data(count: size)
     for (part, start) in stride(from: 0, to: data.count, by: Store.partSize).enumerated() {
       data[start] = UInt8(number * 10 + part + 1)
     }
