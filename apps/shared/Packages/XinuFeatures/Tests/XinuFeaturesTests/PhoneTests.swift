@@ -81,7 +81,9 @@ import XinuVerify
     #expect(mail == "mara@pension-alder.example, Room for the 14th")
     let command = samples.approval(
       "act_1",
-      samples.action(tool: "shell", operation: "run", target: ["command": .string("make all")]),
+      samples.action(
+        tool: "shell", operation: "run", target: ["command": .string("make all")],
+        payload: "make all"),
       payload: "make all", rule: "Ask", floor: true, choices: [.once, .deny], expiresIn: 5)
     #expect(line(command) == "make all")
     for greeting in ["Hi Mara,", "Dear Dr Holt:", "Hello!"] {

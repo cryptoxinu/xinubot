@@ -125,7 +125,8 @@ export class Forgetter {
     }
     if (there === undefined)
       store().tx((t) => {
-        const match = matchOf(t, e.refs);
+        // The same words may have been said by the owner too, as `takeBackMemory` has it.
+        const match = matchOf(t, e.refs, { said: e.notMe !== true });
         putTombstone(t, {
           ...{ id, kind: 'item', match, reason: e.notMe === true ? NOT_ME : '', mode: 'suppress', at: e.at },
         });

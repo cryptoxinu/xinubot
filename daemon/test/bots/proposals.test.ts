@@ -215,6 +215,26 @@ test('proposal.private_same: a wish in a private chat does not swallow that of a
   assert.equal(await ask(b.thread('work', 'ada')), open);
 });
 
+test('proposal.not_yours_yet: a device that the owner is still asked about accepts none, and may put one away', async (t) => {
+  const b = await withClient(t);
+  await b.made('ada', { spaces: ['work'] });
+  const w = await b.atWork({ thread: b.thread('work', 'ada') });
+  const args = { bot: 'ada', path: 'SOUL.md', newText: 'Ada is brief.\n', reason: 'You said so' };
+  const { proposalId } = await b.admin(w, 'propose_edit', {
+    ...{ ...args, baseCommit: b.commitOf('bots/ada/SOUL.md') },
+  });
+  b.tx((x) =>
+    x
+      .prepare("UPDATE devices SET let_in_by = 'dev_other', vouched_at = NULL WHERE id = ?")
+      .run([b.phone.deviceId]),
+  );
+  for (const plain of [{ plain: true as const }, {}])
+    await assert.rejects(b.accept(proposalId, plain), { code: 'policy_blocked', message: /is yours/ });
+  assert.equal(cardsOf(b, proposalId).length, 1);
+  await b.reject(proposalId);
+  assert.equal(cardsOf(b, proposalId).length, 0);
+});
+
 test('proposal.line_space: a line and a name of the other space stand in no chat of this one', async (t) => {
   const b = await withClient(t);
   await b.made('ada', { spaces: ['work', 'personal'] });

@@ -4,7 +4,7 @@ import { noticeThread } from '../engine/health.ts';
 import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
-import type { Device, Devices } from './devices.ts';
+import { type Device, type Devices, ENDED_BEFORE, LEDGER } from './devices.ts';
 import { isHeld, requireTheirs, sayFirst } from './held.ts';
 import { readMeta, writeMeta } from './meta.ts';
 import { whatItDid } from './named.ts';
@@ -55,10 +55,13 @@ export class Newcomers {
     // stranger's own helper would otherwise choose who is asked.
     if (d === null || this.#isAsked(t, id)) return;
     const others = t
-      .prepare("SELECT id, kind FROM devices WHERE state = 'enrolled' AND id <> ? ORDER BY created_at, id")
+      .prepare(
+        "SELECT id, kind, is_owners FROM devices WHERE state = 'enrolled' AND id <> ? ORDER BY created_at, id",
+      )
       .all([id]);
-    // Only an app shows a card.
-    if (!others.some((o) => o['kind'] === 'phone' || o['kind'] === 'mac')) return;
+    // Only an app shows a card. One that the owner has still to answer for cannot answer for a device from Xinu Host.
+    const apps = others.filter((o) => o['kind'] === 'phone' || o['kind'] === 'mac');
+    if (!apps.some((o) => by !== 'host' || o['is_owners'] === 1)) return;
     forgetDeeds(t, id);
     this.#ask(t, {
       ...{ code: ENROLLED, text: wordsOf(d, this.#devices.find(t, by), isNew), actions: ['ack', 'not_me'] },
@@ -78,7 +81,8 @@ export class Newcomers {
    * comes next, and of any other nobody is asked.
    */
   left(t: Tx, { id, by }: { id: string; by: string }): void {
-    const isOver = by !== id && !this.#isAsked(t, by);
+    // In an older copy neither the ledger nor Xinu Host says whose removal it was, so there the question stays as well.
+    const isOver = ![id, LEDGER, ENDED_BEFORE].includes(by) && !this.#isAsked(t, by);
     this.#drop(
       t,
       (n) => (isOver && n.device.id === id) || (!this.#hasAsker(t, n) && !isHeld(t, n.device.id)),
@@ -205,25 +209,50 @@ export class Newcomers {
     this.mayEnd(t, c, device.id);
     // First, so that the card says who answered it, and not only that its device is gone.
     t.updateCard(card.id, { state: 'resolved', resolvedBy: c.deviceId });
-    const strangers = cameThrough(t, device.id, device.shownTo);
+    this.#takeBack(t, {
+      strangers: cameThrough(t, device.id, device.shownTo),
+      shownTo: device.shownTo,
+      by: c.deviceId,
+    });
+    return 'stays';
+  }
+
+  /**
+   * The same tap in a copy of the database that is older than it, from its line in the ledger (R-541): `devices` are all
+   * that ended by it, the one it was about first. A repeat changes nothing.
+   */
+  notMeAgain(t: Tx, devices: readonly string[]): void {
+    const strangers = devices.filter((id) => this.#devices.find(t, id)?.disowned === false);
+    const [first] = strangers;
+    if (first === undefined) return;
+    const about = this.#asked(t).find((n) => n.code === ENROLLED && n.device.id === first);
+    this.#takeBack(t, { strangers, shownTo: about?.device.shownTo ?? [], by: LEDGER });
+    this.#pass(t);
+  }
+
+  #takeBack(
+    t: Tx,
+    { strangers, shownTo, by }: { strangers: readonly string[]; shownTo: readonly string[]; by: string },
+  ): void {
+    const [id = ''] = strangers;
     const deeds = deedsOf(t, strangers);
-    const name = this.#devices.find(t, device.id)?.name ?? '';
-    const gone = this.#devices.disownIn(t, strangers, c.deviceId, deeds);
+    const name = this.#devices.find(t, id)?.name ?? '';
+    const gone = this.#devices.disownIn(t, strangers, by, deeds);
     const taken = [...gone.lines, ...whatItDid(t, gone, this.#h().store.ownerState({ after: 0 }))];
-    strangers.forEach((id) => forgetDeeds(t, id));
+    strangers.forEach((s) => forgetDeeds(t, s));
     // Of one that had gone before, the question still stood.
     this.#drop(t, (n) => n.code === ENROLLED && strangers.includes(n.device.id));
     const others =
       strangers.length === 1
         ? ''
         : ` So ${strangers.length === 2 ? 'is one device' : `are ${strangers.length - 1} devices`} that came in through it.`;
-    const shownTo = device.shownTo.filter((id) => this.#devices.find(t, id)?.revoked === false);
-    if (taken.length > 0 && shownTo.length > 0)
+    // After a restore none of them is there, and the next one that is paired reads it.
+    const readers = shownTo.filter((s) => by === LEDGER || this.#devices.find(t, s)?.revoked === false);
+    if (taken.length > 0 && (by === LEDGER || readers.length > 0))
       this.#ask(t, {
         ...{ code: ENDED, text: [`${quoted(name)} is out.${others}`, ...taken].join('\n'), actions: ['ack'] },
-        device: { id: device.id, shownTo },
+        device: { id, shownTo: readers },
       });
-    return 'stays';
   }
 
   /** While the daemon serves: what could not be shown before there was a thread is shown in the first one. */

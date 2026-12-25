@@ -149,7 +149,8 @@ test('push: an answer on another device takes the notice away from a phone that 
   assert.deepEqual(quiet.payload['aps'], { 'content-available': 1 });
   assert.equal(quiet.headers['apns-priority'], '5');
   const said = await x.open(quiet);
-  assert.deepEqual([said.kind, said.ids, said.badge], ['withdraw', cards, 1]);
+  // What still waits: the last question, and the one whose the command line is.
+  assert.deepEqual([said.kind, said.ids, said.badge], ['withdraw', cards, 2]);
   // An open app hears it on its stream.
   await listening(x);
   await cli.answer(open, { option: 'the red one' });

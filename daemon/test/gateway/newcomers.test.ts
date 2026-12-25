@@ -171,6 +171,23 @@ test('newcomer.no_talk: where no talk can be opened the question waits for the f
   assert.deepEqual(await asked(phone), [mac.id]);
 });
 
+test('newcomer.passed_on: with nobody left to answer, the question waits for the phone that is paired next', async (t) => {
+  const p = await withThread(t);
+  const { g, phone } = p;
+  const mac = await letIn(p, phone, 'mac', 'S');
+  const id = cardOf(p, mac);
+  g.host.port('devices').revoke(phone.id, 'host');
+  assert.deepEqual(cardState(p, id), ['open', null]);
+  assert.deepEqual(await asked(mac), []);
+  await assert.rejects(mac.change('POST', '/resume', {}), {
+    message: /"First pair your phone at Xinu Host, and say there that this Mac is yours"/,
+  });
+  const next = await p.add('phone');
+  assert.deepEqual(await asked(next), [mac.id]);
+  await next.answer(id, ACK);
+  await assert.rejects(mac.change('POST', '/resume', {}), { code: 'needs_approval' });
+});
+
 test('newcomer.chain: what a stranger let in goes with it, and it cannot choose who is asked', async (t) => {
   const p = await withThread(t);
   const { phone } = p;

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { DeviceChanged, DeviceEnrolled } from '@xinu/proto';
+import type { DeviceEnrolled } from '@xinu/proto';
 import { keyHashOf, newKey } from '@xinu/proto/keys';
 import { canonicalJson } from '@xinu/proto/signing';
 import { buildBundles } from '../../../tools/src/build.ts';
@@ -524,7 +524,7 @@ test('revoke.open_socket: closed at once, the next request refused with a signed
   await cli.call('POST', `/devices/${phone.id}/revoke`, op);
   await until(() => phone.closed !== null);
   assert.equal(phone.closed?.code, 4401);
-  const last = phone.applied().at(-1)?.payload as DeviceChanged | undefined;
+  const last = phone.applied().findLast((e) => e.type === 'device.changed')?.payload;
   assert.equal(last?.change, 'revoked');
   assert.deepEqual(last?.device.canApprove, false);
   const next = await phone.raw('GET', '/inbox');

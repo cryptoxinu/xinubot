@@ -92,7 +92,10 @@ test('before_each: whoever closes the gateway closes what is open too, and only 
   await until(() => mac.closed !== null, 'the stream of the Mac');
   assert.equal(mac.closed?.code, 1008);
   assert.equal(p.phone.closed, null);
+  // The question whose the Mac is has opened a talk before.
+  const talks = (d: typeof mac): number => d.applied().filter((e) => e.type === 'thread.created').length;
+  const before = [talks(p.phone), talks(mac)] as const;
   await p.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
-  await until(() => p.phone.applied().some((e) => e.type === 'thread.created'), 'the event');
-  assert.ok(!mac.applied().some((e) => e.type === 'thread.created'));
+  await until(() => talks(p.phone) > before[0], 'the event');
+  assert.equal(talks(mac), before[1]);
 });

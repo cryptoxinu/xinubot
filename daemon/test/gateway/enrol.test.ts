@@ -193,7 +193,8 @@ test('enrol.told: every other device gets the event with the key that signed, th
   }
   const types = added.applied().map((e) => e.type);
   assert.ok(!types.includes('device.enrolled'));
-  assert.equal(types.filter((type) => type === 'withheld').length, 1);
+  // Nor the question about itself.
+  assert.equal(types.filter((type) => type === 'withheld').length, 2);
 
   // "This was not me."
   const enrolled = phone.applied().filter((e) => e.type === 'device.enrolled');
