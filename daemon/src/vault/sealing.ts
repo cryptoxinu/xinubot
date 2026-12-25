@@ -40,11 +40,13 @@ export interface SealFor {
   space: string;
   thread: string;
 }
+/** How a value stands in one message. */
+type MessageWords = readonly string[];
 interface Seal {
   /** Any program could have written it, so nothing in it is compared with what the vault holds. */
   isFile?: boolean;
   /** For each thing, how its value stands in other messages: the words of each of them. */
-  elsewhere?: readonly (readonly (readonly string[])[])[];
+  elsewhere?: readonly (readonly MessageWords[])[];
   /** Messages and cards whose items these cannot be, as each of them names an item once. */
   apart?: readonly string[];
 }
@@ -125,7 +127,7 @@ export class Sealing {
   async #ask(
     input: SealFor,
     parts: readonly VaultSealItem[],
-    more: readonly (readonly string[][][])[],
+    more: readonly (readonly MessageWords[][])[],
   ): Promise<VaultSealed[]> {
     const { clock, log } = this.#o;
     const helper = this.#o.helper();
@@ -141,13 +143,13 @@ export class Sealing {
       if (new Set(sealed.map((s) => s.item)).size !== sealed.length) throw unavailable();
       for (const [i, s] of sealed.entries()) {
         const said = [...(s.elsewhere ?? [])];
-        for (const elsewhere of more[i] ?? []) {
+        for (const words of more[i] ?? []) {
           const answer = await helper.call('vault.seal_more', {
             item: s.item,
             version: s.version,
-            elsewhere,
+            elsewhere: words.map((w) => [...w]),
           });
-          if (answer.elsewhere.length !== elsewhere.length) throw unavailable();
+          if (answer.elsewhere.length !== words.length) throw unavailable();
           said.push(...answer.elsewhere);
         }
         if (said.length > 0) sealed[i] = { ...s, elsewhere: said };
@@ -372,7 +374,7 @@ function sealItem(
   g: Gathered,
   texts: readonly string[],
   item: string,
-  { known, elsewhere = [] }: { known: VaultKnown[]; elsewhere?: readonly (readonly string[])[] | undefined },
+  { known, elsewhere = [] }: { known: VaultKnown[]; elsewhere?: readonly MessageWords[] | undefined },
 ): VaultSealItem {
   const said = g.places.map((p) => texts[p.block]?.slice(p.start, p.end) ?? '');
   if (said.length > MOST_PLACES)
