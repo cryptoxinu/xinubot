@@ -186,6 +186,33 @@ export function filesIn(folder: string): string[] {
     .map((f) => join(f.parentPath, f.name));
 }
 
+/** Null for what went between the list and the look: the daemon is at work meanwhile. Any other fault is one. */
+export function ifThere<T>(look: () => T): T | null {
+  try {
+    return look();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/**
+ * Every file below a folder with what it holds; a link and a socket hold nothing. When one went meanwhile the folder is
+ * listed again, for it may only have got another name, and a mark in it must not be missed.
+ */
+export function heldIn(folder: string): Map<string, Buffer> {
+  const held = new Map<string, Buffer>();
+  for (let isWhole = false; !isWhole;) {
+    isWhole = true;
+    for (const path of filesIn(folder).filter((p) => !held.has(p))) {
+      const bytes = ifThere(() => (lstatSync(path).isFile() ? readFileSync(path) : Buffer.alloc(0)));
+      if (bytes === null) isWhole = false;
+      else held.set(path, bytes);
+    }
+  }
+  return held;
+}
+
 /** Where a mark really is: read from the disk, so that no list of what was meant to be seeded can be wrong. */
 export function found(
   i: Installation,
@@ -201,10 +228,9 @@ export function found(
     for (const [column, n] of Object.entries(row.in)) add('table', `${row.table}.${column}`, n);
     if (Object.hasOwn(inv.mirrors, row.table)) add('table', row.table, 1);
   }
-  for (const path of filesIn(i.dir.root)) {
+  for (const [path, held] of heldIn(i.dir.root)) {
     const name = relative(i.dir.root, path);
     const place = Object.keys(inv.paths).find((p) => name === pathOf(p) || name.startsWith(`${pathOf(p)}/`));
-    const held = lstatSync(path).isFile() ? readFileSync(path) : '';
     const marks = count(held, mark) + count(name, mark);
     if (marks > 0) add('file', place ?? name, marks);
   }
