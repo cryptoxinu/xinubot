@@ -87,11 +87,17 @@ export class ProbeSession implements SubscriptionSession {
   }
 
   async *messages(): AsyncIterable<SdkMessage> {
-    const init = this.#probe.initFor(this.opts);
-    if (init !== null) yield init;
+    let first = true;
     for (;;) {
       const user = await this.#next();
       if (user === null) return;
+      // The real program emits nothing until the first message arrives; the init frame appears only then,
+      // ahead of that first turn's frames, so the runtime pushes and then reads init (LN-2, LN-28).
+      if (first) {
+        first = false;
+        const init = this.#probe.initFor(this.opts);
+        if (init !== null) yield init;
+      }
       // A real close() kills the child, so a step still in flight ends with the stream, not its (never-arriving)
       // frames: race the scripted step against close so an owner stop unblocks the reader at once (audit N8).
       const out = await Promise.race([this.#probe.take()(this.opts, user), this.#onClose()]);

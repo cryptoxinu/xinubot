@@ -18,7 +18,7 @@ import type { AdmitDeps } from '../../../src/runtime/claude-plan/admission.ts';
 import { ClaudePlanRuntime, type RuntimeDeps } from '../../../src/runtime/claude-plan/runtime.ts';
 import { type SessionState, sameSession } from '../../../src/runtime/claude-plan/plan.ts';
 import { mcpName } from '../../../src/runtime/claude-plan/tool-server.ts';
-import type { Resumed } from '../../../src/tools/types.ts';
+import type { Called, Resumed } from '../../../src/tools/types.ts';
 import type {
   SdkAccount,
   SdkInitMessage,
@@ -574,6 +574,42 @@ test('an owner stop interrupts at once and force-closes a child that lingers pas
   );
 });
 
+// LN-11: while a tool call is in flight the child is legitimately quiet — a build or a search can run for minutes —
+// so the idle deadline is PAUSED for the call's duration and re-armed only when the last one returns. Drop the pause
+// (no `#clearIdle` on start / no `openTools` guard in `#armIdle`) and the live timer fires mid-call, failing a healthy
+// turn as stalled (RED). Here the call outlives the idle window, yet the turn still answers once the call returns.
+test('LN-11: a tool call in flight pauses the idle deadline, so a long call does not stall the turn', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const executor = new FakeExecutor();
+  executor.call = async (c): Promise<Called> => {
+    executor.calls.push(c);
+    await held;
+    return okCalled('s1', 'built');
+  };
+  const m = makeRuntime({
+    executor,
+    idleMs: 90_000,
+    onTurn: async () => {
+      await toolHandler(m, 'files')({ operation: 'build', args: {} });
+      return [say('All built.'), resultOk()];
+    },
+  });
+  const { events, done: pump } = await inFlight(m);
+  // The call is in flight; move well past the idle window. The paused deadline must not fire.
+  await m.clock.advance(90_000 * 3);
+  assert.equal(
+    events.find((e) => e.type === 'done'),
+    undefined,
+    'the turn is still in flight: the in-flight tool paused the idle deadline',
+  );
+  release();
+  await pump;
+  const d = done(events);
+  assert.equal(d.reason, 'end', 'once the long call returns the turn answers normally');
+  assert.notEqual(d.error?.details?.['reason'], 'idle', 'the healthy long call was never treated as a stall');
+});
+
 // LN-18 leftover: a tool waits for the owner, the child then goes quiet and is force-closed after the grace window, so
 // the stream ends with no result frame while a wait is pending. The tail used to fail the turn (no_result), which
 // withdrew the approval card (RED). It must end as waiting, so the card stands and the run waits for the owner.
@@ -596,6 +632,34 @@ test('LN-18: the stream ending with a wait pending ends the turn as waiting, not
   await pump;
   const last = events.at(-1);
   assert.equal(last?.type, 'waiting', 'the run waits for the owner rather than failing and withdrawing the card');
+});
+
+// LN-13: the child ends the turn cleanly, but a call the owner was asked to approve is still open — the executor's
+// end-of-turn `resume({ ending: true })` reports it still waiting. The turn must end as waiting (tool_calls), keeping
+// the approval card up, not as a plain `end` that would withdraw it. Skip the end-of-turn ask and the open approval is
+// dropped on a clean finish (RED).
+test('LN-13: an approval still open at a clean finish keeps the turn waiting, not ended', async () => {
+  const executor = new FakeExecutor();
+  let endingAsks = 0;
+  executor.resume = (_ctx, o?: { ending: true }): Promise<Resumed[]> => {
+    if (o?.ending !== true) return Promise.resolve([]);
+    endingAsks += 1;
+    return Promise.resolve([
+      {
+        callId: 'c1',
+        late: false,
+        told: () => undefined,
+        result: { ...okCalled('s1', 'may I send it?'), wait: { needs: 'approval', expiresAt: 1_900_000_000_000 } },
+      },
+    ]);
+  };
+  const m = makeRuntime({ executor, onTurn: () => [say('On it.'), resultOk()] });
+  const { events } = await turn(m);
+  assert.equal(endingAsks, 1, 'the executor was asked at the clean finish whether a call still waits');
+  const last = events.at(-1);
+  assert.equal(last?.type, 'waiting', 'a still-open approval keeps the run waiting for the owner');
+  assert.equal((last as { needs?: string }).needs, 'approval', 'the waiting terminal carries what the call needs');
+  assert.equal(done(events), undefined, 'the turn did not end — the approval it left open stands');
 });
 
 // -- A failed request ends with a provider error, not success
