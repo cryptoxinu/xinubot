@@ -608,10 +608,15 @@ public actor SyncEngine {
   }
 
   /// What a screen asks for. It goes over the same live, verified link as everything else, or not at all.
-  func read(_ path: String) async throws -> Data {
+  func read(_ path: String, isUnasked: Bool = false) async throws -> Data {
     guard isLive else { throw TransportError.hostSilent }
-    return try await daemon.send("GET", path)
+    let limit = daemon.transport.isCostly ? Self.largestUnaskedCostly : Self.largestUnasked
+    return try await daemon.send("GET", path, atMost: isUnasked ? limit : nil)
   }
+
+  /// What is loaded without a tap of the owner, in bytes: over Wi-Fi, and where each byte costs something.
+  static let largestUnasked = 25_000_000
+  static let largestUnaskedCostly = 5_000_000
 
   static func split(_ route: String) -> (method: String, path: String) {
     let parts = route.split(separator: " ", maxSplits: 1).map(String.init)
@@ -656,6 +661,9 @@ extension ErrorBody {
     }
     return Int(limit)
   }
+
+  /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.
+  public var countsLater: Bool { code == .timeout && details?["reason"] == .string("counts_later") }
 
   static let snapshotNeeded = ErrorBody(
     code: .snapshotRequired, message: "", retryable: true)

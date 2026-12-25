@@ -4,14 +4,17 @@ import XCTest
 final class GrantSheetUITests: DemoCase {
   private func sheet(_ kind: String) {
     start(kind)
-    open("sage")
+    open("poppy")
     review()
   }
 
   private func signs(_ choice: String) {
     sheet("card.approval")
-    tap("signing.scroll")
-    tap("signing.choice.\(choice)")
+    choose(choice)
+    // The usual limits stand there in words. To widen them is a step of its own.
+    seeText("Not when the bot has read text from outside")
+    XCTAssertFalse(element("signing.covers.tainted").exists)
+    tap("signing.limits")
     let tainted = see("signing.covers.tainted")
     let disclosure = see("signing.covers.disclosure")
     XCTAssertEqual(tainted.value as? String, "0")
@@ -29,6 +32,8 @@ final class GrantSheetUITests: DemoCase {
   func testForTheTask() { signs("task") }
 
   func testApproveWaitsForTheEnd() {
+    // With these letters the content is longer than the sheet can be.
+    app.launchArguments = Self.largestText
     sheet("card.approval")
     XCTAssertFalse(see("signing.approve").isEnabled)
     approve()
@@ -44,10 +49,19 @@ final class GrantSheetUITests: DemoCase {
     isGone("action.review")
   }
 
+  /// A change of the rules is signed, put off or dropped, and dropping it needs no face.
+  func testAChangeOfTheRulesIsDropped() {
+    start("empty", ["XINU_OPEN": "sign.rules"])
+    see("signing.approve")
+    see("signing.not_now")
+    tap("signing.drop")
+    isGone("signing.sheet")
+    XCTAssertEqual(fact("faces"), 0)
+  }
+
   func testClosingSignsNothing() {
     sheet("card.approval")
-    tap("signing.close")
-    isGone("signing.sheet")
+    pullDown("signing.sheet")
     stays("decisions", 0)
     XCTAssertEqual(fact("faces"), 0)
   }

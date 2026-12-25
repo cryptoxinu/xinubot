@@ -228,8 +228,17 @@ public final class Workspace {
 
   /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused.
   @concurrent nonisolated public func blob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: false)
+  }
+
+  /// The same for what a screen shows by itself. A large file waits for the tap of the owner: `AnswerTooLarge`.
+  @concurrent nonisolated public func unaskedBlob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: true)
+  }
+
+  private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
     if let data = store.file(sha) { return data }
-    let data = try await engine.read("/blobs/\(sha)")
+    let data = try await engine.read("/blobs/\(sha)", isUnasked: isUnasked)
     guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
     try? store.keepSeenFile(data, as: sha)
     return data
@@ -316,10 +325,12 @@ public final class Workspace {
     try await now(Mutation(kind: .other, route: "POST /policy/pending/\(id)/decline"))
   }
 
-  /// Signs an owner's request and sends it to the one route that takes its kind.
+  /// Signs an owner's request and sends it to the one route that takes its kind. False: it was taken, and counts only as
+  /// soon as Xinu Host answers.
+  @discardableResult
   public func submit(
     _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked = { true }
-  ) async throws {
+  ) async throws -> Bool {
     let epoch = try await store.link().epoch
     let filled = try fill(body, epoch: epoch)
     let route = try Self.route(of: filled)
@@ -328,7 +339,11 @@ public final class Workspace {
     }
     var fields = route.body
     fields["authority"] = try json(signed)
-    try await now(Mutation(kind: .other, route: route.path, body: fields))
+    do {
+      let answer = try await now(Mutation(kind: .other, route: route.path, body: fields))
+      guard case .object(let said) = answer else { return true }
+      return said["countsLater"] != .bool(true)
+    } catch DaemonError.refused(let body) where body.countsLater { return false }
   }
 
   /// Who signs, when and in which epoch is set at the moment of signing.

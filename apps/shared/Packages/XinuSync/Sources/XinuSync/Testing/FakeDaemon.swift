@@ -73,6 +73,8 @@
     public var broken: Broken?
     /// Those that are kept only with a signature: a rule, a recipe, a change of a bot. A plain fact needs none.
     public var signedProposals: Set<ProposalId> = []
+    /// Xinu Host is silent, so what the owner signs counts only when it answers.
+    public var countsLater = false
     /// A request whose path begins like this waits for `letGo`, as a large file on a slow line does.
     public var holds: String?
     private var held: [CheckedContinuation<Void, Never>] = []
@@ -109,6 +111,7 @@
     public var missed: [MissedEntry] = []
     public private(set) var threads: [ThreadRecord] = []
     public private(set) var messages: [MessageRecord] = []
+    private var messageIds: Set<MessageId> = []
     public private(set) var cards: [CardRecord] = []
     public var bots: [BotRecord] = []
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
@@ -240,7 +243,7 @@
     public func blob(_ sha: Sha256) -> Data? { blobs[sha] }
 
     public func add(message: MessageRecord) {
-      messages.removeAll { $0.id == message.id }
+      if !messageIds.insert(message.id).inserted { messages.removeAll { $0.id == message.id } }
       messages.append(message)
       append(.messageCreated(MessageCreated(message: message)), in: message.threadId)
     }
@@ -529,12 +532,18 @@
           guard shown.contradicts == nil || replaces else { throw refusal(.conflict) }
         }
         resolve(card.id, by: device)
+        if countsLater, fields["authority"] != nil {
+          return try json(["countsLater": JSONValue.bool(true)])
+        }
       case ("policy", "confirm"):
         if fields["authority"] != nil { _ = try owner(fields, [.policy, .folder], device) }
         let grants: [SignedAuthority] = fields["grants"].flatMap(Lenient.decode) ?? []
         guard fields["authority"] != nil || !grants.isEmpty else { throw refusal(.invalidArgument) }
         for grant in grants { try renew(grant, device) }
-      case ("limits", "raise"): _ = try owner(fields, [.limit], device)
+        if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
+      case ("limits", "raise"):
+        _ = try owner(fields, [.limit], device)
+        if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("automations", "enable"): _ = try owner(fields, [.automation], device)
       case ("resume", _): _ = try owner(fields, [.resume], device)
       case ("memory", "purge"):
@@ -911,7 +920,12 @@
 
   public final class FakeWay: Sendable {
     private let state = Mutex(
-      (path: PathState.open, watchers: [AsyncStream<PathState>.Continuation]()))
+      (path: PathState.open, isCostly: false, watchers: [AsyncStream<PathState>.Continuation]()))
+    /// As over mobile data.
+    public var isCostly: Bool {
+      get { state.withLock { $0.isCostly } }
+      set { state.withLock { $0.isCostly = newValue } }
+    }
     var path: PathState { state.withLock { $0.path } }
     var changes: AsyncStream<PathState> {
       let (stream, continuation) = AsyncStream.makeStream(of: PathState.self)
@@ -931,7 +945,14 @@
     let daemon: FakeDaemon
     var path: PathState { daemon.way.path }
     var pathChanges: AsyncStream<PathState> { daemon.way.changes }
-    func send(_ request: WireRequest) async throws -> WireAnswer { try await daemon.take(request) }
+    var isCostly: Bool { daemon.way.isCostly }
+    func send(_ request: WireRequest) async throws -> WireAnswer {
+      let answer = try await daemon.take(request)
+      if let limit = request.largestAnswer, answer.body.count > limit {
+        throw AnswerTooLarge(size: answer.body.count)
+      }
+      return answer
+    }
     func open(_ request: WireRequest) async throws -> any Socket { try await daemon.open(request) }
   }
 

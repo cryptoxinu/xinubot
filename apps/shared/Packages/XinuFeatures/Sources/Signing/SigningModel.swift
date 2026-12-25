@@ -25,6 +25,8 @@ final class SigningModel {
   private(set) var isDone = false
   /// Why the last try did not go through.
   private(set) var problem: String?
+  /// What there is to know after it was taken. The sheet stays until the owner has read it.
+  private(set) var note: String?
   /// The end of what is shown now was on screen.
   private(set) var wasReadToTheEnd = false
   /// Goes up with everything that is new to read. The end of the sheet is a new one with it, so it has to come on
@@ -32,9 +34,11 @@ final class SigningModel {
   private(set) var reading = 0
   var end: String { "end \(reading)" }
   var choice: ApprovalDecision = .once {
-    didSet { if choice != oldValue { startReadingAgain() } }
+    didSet { if choice != oldValue { startAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// The owner looks at what a permission leaves out, to let some of it in.
+  private(set) var changesLimits = false
 
   @ObservationIgnored private let workspace: Workspace
   @ObservationIgnored private let close: () -> Void
@@ -106,8 +110,7 @@ final class SigningModel {
 
   private func show(_ new: Content) {
     content = new
-    covering = []
-    startReadingAgain()
+    startAgain()
   }
 
   private func refuse(_ why: String) { show(.refused(why)) }
@@ -123,16 +126,16 @@ final class SigningModel {
     guard case .loading = content else { return }
     switch item.request {
     case .decision(let approval, let decision):
-      content = .decision(approval, differences: [])
+      show(.decision(approval, differences: []))
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
-    case .owner(let body): content = .owner(body, change: change(of: body))
+    case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(let draft, let rev, let target, let text):
       do {
         let (approval, differences) = try await workspace.prepare(
           draft: draft, rev: rev, text: text, target: target)
-        content = .decision(approval, differences: differences)
-      } catch { content = .refused(Words.problem(error)) }
+        show(.decision(approval, differences: differences))
+      } catch { refuse(Words.problem(error)) }
     }
   }
 
@@ -146,14 +149,20 @@ final class SigningModel {
 
   // MARK: Reading
 
-  /// The end that was drawn for one reading says nothing about the next one.
+  /// The end that was drawn for one reading says nothing about the next one, and nothing is read while it still loads.
   func end(of reading: Int, isVisible: Bool) {
+    if case .loading = content { return }
     if isVisible, reading == self.reading { wasReadToTheEnd = true }
   }
 
-  /// Another choice shows other things to read, such as the whole permission.
+  /// Another choice shows other things to read, such as the whole permission, and starts with its usual limits.
+  private func startAgain() {
+    covering = []
+    changesLimits = false
+    startReadingAgain()
+  }
+
   private func startReadingAgain() {
-    if choice != .task, choice != .always { covering = [] }
     wasReadToTheEnd = false
     reading += 1
   }
@@ -173,6 +182,12 @@ final class SigningModel {
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
 
   func isOffered(_ kind: GrantSwitch) -> Bool { approval?.covers.contains(kind) == true }
+
+  /// Two switches take the place of the words, so there is more to read.
+  func changeLimits() {
+    changesLimits = true
+    startReadingAgain()
+  }
 
   func set(_ kind: GrantSwitch, _ on: Bool) {
     guard isOffered(kind) else { return }
@@ -198,6 +213,7 @@ final class SigningModel {
   /// Why the button is grey, in the order in which the owner can do something about it.
   var hint: LocalizedStringResource? {
     if case .refused = content { return nil }
+    if isDone { return nil }
     if !workspace.canApprove { return "This device cannot approve. Pair it again to change that." }
     if !workspace.link.isLive { return "This needs a connection to your Mac." }
     if let approval, approval.expiresAt <= workspace.now() { return "This request expired." }
@@ -224,8 +240,9 @@ final class SigningModel {
         try await workspace.renew(
           card, reason: "Renew these permissions", ifStill: self.isStillAsked)
       case .owner(let body, _):
-        try await workspace.submit(
+        let counts = try await workspace.submit(
           body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+        if !counts { self.note = Words.countsLater }
       case .loading, .refused: return
       }
     }
@@ -279,7 +296,7 @@ final class SigningModel {
     do {
       try await work()
       isDone = true
-      close()
+      if note == nil { close() }
     } catch WorkspaceError.notSigned {
       // A closed Face ID changes nothing.
     } catch WorkspaceError.askedNoLonger {

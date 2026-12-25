@@ -1,6 +1,7 @@
 import { backupModule } from './backup/module.ts';
 import { botsModule } from './bots/module.ts';
 import { BUILD_KIND } from './build-info.ts';
+import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { type Address, loopback } from './gateway/loopback.ts';
 import { gatewayModule } from './gateway/module.ts';
@@ -13,6 +14,7 @@ import { modelControlModule } from './model-control/module.ts';
 import { houseModule } from './house/module.ts';
 import { modelsModule } from './models/module.ts';
 import { policyModule } from './policy/module.ts';
+import { retentionModule } from './retention/module.ts';
 import type { Redactor } from './ports.ts';
 import { restoreModule } from './restore/module.ts';
 import { agentLoopModule } from './runtime/module.ts';
@@ -60,7 +62,8 @@ export const modules = (o: {
   { module: webModule({ folder: o.dir.root, ...o.web }) },
   // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
   { module: policyModule({ dir: o.dir }), whenPaused: true },
-  { module: engineModule({ folder: o.dir.root }), whenPaused: true },
+  // A send that is under way has two seconds, and then its receipt is written.
+  { module: engineModule({ folder: o.dir.root }), whenPaused: true, stopMs: GRACE_MS + 1000 },
   { module: ledgerModule({ dir: o.dir }), whenPaused: true },
   // Behind the ledger, which knows at a start what a purge that was cut off has written there.
   { module: purgeModule({ dir: o.dir }), whenPaused: true },
@@ -68,5 +71,6 @@ export const modules = (o: {
   { module: backupModule({ dir: o.dir }), whenPaused: true },
   { module: vaultModule(), whenPaused: true },
   { module: viewsModule(), whenPaused: true },
+  { module: retentionModule({ dir: o.dir }), whenPaused: true },
   { module: gatewayModule({ listener: loopback(o.address), release: BUILD_KIND === 'release' }) },
 ];

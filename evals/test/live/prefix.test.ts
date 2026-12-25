@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { PREFIX_CAP } from '../../../daemon/src/prompt/assemble.ts';
+import { FakeClock } from '../../../daemon/test/support/fake-clock.ts';
+import { type ScriptEvent, ScriptedProvider } from '../../../daemon/test/support/scripted-provider/script.ts';
+import { wireServer } from '../../../daemon/test/support/scripted-provider/wire-server.ts';
+import { fake } from '../../../daemon/test/support/temp-store.ts';
+import { liveLab } from '../../live/models/lab.ts';
+import { Ledger } from '../../live/models/ledger.ts';
+import { countPrefix, mainOf, passed, table } from '../../live/prefix/count.ts';
+import { LIVE, capOf, estimate, tasksLoad, traceLoad } from '../../src/live.ts';
+
+async function lab(t: TestContext, more: ScriptEvent[], o: { cap?: number; priced?: boolean } = {}) {
+  const clock = new FakeClock();
+  const limits = { contextTokens: 200_000, maxOutputTokens: 8_000 };
+  const model = { provider: 'fake', model: 'main', ...limits, capabilities: [], bindsHistory: false };
+  const turns = [{ events: [...more, { text: 'Yes.' }, { stop: 'end' as const }] }];
+  const script = new ScriptedProvider({ models: [model], turns }, clock);
+  const server = await wireServer(t, { script, clock, provider: { anthropic: 'fake' } });
+  const ledger = new Ledger({
+    ...{ capMicro: (o.cap ?? 5) * 1_000_000, warnMicro: 5_000_000, warn: () => undefined },
+  });
+  const prices = o.priced === false ? {} : { prices: { main: [2, 10] as [number, number] } };
+  const spec = {
+    ...{ slug: 'fake', wire: 'anthropic' as const, baseUrl: server.baseUrl('anthropic'), ...prices },
+    ...{ roles: { main: 'main' }, models: [{ id: 'main', ...limits, capabilities: [], efforts: [] }] },
+  };
+  const made = await liveLab(t, { spec, key: fake('key-', 40, 1), ledger });
+  return { made, ledger, posts: () => server.calls().filter((r) => r.method === 'POST').length };
+}
+
+test('prefix.live: the provider’s own count decides, over all that it calls input', async (t) => {
+  const count = (input: number): ScriptEvent[] => [
+    { usage: { input, cachedRead: 100, cacheWrite: 900, output: 3 } },
+  ];
+  const { made } = await lab(t, count(5_900));
+  const r = await countPrefix(made, mainOf(made));
+  assert.ok(r.estimate <= PREFIX_CAP && r.estimate > PREFIX_CAP - 100, String(r.estimate));
+  assert.ok((r.counted ?? 0) > 6_890 && (r.counted ?? 0) <= 6_900, String(r.counted));
+  assert.ok(passed(r));
+  assert.ok(r.costMicro > 0);
+
+  assert.ok(!passed({ ...r, counted: 7_001 }));
+  assert.match(table([{ ...r, counted: 7_001 }]), /over the cap/);
+  assert.ok(!passed({ ...r, counted: null }), 'silence is no pass');
+  assert.match(table([{ ...r, counted: null }]), /unknown/);
+});
+
+test('cap.stops: nothing leaves once the worst case could pass the cap, and nothing without a price', async (t) => {
+  const small = await lab(t, [], { cap: 0.001 });
+  const over = await countPrefix(small.made, mainOf(small.made)).catch((e: unknown) => e as Error);
+  assert.ok(over instanceof Error || !passed(over));
+  assert.equal(small.posts(), 0);
+  assert.equal(small.ledger.full, true);
+});
+test('cap.stops: a model without a price is not run', async (t) => {
+  const free = await lab(t, [], { priced: false });
+  const r = await (async () => countPrefix(free.made, mainOf(free.made)))().catch((e: unknown) => e as Error);
+  assert.ok(r instanceof Error || !passed(r));
+  assert.equal(free.posts(), 0);
+});
+
+test('live.estimate: what a suite costs is told before it runs, and a price that is not known is said to be none', async () => {
+  const all = estimate(traceLoad());
+  assert.deepEqual(
+    all.map((e) => e.provider),
+    ['anthropic', 'openai', 'google', 'ambient'],
+  );
+  assert.equal(all.at(-1)?.dollars, null);
+  for (const e of all.slice(0, 3))
+    assert.ok(e.dollars !== null && e.dollars > 0.01 && e.dollars < 2, e.model);
+  assert.equal(traceLoad().requests, 30);
+  // The tasks go to the model of one bot, and with room to spare inside the cap.
+  const [one, ...others] = estimate(tasksLoad());
+  assert.deepEqual([one?.provider, others], ['anthropic', []]);
+  assert.ok((one?.dollars ?? 9) > 0.01 && (one?.dollars ?? 9) < 2, String(one?.dollars));
+  assert.deepEqual(Object.keys(LIVE).sort(), [
+    'cache-share',
+    'memory',
+    'models',
+    'prefix',
+    'skills',
+    'tasks',
+  ]);
+  for (const no of ['0', '6', '1.5', 'x', '']) assert.throws(() => capOf(no), no);
+  await Promise.resolve();
+});

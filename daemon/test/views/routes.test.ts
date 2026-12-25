@@ -29,9 +29,10 @@ async function host(t: TestContext): Promise<Paired & { thread: string; send: Se
   let n = 0;
   const send: Send = async (op, args, threadId = own) => {
     const runId = `run_${String(++n).padStart(26, '0')}`;
+    const { signal } = new AbortController();
     const ctx = {
       ...{ runId, stepId: '', threadId, bot: 'primary', space: 'work', attended: true, clock: g.clock },
-      ...{ blobs: g.host.port('blobs'), signal: new AbortController().signal, progress: () => undefined },
+      ...{ blobs: g.host.port('blobs'), signal, stopping: signal, progress: () => undefined },
       cards: botCards({
         ...{ runId, threadId, labels: () => NO_LABELS },
         commit: (fn) => g.host.store.tx(fn),
