@@ -33,6 +33,14 @@ import XinuVerify
     return (phone, workspace)
   }
 
+  /// The words go to the first Mac by themselves once it answers again. One that a try left as `sending` goes too.
+  private func stillWaits(
+    _ workspace: Workspace, _ location: SourceLocation = #_sourceLocation
+  ) async throws {
+    let states = try await workspace.store.outbox().map(\.state)
+    #expect(states == [.queued] || states == [.sending], sourceLocation: location)
+  }
+
   private func scan(_ mac: FakeDaemon, _ phone: Phone) async throws -> Pairing {
     phone.client.beginPairing(.newKeys)
     let pairing = try #require(phone.client.pairing)
@@ -155,10 +163,7 @@ import XinuVerify
     }
     #expect(phone.identity == before)
     #expect(phone.vault.state.withLock { $0.device.count } == 1)
-    // While the old Mac is silent they go back and forth between waiting and a try.
-    try await eventually("the words still wait for the old Mac") {
-      try await workspace.store.outbox().map(\.state) == [.queued]
-    }
+    try await stillWaits(workspace)
     await workspace.close()
   }
 
@@ -194,10 +199,7 @@ import XinuVerify
     #expect(pairing.step == .failed(.declined))
     #expect(phone.identity == before)
     #expect(phone.vault.state.withLock { Array($0.device.keys) } == [before?.keys])
-    // While the old Mac is silent they go back and forth between waiting and a try.
-    try await eventually("the words still wait for the old Mac") {
-      try await workspace.store.outbox().map(\.state) == [.queued]
-    }
+    try await stillWaits(workspace)
     await workspace.close()
   }
 
