@@ -39,6 +39,7 @@ with the manifests. A version must be at least seven days old; an exception name
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/`; in the daemon, the shape of a model's structured answer (L04) | yes | L01 | 2026-12-23 |
 | `esbuild` | 0.28.2 | MIT | `pnpm build` | no | L00 | 2026-12-23 |
 | `eslint` | 10.17.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `htmlparser2` | 10.1.0 | MIT | `daemon/src/connectors/mail/extract.ts`: reads the tags of a mail one after another, without a tree. The same version is already there through `linkedom` | yes | L20a | 2026-12-25 |
 | `linkedom` | 0.18.15 | ISC | `daemon/src/web/fetch/readable.ts`: reads HTML into a tree without a browser. It runs no script. Its parser is given `domutils` 4.1.2 by an override in `pnpm-workspace.yaml`, because its own range takes one with two high advisories; the override goes when the parser takes a repaired one itself | yes | L16 | 2026-12-24 |
 | `pdfjs-dist` | 6.5.438 | Apache-2.0 | `daemon/src/web/fetch/pdf.ts`, in the same process: the text of a PDF. Without its optional `@napi-rs/canvas`, which is native code for drawing | yes | L16 | 2026-12-24 |
 | `prettier` | 3.10.3 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |

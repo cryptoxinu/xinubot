@@ -27,6 +27,7 @@
     "@xinu/proto": "workspace:*",
     "age-encryption": "0.3.1",
     "ajv": "8.20.0",
+    "htmlparser2": "10.1.0",
     "linkedom": "0.18.15",
     "pdfjs-dist": "6.5.438",
     "tree-sitter-bash": "0.25.1",
