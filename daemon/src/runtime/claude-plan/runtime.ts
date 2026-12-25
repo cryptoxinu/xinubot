@@ -68,6 +68,7 @@ const SIGN_IN_ERRORS = new Set<SdkAssistantMessage['error']>([
   'authentication_failed',
   'oauth_org_not_allowed',
   'account_on_hold',
+  'verification_required',
 ]);
 
 /**
@@ -1048,8 +1049,18 @@ export class ClaudePlanRuntime implements AgentRuntime {
       }
       yield e;
     }
-    // The stream ended with no terminal frame. A stop is an interruption; anything else is a broken turn, never a
-    // success — no result frame means the answer did not complete (N7).
+    // The stream ended with no terminal frame while a tool waited for the owner: the child was force-closed after the
+    // grace window (LN-18, ruling 7). End as waiting, not failed, so the approval card stands and the run waits for the
+    // owner — rather than failing the turn and withdrawing the card.
+    if (this.#pendingWait !== null) {
+      this.#close(turn, 'done', 'tool_calls');
+      this.#settleSignIn(turn, false);
+      if (turn.said.trim() !== '') yield { type: 'answer' };
+      yield this.#terminal(null);
+      return;
+    }
+    // A stop is an interruption; anything else is a broken turn, never a success — no result frame means the answer
+    // did not complete (N7).
     if (this.#cancelled) {
       this.#close(turn, 'done', null);
       if (turn.said.trim() !== '') yield { type: 'answer' };

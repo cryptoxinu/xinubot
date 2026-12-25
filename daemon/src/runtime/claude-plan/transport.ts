@@ -121,6 +121,7 @@ export type SdkAssistantError =
   | 'authentication_failed'
   | 'oauth_org_not_allowed'
   | 'account_on_hold'
+  | 'verification_required'
   | 'billing_error'
   | 'rate_limit'
   | 'overloaded'

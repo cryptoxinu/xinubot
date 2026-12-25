@@ -466,6 +466,30 @@ test('an owner stop interrupts at once and force-closes a child that lingers pas
   );
 });
 
+// LN-18 leftover: a tool waits for the owner, the child then goes quiet and is force-closed after the grace window, so
+// the stream ends with no result frame while a wait is pending. The tail used to fail the turn (no_result), which
+// withdrew the approval card (RED). It must end as waiting, so the card stands and the run waits for the owner.
+test('LN-18: the stream ending with a wait pending ends the turn as waiting, not failed', async () => {
+  const executor = new FakeExecutor((_, stepId) => ({
+    ...okCalled(stepId, 'may I send it?'),
+    wait: { needs: 'approval', expiresAt: 1_900_000_000_000 },
+  }));
+  const m = makeRuntime({
+    executor,
+    interruptGraceMs: 5_000,
+    // The child calls a tool that waits for the owner, then stays quiet (sends no result frame of its own).
+    onTurn: async () => {
+      await toolHandler(m, 'files')({ operation: 'send', args: {} });
+      return [];
+    },
+  });
+  const { events, done: pump } = await inFlight(m);
+  await m.clock.advance(5_000); // the grace window passes; the lingering child is force-closed and the stream ends
+  await pump;
+  const last = events.at(-1);
+  assert.equal(last?.type, 'waiting', 'the run waits for the owner rather than failing and withdrawing the card');
+});
+
 // -- A failed request ends with a provider error, not success
 
 test('a failed request (is_error with success subtype) ends with a provider error', async () => {
@@ -505,6 +529,22 @@ test('LN-7: authentication_failed on the assistant frame ends as a lost sign-in 
   assert.equal(d.reason, 'error');
   assert.equal(d.error?.code, 'provider_auth', 'a frame-borne auth error is a lost sign-in, status or not');
   assert.equal(lost.length, 1, 'reported exactly once, from the frame (not again from the result)');
+});
+
+// LN-7 leftover: `verification_required` was missing from the sign-in-error set, so a frame carrying it gave no card
+// and no breaker trip (RED). It means the login needs re-verification, so it is a lost sign-in like the others.
+test('LN-7: verification_required on the assistant frame is a lost sign-in', async () => {
+  const lost: { p: { provider: string; profile: string }; why: string }[] = [];
+  const m = makeRuntime({
+    reportSignInLost: (p, why) => lost.push({ p, why }),
+    onTurn: () => [
+      { type: 'assistant', message: { content: [] }, error: 'verification_required' },
+      resultOk({ is_error: true }),
+    ],
+  });
+  const d = done((await turn(m)).events);
+  assert.equal(d.error?.code, 'provider_auth', 'a verification_required frame is a lost sign-in');
+  assert.equal(lost.length, 1, 'the sign-in is reported lost so the owner gets a card');
 });
 
 test('an ordinary (non-auth) failure does not report a lost sign-in (N17)', async () => {
