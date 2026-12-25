@@ -494,7 +494,10 @@ test('jobs.clock: a clock that was ahead for a while leaves no job waiting for t
     x.clock.set(YEAR);
     await x.clock.advance(2 * MINUTE);
     await rest();
-    assert.ok(new Set(ran).size === 3 && due().every((at) => at > x.clock.now() - MINUTE), ran.join());
+    // The due time of the job of each minute is in memory, so its row says nothing of it: that it ran twice does.
+    const [dailyAhead = 0, , weeklyAhead = 0] = due();
+    assert.ok([dailyAhead, weeklyAhead].every((at) => at > x.clock.now() - MINUTE));
+    assert.deepEqual([...ran].sort(), ['daily', 'minute', 'minute', 'weekly']);
     x.clock.set(-YEAR);
     if (restart) {
       // The daemon goes down in the wrong time, and the clock is right at the next start.

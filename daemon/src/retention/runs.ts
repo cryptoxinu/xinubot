@@ -141,12 +141,12 @@ export async function held(n: Night, blob: Row[string] | undefined): Promise<str
   const stored = await read<Parameters<typeof heldBy>[0]>(n, blob);
   return [blob, ...(stored === null ? [] : heldBy(stored))];
 }
-/** Null: a purge has taken it. */
+/** Null: a purge has taken it, or nobody can read it any more. It goes then as well, and what it held stays. */
 async function read<T>(n: Night, blob: string): Promise<T | null> {
   try {
     return await readJson<T>(n.blobs(), blob);
   } catch (e) {
-    if (isGone(e) || !/^[0-9a-f]{64}$/.test(blob)) return null;
-    throw e;
+    if (!isGone(e) && /^[0-9a-f]{64}$/.test(blob)) n.log().error('retention.file', e);
+    return null;
   }
 }
