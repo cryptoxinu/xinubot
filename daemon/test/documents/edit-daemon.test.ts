@@ -11,7 +11,8 @@ import { ON_MAC } from '../support/sandbox-lab.ts';
 import { screen } from '../support/screen.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import { DEARER, PRICES, isDearer } from './support/edits.ts';
-import { officeForm, signer } from './support/signed.ts';
+import { wholeOf } from './support/hands.ts';
+import { officeForm, signedForm, signer } from './support/signed.ts';
 import { calls, seen, watch } from './support/talk.ts';
 
 const OLD = 'Item,Price\nTea,4\nBread,6\n';
@@ -110,6 +111,59 @@ test(
     assert.deepEqual(readFileSync(form), blank);
     assert.equal((await valuesIn(readFileSync(filled))).get('name'), 'Robin Example');
     assert.match(seen(), /The publisher’s own signature is not in the copy.*Nothing was signed/);
+    d.script.check();
+  },
+);
+
+test(
+  'edit.signed_form: a signed form is left alone until the owner orders a change, which is then a copy to be signed again',
+  ON_MAC,
+  async (t) => {
+    const folder = join(ownerRoot(t), 'papers');
+    mkdirSync(folder);
+    const [form, copy] = [join(folder, 'form.pdf'), join(folder, 'form new name.pdf')];
+    const signed = await signedForm(signer(t), { as: 'person', isSeen: true });
+    writeFileSync(form, signed);
+    const fills = { op: 'pdf', source: { path: form }, to: copy, fields: { name: 'Robin Example' } };
+    const reads = (path: string) => calls('doc', { op: 'read', source: { path }, part: 'form' });
+    const d = await wholeDaemon(t, [
+      reads(form),
+      calls('doc', fills),
+      { events: [{ text: 'The form is signed, so I left it as it is.' }, { stop: 'end' }] },
+      calls('doc', { ...fills, signed: true }),
+      { events: [{ text: 'It is in a copy, which has to be signed again.' }, { stop: 'end' }] },
+      // What takes the form by its name afterwards gets the form.
+      reads(form),
+      { events: [{ text: 'The form itself still bears the signature.' }, { stop: 'end' }] },
+    ]);
+    watch(d.script);
+    assert.equal(await d.host.need('core-tools'), 'ready');
+    await openFolder(d, folder);
+    const thread = await d.thread();
+    const { phone } = d;
+    await phone.snapshot();
+    const see = screen(phone);
+    const says = async (words: string): Promise<string> => {
+      const before = seen().length;
+      const runId = textAt(await phone.send(thread, words), 'runId');
+      await see.shows('the end of the run', () => see.states.get(runId) === 'succeeded');
+      return seen().slice(before);
+    };
+
+    assert.match(await says('What is in the form?'), /This form is signed/);
+    assert.deepEqual(readdirSync(folder), ['form.pdf'], 'without an order nothing is made');
+
+    const told = await says('Change the name in the signed form to Robin Example.');
+    assert.match(told, /has to be signed again by Example Office/);
+    assert.deepEqual(see.cards('approval'), [], 'nobody was asked');
+    assert.deepEqual(readdirSync(folder).sort(), ['form new name.pdf', 'form.pdf']);
+    const made = readFileSync(copy);
+    assert.equal((await valuesIn(made)).get('name'), 'Robin Example');
+    assert.doesNotMatch(await wholeOf(made), /ByteRange|Example Office/);
+
+    const again = await says('Is the form still signed?');
+    assert.deepEqual(readFileSync(form), signed, 'the original is what it was, byte for byte');
+    assert.ok(again.includes(`"tag":"${sha256(signed)}"`), 'the form, and not its copy');
     d.script.check();
   },
 );

@@ -224,7 +224,7 @@ reader has to pass it.
 
 ## Tasks this lane brings
 
-L45a: K04, K14, K16, K18, K20. L45b: K02 (it needs `lookup.source`), K15, K19. L45c: K17. Each is written before its slice, with its five wrong traces (L10 rules 37 to 42); the list is
+L45a: K04, K14, K16, K18, K20. L45b: K02 (it needs `lookup.source`), K15, K19, K59. L45c: K17. Each is written before its slice, with its five wrong traces (L10 rules 37 to 42); the list is
 `06-verification.md`, section 4.19.
 
 ## Files
