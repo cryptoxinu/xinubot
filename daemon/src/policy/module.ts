@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { RunState } from '@xinu/proto';
+import type { CardRecord, RunState } from '@xinu/proto';
 import { CHECKED_AT_START, type Checked } from '../audit/chain.ts';
 import { StoredAuditLog } from '../audit/log.ts';
 import { HealthReports, putNotice } from '../engine/health.ts';
@@ -36,6 +36,9 @@ import { verifier } from './verify.ts';
 export * from './index.ts';
 
 const TRUST_EVENTS: ReadonlySet<string> = new Set(['device.changed', 'grant.changed']);
+/** The answer to a card about a device can make its word count. */
+const isAnswered = (e: { type: string; payload: unknown }): boolean =>
+  e.type === 'card.updated' && (e.payload as { card: CardRecord }).card.kind === 'notice';
 
 const MOST_NAMED = 5;
 /** Of a right of a bot the bot, as it has several and all of them end together. */
@@ -290,7 +293,7 @@ function build(h: Host, dir: DataDir) {
     if (has((e) => e.type === 'grant.changed' && (e.payload as { state: string }).state !== 'in_force'))
       safely('policy.renewal', () => store().tx((t) => renewal.refresh(t)));
     if (has((e) => e.type === 'grant.changed')) files.sync();
-    if (has((e) => TRUST_EVENTS.has(e.type))) trust.changed();
+    if (has((e) => TRUST_EVENTS.has(e.type) || isAnswered(e))) trust.changed();
     if (store().readTx(isUntold)) hostRules.tell();
     if (has((e) => e.type === 'device.changed')) safely('policy.offer_again', offerAgain);
   }

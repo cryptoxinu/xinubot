@@ -293,6 +293,28 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
   }
 
+  /// R-541: until the owner has said on another device that this one is theirs, its key waits, and the page says so.
+  @Test func aKeyThatWaitsForTheOwnerSaysSo() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    await demo.daemon.set { $0.keysWait = true }
+    let model = KeyModel(workspace: workspace)
+    model.key = "not-a-real-key"
+    await model.add()
+    #expect(model.isAside)
+    #expect(model.key.isEmpty)
+    #expect(model.problem == nil)
+    #expect(model.step == .key)
+    #expect(!model.canAdd)
+
+    await demo.daemon.set {
+      $0.keysWait = false
+      $0.secrets["provider.anthropic"] = "not-a-real-key"
+    }
+    await model.goOn()
+    #expect(!model.isAside)
+    #expect(model.step == .models)
+  }
+
   @Test func aKeyThatIsNotTakenSaysSo() async throws {
     let (demo, workspace) = try await open(.fresh)
     await demo.daemon.set { $0.refusedKey = "half-a-key" }

@@ -130,6 +130,9 @@ public enum Words {
     where [.needsDevice, .vaultUnavailable].contains(body.code) && !body.message.isEmpty
       && !MarkedText.hasMarks(body.message):
       body.message
+    case DaemonError.refused(let body)
+    where body.isNotYoursYet && !body.message.isEmpty && !MarkedText.hasMarks(body.message):
+      body.message + "."
     case DaemonError.refused(let body) where body.countsLater: countsLater
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:

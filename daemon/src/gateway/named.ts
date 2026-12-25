@@ -2,7 +2,7 @@ import { isPaused } from '../engine/rows.ts';
 import type { OwnerStateRow, Tx } from '../store/index.ts';
 import { named } from './card-lines.ts';
 import type { Disowned } from './ports.ts';
-import type { Changing } from './under-question.ts';
+import { ASIDE, type Changing } from './under-question.ts';
 
 const count = (n: number, one: string, more: string): string => (n === 1 ? `one ${one}` : `${n} ${more}`);
 
@@ -16,7 +16,9 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
   const many = (sql: string, ...of: string[]): number => Number(t.prepare(sql).get(of)?.['n'] ?? 0);
   const said = (n: number, line: () => string): string[] => (n === 0 ? [] : [line()]);
 
-  const keys = how('POST /secrets/{name}');
+  const given = how('POST /secrets/{name}');
+  const keys = given.filter((name) => !name.startsWith(ASIDE));
+  const aside = given.filter((name) => name.startsWith(ASIDE)).map((name) => name.slice(ASIDE.length));
   // One that is private to it is seen by nobody any more.
   const talks = many(
     'SELECT count(*) AS n FROM threads WHERE private_to IS NULL AND id IN (SELECT value FROM json_each(?))',
@@ -59,6 +61,11 @@ export function whatItDid(t: Tx, d: Disowned, states: readonly OwnerStateRow[]):
 
   return [
     ...said(keys.length, () => `It gave another key for ${named(keys)}. Put yours in again.`),
+    ...said(
+      aside.length,
+      () =>
+        `Thrown away: the ${aside.length === 1 ? 'key' : 'keys'} that it gave for ${named(aside)}. Nothing has used ${aside.length === 1 ? 'it' : 'them'}.`,
+    ),
     ...said(
       kept,
       () =>

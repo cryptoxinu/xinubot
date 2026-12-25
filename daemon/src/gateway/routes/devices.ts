@@ -10,9 +10,11 @@ import type {
 import { XinuError } from '../../errors.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { keepSecret } from '../continuity.ts';
+import { isHeld, sayFirst } from '../held.ts';
 import { type CheckedOffer, Offers } from '../offers.ts';
 import type { Parts } from '../parts.ts';
 import { isPushKey } from '../push/seal.ts';
+import { ASIDE } from '../under-question.ts';
 
 /** Devices and their keys, push addresses, and secrets on their way to the helper. */
 export function mountDevices(p: Parts): void {
@@ -133,27 +135,42 @@ export function mountDevices(p: Parts): void {
         throw new XinuError('unsupported', 'nothing keeps secrets until Xinu Host is there');
       const { entry, value } = body;
       const name = params['name'] ?? '';
-      if (entry === undefined) await h().optional('keptSecret')?.tried(name, value);
+      // One that waits aside takes the place of none.
+      const isAside = h().store.readTx((r) => isHeld(r, c.deviceId));
+      if (entry === undefined && !isAside) await h().optional('keptSecret')?.tried(name, value);
       // Before the value goes: whoever put it in stands in the log also when nobody hears what became of it (SEC-005).
-      h().store.tx((t) => {
-        h()
-          .port('audit')
-          .append(t, { kind: 'secret', body: { name, deviceId: c.deviceId } });
-        p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: name });
+      const waits = h().store.tx((t) => {
+        const waits = isHeld(t, c.deviceId);
+        const body = { name, deviceId: c.deviceId, ...(waits ? { waits } : {}) };
+        h().port('audit').append(t, { kind: 'secret', body });
+        if (!waits) p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: name });
+        return waits;
       });
+      const given = entry === undefined ? value : JSON.stringify({ entry, value });
       try {
-        await carrier.put(name, entry === undefined ? value : JSON.stringify({ entry, value }));
+        if (waits) await carrier.aside(name, given, c.deviceId);
+        else await carrier.put(name, given);
+        return waits;
       } catch (e) {
+        if (waits && e instanceof XinuError && e.code === 'conflict')
+          throw new XinuError(
+            'policy_blocked',
+            h().store.readTx((r) => sayFirst(r, { id: c.deviceId, kind: c.kind })),
+            { reason: 'not_yours_yet' },
+          );
         // Whatever the helper said could quote the value.
         const code = e instanceof XinuError ? e.code : 'tool_failed';
         throw new XinuError(code, 'the secret was not stored');
       }
     },
-    handle(t, { params }) {
-      h()
-        .optional('keptSecret')
-        ?.kept(t, params['name'] ?? '');
-      return { status: 200, response: {} };
+    handle(t, { params }, c, waits) {
+      const name = params['name'] ?? '';
+      if (waits !== true) {
+        h().optional('keptSecret')?.kept(t, name);
+        return { status: 200, response: {} };
+      }
+      p.newcomers.did(t, c.deviceId, { route: 'POST /secrets/{name}', what: `${ASIDE}${name}` });
+      return { status: 200, response: { waits: true } };
     },
   });
 }

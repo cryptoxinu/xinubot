@@ -575,7 +575,10 @@ test('revoke.repeat: the host sends it again after a restart, and the list says 
 test('revoke.open_socket: a change that waits for its work is refused when the device is revoked meanwhile', async (t) => {
   let go = (): void => undefined;
   const { phone, add, g } = await paired(t, {
-    wire: (h) => h.provide('secretCarrier', { put: () => new Promise<void>((resolve) => (go = resolve)) }),
+    wire(h) {
+      const waits = (): Promise<void> => new Promise((resolve) => (go = resolve));
+      h.provide('secretCarrier', { put: waits, aside: waits });
+    },
   });
   const cli = await add('cli');
   const slow = phone.raw('POST', '/secrets/a-key', { clientOpId: 'slow', value: 'x' });

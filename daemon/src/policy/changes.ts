@@ -30,6 +30,7 @@ import { noteRule } from './rule-log.ts';
 import {
   HOST_APPROVAL,
   type KeptSignature,
+  effective,
   endedRights,
   hostMayApprove,
   noteSigned,
@@ -159,10 +160,26 @@ export class PolicyChanges {
     return { pendingId, diff, diffDigest, policyVersion: version, inForce: true };
   }
 
-  /** What else waits was shown over the rules of before. */
-  #lapseShown(t: Tx): void {
-    for (const { id, w } of this.#waitingRows(t))
-      if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
+  /** What else waits was shown over the rules of before. What a stranger had changed is asked for anew. */
+  #lapseShown(t: Tx, more: readonly SettingItem[] = []): void {
+    const shut = [...more];
+    for (const { id, w } of this.#waitingRows(t)) {
+      if (!('policyVersion' in w)) continue;
+      this.#settle(t, id, 'lapsed', null);
+      if (w.of === 'items' && w.takenBack === true) shut.push(...w.items);
+    }
+    const items = shut
+      .filter((i) => !sameJson(effective(t, i.kind, i.key) ?? null, i.value))
+      .flatMap((i) => stillFit(t, i, shut));
+    if (items.length > 0) {
+      const waiting = {
+        of: 'items' as const,
+        items,
+        policyVersion: policyVersion(t),
+        takenBack: true as const,
+      };
+      this.#keep(t, waiting, itemsText(t, waiting));
+    }
     this.offerAgain(t);
   }
 
@@ -241,7 +258,10 @@ export class PolicyChanges {
     const [origin, tainted] =
       waiting.of === 'file'
         ? ['untrusted', 1]
-        : ['again' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner', 0];
+        : [
+            'again' in waiting || 'takenBack' in waiting ? 'system' : 'runId' in waiting ? 'agent' : 'owner',
+            0,
+          ];
     t.prepare(
       `INSERT INTO proposals (id, kind, target, diff, origin, source, tainted, wanted_count, state, created_at)
        VALUES (?, 'rule', ?, ?, ?, ?, ?, 0, 'open', ?)`,
@@ -442,7 +462,8 @@ export class PolicyChanges {
   sweep(t: Tx): void {
     const old = this.#o.clock.now() - KEEP_MS;
     for (const { id, w, createdAt } of this.#waitingRows(t))
-      if (w.of !== 'file' && !('again' in w) && createdAt <= old) this.#settle(t, id, 'lapsed', null);
+      if (w.of !== 'file' && !('again' in w) && !('takenBack' in w) && createdAt <= old)
+        this.#settle(t, id, 'lapsed', null);
   }
 
   #waitingRows(r: Reader): { id: string; w: Waiting; diff: string; createdAt: number }[] {
@@ -467,7 +488,8 @@ export class PolicyChanges {
 
   /**
    * Devices that were never the owner's have ended. What they asked for and what their runs asked for waits no more, and
-   * `back` are the rules that are in force again as they were before them, or not at all.
+   * `back` are the rules whose rows are again as they were before them, or are not there. The owner is asked to sign
+   * those anew that Xinu Host knows by another signature.
    */
   takeBack(t: Tx, back: readonly RuleItem[], { devices, runs, by }: Disowned): number {
     let lapsed = 0;
@@ -483,7 +505,7 @@ export class PolicyChanges {
     for (const item of back) applierOf(item.kind, item.key)?.fn(t, { ...item });
     tellRules(t, back, by);
     this.#bump(t, policyVersion(t) + 1);
-    this.#lapseShown(t);
+    this.#lapseShown(t, back.flatMap(asSetting));
     return lapsed;
   }
 
@@ -576,6 +598,10 @@ export class PolicyChanges {
     t.append({ type, payload: { proposal: proposalRecord(row) } });
   }
 }
+
+/** What is asked for as a line of a change. A limit is signed by itself, and a "Never" needs no signature. */
+const asSetting = ({ kind, key, value }: RuleItem): SettingItem[] =>
+  kind === 'limit' || kind === 'denial' ? [] : [{ kind, key, value } as SettingItem];
 
 const keepsHere = ({ kind, key, value }: SettingItem): boolean =>
   kind === 'thing_setting' && isLocalOnlyKey(key) && value === true;

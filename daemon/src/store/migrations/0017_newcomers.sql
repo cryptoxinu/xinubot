@@ -6,6 +6,11 @@ ALTER TABLE devices ADD COLUMN let_in_by TEXT;
 ALTER TABLE devices ADD COLUMN continuity TEXT;
 -- When the owner said that this device was never theirs. What it wrote is not told to a model as the owner's words.
 ALTER TABLE devices ADD COLUMN disowned_at INTEGER;
+-- When it was settled that this device is the owner's. Null for one that another device let in: nobody has said so yet.
+ALTER TABLE devices ADD COLUMN vouched_at INTEGER;
+-- Whether what it says and signs is the word of the owner. One that was paired at Xinu Host has it from the first moment.
+ALTER TABLE devices ADD COLUMN is_owners INTEGER NOT NULL
+  GENERATED ALWAYS AS (disowned_at IS NULL AND (let_in_by IS NULL OR vouched_at IS NOT NULL)) VIRTUAL;
 
 -- Each change of a rule, with the row that it replaced: what a stranger's device changed goes back to what the owner had
 -- signed, with that signature (R-333).

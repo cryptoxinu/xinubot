@@ -332,9 +332,18 @@ export async function wholeDaemon(
 
   const clients = new ScriptedClients(t, { port, clock });
   const phone = clients.device('phone');
-  if (o.again === undefined) await phone.pair(host.port('pairing').begin().qr);
-  // To the owner this is the first device. The one that signed the limits is a row of the test, and is asked nothing.
-  store.tx((tx) => tx.prepare("DELETE FROM meta WHERE key = 'device_notices'").run());
+  if (o.again === undefined) {
+    // To the owner this is the first device. The one that signed the limits is a row of the test, and is asked nothing.
+    const ofTest = store.readTx((r) => r.prepare('SELECT id, kind FROM devices').all());
+    const be = (kind: (d: (typeof ofTest)[number]) => string): void =>
+      store.tx((tx) => {
+        for (const d of ofTest)
+          tx.prepare('UPDATE devices SET kind = ? WHERE id = ?').run([kind(d), String(d['id'])]);
+      });
+    be(() => 'node');
+    await phone.pair(host.port('pairing').begin().qr);
+    be((d) => String(d['kind']));
+  }
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
     if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));
     const db = new DatabaseSync(dir.database, { readOnly: true, timeout: 5_000 });

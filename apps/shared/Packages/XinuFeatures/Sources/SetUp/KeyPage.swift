@@ -99,6 +99,13 @@ struct KeyPage: View {
       SecureField("Paste the key here", text: $model.key).secretEntry()
         .font(Letters.message).entryLook().focused($isTyping)
         .accessibilityIdentifier("key.field")
+      if model.isAside {
+        Text(
+          "Your Mac has the key and does not use it yet. Say on your other device that this \(Compat.deviceWord) is yours, then go on here."
+        )
+        .font(Letters.message).foregroundStyle(Tint.ink)
+        .accessibilityIdentifier("key.aside")
+      }
       Text(
         "It goes straight to your Mac and is kept there. This \(Compat.deviceWord) does not keep it."
       )

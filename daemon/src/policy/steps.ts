@@ -84,40 +84,51 @@ function silence(c: Case): Fired | null {
   return unattendedGate()(c.run) ? null : fired(3, 'silence_limit');
 }
 
+/** What a run has heard that could have come from somebody else, by the rule that then asks. */
+export type Doubt = 'cli_cap' | 'device_cap';
+
 /**
- * Whether a message of a command line began or steered this run, one above it, or stands in what their threads still
- * hold. Any program of that account could have written it, so such a run is never trusted like one from a device with a
- * screen (R-264). A device that nobody knows counts as one, and so does one that was never the
- * owner's: what a bot answered to it still stands there.
+ * Whether somebody who may not be the owner had a word in this run, in one above it, or in what their threads still hold.
+ * `cli_cap`: a command line, where any program of that account could have written it, so such a run is never trusted like
+ * one from a device with a screen (R-264). A device that nobody knows counts as one. `device_cap`: a device that the
+ * owner has not called theirs, by a message or by its answer on a card, also one that was never theirs: what a bot
+ * answered to it still stands there (R-541).
  */
-export function isFromCli(r: Reader, run: Run): boolean {
+export function doubtOf(r: Reader, run: Run): Doubt | null {
+  let found: Doubt | null = null;
   for (
     let at: Run | null = run;
     at !== null;
     at = at.parentId === undefined ? null : findRun(r, at.parentId)
   ) {
-    // Only a new chat or a reset starts empty: the other sessions open with what the one before them left.
-    const found = r
+    // Only a reset starts empty: the other sessions open with what the one before them left. The first one of a chat
+    // begins after the words that began the chat, so its time says nothing.
+    const row = r
       .prepare(
-        `SELECT 1 AS n FROM messages m LEFT JOIN devices d ON d.id = m.device_id
-         WHERE m.role = 'owner' AND (ifnull(d.kind, 'cli') = 'cli' OR d.disowned_at IS NOT NULL) AND (m.run_id = ? OR (m.thread_id = ? AND
-           m.created_at >= ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = m.thread_id
-                                   AND reason IN ('new', 'reset')), 0)))
-         LIMIT 1`,
+        `WITH since (at) AS (SELECT ifnull((SELECT max(started_at) FROM sessions WHERE thread_id = ?2
+           AND reason = 'reset'), 0))
+         SELECT ifnull(d.kind, 'cli') = 'cli' AS cli FROM messages m LEFT JOIN devices d ON d.id = m.device_id
+           WHERE m.role = 'owner' AND (ifnull(d.kind, 'cli') = 'cli' OR d.is_owners = 0)
+             AND (m.run_id = ?1 OR (m.thread_id = ?2 AND m.created_at >= (SELECT at FROM since)))
+         UNION SELECT 0 FROM cards c JOIN devices d ON d.id = c.resolved_by
+           WHERE c.kind IN ('question', 'draft') AND d.is_owners = 0
+             AND (c.run_id = ?1 OR (c.thread_id = ?2 AND c.resolved_at >= (SELECT at FROM since)))
+         ORDER BY cli DESC LIMIT 1`,
       )
       .get([at.id, at.threadId]);
-    if (found !== undefined) return true;
+    if (row?.['cli'] === 1) return 'cli_cap';
+    if (row !== undefined) found = 'device_cap';
   }
-  return false;
+  return found;
 }
 
 /**
  * Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). What is on the
  * free list goes in every mode that reaches this step (R-155).
  */
-export function startOf(c: Case, fromCli: boolean): { answer: 'allow' | 'ask'; rules: Fired[] } {
+export function startOf(c: Case, doubt: Doubt | null): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;
-  if (fromCli) return { answer: 'ask', rules: [fired(5, 'cli_cap')] };
+  if (doubt !== null) return { answer: 'ask', rules: [fired(5, doubt)] };
   if (asksForDesktop(c)) return { answer: 'ask', rules: [fired(5, 'mode.computer')] };
   // Looking into the account of another space sends nothing, but it is not this bot's to do unasked.
   if (!external && c.account !== null && c.account.space !== run.space && mcpServer(a.tool) === null)

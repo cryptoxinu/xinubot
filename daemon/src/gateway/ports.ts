@@ -114,6 +114,11 @@ export interface DecidedAction {
 /** L08: `system.secret_put`. */
 export interface SecretCarrier {
   put(name: string, value: string): Promise<void>;
+  /**
+   * From a device that the owner is still asked about: throws `conflict` where there is one already, and keeps a new one
+   * apart until the owner has said that the device is theirs.
+   */
+  aside(name: string, value: string, deviceId: string): Promise<void>;
 }
 
 /** L34. Until then nothing is pending, nothing is recorded and `/sync/ledger` is `unsupported`. */

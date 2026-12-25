@@ -44,6 +44,8 @@
     public var refusedKey: String?
     /// The vendor does not answer, so no key can be tried.
     public var silentVendor = false
+    /// The owner is still asked whether this device is theirs, so its keys wait aside.
+    public var keysWait = false
     public var unpriced: [String] = []
     public var prices: [JSONObject] = []
     /// Parts that do not work, beside the ones that do.
@@ -176,6 +178,7 @@
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("secrets", let name):
         guard case .string(let value)? = fields["value"] else { throw refusal(.invalidArgument) }
+        guard !settings.keysWait else { return try plain(["waits": true]) }
         // As in the daemon: a good key gives way only to one that works.
         if settings.secrets[name] != nil {
           guard value != settings.refusedKey else { throw refusal(.providerAuth) }

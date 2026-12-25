@@ -693,6 +693,11 @@ extension ErrorBody {
   /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.
   public var countsLater: Bool { code == .timeout && details?["reason"] == .string("counts_later") }
 
+  /// The owner has not said yet that this device is theirs. The message says where to.
+  public var isNotYoursYet: Bool {
+    code == .policyBlocked && details?["reason"] == .string("not_yours_yet")
+  }
+
   static let snapshotNeeded = ErrorBody(
     code: .snapshotRequired, message: "", retryable: true)
 }

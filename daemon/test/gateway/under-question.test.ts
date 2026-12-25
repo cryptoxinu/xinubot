@@ -22,17 +22,22 @@ test('under_question.table: each route that changes something has its way while 
   assert.deepEqual(of('back').sort(), [
     'POST /blobs',
     'POST /devices/enrol',
-    'POST /limits/raise',
     'POST /memory/audience',
     'POST /memory/facts',
     'POST /models/choice',
     'POST /models/everyone/apply',
-    'POST /policy/confirm',
     'POST /policy/pending',
     'POST /runs/{id}/steer',
     'POST /threads/{id}/messages',
   ]);
-  for (const id of ['POST /memory/purge', 'POST /resume', 'DELETE /bots/{slug}', 'POST /backup/run'])
+  for (const id of [
+    'POST /limits/raise',
+    'POST /policy/confirm',
+    'POST /memory/purge',
+    'POST /resume',
+    'DELETE /bots/{slug}',
+    'POST /backup/run',
+  ])
     assert.equal(wayOf(id as RouteId), 'refused', id);
   // One that nobody has decided waits, and what only reads never does.
   assert.equal(wayOf('POST /something/new' as RouteId), 'refused');
@@ -51,7 +56,10 @@ test('under_question.refused: what waits for the word of the owner is refused th
       const { body } = await d.raw(route.method, path, route.method === 'DELETE' ? null : { isWrong: true });
       if (!JSON.stringify(body).includes('First say on your other device')) continue;
       assert.equal(body['code'], 'policy_blocked', id);
-      assert.equal(body['message'], 'First say on your other device that this Mac is yours');
+      assert.equal(
+        body['message'],
+        'First say on your other device that this Mac is yours. Open “Needs you” on your phone',
+      );
       all.push(id);
     }
     return all;

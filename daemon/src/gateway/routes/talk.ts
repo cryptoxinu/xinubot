@@ -7,19 +7,15 @@ import type {
   ThreadRequest,
 } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
-import { idMaker } from '../../ids.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Taken } from '../../vault/intake.ts';
-import { titleInShort } from '../../vault/short.ts';
 import { type OwnerWords, isBlind } from '../accept.ts';
+import { openThread } from '../open-thread.ts';
 import type { Parts } from '../parts.ts';
 import { Visibility, hidden } from '../private.ts';
-import { threadRecord } from '../records.ts';
 
-/** As long as a client may send one. */
-const LONGEST_TITLE = 200;
 const ACTIVE = ['queued', 'running', 'needs_owner'];
 
 type Again = NonNullable<ReturnType<OwnerWords['retry']>>;
@@ -45,19 +41,9 @@ export function mountTalk(p: Parts): void {
 
   mount<RouteInput<ThreadRequest>, ThreadAnswer>('POST /threads', {
     handle(t, { body }) {
-      const { clock } = h();
-      h().optional('roster')?.require(t, body.bot, body.space);
-      const id = idMaker(clock)('thr');
-      const labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
-      const { title = '' } = body;
-      const short = titleInShort(title, LONGEST_TITLE);
-      t.prepare(
-        `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, created_at)
-         VALUES (?, ?, ?, ?, 1, ?, '[]', ?)`,
-      ).run([id, body.bot, body.space, t.clean(short), JSON.stringify(labels), clock.now()]);
-      const thread = threadRecord(t.prepare('SELECT * FROM threads WHERE id = ?').get([id]) ?? {});
-      t.append({ type: 'thread.created', threadId: id, payload: { thread } });
-      return { status: 201, response: { thread }, blind: short !== title };
+      const { bot, space, title = '' } = body;
+      const { thread, isCut } = openThread(t, h(), { bot, space, title });
+      return { status: 201, response: { thread }, blind: isCut };
     },
   });
 

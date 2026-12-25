@@ -517,6 +517,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "LocalAuthPurpose": LocalAuthPurpose.self,
   "LocalAuthParams": LocalAuthParams.self,
   "DeviceRevokedParams": DeviceRevokedParams.self,
+  "DeviceVouchedParams": DeviceVouchedParams.self,
   "DeviceRevokedResult": DeviceRevokedResult.self,
   "KeyRetiredParams": KeyRetiredParams.self,
   "KeyRetiredResult": KeyRetiredResult.self,

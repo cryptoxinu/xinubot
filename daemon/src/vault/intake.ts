@@ -531,7 +531,7 @@ function lastSite(r: Pick<SqlDriver, 'prepare'>, thread: string): string | undef
   for (const m of r
     .prepare(
       `SELECT blocks FROM messages m WHERE thread_id = ? AND source = 'owner'
-         AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.disowned_at IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = m.device_id AND d.is_owners = 0)
        ORDER BY id DESC LIMIT ?`,
     )
     .all([thread, MESSAGES_BACK])) {

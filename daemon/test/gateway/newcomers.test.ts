@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { type IncomingMessage, request } from 'node:http';
 import { test } from 'node:test';
 import { sha256Hex } from '@xinu/proto/signing';
+import type { Roster } from '../../src/bots/roster.ts';
+import { XinuError } from '../../src/errors.ts';
 import {
   ACK,
   NOT_ME,
@@ -114,19 +116,57 @@ test('newcomer.offline: a phone that was off finds the card, from its events and
   );
 });
 
-test('newcomer.no_thread: what cannot be shown yet waits for the first thread, also over a restart', async (t) => {
+test('newcomer.no_thread: before there is any talk the question opens the first one, and the phone answers it', async (t) => {
   const p = await paired(t);
   const { g, phone } = p;
+  await phone.sync();
+  await phone.connect();
+  // A thread that hides from another device is none for it.
+  const hidden = g.thread({ privateTo: phone.id });
   const mac = await p.add('mac');
-  const gone = await letIn(p, phone, 'mac', 'Another Mac');
-  assert.deepEqual(await asked(phone), []);
-  await phone.change('POST', `/devices/${gone.id}/revoke`);
+  await until(() => phone.applied().some((e) => e.type === 'card.created'), 'the card on the stream');
+  const { cards, badge } = await inbox(phone);
+  assert.deepEqual([cards.map((c) => c.body.device?.id), badge], [[mac.id], 1]);
+  const opened = g.rows('SELECT id, bot, space, title FROM threads WHERE id <> ?', hidden);
+  assert.deepEqual(opened, [
+    { id: cards[0]?.threadId, bot: 'primary', space: opened[0]?.['space'], title: '' },
+  ]);
+  assert.ok(phone.applied().some((e) => e.type === 'thread.created' && e.threadId === cards[0]?.threadId));
+  // The Mac is told where that is, sees nothing of it, and may go on after the answer.
+  await assert.rejects(mac.change('POST', '/resume', {}), {
+    code: 'policy_blocked',
+    message: /this Mac is yours\. Open “Needs you” on your phone"/,
+  });
+  assert.deepEqual(await inbox(mac), { cards: [], badge: 0 });
+
+  // The next one goes to the same talk, over a restart too.
   await g.restart();
-  g.thread({ privateTo: phone.id });
-  assert.deepEqual(await asked(phone), [], 'not in a thread that hides from another device');
-  const first = await phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
-  assert.deepEqual(await asked(phone), [mac.id]);
-  assert.equal((await inbox(phone)).cards[0]?.threadId, (first['thread'] as { id: string }).id);
+  const gone = await letIn(p, phone, 'mac', 'Another Mac');
+  assert.deepEqual(await asked(phone), [mac.id, gone.id]);
+  assert.equal(g.rows('SELECT id FROM threads').length, 2);
+  await phone.change('POST', `/devices/${gone.id}/revoke`);
+  await phone.answer(cardOf(p, mac), ACK);
+  assert.deepEqual(await inbox(phone), { cards: [], badge: 0 });
+  // Nobody has to say anything first; that this act needs a signature is another matter.
+  await assert.rejects(mac.change('POST', '/resume', {}), { code: 'needs_approval' });
+});
+
+test('newcomer.no_talk: where no talk can be opened the question waits for the first one, also over a restart', async (t) => {
+  let hasBot = false;
+  const p = await paired(t, {
+    wire: (h) =>
+      h.provide('roster', {
+        require() {
+          if (!hasBot) throw new XinuError('not_found', 'no such bot');
+        },
+      } as unknown as Roster),
+  });
+  const { g, phone } = p;
+  const mac = await p.add('mac');
+  assert.deepEqual(await asked(phone), []);
+  await assert.rejects(mac.change('POST', '/resume', {}), { code: 'policy_blocked' });
+  await g.restart();
+  hasBot = true;
   await phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
   assert.deepEqual(await asked(phone), [mac.id]);
 });

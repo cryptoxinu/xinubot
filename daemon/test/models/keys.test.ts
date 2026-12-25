@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { until } from '../support/model-lab.ts';
+import { itIsMine, withStranger } from '../support/strangers.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const NAME = 'provider.fake';
@@ -41,4 +43,18 @@ test('keys.why: the list of models says whether the key was refused or the vendo
   await assert.rejects(ask(), { code: 'provider_auth' });
   d.server.catalogue = 500;
   await assert.rejects(ask(), { code: 'provider_error' });
+});
+
+test('keys.waits: a key from a device that the owner is still asked about makes its sign-in with their yes', async (t) => {
+  const { d, mac } = await withStranger(t, []);
+  const name = 'provider.anthropic';
+  const signIns = () =>
+    d.rows("SELECT id FROM accounts WHERE json_extract(config, '$.provider.keyName') = ?", name).length;
+  assert.deepEqual(await mac.change('POST', `/secrets/${name}`, { value: 'given-too-early' }), {
+    waits: true,
+  });
+  assert.equal(signIns(), 0);
+  await itIsMine(d, mac);
+  assert.equal(signIns(), 1);
+  await until('Xinu Host has released it', () => d.mac.secrets.get(name) === 'given-too-early');
 });

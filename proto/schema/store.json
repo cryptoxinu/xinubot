@@ -27,6 +27,8 @@
         "let_in_by": { "type": "text", "optional": true, "mark": "metadata" },
         "continuity": { "type": "text", "optional": true, "mark": "content" },
         "disowned_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "vouched_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "is_owners": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]

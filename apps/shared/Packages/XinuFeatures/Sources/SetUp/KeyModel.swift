@@ -49,6 +49,8 @@ final class KeyModel {
   private(set) var kept: Vendor?
   private(set) var isBusy = false
   private(set) var problem: String?
+  /// The Mac keeps the key aside until the owner has said elsewhere that this device is theirs.
+  private(set) var isAside = false
   /// What the key opens, and which of it does what.
   private(set) var models: [String] = []
   private(set) var picked: [String: String] = [:]
@@ -88,9 +90,11 @@ final class KeyModel {
     await work {
       if !secret.isEmpty {
         kept = nil
-        try await workspace.keep(secret: secret, as: .provider(vendor.rawValue))
-        kept = vendor
+        let counts = try await workspace.keep(secret: secret, as: .provider(vendor.rawValue))
         key = ""
+        isAside = !counts
+        guard counts else { return }
+        kept = vendor
       }
       try await ask(vendor)
     }
@@ -119,6 +123,7 @@ final class KeyModel {
     guard !isLate() else { return }
     self.vendor = vendor
     kept = vendor
+    isAside = false
     entries = offer.suggested
     models = offer.models.map(\.model)
     picked = Self.roles(offer.suggested.first?.entry)

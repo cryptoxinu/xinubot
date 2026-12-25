@@ -10,10 +10,14 @@ extension Workspace {
   public func pause() async throws { try await now(Mutation(kind: .other, route: "POST /pause")) }
 
   /// Hands a key or a password to the Mac. It is in no store, no log and no error on this device.
-  public func keep(secret value: String, as name: SecretName) async throws {
-    try await now(
+  /// False: the Mac keeps it aside, and nothing uses it until the owner has said elsewhere that this device is theirs.
+  @discardableResult
+  public func keep(secret value: String, as name: SecretName) async throws -> Bool {
+    let answer = try await now(
       Mutation(
         kind: .other, route: "POST /secrets/\(name.text)", body: ["value": .string(value)]))
+    guard case .object(let said) = answer else { return true }
+    return said["waits"] != .bool(true)
   }
 
   /// Puts a change of the rules down. It holds only once it is signed.

@@ -270,6 +270,12 @@ export class FakeHelper {
       case 'system.secret_put':
         if (!isSecret(name) || name === 'daemon.identity' || kindOf(name) === 'site')
           throw new Refusal('policy_blocked', 'not a name to set');
+        if (p['by'] !== undefined) {
+          if (this.secrets.has(name)) throw new Refusal('conflict', 'there is one already');
+          const by = this.memory.aside.get(str(p['by'])) ?? new Map<string, string>();
+          this.memory.aside.set(str(p['by']), by.set(name, this.#entered(name, p['value'] ?? null)));
+          return { stored: false };
+        }
         this.secrets.set(name, this.#entered(name, p['value'] ?? null));
         return { stored: true };
       case 'system.secret_store':
@@ -284,6 +290,9 @@ export class FakeHelper {
       case 'system.local_auth':
         return this.#agrees((p['purpose'] ?? {}) as JsonObject).then((ok) => ({ ok }));
       case 'system.pairing_cancel':
+        return { ok: true };
+      case 'system.device_vouched':
+        this.memory.vouch(str(p['deviceId']), this.secrets);
         return { ok: true };
       case 'system.device_revoked':
         this.memory.hear(method, p);

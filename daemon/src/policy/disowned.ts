@@ -7,6 +7,7 @@ import { sameJson } from './case.ts';
 import type { PolicyChanges } from './changes.ts';
 import { policyVersion } from './earlier.ts';
 import type { RuleItem } from './registries.ts';
+import { effective } from './signed-items.ts';
 import { type RuleChange, changesBy, putRuleRow, ruleRow } from './rule-log.ts';
 import type { Grants } from './types.ts';
 
@@ -18,7 +19,8 @@ export interface TakeBackParts {
 
 /**
  * Takes back what devices that were never the owner's have signed. A rule that they made looser is again the one that
- * stood before them, with the signature that it had, or is not there. A rule that they only made stricter stays as it
+ * stood before them, with the signature that it had, or is not there. Where that signature is not the newest that Xinu
+ * Host knows, the owner is asked for it again. A rule by which they allowed no more stays as it
  * stands, for a tap takes trust away and never gives more. A rule that the owner has signed since over one of theirs is
  * the owner's own: it is named, and they decide.
  */
@@ -39,6 +41,8 @@ export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
       continue;
     }
     if (![first, ...more].some((c) => c.loosens)) {
+      // What stands as it stood before is nothing to tell.
+      if (sameJson(valueIn(first.before), last.after)) continue;
       stricter.push({ kind, key, value: last.after });
       continue;
     }
@@ -47,6 +51,11 @@ export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
     back.push({ kind, key, value: valueIn(was) });
   }
   const asked = p.changes.takeBack(t, back, d);
+  // Xinu Host remembers what they signed as the newest, so of what was there before only the least counts until the
+  // owner has signed it again.
+  const isShut = ({ kind, key, value }: RuleItem): boolean =>
+    kind !== 'denial' && !sameJson(effective(t, kind, key) ?? null, value);
+  const shut = back.filter(isShut);
   const granted = endGrants(t, p.grants, d.devices);
   const renewed = renewedSince(t, d.devices);
   if (back.length + granted + asked > 0)
@@ -58,10 +67,14 @@ export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
       },
     });
   return [
-    ...line('As it was before', back.map(nameOf)),
+    ...line('As it was before', back.filter((i) => !shut.includes(i)).map(nameOf)),
+    ...line('Shut until you sign it again, as it was before or as you want it now', shut.map(nameOf)),
     ...(granted === 0 ? [] : [`Ended: what it had allowed without asking (${granted}).`]),
     ...(asked === 0 ? [] : [`Not asked any more: changes of the rules that it had begun (${asked}).`]),
-    ...line('It also made this stricter, and it stays so until you change it', stricter.map(nameOf)),
+    ...line(
+      'It also changed this, and allowed no more by it. It stays so until you change it',
+      stricter.map(nameOf),
+    ),
     ...line('You have signed this since, over something that it had changed. Look whether you want it', [
       ...builtOn.map(nameOf),
       ...renewed,
