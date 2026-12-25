@@ -5,17 +5,17 @@
     /// The picture, drawn into memory at once, or nil when nothing came: in an empty one a test finds nothing wrong. A
     /// simulator that has just started gives clear pictures while it builds its shaders, so it is asked again.
     @MainActor public var whole: CGImage? {
+      // What is too long comes back empty too, without a word, so it is drawn smaller.
+      var length: CGFloat = 0
+      render { size, _ in length = max(size.width, size.height) }
+      if length * scale > Self.longest { scale = Self.longest / length }
       for _ in 0..<8 {
-        guard let image = cgImage else { continue }
-        if let picture = Self.drawn(image) { return picture }
-        // The system draws no longer picture than this, and says nothing.
-        let longest = CGFloat(max(image.width, image.height))
-        if longest > Self.longest { scale *= (Self.longest - 1) / longest }
+        if let picture = cgImage.flatMap(Self.drawn) { return picture }
       }
       return nil
     }
 
-    private static var longest: CGFloat { 16_384 }
+    private static var longest: CGFloat { 8_000 }
 
     static func drawn(_ image: CGImage) -> CGImage? {
       guard let space = CGColorSpace(name: CGColorSpace.sRGB),
