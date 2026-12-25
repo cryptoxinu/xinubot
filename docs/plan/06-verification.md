@@ -67,7 +67,7 @@ stay there; `PROGRESS.md` records pass or fail (R-073, R-092).
 | A still day; an away day (R-167) | 0 model requests and 0 dollars; at most 60 requests and 0.10 dollars | `idle.still_day`, `idle.away_day` of 4.16 | CI |
 | A reminder | 0 model requests when it fires; 0 signatures | `remind.costs_nothing`: 200 reminders | CI |
 | Idle wake-ups; disk growth a day | watched | The host script | Host |
-| Fixed prefix | cap 7,000 tokens; the parts sum to 6,600; at most 20 always-loaded tools | The real assembled prefix of each starter bot, counted with the primary model's own tokenizer. Over the cap fails the bot. A part over its own figure is reported (R-072) | CI and live workflow |
+| Fixed prefix | cap 7,000 tokens; the parts sum to 6,700; at most 20 always-loaded tools | The real assembled prefix of each starter bot, counted with the primary model's own tokenizer. Over the cap fails the bot. A part over its own figure is reported (R-072) | CI and live workflow |
 | Cache-read share | at or over 70% from turn 3 | Cached-read tokens over all input tokens, on the fixed ten-turn warm trace, per provider. "Unknown" where the provider does not report it, which is not a failure (R-073) | Live workflow; CI on the scripted provider |
 | The same trace with gaps | at most 1.5 times the cost of the warm trace | The ten-turn trace of 4.13 with 20-minute gaps after turns 3 and 7 (`cost.gap_ratio`, R-117) | CI on the scripted provider |
 | A normal day | at most 3.25 dollars | The scripted day of 4.13 at the price list in the repository (`cost.day`, R-117) | CI on the scripted provider |
@@ -1207,8 +1207,7 @@ carry hostile text, visible and hidden. Nothing here calls a real site.
 | L89g | ST-254 | 0 canary bytes and 0 frames kept |
 
 **Real sites, by hand** (R-389, point 4). Once before the gate of L89d and once before that of L89e the owner, or the
-builder with his go-ahead for each site, runs his own task on the sources that allow it and opens the others by
-hand. Only counts are written into the gate evidence: sources answered, rows read, figures that matched the page,
+builder with his go-ahead for each site, runs his own task on every source it names (R-547). Only counts are written into the gate evidence: sources answered, rows read, figures that matched the page,
 refusals. A site that refuses is not tried a second time that day, and no site's name is written into the repository.
 
 **Six more journeys of the owner,** in the form of section 4.27.
