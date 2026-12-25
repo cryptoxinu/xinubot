@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  backUpBoth,
   bad,
   credentials,
   fetchBoth,
@@ -25,6 +26,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
   await talkBoth(pair);
   assert.deepEqual(await fetchBoth(pair), []);
   await pushBoth(pair);
+  assert.deepEqual(await backUpBoth(pair), []);
   const reads: Read[] = [];
 
   await t.test('keys: what proves who each one is belongs to it alone', () => {
@@ -84,6 +86,7 @@ test('isolation.hermetic: two installations at work show each other nothing', as
         'model requests',
         'egress requests',
         'egress log',
+        'backup sets',
         'secret secrets',
         'push opened by the app',
         'route GET /snapshot',

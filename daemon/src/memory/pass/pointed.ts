@@ -1,7 +1,7 @@
 import { withIsoDays } from '../dates.ts';
 import { type Ledger, factOf } from '../ledger.ts';
 import { type Stems, isStop } from '../retrieve/stems.ts';
-import { PREDICATES, spoken } from '../predicates.ts';
+import { PREDICATES, amountsIn, nameOf, predicateOf, secondOf, spoken } from '../predicates.ts';
 import { HIDDEN, holds, plain } from '../tombstones.ts';
 import type { Fact, Reader } from '../types.ts';
 
@@ -144,7 +144,7 @@ export function speaksOf(
  * the card stands in the chat.
  */
 export function choicesOf(rows: readonly Fact[], bot: string): Record<string, string> {
-  const mine = rows.filter((f) => f.knownTo === null || f.knownTo.includes(bot));
+  const mine = rows.filter((f) => isOf(f, bot));
   const others = rows.filter((f) => !mine.includes(f));
   return {
     ...namesOf(mine),
@@ -155,6 +155,46 @@ export function choicesOf(rows: readonly Fact[], bot: string): Record<string, st
       ]),
     ),
   };
+}
+const isOf = (f: Fact, bot: string): boolean => f.knownTo === null || f.knownTo.includes(bot);
+/** What a row is about, as people say it: "ramipril", "the allergy to nuts", "Otto's €300". */
+function thingOf(f: Fact): string {
+  const kind = predicateOf(f.predicate)?.slug;
+  const own = f.subject === 'owner' ? '' : `${f.subject}'s `;
+  const second = secondOf(f.predicate).replaceAll('_', ' ');
+  const isSum = amountsIn(f.value).length > 0;
+  if (kind === 'debt' && second !== '')
+    return `${own}${second[0]?.toUpperCase() ?? ''}${second.slice(1)}'s ${f.value}`;
+  const name = (isSum && second !== '' ? second : nameOf(f.value)).slice(0, 60);
+  if (kind === 'allergic_to') return `${own === '' ? 'the ' : own}allergy to ${name}`;
+  if (kind === 'medication' || kind === 'condition')
+    return amountsIn(name).length > 0 ? `${own}${spoken(f.predicate)}, ${name}` : `${own}${name}`;
+  return `${own}${spoken(f.predicate)}, ${f.value.slice(0, 60)}`;
+}
+/**
+ * What each of these rows is called on a button of this chat, with its row. Of one that the bot here may not know it says
+ * only what kind of thing it is.
+ */
+export function thingsOf(
+  rows: readonly Fact[],
+  bot: string,
+): { thing: string; row: Fact; isKnown: boolean }[] {
+  const named = rows.map((row) => {
+    const isKnown = isOf(row, bot);
+    return {
+      thing: isKnown ? thingOf(row) : `the ${spoken(row.predicate)} known to another bot`,
+      row,
+      isKnown,
+    };
+  });
+  return named.map((x, i) => {
+    if (named.filter((y) => y.thing === x.thing).length === 1) return x;
+    return {
+      ...x,
+      thing:
+        x.isKnown && !x.thing.includes(x.row.value) ? `${x.thing}, ${x.row.value}` : `${x.thing} (${i + 1})`,
+    };
+  });
 }
 /** A row in a few words, as an option on a card. Two that read the same get their day. */
 export function namesOf(rows: readonly Fact[]): Record<string, string> {

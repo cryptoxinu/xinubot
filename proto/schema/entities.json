@@ -75,7 +75,8 @@
         "name": { "type": "string", "maxLength": 255 },
         "mediaType": { "type": "string", "maxLength": 255 },
         "size": { "type": "integer", "minimum": 0 },
-        "inputKind": { "const": "attached" }
+        "inputKind": { "const": "attached" },
+        "lost": { "type": "boolean", "description": "The file was damaged on the Mac, no backup has it, and the owner let it go. A client says so in its place. Code alone sets it, and takes it away when a good copy turns up (L34)." }
       }
     },
     "CardBlock": {

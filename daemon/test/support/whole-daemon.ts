@@ -10,6 +10,7 @@ import { registerFacts } from '../../src/policy/registries.ts';
 import type { PushOptions } from '../../src/gateway/push/module.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import { placeRestore } from '../../src/restore/place.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
@@ -27,6 +28,7 @@ import { ScriptedClients, type ScriptedDevice } from './scripted-client.ts';
 import { ScriptedProvider, type Seen, type Turn } from './scripted-provider/script.ts';
 import { type WireServer, wireServer } from './scripted-provider/wire-server.ts';
 import { shipped } from './shipped.ts';
+import { type Signer, signerOf } from './signer.ts';
 import { type SignIn, putSignIn } from './sign-in.ts';
 import { tempRoot } from './temp-store.ts';
 
@@ -64,25 +66,31 @@ export const inTwoHalves = (first: string, second: string): Turn => {
 };
 
 export interface WholeDaemon {
-  /** Its data folder, from which another one can start when this one has ended. */
-  root: string;
   host: Host;
   store: OpenedStore;
   port: number;
   /** The model: what it was asked, and what it says. */
   script: ScriptedProvider;
   server: WireServer;
-  /** Xinu Host, with the vault that it keeps. */
+  /** The Xinu Host that started it. */
   mac: FakeHelper;
+  /** Its data folder, from which another one can start when this one has ended. */
+  root: string;
   /** The log. */
   lines: string[];
-  /** A phone that is paired, and holds an approval key. */
+  /** A phone that is paired, and holds an approval key. With `again` it is not paired yet. */
   phone: ScriptedDevice;
+  /** More devices of the same daemon. */
+  clients: ScriptedClients;
   rows(sql: string, ...params: (string | number)[]): Record<string, unknown>[];
   /** A new thread, made as an app makes one. */
   thread(): Promise<string>;
   /** So much time has passed at once. Timers that were set before go on as they are. */
   later(ms: number): void;
+  /** So much time has passed at once, and what waited for a moment in it is called, as the timers of a computer do. */
+  waited(ms: number): Promise<void>;
+  /** The owner, or a time server, sets the time of day. No time passes. */
+  setClock(by: number): void;
   /** Waits until a run has ended or waits for the owner, and gives its state. */
   settled(runId: string, but?: string): Promise<string>;
   /** Sends a message from the phone and waits until its run rests. */
@@ -96,6 +104,8 @@ export interface WholeDaemon {
    * the program keeps its database to itself, so `rows` reads only when it has ended too.
    */
   asProcess(env?: NodeJS.ProcessEnv): Promise<DaemonProcess>;
+  /** After a restore: the owner enters the key of the model again, and signs again on the phone what it may do. */
+  signIn(): void;
 }
 
 /** The model for the role `background`, when a test wants one. */
@@ -124,9 +134,15 @@ export async function wholeDaemon(
     tools?: Tool[];
     rules?: () => void;
     modelClock?: Clock;
+    /** How far the time of day of this Mac is wrong at the start. */
+    clockOff?: number;
     name?: (port: number) => Promise<string>;
     /** Puts another module in the place of one that ships. */
     swap?: (m: DaemonModule, root: string) => DaemonModule;
+    /** The folder that the owner chose for backups in Xinu Host, and the key of them. */
+    backup?: { root: string; key: string };
+    /** A data folder that is there already, and what Xinu Host keeps for it. Nothing is written into its database. */
+    again?: { root: string; secrets?: Record<string, string> };
     /** More sign-ins than the one of `fake`, whose model is `main`. */
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
@@ -142,15 +158,30 @@ export async function wholeDaemon(
     without?: string;
   } = {},
 ): Promise<WholeDaemon> {
-  const root = o.root ?? tempRoot(t);
+  const root = o.again?.root ?? o.root ?? tempRoot(t);
   const dir = dataDir(root);
   const redactor = new PatternRedactor();
   const lines: string[] = [];
   let passed = 0;
+  let off = o.clockOff ?? 0;
+  const timers = new Set<{ at: number; fire: () => void }>();
   const clock: Clock = {
-    now: () => systemClock.now() + passed,
+    now: () => systemClock.now() + passed + off,
     elapsed: () => systemClock.elapsed() + passed,
-    setTimer: (ms, fn) => systemClock.setTimer(ms, fn),
+    setTimer(ms, fn) {
+      const cancel = (): void => {
+        timers.delete(timer);
+        real.cancel();
+      };
+      const fire = (): void => {
+        cancel();
+        fn();
+      };
+      const timer = { at: clock.elapsed() + ms, fire };
+      const real = systemClock.setTimer(ms, fire);
+      timers.add(timer);
+      return { cancel };
+    },
   };
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
@@ -180,23 +211,30 @@ export async function wholeDaemon(
     secrets: {
       ...Object.fromEntries(more.map((s) => [keyOf(s.id), `the-key-of-${s.id}`])),
       [KEY]: 'a-key-of-the-test',
+      ...(o.backup === undefined ? {} : { 'backup.key': o.backup.key }),
       ...o.secrets,
+      ...o.again?.secrets,
     },
+    ...(o.backup === undefined ? {} : { backup: { root: o.backup.root, data: root } }),
   });
   let link!: HelperLink;
 
-  /** What the owner has set up: a key and a model for each space, the other sign-ins, and the limits. */
-  const setUp = (tx: Tx): void => {
+  /**
+   * What the owner has set up: a key and a model for each space, the other sign-ins, and the limits. `by`: once more,
+   * after a restore.
+   */
+  const setUp = (tx: Tx, by?: Signer): void => {
     const first = (o.spaces ?? ['personal']).map((space, n): Omit<SignIn, 'baseUrl' | 'keyName'> => ({
       ...{ id: n === 0 ? '' : String(n), space, label: 'A key', slug: 'fake', wire: 'anthropic' },
       ...{ model: 'main', role: 'primary', ...(o.background === true ? { background: BACKGROUND } : {}) },
     }));
     for (const s of [...first, ...more]) {
       const keyName = first.includes(s) ? KEY : keyOf(s.id);
-      putSignIn(tx, { ...s, baseUrl: server.baseUrl(s.wire), keyName, store: () => store, clock });
+      const at = { baseUrl: server.baseUrl(s.wire), keyName };
+      putSignIn(tx, { ...s, ...at, store: () => store, clock, ...(by === undefined ? {} : { by }) });
     }
     for (const key of ['day', 'month'])
-      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() });
+      signed(tx, { kind: 'limit', key, value: { ceilingMicro: 100_000_000 }, at: clock.now() }, by);
   };
 
   let store!: OpenedStore;
@@ -245,8 +283,14 @@ export async function wholeDaemon(
         link = await connectHelper({ transport: mac.transport, clock, log });
         return () => link.client.close();
       },
-      restore: () => {
+      restore: async () => {
         const lock = takeWriterLock(dir);
+        try {
+          await placeRestore(link.client, root, { log });
+        } catch (e) {
+          lock.release();
+          throw e;
+        }
         return () => lock.release();
       },
       store: () => {
@@ -270,11 +314,11 @@ export async function wholeDaemon(
   let process: DaemonProcess | null = null;
   const stop = (): Promise<void> => (stopped ??= running.stop());
   onEnd(t, stop);
-  if (o.root === undefined) store.tx(setUp);
+  if (o.root === undefined && o.again === undefined) store.tx((tx) => setUp(tx));
 
-  const phone = await new ScriptedClients(t, { port, clock })
-    .device('phone')
-    .pair(host.port('pairing').begin().qr);
+  const clients = new ScriptedClients(t, { port, clock });
+  const phone = clients.device('phone');
+  if (o.again === undefined) await phone.pair(host.port('pairing').begin().qr);
   const rows: WholeDaemon['rows'] = (sql, ...params) => {
     if (stopped === null) return store.readTx((r) => r.prepare(sql).all(params));
     const db = new DatabaseSync(dir.database, { readOnly: true, timeout: 5_000 });
@@ -297,8 +341,22 @@ export async function wholeDaemon(
     await phone.change('POST', `/actions/${actionId}/decision`, { decision: 'once', authority });
   };
   const x: WholeDaemon = {
-    ...{ root, host, store, port, script, server, mac, lines, phone, rows, stop },
+    ...{ host, store, port, script, server, mac, root, lines, phone, clients, rows },
     later: (ms) => void (passed += ms),
+    async waited(ms) {
+      passed += ms;
+      const due = [...timers].filter((x) => x.at <= clock.elapsed()).sort((a, b) => a.at - b.at);
+      for (const timer of due) {
+        if (timers.has(timer)) timer.fire();
+        await Promise.resolve();
+      }
+    },
+    setClock: (by) => void (off += by),
+    stop,
+    signIn: () =>
+      store.tx((tx) => {
+        if (phone.approve !== null) setUp(tx, signerOf(phone.id, phone.approve));
+      }),
     async thread() {
       const { thread } = await phone.change('POST', '/threads', { bot: 'primary', space: 'personal' });
       return (thread as { id: string }).id;
