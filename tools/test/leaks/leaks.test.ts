@@ -6,6 +6,7 @@ import {
   ALLOWABLE,
   ALLOWED_TRAILERS,
   applyAllow,
+  cleanIn,
   scanCommits,
   scanTags,
   scanText,
@@ -241,4 +242,22 @@ test('leaks: the author of a commit, and the name, message and tagger of a tag',
     scanTags(repo.dir).map((f) => `${f.rule} ${f.file}`),
     ['email (tag message)', 'author-address (tag)', 'tag-without-commit (tag)'],
   );
+});
+
+test('leaks.clean: a version is read once under the same rules, and one with a find is told each time', (t) => {
+  const repo = scratchRepo(t);
+  const rules = join(repo.dir, 'rules.txt');
+  repo.write('rules.txt', 'one');
+  repo.write('good.md', 'nothing here');
+  repo.write('bad.md', PRIVATE_ADDRESS);
+  repo.commit('both');
+  const found = (): string[] =>
+    scanCommits(repo.dir, ['HEAD'], cleanIn(repo.dir, [rules])).map((f) => `${f.rule} ${f.file}`);
+  assert.deepEqual(found(), ['email bad.md']);
+  assert.deepEqual(found(), ['email bad.md'], 'a find is never taken for read');
+  const blob = repo.git('rev-parse', 'HEAD:good.md');
+  assert.ok(cleanIn(repo.dir, [rules]).has(`${blob} good.md`));
+  assert.ok(!cleanIn(repo.dir, [rules]).has(`${blob} other.md`), 'the name is part of it');
+  repo.write('rules.txt', 'two');
+  assert.ok(!cleanIn(repo.dir, [rules]).has(`${blob} good.md`), 'new rules read everything again');
 });

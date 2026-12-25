@@ -75,7 +75,7 @@ worked out from a code.
 | Rule | |
 |---|---|
 | 1 | **First task: the library.** `IrohLib` exactly 2.0.0 or a newer release that is seven days old (2.0.0 is on 2026-12-28), its archive by digest, in `dependencies.md`, both build workflows and `check:vulns`. A build with 1.2.0 or older fails (R-350). |
-| 2 | **`xinu-link`** is started by the helper after the daemon answers on its socket, in the command sandbox: network, that one socket, nothing else. Its own restart limit; its death costs the link and never the daemon. It is ready within 2 seconds. |
+| 2 | **`xinu-link`** is started by the helper after the daemon answers on its socket, in the command sandbox: network, that one socket, nothing else. Its own restart limit; its death costs the link and never the daemon. It is ready within 2 seconds. A socket that the daemon cannot make costs the link too and never the start (707). |
 | 3 | **Admission.** It holds the whole list from `LinkAdmission`. A caller that is not on it is closed after the handshake, before a stream is taken. At most 200 such handshakes a second and 64 at once; above that they wait and listed callers do not. |
 | 4 | **A stream is one connection.** Each admitted stream is joined to one new connection of the socket, bytes both ways, with a half close passed on. No request is read. |
 | 5 | **Revoked.** When a key leaves the list its connections are closed within a second, whatever they are doing. |

@@ -450,7 +450,7 @@ private func findings(
     let states: [(LinkHealth, String, HealthRow.Weight)] = [
       (.waiting, "waiting", .notice), (.starting, "starting", .notice), (.on, "ok", .fine),
       (.noRelay, "no_relay", .fault), (.down, "down", .fault), (.blocked, "blocked", .fault),
-      (.isolated, "isolated", .notice),
+      (.isolated, "isolated", .notice), (.off("The path is too long."), "off", .fault),
     ]
     for (link, state, weight) in states {
       inputs.link = link
@@ -496,6 +496,18 @@ private func findings(
     // A word that this app does not know is not called fine.
     let other = row(component) { $0.reported = [.init(component: component, state: "new_word")] }
     #expect(component == "restore" ? other?.weight == .notice : other?.weight == .fault)
+  }
+
+  /// Beside the link, whose own row says it, and alone in a build without one.
+  @Test func whatTheDaemonSaysOfTheLinkIsThereOnce() {
+    var inputs = HealthInputs()
+    inputs.reported = [.init(component: "link", state: "off", detail: "The path is too long.")]
+    let said = { (i: HealthInputs) in
+      healthRows(i).filter { $0.sentence == "The path is too long." }.map(\.component)
+    }
+    #expect(said(inputs) == ["link"])
+    inputs.link = .off("The path is too long.")
+    #expect(said(inputs) == ["address"])
   }
 
   private func row(_ component: String, _ change: (inout HealthInputs) -> Void) -> HealthRow? {
