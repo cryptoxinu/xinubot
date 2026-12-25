@@ -25,8 +25,10 @@ struct CodeCamera: View {
 
   private var refused: some View {
     VStack(spacing: Space.l) {
-      Text("Xinu Bot needs the camera to read the code on your Mac.")
-        .font(Letters.message).foregroundStyle(Tint.onCamera).multilineTextAlignment(.center)
+      Text(
+        "Xinu Bot needs the camera to read a code: that of your Mac, or that of a device for Rooms."
+      )
+      .font(Letters.message).foregroundStyle(Tint.onCamera).multilineTextAlignment(.center)
       Pill("Open Settings", id: "camera.settings") {
         if let settings = URL(string: UIApplication.openSettingsURLString) { openURL(settings) }
       }

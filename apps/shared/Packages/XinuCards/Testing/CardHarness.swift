@@ -173,6 +173,7 @@
     public var canApprove = true
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
+    public private(set) var sentHome: [Mutation] = []
     public private(set) var sentAgain: [String] = []
     public private(set) var discarded: [String] = []
     public private(set) var browsed: [URL] = []
@@ -190,6 +191,11 @@
       if let failure { throw failure }
       sentNow.append(mutation)
       return .object([:])
+    }
+
+    public func atHome(_ mutation: Mutation) async throws {
+      if let failure { throw failure }
+      sentHome.append(mutation)
     }
 
     public func sendAgain(_ item: String) async throws { sentAgain.append(item) }

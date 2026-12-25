@@ -115,7 +115,7 @@ export interface ProtocolRange {
   max: number;
 }
 
-export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "vault_unavailable" | "intake_missed" | "needs_device";
+export type ErrorCode = "unauthenticated" | "device_revoked" | "bad_signature" | "stale_epoch" | "stale_policy" | "snapshot_required" | "pairing_pending" | "not_found" | "conflict" | "superseded" | "invalid_argument" | "ambiguous_target" | "policy_blocked" | "needs_approval" | "approval_expired" | "approval_mismatch" | "duplicate_unresolved" | "use_search" | "out_of_budget" | "accounting_failed" | "price_unknown" | "provider_capacity" | "provider_not_allowed" | "provider_auth" | "provider_quota" | "context_too_long" | "provider_error" | "tool_failed" | "timeout" | "outcome_unknown" | "permission_missing" | "host_locked" | "node_offline" | "needs_sign_in" | "challenge" | "challenge_lost" | "lease_limit" | "stale_reference" | "voice_not_qualified" | "paused" | "disk_low" | "sandbox_unavailable" | "unsupported" | "client_too_old" | "daemon_too_old" | "house_away" | "house_no_answer" | "house_refused" | "house_not_home" | "house_too_late" | "vault_unavailable" | "intake_missed" | "needs_device";
 
 export interface ErrorBody {
   code: ErrorCode;
@@ -1436,7 +1436,8 @@ export type HouseKind = "light" | "plug" | "switch" | "lock" | "garage" | "gate"
 
 export type HouseClass = "open" | "safer" | "guarded";
 
-export type HouseReach = "ok" | "no_answer" | "sleeping" | "away" | "unconfirmed";
+/** unconfirmed: nobody knows how it is, for it did not confirm an act or says itself that it does not know. lost: what speaks with it is gone, so its state is of before since. It is worked out when it is asked for and never stored. */
+export type HouseReach = "ok" | "no_answer" | "sleeping" | "away" | "unconfirmed" | "lost";
 
 /** The form of value goes by the ability (contracts, section 7). */
 export interface HouseState {
@@ -1533,7 +1534,17 @@ export interface HouseCounts {
   speakers: number;
 }
 
-/** names: what the owner also calls a part or a group. */
+/** name is its model or its maker, as it says itself. */
+export interface HouseDevice {
+  id: DeviceId;
+  name: string;
+  kind: HouseKind;
+  reach: HouseReach;
+  since: Millis;
+  room?: RoomId;
+}
+
+/** names: what the owner also calls a part or a group. bare: devices that have not said yet what they are, so no part is theirs. often: the parts that the owner acted on most in the last 14 days, the most used first; it changes once a day. */
 export interface HouseView {
   asOf: Millis;
   place: "here" | "away" | "unknown";
@@ -1544,6 +1555,8 @@ export interface HouseView {
   links: HouseLink[];
   candidates: HouseCandidate[];
   names: HouseName[];
+  bare?: HouseDevice[];
+  often?: PartId[];
   counts: HouseCounts;
 }
 
@@ -2083,7 +2096,7 @@ export interface ModelPickerCard {
   change?: ModelPickerChange;
 }
 
-/** state is what the card did to it. */
+/** state is what it was when the card was written, with its time and who said so. How it is now stands in the house, not here. */
 export interface HouseCardPart {
   id: PartId;
   name: string;
@@ -2091,6 +2104,8 @@ export interface HouseCardPart {
   icon: string;
   room?: string;
   state?: HouseSetting;
+  at?: Millis;
+  source?: "told" | "read" | "set" | "assumed";
 }
 
 export interface HouseUndo {
@@ -2098,10 +2113,12 @@ export interface HouseUndo {
   before: HouseBefore[];
 }
 
+/** at: when the thing last said so, only of a value that was old already when the act began. */
 export interface HouseBefore {
   part: PartId;
   ability: HouseAbility;
   value: Json;
+  at?: Millis;
 }
 
 /** which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set. */
@@ -2415,10 +2432,11 @@ export interface SteerRequest {
   blocks: MessageBlock[];
 }
 
-/** The lane that owns the card kind fixes the form of answer. */
+/** The lane that owns the card kind fixes the form of answer. until: the latest time at which it may be taken, by the clock of the daemon. After it the answer is refused with house_too_late. */
 export interface CardAnswerRequest {
   clientOpId: ClientOpId;
   answer: Json;
+  until?: Millis;
 }
 
 export interface DeviceTime {
@@ -3235,7 +3253,7 @@ export interface WhoseDevice {
   is: "mine" | "not_me" | "later";
 }
 
-/** tTap is the time of the tap by the clock of the phone. */
+/** tTap is the time of the tap and until the latest time at which it may be done, both by the clock of the daemon as the app knows it from the pings of the stream. After until it is refused with house_too_late. */
 export interface HouseActRequest {
   clientOpId: ClientOpId;
   ability: HouseAbility;
@@ -3243,6 +3261,7 @@ export interface HouseActRequest {
   part?: PartId;
   group?: HouseGroupId;
   tTap?: Millis;
+  until?: Millis;
 }
 
 /** confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams. */
@@ -3265,8 +3284,10 @@ export interface HouseReadRequest {
   part: PartId;
 }
 
+/** asOf: the time of the house at which part is so, in the same order as that of GET /house and house.now. */
 export interface HouseReadAnswer {
   part: HousePart;
+  asOf: Millis;
 }
 
 export interface HouseFindAnswer {
@@ -4407,7 +4428,7 @@ export interface LiveEventPayloads {
 
 export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","purge.applied","lease.changed","health.changed","device.changed","device.enrolled","connection.changed","automation.changed","record.changed","view.changed","system.paused","system.resumed","withheld","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
-export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
+export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","sandbox_unavailable","unsupported","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","vault_unavailable","intake_missed","needs_device"] as const satisfies ErrorCode[];
 
 export type SignedBody = ApprovalBody | GrantBody | OwnerBody;
 export type SignedKind = SignedBody['kind'];

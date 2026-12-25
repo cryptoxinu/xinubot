@@ -30,6 +30,7 @@ import XinuSync
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
+  @Test func house() { #expect(check(HouseModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
 
   @Test func aKindFromTheFutureGetsTheFallback() {
@@ -64,6 +65,30 @@ import XinuSync
     #expect(ids(Samples.draft()) == ["edit", "discard"])
     #expect(ids(Samples.draft(state: .expired), CardStatus(state: .expired)) == ["reopen"])
     #expect(ids(Samples.draft(state: .sending)) == [])
+  }
+
+  /// What moves something in a room goes at once or not at all, and undoing it ends with its time.
+  @Test func aCardOfTheHouseActsAtOnceOrNotAtAll() {
+    let now = Date.now.millis
+    #expect(ids(Samples.house(until: now + 60_000)) == ["undo"])
+    #expect(ids(Samples.house(until: now - 1)) == [])
+    #expect(ids(Samples.house(until: 0, ask: Samples.askDo)) == ["no", "do"])
+    let which = [Samples.housePart(1), Samples.housePart(2)].map { "pick.\($0)" }
+    #expect(ids(Samples.house(until: 0, ask: Samples.askWhich)) == which)
+    for ask in [nil, Samples.askDo, Samples.askWhich] {
+      let card = samples.card(Samples.house(until: now + 60_000, ask: ask))
+      for action in catalog.actions(card, CardStatus()) {
+        guard case .atHome = action.effect else {
+          Issue.record("\(action.id) may be done later")
+          continue
+        }
+      }
+    }
+    #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
+    #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
+    let line = HouseModule.split("Turned off 3 things. Left on: Hall light.")
+    #expect(line.lead == "Turned off 3 things.")
+    #expect(line.rest == "Left on: Hall light.")
   }
 
   @Test func anExpiredApprovalCanBeAskedAgainForADay() {

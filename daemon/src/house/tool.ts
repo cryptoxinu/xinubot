@@ -1,4 +1,4 @@
-import type { HouseSetting, JsonObject, Labels, MessageBlock } from '@xinu/proto';
+import type { HousePart, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import { EffectNotApplied } from '../engine/types.ts';
@@ -16,10 +16,10 @@ import { classOf, isSafer } from './classes.ts';
 import { languageOf } from './commands.ts';
 import type { Edited } from './edits.ts';
 import type { House } from './house.ts';
-import { ABILITIES, type Ability, type Value, isAct } from './model.ts';
+import { ABILITIES, type Ability, type Value, isAct, isOfNow } from './model.ts';
 import { asWords, wordsOf } from './grammar.ts';
 import { MAX_ALIAS, Names } from './names.ts';
-import { type PartRow, readGroups, readPart, readParts, readRooms } from './rows.ts';
+import { readGroups, readPart, readParts, readRooms } from './rows.ts';
 import { type HouseTalk, MOST_AT_ONCE } from './talk.ts';
 import { refusal, saying, showsOnly, wouldDo } from './words.ts';
 
@@ -219,7 +219,7 @@ export function houseTool(p: HouseToolParts): Tool {
           ...{ place: view.place, line: view.line },
           rooms: view.rooms.map((x) => ({ id: x.id, name: x.name })),
           groups: view.groups.map((g) => ({ id: g.id, name: g.name, kind: g.kind })),
-          parts: rows.map((x) => brief(x, view.asOf, view.parts.find((p) => p.id === x.id)?.asked)),
+          parts: house.shown(rows).map((x) => brief(x, view.asOf)),
         },
         labelsOf(
           rows,
@@ -248,7 +248,8 @@ export function houseTool(p: HouseToolParts): Tool {
         ...{ [SO.has(String(l['result'])) ? 'to' : 'asked']: parsed(l['value_to']) },
         ...(l['left_out'] === null ? {} : { turnsBeforeItLeftOut: Number(l['left_out']) }),
       }));
-      return answer({ part: row.name, reach: row.reach, changes }, labelsOf([row]));
+      const [{ reach } = row] = house.shown([row]);
+      return answer({ part: row.name, reach, changes }, labelsOf([row]));
     });
   }
 
@@ -366,9 +367,12 @@ const answer = (value: JsonObject, labels: Labels): ToolResult => ({
 });
 const parsed = (v: unknown): Value => (typeof v === 'string' ? (JSON.parse(v) as Value) : null);
 
-function brief(p: PartRow, now: number, asked?: HouseSetting): JsonObject {
+function brief(p: HousePart, now: number): JsonObject {
+  const { asked } = p;
   return {
     ...{ id: p.id, name: p.name, kind: p.kind, class: p.class, reach: p.reach },
+    // What it was when it was last heard is no word of now, and a bot must not pass it on as one.
+    ...(isOfNow(p.reach) ? {} : { isOld: true }),
     ...(p.room === undefined ? {} : { room: p.room }),
     ...(p.nameBy === 'device' ? { nameByDevice: true } : {}),
     ...(p.leaveAlone ? { leaveAlone: true } : {}),

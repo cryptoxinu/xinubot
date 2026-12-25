@@ -88,6 +88,27 @@ final class ScreensUITests: DemoCase {
     shot("empty")
   }
 
+  private func house() {
+    begin("scene.house")
+    comesToRest("strip.rooms")
+    shot("house-strip")
+    app.terminate()
+    begin("scene.house", ["XINU_OPEN": "rooms"])
+    comesToRest("rooms.sentence")
+    shot("house-rooms")
+    see("tile.Hall light").press(forDuration: 0.8)
+    comesToRest("part.level")
+    shot("house-lamp")
+    pullDown("part")
+    tap("rooms.add")
+    comesToRest("add.sentence")
+    shot("house-add")
+    app.terminate()
+    begin("scene.house.lost", ["XINU_OPEN": "rooms"])
+    comesToRest("rooms.sentence")
+    shot("house-lock-not-known")
+  }
+
   private func back() { tap("header.back") }
 
   func testTalksLight() { talks() }
@@ -98,6 +119,15 @@ final class ScreensUITests: DemoCase {
   func testTalksLargest() {
     size = "-largest"
     talks()
+  }
+  func testHouseLight() { house() }
+  func testHouseDark() {
+    isDark = true
+    house()
+  }
+  func testHouseLargest() {
+    size = "-largest"
+    house()
   }
   func testReadingLight() { reading() }
   func testReadingDark() {
