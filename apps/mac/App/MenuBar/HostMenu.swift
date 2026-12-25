@@ -32,10 +32,21 @@ struct HostMenu: View {
     Button("Permissions…") { open(.permissions) }
     Button("Keys and Passwords…") { open(.secrets) }
     Divider()
+    link
     if model.state != .stopped && model.state != .stopping {
       Button("Stop Everything…", action: stop)
     }
     Button("Quit Xinu Host") { NSApp.terminate(nil) }
+  }
+
+  /// It only cuts the access. Stop comes first when something must end (docs/operations/stop-and-isolate.md).
+  @ViewBuilder private var link: some View {
+    if model.inputs.link == .isolated {
+      Text("Isolated: no device reaches this Mac")
+      Button("Connect Again") { Task { await model.rejoin() } }
+    } else if model.inputs.link != nil {
+      Button("Isolate") { Task { await model.isolate() } }
+    }
   }
 
   @ViewBuilder private var control: some View {
