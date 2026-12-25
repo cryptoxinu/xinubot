@@ -91,6 +91,7 @@
     let identities = MemoryIdentityStore()
     public let notifier = TestNotifier()
     public let links = TestLinks()
+    public let connections: DemoConnections
     private static let device = "dev_01JZ0000000000000000000001"
 
     public init(
@@ -101,6 +102,7 @@
     ) async throws {
       let daemon = FakeDaemon()
       self.daemon = daemon
+      connections = DemoConnections(daemon)
       vault = SoftwareVault(biometry: biometry)
       let keys = KeyRef(with: daemon.publicKey)
       if scenario != .unpaired {
@@ -139,6 +141,8 @@
         await daemon.addDevice("dev_2", "Sam’s MacBook", .mac)
       }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
+      await connections.install(links: links)
+      if case .scene(let name) = scenario { connections.fill(name) }
       let answers = DemoAnswers(pace: pace)
       await daemon.turn { daemon in
         daemon.script = { await answers.answer($0, $1, $2) }

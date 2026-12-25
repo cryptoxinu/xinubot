@@ -357,6 +357,17 @@
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
         "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
         "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
+        "link": {
+          "type": "text",
+          "optional": true,
+          "values": ["consult", "spawn", "handoff", "result", "report"],
+          "mark": "metadata"
+        },
+        "link_step": { "type": "text", "optional": true, "mark": "metadata" },
+        "link_tools": { "type": "json", "optional": true, "mark": "metadata" },
+        "tier": { "type": "text", "optional": true, "values": ["background", "primary"], "mark": "metadata" },
+        "request_ref": { "type": "text", "optional": true, "mark": "metadata" },
+        "answers": { "type": "text", "optional": true, "values": ["call", "input"], "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "archived_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "detail_gone_at": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -1387,6 +1398,15 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "kept_back": {
+      "columns": {
+        "space": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["space", "bot", "thread_id"]
     },
     "cursors": {
       "columns": {

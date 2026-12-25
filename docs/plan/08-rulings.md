@@ -6761,6 +6761,41 @@ Settled:
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
 
+**R-524. "Stop" ends all that the chat has left at work, and nothing that was handed on.** A chat can have several
+pieces of work left by runs that have ended, and "stop" reached only the newest. Settled:
+
+1. The hard words ("stop", "cancel") end every child and every question that any run of this chat has
+   left at work when the message is written. The Stop button and the softer words end the one run that they name.
+2. A task that was handed on goes on. One line of code in the chat names each of them and says that the owner can end
+   them too.
+3. "Stop that research" in a later turn: a bot may look at, add to and end a child that the same bot began in the same
+   chat, and may cancel a task that it handed on from there. From any other chat a child is `not_found` and a task a
+   `conflict`.
+4. Whether the owner stopped a run is told by one rule in the engine (`wasStopped`), also when an effect is in doubt.
+   What was stopped wakes nobody.
+
+Tests: `stop.all_of_a_thread`, `spawn.same_thread`, `stop.in_doubt`.
+
+**R-525. A card waits as long as it says.** Changes L14 rule 24. Once the run above it has ended, nobody counts on a
+child in time any more. From then on the time in which it waits for an approval does not count towards its deadline, and
+the deadline does not end it while it waits. While the run above is there, all of its waiting counts as before.
+
+Tests: `child.deadline`.
+
+**R-526. Something sensitive goes to another bot only with the owner's yes.** R-025 lets a bot know what the owner told
+it, and a question, `disclose` or a task could carry that to a bot which was not told. Code now compares the text with
+the sensitive facts that the asking bot may know and the receiving bot may not, in that space.
+
+1. A hit asks the owner with the whole text (signature reason `sensitive`). The descriptions of the tools say so. What
+   happens where nobody is there to ask: R-543.
+2. It holds for `consult_bot.consult`, `spawn_task.spawn` and `.message` to another bot, and `task.handoff`. For a message
+   of the owner that is passed on as it is, R-543 holds.
+3. A yes holds for the facts that the text told and for that bot (R-543, point 4). It does not change who knows them.
+4. The comparison finds the words of a value in any form, and its number. What of it counts by itself: R-543. It does
+   not find a thing said in quite other words; the labels and rule 21a stay for that.
+
+Tests: `sensitive.asks`, `sensitive.unattended`, `sensitive.words`.
+
 **R-530. While the question about a device is open, that device can do nothing that "This was not me" could not take
 back.** A device that another one let in works at once, and the owner may see the card only hours later. Until then a
 stranger who holds it could purge the card about itself and the way back of a rule, and end the phone that would have
@@ -6850,6 +6885,90 @@ the environment of another program with the rules of the shell (LK-10). Measured
    (`csops`), for which there is no rule.
 
 Tests: `other_processes.*` (L07), again on each release of macOS (ST-34).
+
+**R-543. Not every word of something sensitive tells it.** Changes R-526. Its comparison asked about "Ask Kim from sales"
+because of a therapist of that name, and let "a dentist for people with HIV" past. An ordinary week must hardly ask: at
+most 3 of 100 harmless hand-offs, in one long chat as with a new chat for each.
+
+1. **What a text says of a kept fact is sure, doubtful or nothing,** with two grades: anywhere, and for a run to which that
+   fact was shown.
+   - *Sure anywhere:* a rare word of something about health or identity, also in the form of the same family ("asthmatic"
+     for asthma); two words of it that stand side by side ("back pain"), or all of it beside its topic; a number of six
+     digits or more and the number of a paper, however they are grouped; a part of three words or more of anything else, as
+     "12 Elm Street"; the psychiatrist, psychologist or oncologist whom the owner sees. A number of a phone is the same one
+     with the code of its country and with a 0 in its place, and a street with the number of the house is an address
+     whichever stands first, also when its name is one word ("27 Ahornweg").
+   - *Sure when it was shown:* a name or a shorter number with a second sign of the same fact, which is another word of it
+     or a word of what it is kept as.
+   - *Doubtful:* one name or one common word with little beside it, the sum of an amount without its topic, a rare word inside
+     a longer name ("the Great Depression"), and one rare word of a thing without a known kind, as such a thing is kept in
+     whole sentences.
+   - *Nothing:* a town alone, a common word alone, and an amount that counts something ("120,000 lines"). A year, a date and
+     a dose are never a number of this kind. An amount of money is one only beside a word for money in the same sentence,
+     or with the same period ("a year").
+   Rare is what is neither in the lists of common words nor a name. The lists hold English and the common words of German,
+   Spanish, French, Italian, Portuguese and Dutch, and are asked for the written word and for its stem.
+2. **Shown means shown to this run:** what came with its prompt, what `memory` and `session_search` found for it, and what the
+   owner told in messages that still stand in its prompt. Not everything that was ever shown in the chat: in a long
+   one that is soon everything. What would be sure if it had been shown is doubtful when it was not: a bot does not make up
+   a salary, so an earlier turn had looked it up.
+3. **The owner's own order is the yes (R-547).** Where a message of theirs in this chat is an order to that bot and names the
+   thing, that bot may be told that thing from this chat: "Have Research find stretches for lower back pain".
+   - *An order to that bot* is a sentence that sends it to work or gives it something: "have, ask, let, tell Research", "give
+     it to Research", "Research, …", "Research should …", "can Research find …?", and the same in six more languages. To name
+     both is not enough. No order is what says the opposite ("keep Research away from", "anyone but Research", "Post
+     instead of Research"), what asks ("should I ask Research?"), what tells ("I asked Research", "my wife told
+     Research"), what somebody else said, what holds only later ("if I", "once I say so"), and what excepts something
+     ("only leave out my back"). When they want to be asked first, the message is no yes. The thing may stand in another
+     sentence of the same message, but not in one that only speaks of the bot. What is unclear asks.
+   - Only what they typed or spoke on a phone or Mac that is theirs (`devices.is_owners`, R-541) counts, never a paste, a quote, a file, a page, a mail, a view or
+     another bot.
+   - Only as much as they said. What the text says beyond their words is compared as before.
+   - **"Don't tell" ends the yes everywhere and for good.** A message that keeps something back is no yes, and no earlier order
+     and no earlier yes on a card holds from then on. When it names the bot, or plainly refuses for everybody ("don't tell
+     anyone", "that stays between us"), that is so in every chat of that space and for a run that nobody watches. Any
+     other refusal, as "don't tell Ines" or "I can't tell", counts in its own chat. Code writes down the moment as the
+     message comes in (`kept_back`), and none of its words, so a run that is thinking and has not read it is bound too,
+     and neither newer messages nor a restart bring the old yes back. A yes on a card that was given before it does
+     not carry the text over any more. What refuses wins over a yes of the same moment; only a newer clear order or a
+     newer yes allows it again. It ends the yes for all facts, as code cannot tell for sure which one was meant.
+   - "Tell Post this", "Send it to Post" and "Tell Post: …", with nothing added, pass on that message or the one right
+     before it as it is, whatever stands in it.
+4. **A yes on the card holds for the facts it asked about and for that bot,** in other words and in other chats of that space,
+   until the owner takes it back (point 3).
+   `target.facts` of the action names them by id, never by value. A fact that has changed since is another one.
+5. **What the owner has said that only some may know stays strict.** For a fact whose list of bots they set themselves, neither
+   point 3 nor point 4 holds, a doubt asks as well, and it is asked each time. The choice "Ask me" of an item in the vault is
+   not touched by any of this.
+6. **What is only doubtful is told and not asked about** while the owner is there, between bots of theirs in the same space: the
+   notice `told_bot` stands in the chat with the sentence and "Undo". Undo ends that work and all below it, and then takes
+   out of the other bot's chat, its title and the task what it was told and said there, as a purge does; what the owner
+   wrote there stays. That happens once no run of those chats is at work, and again after a crash. From then on that bot
+   is asked about from that chat for every doubt. Without a purger nothing can be taken back, so every doubt asks.
+7. **What still asks:** whatever is sure; every doubt that goes to another space or where nobody is there; what leaves the
+   machine asks by its own rules. A crossing between spaces asks as before (SEC-029).
+8. **Where nobody is there to ask**, a question, a part of the work and a word to it go without the sentences that tell
+   it, and the bot reads which (`leftOut`). Where nothing would be left, or the rest still tells it, and for every task
+   that is handed on, the card waits in "Needs you" as any other question does.
+
+Measured on 2026-12-25 with 106 facts of three invented owners that only the main bot knows. A week of 100 harmless hand-offs,
+written after the comparison was finished, through the engine: none asked, and 3 were told
+with an undo, with a new chat for each as well as in one long chat. Of 16 in which the main bot adds something of a kept
+fact, 14 asked and 2 were told with an undo. Two of those 14 name a person or a short number and count only as the run had
+looked it up; without that they are told with an undo. Of 20 others, in talks where an earlier turn had looked the fact up,
+11 asked, 8 were told with an undo and 1 passed ("a baby due in September", which has only common words of the fact).
+
+The words of the owner about a bot were written down in three rounds. In the third one, which the rules had not seen, 2 of
+20 sentences that are no order were taken for one, none of 15 orders was missed, and 5 of 22 refusals counted only in
+their own chat. All of them are repaired since and stand in the tests, so these are the numbers to expect of new ones.
+
+What stays open: a thing said in quite other words; something that the owner says for the first time in this very message, as
+it is no fact yet; a refusal or an order in words that no rule knows, where an order asks once too often and a refusal
+that names no bot may count in its own chat only. In a language without a list more words count as rare, so more is asked.
+
+Tests: `sensitive.words`, `sensitive.everyday`, `sensitive.languages`, `sensitive.numbers`, `sensitive.week`,
+`sensitive.later`, `sensitive.addresses`, `sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`,
+`sensitive.unattended`, `order.*`, `ordered.*`, `kept_back.*`, `told.*`.
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
 told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the

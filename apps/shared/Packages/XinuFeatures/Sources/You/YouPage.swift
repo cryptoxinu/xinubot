@@ -1,5 +1,6 @@
 import Look
 import SwiftUI
+import XinuCards
 import XinuCompat
 import XinuSync
 
@@ -23,6 +24,9 @@ struct YouPage: View {
           PageCard(
             "lock", "Vault", line: VaultWords.summary(workspace.secrets.content), id: "you.vault"
           ) { go(.vault) }
+          PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
+            go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
+          }
           PageCard("display", "This Mac", line: mac, id: "you.mac") { go(.mac) }
           PageCard(
             "faceid", "This \(Compat.deviceWord)", line: device,
