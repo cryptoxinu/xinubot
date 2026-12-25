@@ -6736,3 +6736,26 @@ Settled:
    window is the same act there.
 
 Tests: `AppGroupTests`, `daemon.share` (L25c), `share.no_trace` (L84a).
+
+**R-537. A state is of now only with the word of the house for it.** The audit of L92i found three ways in which
+"Locked" stood on a screen while the door was open: an answer that came late, a link that broke for a moment, and a
+lock that said yes and did nothing. Each was right in the order in which it arrived. Settled:
+
+1. Every word of the house has the daemon's own time on it: a reading its `asOf`, a frame its `at`, the outcome of an
+   act and the answer to "Check again" theirs. A word replaces another only when it is not older. The time of arrival
+   orders nothing. Words that contradict each other out of their order make the app read the house once more.
+2. An app takes all of them in at one place, which gives each part its last word and how sure that is. Tiles, sheets,
+   cards, the strip and the sentence read that and nothing else.
+3. What was heard before the link was made is not of now. A lock, a garage, a gate, an alarm and a contact read "Was
+   locked at 19:10" at once; the rest after two seconds, so that a short break is not a flicker. It is read again as
+   long as there is a link, whatever fails.
+4. The daemon ends an act that only makes things safer and got no word with the reach `unconfirmed`, also after a
+   restart. Only the thing's own word takes that away. "Not known since 19:10" stands there until then.
+5. "Door locked" is said when every lock says so and no way into the house is silent. Each that is silent is named.
+6. What is asked for is never told as a state: "Turning on", "Locking".
+7. An act at home goes out within 3 seconds or not at all, "Undo" on a card included. "Not sent" and "Nothing was
+   done" are said only when nothing had left; otherwise "Not known whether it was done." Of two taps on one thing the
+   later one counts, also when the earlier one arrives last.
+
+Tests: `house.order`, `house.stories` (its words, `proto/fixtures/house.json`, are what the apps are tested with),
+`CertaintyTests`, `SumTests`, `HouseTests`, `ServerTests.aLockSaysWhatItDidAndWhatItDidNot`.
