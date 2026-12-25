@@ -1,3 +1,4 @@
+import Look
 import SwiftUI
 
 /// Shows where a link really goes before it opens in the browser.
@@ -16,32 +17,36 @@ public struct LinkSheet: View {
 
   public var body: some View {
     ScrollView {
-      VStack(alignment: .leading, spacing: Space.l) {
-        Text("Open this page?").font(Letters.heading).accessibilityAddTraits(.isHeader)
-        VStack(alignment: .leading, spacing: Space.xs) {
-          Text(MarkedText.attributed(link.host)).font(Letters.strong)
-          Text(MarkedText.attributed(link.address)).font(Letters.code)
-            .foregroundStyle(Tint.quiet)
-            .textSelection(.enabled)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Space.m)
-        .ground(.well)
+      VStack(alignment: .leading, spacing: 0) {
+        Text("Open this page?").titleLetters().accessibilityAddTraits(.isHeader)
+        Text(MarkedText.attributed(link.host)).font(Letters.lead).exactly()
+          .padding(.top, Space.xs)
+        Text(MarkedText.attributed(link.address)).font(Letters.code).exactly()
+          .foregroundStyle(Tint.text2).textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(Space.card).ground(.field)
+          .padding(.top, Space.l)
         ForEach(Array(link.warnings.enumerated()), id: \.offset) { _, warning in
-          Label(Self.words(warning), systemImage: "exclamationmark.triangle.fill")
-            .font(Letters.text).foregroundStyle(Tint.warn)
+          Label(Self.words(warning), systemImage: "exclamationmark.triangle")
+            .font(Letters.second).foregroundStyle(Tint.danger)
+            .padding(.top, Space.m)
         }
-        VStack(spacing: Space.s) {
-          MainButton("Open in browser", id: "link.open", action: open)
-          QuietButton("Cancel", id: "link.cancel", action: close)
+        VStack(spacing: Space.l) {
+          Pill("Open in browser", size: .large, id: "link.open", action: open)
+          WordButton("Not now", id: "link.cancel", action: close)
         }
+        .padding(.top, Space.page)
       }
-      .padding(Space.xl)
+      .foregroundStyle(Tint.ink)
+      .padding(.horizontal, Space.page).padding(.top, Space.xl + Space.ten)
+      .padding(.bottom, Space.m)
     }
+    .scrollBounceBehavior(.basedOnSize)
     .presentationDetents([.medium, .large])
+    .sheetLook()
   }
 
-  public static func words(_ warning: WebLink.Warning) -> LocalizedStringKey {
+  public static func words(_ warning: WebLink.Warning) -> LocalizedStringResource {
     switch warning {
     case .mixedScripts: "This name mixes alphabets. One of its letters may pass for another."
     case .otherScript: "This name uses letters outside the Latin alphabet."
