@@ -5,6 +5,7 @@ import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
+import { isFolderClosed } from '../../policy/host-view.ts';
 import { checkSigned } from '../../policy/keys.ts';
 import type { Tx } from '../../store/index.ts';
 import { isIn } from './guard.ts';
@@ -58,6 +59,7 @@ export interface Folders {
   confirm(t: Tx, item: Json): void;
   /** Whether it is still open and only its path leads nowhere now, as when a disk was taken away. */
   isAway(folderId: string): boolean;
+  /** Xinu Host is told after the commit, so that an old copy of the row opens nothing. */
   revoke(t: Tx, folderId: string): void;
   /** Tells the owner, once, of each folder whose path leads elsewhere now. */
   tellMoved(t: Tx): void;
@@ -71,11 +73,14 @@ export class StoredFolders implements Folders {
   readonly #read: <T>(fn: (r: Reader) => T) => T;
   readonly #clock: Clock;
   readonly #dataRoot: string;
+  readonly #tell: () => void;
 
-  constructor(o: { read: <T>(fn: (r: Reader) => T) => T; clock: Clock; dataRoot: string }) {
+  /** `tell`: something was taken away, and Xinu Host has to hear of it when the transaction is over. */
+  constructor(o: { read: <T>(fn: (r: Reader) => T) => T; clock: Clock; dataRoot: string; tell: () => void }) {
     this.#read = o.read;
     this.#clock = o.clock;
     this.#dataRoot = o.dataRoot;
+    this.#tell = o.tell;
   }
 
   list(space?: string): Folder[] {
@@ -128,6 +133,7 @@ export class StoredFolders implements Folders {
       .prepare('UPDATE folders SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
       .run([this.#clock.now(), folderId]);
     if (done.changes === 0) throw new XinuError('not_found', 'no such folder');
+    this.#tell();
   }
 
   tellMoved(t: Tx): void {
@@ -171,7 +177,11 @@ function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {
       const body = parseSignedBody(String(row['body']), ['folder']);
       const signed = { body: String(row['body']), keyId: String(row['key_id']) };
       checkSigned(r, { ...signed, signature: String(row['signature']) }, body);
-      const same = body.folderId === f.id && body.path === f.path && body.access === f.access;
+      const same =
+        body.folderId === f.id &&
+        body.path === f.path &&
+        body.access === f.access &&
+        !isFolderClosed(r, f.id);
       const { copiedBy, editsCopied } = body;
       const said = {
         ...(copiedBy === undefined ? {} : { copiedBy }),
