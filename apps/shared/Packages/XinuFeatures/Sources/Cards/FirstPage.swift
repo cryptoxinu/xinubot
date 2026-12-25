@@ -2,6 +2,31 @@ import Look
 import QuickLookThumbnailing
 import SwiftUI
 import XinuCards
+import XinuProtocol
+
+/// What was drawn of a file. It is never shown for another one that takes its place in the same view.
+struct DrawnFile {
+  var blob: Sha256?
+  var image: Image?
+
+  func image(of file: ShownFile) -> Image? { blob == file.blob && !file.isLost ? image : nil }
+}
+
+extension View {
+  /// Draws a file once, and anew when another takes its place. It comes only over a verified link, so it is asked for
+  /// again when there is one.
+  func draws(
+    _ file: ShownFile, from stage: Stage, into drawn: Binding<DrawnFile>,
+    _ draw: @escaping () async -> Image?
+  ) -> some View {
+    task(id: "\(file.blob) \(stage.host.link.isLive) \(file.isLost)") {
+      guard !file.isLost, drawn.wrappedValue.image(of: file) == nil, let image = await draw(),
+        !Task.isCancelled
+      else { return }
+      drawn.wrappedValue = DrawnFile(blob: file.blob, image: image)
+    }
+  }
+}
 
 /// The first page of a document. The system draws it in a process of its own, so a file from outside is never read by
 /// the app itself.

@@ -99,6 +99,28 @@ import XinuSync
     #expect(reader.model.said == words)
   }
 
+  /// The card still says revision 1 and nobody has told this device of another. An old one never stands as fresh.
+  @Test func theNewestIsShownThoughNobodyToldOfIt() async {
+    host.views[id] = Samples.shown()
+    host.views[id] = Samples.shown(rev: 3)
+    await reader.follow(1)
+    #expect(reader.model.view.rev == 3 && reader.model.freshness == .fresh)
+  }
+
+  /// The host says which one is the newest, so the reason is right also where the view cannot be read.
+  @Test func aConflictIsSaidAlsoWhenTheNewOneCannotBeRead() async throws {
+    host.views[id] = Samples.shown()
+    await reader.follow(1)
+    host.views[id] = nil
+    host.refusal = DaemonError.refused(
+      ErrorBody(
+        code: .conflict, message: "rev 2", retryable: false, details: ["rev": .integer(2)]))
+    reader.take(ask())
+    try await settle("said") { stage.problem != nil }
+    #expect(stage.problem == Words.refusal(.conflict))
+    #expect(reader.model.view.rev == 1 && reader.model.freshness == .old(.cannotReach))
+  }
+
   @Test func aTapOnAnOldRevisionShowsTheNewOne() async throws {
     host.views[id] = Samples.shown()
     await reader.follow(1)

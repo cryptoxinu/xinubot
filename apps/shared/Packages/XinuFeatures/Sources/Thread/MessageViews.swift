@@ -32,13 +32,13 @@ struct OwnerBubble: View {
 struct AttachmentView: View {
   let file: AttachmentBlock
   let stage: Stage
-  @State private var image: Image?
+  @State private var drawn = DrawnFile()
 
   private var shown: ShownFile { ShownFile(file) }
 
   var body: some View {
     Group {
-      if let image, !shown.isLost {
+      if let image = drawn.image(of: shown) {
         image.resizable().scaledToFit().frame(maxHeight: Size.picture)
           .clipped(to: .bubble)
           .accessibilityLabel(Text("Picture: \(file.name)"))
@@ -46,12 +46,9 @@ struct AttachmentView: View {
         FileView(file: shown, stage: stage)
       }
     }
-    // It comes only over a verified link, so it is asked for again when there is one.
-    .task(id: "\(file.blob) \(stage.host.link.isLive) \(shown.isLost)") {
-      guard shown.isPicture, !shown.isLost, image == nil,
-        let data = try? await stage.host.blob(file.blob)
-      else { return }
-      image = await Compat.picture(data, longest: Int(Size.column) * 3)
+    .draws(shown, from: stage, into: $drawn) {
+      guard shown.isPicture, let data = try? await stage.host.blob(file.blob) else { return nil }
+      return await Compat.picture(data, longest: Int(Size.column) * 3)
     }
   }
 }

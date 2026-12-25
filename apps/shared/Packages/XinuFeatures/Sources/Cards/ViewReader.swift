@@ -75,9 +75,10 @@ final class ViewReader {
     await task.value
   }
 
+  /// Always the newest one: this device may not have heard of it yet, and an old one would stand there as fresh.
   private func fetch() async {
     do {
-      let answer = try await stage.host.view(id, rev: wanted, in: card.threadId)
+      let answer = try await stage.host.view(id, rev: nil, in: card.threadId)
       missing = nil
       model.said = nil
       if shown == 0 {
@@ -168,8 +169,11 @@ final class ViewReader {
     } catch DaemonError.refused(let body) where body.code == .conflict {
       // The view changed under the finger. The new one is shown, and nothing was asked. Where it is still the same one
       // it was refused for another reason, and what did not happen is not said.
+      if let newest = body.details?["rev"]?.double.flatMap(Int.init(exactly:)) {
+        wanted = max(wanted, newest)
+      }
       await load(again: true)
-      stage.problem = Words.refusal(shown > act.rev ? .conflict : .unknown(""))
+      stage.problem = Words.refusal(max(shown, wanted) > act.rev ? .conflict : .unknown(""))
     } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
   }
 

@@ -17,8 +17,8 @@ public protocol StageHost: AnyObject {
   func blob(_ sha: Sha256) async throws -> Data
   /// A view as it was read last, without asking the daemon.
   func keptView(_ id: ViewId) async -> KeptView?
-  /// Reads a view and keeps it.
-  func view(_ id: ViewId, rev: Int, in thread: ThreadId) async throws -> ViewAnswer
+  /// Reads a view and keeps it: the revision that is named, or the newest.
+  func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
   func keep(state: JSONObject, of view: ViewId) async
   /// The newest revision that the daemon told of, now and at every change.
   func revisions(of view: ViewId) -> AsyncStream<Int?>

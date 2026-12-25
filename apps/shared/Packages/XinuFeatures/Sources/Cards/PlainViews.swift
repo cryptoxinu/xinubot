@@ -30,7 +30,11 @@ enum PlainViews {
     return KitView(
       id: "vw_" + card.drop { $0 != "_" }.dropFirst(), rev: 1,
       title: title.allSatisfy(\.isWhitespace) ? Words.kind(kind) : title, aside: aside,
-      lead: first, blocks: blocks, actions: actions)
+      lead: first,
+      // A bot can send a table without a column. Its page would be blank.
+      blocks: blocks.isEmpty
+        ? [.text(ProseBlock(id: first, text: words("Nothing in it")))] : blocks,
+      actions: actions)
   }
 
   private static func open(_ words: LocalizedStringResource) -> Action {

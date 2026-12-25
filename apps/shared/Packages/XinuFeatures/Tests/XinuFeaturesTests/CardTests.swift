@@ -105,6 +105,72 @@ import XinuSync
     #expect(ShownFile(FileCard(blob: blob, name: "plan.pdf", lost: true)).isLost)
   }
 
+  #if os(macOS)
+    /// The bot sends the file anew and the card stays where it is: the old picture may not stand over the new name.
+    @Test func aChangedFileIsDrawnAnew() async throws {
+      let host = HarnessHost()
+      let stage = Stage(host: host, catalog: Catalog(registrations))
+      func file(_ name: String, _ colour: CGColor) throws -> AttachmentBlock {
+        let blob = String(repeating: name, count: 64)
+        host.blobs[blob] = try Self.png(colour)
+        return AttachmentBlock(
+          blob: blob, name: "plan.png", mediaType: "image/png", size: 9)
+      }
+      let red = try file("a", CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+      let blue = try file("b", CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+      let view = NSHostingView(rootView: AttachmentView(file: red, stage: stage))
+      let window = NSWindow(
+        contentRect: NSRect(x: -9000, y: -9000, width: 300, height: 300),
+        styleMask: [.borderless], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.contentView = view
+      window.orderFrontRegardless()
+      defer { window.close() }
+      func middle() throws -> NSColor? {
+        view.layoutSubtreeIfNeeded()
+        let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: picture)
+        return picture.colorAt(x: picture.pixelsWide / 2, y: picture.pixelsHigh / 2)?
+          .usingColorSpace(.sRGB)
+      }
+      try await eventually("the first is drawn") {
+        try (middle()?.redComponent ?? 0) > 0.8
+          && (middle()?.blueComponent ?? 1) < 0.3
+      }
+      view.rootView = AttachmentView(file: blue, stage: stage)
+      try await eventually("the second is drawn") {
+        try (middle()?.blueComponent ?? 0) > 0.8
+          && (middle()?.redComponent ?? 1) < 0.3
+      }
+    }
+
+    private static func png(_ colour: CGColor) throws -> Data {
+      let side = 200
+      let context = try #require(
+        CGContext(
+          data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+          space: CGColorSpace(name: CGColorSpace.sRGB)!,
+          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+      context.setFillColor(colour)
+      context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+      let image = try #require(context.makeImage())
+      return try #require(
+        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+    }
+  #endif
+
+  /// Neither a file that takes the place of another nor one that was lost shows what was drawn before.
+  @Test func whatWasDrawnIsOfItsFileAlone() {
+    func file(_ name: String, isLost: Bool = false) -> ShownFile {
+      var file = ShownFile(name: "plan.pdf", blob: String(repeating: name, count: 64))
+      file.isLost = isLost
+      return file
+    }
+    let drawn = DrawnFile(blob: file("a").blob, image: Image(systemName: "doc"))
+    #expect(drawn.image(of: file("a")) != nil)
+    #expect(drawn.image(of: file("b")) == nil && drawn.image(of: file("a", isLost: true)) == nil)
+  }
+
   @Test func aSignatureNeedsALiveLink() {
     var status = CardStatus()
     status.link = .noInternet

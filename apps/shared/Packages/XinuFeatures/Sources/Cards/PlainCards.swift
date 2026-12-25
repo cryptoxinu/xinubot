@@ -21,15 +21,18 @@ public enum TextModule: CardModule {
   @ViewBuilder
   public static func row(_ model: String, _ context: CardContext) -> some View {
     if model.allSatisfy(\.isWhitespace) {
-      Text("Nothing in it").foregroundStyle(Tint.text2)
+      nothing
     } else {
       MarkdownView(model, limit: blocksInThread, more: context.open)
     }
   }
 
+  @ViewBuilder
   public static func detail(_ model: String, _ context: CardContext) -> some View {
-    MarkdownView(model)
+    if model.allSatisfy(\.isWhitespace) { nothing } else { MarkdownView(model) }
   }
+
+  private static var nothing: some View { Text("Nothing in it").foregroundStyle(Tint.text2) }
 }
 
 public enum TableModule: CardModule {

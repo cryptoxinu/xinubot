@@ -31,22 +31,20 @@ public enum FileModule: CardModule {
 struct FileView: View {
   let file: ShownFile
   let stage: Stage
-  @State private var page: Image?
+  @State private var drawn = DrawnFile()
   @Environment(\.displayScale) private var displayScale
 
   var body: some View {
     Group {
-      if let page, !file.isLost {
+      if let page = drawn.image(of: file) {
         PagePreview(page: page) { FileRow(file: file, stage: stage) }
       } else {
         FileRow(file: file, stage: stage).padding(Space.card)
           .frame(maxWidth: .infinity, alignment: .leading).ground(.card)
       }
     }
-    // It comes only over a verified link, so it is asked for again when there is one.
-    .task(id: "\(file.blob) \(stage.host.link.isLive) \(file.isLost)") {
-      guard page == nil, !file.isLost else { return }
-      page = await FirstPage.draw(file, stage: stage, scale: displayScale)
+    .draws(file, from: stage, into: $drawn) {
+      await FirstPage.draw(file, stage: stage, scale: displayScale)
     }
   }
 }

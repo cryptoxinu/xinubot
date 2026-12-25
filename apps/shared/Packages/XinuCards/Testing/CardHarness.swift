@@ -107,7 +107,9 @@
       if CGFloat(image.width) > width + 1 {
         problems.append("\(fixture.name) (\(look.name)): \(image.width) wide")
       }
-      if image.height < 20 { problems.append("\(fixture.name) (\(look.name)): empty") }
+      if image.height < 20 || isOneColour(image) {
+        problems.append("\(fixture.name) (\(look.name)): empty")
+      }
       // Only the engine makes an approval, and its row points to the sheet with the app's own mark.
       if fixture.card.kind != CardKind.approval.rawValue, hasSealColour(image) {
         problems.append("\(fixture.name) (\(look.name)): uses the colour of the signing sheet")
@@ -143,6 +145,24 @@
         pixels[middle + 3] == 255
       else { return nil }
       return context.makeImage()
+    }
+
+    /// The canvas and nothing on it, however high. A row at the edge may be clear, so what is not opaque does not count.
+    static func isOneColour(_ image: CGImage) -> Bool {
+      guard let data = image.dataProvider?.data as Data? else { return true }
+      return data.withUnsafeBytes { raw in
+        var first: UInt32?
+        for y in 0..<image.height {
+          for x in 0..<image.width {
+            let pixel = raw.loadUnaligned(
+              fromByteOffset: y * image.bytesPerRow + x * 4, as: UInt32.self)
+            guard pixel >> 24 == 255 else { continue }
+            if let first, first != pixel { return false }
+            first = pixel
+          }
+        }
+        return true
+      }
     }
 
     /// Bot text must not be able to look like the sheet, so its colour may not appear anywhere on a card.
@@ -203,7 +223,15 @@
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
     public var failure: (any Error)?
-    public var views: [ViewId: KitView] = [:]
+    /// The newest revision of each. Those before it can be read by their number, as from the daemon.
+    public var views: [ViewId: KitView] = [:] {
+      didSet {
+        for view in oldValue.values where views[view.id]?.rev != view.rev {
+          older[view.id, default: [:]][view.rev] = view
+        }
+      }
+    }
+    private var older: [ViewId: [Int: KitView]] = [:]
     public var kept: [ViewId: KeptView] = [:]
     public var changed: ViewLastChange?
     /// What the daemon says to a tap, or why it takes none.
@@ -235,10 +263,14 @@
 
     public func keptView(_ id: ViewId) async -> KeptView? { kept[id] }
 
-    public func view(_ id: ViewId, rev: Int, in thread: ThreadId) async throws -> ViewAnswer {
+    public func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer {
       reads += 1
       if let failure { throw failure }
-      guard let view = views[id] else { throw TransportError.hostSilent }
+      guard let newest = views[id] else { throw TransportError.hostSilent }
+      guard let view = rev == nil || rev == newest.rev ? newest : rev.flatMap({ older[id]?[$0] })
+      else {
+        throw DaemonError.refused(ErrorBody(code: .notFound, message: "none", retryable: false))
+      }
       return ViewAnswer(view: view, cardId: "crd_01JZ0000000000000000000001", changed: changed)
     }
 
