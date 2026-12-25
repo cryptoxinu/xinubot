@@ -74,6 +74,10 @@ export function partsOfKey(key: string): { server: string; tool: string | null }
   return server === undefined ? null : { server, tool: tool ?? null };
 }
 
+/** Whether a bot with this list of tools has the server, or one tool of it. Null: it has no list, and so all of them. */
+export const mayUse = (tools: readonly string[] | null, server: string): boolean =>
+  tools === null || tools.some((x) => x === '*' || x === keyOf(server) || x.startsWith(`${keyOf(server)}:`));
+
 export function serverOf(a: Account): Server | null {
   const { server, definition, digest } = a.config;
   if (a.kind !== KIND || typeof server !== 'string' || typeof definition !== 'object') return null;

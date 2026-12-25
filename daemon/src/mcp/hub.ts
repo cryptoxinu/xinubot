@@ -43,6 +43,7 @@ import {
   openTool,
   serverById,
   signedServer,
+  mayUse,
   signedTool,
 } from './rows.ts';
 import type { SignedNow } from './settings.ts';
@@ -147,9 +148,7 @@ export class McpHub implements DeferredSource, HubPart {
         return allServers(r, space).flatMap((s) => {
           const signed = signedServer(r, s.server);
           const isOn = signed !== null && s.account.state !== 'removing' && isInForce(r, s);
-          const key = keyOf(s.server);
-          const mayUse = list === null || list.some((x) => x === '*' || x === key || x.startsWith(`${key}:`));
-          if (!isOn || !mayUse || s.toolsBinding === undefined) return [];
+          if (!isOn || !mayUse(list, s.server) || s.toolsBinding === undefined) return [];
           return [{ name: plainWords(s.label, 40), summary: signed.localSummary }];
         });
       }),

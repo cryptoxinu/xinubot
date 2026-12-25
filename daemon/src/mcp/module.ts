@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { registerConnectionSource, registerGuide } from '../connections/registry.ts';
 import { XinuError } from '../errors.ts';
+import type { Reader } from '../engine/rows.ts';
 import type { DaemonModule } from '../host.ts';
 import { registerSubjectRule } from '../policy/index.ts';
 import { promptPart } from '../prompt/parts.ts';
@@ -86,7 +87,8 @@ export function mcpModule(o: McpOptions): DaemonModule {
       });
       const lists = new Lists({ store, clock, clean });
       const changes = () => h.port('policyChanges');
-      const sheets = new Sheets({ clock, changes, bots: (r) => h.port('botList').list(r as never) });
+      const bots = (r: Reader) => h.port('botList').list(r as never);
+      const sheets = new Sheets({ clock, changes, bots });
       const connections = () => h.port('connections');
       const calls = new McpCalls({
         ...{ clock, store, audit, connections, reach, lists, clean, newId: () => randomUUID().slice(0, 8) },
@@ -113,7 +115,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
       });
       registerGuide(OWN_APP);
       registerGuide(OWN_APP_SECRET);
-      registerSettings({ after: (t, servers, deviceId) => made.signed(t, servers, deviceId) });
+      registerSettings({ bots, after: (t, servers, deviceId) => made.signed(t, servers, deviceId) });
       registerSubjectRule('mcp:*', '*', 'mcp', ({ account }) =>
         typeof account === 'string' ? [{ kind: 'account', account }] : [],
       );

@@ -34,7 +34,7 @@ import XinuSync
     #expect(texts[0].parts[0].before == nil)
     #expect(
       texts[0].parts[0].lines.map(ConnectorWords.fact).map { [$0.name, $0.value] } == [
-        ["Address", "https://a.example.com/mcp"], ["Sign-in", "none"],
+        ["For", "primary"], ["Address", "https://a.example.com/mcp"], ["Sign-in", "none"],
       ])
     // An arrow in the words of the vendor begins nothing new.
     let old = try #require(ToolRule(texts[2].parts[1].before))
@@ -72,11 +72,11 @@ import XinuSync
   @Test func longLinesAndFieldsOfANewerDaemonStandInFull() throws {
     let command = "node index.js " + String(repeating: "--with something ", count: 60)
     var rule = DemoRule.local("mcp:tasks")
-    rule.lines[0] = "Runs on this Mac: \(command)"
+    rule.lines[1] = "Runs on this Mac: \(command)"
     let odd = "It holds hidden characters: U+200B (1)."
     let change = DemoRule.change("prp_9", [rule], notes: [odd])
     let text = try #require(ChangeText(change, digest: change.diffDigest))
-    #expect(ConnectorWords.fact(text.parts[0].lines[0]).value == command)
+    #expect(ConnectorWords.fact(text.parts[0].lines[1]).value == command)
     #expect(text.notes == [odd])
     guard case .object(var value) = rule.item.value else { return }
     value["reaches"] = .string("the moon")

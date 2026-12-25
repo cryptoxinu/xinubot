@@ -44,7 +44,7 @@
         .object([
           "digest": .string(digest), "enabled": .bool(true),
           "localSummary": .string(String(thing.dropFirst("mcp:".count))),
-        ]), ["Address: \(address)", "Sign-in: none"])
+        ]), ["For: Poppy", "Address: \(address)", "Sign-in: none"])
     }
 
     /// A server that runs on the Mac of the bots, with a long command line.
@@ -55,6 +55,7 @@
           "digest": .string(digest), "enabled": .bool(true), "localSummary": .string("tasks"),
         ]),
         [
+          "For: Poppy",
           "Runs on this Mac: node servers/tasks/dist/index.js --store store/tasks.json --listen stdio --limit 200 --language en --workspace personal --verbose",
           "Copied from: Tools/servers/tasks", "Network: none",
           "Gets these secrets of its own: TASKS_TOKEN",

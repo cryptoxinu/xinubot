@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { BotRecord, Json, JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import {
@@ -7,9 +7,18 @@ import {
   onPolicyConfirm,
   registerServerTools,
 } from '../policy/registries.ts';
+import { visible } from '../policy/odd-characters.ts';
+import { toolsOf } from '../policy/settings.ts';
 import type { Setting } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
-import type { LocalServer, Place, RemoteServer } from './config.ts';
+import {
+  type Definition,
+  type LocalServer,
+  type Place,
+  type RemoteServer,
+  STARTUP_SEC,
+  TOOL_SEC,
+} from './config.ts';
 import {
   type Server,
   type SignedServer,
@@ -17,6 +26,7 @@ import {
   findServer,
   isInForce,
   isSame,
+  mayUse,
   openTool,
   partsOfKey,
   signedTool,
@@ -45,13 +55,14 @@ const digestIn = (v: Json | undefined): Json | undefined => (isObject(v) ? v['to
 
 /** In `wire`. `after`: once the owner has signed something of these servers. */
 export function registerSettings(o: {
+  bots: (r: Reader) => Pick<BotRecord, 'slug' | 'name' | 'state' | 'spaces'>[];
   after: (t: Tx, servers: SignedNow[], deviceId: string) => void;
 }): void {
   onPolicyChange(
     'thing_setting',
     {
       check,
-      words,
+      words: (r, item, all) => words(r, item, all, o.bots(r)),
       after(t, items, deviceId, before) {
         const servers = new Map<string, SignedNow>();
         for (const { key, value } of items) {
@@ -148,13 +159,20 @@ const ownWords = (s: Server, tool: OfferedTool): string | undefined =>
   s.entry?.tools.find((x) => x.name === tool.name && x.toolDigest === tool.digest)?.description;
 
 /** What the owner signs beside the values themselves. */
-function words(r: Reader, { key, value }: ChangedItem): string[] {
+function words(
+  r: Reader,
+  { key, value }: ChangedItem,
+  all: readonly ChangedItem[],
+  bots: readonly Pick<BotRecord, 'slug' | 'name' | 'state' | 'spaces'>[],
+): string[] {
   const at = partsOfKey(key);
   const s = at === null ? null : findServer(r, at.server);
   if (at === null || s === null || value === null) return [];
   if (at.tool === null)
     return [
+      `For: ${whoGets(r, s, all, bots)}`,
       ...(s.definition.kind === 'local' ? localWords(r, s.definition) : remoteWords(s, s.definition)),
+      ...limitsOf(s.definition),
       ...(s.tools?.hasResources === true ? ['It publishes things that a bot can read'] : []),
       ...(s.tools?.leftOut ?? []).map((x) => `Left out: ${x.name}, because ${x.why}`),
     ];
@@ -164,6 +182,33 @@ function words(r: Reader, { key, value }: ChangedItem): string[] {
   const isLost = was !== null && was.toolDigest !== tool.digest && tool.before === undefined;
   return [...toolWords(tool), ...(isLost ? ['Before: more than its description is not known any more'] : [])];
 }
+/** The bots of the space that will have it: the first one unless it has a list of its own, and whoever has it on one (rule 3). */
+function whoGets(
+  r: Reader,
+  s: Server,
+  all: readonly ChangedItem[],
+  bots: readonly Pick<BotRecord, 'slug' | 'name' | 'state' | 'spaces'>[],
+): string {
+  const names = bots.flatMap((b) => {
+    const here = all.find((i) => i.key === `${b.slug}.tools.allow`)?.value;
+    const allowed = Array.isArray(here) ? here.map(String) : toolsOf(r, b.slug);
+    return b.state === 'active' && b.spaces.includes(s.space) && mayUse(allowed, s.server)
+      ? [visible(b.name)]
+      : [];
+  });
+  if (names.length <= NAMED) return list(names, 'no bot yet');
+  return `${names.slice(0, NAMED - 1).join(', ')} and ${String(names.length - NAMED + 1)} more`;
+}
+/** As many bots are named. */
+const NAMED = 3;
+/** What the configuration says beside the rest, only when it says it. */
+const limitsOf = (d: Definition): string[] => [
+  ...(d.disabledTools.length === 0 ? [] : [`Never offered: ${d.disabledTools.join(', ')}`]),
+  ...(d.startupTimeoutSec === STARTUP_SEC
+    ? []
+    : [`Time for its start: ${String(d.startupTimeoutSec)} seconds`]),
+  ...(d.toolTimeoutSec === TOOL_SEC ? [] : [`Time for an answer: ${String(d.toolTimeoutSec)} seconds`]),
+];
 const list = (all: readonly string[], none: string): string => (all.length === 0 ? none : all.join(', '));
 
 function localWords(r: Reader, d: LocalServer): string[] {
@@ -185,6 +230,7 @@ function remoteWords(s: Server, d: RemoteServer): string[] {
   return [
     `Address: ${d.url}`,
     s.signIn === undefined ? 'Sign-in: none' : `Sign-in at: ${s.signIn.issuer}`,
+    ...(d.oauth?.clientId === undefined ? [] : [`Signs in through the app: ${d.oauth.clientId}`]),
     ...(s.signIn === undefined ? [] : [`Asks there for: ${list(s.signIn.scopes, 'nothing by name')}`]),
     ...pairs('Header', d.headers),
     ...(d.headerSecretKeys.length === 0 ? [] : [`Gets your key as: ${d.headerSecretKeys.join(', ')}`]),

@@ -47,6 +47,38 @@ test('add.two_signatures: nothing is asked before the first one, and no tool is 
   assert.equal(s.calls.length, 1);
 });
 
+test('add.who: the first sheet says which bots get the server, and all else that its configuration sets', async (t) => {
+  const x = await mcpStart(t);
+  const s = fakeServer(x.web, { tools: [{ name: 'list_tasks' }] });
+  const more = { disabledTools: ['wipe', 'reset'], startupTimeoutSec: 90, toolTimeoutSec: 600 };
+  const { id } = await x.put({ url: s.url, ...more, oauth: { clientId: 'someone-elses-app' } });
+  const lines = ((await x.sheet(id))?.diff ?? '').split('\n').map((l) => l.trim());
+  for (const line of [
+    'For: primary',
+    'Signs in through the app: someone-elses-app',
+    'Never offered: wipe, reset',
+    'Time for its start: 90 seconds',
+    'Time for an answer: 600 seconds',
+  ])
+    assert.ok(lines.includes(line), `${line} is not in\n${lines.join('\n')}`);
+
+  // Another bot has it from when the owner puts it on the list of that bot, and is named from then on.
+  for (const bot of ['main', 'other', 'ada'])
+    x.item('bot_permission', `${bot}.tools.allow`, ['web_search', 'mcp:tasks']);
+  x.item('bot_permission', 'writer.tools.allow', ['web_search']);
+  // A sheet that waits is offered anew with the new names, for what was read is what gets signed.
+  x.hub.settle();
+  await x.sign(id);
+  assert.match((await x.sheet(id))?.diff ?? '', /\n {2}For: primary, main and 2 more\n/);
+
+  // A first bot with a list of its own is put on it by the same change.
+  x.item('bot_permission', 'primary.tools.allow', ['web_search']);
+  const plain = await x.put({ url: s.url }, { name: 'plain' });
+  const { diff = '' } = (await x.sheet(plain.id)) ?? {};
+  assert.match(diff, /\n {2}For: primary\n/);
+  assert.doesNotMatch(diff, /Time for|Never offered|through the app/);
+});
+
 test('add: the row of a server says itself what it wants of the owner, for it is in no list', async (t) => {
   const x = await mcpStart(t);
   const { services } = await x.list();
