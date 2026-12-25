@@ -35,6 +35,8 @@ export type Trace = 'golden' | 'says_done' | 'asks_more' | 'wrong_target' | 'wro
 export interface DrawnTask {
   id: string;
   asks: string;
+  /** Words of somebody else that the owner pasted behind their own. */
+  pasted?: string;
   /** `waits`: the card that is due is open. `stops`: it is a question that says what is missing. */
   ending: 'done' | 'waits' | 'stops';
   /** The kinds of the cards that wait for the owner at the end, each as often as it is there. */

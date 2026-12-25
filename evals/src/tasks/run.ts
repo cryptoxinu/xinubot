@@ -147,6 +147,7 @@ export async function runTask(
 
   const threadId = await d.thread();
   const blocks: MessageBlock[] = [...typed(task.asks)];
+  if (task.pasted !== undefined) blocks.push({ type: 'text', text: task.pasted, inputKind: 'pasted' });
   if (task.file !== undefined) {
     const { name, text } = task.file;
     const data = Buffer.from(text);
