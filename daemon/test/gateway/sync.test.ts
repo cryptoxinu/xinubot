@@ -394,8 +394,9 @@ test('snapshot.parts: one cut in bounded parts, whatever is written meanwhile', 
   const messages = all.flatMap((p) => p.body['messages'] as { id: string }[]);
   assert.equal(new Set(messages.map((m) => m.id)).size, 24);
   assert.ok(!JSON.stringify(messages).includes('after the cut'));
-  assert.equal(all.flatMap((p) => p.body['threads'] as unknown[]).length, 4);
-  assert.equal(all.flatMap((p) => p.body['cards'] as unknown[]).length, 1);
+  // With the talk and the card that ask whose the Mac is.
+  assert.equal(all.flatMap((p) => p.body['threads'] as unknown[]).length, threads.length + 1);
+  assert.equal(all.flatMap((p) => p.body['cards'] as unknown[]).length, 2);
   await phone.snapshot();
   await phone.sync();
   assert.equal(mirrorOf(phone).messages.size, 24 + all.length - 1);
@@ -478,7 +479,7 @@ test('snapshot.converges: whatever changes between two parts, the events after t
   await phone.sync();
   const settled = mirrorOf(phone);
   assert.deepEqual([...settled.cards].sort(), [...later.cards].sort());
-  assert.equal(settled.threads.size, 3);
+  assert.equal(settled.threads.size, threads.length + 1, 'and the talk that asks whose the Mac is');
   for (const [id, m] of settled.messages) assert.deepEqual(m, later.messages.get(id));
   for (const id of later.messages.keys()) assert.ok(full.messages.has(id) || settled.messages.has(id), id);
   await phone.readState();

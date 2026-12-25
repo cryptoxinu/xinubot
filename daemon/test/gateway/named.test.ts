@@ -55,6 +55,25 @@ test('named.composer: what a stranger typed last goes from the composer, and wha
   has(d, 'Taken out: one text that it had typed and not sent.');
 });
 
+test('named.paired: what one did that was paired at Xinu Host is named and taken back like that of any other', async (t) => {
+  const { d, other } = await withPaired(t, [], { background: true });
+  assert.equal(await d.host.need('memory'), 'ready');
+  const fact = { space: 'personal', bot: 'primary', text: 'The key lies under the third stone.' };
+  const id = (await d.phone.change('POST', '/memory/facts', fact))['id'] as string;
+  const known = (): unknown => d.rows('SELECT known_to, known_by FROM facts WHERE id = ?', id);
+  const before = known();
+  await other.change('POST', '/memory/audience', { refs: [id], to: 'all' });
+  assert.notDeepEqual(known(), before);
+  await other.change('POST', `/secrets/${NAME}`, { value: VALUE });
+  await other.change('POST', '/pause', {});
+  await notMe(d, other);
+  assert.deepEqual(known(), before);
+  has(d, `It gave another key for ${NAME}. Put yours in again.`);
+  has(d, 'It paused everything. Go on when you want.');
+  has(d, 'Known to the same bots as before: one thing.');
+  assert.deepEqual(d.rows('SELECT * FROM device_deeds'), []);
+});
+
 test('named.rest: what no code takes back is said on the card, line by line', async (t) => {
   const { d, mac, threadId } = await withStranger(t, [says('Yes.')]);
   await d.ask(threadId, 'Are you there?');

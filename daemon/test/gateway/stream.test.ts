@@ -53,6 +53,7 @@ test('stream.join_has_no_hole: what is committed during a replay arrives once', 
 test('stream.slow_client: text is dropped first, then the socket closes, and nobody else waits', async (t) => {
   const { g, phone, add } = await paired(t);
   const mac = await add('mac');
+  const asked = g.host.store.head().seq;
   const thread = g.thread();
   await phone.sync();
   await mac.sync();
@@ -88,8 +89,8 @@ test('stream.slow_client: text is dropped first, then the socket closes, and nob
   assert.ok(phone.cursor < mac.cursor);
   await phone.resume();
   await until(() => phone.cursor === mac.cursor);
-  // From the enrolment of the Mac on, of which only the phone is told.
-  const same = (d: typeof phone): unknown[] => d.applied().filter((e) => e.seq > 4);
+  // Of the enrolment of the Mac, and of the question whose it is, only the phone is told.
+  const same = (d: typeof phone): unknown[] => d.applied().filter((e) => e.seq > asked);
   assert.ok(same(phone).length > 300);
   assert.deepEqual(same(phone), same(mac));
 });
