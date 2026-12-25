@@ -414,9 +414,10 @@ export function setPolicy(x: EngineTest, key: string, value: unknown): void {
   x.tx((t) => signed(t, { kind: 'thing_setting', key, value: value as Json, at: 0 }));
 }
 /** A policy item in force as the owner confirmed it: their signature on exactly this. A limit is signed by itself. */
+/** `version`: of a thing that was signed before, more than that one had; else it is not the newer one. */
 export function signed(
   t: Tx,
-  item: { kind: string; key: string; value: Json; at: number },
+  item: { kind: string; key: string; value: Json; at: number; version?: number },
   by: Signer = ownerOf(t),
 ): void {
   const { kind, key, value, at } = item;

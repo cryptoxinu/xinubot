@@ -65,7 +65,7 @@ test('the started daemon: a task that crosses waits for the signature, a questio
     for (const e of entries) {
       const value = { ...(JSON.parse(String(e['value'])) as JsonObject) };
       value['dataClasses'] = ['public', 'personal', 'work'];
-      signed(tx, { kind: 'provider_entry', key: String(e['key']), value, at: Date.now() });
+      signed(tx, { kind: 'provider_entry', key: String(e['key']), value, at: Date.now(), version: 1 });
     }
     putBot(d.host, tx, {
       ...{ slug: 'ada', spaces: ['personal', 'work'], soul: 'Ada compares offers.\n', at: Date.now() },
