@@ -17,6 +17,8 @@ import type { ScriptedDevice } from './scripted-client.ts';
 export function automationApp(phone: ScriptedDevice) {
   const path = (a: { bot?: string; slug: string }, act = ''): string =>
     `/automations/${a.bot ?? 'primary'}/${a.slug}${act}`;
+  // Each signature is an operation of its own, as in the app. A repeat sends the same body again.
+  let signed = 0;
   const app = {
     list: async () => (await phone.call('GET', '/automations')) as unknown as AutomationsAnswer,
     all: async () => (await app.list()).automations,
@@ -27,7 +29,7 @@ export function automationApp(phone: ScriptedDevice) {
       return (await phone.change('PUT', path(a), body)) as unknown as AutomationPutAnswer;
     },
     signed: (items: AutomationRef[], purpose: 'enable' | 'restore' = 'enable'): JsonObject => ({
-      clientOpId: `${purpose}-${sha256Hex(JSON.stringify(items)).slice(0, 32)}`,
+      clientOpId: `${purpose}-${sha256Hex(JSON.stringify([++signed, items])).slice(0, 32)}`,
       authority: phone.own({
         kind: 'automation',
         items: items as unknown as Json,
