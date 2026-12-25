@@ -83,6 +83,14 @@ public struct HelperState: Codable, Sendable, Equatable {
   public var pendingRevocations: Set<String>?
   /// The epoch of the last restore whose report the owner has read.
   public var acceptedRestore: Int?
+  /// What a restore that is under way took the place of, so that it can be given up.
+  public var aside: Aside?
+  public struct Aside: Codable, Sendable, Equatable {
+    var devices: [String: Device]
+    var keys: [String: ApprovalKey]
+    var switches: Set<String>
+    var pendingRevocations: Set<String>?
+  }
 
   public init() {}
 

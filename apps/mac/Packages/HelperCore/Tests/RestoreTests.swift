@@ -8,7 +8,8 @@ import Testing
 @Suite("restore-host") struct RestoreHostTests {
   private let host: TestHost
   private let bundle = KeyBundle(
-    ageIdentity: "canary-age", macKey: "canary-mac", fingerprint: "ab12")
+    ageIdentity: "canary-age", macKey: "canary-mac", fingerprint: "ab12", vaultPoint: "point",
+    exportPub: "age1export")
   init() throws { host = try TestHost() }
 
   private var names: [String] { host.vault.items.withLock { $0.keys.sorted() } }
@@ -22,7 +23,7 @@ import Testing
       try host.vault.write(name, Data("x".utf8))
     }
     #expect(host.service.knowsDevices)
-    #expect(try host.service.prepareRestore(bundle, vaultPoint: "point") == 8)
+    #expect(try host.service.prepareRestore(bundle) == 8)
     let now = host.state.now
     #expect(now.devices[phone.id]?.revoked == true)
     #expect(now.keys[phone.approveId]?.state == .retired)
@@ -30,19 +31,64 @@ import Testing
     #expect(now.switches.contains("backup"))
     // The epoch is not that of the restore before the owner has read what it changed.
     #expect(now.epoch == 7)
-    #expect(names == ["backup.key", "provider.a", "vault.acc1", "vault.recovery_pub"])
-    #expect(try host.service.prepareRestore(bundle, vaultPoint: "point") == 8)
+    #expect(
+      names.filter { !$0.hasPrefix("aside.") }
+        == ["backup.key", "provider.a", "vault.acc1", "vault.recovery_pub"])
     #expect(try host.ownPub != old)
+    // The daemon has no name for what lies aside.
+    for name in names where name.hasPrefix("aside.") { #expect(SecretName(name) == nil) }
+  }
+
+  /// BR-3: given up, this Mac is what it was, to the last item.
+  @Test func givenUpItIsTheMacFromBefore() async throws {
+    let phone = TestDevice("1")
+    try host.add(phone)
+    let earlier = KeyBundle(
+      ageIdentity: "a", macKey: "b", fingerprint: "c", vaultPoint: "earlier")
+    try host.secrets.keepBackupKey(earlier)
+    for name in ["provider.a", "connector.a", "mcp.a", "hook.a"] {
+      try host.vault.write(name, Data(name.utf8))
+    }
+    let (own, items, state) = (try host.ownPub, host.vault.items.withLock { $0 }, host.state.now)
+    _ = try host.service.prepareRestore(bundle)
+    #expect(try host.secrets.backupKey() == bundle)
+    try host.vault.write("hook.new", Data("of the restored one".utf8))
+    try host.service.undoRestore()
+    #expect(host.vault.items.withLock { $0 } == items)
+    #expect(try host.ownPub == own)
+    #expect(host.state.now == state)
+    // Twice does nothing more.
+    try host.service.undoRestore()
+    #expect(host.state.now == state)
+  }
+
+  /// BR-19: the vault never holds the key of one paper beside the point of another.
+  @Test func aKeyIsKeptWholeOrNotAtAll() throws {
+    try host.secrets.keepBackupKey(bundle)
+    let items = host.vault.items.withLock { $0 }
+    let next = KeyBundle(ageIdentity: "x", macKey: "y", fingerprint: "z", vaultPoint: "next")
+    host.vault.refuses.withLock { $0 = "vault.recovery_pub" }
+    #expect(throws: (any Error).self) { try host.secrets.keepBackupKey(next) }
+    #expect(host.vault.items.withLock { $0 } == items)
+    // A crash between the two is mended at the next start.
+    host.vault.refuses.withLock { $0 = nil }
+    try host.vault.write("backup.key", JSONEncoder().encode(next))
+    try host.service.tidyKeys()
+    #expect(try host.vault.read("vault.recovery_pub") == Data("next".utf8))
   }
 
   @Test func theReportIsAcceptedByTheOwnerAlone() async throws {
     try host.add(TestDevice("1"))
+    _ = try host.service.prepareRestore(bundle)
+    #expect(names.contains { $0.hasPrefix("aside.") })
     host.prompts.says { false }
     #expect(try await !host.service.acceptRestore(epoch: 9))
     #expect(host.state.now.epoch == 7 && !host.service.hasAccepted(epoch: 9))
     host.prompts.says { true }
     #expect(try await host.service.acceptRestore(epoch: 9))
     #expect(host.state.now.epoch == 9 && host.service.hasAccepted(epoch: 9))
+    // What lay aside for a way back goes with the word.
+    #expect(host.state.now.aside == nil && !names.contains { $0.hasPrefix("aside.") })
     #expect(host.prompts.asked.withLock { $0.count } == 2)
     // An older report asks nobody.
     #expect(await lateCode { try await host.service.acceptRestore(epoch: 8) } == .staleEpoch)
@@ -54,7 +100,7 @@ import Testing
     let secrets = host.secrets
     #expect(try secrets.backupKey() == nil)
     #expect(code { try secrets.put("backup.key", .string("x")) } == .policyBlocked)
-    try secrets.keepBackupKey(bundle, vaultPoint: "point")
+    try secrets.keepBackupKey(bundle)
     #expect(try secrets.backupKey() == bundle)
     #expect(code { try secrets.put("backup.key", .string("x")) } == .policyBlocked)
     #expect(try secrets.backupKey() == bundle)

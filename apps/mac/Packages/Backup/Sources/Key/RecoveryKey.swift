@@ -46,8 +46,12 @@ public struct RecoveryKey: Sendable, Equatable {
 
   static func plain(_ typed: String) -> String {
     let swaps: [Character: Character] = ["O": "0", "I": "1", "L": "1"]
+    let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+    let isCode = typed.hasPrefix(codePrefix.uppercased())
     return String(
-      typed.uppercased().filter { !$0.isWhitespace && $0 != "-" }.map { swaps[$0] ?? $0 })
+      typed.dropFirst(isCode ? codePrefix.count : 0).filter { !$0.isWhitespace && $0 != "-" }.map {
+        swaps[$0] ?? $0
+      })
   }
 
   private var check: String {
@@ -61,27 +65,29 @@ public struct RecoveryKey: Sendable, Equatable {
     return stride(from: 0, to: text.count, by: 4).map { String(text[$0..<$0 + 4]) }
   }
   public var text: String { groups.joined(separator: "-") }
+  /// For the picture. The camera of a phone offers to search the web for a plain text, and does not for this.
+  var code: String { Self.codePrefix + text }
+  private static let codePrefix = "xinu-recovery:"
 
   /// What the host keeps of it.
-  public struct Derived: Sendable, Equatable {
-    public let bundle: KeyBundle
-    /// The public half of the pair that opens the vault when no device is left (R-315).
-    public let vaultPoint: String
+  public func derive() throws -> KeyBundle {
+    let secret = part("xinu-backup/age/v1")
+    let recipient = try Self.recipient(secret)
+    let vault = try P256.KeyAgreement.PrivateKey(rawRepresentation: part("vault-recovery-v1"))
+    return KeyBundle(
+      ageIdentity: Bech32.encode("age-secret-key-", secret).uppercased(),
+      macKey: base64url(part("xinu-backup/mac/v1")),
+      fingerprint: String(sha256Hex(recipient).prefix(16)),
+      vaultPoint: base64url(vault.publicKey.x963Representation),
+      exportPub: try Self.recipient(part("xinu-export/recovery/v1")))
   }
 
-  public func derive() throws -> Derived {
-    let secret = part("xinu-backup/age/v1")
-    let recipient = Bech32.encode(
+  /// The public half in the form of the program `age`.
+  private static func recipient(_ secret: Data) throws -> String {
+    Bech32.encode(
       "age",
       try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: secret)
         .publicKey.rawRepresentation)
-    let vault = try P256.KeyAgreement.PrivateKey(rawRepresentation: part("vault-recovery-v1"))
-    return Derived(
-      bundle: KeyBundle(
-        ageIdentity: Bech32.encode("age-secret-key-", secret).uppercased(),
-        macKey: base64url(part("xinu-backup/mac/v1")),
-        fingerprint: String(sha256Hex(recipient).prefix(16))),
-      vaultPoint: base64url(vault.publicKey.x963Representation))
   }
 
   private func part(_ info: String) -> Data {

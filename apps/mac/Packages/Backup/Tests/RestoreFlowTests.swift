@@ -21,19 +21,31 @@ private let older = "20261223T033000Z-e7-s1100"
     flow = RestoreFlow(bench.parts)
   }
 
-  private func ready(_ sets: [String] = [older, newest]) throws {
+  private func ready(_ sets: [String] = [older, newest]) async throws {
     try bench.backups(key, sets)
-    flow.open(bench.disk)
+    await flow.open(bench.disk)
     flow.key.typed = key.text
     flow.isOldHostGone = true
   }
   private var journal: RestoreJournal? {
     if case .underWay(let journal) = bench.parts.files.look() { journal } else { nil }
   }
+  private var stop: RestoreFlow.Stop? {
+    if case .stopped(let stop) = flow.stage { stop } else { nil }
+  }
+  private var isWorking: Bool {
+    if case .underWay(let title, _) = flow.stage {
+      title == "Bringing Xinu Bot back"
+    } else {
+      false
+    }
+  }
+  /// As the daemon notes it before it ends.
   private func fails(_ error: String, step: String = "begun") throws {
     var one = try #require(journal)
     (one.error, one.step) = (error, step)
     try bench.parts.files.write(one)
+    bench.control.falls(RestoreTrouble.sentence(error))
   }
   private func database(_ rows: String) throws {
     var handle: OpaquePointer?
@@ -53,24 +65,26 @@ private let older = "20261223T033000Z-e7-s1100"
       state.devices["dev_a"] = .init(name: "a", kind: "phone", signPub: "p")
       state.keys["key_a"] = .init(deviceId: "dev_a", pub: "p", state: .active, way: .host)
     }
-    try ready()
+    try await ready()
     let files = bench.parts.files
     let seen = FakeSeen()
     bench.control.onStart.withLock { $0 = { seen.look = files.look() } }
     await flow.begin()
 
     #expect(flow.fault == nil)
-    #expect(flow.stage == .underWay(stopped: nil))
+    #expect(isWorking)
     let written = try #require(journal)
     #expect(seen.look == .underWay(written), "it was there before the start")
     #expect([written.kind, written.set, written.step] == ["restore", newest, "begun"])
     #expect(written.minEpoch == 42)
-    #expect(bench.vault.names == ["backup.key", "provider.d", "push.apns", "vault.recovery_pub"])
-    #expect(try bench.service.secrets.backupKey() == key.derive().bundle)
+    #expect(
+      bench.vault.names.filter { !$0.hasPrefix("aside.") }
+        == ["backup.key", "provider.d", "push.apns", "vault.recovery_pub"])
+    #expect(try bench.service.secrets.backupKey() == key.derive())
     #expect(bench.state.now.devices["dev_a"]?.revoked == true)
     #expect(bench.state.now.keys["key_a"]?.state == .retired)
     #expect(bench.service.switches.isOn("backup"))
-    #expect(bench.place.load()?.folder()?.lastPathComponent == "disk")
+    #expect(try bench.place.load()?.folder()?.lastPathComponent == "disk")
     #expect(bench.owner.asked.withLock { $0 } == [.restore(SetName(newest)!.at)])
     let attributes = try FileManager.default.attributesOfItem(
       atPath: bench.data.appending(path: "restore/journal.json").path)
@@ -79,9 +93,9 @@ private let older = "20261223T033000Z-e7-s1100"
   }
 
   @Test func theKeyIsInNoFile() async throws {
-    try ready()
+    try await ready()
     await flow.begin()
-    let bundle = try key.derive().bundle
+    let bundle = try key.derive()
     for file in bench.scratch.files() {
       let text = String(
         decoding: try Data(contentsOf: bench.scratch.root.appending(path: file)), as: UTF8.self)
@@ -97,7 +111,7 @@ private let older = "20261223T033000Z-e7-s1100"
   }
 
   @Test func nothingChangesWhenSomethingDoesNotHold() async throws {
-    try ready()
+    try await ready()
     let untouched = { @MainActor (why: String) in
       #expect(journal == nil, "\(why)")
       #expect(bench.vault.names.isEmpty, "\(why)")
@@ -135,7 +149,7 @@ private let older = "20261223T033000Z-e7-s1100"
 
   /// One question after the other, and a wrong key is said before the next one.
   @Test func theKeyIsAskedBeforeTheOldMac() async throws {
-    try ready()
+    try await ready()
     flow.key.typed = RecoveryKey.make().text
     flow.goOn()
     #expect(!flow.asksForOldHost && flow.fault == "This is the key of another backup.")
@@ -150,29 +164,39 @@ private let older = "20261223T033000Z-e7-s1100"
     await flow.begin()
     #expect(journal != nil && !flow.asksForOldHost && flow.key.typed.isEmpty)
     await flow.look()
-    #expect(flow.stage == .underWay(stopped: nil, doing: "Reading the backup."))
+    #expect(
+      flow.stage
+        == .underWay(
+          title: "Bringing Xinu Bot back",
+          line:
+            "Reading the backup. It goes on by itself, also after a restart. Leave the disk connected."
+        ))
   }
 
   @Test func aClockThatIsBehindIsFound() async throws {
-    try ready(["20990101T000000Z-e7-s1"])
+    try await ready(["20990101T000000Z-e7-s1"])
     await flow.begin()
     #expect(flow.fault?.contains("clock") == true)
     #expect(journal == nil)
   }
 
-  @Test func aFolderWithoutAWholeBackupIsRefused() throws {
+  @Test func aFolderWithoutAWholeBackupIsRefused() async throws {
     let refused = { @MainActor in
-      flow.open(bench.disk)
+      await flow.open(bench.disk)
       return flow.stage == .none ? flow.fault : nil
     }
-    #expect(refused() == "This folder holds no backup.")
+    #expect(await refused() == "This folder holds no backup.")
     try bench.backups(key, [])
     try bench.scratch.write("disk/sets/\(newest)/db.age", "sealed")
-    #expect(refused() == "This folder holds no whole backup.")
+    #expect(await refused() == "This folder holds no whole backup.")
+    // BR-5: a disk that cannot be read is not called empty.
+    let unreadable = sentence(PlaceFault.unreadable)
+    try await bench.scratch.closed("disk/sets") { #expect(await refused() == unreadable) }
     try bench.backups(key, [newest], version: 2)
-    #expect(refused() == "This backup is from a newer Xinu Bot.")
+    #expect(
+      await refused() == "This backup is from a newer Xinu Bot. Update Xinu Host first.")
     try bench.scratch.write("disk/format.json", "{")
-    #expect(refused() == "This backup cannot be read.")
+    #expect(await refused() == "The first file of this backup is damaged.")
   }
 
   private let note = "home/bots/a.md"
@@ -182,46 +206,90 @@ private let older = "20261223T033000Z-e7-s1100"
     try database("")
     try bench.scratch.write("data/\(note)", "as it comes")
     try bench.scratch.write("data/logs/a.log", "stays")
-    try ready()
+    try await ready()
     await flow.begin()
     #expect(flow.fault == nil)
-    #expect(bench.scratch.files("data") == ["logs/a.log", "restore/journal.json"])
+    #expect(
+      bench.scratch.files("data") == ["logs/a.log", "restore/aside.json", "restore/journal.json"])
+    #expect(bench.parts.aside.before == nil, "there is nothing to go back to")
   }
 
-  @Test func dataOfAnOwnerIsNeverTouched() async throws {
+  /// BR-2: data in use is put aside whole, and only after its owner has read that.
+  @Test func dataOfAnOwnerIsNeverOverwritten() async throws {
     try database("INSERT INTO devices VALUES ('dev_a');")
     try bench.scratch.write("data/\(note)", "mine")
     let before = bench.scratch.files("data")
-    try ready()
+    try await ready()
+    #expect(!flow.replaces, "nobody could know it while the daemon ran")
     await flow.begin()
-    #expect(flow.fault == "This Mac already holds an Xinu Bot.")
-    #expect(bench.scratch.files("data") == before)
+    #expect(flow.fault == nil && flow.replaces && !flow.isOldHostGone)
+    guard case .choose = flow.stage else { return #expect(Bool(false)) }
+    #expect(bench.scratch.files("data") == before && journal == nil)
     #expect(bench.vault.names.isEmpty)
     #expect(bench.control.now.withLock { $0.isRunning })
 
-    // In doubt it is somebody's: a database that cannot be read, and files without one.
+    flow.isOldHostGone = true
+    await flow.begin()
+    #expect(isWorking && journal != nil)
+    let aside = bench.scratch.files("data/restore/aside")
+      .map { $0.split(separator: "/").dropFirst().joined(separator: "/") }
+    #expect(aside == before)
+    #expect(!bench.scratch.files("data").contains(note))
+    #expect(bench.owner.asked.withLock { $0.count } == 2, "each time")
+  }
+
+  /// In doubt it is somebody's: a database that cannot be read, and files without one.
+  @Test func whatCannotBeReadIsInUse() throws {
+    try bench.scratch.write("data/\(note)", "mine")
     try Data("no database".utf8).write(to: bench.data.appending(path: "xinu.db"))
     #expect(DataFolder(url: bench.data).state() == .used)
     try FileManager.default.removeItem(at: bench.data.appending(path: "xinu.db"))
     #expect(DataFolder(url: bench.data).state() == .used)
   }
 
+  /// BR-2: the data is damaged and the backup lies beside it. The key is on this Mac, so no paper is needed.
+  @Test func onTheSameMacTheKeyIsNotAskedFor() async throws {
+    try bench.service.secrets.keepBackupKey(key.derive())
+    try database("INSERT INTO devices VALUES ('dev_a');")
+    try bench.backups(key, [newest])
+    await flow.open(bench.disk)
+    guard case .choose(let found) = flow.stage else { return #expect(Bool(false)) }
+    #expect(flow.hasKey(for: found) && flow.replaces)
+    flow.goOn()
+    #expect(flow.asksForOldHost && flow.fault == nil)
+    flow.isOldHostGone = true
+    await flow.begin()
+    #expect(isWorking)
+    #expect(try bench.service.secrets.backupKey() == key.derive())
+    // The paper of another backup is asked for.
+    let other = RecoveryKey.make()
+    _ = try bench.scratch.folder("other")
+    try bench.backups(other, [newest], in: "other")
+    #expect(
+      try !flow.hasKey(for: FoundBackups(in: bench.scratch.folder("other"), data: bench.data)))
+  }
+
   @Test func anErrorStaysOnTheScreenWithWhatToDo() async throws {
-    try ready()
+    try await ready()
     await flow.begin()
     try fails("destination_missing")
-    bench.control.now.withLock { $0.isRunning = false }
     #expect(bench.parts.files.reasonToStay() != nil, "nothing starts it again by itself")
     await flow.look()
-    #expect(flow.stage == .underWay(stopped: "The disk with the backup is not connected."))
-    #expect(flow.olderSet() == nil, "another backup would not help")
+    await flow.lookForOlder()
+    #expect(stop?.line == "The disk with the backup is not connected.")
+    #expect(stop?.older == nil, "another one on the same disk would not help")
+    #expect(stop?.mayMove == true && stop?.mayLeave == true)
     let starts = bench.control.now.withLock { $0.starts }
     await flow.tryAgain()
+    #expect(isWorking)
     #expect(bench.control.now.withLock { $0.starts } == starts + 1)
 
     try fails("set_damaged")
-    let next = try #require(flow.olderSet())
-    #expect(next.text == older)
+    await flow.look()
+    await flow.lookForOlder()
+    #expect(stop?.older?.text == older)
+    await flow.look()
+    let next = try #require(stop?.older, "it stays while the disk is asked again")
     let first = try #require(journal)
     await flow.take(older: next)
     let second = try #require(journal)
@@ -230,28 +298,118 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect(second.minEpoch == first.minEpoch)
 
     try fails("set_damaged")
-    #expect(flow.olderSet() == nil, "there is none before it")
+    await flow.look()
+    await flow.lookForOlder()
+    #expect(stop != nil && stop?.older == nil, "there is none before it")
+  }
+
+  /// BR-6: the journal has no reason, and the daemon was given up.
+  @Test func aDaemonThatWasGivenUpIsSaid() async throws {
+    try await ready()
+    await flow.begin()
+    await flow.look()
+    #expect(isWorking)
+    bench.control.falls("Xinu Bot stopped at the step store.")
+    await flow.look()
+    #expect(stop?.line == "Xinu Bot stopped at the step store.")
+    #expect(stop?.mayMove == true && stop?.mayLeave == true)
+    await flow.tryAgain()
+    await flow.look()
+    #expect(isWorking)
+  }
+
+  /// BR-3: the first disk has died, and its owner has a copy of it.
+  @Test func itGoesOnFromAnotherFolder() async throws {
+    try await ready()
+    await flow.begin()
+    let first = try #require(journal)
+    try fails("destination_missing")
+    try FileManager.default.removeItem(at: bench.disk)
+    await flow.look()
+    let copy = try bench.scratch.folder("copy")
+    try bench.backups(.make(), [newest], in: "copy")
+    await flow.move(to: copy)
+    #expect(flow.fault == "This is the key of another backup.")
+    #expect(try bench.place.load()?.folder() == nil && journal?.error != nil)
+
+    try bench.backups(key, [older, newest], in: "copy")
+    bench.owner.agrees.withLock { $0 = false }
+    await flow.move(to: copy)
+    #expect(journal?.error != nil)
+    bench.owner.agrees.withLock { $0 = true }
+    await flow.move(to: copy)
+    #expect(flow.fault == nil && isWorking)
+    #expect(try bench.place.load()?.folder()?.lastPathComponent == "copy")
+    let now = try #require(journal)
+    #expect([now.set, now.step] == [newest, "begun"] && now.error == nil)
+    #expect(now.minEpoch == first.minEpoch)
+  }
+
+  /// BR-3: the page says what comes back, and it takes the owner's hand.
+  @Test func givingUpGoesBackToWhatWasHere() async throws {
+    try database("INSERT INTO devices VALUES ('dev_a');")
+    try bench.scratch.write("data/\(note)", "mine")
+    let before = bench.scratch.files("data")
+    try await ready()
+    await flow.begin()
+    flow.isOldHostGone = true
+    await flow.begin()
+    try fails("copy_damaged", step: "placed")
+    try bench.scratch.write("data/xinu.db", "restored")
+    await flow.look()
+    let shown = try #require(stop)
+    #expect(shown.before == bench.clock.now() && shown.mayLeave && !shown.mayMove)
+    flow.asksToLeave = true
+    bench.owner.agrees.withLock { $0 = false }
+    await flow.giveUp()
+    #expect(journal != nil && flow.asksToLeave)
+    bench.owner.agrees.withLock { $0 = true }
+    await flow.giveUp()
+    #expect(flow.stage == .none && flow.fault == nil && !flow.asksToLeave)
+    #expect(bench.owner.asked.withLock { $0.last } == .giveUpRestore)
+    #expect(bench.scratch.files("data") == before)
+    #expect(bench.vault.names.isEmpty && bench.place.load() == nil)
+    #expect(bench.control.now.withLock { $0.isRunning })
+  }
+
+  /// BR-10: the way back of an update has the same journal, no disk and nothing to give up.
+  @Test func theWayBackOfAnUpdateIsNoRestoreOfABackup() async throws {
+    var back = RestoreJournal(set: newest, minEpoch: 1, startedAt: 1)
+    back.kind = "rollback"
+    try bench.parts.files.write(back)
+    await flow.look()
+    #expect(
+      flow.stage
+        == .underWay(
+          title: "Going back to the version before",
+          line: "It goes on by itself, also after a restart."))
+    try fails("copy_damaged")
+    await flow.look()
+    #expect(stop?.title == "Going back to the version before has stopped")
+    #expect(stop?.mayMove == false && stop?.mayLeave == false)
   }
 
   /// Rule 23: the word is for the files that were shown, and for nothing else.
   @Test func itGoesOnWithoutTheFilesThatTheOwnerSaw() async throws {
-    try ready()
+    try await ready()
     await flow.begin()
-    try fails("set_damaged")
-    #expect(flow.lostFiles().isEmpty)
     let (a, b) = (String(repeating: "a", count: 64), String(repeating: "b", count: 64))
     let lost = { (sha: String, more: String) in
       #"{"sha256":"\#(sha)","kind":"picture","at":1798083000000,"thread":"th_1",\#(more)}"#
     }
+    try fails("set_damaged")
+    await flow.look()
+    #expect(stop?.files.isEmpty == true)
     try bench.scratch.write(
       "data/restore/staging/lost.json",
       "[\(lost(a, #""talk":"Holiday","name":"a.png""#)),\(lost(b, #""talk":null,"name":null"#))]")
     try fails("files_lost")
     await flow.look()
-    let files = flow.lostFiles()
+    let files = try #require(stop?.files)
     #expect(files.map(\.title) == ["a.png", "A picture"])
     #expect(files[0].line.hasPrefix("Holiday · "))
-    #expect(flow.olderSet()?.text == older, "an older backup may have it")
+    await flow.lookForOlder()
+    #expect(stop?.older?.text == older, "an older backup may have it")
 
     let before = try #require(journal)
     let starts = bench.control.now.withLock { $0.starts }
@@ -274,19 +432,45 @@ private let older = "20261223T033000Z-e7-s1100"
     try fails("files_lost")
     await flow.goOn(without: [files[1]])
     #expect(journal?.without == [a, b])
-    #expect(flow.stage == .underWay(stopped: nil))
+    #expect(isWorking)
+  }
+
+  /// BR-5: the disk would not give them just now. The page says so, and never that they are damaged.
+  @Test func filesThatCannotBeReadAreNotCalledDamaged() async throws {
+    try await ready()
+    await flow.begin()
+    try bench.scratch.write(
+      "data/restore/staging/lost.json",
+      #"[{"sha256":"\#(String(repeating: "a", count: 64))","kind":"file","at":1798083000000,"talk":null,"name":"a.pdf","unread":true}]"#
+    )
+    try fails("files_unread")
+    await flow.look()
+    #expect(stop?.files.map(\.unread) == [true])
+    #expect(stop?.line == "Some files in this backup cannot be read right now.")
+    for reason in ["destination_unreadable", "destination_silent", "files_unread"] {
+      #expect(!RestoreTrouble.sentence(reason).contains("damaged"))
+    }
+    // The owner may still go on without them.
+    await flow.goOn(without: try #require(stop?.files))
+    #expect(journal?.without?.count == 1 && journal?.error == nil)
   }
 
   @Test func onceFilesAreInTheirPlaceNoOtherSetIsTaken() async throws {
-    try ready()
+    try await ready()
     await flow.begin()
-    for step in ["placed", "committed", "replayed"] {
+    for step in ["placed", "committed"] {
       try fails("set_damaged", step: step)
-      #expect(flow.olderSet() == nil, "\(step)")
+      await flow.look()
+      await flow.lookForOlder()
+      #expect(stop != nil && stop?.older == nil && stop?.mayMove == false, "\(step)")
+      let before = journal
+      await flow.move(to: bench.disk)
+      #expect(journal == before, "\(step)")
     }
     try Data("{".utf8).write(to: bench.data.appending(path: "restore/journal.json"))
     await flow.look()
-    #expect(flow.stage == .underWay(stopped: RestoreTrouble.sentence("journal_damaged")))
+    #expect(stop?.line == RestoreTrouble.sentence("journal_damaged"))
+    #expect(stop?.mayMove == false && stop?.mayLeave == true)
     #expect(bench.parts.files.reasonToStay() != nil)
   }
 

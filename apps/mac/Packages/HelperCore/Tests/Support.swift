@@ -16,6 +16,8 @@ func repoFile(_ path: String) throws -> Data {
 final class MemoryVault: SecretVault {
   let items = Mutex<[String: Data]>([:])
   let isLocked = Mutex(false)
+  /// The name that it does not write.
+  let refuses = Mutex<String?>(nil)
   private func open() throws {
     if isLocked.withLock({ $0 }) { throw HelperFailure(.hostLocked, "not unlocked yet") }
   }
@@ -25,6 +27,7 @@ final class MemoryVault: SecretVault {
   }
   func write(_ name: String, _ value: Data) throws {
     try open()
+    if refuses.withLock({ $0 }) == name { throw HelperFailure(.toolFailed, "not written") }
     items.withLock { $0[name] = value }
   }
   func delete(_ name: String) throws {

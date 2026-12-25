@@ -11,6 +11,8 @@ public final class BackupModel {
     case checking
     /// No place was chosen, or no key was made.
     case start
+    /// A folder was chosen, and the owner reads what that means.
+    case confirm(Choice)
     /// The key is on the screen, this once.
     case write(RecoveryKey)
     /// Three groups of it, typed back from paper.
@@ -30,7 +32,14 @@ public final class BackupModel {
   private(set) var status: BackupStatus?
   private(set) var isPresent = true
   private(set) var goesWithThisMac = false
-  private(set) var losses: [LossItem] = []
+  /// The disk is there and does not do what it should.
+  private(set) var diskFault: String?
+  /// Why the daemon does not run and will not by itself.
+  private(set) var stillness: String?
+  /// Nil while the daemon does not answer: then nobody knows what is on it.
+  private(set) var losses: [LossItem]? = []
+  /// What restores have put aside.
+  private(set) var kept: [Aside.Kept] = []
   var fault: String?
   /// What was typed for each of the groups that were asked.
   var answers = Array(repeating: "", count: BackupModel.asked)
@@ -50,24 +59,35 @@ public final class BackupModel {
     drill = KeyForm(clock: parts.clock)
   }
 
-  /// A new Mac offers it. One that was used refuses it by its data, whatever is shown.
-  var mayRestore: Bool { stage == .start && !parts.service.knowsDevices }
   /// Before the owner has read what a restore changed, the menu leads here and not to "Resume".
   public private(set) var isAsking = false
+  /// Whether the menu may lack something that `lookAtRestore` would tell it.
+  public var owesLook: Bool { isAsking || !restore.knowsReport }
 
-  public func look() async {
+  /// For the menu: no disk but that of the data is asked.
+  public func lookAtRestore() async {
     await restore.look()
     isAsking = if case .report = restore.stage { true } else { false }
+  }
+
+  func look() async {
+    await lookAtRestore()
+    await restore.lookForOlder()
+    kept = parts.aside.kept()
     place = parts.memory.load()
     let key = try? parts.service.secrets.backupKey()
     guard let place, let key else {
       if stage == .checking || stage == .kept { stage = .start }
+      stillness = await parts.control.standsStill()
       return
     }
     if stage == .checking || stage == .start { stage = .kept }
-    let (folder, data) = (place.folder(), parts.data)
-    let there = await Task.detached { FolderPlace(root: folder, data: data).stat() }.value
-    (isPresent, goesWithThisMac) = (there.present, there.sameVolumeAsData)
+    await lookAtStatus(place, key)
+    await lookAtDisk(place)
+  }
+
+  private func lookAtStatus(_ place: BackupPlace, _ key: KeyBundle) async {
+    stillness = await parts.control.standsStill()
     guard let daemon = try? parts.control.daemon() else {
       status = nil
       return
@@ -75,37 +95,90 @@ public final class BackupModel {
     status = try? await daemon.call(.daemonBackupStatus, Nothing())
     if let since = drillSince, let status, status.state != "running" {
       drillSince = nil
-      if (status.lastDrillAt ?? 0) <= since { fault = "The backup did not open as it was written." }
+      if (status.lastDrillAt ?? 0) <= since {
+        fault = status.testReason ?? "The test was stopped before its end. Try your key again."
+      }
     }
     // The daemon was away when the place was chosen.
     if status?.state == "not_configured" { try? await tell(daemon, place, key) }
   }
 
+  private func lookAtDisk(_ place: BackupPlace) async {
+    let data = parts.data
+    do {
+      let there = try await parts.disk.glance {
+        try FolderPlace(root: place.folder(), data: data).stat()
+      }
+      (isPresent, goesWithThisMac, diskFault) = (there.present, there.sameVolumeAsData, nil)
+    } catch is CancellationError {
+    } catch { diskFault = sentence(error) }
+  }
+
   func lookAtLosses() async {
     guard let daemon = try? parts.control.daemon(),
       let list: LossList = try? await daemon.call(.daemonLossList, Nothing())
-    else { return }
+    else {
+      losses = nil
+      return
+    }
     losses = list.items
   }
 
   // -- The first time, and another place
 
-  /// A new key only where none is, or when the paper is lost: the one on paper goes on opening what was sealed with it.
+  /// A folder that was looked at, and what follows when the owner says yes.
+  struct Choice: Equatable {
+    let root: URL
+    let name: String
+    /// The key on paper goes on opening what was sealed with it.
+    let isNewKey: Bool
+    /// Where the backups went until now, and where the old ones stay.
+    let before: String?
+  }
+
+  /// A new key only where none is, or when the paper is lost. Nothing changes here.
   func choose(_ folder: URL, isPaperLost: Bool = false) async {
     fault = nil
     do {
-      let root = try BackupPlace.root(in: folder)
-      let there = try BackupFormat(in: root)
+      let there = try await parts.disk.ask {
+        let root = try BackupPlace.root(in: folder)
+        return (
+          root: root, format: try BackupFormat(in: root), name: try BackupPlace.label(of: root)
+        )
+      }
       let own = isPaperLost ? nil : try parts.service.secrets.backupKey()
-      if isPaperLost, there != nil {
-        throw HelperFailure(.conflict, "a new key needs a folder without backups")
+      if let format = there.format, format.fingerprint != own?.fingerprint {
+        throw HelperFailure(
+          .conflict,
+          isPaperLost
+            ? "a new key needs a folder without backups"
+            : "this folder holds backups under another key. To bring them back, choose “Restore from a Backup…”"
+        )
       }
-      if let there, there.fingerprint != own?.fingerprint {
-        throw HelperFailure(.conflict, "this folder holds the backups of another Xinu Bot")
-      }
-      chosen = root
-      if let own { return try await keep(own) }
-      show(.make())
+      if stage == .tryKey { drill.clear() }
+      stage = .confirm(
+        Choice(
+          root: there.root, name: there.name, isNewKey: own == nil,
+          before: parts.memory.load()?.label))
+    } catch { fault = sentence(error) }
+  }
+  func leaveChoice() {
+    guard case .confirm = stage else { return }
+    (fault, stage) = (nil, place == nil ? .start : .kept)
+  }
+
+  /// R-546: each time, as whoever holds the folder and the key holds all that is in the backups.
+  func confirmChoice() async {
+    guard case .confirm(let choice) = stage else { return }
+    fault = nil
+    do {
+      guard
+        try await parts.service.confirm(.backUp(to: choice.name, newKey: choice.isNewKey)),
+        stage == .confirm(choice)
+      else { return }
+      chosen = choice.root
+      if choice.isNewKey { return show(.make()) }
+      if let own = try parts.service.secrets.backupKey() { try await keep(own) }
     } catch { fault = sentence(error) }
   }
 
@@ -115,7 +188,7 @@ public final class BackupModel {
     ending?.cancel()
     ending = Task { [weak self] in
       guard (try? await clock.sleep(seconds: Self.shownFor)) != nil else { return }
-      self?.forget()
+      self?.forget(saying: true)
     }
   }
 
@@ -142,24 +215,23 @@ public final class BackupModel {
       return
     }
     do {
-      let derived = try key.derive()
-      try await keep(derived.bundle, vaultPoint: derived.vaultPoint)
+      try await keep(key.derive())
     } catch { fault = sentence(error) }
   }
 
-  private func keep(_ bundle: KeyBundle, vaultPoint: String? = nil) async throws {
+  /// The owner has said yes to this folder, and to a new key when it is one.
+  private func keep(_ bundle: KeyBundle) async throws {
     guard let chosen else { return }
-    let switches = parts.service.switches
-    if !switches.isOn("backup") {
-      guard try await switches.turnOn("backup") else { return }
+    let place = try await parts.disk.ask {
+      try FileManager.default.createDirectory(
+        at: chosen, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+      return try BackupPlace(chosen)
     }
-    try FileManager.default.createDirectory(
-      at: chosen, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-    let place = try BackupPlace(chosen)
-    if let vaultPoint {
-      try parts.service.secrets.keepBackupKey(bundle, vaultPoint: vaultPoint)
+    if try parts.service.secrets.backupKey() != bundle {
+      try parts.service.secrets.keepBackupKey(bundle)
     }
     parts.memory.save(place)
+    try parts.service.switches.turnOnBackup()
     forget()
     (self.place, stage) = (place, .kept)
     if let daemon = try? parts.control.daemon() { try await tell(daemon, place, bundle) }
@@ -175,14 +247,21 @@ public final class BackupModel {
       BackupConfigureParams(label: place.label, fingerprint: key.fingerprint))
   }
 
-  /// The window was closed, the Mac was locked, or it took too long. The next try makes another key.
-  func forget() {
+  /// The window was closed, the Mac was locked, or it took too long. The next try makes another key, and `saying` tells
+  /// that to who was writing one down.
+  func forget(saying: Bool = false) {
     ending?.cancel()
     ending = nil
     chosen = nil
     answers = Array(repeating: "", count: Self.asked)
     switch stage {
-    case .write, .typeBack: stage = place == nil ? .start : .checking
+    case .write, .typeBack:
+      stage = place == nil ? .start : .kept
+      if saying {
+        fault =
+          "That took too long, so the key was not used. Throw the paper away: the next key is another one."
+      }
+    case .confirm: leaveChoice()
     case .checking, .start, .kept, .tryKey: break
     }
     leaveKey()
@@ -191,7 +270,11 @@ public final class BackupModel {
 
   // -- The drill
 
-  var mayTryKey: Bool { drillSince == nil && isPresent && status?.sets.isEmpty == false }
+  var mayTryKey: Bool {
+    drillSince == nil && isPresent && diskFault == nil && status?.sets.isEmpty == false
+      && !isRunning
+  }
+  private var isRunning: Bool { status?.state == "running" }
   var isDrillDue: Bool { status?.drillDueAt.map { $0 <= parts.clock.millis() } ?? false }
 
   func askForKey() {
@@ -209,11 +292,13 @@ public final class BackupModel {
     fault = nil
     do {
       guard let own = try parts.service.secrets.backupKey(),
-        try drill.take(under: own.fingerprint).bundle == own
+        try drill.check(under: own.fingerprint).isOfTheKey(of: own)
       else { throw RecoveryKey.Fault.other }
       let before = status?.lastDrillAt ?? 0
       let _: Done = try await parts.control.daemon().call(
         .daemonRestoreDrill, RestoreDrillParams())
+      // Not before: 56 letters are not typed twice because a backup was under way.
+      drill.clear()
       (drillSince, stage) = (before, .kept)
     } catch { fault = sentence(error) }
     await look()
@@ -258,6 +343,25 @@ public final class BackupModel {
     await look()
   }
 
+  /// "Try Again", where the daemon has given up.
+  func startAgain() async {
+    fault = nil
+    await parts.control.start()
+    await look()
+  }
+
+  // -- What a restore has put aside
+
+  func delete(_ one: Aside.Kept) async {
+    fault = nil
+    do {
+      guard try await parts.service.confirm(.deleteAside(one.at)) else { return }
+      let aside = parts.aside
+      try await Task.detached { try aside.delete(one) }.value
+    } catch { fault = sentence(error) }
+    kept = parts.aside.kept()
+  }
+
   // -- Backups that still hold what was purged
 
   var stale: [BackupSet] { status?.sets.filter { $0.stale && !$0.kept } ?? [] }
@@ -279,6 +383,8 @@ public final class BackupModel {
 
   /// The one sentence on top.
   var headline: String {
+    if stillness != nil { return "Xinu Bot is not running" }
+    if diskFault != nil { return "The backup disk cannot be used right now" }
     guard isPresent else { return "The backup disk is not connected" }
     if drillSince != nil { return "Trying your whole backup" }
     return switch status?.state {
@@ -288,11 +394,31 @@ public final class BackupModel {
     case "destination_full": "The backup disk is full"
     case "superseded": "Another Mac has taken over"
     case "second_copy": "Another copy of this Mac backs up here"
+    case "failed" where isDataDamaged: "The data on this Mac is damaged"
     case "damaged":
       gone > 0 || toPutBack > 0 ? "Some of your files are damaged" : "The backup repairs itself"
     case "late", "failed", "destination_missing": "The last backup did not work"
     case "prune_pending": "Older backups wait to be cleared"
     default: "Your backup is being set up"
+    }
+  }
+
+  /// The backups there are good, and what they were made of is not.
+  var isDataDamaged: Bool {
+    ["copy_damaged", "home_damaged"].contains(status?.destination)
+  }
+
+  /// Why it is not well, and what to do. The daemon has a sentence for each reason of its own.
+  var reason: String? {
+    if let stillness { return stillness }
+    if let diskFault { return diskFault }
+    guard isPresent else { return "Connect it, and the next backup is made within the hour." }
+    return switch status?.state {
+    case "superseded":
+      "Xinu Bot on this Mac is paused and makes no more backups. To go on here after all, stop it on the other Mac and restore the newest backup."
+    case "second_copy": "This one has stopped, so that neither harms the backups of the other."
+    case "running", nil: nil
+    default: status?.reason
     }
   }
 

@@ -636,10 +636,22 @@ private func findings(
     host.permissions.grants.withLock { $0 = false }
     #expect(try await switches.turnOn("apple.contacts") == false)
     #expect(host.state.now.switches == ["apple.calendar"])
-    try switches.turnOff("apple.calendar")
+    #expect(try await switches.turnOff("apple.calendar"))
     #expect(host.state.now.switches.isEmpty)
     #expect(host.prompts.asked.withLock { $0.isEmpty })
     #expect(await lateCode { try await switches.turnOn("system") } == .notFound)
+  }
+
+  /// R-546: without backups the next loss is for good.
+  @Test func theBackupsAreTurnedOffByTheOwnerAlone() async throws {
+    let host = try TestHost()
+    let switches = host.service.switches
+    try switches.turnOnBackup()
+    host.prompts.says { false }
+    #expect(try await !switches.turnOff("backup") && switches.isOn("backup"))
+    host.prompts.says { true }
+    #expect(try await switches.turnOff("backup") && !switches.isOn("backup"))
+    #expect(host.prompts.asked.withLock { $0 } == [.stopBackups, .stopBackups])
   }
 
   @Test(arguments: ["cred", Switches.textGrants])

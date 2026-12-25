@@ -57,13 +57,14 @@ struct WordStyle: ButtonStyle {
   }
 }
 
-/// A question or a state, a line under it, what belongs to it, and what to do.
-struct Page<Content: View, Actions: View>: View {
+/// A question or a state, a line under it, what belongs to it, and what to do. What is seldom needed stands below.
+struct Page<Content: View, Actions: View, Rest: View>: View {
   let title: String
   var line: String?
   var fault: String?
   @ViewBuilder let content: Content
   @ViewBuilder let actions: Actions
+  @ViewBuilder let rest: Rest
 
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
@@ -75,16 +76,35 @@ struct Page<Content: View, Actions: View>: View {
       if let fault {
         Label(fault, systemImage: "exclamationmark.triangle").foregroundStyle(Ink.danger)
       }
-      HStack(spacing: 20) { actions }
+      VStack(alignment: .leading, spacing: 8) {
+        HStack(spacing: 20) { actions }
+        HStack(spacing: 20) { rest }
+      }
     }
     .font(.body)
     .foregroundStyle(Ink.ink)
     .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity, alignment: .leading)
+    // One page takes the place of another without a new window, so it says so.
+    .onChange(of: title, initial: true) { Self.say(title) }
+    .onChange(of: fault) { if let fault { Self.say(fault) } }
+  }
+
+  private static func say(_ text: String) { AccessibilityNotification.Announcement(text).post() }
+}
+
+extension Page where Rest == EmptyView {
+  init(
+    title: String, line: String? = nil, fault: String? = nil,
+    @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions
+  ) {
+    self.init(
+      title: title, line: line, fault: fault, content: content, actions: actions, rest: {})
   }
 }
 
-/// Leaves the window out of screen captures and recordings.
+/// Asks to be left out of screen captures and recordings. macOS does not promise it any more, so the page before the key
+/// asks its reader to end them.
 struct UnseenWindow: NSViewRepresentable {
   final class Marker: NSView {
     override func viewWillMove(toWindow window: NSWindow?) {

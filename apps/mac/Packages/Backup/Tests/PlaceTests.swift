@@ -1,5 +1,6 @@
 import Foundation
 import HelperCore
+import HelperTestSupport
 import Testing
 import XinuProtocol
 import XinuSigning
@@ -153,9 +154,9 @@ private let set = "20261224T033000Z-e7-s1200"
     let image = try TestDisk(in: scratch)
     defer { image.eject() }
     let place = try BackupPlace(image.volume)
-    #expect(place.folder() != nil)
-    let folder = FolderPlace(root: place.folder(), data: try scratch.folder("data"))
-    #expect(folder.stat().present)
+    #expect(try place.folder() != nil)
+    let folder = FolderPlace(root: try place.folder(), data: try scratch.folder("data"))
+    #expect(try folder.stat().present)
     let small = try scratch.write("data/small", "sealed")
     _ = try folder.put("format.json", from: small)
     let large = try scratch.write("data/large", String(repeating: "x", count: 40_000_000))
@@ -167,10 +168,179 @@ private let set = "20261224T033000Z-e7-s1200"
       }.isEmpty)
 
     image.eject()
-    #expect(place.folder() == nil)
+    #expect(try place.folder() == nil)
     #expect(failure { try folder.put("format.json", from: small) } == PlaceFault.missing)
     #expect(failure { try folder.list("") } == PlaceFault.missing)
-    #expect(!folder.stat().present)
+    #expect(try !folder.stat().present)
+  }
+}
+
+/// BR-1: "it is empty" and "I cannot read it" are two answers, as the daemon deletes what no listed set needs.
+@Suite("backup-list") struct ListTests {
+  private let other = "20261223T033000Z-e7-s1100"
+
+  private func disk() throws -> (scratch: Scratch, place: FolderPlace) {
+    let scratch = try Scratch()
+    for set in [set, other] { try scratch.write("disk/sets/\(set)/manifest.age", "sealed") }
+    for name in [blob, "format.json"] { try scratch.write("disk/\(name)", "sealed") }
+    return (
+      scratch, FolderPlace(root: try scratch.folder("disk"), data: try scratch.folder("data"))
+    )
+  }
+
+  @Test(arguments: ["disk", "disk/sets", "disk/sets/\(set)", "disk/blobs"])
+  func whatCannotBeReadIsNotEmpty(folder: String) throws {
+    let (scratch, place) = try disk()
+    #expect(try place.list("").count == 4)
+    try scratch.closed(folder) {
+      #expect(failure { try place.list("") } == PlaceFault.unreadable)
+    }
+    #expect(try place.list("").count == 4)
+  }
+
+  @Test func onlyWhatWasNeverMadeIsEmpty() throws {
+    let scratch = try Scratch()
+    let place = FolderPlace(root: try scratch.folder("disk"), data: try scratch.folder("data"))
+    for prefix in ["", "sets/", "blobs/a"] { #expect(try place.list(prefix).isEmpty) }
+  }
+
+  /// Another program, or a disk that is pulled out, takes a folder away between two of its names.
+  @Test func aFolderThatGoesHalfwayGivesNoShorterList() throws {
+    for goes in ["sets/\(other)", "blobs/\(blob.dropFirst(6))"] {
+      let (scratch, sound) = try disk()
+      var place = sound
+      place.names = { folder in
+        let names = try Files.names(in: folder, .place)
+        if names.contains(where: { goes.hasSuffix($0) }) {
+          try FileManager.default.removeItem(at: scratch.root.appending(path: "disk/\(goes)"))
+        }
+        return names
+      }
+      #expect(failure { try place.list("") } == PlaceFault.unreadable, "\(goes)")
+    }
+    let (scratch, sound) = try disk()
+    var place = sound
+    place.names = { folder in
+      let names = try Files.names(in: folder, .place)
+      if folder.lastPathComponent == "sets" {
+        try FileManager.default.removeItem(at: scratch.root.appending(path: "disk"))
+      }
+      return names
+    }
+    #expect(failure { try place.list("") } == PlaceFault.missing)
+  }
+
+  /// The hour in which the disk of this very code gave "Interrupted system call" for every folder.
+  @Test func aDiskThatOnlyInterruptsIsAnError() throws {
+    let (scratch, sound) = try disk()
+    var place = sound
+    place.names = { _ in throw FileFault(side: .place, number: EINTR) }
+    #expect(failure { try place.list("sets/") } == PlaceFault.unreadable)
+    #expect(failure { try place.list("blobs/a") } == PlaceFault.unreadable)
+    // The window and the daemon hear it before a night is lost.
+    #expect(failure { try place.stat() } == PlaceFault.unreadable)
+    #expect(scratch.files("disk").count == 4)
+  }
+
+  @Test func aSignalInTheMiddleIsTriedAgainAndNotForEver() {
+    var calls = 0
+    let fails = { (times: Int) -> () -> Int32 in
+      calls = 0
+      return {
+        calls += 1
+        errno = EINTR
+        return calls > times ? 7 : -1
+      }
+    }
+    #expect(Files.again(fails(3)) == 7 && calls == 4)
+    #expect(Files.again(fails(.max)) == -1 && calls == 21)
+    calls = 0
+    let refused = Files.again {
+      calls += 1
+      errno = EACCES
+      return -1
+    }
+    #expect(refused == -1 && calls == 1)
+  }
+
+  /// BR-5: the daemon gets the reason, so that it never calls a file damaged that only cannot be read just now.
+  @Test func theDaemonHearsWhichOfTheTwoItIs() async throws {
+    let (scratch, _) = try disk()
+    let memory = MemoryPlace()
+    memory.save(try BackupPlace(scratch.folder("disk")))
+    _ = try scratch.folder("data/backup/inbox/blobs")
+    let helper = BackupNamespace(memory: memory, data: try scratch.folder("data"))
+    let ask = { @Sendable (method: HelperMethod, params: JSONObject) -> String? in
+      do {
+        _ = try await helper.handle(method, .object(params))
+        return nil
+      } catch {
+        guard case .string(let reason) = (error as? HelperFailure)?.details?["reason"] else {
+          return "\(error)"
+        }
+        return reason
+      }
+    }
+    let get: JSONObject = ["name": .string(blob)]
+    try await scratch.closed("disk/\(blob)") {
+      #expect(await ask(.backupGet, get) == "destination_unreadable")
+    }
+    try await scratch.closed("disk/sets") {
+      #expect(await ask(.backupList, ["prefix": .string("sets/")]) == "destination_unreadable")
+    }
+    #expect(await ask(.backupGet, get) == nil)
+  }
+
+  /// BR-20: its shape may be another one, so its number is read first.
+  @Test func aFirstFileFromANewerVersionSaysSo() throws {
+    let (scratch, _) = try disk()
+    let read = { (text: String) in
+      try scratch.write("disk/format.json", text)
+      return failure { try BackupFormat(in: scratch.root.appending(path: "disk")) }
+    }
+    #expect(try read(#"{"v":2,"keys":[1]}"#)?.code == .unsupported)
+    #expect(try read(#"{"v":1}"#)?.message == "the first file of this backup is damaged")
+    #expect(try read(#"{"v":1,"fingerprint":"ab"}"#) == nil)
+    try scratch.closed("disk/format.json") {
+      let fault = failure { try BackupFormat(in: scratch.root.appending(path: "disk")) }
+      #expect(fault == PlaceFault.unreadable)
+    }
+  }
+}
+
+/// BR-7: a call of the system on a disk that hangs never comes back.
+@Suite("backup-hanging-disk") struct HangingDiskTests {
+  private let clock = TestClock()
+
+  @Test func whoAskedGoesOnWithoutIt() async throws {
+    let (disk, hangs) = (DiskLook(clock), DispatchSemaphore(value: 0))
+    async let answer = Result { try await disk.ask { hangs.wait() } }
+    await until { [clock] in clock.waits(DiskLook.patience) }
+    clock.advance(DiskLook.patience)
+    #expect(await answer.fault == PlaceFault.silent)
+    hangs.signal()
+    #expect(try await disk.ask { 7 } == 7)
+  }
+
+  /// The window looks every three seconds, and each look that hangs would hold one more thread.
+  @Test func aGlanceIsNotRepeatedWhileOneHangs() async throws {
+    let (disk, hangs) = (DiskLook(clock), DispatchSemaphore(value: 0))
+    async let first = Result { try await disk.glance { hangs.wait() } }
+    await until { [clock] in clock.waits(DiskLook.patience) }
+    #expect(await Result { try await disk.glance { 1 } }.fault == PlaceFault.silent)
+    clock.advance(DiskLook.patience)
+    #expect(await first.fault == PlaceFault.silent)
+    hangs.signal()
+    while await Result({ try await disk.glance { 1 } }).fault != nil { await Task.yield() }
+  }
+}
+
+extension Result where Failure == any Error {
+  fileprivate init(_ work: () async throws -> Success) async {
+    do { self = .success(try await work()) } catch { self = .failure(error) }
+  }
+  fileprivate var fault: HelperFailure? {
+    if case .failure(let error) = self { error as? HelperFailure } else { nil }
   }
 }
 

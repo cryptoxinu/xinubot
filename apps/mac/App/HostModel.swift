@@ -66,8 +66,8 @@ final class HostModel {
         SMAppService.agent(plistName: HostConfig.agentFile).status
       }.value
       await show(view, login)
-      // A restore has changed things that the owner reads before Xinu Bot goes on.
-      if view.state == .serving && view.status?.paused == true { await backup.look() }
+      // A restore has changed things that the owner reads before Xinu Bot goes on, or before a signature counts again.
+      if view.state == .serving, isPaused || backup.owesLook { await backup.lookAtRestore() }
     }
   }
 
@@ -109,6 +109,7 @@ final class HostModel {
     case .busy(.port): "Waiting for its port"
     case .busy: "Waiting"
     case .down: "Not running"
+    case .waitsForOwner: "The restore has stopped"
     case .notOurs: "Not started: a part does not match its signature"
     }
   }
@@ -116,7 +117,7 @@ final class HostModel {
   var reason: String? {
     switch state {
     case .busy(let what): what.short
-    case .down(let why): why
+    case .down(let why), .waitsForOwner(let why): why
     case .stopped: "What may have taken effect is listed after a start."
     case .stopIncomplete: "Something may still run. Health says what to do."
     case .silent: "Stop it if it must not go on."
@@ -127,7 +128,7 @@ final class HostModel {
   var symbol: String {
     if rows.contains(where: { $0.weight == .critical }) { return "exclamationmark.triangle.fill" }
     return switch state {
-    case .notOurs, .stopIncomplete, .silent: "exclamationmark.triangle.fill"
+    case .notOurs, .stopIncomplete, .silent, .waitsForOwner: "exclamationmark.triangle.fill"
     case .stopped: "stop.circle"
     case .serving: isPaused ? "pause.circle" : "server.rack"
     default: "circle.dotted"
@@ -158,6 +159,14 @@ final class HostModel {
     await refresh()
     if state == .stopIncomplete {
       fault = "Stop is incomplete. Something of Xinu Bot may still run. Health says what to do."
+    }
+  }
+
+  /// Off, and for the backups the daemon looks at once, so that each device says it (R-546).
+  func turnOff(_ name: String) async {
+    await attempt {
+      guard try await self.core.service.switches.turnOff(name), name == "backup" else { return }
+      let _: Done? = try? await self.core.daemon().call(.daemonBackupLook, Nothing())
     }
   }
 

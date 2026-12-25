@@ -17,8 +17,9 @@ struct OpenFile: ~Copyable {
   let side: FileFault.Side
 
   init(_ url: URL, _ flags: Int32, _ side: FileFault.Side) throws(FileFault) {
-    descriptor = open(url.path(percentEncoded: false), flags | O_CLOEXEC, 0o600)
+    let path = url.path(percentEncoded: false)
     self.side = side
+    descriptor = Files.again { open(path, flags | O_CLOEXEC, 0o600) }
     guard descriptor >= 0 else { throw FileFault(side: side, number: errno) }
   }
   deinit { if descriptor >= 0 { close(descriptor) } }
@@ -62,17 +63,22 @@ struct OpenFile: ~Copyable {
   }
 }
 
-/// What the system knows of a path. Nil when it is not there or may not be seen.
+/// What the system knows of a path.
 struct PathFacts {
   let isFile: Bool
   let isFolder: Bool
   let size: Int
   let device: dev_t
 
-  init?(_ url: URL, followsLinks: Bool = true) {
+  /// Nil only when nothing is there. What cannot be looked at is an error.
+  init?(_ url: URL, _ side: FileFault.Side, followsLinks: Bool = true) throws(FileFault) {
     var facts = stat()
     let path = url.path(percentEncoded: false)
-    guard (followsLinks ? stat(path, &facts) : lstat(path, &facts)) == 0 else { return nil }
+    let answer = Files.again { followsLinks ? stat(path, &facts) : lstat(path, &facts) }
+    guard answer == 0 else {
+      if Files.isAbsent(errno) { return nil }
+      throw FileFault(side: side, number: errno)
+    }
     isFile = facts.st_mode & S_IFMT == S_IFREG
     isFolder = facts.st_mode & S_IFMT == S_IFDIR
     (size, device) = (Int(facts.st_size), facts.st_dev)
@@ -81,6 +87,42 @@ struct PathFacts {
 
 enum Files {
   typealias Side = FileFault.Side
+
+  /// A signal in the middle of a call says nothing about the file. The bound is for a disk that never gets further.
+  static func again(_ call: () -> Int32) -> Int32 {
+    for _ in 0..<20 {
+      let answer = call()
+      if answer >= 0 || errno != EINTR { return answer }
+    }
+    return call()
+  }
+  static func isAbsent(_ number: Int32) -> Bool { [ENOENT, ENOTDIR].contains(number) }
+
+  /// All of them or an error: half a listing would pass for the whole.
+  static func names(in folder: URL, _ side: Side) throws(FileFault) -> [String] {
+    let open = try OpenFile(folder, O_RDONLY | O_DIRECTORY, side)
+    let own = dup(open.descriptor)
+    guard own >= 0, let stream = fdopendir(own) else {
+      let number = errno
+      if own >= 0 { close(own) }
+      throw FileFault(side: side, number: number)
+    }
+    defer { closedir(stream) }
+    var names: [String] = []
+    while true {
+      errno = 0
+      guard let entry = readdir(stream) else {
+        guard errno == 0 else { throw FileFault(side: side, number: errno) }
+        return names
+      }
+      let name = withUnsafePointer(to: &entry.pointee.d_name) {
+        $0.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) {
+          String(cString: $0)
+        }
+      }
+      if name != "." && name != ".." { names.append(name) }
+    }
+  }
 
   /// Our own folder can be changed by the daemon, which has fewer rights than this app. So no part of a path in it may be a
   /// link that leads this app somewhere else.

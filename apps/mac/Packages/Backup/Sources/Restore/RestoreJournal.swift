@@ -17,6 +17,8 @@ public struct RestoreJournal: Codable, Sendable, Equatable {
 
   /// Nothing is in its place yet, so another set can be taken.
   var isBeforePlacing: Bool { ["begun", "fetched", "verified"].contains(step) }
+  /// The way back of an update has the same journal and no disk.
+  var isRestore: Bool { kind == "restore" }
 }
 
 /// The files of a restore in the data folder.
@@ -30,6 +32,15 @@ public struct RestoreFiles: Sendable {
     case none
     case underWay(RestoreJournal)
     case damaged
+
+    /// Not once the daemon has served from the backup: from then on there is something here that no backup has.
+    var mayBeGivenUp: Bool {
+      switch self {
+      case .none: false
+      case .damaged: true
+      case .underWay(let journal): journal.isRestore && !journal.isPlacedAndServing
+      }
+    }
   }
 
   public func look() -> Look {
@@ -76,6 +87,8 @@ struct LostFile: Decodable, Sendable, Equatable, Identifiable {
   let at: Int
   let talk: String?
   let name: String?
+  /// The disk would not give it just now. It may well be whole.
+  var unread: Bool?
   var id: String { sha256 }
 
   var title: String { name ?? (kind == "picture" ? "A picture" : "A file") }
@@ -87,21 +100,27 @@ struct LostFile: Decodable, Sendable, Equatable, Identifiable {
 }
 
 enum RestoreTrouble {
-  static let filesLost = "files_lost"
+  /// It waits for a word on files that are damaged, or that the disk does not give just now.
+  static let ofFiles: Set = ["files_lost", "files_unread"]
 
   static func sentence(_ reason: String) -> String {
     switch reason {
     case "destination_missing": "The disk with the backup is not connected."
+    case "destination_unreadable":
+      "The disk with the backup cannot be read right now. Connect it again, or look for a question of macOS on this screen."
+    case "destination_silent":
+      "The disk with the backup does not answer. macOS may be asking for permission on this Mac's screen."
     case "destination_full", "disk_low": "This Mac has too little room for the backup."
     case "schema_newer", "format_newer":
       "This backup is from a newer Xinu Bot. Update Xinu Host first."
     case "other_key", "wrong_key", "key_damaged": "This backup is under another key."
     case "data_present": "This Mac already holds an Xinu Bot."
-    case "journal_damaged": "The notes of this restore cannot be read. Nothing was started."
+    case "journal_damaged": "The notes of this restore cannot be read, so nothing was started."
     case "host_locked": "This Mac has to be unlocked first."
     case "blob_missing", "copy_damaged", "not_as_written", "set_damaged", "file_missing":
       "This backup is damaged."
-    case filesLost: "Some files in this backup are damaged."
+    case "files_lost": "Some files in this backup are damaged."
+    case "files_unread": "Some files in this backup cannot be read right now."
     case "no_backup", "no_snapshot", "not_found": "This backup is not there any more."
     default: "The restore stopped (\(reason.replacing("_", with: " ")))."
     }
@@ -109,8 +128,8 @@ enum RestoreTrouble {
   /// Another set may do where this one does not.
   static func isOfTheSet(_ reason: String) -> Bool {
     ![
-      "destination_missing", "destination_full", "disk_low", "data_present", "host_locked",
-      "journal_damaged", "key_damaged",
+      "destination_missing", "destination_silent", "destination_full", "disk_low", "data_present",
+      "host_locked", "journal_damaged", "key_damaged",
     ].contains(reason)
   }
 }

@@ -27,7 +27,7 @@ struct RecoveryKeyView: View {
             .accessibilityElement(children: .combine)
           }
         }
-        if let code = Code.picture(key.text) {
+        if let code = Code.picture(key.code) {
           Image(decorative: code, scale: 1).interpolation(.none).resizable()
             .frame(width: 112, height: 112).padding(8).background(
               .white, in: .rect(cornerRadius: 12)
@@ -82,7 +82,7 @@ struct TryKeyView: View {
     ) {
       KeyField(label: "Recovery key", hint: "14 groups of four", text: $key.typed)
     } actions: {
-      Button("Try It") { Task { await model.tryKey() } }
+      Button("Try My Key") { Task { await model.tryKey() } }
         .buttonStyle(PillStyle())
         .disabled(!key.isComplete)
         .keyboardShortcut(.defaultAction)

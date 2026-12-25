@@ -13,6 +13,13 @@ public enum OwnerQuestion: Sendable, Equatable {
   /// The same backup without so many files, which the window names.
   case restoreWithout(files: Int, Date)
   case acceptRestore
+  /// Back to what was here before the restore.
+  case giveUpRestore
+  /// Copies go to this folder. With a new key it comes on the screen after this (R-546).
+  case backUp(to: String, newKey: Bool)
+  case stopBackups
+  /// What a restore had put aside at this moment.
+  case deleteAside(Date)
   case keepBackup(Date)
   case deleteBackup(Date)
 }

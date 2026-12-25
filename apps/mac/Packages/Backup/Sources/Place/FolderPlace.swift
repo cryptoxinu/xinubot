@@ -10,6 +10,12 @@ enum PlaceFault {
   static let full = make(.diskLow, "destination_full", "the place for backups is full")
   static let notAsWritten = make(
     .toolFailed, "not_as_written", "the place for backups does not hold what was written there")
+  static let unreadable = make(
+    .toolFailed, "destination_unreadable",
+    "the place for backups cannot be read or written right now")
+  static let silent = make(
+    .timeout, "destination_silent",
+    "this disk does not answer. macOS may be asking for permission on this Mac's screen")
   static let noFile = HelperFailure(.notFound, "the backup has no such file")
 
   private static func make(_ code: ErrorCode, _ reason: String, _ text: String) -> HelperFailure {
@@ -23,41 +29,66 @@ struct FolderPlace: Sendable {
   /// Nil while the disk is away.
   let root: URL?
   let data: URL
+  /// The names in a folder, for a test of a disk that fails in the middle.
+  var names: @Sendable (URL) throws -> [String] = { try Files.names(in: $0, .place) }
 
+  /// A disk that is away and one that cannot be read are two answers.
   private func present() throws -> URL {
-    guard let root, PathFacts(root)?.isFolder == true else { throw PlaceFault.missing }
-    return root
+    do {
+      guard let root, try PathFacts(root, .place)?.isFolder == true else {
+        throw PlaceFault.missing
+      }
+      return root
+    } catch let fault as FileFault {
+      throw [ENXIO, ENODEV].contains(fault.number) ? PlaceFault.missing : PlaceFault.unreadable
+    }
   }
 
-  func stat() -> BackupStat {
-    var facts = statfs()
-    guard let root = try? present(), statfs(root.path(percentEncoded: false), &facts) == 0 else {
+  func stat() throws -> BackupStat {
+    let root: URL
+    do { root = try present() } catch let fault as HelperFailure where fault == PlaceFault.missing {
       return BackupStat(present: false, freeBytes: .null, sameVolumeAsData: false)
+    }
+    // One that is there and opens for nobody is said now, and not at the end of a night.
+    _ = try guarded { try names(root) }
+    var facts = statfs()
+    guard Files.again({ statfs(root.path(percentEncoded: false), &facts) }) == 0 else {
+      throw PlaceFault.unreadable
     }
     return BackupStat(
       present: true, freeBytes: .value(Int(facts.f_bavail) * Int(facts.f_bsize)),
-      sameVolumeAsData: Disk.goes(root, with: data))
+      sameVolumeAsData: try guarded { try Disk.goes(root, with: data) })
   }
 
-  /// A file that is not whole yet has another name, so it is not among them.
+  /// Everything that is there or an error, as the daemon removes what no listed set needs. A file that is not whole yet
+  /// has another name, so it is not among them.
   func list(_ prefix: String) throws -> [BackupFile] {
     let root = try present()
-    var folders = [""]
-    if Self.meet("sets/", prefix) {
-      folders += Self.names(root.appending(path: "sets")).filter { SetName($0) != nil }
-        .map { "sets/\($0)/" }
+    return try guarded {
+      var folders = [""]
+      if Self.meet("sets/", prefix) {
+        folders += try inside("sets", of: root).filter { SetName($0) != nil }.map { "sets/\($0)/" }
+      }
+      var found = try folders.flatMap { folder in
+        try names(root.appending(path: folder)).map { folder + $0 }
+      }
+      if Self.meet("blobs/", prefix) {
+        found += try inside("blobs", of: root).map { "blobs/\($0)" }
+      }
+      return try found.filter { $0.hasPrefix(prefix) && StoredName.isOurs($0) }.sorted()
+        .compactMap { name in
+          let facts = try PathFacts(root.appending(path: name), .place, followsLinks: false)
+          // It was there a moment ago.
+          guard let facts else { throw FileFault(side: .place, number: ENOENT) }
+          return facts.isFile ? BackupFile(name: name, size: facts.size) : nil
+        }
     }
-    if Self.meet("blobs/", prefix) { folders.append("blobs/") }
-    return folders.flatMap { folder in
-      Self.names(root.appending(path: folder)).map { folder + $0 }
-        .filter { $0.hasPrefix(prefix) && StoredName.isOurs($0) }
-    }
-    .sorted()
-    .compactMap { name in
-      let facts = PathFacts(root.appending(path: name), followsLinks: false)
-      guard let facts, facts.isFile else { return nil }
-      return BackupFile(name: name, size: facts.size)
-    }
+  }
+  /// One of the two folders that a first backup makes. Until then it is empty.
+  private func inside(_ folder: String, of root: URL) throws -> [String] {
+    let url = root.appending(path: folder)
+    guard try PathFacts(url, .place, followsLinks: false) != nil else { return [] }
+    return try names(url)
   }
 
   func put(_ name: String, from outbox: URL) throws -> BackupStored {
@@ -133,7 +164,7 @@ struct FolderPlace: Sendable {
       case .place:
         if isFull { throw PlaceFault.full }
         _ = try present()
-        throw HelperFailure(.toolFailed, "the place for backups failed (\(fault.number))")
+        throw PlaceFault.unreadable
       }
     }
   }
@@ -142,16 +173,13 @@ struct FolderPlace: Sendable {
     Darwin.mkdir(folder.deletingLastPathComponent().path(percentEncoded: false), 0o700)
     return Darwin.mkdir(folder.path(percentEncoded: false), 0o700) == 0
   }
-  private static func names(_ folder: URL) -> [String] {
-    (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
-  }
   private static func meet(_ a: String, _ b: String) -> Bool { a.hasPrefix(b) || b.hasPrefix(a) }
 }
 
 /// Whether two folders are lost together.
 enum Disk {
-  static func goes(_ place: URL, with data: URL) -> Bool {
-    let isSame = PathFacts(place)?.device == PathFacts(data)?.device
+  static func goes(_ place: URL, with data: URL) throws(FileFault) -> Bool {
+    let isSame = try PathFacts(place, .place)?.device == PathFacts(data, .data)?.device
     // Another volume of the disk that is built into the Mac is no better than the same one.
     let values = try? place.resourceValues(forKeys: [.volumeIsInternalKey])
     return isSame || values?.volumeIsInternal == true

@@ -74,6 +74,9 @@ struct Assembly {
         files: files, data: data, address: monitor.addressForStart())
     }
     let restore = RestoreFiles(data: data)
+    let aside = Aside(data: data, service: service, memory: outside.place)
+    // What does not work now is tried again at the next start of the app.
+    try? service.tidyKeys()
     let core = HostCore(
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: RunFolder(data: data),
@@ -84,7 +87,8 @@ struct Assembly {
             path: path(bundle.bundleURL), files: files, config: config, code: code)
         }, notices: notices, labels: [config.agentLabel],
         restore: .init(
-          isUnderWay: { restore.isUnderWay }, staysDown: { restore.reasonToStay() })))
+          isUnderWay: { restore.isUnderWay }, staysDown: { restore.reasonToStay() },
+          beforeStart: { aside.reasonNotToStart() })))
     let backup = BackupModel(
       .init(
         service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
@@ -104,10 +108,10 @@ struct Assembly {
 struct CoreControl: DaemonControl {
   let core: HostCore
 
-  func stop() async -> Bool {
-    await core.supervisor.stop()
-    return await !core.supervisor.isRunning
+  func whileStopped(_ work: @escaping @Sendable () throws -> Void) async throws -> Bool {
+    try await core.supervisor.whileStopped(work)
   }
+  func standsStill() async -> String? { await core.standsStill() }
   func start() async { await core.supervisor.start() }
   func daemon() throws -> any DaemonCalling { try core.daemon() }
 }

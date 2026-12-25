@@ -8,7 +8,7 @@ import Testing
 @Suite("recovery-key") struct RecoveryKeyTests {
   struct Vectors: Decodable {
     struct Key: Decodable {
-      let name, bytes, text, fingerprint, vaultPoint: String
+      let name, bytes, text, fingerprint, vaultPoint, exportPub: String
       let identity, mac: [String]
     }
     let keys: [Key]
@@ -32,10 +32,11 @@ import Testing
       let derived = try key.derive()
       #expect(key.text == one.text, "\(one.name)")
       #expect(try RecoveryKey(typed: one.text) == key, "\(one.name)")
-      #expect(derived.bundle.ageIdentity == one.identity.joined(), "\(one.name)")
-      #expect(derived.bundle.macKey == one.mac.joined(), "\(one.name)")
-      #expect(derived.bundle.fingerprint == one.fingerprint, "\(one.name)")
+      #expect(derived.ageIdentity == one.identity.joined(), "\(one.name)")
+      #expect(derived.macKey == one.mac.joined(), "\(one.name)")
+      #expect(derived.fingerprint == one.fingerprint, "\(one.name)")
       #expect(derived.vaultPoint == one.vaultPoint, "\(one.name)")
+      #expect(derived.exportPub == one.exportPub, "\(one.name)")
     }
   }
 
@@ -44,6 +45,9 @@ import Testing
     let sloppy = key.text.lowercased().replacing("0", with: "o").replacing("1", with: "l")
       .replacing("-", with: "  ")
     #expect(try RecoveryKey(typed: "\n" + sloppy) == key)
+    // As a camera reads the picture. The words before it keep a phone from searching the web for the key (BR-13).
+    #expect(key.code == "xinu-recovery:\(key.text)")
+    #expect(try RecoveryKey(typed: " \(key.code)\n") == key)
   }
 
   @Test func eachWrongLetterIsFound() throws {
@@ -80,7 +84,7 @@ import Testing
     dump(key, to: &dumped)
     dump(derived, to: &dumped)
     dumped += "\(key) \(derived) \(String(reflecting: key)) \(String(reflecting: derived))"
-    for secret in key.groups + [derived.bundle.ageIdentity, derived.bundle.macKey, "\(key.bytes)"] {
+    for secret in key.groups + [derived.ageIdentity, derived.macKey, "\(key.bytes)"] {
       #expect(!dumped.contains(secret))
     }
   }
@@ -99,7 +103,7 @@ import Testing
     #expect(throws: RecoveryKey.Fault.other) { try form.take(under: "0123456789abcdef") }
     #expect(form.isComplete, "one letter can be mended")
     let own = try key.derive()
-    #expect(try form.take(under: own.bundle.fingerprint) == own)
+    #expect(try form.take(under: own.fingerprint) == own)
     #expect(form.typed.isEmpty)
   }
 }

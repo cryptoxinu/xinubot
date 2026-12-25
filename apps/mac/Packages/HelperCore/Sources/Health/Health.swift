@@ -35,6 +35,8 @@ public enum DaemonCondition: Sendable, Equatable {
   case stopIncomplete
   /// Why, in one sentence.
   case down(String)
+  /// Why a restore stands still. The window "Backup" has what to do.
+  case restoreWaits(String)
 }
 
 /// What texting is on this host. Spike E6 has not measured it, so the careful form is shown.
@@ -145,6 +147,8 @@ func daemonRow(_ daemon: DaemonCondition) -> HealthRow {
   case .stopped:
     return .init("daemon", "stopped", "You stopped Xinu Bot. Start it from the menu.", .notice)
   case .down(let why): return .init("daemon", "down", why, .critical)
+  case .restoreWaits(let why):
+    return .init("daemon", "restore_waits", "\(why) Backup says what to do.", .critical)
   }
 }
 

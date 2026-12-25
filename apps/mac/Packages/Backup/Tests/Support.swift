@@ -12,12 +12,37 @@ func repoFile(_ path: String) throws -> Data {
   return try Data(contentsOf: root.appending(path: path))
 }
 
+/// Ends everything at one moment: from then on nothing is written any more, as after a kill.
+final class Killer: Sendable {
+  struct Dead: Error {}
+  /// How many changes there still are. Nil: it does not kill.
+  private let left = Mutex<Int?>(nil)
+  func after(_ changes: Int?) { left.withLock { $0 = changes } }
+  var hasKilled: Bool { left.withLock { $0 == 0 } }
+  func tick() throws {
+    try left.withLock { left in
+      guard let now = left else { return }
+      guard now > 0 else { throw Dead() }
+      left = now - 1
+      if now == 1 { throw Dead() }
+    }
+  }
+}
+
 /// In place of the Keychain. No test touches the real one.
 final class MemoryVault: SecretVault {
   let items = Mutex<[String: Data]>([:])
+  let killer: Killer
+  init(_ killer: Killer = .init()) { self.killer = killer }
   func read(_ name: String) throws -> Data? { items.withLock { $0[name] } }
-  func write(_ name: String, _ value: Data) throws { items.withLock { $0[name] = value } }
-  func delete(_ name: String) throws { items.withLock { _ = $0.removeValue(forKey: name) } }
+  func write(_ name: String, _ value: Data) throws {
+    try killer.tick()
+    items.withLock { $0[name] = value }
+  }
+  func delete(_ name: String) throws {
+    try killer.tick()
+    items.withLock { _ = $0.removeValue(forKey: name) }
+  }
   func list() throws -> [StoredSecret] {
     items.withLock { $0.keys.sorted().map { StoredSecret(name: $0, changed: nil) } }
   }
@@ -25,15 +50,25 @@ final class MemoryVault: SecretVault {
 }
 
 final class MemoryStorage: StateStorage {
+  let killer: Killer
   let data = Mutex<Data?>(nil)
+  init(_ killer: Killer = .init()) { self.killer = killer }
   func load() throws -> Data? { data.withLock { $0 } }
-  func save(_ new: Data) throws { data.withLock { $0 = new } }
+  func save(_ new: Data) throws {
+    try killer.tick()
+    data.withLock { $0 = new }
+  }
 }
 
 final class MemoryPlace: PlaceMemory {
+  let killer: Killer
   let place = Mutex<BackupPlace?>(nil)
+  init(_ killer: Killer = .init()) { self.killer = killer }
   func load() -> BackupPlace? { place.withLock { $0 } }
-  func save(_ new: BackupPlace) { place.withLock { $0 = new } }
+  func save(_ new: BackupPlace?) {
+    guard (try? killer.tick()) != nil else { return }
+    place.withLock { $0 = new }
+  }
 }
 
 struct OpenMac: MacFacts {
@@ -72,6 +107,7 @@ final class FakeControl: DaemonControl, DaemonCalling {
     var isRunning = true
     var ends = true
     var starts = 0
+    var stillness: String?
     var answers: [HelperMethod: JSONValue] = [:]
     var asked: [(method: HelperMethod, params: JSONObject)] = []
   }
@@ -79,16 +115,23 @@ final class FakeControl: DaemonControl, DaemonCalling {
   /// What was there when it was started.
   let onStart = Mutex<@Sendable () -> Void>({})
 
-  func stop() async -> Bool {
-    now.withLock { now in
+  func whileStopped(_ work: @escaping @Sendable () throws -> Void) async throws -> Bool {
+    let ends = now.withLock { now in
       if now.ends { now.isRunning = false }
       return now.ends
     }
+    if ends { try work() }
+    return ends
+  }
+  func standsStill() async -> String? { now.withLock { $0.stillness } }
+  /// It was given up, or was never started.
+  func falls(_ why: String?) {
+    now.withLock { ($0.isRunning, $0.stillness) = (false, why) }
   }
   func start() async {
     onStart.withLock { $0 }()
     now.withLock {
-      $0.isRunning = true
+      ($0.isRunning, $0.stillness) = (true, nil)
       $0.starts += 1
     }
   }
@@ -142,7 +185,8 @@ final class Scratch: Sendable {
   func files(_ path: String = "") -> [String] {
     let all = FileManager.default.subpaths(atPath: root.appending(path: path).path) ?? []
     return all.filter {
-      PathFacts(root.appending(path: path).appending(path: $0), followsLinks: false)?.isFile == true
+      let one = root.appending(path: path).appending(path: $0)
+      return (try? PathFacts(one, .place, followsLinks: false))?.isFile == true
     }.sorted()
   }
 }
@@ -153,8 +197,10 @@ struct Bench {
   let scratch: Scratch
   let data: URL
   let disk: URL
-  let vault = MemoryVault()
-  let place = MemoryPlace()
+  let killer: Killer
+  let vault: MemoryVault
+  let storage: MemoryStorage
+  let place: MemoryPlace
   let owner = Owner()
   let control = FakeControl()
   let clock = TestClock()
@@ -163,10 +209,25 @@ struct Bench {
   let parts: BackupParts
 
   init() throws {
-    scratch = try Scratch()
+    let killer = Killer()
+    try self.init(
+      Scratch(), killer, MemoryVault(killer), MemoryStorage(killer), MemoryPlace(killer))
+  }
+  /// The next process, with what the one before has left.
+  func restarted() throws -> Bench {
+    killer.after(nil)
+    return try Bench(scratch, killer, vault, storage, place)
+  }
+
+  private init(
+    _ scratch: Scratch, _ killer: Killer, _ vault: MemoryVault, _ storage: MemoryStorage,
+    _ place: MemoryPlace
+  ) throws {
+    (self.scratch, self.killer) = (scratch, killer)
+    (self.vault, self.storage, self.place) = (vault, storage, place)
     data = try scratch.folder("data")
     disk = try scratch.folder("disk")
-    state = try StateBox(storage: MemoryStorage())
+    state = try StateBox(storage: storage)
     service = HelperService(
       .init(
         state: state, secrets: Secrets(vault: vault), mac: OpenMac(), sleep: NoSleepBlock(),
@@ -177,10 +238,30 @@ struct Bench {
   }
 
   /// Backups of these moments under this key.
-  func backups(_ key: RecoveryKey, _ sets: [String], version: Int = 1) throws {
-    let print = try key.derive().bundle.fingerprint
-    try scratch.write("disk/format.json", #"{"v":\#(version),"fingerprint":"\#(print)"}"#)
-    for set in sets { try scratch.write("disk/sets/\(set)/manifest.age", "sealed") }
+  func backups(
+    _ key: RecoveryKey, _ sets: [String], version: Int = 1, in disk: String = "disk"
+  ) throws {
+    let print = try key.derive().fingerprint
+    try scratch.write("\(disk)/format.json", #"{"v":\#(version),"fingerprint":"\#(print)"}"#)
+    for set in sets { try scratch.write("\(disk)/sets/\(set)/manifest.age", "sealed") }
+  }
+}
+
+extension Scratch {
+  /// As a disk answers that lets nobody read this folder.
+  func closed<T>(_ path: String, _ work: () throws -> T) throws -> T {
+    let path = root.appending(path: path).path
+    chmod(path, 0)
+    defer { chmod(path, 0o700) }
+    return try work()
+  }
+  nonisolated(nonsending) func closed<T>(
+    _ path: String, _ work: nonisolated(nonsending) () async throws -> T
+  ) async throws -> T {
+    let path = root.appending(path: path).path
+    chmod(path, 0)
+    defer { chmod(path, 0o700) }
+    return try await work()
   }
 }
 

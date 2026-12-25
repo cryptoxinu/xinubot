@@ -194,6 +194,35 @@ private func status(serving: Bool = true, paused: Bool = false) -> String {
     b.kill()
   }
 
+  /// `restore.is_no_bad_build`: an update that watches its new version (L86) never sees a stopped restore as a version that
+  /// fell, and puts no other version in place while a restore is under way.
+  @Test func aStoppedRestoreIsNoBadBuild() async throws {
+    let (why, isUnderWay) = (Mutex<String?>("The disk is not connected."), Mutex(true))
+    let b = try Bench(
+      shell("exit 1"),
+      restore: .init(
+        isUnderWay: { isUnderWay.withLock { $0 } }, staysDown: { why.withLock { $0 } }))
+    let core = b.core
+    await core.begin()
+    for await now in await core.supervisor.conditions() {
+      if case .down = now { Issue.record("it counts as a version that fell") }
+      if case .waitsForOwner = now { break }
+    }
+    let view = await core.look()
+    #expect(view.state == .waitsForOwner("The disk is not connected."))
+    #expect(view.rows.contains { $0.component == "daemon" && $0.state == "restore_waits" })
+    #expect(await core.standsStill() == "The disk is not connected.")
+    #expect(!core.mayChangeBuild)
+    // The same end without a restore is a fall, and is tried again.
+    why.withLock { $0 = nil }
+    isUnderWay.withLock { $0 = false }
+    #expect(core.mayChangeBuild)
+    await core.supervisor.start()
+    for await now in await core.supervisor.conditions() where now == .retrying { break }
+    #expect(await core.standsStill() == nil)
+    await core.end()
+  }
+
   @Test func aMissedAnswerAfterAGoodOneIsSilentAndKeepsNothingOld() async throws {
     let b = try Bench(daemon([answer(1, status()), "nothing"]))
     let (core, clock) = (b.core, b.clock)

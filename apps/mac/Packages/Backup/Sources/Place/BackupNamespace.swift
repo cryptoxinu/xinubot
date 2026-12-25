@@ -11,10 +11,13 @@ public struct BackupNamespace: NamespaceHandling {
 
   private let memory: any PlaceMemory
   private let data: URL
+  private let names: @Sendable (URL) throws -> [String]
 
   public init(memory: any PlaceMemory, data: URL) {
-    self.memory = memory
-    self.data = data
+    self.init(memory: memory, data: data) { try Files.names(in: $0, .place) }
+  }
+  init(memory: any PlaceMemory, data: URL, names: @escaping @Sendable (URL) throws -> [String]) {
+    (self.memory, self.data, self.names) = (memory, data, names)
   }
 
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -24,7 +27,7 @@ public struct BackupNamespace: NamespaceHandling {
   }
 
   private func answer(_ method: HelperMethod, _ params: JSONValue) throws -> JSONValue {
-    let place = FolderPlace(root: memory.load()?.folder(), data: data)
+    let place = FolderPlace(root: try memory.load()?.folder(), data: data, names: names)
     switch method {
     case .backupStat: return try jsonValue(place.stat())
     case .backupList:

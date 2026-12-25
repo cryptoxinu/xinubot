@@ -44,6 +44,8 @@ public enum HostCondition: Sendable, Equatable {
   case busy(HeldBy)
   /// It fell too often. "Try again" starts it.
   case down(String)
+  /// A restore stands still until its owner has said how it goes on. Nothing is wrong with this version.
+  case waitsForOwner(String)
   /// A file is not the one that was signed. Nothing starts it.
   case notOurs
 }
@@ -72,6 +74,8 @@ public actor Supervisor {
     public var isRecorded: @Sendable () -> Bool
     /// Why the daemon is not started again after an end, when only the owner can go on from there.
     public var staysDown: @Sendable () -> String?
+    /// Ends what was cut in the middle of the data folder. Why nothing may start, when that did not work.
+    public var beforeStart: @Sendable () -> String?
     public var run: RunFolder
     public var table: any ProcessTable
     public var clock: any HostClock
@@ -82,7 +86,8 @@ public actor Supervisor {
       askToEnd: @escaping @Sendable () async -> Void,
       notify: @escaping @Sendable (String, String) async -> Void,
       isRecorded: @escaping @Sendable () -> Bool,
-      staysDown: @escaping @Sendable () -> String? = { nil }, run: RunFolder,
+      staysDown: @escaping @Sendable () -> String? = { nil },
+      beforeStart: @escaping @Sendable () -> String? = { nil }, run: RunFolder,
       table: any ProcessTable, clock: any HostClock
     ) {
       self.isOurs = isOurs
@@ -92,6 +97,7 @@ public actor Supervisor {
       self.notify = notify
       self.isRecorded = isRecorded
       self.staysDown = staysDown
+      self.beforeStart = beforeStart
       self.run = run
       self.table = table
       self.clock = clock
@@ -156,6 +162,15 @@ public actor Supervisor {
     condition = .stopped
   }
 
+  /// Ends the daemon and does this while nothing can start it: both run on this actor, and `work` does not wait. False
+  /// when the daemon lives on. Then nothing was done.
+  public func whileStopped(_ work: @Sendable () throws -> Void) async throws -> Bool {
+    await stop()
+    guard loop == nil, daemon == nil else { return false }
+    try work()
+    return true
+  }
+
   private func supervise() async {
     while !isEnding && !Task.isCancelled && !parts.run.isStopped {
       condition = .starting
@@ -165,15 +180,12 @@ public actor Supervisor {
           "security", "A part of Xinu Bot does not match its signature. It was not started.")
         return
       }
+      if let why = parts.beforeStart() { return await wait(why) }
       let now = parts.clock.now()
       starts = starts.filter { now.timeIntervalSince($0) < Self.window } + [now]
       let ended = await runOnce()
       if isEnding { return }
-      if let why = parts.staysDown() {
-        condition = .down(why)
-        await parts.notify("daemon_down", why)
-        return
-      }
+      if let why = parts.staysDown() { return await wait(why) }
       if case .ended(let exit) = ended, exit.code == Self.busy {
         // Not a fall: nothing is wrong with the daemon.
         starts.removeLast()
@@ -193,6 +205,11 @@ public actor Supervisor {
       let pause = Double(1 << max(0, starts.count - 1))
       guard (try? await parts.clock.sleep(seconds: pause)) != nil else { return }
     }
+  }
+
+  private func wait(_ why: String) async {
+    condition = .waitsForOwner(why)
+    await parts.notify("daemon_down", why)
   }
 
   private enum Run {
