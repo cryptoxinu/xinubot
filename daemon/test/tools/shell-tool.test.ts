@@ -6,7 +6,12 @@ import type { JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { textAt } from '../../src/tools/files/parts.ts';
 import { readJson } from '../../src/tools/stored.ts';
-import type { Called } from '../../src/tools/types.ts';
+import { NeverBegun } from '../../src/tools/limits.ts';
+import type { FileParts } from '../../src/tools/files/parts.ts';
+import { shellParser } from '../../src/tools/shell/parse.ts';
+import type { SandboxRunner } from '../../src/tools/shell/runner.ts';
+import { shellTool } from '../../src/tools/shell/tool.ts';
+import type { Called, ToolContext } from '../../src/tools/types.ts';
 import { type CoreTools, below, coreTools, refusedWith, said, words } from '../support/core-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
@@ -385,4 +390,36 @@ test('disk_low: nothing is written on a full disk, and reading goes on', ON_MAC,
   refusedWith(await write(x, w, 'b.txt', 'b'), 'disk_low', /./);
   refusedWith(await run(x, w, 'touch c'), 'disk_low', /./);
   assert.equal(below(await run(x, w, 'cat a.txt')), 'a');
+});
+
+test('shell: a stop before the command starts keeps it from starting', async (t) => {
+  const parts: FileParts[] = [];
+  const x = await coreTools(t, { wire: (h) => h.extend('fileParts', (p) => parts.push(p)) });
+  const w = await x.p.atWork();
+  const parser = await shellParser();
+  let started = 0;
+  const sandbox: SandboxRunner = {
+    available: () => Promise.resolve(true),
+    run: () => {
+      started += 1;
+      return Promise.reject(new Error('it started'));
+    },
+    serve: () => Promise.reject(new Error('no server is started here')),
+    isAlive: () => false,
+  };
+  const tool = shellTool({
+    ...{ ...(parts[0] ?? assert.fail()), sandbox, parser: () => parser, developer: null, atWork: new Set() },
+    ...{ redactor: () => x.p.port('redactor'), data: x.p.f.dir.root, onAlive: () => undefined },
+  });
+  const { signal } = new AbortController();
+  const ctx = (stopping: AbortSignal): ToolContext => ({
+    ...{ runId: w.run.id, stepId: 'stp_none', threadId: w.run.threadId, bot: w.run.bot },
+    ...{ space: w.run.space, attended: true, clock: x.p.clock, blobs: x.p.port('blobs') },
+    ...{ signal, stopping, progress: () => undefined, cards: {} as ToolContext['cards'] },
+  });
+  const go = (stopping: AbortSignal) => tool.run('run', { command: 'echo one > one.txt' }, ctx(stopping));
+  await assert.rejects(go(AbortSignal.abort()), NeverBegun);
+  assert.equal(started, 0);
+  await assert.rejects(go(signal), /it started/);
+  assert.equal(started, 1, 'without a stop it does');
 });

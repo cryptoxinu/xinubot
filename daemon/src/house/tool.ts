@@ -8,6 +8,7 @@ import { saidIn } from '../runtime/history.ts';
 import { messageParts } from '../runtime/input.ts';
 import type { Store } from '../store/index.ts';
 import { taintIn } from '../policy/card-words.ts';
+import { requireGoing } from '../tools/limits.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import type { Target } from './acts.ts';
 import { labelsOf } from './cards.ts';
@@ -152,6 +153,8 @@ export function houseTool(p: HouseToolParts): Tool {
     const targets = (ctx.approved.target as unknown as Aim).parts.map((x) => ({
       ...{ part: x.id, ability: x.ability as Ability, value: x.value },
     }));
+    // They all go out together, so this is the one place to look.
+    requireGoing(ctx);
     const started = p.store().tx((t) => talk.do(t, at, targets, `bot:${ctx.runId}`));
     const outcomes = await house.ended(started, ANSWER_MS);
     const rows = read((r) => targets.flatMap((x) => readPart(r, x.part) ?? []));

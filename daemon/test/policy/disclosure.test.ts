@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import type { Sink } from '../../src/policy/types.ts';
 import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { BOTH, PRIVATE, type PolicyTest, TAINTED, policyStart } from '../support/policy-start.ts';
 import { other, ruleIds, table, write } from '../support/policy-table.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
@@ -200,6 +201,9 @@ test('morning.zero_prompts', async (t) => {
   ];
   for (const [name, o, prompts] of variants)
     await t.test(name, async (t) => {
-      assert.equal(await morning(await policyStart(t), o), prompts);
+      const asked = await morning(await policyStart(t), o);
+      // Each variant asks as often as it should, or `morning.prompts` counts what is too many.
+      sayMetric(t, 'morning.prompts', Math.abs(asked - prompts));
+      assert.equal(asked, prompts);
     });
 });

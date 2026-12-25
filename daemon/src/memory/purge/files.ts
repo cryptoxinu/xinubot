@@ -1,11 +1,12 @@
-import { existsSync, readFileSync, rmSync, statSync, truncateSync } from 'node:fs';
-import { stat } from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { type Stats, chmodSync, lstatSync, readdirSync, rmSync, truncateSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeRepo, Rewritten } from '../../bots/home-repo.ts';
+import { othersFirst } from '../../clock.ts';
 import type { Logger } from '../../log.ts';
 import type { PlaceItem } from '../../ports.ts';
-import { filesBelow } from '../../store/datadir.ts';
+import { filesBelow, isAway } from '../../store/datadir.ts';
 import type { BlobStore, Row, Tx } from '../../store/index.ts';
 import { letGoIn } from '../../store/purge.ts';
 import { heldBy, readBlob } from '../../tools/stored.ts';
@@ -71,34 +72,17 @@ const HAD = `WITH had AS (
     SELECT max(seq) FROM events WHERE thread_id = ?1 AND at <= ?2), 0))`;
 
 /**
- * What these uses of a tool have written: the call with its result, and the call as it stood while it waited, which
- * nothing names any more. A model writes the call, so it can say what goes in words of its own.
+ * What these uses of a tool have written: the call with its result. A model writes the call, so it can say what goes in
+ * words of its own.
  */
-function callsOf(r: Reader, stepIds: readonly string[]): string[] {
-  const steps = r
+const callsOf = (r: Reader, stepIds: readonly string[]): string[] =>
+  r
     .prepare(
-      `SELECT started_at, ended_at, result_blob FROM steps
-       WHERE id IN ${REFS} AND kind = 'tool' AND result_blob IS NOT NULL ORDER BY started_at`,
+      `SELECT result_blob AS sha FROM steps
+       WHERE id IN ${REFS} AND kind = 'tool' AND result_blob IS NOT NULL`,
     )
-    .all([JSON.stringify(stepIds)]);
-  const [first] = steps;
-  if (first === undefined) return [];
-  const drafts = r
-    .prepare(
-      `SELECT sha256, created_at FROM blobs WHERE refs = 0 AND origin = 'agent' AND media_type = 'application/json'
-         AND created_at >= ? ORDER BY created_at`,
-    )
-    .all([first['started_at'] ?? 0]);
-  // Both in the order of time: a draft is of one of them when a step that had begun by then had not ended.
-  let [next, until] = [0, 0];
-  const waited = drafts.filter((d) => {
-    const at = Number(d['created_at']);
-    for (; Number(steps[next]?.['started_at'] ?? Infinity) <= at; next += 1)
-      until = Math.max(until, Number(steps[next]?.['ended_at'] ?? Infinity));
-    return at <= until;
-  });
-  return [...steps.map((s) => String(s['result_blob'])), ...waited.map((d) => String(d['sha256']))];
-}
+    .all([JSON.stringify(stepIds)])
+    .map((s) => String(s['sha']));
 
 /**
  * The files that go with these rows: what a named row alone has, and what a model wrote down in each conversation after
@@ -156,6 +140,10 @@ export function conversations(r: Reader, refs: readonly string[]): { threadId: s
 /**
  * Deletes the files, and says so in the rows that name them. What a step or the opening of a session has kept beside its
  * own file, the whole of a long text or a picture, goes with that, unless something else has it too.
+ *
+ * What only waits for the sweep goes with every purge: a step that a night has shortened or let go, or a call as it stood
+ * while it waited. No row names it, so nobody could say whose it is, and it can hold the item in other words. An upload
+ * that the owner has not sent yet stays.
  */
 export function removeBlobs(
   t: Tx,
@@ -176,7 +164,10 @@ export function removeBlobs(
   blobs.erase(t, goes);
   for (const sha of beside) letGoIn(t, sha);
   const left = t
-    .prepare('SELECT sha256 FROM blobs WHERE refs = 0 AND sha256 IN (SELECT value FROM json_each(?))')
+    .prepare(
+      `SELECT sha256 FROM blobs WHERE refs = 0 AND (sha256 IN (SELECT value FROM json_each(?))
+         OR origin <> 'owner' AND (let_go_at >= created_at OR media_type = 'application/json'))`,
+    )
     .all([JSON.stringify(beside)]);
   const alone = new Set(left.map((x) => String(x['sha256'])));
   if (alone.size > 0) blobs.erase(t, (sha) => alone.has(sha));
@@ -285,27 +276,57 @@ export async function removeFromHome(
 
 export interface FolderPlace {
   name: string;
+  /** Commands work here. They can take away the right to look into a folder or to delete in it, and a purge gives it back. */
+  jobs?: true;
   /** Another program may be writing to its files, so they are emptied and stay. */
-  emptied?: boolean;
+  emptied?: true;
   /** What goes with every purge, as nobody looks into it. */
   always?: RegExp;
 }
 export const FOLDERS: readonly FolderPlace[] = [
-  ...[{ name: 'workspaces/' }, { name: 'quarantine/' }, { name: 'tmp/' }, { name: 'logs/', emptied: true }],
+  ...['workspaces/', 'quarantine/', 'tmp/'].map((name) => ({ name, jobs: true }) as const),
+  { name: 'logs/', emptied: true },
   // A copy of the database from before an update.
   { name: 'previous/', always: /\.db(?:-wal|-shm)?$/ },
 ];
 /** What only clears as a whole, by its own switch. Older backups go by their own clock (L34). */
 export const WHOLE = ['profiles/', 'runtimes/', 'vm/', 'backup/', 'restore/', 'house/'];
 
-const filesIn = (root: string, folder: string): string[] =>
-  existsSync(join(root, folder))
-    ? filesBelow(join(root, folder)).flatMap((f) => (f.isFile ? [f.path] : []))
-    : [];
-/** The files of these runs, as `removeFiles` knows them. */
+/** Is told of what a purge cannot do, by its path below the data folder. */
+export interface Told {
+  /** It cannot be opened or changed. */
+  closed: (path: string, error: unknown) => void;
+  /** It has more than one name. For a removal: one of them is outside of our folders. */
+  linked?: (path: string) => void;
+}
+const throws: Told = {
+  closed: (_, e) => {
+    throw e as Error;
+  },
+};
+
+/** Gives the owner of a folder all rights in it, where a command has taken away one of those that are needed. */
+function openUp(p: FolderPlace, folder: string, needed: number): void {
+  if (p.jobs !== true) return;
+  try {
+    const s = lstatSync(folder);
+    if (s.isDirectory() && (s.mode & needed) !== needed) chmodSync(folder, 0o700);
+  } catch {
+    // Whoever goes into the folder next is told why it cannot.
+  }
+}
+const filesIn = (root: string, p: FolderPlace, told: Told): string[] =>
+  filesBelow(join(root, p.name), {
+    enter: (folder) => openUp(p, folder, 0o500),
+    cannot: (folder, e) => told.closed(relative(root, folder), e),
+  }).flatMap((f) => (f.isFile ? [f.path] : []));
+/** The files of these runs, as `removeFiles` knows them. What is closed is told by the search of the folders. */
 export function filesOfRuns(root: string, runs: readonly string[], digest: Digest): string[] {
+  const told = { closed: () => undefined };
   return runs.flatMap((run) =>
-    filesIn(root, join('workspaces', run)).map((path) => fileRef(digest, root, path)),
+    filesIn(root, { name: join('workspaces', run), jobs: true }, told).map((path) =>
+      fileRef(digest, root, path),
+    ),
   );
 }
 const fileRef = (digest: Digest, root: string, path: string): string =>
@@ -316,23 +337,87 @@ export async function searchFolder(
   p: FolderPlace,
   find: Finder,
   digest: Digest,
+  told: Told = throws,
 ): Promise<PlaceItem[]> {
   const found: PlaceItem[] = [];
-  for (const path of filesIn(root, p.name)) {
-    const { size, mtimeMs } = await stat(path).catch(() => ({ size: Infinity, mtimeMs: 0 }));
-    const text = size > LARGEST ? null : textOf(readFileSync(path));
-    const hit = find(relative(root, path)) ?? find(text);
-    if (hit !== null)
-      found.push({ ref: fileRef(digest, root, path), kind: 'file', at: Math.floor(mtimeMs), preview: hit });
+  for (const path of filesIn(root, p, told)) {
+    const at = relative(root, path);
+    try {
+      const { size, mtimeMs, nlink } = await stat(path);
+      const text = size > LARGEST ? null : textOf(await readFile(path));
+      const hit = find(at) ?? find(text);
+      if (hit === null) continue;
+      if (nlink > 1) told.linked?.(at);
+      found.push({
+        ...{ ref: fileRef(digest, root, path), kind: 'file', at: Math.floor(mtimeMs), preview: hit },
+      });
+    } catch (e) {
+      // A program may delete its file while we look. One that is there and cannot be read may hold the words.
+      if (!isAway(e)) told.closed(at, e);
+    }
   }
   return found;
 }
-export function removeFiles(root: string, p: FolderPlace, refs: readonly string[], digest: Digest): void {
+
+export async function removeFiles(
+  root: string,
+  p: FolderPlace,
+  refs: readonly string[],
+  digest: Digest,
+  told: Told,
+): Promise<void> {
   const wanted = new Set(refs.filter((x) => x.startsWith('file:')));
   if (wanted.size === 0 && p.always === undefined) return;
-  for (const path of filesIn(root, p.name)) {
+  const isAlsoOutside = namesOutside(root);
+  for (const path of filesIn(root, p, told)) {
     if (!wanted.has(fileRef(digest, root, path)) && p.always?.test(path) !== true) continue;
-    if (p.emptied === true && statSync(path).size > 0) truncateSync(path);
-    else rmSync(path, { force: true });
+    const at = relative(root, path);
+    try {
+      const s = lstatSync(path);
+      // To empty it would empty a file of the owner. Without our name for it, it is no file of ours any more.
+      const isShared = await isAlsoOutside(s);
+      if (isShared) told.linked?.(at);
+      if (p.emptied === true && !isShared && emptied(path)) continue;
+      openUp(p, dirname(path), 0o700);
+      rmSync(path, { force: true });
+    } catch (e) {
+      if (!isAway(e)) told.closed(at, e);
+    }
   }
+}
+function emptied(path: string): boolean {
+  try {
+    truncateSync(path);
+    return true;
+  } catch {
+    // Nobody writes to a file that we may not write to either, so it can go instead.
+    return false;
+  }
+}
+
+/** Whether a file has a name that is not in the data folder. A file is judged once, before the first of its names goes. */
+function namesOutside(root: string): (s: Stats) => Promise<boolean> {
+  const idOf = (s: Stats): string => `${s.dev}:${s.ino}`;
+  const judged = new Map<string, boolean>();
+  let ours: Map<string, number> | null = null;
+  const count = async (): Promise<Map<string, number>> => {
+    const names = new Map<string, number>();
+    for (const top of readdirSync(root, { withFileTypes: true })) {
+      if (!top.isDirectory()) continue;
+      for (const { path, isFile } of filesBelow(join(root, top.name), { cannot: () => undefined })) {
+        const s = isFile ? lstatSync(path, { throwIfNoEntry: false }) : undefined;
+        if (s !== undefined && s.nlink > 1) names.set(idOf(s), (names.get(idOf(s)) ?? 0) + 1);
+      }
+      await othersFirst();
+    }
+    return names;
+  };
+  return async (s) => {
+    const known = judged.get(idOf(s));
+    if (known !== undefined || s.nlink <= 1) return known ?? false;
+    ours ??= await count();
+    const is = s.nlink > (ours.get(idOf(s)) ?? 0);
+    judged.set(idOf(s), is);
+    return is;
+  };
 }
