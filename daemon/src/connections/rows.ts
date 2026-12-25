@@ -7,8 +7,12 @@ import type { Account, ConnectionState } from './types.ts';
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function accountOf(r: Row): Account {
-  const config = JSON.parse(String(r['config'])) as JsonObject;
+/** `known`: the config of this row, for whoever has read the same text already. */
+export function accountOf(
+  r: Row,
+  known: () => JsonObject = () => JSON.parse(String(r['config'])) as JsonObject,
+): Account {
+  const config = known();
   const c = config['connection'];
   // Rows of other parts, and of tests, may say less than ours do.
   const own = isObject(c) && typeof c['service'] === 'string' && typeof c['inForce'] === 'number';
@@ -32,13 +36,16 @@ export const gone = (): never => {
   throw new XinuError('not_found', 'there is no such account');
 };
 export const allRows = (r: Reader): Account[] =>
-  r.prepare('SELECT * FROM accounts ORDER BY id').all([]).map(accountOf);
+  r
+    .prepare('SELECT * FROM accounts ORDER BY id')
+    .all([])
+    .map((x) => accountOf(x));
 /** The rows of the parts of this suite. */
 export const partRows = (r: Reader, suite: string): Account[] =>
   r
     .prepare("SELECT * FROM accounts WHERE json_extract(config, '$.connection.suite') = ? ORDER BY id")
     .all([suite])
-    .map(accountOf);
+    .map((x) => accountOf(x));
 /** The row that holds the bundle and the identity: that of the suite, or its own. */
 export function rootOf(r: Reader, a: Account): Account {
   const suite = a.connection?.suite;
@@ -59,6 +66,8 @@ export type RowPatch = Partial<
 > & {
   /** Raises `generation`: every answer that is still on its way is dropped then. */
   ends?: true;
+  /** Of the lane whose rows these are, beside `connection`. What it does not name stays; undefined goes. */
+  config?: JsonObject;
   connection?: { [K in keyof ConnectionState]?: ConnectionState[K] | undefined };
 };
 
@@ -76,7 +85,7 @@ export const isUnfinished = (a: Account): boolean =>
  */
 export function changeRow(t: Tx, clock: Clock, id: string, p: RowPatch): Account {
   const before = rowOf(t, id);
-  const { connection = {}, ends, ...columns } = p;
+  const { connection = {}, ends, config = {}, ...columns } = p;
   const state = { ...stateOf(before), ...connection } as ConnectionState & Record<string, unknown>;
   for (const [k, v] of Object.entries(state)) if (v === undefined) delete state[k];
   // A try that nobody finished counts from the last time that somebody went on with it.
@@ -87,7 +96,7 @@ export function changeRow(t: Tx, clock: Clock, id: string, p: RowPatch): Account
   const after: Account = {
     ...{ ...before, ...columns, connection: state, rev: before.rev + 1 },
     generation: before.generation + (ends === true ? 1 : 0),
-    config: { ...before.config, connection: state as unknown as JsonObject },
+    config: { ...before.config, ...config, connection: state as unknown as JsonObject },
   };
   t.prepare(
     `UPDATE accounts SET space = ?, label = ?, state = ?, paused = ?, identity_key = ?, binding = ?, generation = ?,

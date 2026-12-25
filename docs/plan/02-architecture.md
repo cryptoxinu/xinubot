@@ -1085,7 +1085,8 @@ then on.
 - **Other people's descriptions** (R-115). The prefix names a tool or skill from outside by a summary of at most 100
   characters, written on this machine and shown to the owner at approval. The shipped directory carries the project's
   own descriptions, which do not taint. For a server added by address the vendor's text is data: `tool_search` returns
-  it as `untrusted`. The whole schema is pinned by digest, and a change disables the item until the owner approves it
+  it only while it is what the owner signed, and then marks nothing (R-539); what a tool answers is `untrusted`. The
+  whole schema is pinned by digest, and a change disables the item until the owner approves it
   again. The body of a third-party skill is `untrusted` when it is loaded.
 - **The directory** starts with the few services the owner names, each proven by a real sign-in; others are added by
   address (R-124).

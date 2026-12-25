@@ -27,7 +27,7 @@ import XinuProtocol
       target: ["origin": .string("https://shop.example"), "total": .string("1,218.40 EUR")])
     #expect(ActionWords.question(content) == "Pay 1,218.40 EUR?")
     #expect(ActionWords.act(content) == "Pay 1,218.40 EUR")
-    #expect(!ActionWords.fields(content.target).contains { $0.id == "total" })
+    #expect(!ActionWords.fields(content).contains { $0.id == "total" })
   }
 
   /// A sum that is no plain number with its currency never gets into the question. It is shown as it is.
@@ -39,7 +39,15 @@ import XinuProtocol
       tool: "buy", operation: "checkout", target: ["total": .string(total)])
     #expect(ActionWords.question(content) == "Pay at this shop?")
     #expect(ActionWords.act(content) == "Pay once")
-    #expect(ActionWords.fields(content.target).contains { $0.id == "total" } == !total.isEmpty)
+    #expect(ActionWords.fields(content).contains { $0.id == "total" } == !total.isEmpty)
+  }
+
+  /// Only a purchase has its sum in the question. Whatever else is signed says a total among its facts.
+  @Test func aTotalThatIsNoPurchaseIsShown() {
+    let content = samples.action(
+      tool: "mcp:shop:order", operation: "order", target: ["total": .string("1,218.40 EUR")])
+    #expect(!ActionWords.question(content).contains("1,218.40"))
+    #expect(ActionWords.fields(content).contains { $0.value == "1,218.40 EUR" })
   }
 
   @Test func thePillsOfTheHouse() {
@@ -80,6 +88,39 @@ import XinuProtocol
     let place = fields.first { $0.id == "Where" }?.value ?? ""
     #expect(place.contains("mara@one.example") && place.contains("lea@two.example"))
     #expect(fields.first { $0.id == "Who" }?.value.contains("no other bot") == true)
+  }
+
+  /// Whoever wrote its configuration chose the id. The owner knows it by another name, its host and its account.
+  @Test func aConnectorIsNamedByTheOwnersWordForIt() throws {
+    let target: JSONObject = [
+      "account": .string("acc_1"), "server": .string("notion"), "tool": .string("make_page"),
+      "toolDigest": .string("ab12"), "label": .string("Studio wiki"),
+      "host": .string("wiki.example.com"), "signedInAs": .string("sam@example.com"),
+    ]
+    let content = samples.action(tool: "mcp:notion:make_page", operation: "call", target: target)
+    #expect(ActionWords.question(content) == "Use “make_page” of “Studio wiki”?")
+    let place = try #require(ActionWords.place(target))
+    #expect(place.words == "wiki.example.com" && place.key == "host")
+    #expect(ActionWords.account(target) == nil)
+    #expect(ActionWords.hosts(target) == ["wiki.example.com"])
+    let shown = ActionWords.fields(target)
+    #expect(shown.prefix(3).map(\.name) == ["Service", "Address", "Signed in as"])
+    #expect(Set(shown.map(\.id)) == Set(target.keys), "nothing that is signed is left out")
+
+    var makes = samples.grant(content, .account(AccountSubject(account: "acc_1")))
+    makes.toolDigest = "ab12"
+    let ends = GrantWords.fields(makes, target: target, bot: nil, now: Date(), saysCovers: false)
+    #expect(ends.first { $0.id == "Changes" }?.value.contains("ends as soon as") == true)
+
+    // "Always" on a reading is about telling the server, and names it and not one of its tools (rule 22).
+    var tells = samples.grant(content, .account(AccountSubject(account: "acc_1")))
+    tells.tool = "mcp:notion"
+    tells.operation = "disclose"
+    let who = "“Studio wiki” (wiki.example.com, signed in as sam@example.com)"
+    #expect(
+      GrantWords.question(content, tells) == "Always let it send what it has read to \(who)?")
+    #expect(GrantWords.what(tells, target: target) == "Send what it has read to \(who)")
+    #expect(GrantWords.what(tells) == "Send what it has read to the add-on “notion”")
   }
 
   @Test func onlyAFewWordsStandBesideTheirName() {

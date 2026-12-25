@@ -94,7 +94,7 @@ private struct MacSigningFoot: View {
     HStack(alignment: .bottom, spacing: Space.page) {
       Spacer(minLength: 0)
       notNow.disabled(model.isSigning)
-      SignPill(model: model).fixedSize()
+      SignPill(model: model, turn: turn).fixedSize()
     }
   }
 

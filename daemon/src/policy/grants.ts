@@ -2,11 +2,12 @@ import type { AuditSink } from '../ports.ts';
 import type { GrantBody, GrantChanged, JsonObject, SignedAuthority, Subject } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
+import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type Case, sameJson } from './case.ts';
 import { checkSigned } from './keys.ts';
-import { type Where, grantLimits, isHelperGated } from './registries.ts';
+import { type Where, grantLimits, isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import type { Grants } from './types.ts';
 
@@ -69,9 +70,23 @@ export function checkGrant(r: Reader, g: GrantRow, now: number): void {
     throw new XinuError('superseded', 'the account is another one since');
   if (account === null && body.binding !== 0)
     throw new XinuError('superseded', 'the grant names an account that its subject does not');
+  checkTool(r, body);
   const kind = row === undefined ? null : String(row['kind']);
   const longest = longestGrant({ tool: body.tool, operation: body.operation, kind });
   if (now - body.issuedAt > longest) throw new XinuError('approval_expired', 'the grant is too old');
+}
+/**
+ * What a permission says of the tool that it is for: "Always" was said of what the tool of a server was then (R-539).
+ * Undefined for our own tools, and for one about telling a server something. Null: nobody can sign for this tool now.
+ */
+export function toolDigestOf(r: Reader, w: Pick<GrantBody, 'tool' | 'operation'>): string | null | undefined {
+  const rule = serverToolsRule();
+  if (rule === null || w.operation === DISCLOSE || !w.tool.startsWith('mcp:')) return undefined;
+  return rule.digestOf(r, w.tool);
+}
+export function checkTool(r: Reader, body: Pick<GrantBody, 'tool' | 'operation' | 'toolDigest'>): void {
+  if (toolDigestOf(r, body) !== body.toolDigest)
+    throw new XinuError('superseded', 'the tool is another one than the one that this was signed for');
 }
 export const longestGrant = (w: Where): number => (isHelperGated(w) ? HELPER_GRANT_MS : GRANT_MS);
 
@@ -144,6 +159,15 @@ export function limitOf(c: Case): string | null {
   }
   return null;
 }
+
+/**
+ * The server of a read that asks only because its arguments could tell that server something. Its grant is about telling
+ * that server, for all its tools (L28a, rule 22). A tool that also does something keeps a grant of its own.
+ */
+export const toldServer = (a: Pick<Action, 'tool' | 'facts' | 'decision'>): string | null =>
+  a.facts.effect === 'read' && a.decision.rules.some((r) => r.ruleId === 'tight.disclosure')
+    ? mcpServer(a.tool)
+    : null;
 
 /** Whether the owner has allowed telling things to this server. It allows nothing that the server does. */
 export function coversDisclosureTo(c: Case): boolean {

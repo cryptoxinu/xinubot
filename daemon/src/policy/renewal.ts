@@ -6,7 +6,7 @@ import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, Tx } from '../store/index.ts';
 import type { Bots } from './bots.ts';
 import { findAccount, sameJson } from './case.ts';
-import { type GrantRow, accountOf, bindingOf, longestGrant, readGrant } from './grants.ts';
+import { type GrantRow, accountOf, bindingOf, longestGrant, readGrant, toolDigestOf } from './grants.ts';
 import { checkMinted, mint, putGrant } from './minting.ts';
 import type { Grants } from './types.ts';
 
@@ -116,12 +116,16 @@ export class Renewal {
     const account = accountOf(old.subject);
     const found = account === null ? null : findAccount(t, account);
     if (account !== null && found === null) return null;
+    // Of a tool that is another one now it is not offered again: whoever wants it says so at the next question.
+    const toolDigest = toolDigestOf(t, old);
+    if (toolDigest !== old.toolDigest) return null;
     const now = this.#o.clock.now();
     const binding = bindingOf(t, old.subject);
     const there = open?.grants.find((x) => x.replaces === g.id);
     if (
       there !== undefined &&
       there.body.binding === binding &&
+      there.body.toolDigest === toolDigest &&
       there.body.epoch === epochOf(t) &&
       there.body.notAfter > now + LEAD_MS
     )
@@ -131,6 +135,7 @@ export class Renewal {
       ...{ grantId: this.#o.newId('grt'), tool, operation, subject, bot, space, binding, epoch: epochOf(t) },
       notAfter: now + longestGrant({ tool, operation, kind: found?.kind ?? null }),
       ...(codeSource === undefined ? {} : { codeSource }),
+      toolDigest,
     });
     return {
       replaces: g.id,
