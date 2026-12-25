@@ -1,5 +1,15 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -314,6 +324,62 @@ test('install.fast_check: the cheap per-start check catches a changed file', asy
   writeFileSync(sdkFile, readFileSync(sdkFile, 'utf8') + '\n// tampered');
   const bad = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
   assert.equal(bad.ready, false, 'a changed file fails the fast check');
+});
+
+// -- LN-26: a planted symlink is refused, and a change-time edit survives an mtime reset
+
+test('install.planted_symlink: a symlink planted in the tree makes the runtime not ready', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  // A symlink would be skipped by an isFile() filter, so it must be refused outright, never followed or loaded.
+  symlinkSync('/etc/passwd', join(versionDir(dataDir, '1.0.0'), 'node_modules/@acme/sdk/evil.mjs'));
+  const slow = await verifyInstalled({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(slow.ready, false, 'the full check refuses a planted symlink');
+  const fast = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(fast.ready, false, 'the fast check refuses a planted symlink');
+});
+
+test('install.symlink_swap: a listed file replaced by a symlink is refused', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  const sdkFile = join(versionDir(dataDir, '1.0.0'), 'node_modules/@acme/sdk/sdk.mjs');
+  rmSync(sdkFile);
+  symlinkSync('/etc/passwd', sdkFile);
+  const r = await verifyInstalled({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(r.ready, false, 'a listed file turned into a symlink is caught, not read through');
+});
+
+test('install.ctime_guard: the fast check compares change time, which an mtime reset cannot forge', async (t) => {
+  const dataDir = tmp(t);
+  const { pins } = await pinsAt(t);
+  await installClaude({ dataDir, fetch: get, platform: 'test-plat', pins });
+  const dir = versionDir(dataDir, '1.0.0');
+  const manifestPath = join(dir, 'xinu-install.json');
+  const rel = 'node_modules/@acme/sdk/sdk.mjs';
+  const sdkFile = join(dir, rel);
+  const orig = statSync(sdkFile);
+  // Edit in place keeping the byte length ('ok=1' -> 'ok=2'), then reset mtime/atime: a tamperer who cannot set ctime.
+  writeFileSync(sdkFile, readFileSync(sdkFile, 'utf8').replace('ok=1', 'ok=2'));
+  utimesSync(sdkFile, orig.atime, orig.mtime);
+  const now = statSync(sdkFile);
+  // Align the record's size, mtime and inode with the tampered file so those three can no longer flag it; only the
+  // recorded change time stays old. The fast check must still catch the edit on ctime alone (LN-26).
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+    files: Record<string, { size: number; mtimeMs: number; ctimeMs: number; ino: number }>;
+  };
+  const rec = manifest.files[rel];
+  assert.ok(rec !== undefined, 'the file is recorded');
+  manifest.files[rel] = { ...rec, size: now.size, mtimeMs: now.mtimeMs, ino: now.ino };
+  writeFileSync(manifestPath, JSON.stringify(manifest));
+  const caught = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(caught.ready, false, 'with size, mtime and inode matched, the change time alone catches the edit');
+  // Prove the change time was the sole discriminator: align it too, and the fast check stops flagging the edit.
+  manifest.files[rel] = { ...manifest.files[rel], ctimeMs: now.ctimeMs };
+  writeFileSync(manifestPath, JSON.stringify(manifest));
+  const slipped = await checkInstalledFast({ dataDir, pins, platform: 'test-plat' });
+  assert.equal(slipped.ready, true, 'once the change time is aligned too, the fast stat check no longer flags it');
 });
 
 // -- LN-15: installing is not rough at the edges

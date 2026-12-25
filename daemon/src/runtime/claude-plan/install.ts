@@ -109,6 +109,8 @@ interface FileRec {
   sha256: string;
   size: number;
   mtimeMs: number;
+  /** Change time: unlike mtime it cannot be set back by a writer, so a file edited and then `touch`ed back is caught (LN-26). */
+  ctimeMs: number;
   ino: number;
 }
 
@@ -339,7 +341,7 @@ async function installOne(o: {
         const sha = sha256Hex(await readFile(f));
         const st = await stat(f);
         shas[rel] = sha;
-        files[rel] = { sha256: sha, size: st.size, mtimeMs: st.mtimeMs, ino: st.ino };
+        files[rel] = { sha256: sha, size: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, ino: st.ino };
       }
     }
     const digest = treeDigest(shas);
@@ -418,29 +420,38 @@ function manifestOf(raw: string | null): Manifest | null {
   const recs: Record<string, FileRec> = {};
   for (const [k, v] of Object.entries(files)) {
     if (!isObject(v)) return null;
-    const { sha256, size, mtimeMs, ino } = v;
+    const { sha256, size, mtimeMs, ctimeMs, ino } = v;
     if (
       typeof sha256 !== 'string' ||
       typeof size !== 'number' ||
       typeof mtimeMs !== 'number' ||
+      typeof ctimeMs !== 'number' ||
       typeof ino !== 'number'
     )
       return null;
-    recs[k] = { sha256, size, mtimeMs, ino };
+    recs[k] = { sha256, size, mtimeMs, ctimeMs, ino };
   }
   return { version, platform, digest, files: recs };
 }
 
-/** Every file under `dir` as a path relative to it, the manifest apart, so an added file can be noticed (LN-14). */
-async function listFiles(dir: string): Promise<string[]> {
+/**
+ * Every plain file under `dir` as a path relative to it, the manifest apart, so an added file can be noticed (LN-14).
+ * An entry that is neither a plain file nor a directory — a symlink (which `isFile()` would skip, so it could not be
+ * caught by the content check), a device, a socket or a fifo — is a planted stranger: its path is returned in
+ * `stranger`, and the caller treats the tree as changed (LN-26). `readdir` recursive does not follow symlinks, so a
+ * symlinked directory is reported as the symlink itself, not walked into.
+ */
+async function listFiles(dir: string): Promise<{ files: string[]; stranger: string | null }> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
-  const out: string[] = [];
+  const files: string[] = [];
   for (const e of entries) {
-    if (!e.isFile()) continue;
     const rel = relative(dir, join(e.parentPath, e.name));
-    if (rel !== MANIFEST) out.push(rel);
+    if (rel === MANIFEST) continue;
+    if (e.isDirectory()) continue;
+    if (!e.isFile()) return { files, stranger: rel };
+    files.push(rel);
   }
-  return out;
+  return { files, stranger: null };
 }
 
 /**
@@ -461,9 +472,12 @@ export async function verifyInstalled(o: {
   if (!existsSync(dir)) return notInstalled(version);
   const manifest = manifestOf(await readFile(join(dir, MANIFEST), 'utf8').catch(() => null));
   if (manifest === null) return incomplete(version);
-  // Both ways: no file may be present that the record does not list (so a planted `zod` is caught).
+  // Both ways: no file may be present that the record does not list (so a planted `zod` is caught), and a non-plain
+  // entry such as a symlink is refused outright (LN-26).
   const manifestNames = new Set(Object.keys(manifest.files));
-  for (const rel of await listFiles(dir)) if (!manifestNames.has(rel)) return changed(version);
+  const here = await listFiles(dir);
+  if (here.stranger !== null) return changed(version);
+  for (const rel of here.files) if (!manifestNames.has(rel)) return changed(version);
   const shas: Record<string, string> = {};
   for (const [rel, rec] of Object.entries(manifest.files)) {
     const full = resolve(dir, rel);
@@ -499,12 +513,20 @@ export async function checkInstalledFast(o: {
   const manifest = manifestOf(await readFile(join(dir, MANIFEST), 'utf8').catch(() => null));
   if (manifest === null) return incomplete(version);
   const manifestNames = new Set(Object.keys(manifest.files));
-  for (const rel of await listFiles(dir)) if (!manifestNames.has(rel)) return changed(version);
+  const here = await listFiles(dir);
+  if (here.stranger !== null) return changed(version);
+  for (const rel of here.files) if (!manifestNames.has(rel)) return changed(version);
   for (const [rel, rec] of Object.entries(manifest.files)) {
     const full = resolve(dir, rel);
     if (full !== root && !full.startsWith(root + sep)) return changed(version);
     const st = await stat(full).catch(() => null);
-    if (st === null || st.size !== rec.size || st.mtimeMs !== rec.mtimeMs || st.ino !== rec.ino)
+    if (
+      st === null ||
+      st.size !== rec.size ||
+      st.mtimeMs !== rec.mtimeMs ||
+      st.ctimeMs !== rec.ctimeMs ||
+      st.ino !== rec.ino
+    )
       return changed(version);
   }
   return { ready: true, version, dir, entry: sdkEntry(dir, pins) };

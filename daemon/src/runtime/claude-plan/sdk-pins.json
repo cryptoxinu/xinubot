@@ -1,6 +1,7 @@
 {
   "//": "Fetched by `xinu runtime install claude` on the owner's order, not shipped by us. The exact versions and sha512 are the only ones accepted: no latest, no registry-reported version.",
-  "//digest": "The optional whole-tree `digest` (sha256 over every laid-down file's name and content) is the anti-tamper backstop; it can only be pinned from a real install of these exact packages, so it is omitted here and is to be filled on the first real install. Until then verifyInstalled still catches any single changed file, any planted extra file, and a corrupted record through the per-file sha256 and the self-checked manifest digest.",
+  "//digest": "The whole-tree `digest` (sha256 over every laid-down file's name and content) is the anti-tamper backstop; it is the darwin-arm64 tree (the owner's platform), since only the current platform's package is laid down, and can only be reproduced by a real install of these exact packages. verifyInstalled and installClaude refuse a tree whose digest differs; a host on another platform must re-pin it for that platform.",
+  "digest": "49e33cd48c60ac8359681380fd37d1742cc8aa9df56413c133a3670088c00e76",
   "runtime": "claude",
   "package": "@anthropic-ai/claude-agent-sdk",
   "version": "0.3.358",
