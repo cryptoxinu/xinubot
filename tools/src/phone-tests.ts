@@ -15,7 +15,11 @@ interface Suite {
 
 /** A test starts the app and looks at one thing. These do more. */
 const USUAL = 30;
-const SLOWER: Readonly<Record<string, number>> = { ReconnectUITests: 80, ScreensUITests: 60 };
+const SLOWER: Readonly<Record<string, number>> = {
+  LongTalkUITests: 80,
+  ReconnectUITests: 80,
+  ScreensUITests: 60,
+};
 
 function uiTests(root: string): Record<string, string> {
   const folder = join(root, 'apps/ios/UITests');
