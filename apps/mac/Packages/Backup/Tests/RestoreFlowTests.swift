@@ -79,7 +79,7 @@ private let older = "20261223T033000Z-e7-s1100"
     #expect([written.kind, written.set, written.step] == ["restore", newest, "begun"])
     #expect(written.minEpoch == 42)
     #expect(
-      bench.vault.names.filter { !$0.hasPrefix("aside.") }
+      bench.vault.names.filter { !$0.hasPrefix("before.") }
         == ["backup.key", "provider.d", "push.apns", "vault.recovery_pub"])
     #expect(try bench.service.secrets.backupKey() == key.derive())
     #expect(bench.state.now.devices["dev_a"]?.revoked == true)

@@ -254,7 +254,7 @@ import XinuProtocol
     await next.follow(isPaused: false)
     await next.follow(isPaused: false)
     let told = later.control.params(.daemonBackupConfigure)
-    #expect(told.count == 1)
+    try #require(told.count == 1)
     #expect(told[0]["fingerprint"] == .string(key.fingerprint))
     let label = try #require(later.place.load()).label
     #expect(told[0]["label"] == .string(label) && label.hasPrefix("other"))
