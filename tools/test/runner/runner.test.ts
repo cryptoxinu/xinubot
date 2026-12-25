@@ -3,7 +3,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { LIMITS, PACKAGES, partOf, runTests, selectTests } from '../../src/run-tests.ts';
+import { ROOT } from '../../src/lib.ts';
+import { LIMITS, PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
+import { partOf } from '../../src/test-parts.ts';
 import { scratchDir } from '../helpers.ts';
 
 const GOOD = "import { test } from 'node:test'; test('a', () => {});";
@@ -141,14 +143,44 @@ test('runner: the files with many sockets run after the others, one at a time, a
   }
 });
 
-test('runner: the parts together are all files, each of them once', () => {
-  const files = Array.from({ length: 11 }, (_, i) => `f${i}`);
-  const parts = ['1/4', '2/4', '3/4', '4/4'].map((p) => partOf(files, p));
-  assert.deepEqual(parts.flat().sort(), [...files].sort());
-  assert.ok(parts.every((p) => p.length === 2 || p.length === 3));
+const allParts = (files: readonly string[], of: number): string[][] =>
+  Array.from({ length: of }, (_, i) => partOf(files, `${i + 1}/${of}`));
+
+test('runner: the parts together are all files, each of them once, however many parts there are', () => {
+  const real = selectTests(ROOT, {});
+  // Files that the list of slow ones does not know, some of which run alone.
+  const others = Array.from(
+    { length: 41 },
+    (_, i) => `daemon/test/a${i}/${i % 5 === 0 ? 'load' : 'b'}.test.ts`,
+  );
+  for (const files of [real, others, real.slice(0, 13)]) {
+    for (let of = 1; of <= Math.min(files.length, 40); of += 1) {
+      const parts = allParts(files, of);
+      assert.deepEqual(parts.flat().sort(), [...files].sort(), `${of} parts`);
+      assert.ok(
+        parts.every((p) => p.length > 0),
+        `${of} parts`,
+      );
+    }
+  }
   for (const wrong of ['0/4', '5/4', '1/0', '1', 'a/b', '1/4 '])
-    assert.throws(() => partOf(files, wrong), /not a valid part/, wrong);
+    assert.throws(() => partOf(real, wrong), /not a valid part/, wrong);
   assert.throws(() => partOf(['a'], '2/2'), /has no test/);
+});
+
+test('runner: every computer divides the files alike, in whatever order it finds them', () => {
+  const files = selectTests(ROOT, {});
+  assert.deepEqual(allParts([...files].reverse(), 4), allParts(files, 4));
+});
+
+test('runner: the parts are even by time, and a file that runs alone counts for the ones it holds up', () => {
+  const short = Array.from({ length: 42 }, (_, i) => `daemon/test/a/f${i}.test.ts`);
+  const long = ['daemon/test/backup/destination.test.ts', 'daemon/test/memory/ending.test.ts'];
+  const sizes = (files: string[]): number[] => allParts(files, 2).map((p) => p.length);
+  // Of 152 and 168 seconds: one in each part, and the short ones make up for the difference.
+  assert.deepEqual(sizes([...short, ...long]), [20, 24]);
+  // 107 seconds with nothing beside it are as much as 80 short files, three at once.
+  assert.deepEqual(sizes([...short, 'daemon/test/house/load.test.ts']), [1, 42]);
 });
 
 test('runner: a file that never ends is a failure, and nothing of it is left', async (t) => {
