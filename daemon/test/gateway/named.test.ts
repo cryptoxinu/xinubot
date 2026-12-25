@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { letIn, notMe, says, told, withStranger } from '../support/strangers.ts';
+import { SAY_FIRST, letIn, notMe, says, told, withPaired, withStranger } from '../support/strangers.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const NAME = 'provider.fake';
@@ -14,18 +14,22 @@ const has = (d: WholeDaemon, line: string): void =>
   assert.ok(told(d).includes(line), `${line}\n--\n${told(d).join('\n')}`);
 
 test('named.keys: who put in or replaced a key stands in the audit log, and the card names the keys of a stranger', async (t) => {
-  const { d, mac } = await withStranger(t, []);
+  const { d, other } = await withPaired(t, []);
+  const mac = await letIn(d, d.phone);
   const put = (by: typeof mac, name: string): Promise<JsonObject> =>
     by.change('POST', `/secrets/${name}`, { value: VALUE });
   await put(d.phone, NAME);
-  await put(mac, NAME);
-  await put(mac, NAME);
+  await put(other, NAME);
+  await put(other, NAME);
+  await assert.rejects(put(mac, NAME), SAY_FIRST);
   assert.deepEqual(secrets(d), [
     { name: NAME, deviceId: d.phone.id },
-    { name: NAME, deviceId: mac.id },
-    { name: NAME, deviceId: mac.id },
+    { name: NAME, deviceId: other.id },
+    { name: NAME, deviceId: other.id },
+    // It tried, and nothing came of it.
+    { name: NAME, deviceId: mac.id, waits: true },
   ]);
-  await notMe(d, mac);
+  await notMe(d, other);
   has(d, `It gave another key for ${NAME}. Put yours in again.`);
   // The value is with Xinu Host alone.
   assert.equal(d.mac.secrets.get(NAME), VALUE);

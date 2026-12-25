@@ -32,14 +32,14 @@ export const isNamedByOwner = (c: Case, origin: string): boolean =>
   isInWords(c, siteKey(origin)) || isGranted(c, origin) || isConnected(c, origin);
 
 /** The messages of the threads where this run and its task began. A program can write as a `cli` device (SH-5), and a
- * device that was never the owner's names nothing for them. */
+ * device that the owner has not called theirs names nothing for them. */
 function isInWords(c: Case, site: string): boolean {
   const threads = [c.run.threadId, readRun(c.t, c.run.rootId).threadId];
   return c.t
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.thread_id IN (?, ?) AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli'
-         AND d.disowned_at IS NULL
+         AND d.is_owners = 1
        ORDER BY m.id DESC LIMIT ?`,
     )
     .all([...threads, MAX_MESSAGES])

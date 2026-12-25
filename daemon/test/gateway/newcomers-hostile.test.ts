@@ -17,6 +17,7 @@ import {
 import type { Paired } from '../support/paired.ts';
 import { until } from '../support/scripted-client.ts';
 import {
+  SAY_FIRST,
   cardAbout,
   notMe,
   posting,
@@ -24,13 +25,11 @@ import {
   says,
   setting,
   signs,
-  told,
   withStranger as wholeWithStranger,
 } from '../support/strangers.ts';
 
 const BLOCKED = { code: 'policy_blocked' };
 const SEND = '*/*/post.send';
-const SAY_FIRST = { ...BLOCKED, message: /"First say on your other device that this Mac is yours"/ };
 /** The owner's phone and Mac, and a Mac that somebody let in with the phone. */
 async function withStranger(p: Paired) {
   const own = await p.add('mac');
@@ -109,7 +108,8 @@ test('newcomer.held: a request that was begun before the tap does nothing after 
   const seen: string[] = [];
   const p = await withThread(t, {
     wire(h) {
-      h.provide('secretCarrier', { put: (name) => (kept.push(name), Promise.resolve()) });
+      const keep = (name: string) => (kept.push(name), Promise.resolve());
+      h.provide('secretCarrier', { put: keep, aside: keep });
       beforeEachRequest('a test', (id) => void seen.push(id));
     },
   });
@@ -166,13 +166,13 @@ test('newcomer.behind: a request that waited for another one looks once more bef
   const kept: string[] = [];
   const first = Promise.withResolvers<undefined>();
   const p = await withThread(t, {
-    wire: (h) =>
-      h.provide('secretCarrier', {
-        put: async (name) => {
-          kept.push(name);
-          await first.promise;
-        },
-      }),
+    wire(h) {
+      const keep = async (name: string): Promise<void> => {
+        kept.push(name);
+        await first.promise;
+      };
+      h.provide('secretCarrier', { put: keep, aside: keep });
+    },
   });
   const mac = await p.add('mac');
   const send = () => mac.raw('POST', '/secrets/one', { clientOpId: 'same', value: 'x' });
@@ -193,7 +193,7 @@ test('newcomer.purge: a stranger purges neither the card about itself nor the wa
   const { d, mac, threadId } = await wholeWithStranger(t, [says('Hello.')], { tools: [posting()] });
   const { phone } = d;
   await signs(d, phone, setting(SEND, 'block'));
-  await signs(d, mac, setting(SEND, null));
+  await assert.rejects(signs(d, mac, setting(SEND, null)), SAY_FIRST);
   const card = cardAbout(d, mac);
   const { messageId, runId } = (await mac.send(threadId, 'A Mac')) as { messageId: string; runId: string };
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
@@ -206,7 +206,7 @@ test('newcomer.purge: a stranger purges neither the card about itself nor the wa
   assert.ok(!(await found(mac)).includes('can now use Xinu Bot'));
 
   const rules = d.rows('SELECT n FROM rule_changes ORDER BY n').map((r) => `rul:${String(r['n'])}`);
-  assert.equal(rules.length, 2);
+  assert.equal(rules.length, 1);
   await assert.rejects(purges(mac, card), SAY_FIRST);
   await assert.rejects(purges(mac, ...rules), SAY_FIRST);
   // An open question about a device goes with no purge, whoever asks.
@@ -220,5 +220,4 @@ test('newcomer.purge: a stranger purges neither the card about itself nor the wa
   await isOut(mac);
   await phone.call('GET', '/inbox');
   assert.equal(d.rows('SELECT value FROM policy_items WHERE key = ?', SEND)[0]?.['value'], '"block"');
-  assert.ok(told(d).includes(`As it was before: the rule “${SEND}”.`), told(d).join('\n'));
 });

@@ -5,9 +5,11 @@ import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import type { Device, Devices } from './devices.ts';
+import { isHeld, requireTheirs, sayFirst } from './held.ts';
 import { readMeta, writeMeta } from './meta.ts';
 import { whatItDid } from './named.ts';
-import { type Changing, type Deed, sayFirst, wayOf } from './under-question.ts';
+import { openFirst } from './open-thread.ts';
+import { type Changing, type Deed, wayOf } from './under-question.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 /** A notice of this module: it always names its device. */
@@ -40,10 +42,18 @@ export class Newcomers {
 
   /** In the transaction that lets the device in. `by`: the device that signed for it, or `host`. */
   arrived(t: Tx, { id, by, isNew }: { id: string; by: string; isNew: boolean }): void {
+    this.#askAbout(t, { id, by, isNew });
+    // Of one that is not asked about, or that was paired at Xinu Host, nobody has to say anything first.
+    const isHeldUp = this.#isAsked(t, id) && this.#devices.find(t, id)?.letInBy != null;
+    this.#vouch(t, id, isHeldUp ? null : this.#h().clock.now());
+    if (by === 'host') this.#pass(t);
+  }
+
+  #askAbout(t: Tx, { id, by, isNew }: { id: string; by: string; isNew: boolean }): void {
     const d = this.#devices.find(t, id);
     // An open question about this device stands, with those it was put to. A device that is let in once more by a
     // stranger's own helper would otherwise choose who is asked.
-    if (d === null || this.#asked(t).some((n) => n.code === ENROLLED && n.device.id === id)) return;
+    if (d === null || this.#isAsked(t, id)) return;
     const others = t
       .prepare("SELECT id, kind FROM devices WHERE state = 'enrolled' AND id <> ? ORDER BY created_at, id")
       .all([id]);
@@ -56,15 +66,58 @@ export class Newcomers {
     });
   }
 
+  /** From this time on what the device says and signs is the owner's word. Null: from now on it is not. */
+  #vouch(t: Tx, id: string, at: number | null): void {
+    t.prepare('UPDATE devices SET vouched_at = ? WHERE id = ?').run([at, id]);
+  }
+
   /**
-   * In the transaction that ends a device: nobody is asked about it any more, nor asks where nobody is left to ask. The
-   * question stays when the device ended itself, or one did that is asked about too: a stranger could else go before the
-   * owner looks, and leave behind what it had begun and let in.
+   * In the transaction that ends a device: nobody is asked about it any more. The question stays when the device ended
+   * itself, or one did that is asked about too: a stranger could else go before the owner looks, and leave behind what it
+   * had begun and let in. Where nobody is left to ask, the question about a device that is held up waits for the one that
+   * comes next, and of any other nobody is asked.
    */
   left(t: Tx, { id, by }: { id: string; by: string }): void {
-    const isIn = (one: string): boolean => this.#devices.find(t, one)?.revoked === false;
     const isOver = by !== id && !this.#isAsked(t, by);
-    this.#drop(t, (n) => (isOver && n.device.id === id) || !n.device.shownTo.some(isIn));
+    this.#drop(
+      t,
+      (n) => (isOver && n.device.id === id) || (!this.#hasAsker(t, n) && !isHeld(t, n.device.id)),
+    );
+    this.#pass(t);
+  }
+
+  /** Whether one of those that are asked is still there. */
+  #hasAsker(r: Reader, n: Notice): boolean {
+    return n.device.shownTo.some((id) => this.#devices.find(r, id)?.revoked === false);
+  }
+
+  /** What nobody is left to answer goes to the owner's other devices, or later to the one that comes next (R-541). */
+  #pass(t: Tx): void {
+    const able = t
+      .prepare(
+        `SELECT id, sign_pub FROM devices
+         WHERE state = 'enrolled' AND is_owners = 1 AND kind IN ('phone', 'mac') ORDER BY created_at, id`,
+      )
+      .all();
+    const passed = (n: Notice): Notice | null => {
+      if (this.#hasAsker(t, n)) return null;
+      // One that has paired again with its key is still the one that the owner is asked about.
+      const about = this.#devices.find(t, n.device.id)?.signPub;
+      const more = able.filter((d) => d['sign_pub'] !== about).map((d) => String(d['id']));
+      return more.length === 0
+        ? null
+        : { ...n, device: { ...n.device, shownTo: [...n.device.shownTo, ...more] } };
+    };
+    for (const { id, notice } of openNotices(t, [ENROLLED, ENDED])) {
+      const body = passed(notice);
+      if (body !== null) t.updateCard(id, { body });
+    }
+    const owed = this.#owed(t);
+    if (owed.some((n) => passed(n) !== null))
+      this.#owe(
+        t,
+        owed.map((n) => passed(n) ?? n),
+      );
   }
 
   #drop(t: Tx, isOver: (n: Notice) => boolean): void {
@@ -85,32 +138,28 @@ export class Newcomers {
     return this.#asked(r).some((n) => n.code === ENROLLED && n.device.id === id);
   }
 
-  /**
-   * Whether the question about a device is open that another one let in. One that was paired at Xinu Host is held up by
-   * nothing: a first installation has it, and so has an owner whose only phone is lost.
-   */
-  #isHeld(r: Reader, id: string): boolean {
-    return this.#isAsked(r, id) && this.#devices.find(r, id)?.letInBy != null;
-  }
-
   /** Throws when this route waits until the owner has said that the device is theirs (R-530). */
   mayCall(r: Reader, route: RouteId, d: { id: string; kind: DeviceKind }): void {
-    if (wayOf(route) === 'refused' && this.#isHeld(r, d.id))
-      throw new XinuError('policy_blocked', sayFirst(d.kind));
+    if (wayOf(route) === 'refused') requireTheirs(r, d);
   }
 
   /** Notes what a device does while it is asked about, in the transaction in which it does it. */
   did(t: Tx, deviceId: string, { route, what }: Deed): void {
-    if (!this.#isHeld(t, deviceId)) return;
+    // Also one that was paired at Xinu Host: nothing holds it up, but "This was not me" says what it did as well.
+    if (!this.#isAsked(t, deviceId)) return;
     t.prepare(
       `INSERT INTO device_deeds (device_id, route, what, created_at) VALUES (?, ?, ?, ?)
        ON CONFLICT (device_id, route, what) DO NOTHING`,
     ).run([deviceId, route, what, this.#h().clock.now()]);
   }
 
-  /** The owner has said that this device is theirs, so nobody has to know what it did before. */
+  /** The owner has said that this device is theirs: its word counts, and nobody has to know what it did before. */
   isTheirs(t: Tx, card: CardRecord): void {
-    if (card.kind === 'notice' && card.body.device !== undefined) forgetDeeds(t, card.body.device.id);
+    if (card.kind !== 'notice' || card.body.device === undefined) return;
+    const { id } = card.body.device;
+    forgetDeeds(t, id);
+    this.#vouch(t, id, this.#h().clock.now());
+    this.#pass(t);
   }
 
   /** Throws unless an OK of this device settles the notice for all the others that are asked. */
@@ -120,7 +169,7 @@ export class Newcomers {
     };
     // A command line can take a device's rights away. That it was the owner is said on an app.
     if (c.kind === 'cli') no('Say on a phone or a Mac that this was you');
-    if (this.#isAsked(r, c.deviceId)) no(sayFirst(c.kind));
+    if (this.#isAsked(r, c.deviceId)) no(sayFirst(r, { id: c.deviceId, kind: c.kind }));
     const isOther = (id: string): boolean => {
       const d = id === c.deviceId ? null : this.#devices.find(r, id);
       return d?.revoked === false && ['phone', 'mac'].includes(d.kind) && !this.#isAsked(r, id);
@@ -135,10 +184,10 @@ export class Newcomers {
    * through it, or an approval key of one: a program is quicker than a person.
    */
   mayEnd(r: Reader, by: Pick<CallContext, 'deviceId' | 'kind'>, id: string): void {
-    if (id === by.deviceId || !this.#isHeld(r, by.deviceId)) return;
+    if (id === by.deviceId || !isHeld(r, by.deviceId)) return;
     const about = this.#asked(r).find((n) => n.code === ENROLLED && n.device.id === by.deviceId);
     if (!cameThrough(r, by.deviceId, about?.device.shownTo ?? []).includes(id))
-      throw new XinuError('policy_blocked', sayFirst(by.kind));
+      requireTheirs(r, { id: by.deviceId, kind: by.kind });
   }
 
   /**
@@ -189,8 +238,9 @@ export class Newcomers {
     });
   }
 
+  /** The owner has to find it, so where there is no talk yet the first one opens with it. */
   #ask(t: Tx, body: Notice): void {
-    if (!put(t, body)) this.#owe(t, [...this.#owed(t), body]);
+    if (!put(t, body) && !(openFirst(t, this.#h()) && put(t, body))) this.#owe(t, [...this.#owed(t), body]);
   }
 
   #show(t: Tx): void {
@@ -228,13 +278,13 @@ function put(t: Tx, body: Notice): boolean {
   return true;
 }
 
-const openNotices = (r: Reader): { id: string; notice: Notice }[] =>
+const openNotices = (r: Reader, codes = [ENROLLED]): { id: string; notice: Notice }[] =>
   r
     .prepare(
-      `SELECT id, body FROM cards WHERE state = 'open' AND kind = 'notice' AND json_extract(body, '$.code') = ?
-       ORDER BY id`,
+      `SELECT id, body FROM cards WHERE state = 'open' AND kind = 'notice'
+         AND json_extract(body, '$.code') IN (SELECT value FROM json_each(?)) ORDER BY id`,
     )
-    .all([ENROLLED])
+    .all([JSON.stringify(codes)])
     .map((row) => ({ id: String(row['id']), notice: JSON.parse(String(row['body'])) as Notice }));
 
 /** A device and all that came in through it, but for those that were there before it. */

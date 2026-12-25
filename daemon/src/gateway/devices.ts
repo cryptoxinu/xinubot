@@ -189,7 +189,9 @@ export class Devices implements DeviceService {
          capabilities, last_seen_at, let_in_by, created_at)
        VALUES (?, ?, ?, ?, ?, 'enrolled', ?, ?, '[]', '[]', ?, ?, ?)
        ON CONFLICT (id) DO UPDATE SET name = excluded.name, host_tag = excluded.host_tag,
-         host_installed = max(host_installed, excluded.host_installed)`,
+         host_installed = max(host_installed, excluded.host_installed),
+         -- Somebody at Xinu Host has let it in now, so it is held up no more.
+         let_in_by = iif(excluded.let_in_by IS NULL, NULL, let_in_by)`,
     ).run([
       ...[d.id, t.clean(d.name), d.kind, d.hostInstalled ? 1 : 0, d.hostTag ?? null],
       ...[d.signPub, d.signKeyId, now, d.letInBy ?? null, now],

@@ -3361,10 +3361,11 @@ export interface SecretValue {
   value: string;
 }
 
-/** For connector.<account id> the value is {entry, value}. */
+/** For connector.<account id> the value is {entry, value}. by: the device that gave it, while the owner is still asked whether it is theirs. Then nothing that is there is replaced, and a new one is kept aside until system.device_vouched. */
 export interface SecretPutParams {
   name: string;
   value: Json;
+  by?: DeviceId;
 }
 
 export interface SecretStoreParams {
@@ -3418,6 +3419,11 @@ export interface LocalAuthParams {
 export interface DeviceRevokedParams {
   deviceId: DeviceId;
   keyIds: string[];
+}
+
+/** The owner has said that this device is theirs. Until then no signature of one that came in through another device counts. */
+export interface DeviceVouchedParams {
+  deviceId: DeviceId;
 }
 
 export interface DeviceRevokedResult {
@@ -4459,6 +4465,7 @@ export interface HelperParams {
   "system.secret_delete": SecretName;
   "system.local_auth": LocalAuthParams;
   "system.pairing_cancel": PairingCancelParams;
+  "system.device_vouched": DeviceVouchedParams;
   "system.device_revoked": DeviceRevokedParams;
   "system.key_retired": KeyRetiredParams;
   "system.grant_revoked": GrantRevokedParams;
@@ -4550,6 +4557,7 @@ export interface HelperResults {
   "system.secret_delete": DeletedResult;
   "system.local_auth": Done;
   "system.pairing_cancel": Done;
+  "system.device_vouched": Done;
   "system.device_revoked": DeviceRevokedResult;
   "system.key_retired": KeyRetiredResult;
   "system.grant_revoked": GrantRevokedResult;

@@ -38,6 +38,7 @@ const said = (list: readonly TrustChange[]): string[] =>
     if (c.kind === 'grant_revoked') return `grant ${c.grantId}`;
     if (c.kind === 'device_revoked') return `device ${c.deviceId} ${c.keyIds.join()}`;
     if (c.kind === 'device_enrol') return `enrol ${c.keyId}`;
+    if (c.kind === 'device_vouched') return `vouched ${c.deviceId}`;
     return `retired ${c.keyId}${c.activates === undefined ? '' : ` -> ${c.activates}`}`;
   });
 const grant = (p: PolicyTest, by = p.phone): string => {

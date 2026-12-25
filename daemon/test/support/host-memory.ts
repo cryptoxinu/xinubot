@@ -49,6 +49,10 @@ export class HostMemory {
   epoch: number | null = null;
   readonly keys = new Map<string, Key>();
   readonly devices = new Set<string>();
+  /** Those that came in through another device, until the owner has said that they are theirs. */
+  readonly #asked = new Set<string>();
+  /** What such a device gave, by its id. */
+  readonly aside = new Map<string, Map<string, string>>();
   readonly grants = new Set<string>();
   readonly rules = new Map<string, Newest>();
   /** The folders that were closed and the refusals for good, by kind and id. */
@@ -62,11 +66,21 @@ export class HostMemory {
     this.epoch ??= epoch;
     if (!this.keys.has(k.keyId)) this.keys.set(k.keyId, { pub: k.pub, deviceId: k.deviceId, ended: false });
   }
+  isAsked = (deviceId: string): boolean => this.#asked.has(deviceId);
+  /** What waited aside is released where nothing has taken its place meanwhile. */
+  vouch(deviceId: string, secrets: Map<string, string>): void {
+    for (const [name, value] of this.aside.get(deviceId) ?? [])
+      if (!secrets.has(name)) secrets.set(name, value);
+    this.aside.delete(deviceId);
+    this.#asked.delete(deviceId);
+  }
   endKey(keyId: string): void {
     this.keys.set(keyId, { pub: '', deviceId: '', ...this.keys.get(keyId), ended: true });
   }
   endDevice(deviceId: string, keyIds: readonly string[]): void {
     this.devices.add(deviceId);
+    this.#asked.delete(deviceId);
+    this.aside.delete(deviceId);
     for (const [id, k] of this.keys) if (k.deviceId === deviceId) this.endKey(id);
     for (const id of keyIds) this.endKey(id);
   }
@@ -224,7 +238,8 @@ export class HostMemory {
   #signed(rule: PolicyRule): Signed | null {
     const { body: text, keyId, signature } = rule.signed;
     const key = this.keys.get(keyId);
-    if (key === undefined || key.ended || this.devices.has(key.deviceId)) return null;
+    if (key === undefined || key.ended || this.devices.has(key.deviceId) || this.isAsked(key.deviceId))
+      return null;
     if (!verifySignature(text, signature, key.pub)) return null;
     try {
       const b = parseSignedBody(text, ['policy', 'limit', 'proposal', 'approval']);
@@ -276,6 +291,8 @@ export class HostMemory {
     else if (method === 'system.device_revoked') this.endDevice(text('deviceId'), list(p['keyIds']));
     else if (method === 'system.device_enrol') {
       const { approvePub } = p['offer'] as { approvePub?: string };
+      // Said again it is no new enrolment.
+      if (!this.keys.has(text('keyId'))) this.#asked.add(text('deviceId'));
       if (approvePub !== undefined)
         this.trust({ keyId: text('keyId'), pub: approvePub, deviceId: text('deviceId') });
     }

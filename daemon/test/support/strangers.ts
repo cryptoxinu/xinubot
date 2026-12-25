@@ -39,15 +39,34 @@ export async function letIn(
   return it;
 }
 
+/** A second phone that was paired at the Mac of Xinu Host, so nothing holds it up while the owner is asked. */
+export async function pairAtHost(d: WholeDaemon): Promise<ScriptedDevice> {
+  const it = d.device('phone');
+  await it.pair(d.host.port('pairing').begin().qr);
+  await it.call('GET', '/inbox');
+  return it;
+}
+
 /** The whole daemon with the owner's phone, and a Mac that somebody let in with it. */
 export async function withStranger(
   t: TestContext,
-  turns: Turn[],
+  turns: Parameters<typeof wholeDaemon>[1],
   o: Parameters<typeof wholeDaemon>[2] = {},
 ): Promise<{ d: WholeDaemon; mac: ScriptedDevice; threadId: string }> {
   const d = await wholeDaemon(t, turns, o);
   const threadId = await d.thread();
   return { d, mac: await letIn(d, d.phone), threadId };
+}
+
+/** The same with a phone that was paired at Xinu Host, and is not the owner's either. */
+export async function withPaired(
+  t: TestContext,
+  turns: Parameters<typeof wholeDaemon>[1],
+  o: Parameters<typeof wholeDaemon>[2] = {},
+): Promise<{ d: WholeDaemon; other: ScriptedDevice; threadId: string }> {
+  const d = await wholeDaemon(t, turns, o);
+  const threadId = await d.thread();
+  return { d, other: await pairAtHost(d), threadId };
 }
 
 /** The card about this device, by which the phone says "This was not me". */
@@ -60,6 +79,19 @@ export const cardAbout = (d: WholeDaemon, about: ScriptedDevice): string =>
   );
 export const notMe = (d: WholeDaemon, about: ScriptedDevice): Promise<JsonObject> =>
   d.phone.answer(cardAbout(d, about), NOT_ME);
+/** The owner has the phone alone, so it answers for what came in through it. */
+export async function itIsMine(d: WholeDaemon, about: ScriptedDevice): Promise<void> {
+  // The device that signed the limits of the test is a row and nobody who could be asked.
+  d.store.tx((t) =>
+    t.prepare("UPDATE devices SET kind = 'node' WHERE vouched_at IS NULL AND is_owners = 1").run(),
+  );
+  await d.phone.answer(cardAbout(d, about), { action: 'ack' });
+}
+/** How each signature and each "yes" of this Mac is answered until the owner has said that it is theirs. */
+export const SAY_FIRST = {
+  code: 'policy_blocked',
+  message: /"First say on your other device that this Mac is yours/,
+};
 /** What the card says of all that was taken back, line by line. */
 export const told = (d: WholeDaemon): string[] =>
   d
@@ -70,7 +102,15 @@ export const askFor = async (by: ScriptedDevice, ...items: JsonObject[]): Promis
   (await by.change('POST', '/policy/pending', { items })) as unknown as PolicyPendingAnswer;
 /** A change of the rules, asked for and signed on one device, through the routes that the apps use. */
 export async function signs(d: WholeDaemon, by: ScriptedDevice, ...items: JsonObject[]): Promise<void> {
-  const { pendingId, diffDigest, policyVersion } = await askFor(by, ...items);
+  await confirms(d, by, await askFor(by, ...items));
+}
+/** The signature on a change that waits. */
+export async function confirms(
+  d: WholeDaemon,
+  by: ScriptedDevice,
+  waits: PolicyPendingAnswer,
+): Promise<void> {
+  const { pendingId, diffDigest, policyVersion } = waits;
   await by.change('POST', '/policy/confirm', {
     authority: signedBy(d, by, { kind: 'policy', pendingId, diffDigest, policyVersion }),
   });

@@ -3002,10 +3002,11 @@ export interface SecretValue {
   value: string;
 }
 
-/** For connector.<account id> the value is {entry, value}. */
+/** For connector.<account id> the value is {entry, value}. by: the device that gave it, while the owner is still asked whether it is theirs. Then nothing that is there is replaced, and a new one is kept aside until system.device_vouched. */
 export interface SecretPutParams {
   name: string;
   value: Json;
+  by?: DeviceId;
 }
 
 export interface SecretStoreParams {
@@ -3059,6 +3060,11 @@ export interface LocalAuthParams {
 export interface DeviceRevokedParams {
   deviceId: DeviceId;
   keyIds: string[];
+}
+
+/** The owner has said that this device is theirs. Until then no signature of one that came in through another device counts. */
+export interface DeviceVouchedParams {
+  deviceId: DeviceId;
 }
 
 export interface DeviceRevokedResult {
@@ -4396,6 +4402,7 @@ export interface ReceivedTypes {
   "LocalAuthPurpose": LocalAuthPurpose;
   "LocalAuthParams": LocalAuthParams;
   "DeviceRevokedParams": DeviceRevokedParams;
+  "DeviceVouchedParams": DeviceVouchedParams;
   "DeviceRevokedResult": DeviceRevokedResult;
   "KeyRetiredParams": KeyRetiredParams;
   "KeyRetiredResult": KeyRetiredResult;

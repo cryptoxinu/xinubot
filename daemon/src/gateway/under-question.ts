@@ -1,4 +1,4 @@
-import type { DeviceKind, Json, JsonObject, RouteId } from '@xinu/proto';
+import type { Json, JsonObject, RouteId } from '@xinu/proto';
 import type { RouteInput } from '../routes.ts';
 
 /**
@@ -35,14 +35,14 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /blobs': 'back',
   // Of an unsent text the last one goes; the order of the bots and the marks of what was read are named.
   'PUT /state/{key}': 'named',
-  // What is allowed. A signature of the device itself is not the owner's word yet.
+  // What is allowed. A signature of the device is not the owner's word yet (`held.ts`), and its "no" is named.
   'POST /actions/{id}/decision': 'named',
   'POST /actions/{id}/resolve': 'refused',
   'POST /grants/{id}/revoke': 'named',
-  'POST /limits/raise': 'back',
+  'POST /limits/raise': 'refused',
   'POST /policy/pending': 'back',
   'POST /policy/pending/{id}/decline': 'named',
-  'POST /policy/confirm': 'back',
+  'POST /policy/confirm': 'refused',
   'POST /pause': 'named',
   'POST /resume': 'refused',
   'POST /prices': 'refused',
@@ -54,6 +54,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /home/revert': 'refused',
   'POST /imports': 'refused',
   'DELETE /extensions/{id}': 'refused',
+  // A "no". It accepts none.
   'POST /proposals/{id}/resolve': 'named',
   'POST /models/choice': 'back',
   'POST /models/everyone/preview': 'own',
@@ -76,6 +77,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /push/register': 'own',
   // Only lines that this daemon has signed.
   'POST /sync/ledger': 'own',
+  // One that is there it replaces not, and a new one waits aside at Xinu Host.
   'POST /secrets/{name}': 'named',
   'WS /stream': 'own',
   'WS /node': 'refused',
@@ -123,12 +125,6 @@ export function wayOf(route: RouteId): Way | null {
   return route.startsWith('GET ') ? null : 'refused';
 }
 
-const CALLED: Readonly<Record<DeviceKind, string>> = {
-  ...{ phone: 'phone', mac: 'Mac', cli: 'command line', node: 'Mac' },
-};
-export const sayFirst = (kind: DeviceKind): string =>
-  `First say on your other device that this ${CALLED[kind]} is yours`;
-
 /** What a device did while it was asked about: the route, and which thing it was, never what it said. */
 export interface Deed {
   route: Changing;
@@ -151,5 +147,7 @@ export function deedOf(route: RouteId, q: RouteInput, response: Json): Deed | nu
   })();
   return { route: route as Changing, what };
 }
+/** Stands before the name of a key that waits aside at Xinu Host. */
+export const ASIDE = 'aside:';
 /** Stands before the id of a forget that was taken back. */
 export const UNDONE = 'undone:';
