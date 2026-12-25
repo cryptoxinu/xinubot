@@ -10,7 +10,7 @@ import { liveResults, prefixFound, sharesFound, tasksFound } from '../../src/liv
 import { LIVE } from '../../src/live.ts';
 import { checkLog } from '../../src/log-check.ts';
 import { BUDGETS, type Budget, type Metric, judge } from '../../src/metrics.ts';
-import { type Ran, again, resultsOf, runFiles, select, testsDigest } from '../../src/runner.ts';
+import { type Ran, again, resultsOf, runFiles, select, tasksAsked, testsDigest } from '../../src/runner.ts';
 import { type Said, sayMetric, saidIn } from '../../src/say.ts';
 import { type Journey, JOURNEYS, SUITES, filesOf, filesOfJourney, forgotten } from '../../src/suites.ts';
 import { MANIFEST } from '../../src/tasks/manifest.ts';
@@ -358,6 +358,17 @@ test('day.cost, day.gaps: a part over its share and a ratio over 1.5 fail, and a
     ['pass', 'fail'],
   );
   assert.deepEqual([statusOf('cost.day_chat'), statusOf('cost.day')], ['not_measured', 'not_measured']);
+});
+
+test('tasks.asked: one task or those of a phase, and one that is not written says whose it is', () => {
+  assert.equal(tasksAsked({ suite: 'tasks' }), null);
+  assert.deepEqual(tasksAsked({ suite: 'tasks', task: 'K07' }), ['K07']);
+  assert.deepEqual(tasksAsked({ suite: 'tasks', phase: '1' }), ['K03', 'K05', 'K06', 'K07']);
+  assert.ok(tasksAsked({ suite: 'tasks', phase: '2' })?.includes('K27'));
+  assert.throws(() => tasksAsked({ suite: 'tasks', task: 'K01' }), /not written; it is L10's/);
+  assert.throws(() => tasksAsked({ suite: 'tasks', task: 'K99' }), /no task K99/);
+  assert.throws(() => tasksAsked({ suite: 'tasks', phase: '7' }), /1 to 6/);
+  assert.throws(() => tasksAsked({ task: 'K07' }), /--suite tasks/);
 });
 
 test('cleanup: what a case leaves behind, and a file that breaks, are failures', (t) => {

@@ -10,7 +10,8 @@ import { ROOT, isMain } from '../../tools/src/lib.ts';
 import { type Budget, budgetOf, judge } from './metrics.ts';
 import type { Said } from './say.ts';
 import { JOURNEYS, SUITES, filesOf, filesOfJourney, isOf } from './suites.ts';
-import type { TaskResult } from './tasks/score.ts';
+import { MANIFEST, TASKS } from './tasks/manifest.ts';
+import { type TaskResult, dueAndWrong } from './tasks/score.ts';
 import { type JourneyRow, type Results, againstBaseline, tableOf } from './table.ts';
 
 export const OUT = join(ROOT, 'evals', 'out');
@@ -145,6 +146,20 @@ export function select(o: Wanted): string[] {
   return [...new Set([...all, ...JOURNEYS.flatMap((j) => filesOfJourney(ROOT, j))])];
 }
 
+/** The written tasks that `--task` or `--phase` names; null when neither is given. */
+export function tasksAsked(o: { suite?: string; task?: string; phase?: string }): string[] | null {
+  if (o.task === undefined && o.phase === undefined) return null;
+  if (o.suite !== 'tasks') throw new Error('--task and --phase go with --suite tasks');
+  const { task, phase = '6' } = o;
+  if (!/^[1-6]$/.test(phase)) throw new Error('a phase is 1 to 6');
+  if (task !== undefined && !Object.hasOwn(TASKS, task)) {
+    const row = MANIFEST.find((m) => m.id === task);
+    throw new Error(row === undefined ? `no task ${task}` : `${task} is not written; it is ${row.lane}'s`);
+  }
+  const due = MANIFEST.filter((m) => m.due <= Number(phase) && Object.hasOwn(TASKS, m.id));
+  return due.map((m) => m.id).filter((id) => task === undefined || id === task);
+}
+
 /** Of a name the part before the colon, and of a file that broke its name without the folders. */
 const caseOf = ({ name }: Ran): string =>
   name.endsWith('.ts') ? basename(name) : (name.split(':')[0] ?? '');
@@ -197,17 +212,19 @@ function main(): number {
   const { values } = parseArgs({
     options: {
       ...{ journey: { type: 'string' }, suite: { type: 'string' }, only: { type: 'string' } },
-      seed: { type: 'string' },
+      ...{ seed: { type: 'string' }, task: { type: 'string' }, phase: { type: 'string' } },
     },
   });
   const seed = values.seed === undefined ? Date.now() % 1_000_000 : Number(values.seed);
   if (!Number.isSafeInteger(seed) || seed < 0) throw new Error('a seed is a whole number');
   const files = select(values);
+  const asked = tasksAsked(values);
+  const only = asked === null ? [] : [`--test-name-pattern=^tasks\\.(${asked.join('|').toLowerCase()}):`];
   const whole = values.journey === undefined && values.suite === undefined && values.only === undefined;
   const startedAt = new Date().toISOString();
   // Before the tests: what is changed while they run was not in all of them.
   const commit = commitNow();
-  const { said, ran, tasks, ended } = runFiles(files, seed);
+  const { said, ran, tasks, ended } = runFiles(files, seed, 'inherit', only);
   const results = resultsOf(said, ran, { commit, startedAt, seed, whole, ended, tasks });
   mkdirSync(OUT, { recursive: true });
   const baseline = readResults(BASELINE);
@@ -221,6 +238,10 @@ function main(): number {
     console.error('the run broke before its end');
     return 2;
   }
+  // Of a phase each task that is due counts, also one that nobody has written.
+  const isWholePhase = values.phase !== undefined && values.task === undefined;
+  const absent = isWholePhase ? dueAndWrong(tasks, MANIFEST, Number(values.phase)) : [];
+  for (const a of absent) console.error(a);
   const failed = ran.filter((r) => !r.ok);
   for (const r of failed) console.error(`FAILED ${r.name}; again: ${again(r.file, seed)}`);
   const wanted = results.metrics.filter((m) => values.only === undefined || m.id === values.only);
@@ -242,7 +263,7 @@ function main(): number {
     console.log(`not held against the baseline, since their tests are others now: ${other.join(', ')}`);
   if (results.skipped.length > 0)
     console.log(`left out: ${results.skipped.length}, and none of them counts as passed`);
-  return failed.length + missed.length + due.length + worse.length > 0 ? 1 : 0;
+  return absent.length + failed.length + missed.length + due.length + worse.length > 0 ? 1 : 0;
 }
 
 if (isMain(import.meta.url)) {
