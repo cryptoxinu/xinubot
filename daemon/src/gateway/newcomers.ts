@@ -90,24 +90,28 @@ export class Newcomers {
     this.#pass(t);
   }
 
-  /** Whether one of those that are asked is still there. */
+  #enrolled(r: Reader): string[] {
+    return r
+      .prepare("SELECT id FROM devices WHERE state = 'enrolled' ORDER BY created_at, id")
+      .all()
+      .map((d) => String(d['id']));
+  }
+
+  /**
+   * Whether one of those that are asked can still answer: an app, on a device that the owner has not to answer for
+   * itself. A command line shows no card, and one that is held says OK to nothing.
+   */
   #hasAsker(r: Reader, n: Notice): boolean {
-    return n.device.shownTo.some((id) => this.#devices.find(r, id)?.revoked === false);
+    return able(r).some((d) => n.device.shownTo.includes(d.id));
   }
 
   /** What nobody is left to answer goes to the owner's other devices, or later to the one that comes next (R-541). */
   #pass(t: Tx): void {
-    const able = t
-      .prepare(
-        `SELECT id, sign_pub FROM devices
-         WHERE state = 'enrolled' AND is_owners = 1 AND kind IN ('phone', 'mac') ORDER BY created_at, id`,
-      )
-      .all();
     const passed = (n: Notice): Notice | null => {
       if (this.#hasAsker(t, n)) return null;
       // One that has paired again with its key is still the one that the owner is asked about.
       const about = this.#devices.find(t, n.device.id)?.signPub;
-      const more = able.filter((d) => d['sign_pub'] !== about).map((d) => String(d['id']));
+      const more = able(t).flatMap((d) => (d.signPub === about ? [] : [d.id]));
       return more.length === 0
         ? null
         : { ...n, device: { ...n.device, shownTo: [...n.device.shownTo, ...more] } };
@@ -173,11 +177,13 @@ export class Newcomers {
     };
     // A command line can take a device's rights away. That it was the owner is said on an app.
     if (c.kind === 'cli') no('Say on a phone or a Mac that this was you');
-    if (this.#isAsked(r, c.deviceId)) no(sayFirst(r, { id: c.deviceId, kind: c.kind }));
     const isOther = (id: string): boolean => {
       const d = id === c.deviceId ? null : this.#devices.find(r, id);
       return d?.revoked === false && ['phone', 'mac'].includes(d.kind) && !this.#isAsked(r, id);
     };
+    // Two that gave each other a key are both asked about. Where no other is left, either of them answers.
+    if (isHeld(r, c.deviceId) || (this.#isAsked(r, c.deviceId) && this.#enrolled(r).some(isOther)))
+      no(sayFirst(r, { id: c.deviceId, kind: c.kind }));
     // Whoever holds this device could let in another one with it, and answer for everybody.
     if (about.letInBy === c.deviceId && about.shownTo.some(isOther))
       no('It came in through this device, so say on another one that this was you');
@@ -315,6 +321,16 @@ const openNotices = (r: Reader, codes = [ENROLLED]): { id: string; notice: Notic
     )
     .all([JSON.stringify(codes)])
     .map((row) => ({ id: String(row['id']), notice: JSON.parse(String(row['body'])) as Notice }));
+
+/** Those that can answer a question about a device, oldest first. */
+const able = (r: Reader): { id: string; signPub: string }[] =>
+  r
+    .prepare(
+      `SELECT id, sign_pub FROM devices
+       WHERE state = 'enrolled' AND is_owners = 1 AND kind IN ('phone', 'mac') ORDER BY created_at, id`,
+    )
+    .all()
+    .map((d) => ({ id: String(d['id']), signPub: String(d['sign_pub']) }));
 
 /** A device and all that came in through it, but for those that were there before it. */
 const cameThrough = (r: Reader, id: string, before: readonly string[]): string[] =>

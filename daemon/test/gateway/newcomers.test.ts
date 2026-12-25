@@ -188,6 +188,25 @@ test('newcomer.passed_on: with nobody left to answer, the question waits for the
   await assert.rejects(mac.change('POST', '/resume', {}), { code: 'needs_approval' });
 });
 
+test('newcomer.nobody_able: a command line that is left cannot answer, so the question goes on to the next phone', async (t) => {
+  const p = await withThread(t);
+  const { g, phone } = p;
+  const cli = p.clients.device('cli');
+  await cli.pair(g.host.port('pairing').begin().qr);
+  await cli.call('GET', '/inbox');
+  const mac = await letIn(p, phone, 'mac');
+  // This one is asked about too, so it answers for nobody else.
+  await letIn(p, mac, 'phone');
+  const id = cardOf(p, mac);
+  g.host.port('devices').revoke(phone.id, 'host');
+  assert.deepEqual(cardState(p, id), ['open', null]);
+
+  const next = await p.add('phone');
+  assert.ok((await asked(next)).includes(mac.id));
+  await next.answer(id, ACK);
+  await assert.rejects(mac.change('POST', '/resume', {}), { code: 'needs_approval' });
+});
+
 test('newcomer.chain: what a stranger let in goes with it, and it cannot choose who is asked', async (t) => {
   const p = await withThread(t);
   const { phone } = p;

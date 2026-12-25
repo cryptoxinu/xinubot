@@ -526,11 +526,19 @@ export class Devices implements DeviceService {
     ).run([former.id ?? null, former.signKeyId]);
   }
 
-  /** A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. */
+  /**
+   * A failed replacement never touches the device or its old key; a device that was never enrolled is forgotten. Xinu Host
+   * can have taken the enrolment as a question whose it is, so of one that is the owner's it hears that again.
+   */
   undoAtHost(t: Tx, n: { deviceId: string; keyId: string | null; existed: boolean }): void {
     if (!n.existed)
       this.#calls.add(t, { op: 'forget', deviceId: n.deviceId, keyIds: n.keyId === null ? [] : [n.keyId] });
     else if (n.keyId !== null) this.#calls.add(t, { op: 'retire', keyId: n.keyId });
+    if (n.existed)
+      t.prepare('UPDATE devices SET vouched_at = ? WHERE id = ? AND is_owners = 1').run([
+        this.#h().clock.now(),
+        n.deviceId,
+      ]);
   }
 
   sendHostCalls(): void {

@@ -33,7 +33,9 @@ const node = (p: PolicyTest, name: string): FakeHelper => {
   return n;
 };
 const attach = (p: PolicyTest, n: FakeHelper): Promise<void> => p.port('trust').attach(n.machine, n.take);
-const said = (list: readonly TrustChange[]): string[] =>
+/** Without whose the devices are, which is told of each one that counts. */
+const said = (list: readonly TrustChange[]): string[] => all(list).filter((x) => !x.startsWith('vouched'));
+const all = (list: readonly TrustChange[]): string[] =>
   list.map((c) => {
     if (c.kind === 'grant_revoked') return `grant ${c.grantId}`;
     if (c.kind === 'device_revoked') return `device ${c.deviceId} ${c.keyIds.join()}`;
@@ -56,7 +58,7 @@ test('trust.feed', async (t) => {
     const laptop = devices.enrol(p.phone, 'Laptop');
     p.port('trust').enrolled(laptop);
     await rest();
-    assert.deepEqual(helper.heard, [], 'a pending key is never sent');
+    assert.deepEqual(said(helper.heard), [], 'a pending key is never sent');
     devices.signIn(laptop);
     await rest();
     const next = devices.enrol(p.phone, 'Laptop', { for: laptop });
@@ -81,6 +83,33 @@ test('trust.feed', async (t) => {
     for (const n of [helper, ...nodes]) assert.deepEqual(said(n.heard), wanted, n.machine);
   });
 
+  await t.test(
+    'whose a device is comes after each of its keys, to a node that hears of it late too',
+    async (t) => {
+      const { p, devices, helper } = await trustStart(t);
+      const n = node(p, 'one');
+      await attach(p, n);
+      const laptop = devices.enrol(p.phone, 'Laptop');
+      p.port('trust').enrolled(laptop);
+      devices.signIn(laptop);
+      await rest();
+      const next = devices.enrol(p.phone, 'Laptop', { for: laptop });
+      p.port('trust').enrolled(next);
+      devices.signIn(next);
+      await rest();
+      const late = node(p, 'two');
+      await attach(p, late);
+      for (const x of [helper, n, late]) {
+        const heard = all(x.heard);
+        assert.ok(heard.includes(`vouched ${p.phone.deviceId}`), x.machine);
+        assert.ok(
+          heard.lastIndexOf(`vouched ${laptop.deviceId}`) > heard.lastIndexOf(`enrol ${next.keyId}`),
+          `${x.machine}: ${heard.join('; ')}`,
+        );
+      }
+    },
+  );
+
   await t.test('nothing before the commit, and nothing of one that is taken back', async (t) => {
     const { p, helper } = await trustStart(t);
     const id = grant(p);
@@ -92,7 +121,7 @@ test('trust.feed', async (t) => {
       }),
     );
     await rest();
-    assert.deepEqual(helper.heard, []);
+    assert.deepEqual(said(helper.heard), []);
   });
 
   await t.test('a kill between the commit and the sending', async (t) => {
@@ -116,7 +145,7 @@ test('trust.feed', async (t) => {
     n.broken = false;
     p.tx((t) => p.port('grants').revoke(t, b, 'owner'));
     await rest();
-    assert.deepEqual([said(n.heard), helper.heard.length], [[], 2]);
+    assert.deepEqual([said(n.heard), said(helper.heard).length], [[], 2]);
     await attach(p, n);
     assert.deepEqual(
       said(n.heard),
@@ -126,7 +155,7 @@ test('trust.feed', async (t) => {
     p.tx((t) => p.port('auditLog').purge(t, [1, 2, 3], 'prg_1'));
     const late = node(p, 'two');
     await attach(p, late);
-    assert.equal(late.heard.length, 2);
+    assert.equal(said(late.heard).length, 2);
   });
 
   await t.test('one that never answers', async (t) => {
