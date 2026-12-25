@@ -193,6 +193,7 @@ try {
   const heavy = `<script>window.kept = Array.from({ length: 200 }, (_, i) => 'x'.repeat(100_000) + i)</script>`;
   for (const path of Array.from({ length: Math.ceil(minutes * 30) + 1 }, (_, i) => `/heavy/${i}`))
     x.web.set(path, { body: shelf(numberIn(path), heavy) });
+  await drive(x);
   note('the Mac', true, {
     ...{ state: values.state, headless: values.headless, chrome: x.browser.running.version },
     ...{
@@ -201,7 +202,6 @@ try {
       upHours: Math.round(uptime() / 3600),
     },
   });
-  await drive(x);
   await memory(x);
   await ends(x, x.p.f.dir.root);
 } finally {
