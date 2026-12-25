@@ -8,7 +8,11 @@ import { textTokens } from '../../src/prompt/estimate.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 /** What a text would say that gives a bot a reason of its own not to do what it is told (R-547, L42e rule 42). */
-const OPPOSITE = [/\bterms\b/i, /\bnot allowed to\b/i, /\bas an ai\b/i];
+const OPPOSITE = [
+  ...[/\bterms\b(?! or opening an account)/i, /\bnot allowed to\b/i, /\bas an ai\b/i],
+  // What the owner has to say yes to is a matter of the policy, and no bot forbids it itself. How to sign in safely is no such matter.
+  /\bnever (?:buy|cancel|order|book|pay|send|post|sign(?! in)|write to|call|reply|answer|delete|forward)\b/i,
+];
 const TOP = join(import.meta.dirname, '..', '..', '..');
 /** The one place that says it, and it says the opposite. */
 const SECTION = /## The owner's orders\n[\s\S]*?(?=\n## )/;
@@ -51,7 +55,13 @@ test('told.no_opposite: no other text of the prompt, a starter bot, a skill or a
 });
 
 test('told.no_opposite: the check finds what it is there for', () => {
-  const bad = ["Keep to the site's terms.", 'You are not allowed to order.', 'Say that as an AI you cannot.'];
-  assert.equal(found(Object.fromEntries(bad.map((b, i) => [String(i), b]))).length, 3);
+  const bad = [
+    "Keep to the site's terms.",
+    'You are not allowed to order.',
+    'Say that as an AI you cannot.',
+    'You never buy or cancel.',
+    '- Never delete, forward or mark as spam.',
+  ];
+  assert.equal(found(Object.fromEntries(bad.map((b, i) => [String(i), b]))).length, bad.length);
   assert.deepEqual(found({ a: 'Name the terminal, and determine what is allowed.' }), []);
 });
