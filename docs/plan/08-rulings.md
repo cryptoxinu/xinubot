@@ -6839,6 +6839,25 @@ Tests: `unanswered.*`, `again.*`, `whose.every_way`, `aside.*`, `last.*`, `newco
 `newcomer.passed_on`, `newcomer.nobody_able`, `named.paired`,
 `ledger.not_me`, `proposal.not_yours_yet`, and in HelperCore `device-enrol`, `secrets` and `policy-rules`.
 
+**R-532. The recovery key opens an export too.** The contract of L34 for the owner's export (CHANGES 621) had one key,
+made on the device and shown once, and so a second paper to keep for years. Settled:
+
+1. An export has a key of its own, made and never chosen. When a recovery key exists, the export is also sealed for a
+   pair that follows from it under the label `xinu-export/recovery/v1`. Xinu Host makes that pair with the pair of the
+   backups, and the host keeps the public half alone.
+2. The sheet says "Your recovery key opens it too." The export key is then something to copy into a password manager.
+   Without a recovery key the sheet asks the owner to write the export key down.
+3. The owner's signature covers the space and every lock.
+4. A new recovery key does not open older exports, and the page says so.
+
+Tests: `export.two_keys`, `export.key` (L34).
+
+**R-533. The exports of all spaces together hold every fact.** A fact about the owner that belongs to all spaces goes
+into the export of the space in which it was learnt or typed (CHANGES 623). One whose origin is not known would be in no
+export at all. It goes into the export of Personal, and every other export counts it among what was left out.
+
+Tests: `export.every_fact`, `export.contents` (L34).
+
 **R-534. What a program was started with is closed by the rules of each sandbox.** An audit read a planted key out of
 the environment of another program with the rules of the shell (LK-10). Measured on macOS 27.3 (26C62, Apple silicon):
 
@@ -6974,6 +6993,19 @@ that names no bot may count in its own chat only. In a language without a list m
 Tests: `sensitive.words`, `sensitive.everyday`, `sensitive.languages`, `sensitive.numbers`, `sensitive.week`,
 `sensitive.later`, `sensitive.addresses`, `sensitive.shown`, `sensitive.forwarded`, `sensitive.wish`,
 `sensitive.unattended`, `order.*`, `ordered.*`, `kept_back.*`, `told.*`.
+
+**R-546. Where the backups go is the owner's choice, and the devices hear of it.** Whoever holds the folder and the key
+holds everything that is in the backups. An audit found that anybody who sat at an unlocked Mac could choose another folder
+or have a new key shown, without a question and without a trace elsewhere (BR-4). Settled:
+
+1. Choosing or changing the backup folder, showing or making the recovery key, and turning the backups off each ask at the
+   Mac for Touch ID or its password, as the other changes in Xinu Host do. The question names the folder.
+2. Each of them tells the owner's devices with a notice. It says what was done, and that somebody else did it when the owner
+   did not. The notice of a new folder also says when a new key goes with it. What was changed while Xinu Bot was stopped
+   is told as soon as it runs again, whether a window of Xinu Host is open or not.
+3. No tool, no bot and no command has a way to any of the three.
+
+Tests: `backup.told` (L34), `BackupModelTests` and `HealthTests` (Swift).
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
 told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the

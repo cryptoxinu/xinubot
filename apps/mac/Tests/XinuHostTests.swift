@@ -61,7 +61,7 @@ import Testing
   }
 
   @Test func aLinkIsKnownAsOne() throws {
-    let link = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let link = URL.forTests.appending(path: UUID().uuidString)
     try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "/usr")
     defer { try? FileManager.default.removeItem(at: link) }
     #expect(fileFacts(link.path)?.isLink == true)
@@ -123,12 +123,24 @@ import Testing
 }
 
 @Suite("app") @MainActor struct AppTests {
+  @Test func eachQuestionToTheOwnerFinishesItsSentence() {
+    let day = Date(timeIntervalSince1970: 0)
+    for question in [
+      OwnerQuestion.restore(day), .restoreWithout(files: 1, day), .acceptRestore, .keepBackup(day),
+      .deleteBackup(day),
+    ] {
+      // macOS puts "Xinu Host is trying to" before it, and the full stop after it.
+      #expect(question.reason.first?.isLowercase == true && question.reason.last != ".")
+    }
+  }
+
   /// The whole app from its real parts; only the Keychain, the commands and the data folder are the test's.
   @Test func theAppHoldsBackADaemonThatIsNotOurs() async throws {
-    let data = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    let data = URL.forTests.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: data) }
     var outside = Assembly.Outside(vault: MemoryVault(), storage: MemoryStorage())
     (outside.data, outside.commands, outside.launchd) = (data, NoCommands(), NoLaunchd())
+    outside.place = NoPlace()
     let assembly = try Assembly(config: testConfig, outside: outside)
     let model = assembly.model
     // Nothing was looked at yet, so nothing is good and no step is counted.
@@ -156,8 +168,10 @@ import Testing
     await model.resume()
     #expect(model.fault == "Xinu Bot is not running.")
     #expect(told.last == "Xinu Bot is not running.")
-    // The vault is built and has no switch. No namespace with a switch is built yet.
-    #expect(model.available.isDisjoint(with: Switches.namespaces))
+    // The vault is built and has no switch. Of those with a switch only the backup is built yet.
+    #expect(model.available == ["backup", "vault"])
+    #expect(model.available.intersection(Switches.namespaces) == ["backup"])
+    #expect(!model.backup.isAsking)
     await model.core.end()
   }
 }

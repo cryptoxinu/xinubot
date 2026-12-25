@@ -2501,6 +2501,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonDeviceRevoke = "daemon.device_revoke"
   case daemonLossList = "daemon.loss_list"
   case daemonBackupConfigure = "daemon.backup_configure"
+  case daemonBackupLook = "daemon.backup_look"
   case daemonBackupStatus = "daemon.backup_status"
   case daemonBackupKeep = "daemon.backup_keep"
   case daemonBackupPutBack = "daemon.backup_put_back"
