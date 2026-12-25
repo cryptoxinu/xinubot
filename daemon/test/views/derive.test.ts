@@ -438,6 +438,42 @@ test('view.derive: what is missing has the name of its column, where it has one'
   assert.equal(sayMissing(stat.value, list), '1 not known');
 });
 
+test('view.derive: of two values the one that lacks something gives its name', () => {
+  const said = (a: unknown, b: unknown): string => {
+    const { view, faults } = derive(
+      viewOf([
+        { type: 'stat', id: 'left', value: { rule: 'left', a, b } },
+        { type: 'stat', id: 'spent', value: sum('cost') },
+        { type: 'stat', id: 'paid', value: sum('paid') },
+        { type: 'slider', id: 'plan', label: 'Plan', min: 0, max: 900, value: 600 },
+        { type: 'picker', id: 'who', kind: 'who', label: 'Who' },
+        {
+          type: 'table',
+          columns: [
+            { key: 'shop', title: 'Shop' },
+            { key: 'cost', title: 'Cost', kind: 'number' },
+            { key: 'paid', title: 'Paid', kind: 'number' },
+          ],
+          rows: [{ cells: { shop: 'A', cost: 3, paid: 3 } }, { cells: { shop: 'B', paid: 1 } }],
+        },
+      ]),
+    );
+    assert.deepEqual(faults, []);
+    const [stat] = view.blocks;
+    assert.ok(stat?.type === 'stat');
+    return sayMissing(stat.value, view);
+  };
+  const sum = (field: string): object => ({ rule: 'sum', of: { block: 'table', field } });
+  for (const all of [2040, '2040', 'plan', 'paid']) {
+    assert.equal(said(all, sum('cost')), '1 cost not known');
+    assert.equal(said(all, 'spent'), '1 cost not known');
+  }
+  assert.equal(said('spent', sum('cost')), 'cost not known for 2');
+  // Which of the two it is cannot be told, so nothing is said of it.
+  assert.equal(said(sum('paid'), sum('cost')), '1 not known');
+  assert.equal(said('who', 'spent'), '2 not known');
+});
+
 test('view.derive: left, per and until are worked out of two values', () => {
   const view = viewOf([
     { type: 'stat', id: 'goal', label: 'The goal', value: 4000, unit: 'EUR' },

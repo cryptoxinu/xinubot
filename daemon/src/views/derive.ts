@@ -1,4 +1,16 @@
-import type { Block, Column, JsonObject, Rule, Scalar, TableBlock, Value, View, Worked } from '@xinu/proto';
+import type {
+  Block,
+  Column,
+  JsonObject,
+  Operand,
+  Rule,
+  RowsRef,
+  Scalar,
+  TableBlock,
+  Value,
+  View,
+  Worked,
+} from '@xinu/proto';
 import {
   type Moment,
   amountOf,
@@ -517,8 +529,24 @@ export function sayMissing(v: Value | undefined, view: View): string {
 }
 /** "cost" for a rule over the column "Cost, EUR". A sign such as "VAT" stays as it is. */
 function missedIn(w: Worked, view: View): string {
-  const block = view.blocks.find((b) => b.id === w.of?.block);
-  const title = block?.type === 'table' ? block.columns.find((c) => c.key === w.of?.field)?.title : undefined;
+  if (w.of !== undefined) return columnOf(w.of, view);
+  const [name = '', ...others] = [w.a, w.b].flatMap((side) => lackedBy(side, view));
+  return others.every((other) => other === name) ? name : '';
+}
+/** What one side of a rule over two values may lack: one name, empty where it has none, or nothing at all. */
+function lackedBy(side: Operand | undefined, view: View): string[] {
+  if (typeof side === 'object') return [columnOf(side.of, view)];
+  if (typeof side !== 'string') return [];
+  const block = view.blocks.find((b) => b.id === side);
+  if (block?.type === 'slider' || block?.type === 'stepper') return [];
+  if (block === undefined) return amountOf(side) === null && dayIn(side) === null ? [''] : [];
+  if (block.type !== 'stat') return [''];
+  if (!isWorked(block.value) || block.value.missing === undefined) return [];
+  return [block.value.of === undefined ? '' : columnOf(block.value.of, view)];
+}
+function columnOf(of: RowsRef, view: View): string {
+  const block = view.blocks.find((b) => b.id === of.block);
+  const title = block?.type === 'table' ? block.columns.find((c) => c.key === of.field)?.title : undefined;
   return (title?.split(/[,(]/)[0] ?? '')
     .split(' ')
     .filter((word) => word !== '')

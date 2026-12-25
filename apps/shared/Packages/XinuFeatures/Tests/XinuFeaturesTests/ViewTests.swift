@@ -103,6 +103,7 @@ import XinuSync
   @Test func theNewestIsShownThoughNobodyToldOfIt() async {
     host.views[id] = Samples.shown()
     host.views[id] = Samples.shown(rev: 3)
+    host.tellsOfRevisions = false
     await reader.follow(1)
     #expect(reader.model.view.rev == 3 && reader.model.freshness == .fresh)
   }

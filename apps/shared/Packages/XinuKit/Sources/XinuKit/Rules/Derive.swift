@@ -549,8 +549,32 @@ extension Rules {
 
   /// "cost" for a rule over the column "Cost, EUR".
   static func missed(in worked: Worked, _ view: KitView?) -> String? {
-    guard case .table(let table)? = view?.block(worked.of?.block) else { return nil }
-    return table.columns.first { $0.key == worked.of?.field }.flatMap { thing($0.title) }
+    guard let view else { return nil }
+    if let rows = worked.of { return column(of: rows, view) }
+    let names = [worked.a, worked.b].flatMap { lacked(by: $0, view) }
+    return Set(names).count == 1 ? names[0] : nil
+  }
+
+  /// What one side of a rule over two values may lack: one name, nil where it has none, or nothing at all.
+  private static func lacked(by side: Operand?, _ view: KitView) -> [String?] {
+    switch side {
+    case .part(let part): return [column(of: part.of, view)]
+    case .text(let name):
+      switch view.block(name) {
+      case .slider, .stepper: return []
+      case .stat(let stat):
+        guard case .worked(let worked) = stat.value, worked.missing != nil else { return [] }
+        return [worked.of.flatMap { column(of: $0, view) }]
+      case nil where Amount(.string(name)) != nil || Moment.day(.string(name)) != nil: return []
+      default: return [nil]
+      }
+    default: return []
+    }
+  }
+
+  private static func column(of rows: RowsRef, _ view: KitView) -> String? {
+    guard case .table(let table)? = view.block(rows.block) else { return nil }
+    return table.columns.first { $0.key == rows.field }.flatMap { thing($0.title) }
   }
 
   /// The title of a column as a word in a sentence. A sign such as "VAT" stays as it is.

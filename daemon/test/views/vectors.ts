@@ -623,6 +623,13 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
         ...stat('sum', { of: { block: 'table', field } }),
         id: field,
       })),
+      ...[
+        { id: 'left', a: 2040, b: { rule: 'sum', of: { block: 'table', field: 'cost' } } },
+        { id: 'left_of_plan', a: 'plan', b: 'cost' },
+        { id: 'either', a: 'cost', b: 'vat' },
+        { id: 'cell', a: 'table.B.cost', b: 'cost' },
+      ].map(({ id, a, b }) => ({ type: 'stat', id, value: { rule: 'left', a, b } })),
+      { type: 'slider', id: 'plan', label: 'Plan', min: 0, max: 900, value: 600 },
       stat('sum', {}, 'end'),
       {
         type: 'table',

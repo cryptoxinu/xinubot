@@ -212,6 +212,8 @@
     private var older: [ViewId: [Int: KitView]] = [:]
     public var kept: [ViewId: KeptView] = [:]
     public var changed: ViewLastChange?
+    /// False: a device that missed the news of a change, and hears of it only when it reads.
+    public var tellsOfRevisions = true
     /// What the daemon says to a tap, or why it takes none.
     public var answer = JSONValue.object([:])
     public var refusal: (any Error)?
@@ -257,7 +259,7 @@
     }
 
     public func revisions(of view: ViewId) -> AsyncStream<Int?> {
-      let rev = views[view]?.rev
+      let rev = tellsOfRevisions ? views[view]?.rev : nil
       return AsyncStream {
         $0.yield(rev)
         $0.finish()
