@@ -131,7 +131,6 @@
           let isFull = settings.contains { $0.key.hasSuffix("full_access") && $0.value != .null }
           return isFull ? Samples.access : settings.map(\.key).joined(separator: "\n")
         }
-        _ = $0.wait(for: [], saying: Samples.diff, as: "prp_1")
       }
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       await connections.install(links: links)

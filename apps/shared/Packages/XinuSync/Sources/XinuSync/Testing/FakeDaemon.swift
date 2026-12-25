@@ -438,7 +438,9 @@
       _ method: String, _ path: String, _ body: Data, _ device: String
     ) async throws -> Data {
       let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
-      if let answer = try beside?(method, path, fields) { return answer }
+      if let answer = try beside?(method, path, fields) {
+        return (method, path) == ("GET", "/policy") ? try withOwnRules(answer) : answer
+      }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))
       let number = { (name: String) in
@@ -477,11 +479,7 @@
       case ("PUT", "state", _): return try putState(words[1], read(StatePut.self, body), device)
       case ("GET", "bots", 1): return try json(BotsAnswer(bots: bots))
       case ("GET", "policy", 1):
-        return try json(
-          Rules(
-            items: settings.sorted { $0.key < $1.key }.map {
-              Rules.Item(kind: "thing_setting", key: $0.key, value: $0.value)
-            }, pending: waiting.map(\.change), fullAccess: fullAccess))
+        return try json(rules)
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -587,12 +585,16 @@
         if fields["authority"] != nil,
           case .policy(let signed) = try owner(fields, [.policy, .folder], device)
         {
-          guard
-            let change = waiting.first(where: { $0.change.pendingId == signed.pendingId })?.change
-          else { throw refusal(.notFound) }
-          guard signed.diffDigest == change.diffDigest, signed.policyVersion == change.policyVersion
-          else { throw refusal(.approvalMismatch) }
-          put(try take(change: signed.pendingId).settings)
+          if let change = waiting.first(where: { $0.change.pendingId == signed.pendingId })?.change
+          {
+            guard signed.diffDigest == change.diffDigest,
+              signed.policyVersion == change.policyVersion
+            else { throw refusal(.approvalMismatch) }
+            put(try take(change: signed.pendingId).settings)
+          } else if beside == nil {
+            // Else it is one of those that whoever stands beside this one keeps.
+            throw refusal(.notFound)
+          }
           for card in cards where proposal(in: card) == signed.pendingId {
             resolve(card.id, by: device)
           }
@@ -602,7 +604,10 @@
         for grant in grants { try renew(grant, device) }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("policy", "pending"): return try json(stage(read(PolicyPendingRequest.self, body)))
-      case ("policy", "decline"): _ = try take(change: words[2])
+      case ("policy", "decline"):
+        if beside == nil || waiting.contains(where: { $0.change.pendingId == words[2] }) {
+          _ = try take(change: words[2])
+        }
       case ("limits", "raise"):
         _ = try owner(fields, [.limit], device)
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
@@ -652,6 +657,32 @@
         pendingId: name ?? id("prp"), diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
       waiting.append((change, settings))
       return change
+    }
+
+    private var rules: Rules {
+      Rules(
+        items: settings.sorted { $0.key < $1.key }.map {
+          Rules.Item(kind: "thing_setting", key: $0.key, value: $0.value)
+        }, pending: waiting.map(\.change), fullAccess: fullAccess)
+    }
+    /// The rules that whoever stands beside this one keeps, and those that are kept here, as one answer.
+    private func withOwnRules(_ theirs: Data) throws -> Data {
+      var all = try JSONDecoder().decode(JSONObject.self, from: theirs)
+      if case .array(let items)? = all["items"] {
+        all["items"] = .array(
+          items.map {
+            guard case .object(let item) = $0 else { return $0 }
+            return .object(["counts": .bool(true)].merging(item) { $1 })
+          })
+      }
+      for (name, own) in try JSONDecoder().decode(JSONObject.self, from: json(rules)) {
+        if case .array(let more) = own, case .array(let there)? = all[name] {
+          all[name] = .array(there + more)
+        } else if all[name] == nil {
+          all[name] = own
+        }
+      }
+      return try json(all)
     }
 
     private static let every = "full_access"

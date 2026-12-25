@@ -14,7 +14,8 @@ final class SigningModel {
     case loading
     case decision(VerifiedApproval, differences: [DraftDifference])
     case renewal([GrantRenewal])
-    case owner(OwnerBody, change: String?)
+    /// `connector`: the same text, cut into what it says of a connector and its tools.
+    case owner(OwnerBody, change: String?, connector: ChangeText? = nil)
     /// Nothing can be signed. The sheet says why.
     case refused(String)
   }
@@ -45,6 +46,8 @@ final class SigningModel {
   /// The card as it is shown, and as the store has it now.
   @ObservationIgnored private var card: CardRecord?
   @ObservationIgnored private var newest: CardRecord??
+  /// What gets signed is read from the Mac, and there was no way to it.
+  @ObservationIgnored private var waitsForLink = false
 
   init(_ item: SigningItem, workspace: Workspace, close: @escaping () -> Void) {
     self.item = item
@@ -99,8 +102,8 @@ final class SigningModel {
         if !approval.choices.contains(choice) { choice = .once }
       } catch { refuse(Words.problem(error)) }
     case .renewal: showRenewal(now)
-    // Its text comes from the rules, and not from the card.
-    case .owner(.policy): return
+    // The text of a change of the rules is the one of its digest, whatever becomes of a card.
+    case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(_, let rev, _, _):
       // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
@@ -131,7 +134,7 @@ final class SigningModel {
       show(.decision(approval, differences: []))
       choice = approval.choices.contains(decision) ? decision : .once
     case .renewal(let card): showRenewal(card)
-    case .owner(.policy(let policy)): await showRule(policy)
+    case .owner(.policy(let policy)): await showChange(policy)
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .draft(let draft, let rev, let target, let text):
       do {
@@ -142,26 +145,11 @@ final class SigningModel {
     }
   }
 
-  /// A change of the rules, with the text that the daemon keeps for it. Without that text, or with another one, nobody
-  /// could say what gets signed.
-  private func showRule(_ asked: OwnerPolicy) async {
-    do {
-      let waiting = try await workspace.rules().pending
-      guard let change = waiting.first(where: { $0.pendingId == asked.pendingId }) else {
-        return refuse("This change was answered already, or it is no longer asked.")
-      }
-      guard change.diffDigest == asked.diffDigest, sha256Hex(change.diff) == asked.diffDigest,
-        let version = change.policyVersion
-      else { return refuse("The text of this change is not the one that would be signed.") }
-      var body = asked
-      body.policyVersion = version
-      body.automations = change.automations
-      // The short page before this one was read to its end by itself.
-      show(.owner(.policy(body), change: change.diff))
-    } catch {
-      // The sheet can open before the link is up. It reads the text when the link comes.
-      if workspace.link.isLive, !Task.isCancelled { refuse(Words.problem(error)) }
-    }
+  /// A sheet can be open before the way to the Mac is, as at the start of the app. What it could not read it reads now.
+  func linkChanged() async {
+    guard waitsForLink, workspace.link.isLive else { return }
+    waitsForLink = false
+    await load()
   }
 
   /// The change that a suggestion makes, only when it is the one whose digest gets signed.
@@ -172,6 +160,34 @@ final class SigningModel {
     return card.diff
   }
 
+  /// A change of the rules as the daemon has it now, only when its text is the one whose digest gets signed.
+  private func showChange(_ policy: OwnerPolicy) async {
+    let wasLive = workspace.link.isLive
+    do {
+      let all = try await workspace.policy().pending
+      guard let change = all.first(where: { $0.pendingId == policy.pendingId }) else {
+        return refuse("This was answered already, or it is no longer asked.")
+      }
+      guard change.says(policy.diffDigest) else {
+        return refuse("The text of this change is not the one that would be signed.")
+      }
+      // Its version is the one that the daemon has for it now, and so are the automations that it names.
+      var body = policy
+      body.policyVersion = change.policyVersion ?? policy.policyVersion
+      body.automations = change.automations
+      let text = ChangeText(change, digest: policy.diffDigest)
+      let isConnector = text?.parts.contains { ConnectorKey($0.item) != nil } == true
+      show(.owner(.policy(body), change: change.diff, connector: isConnector ? text : nil))
+    } catch {
+      guard workspace.link.isLive else {
+        waitsForLink = true
+        return
+      }
+      // The way came while it was asked, and nobody will say so again.
+      if wasLive { refuse(Words.problem(error)) } else { await showChange(policy) }
+    }
+  }
+
   // MARK: Reading
 
   /// The end that was drawn for one reading says nothing about the next one, and nothing is read while it still loads.
@@ -180,9 +196,10 @@ final class SigningModel {
     if isVisible, reading == self.reading { wasReadToTheEnd = true }
   }
 
-  /// Another choice shows other things to read, such as the whole permission, and starts with its usual limits.
+  /// Another choice shows other things to read, such as the whole permission, and starts with its usual limits. Where
+  /// the task comes first, those limits are why it asks, so they are open for the task, and the page says so.
   private func startAgain() {
-    covering = []
+    covering = choice == .task && startsWithTask ? Set(approval?.covers ?? []) : []
     changesLimits = false
     startReadingAgain()
   }
@@ -198,10 +215,13 @@ final class SigningModel {
     if case .decision(let approval, _) = content { approval } else { nil }
   }
 
-  /// How long the answer counts. A floor card offers one only.
+  /// How long the answer counts, in the order of the daemon. A floor card offers one only.
   var standingChoices: [ApprovalDecision] {
-    [.once, .task, .always].filter { approval?.choices.contains($0) == true }
+    (approval?.choices ?? []).filter { [.once, .task, .always].contains($0) }
   }
+
+  /// The owner has said "Always" already and is asked only for what it leaves out, so the daemon puts the task first.
+  var startsWithTask: Bool { standingChoices.first == .task }
 
   /// The permission exactly as it would be signed.
   var grant: GrantBody? { approval?.grant(for: choice, covering: covering) }
@@ -227,8 +247,8 @@ final class SigningModel {
       return approval.payloadText != nil && approval.choices.contains(choice)
         && approval.expiresAt > workspace.now()
     case .renewal(let grants): return !grants.isEmpty
-    case .owner(let body, let change):
-      // A suggestion whose text is not the one that gets signed cannot be shown, so it cannot be signed.
+    case .owner(let body, let change, _):
+      // What is known by its digest alone cannot be shown, so it cannot be signed.
       switch body {
       case .proposal, .policy: return change != nil
       default: return true
@@ -266,7 +286,7 @@ final class SigningModel {
         guard let card else { return }
         try await workspace.renew(
           card, reason: "Renew these permissions", ifStill: self.isStillAsked)
-      case .owner(let body, let change):
+      case .owner(let body, let change, _):
         let counts = try await workspace.submit(
           body, reason: OwnerWords.title(body, change), ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
@@ -297,7 +317,7 @@ final class SigningModel {
 
   /// The change of the rules that this sheet can put away.
   var change: ProposalId? {
-    if case .owner(.policy(let policy), _) = content { policy.pendingId } else { nil }
+    if case .owner(.policy(let policy), _, _) = content { policy.pendingId } else { nil }
   }
 
   func decline() async {

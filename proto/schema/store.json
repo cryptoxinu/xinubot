@@ -1427,6 +1427,16 @@
       },
       "primaryKey": ["space", "bot", "thread_id"]
     },
+    "told_facts": {
+      "columns": {
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "bot": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "fact_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["thread_id", "bot", "space", "fact_id"]
+    },
     "cursors": {
       "columns": {
         "account_id": { "type": "text", "mark": "metadata" },

@@ -6,7 +6,7 @@ import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 import type { Ask } from './asks.ts';
 import type { StoreAccess } from './facts.ts';
-import type { AccountKind, Audience, NeededFact, ProposedAction } from './types.ts';
+import type { AccountKind, Audience, NeededFact, ProposedAction, Setting } from './types.ts';
 
 /** What other modules tell the policy engine in `wire`. All of it closes when wiring ends (R-101). */
 
@@ -37,8 +37,13 @@ export type AppliedKind = 'folder' | 'bot_permission' | 'provider_entry' | 'thin
 export interface ChangeRule {
   /** Refuses an item before the owner is asked, and again before it comes into force. `all`: those of the same change. */
   check?(t: Tx, item: ChangedItem, all: readonly ChangedItem[]): void;
-  /** Once, after all items of the change are in force. */
-  after?(t: Tx, items: readonly ChangedItem[], deviceId: string): void;
+  /**
+   * More that the owner reads and signs of an item, a line each: what it stands for, in the words that the database holds
+   * now. They stand under its line and further in, so none of them can be taken for the line of an item.
+   */
+  words?(r: Reader, item: ChangedItem, all: readonly ChangedItem[]): string[];
+  /** Once, after all items of the change are in force. `before`: what each of them said until then, by key. */
+  after?(t: Tx, items: readonly ChangedItem[], deviceId: string, before: ReadonlyMap<string, Json>): void;
 }
 export interface ChangedItem {
   key: string;
@@ -159,6 +164,38 @@ export const listFacts = (): { tool: string; operation: string; needs: NeededFac
       needs: [...(facts.get(placeKey({ tool, operation, kind: null }))?.fn ?? [])],
     },
   }));
+
+/** By what the owner knows a server. */
+export interface ServerWords {
+  /** The owner's name for it. */
+  label: string;
+  /** Of its address; `this Mac` for one that runs here. */
+  host: string;
+  /** The account at the service, when it says which. */
+  signedInAs?: string;
+  /** It is a service of our own list. No name says that, for anybody can call a server so (R-535). */
+  listed?: true;
+}
+/** How the lane of the connectors reads what the owner has signed of the tools of servers (L28a). */
+export interface ServerTools {
+  /** For `mcp:<server>:<tool>`. What nobody has signed is `block`. */
+  settingOf(r: Reader, tool: string): Setting;
+  /**
+   * The digest of this tool as the owner has signed it and as its server offers it now. Null when that is not the same,
+   * or when there is no such tool.
+   */
+  digestOf(r: Reader, tool: string): string | null;
+  /** How `Labels.privateSources` names what this server has told, for its account as it is now. Null when it is unknown. */
+  sourceOf(r: Reader, tool: string): string | null;
+  /** Of `mcp:<server>[:<tool>]`, or of the source that `sourceOf` gave. Null for anything else and for what is gone. */
+  wordsOf(r: Reader, ref: string): ServerWords | null;
+  /** Whether more is allowed with this value of an item `mcp:…` than without it. */
+  loosens(key: string, value: Json): boolean;
+}
+const serverTools = new Registry<'tools', ServerTools>('settings of the tools of servers');
+export const registerServerTools = (s: ServerTools): void => serverTools.add('tools', s);
+/** Null in a daemon without connectors, which has no such tool either. */
+export const serverToolsRule = (): ServerTools | null => serverTools.get('tools') ?? null;
 
 /**
  * How it is read who has access to a store of this tool (R-269). A tool that calls an effect the owner's own registers

@@ -1284,7 +1284,7 @@ public struct ProposalResolveAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// All items are of one kind and count as one change (R-143).
+/// All items are of one kind and count as one change (R-143), at most 20 of them. Only those of one connector with the lists of the bots that get it may be more, and of two kinds (L28a).
 public struct PolicyPendingRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var items: [JSONValue]
@@ -2063,9 +2063,14 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var rev: Int
   public var words: Words
   public var reason: String?
+  public var leadsTo: String?
+  public var address: String?
   public var paused: Bool
   public var step: ConnectionStep?
   public var next: Next?
+  public var pendingId: ProposalId?
+  public var own: ServiceView?
+  public var settings: String?
   public var deadlines: [ConnectionDeadline]
   public var lastSync: Millis?
   public var bots: [String]
@@ -2076,7 +2081,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var note: String?
   public var noteWhere: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -2084,9 +2089,14 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.rev = rev
     self.words = words
     self.reason = reason
+    self.leadsTo = leadsTo
+    self.address = address
     self.paused = paused
     self.step = step
     self.next = next
+    self.pendingId = pendingId
+    self.own = own
+    self.settings = settings
     self.deadlines = deadlines
     self.lastSync = lastSync
     self.bots = bots

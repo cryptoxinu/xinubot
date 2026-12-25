@@ -52,7 +52,7 @@ enum ChangeWords {
 
 /// Every line of a change: sentences and points in their order, and the settings themselves below them. What was added and
 /// removed is drawn as such.
-struct ChangeText: View {
+struct WholeChange: View {
   let text: String
 
   var body: some View {

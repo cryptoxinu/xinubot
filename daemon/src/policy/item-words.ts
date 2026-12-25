@@ -5,7 +5,7 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
-import { isLocalOnlyKey } from './settings.ts';
+import { isLocalOnlyKey, mcpServer } from './settings.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -58,6 +58,9 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
       ? [`Nothing from ${space} goes to a search or a page reader outside this Mac.`]
       : [`What stands in ${space} may go to a search and a page reader outside this Mac.`];
   }
+  // What one is that comes or stays, only its own lane can say.
+  if (mcpServer(key) !== null)
+    return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
   const account = PAUSED.exec(key)?.[1];
   if (account !== undefined) return value === false ? ofResumed(r, account) : null;
   const [, bot, shared, skill] = SKILL.exec(key) ?? [];

@@ -34,7 +34,7 @@ import XinuSync
     ) {}
     model.end(of: model.reading, isVisible: true)
     await model.load()
-    guard case .owner(_, let text?) = model.content else {
+    guard case .owner(_, let text?, _) = model.content else {
       Issue.record("no text")
       return
     }
