@@ -5,6 +5,7 @@ Checklists and drills for running the system. They are written for the owner, in
 | Page | When you need it |
 |---|---|
 | `set-up-once.md` | One time, at the Mac that will run Xinu Bot, before pairing the phone |
+| `restore-drill.md` | Every 90 days for five minutes, and once in full before the first real account: does the backup open? |
 | `loss-export-retirement.md` | Printed and kept away from the Mac: a lost phone, Mac, host or provider key, restore, export, and leaving for good |
 | `vault-rehearsal.md` | Once, before the first real password goes into the vault: 45 minutes with one made-up item |
 | `connect-accounts.md` | Once, before the first Google or Microsoft 365 account is connected |

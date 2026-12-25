@@ -20,7 +20,8 @@ public final class VaultSealer: NamespaceHandling {
   let clock: any HostClock
   let undo: VaultUndo
   let guesses: VaultGuesses
-  private let installation = Mutex<String?>(nil)
+  /// Two at once make one name. It is not remembered here, as a restore may bring another.
+  private let turn = Mutex(())
 
   public init(
     host: any VaultHostKey, vault: any SecretVault, state: StateBox, clock: any HostClock
@@ -73,18 +74,14 @@ public final class VaultSealer: NamespaceHandling {
 
   /// The random name of this vault, made once. It is bound into every envelope, so none of another vault is taken in.
   func ownInstallation() throws -> String {
-    try installation.withLock { held in
-      if let held { return held }
-      let name: String
+    try turn.withLock { _ in
       if let data = try vault.read(Self.installationName) {
         guard let text = String(data: data, encoding: .utf8), bytes(ofBase64url: text)?.count == 16
         else { throw VaultBroken() }
-        name = text
-      } else {
-        name = base64url(SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) })
-        try vault.write(Self.installationName, Data(name.utf8))
+        return text
       }
-      held = name
+      let name = base64url(SymmetricKey(size: .bits128).withUnsafeBytes { Data($0) })
+      try vault.write(Self.installationName, Data(name.utf8))
       return name
     }
   }

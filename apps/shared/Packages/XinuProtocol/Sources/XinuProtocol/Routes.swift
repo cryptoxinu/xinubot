@@ -354,9 +354,11 @@ public struct BackupStatus: Codable, Sendable, Equatable {
   public var filesLost: Int?
   public var filesToPutBack: Int?
   public var destination: String
+  public var reason: String?
+  public var testReason: String?
   public var ledger: String
 
-  public init(state: String, lastGoodAt: Millis? = nil, lastTestAt: Millis? = nil, lastDrillAt: Millis? = nil, drillDueAt: Millis? = nil, sets: [BackupSet], filesLost: Int? = nil, filesToPutBack: Int? = nil, destination: String, ledger: String) {
+  public init(state: String, lastGoodAt: Millis? = nil, lastTestAt: Millis? = nil, lastDrillAt: Millis? = nil, drillDueAt: Millis? = nil, sets: [BackupSet], filesLost: Int? = nil, filesToPutBack: Int? = nil, destination: String, reason: String? = nil, testReason: String? = nil, ledger: String) {
     self.state = state
     self.lastGoodAt = lastGoodAt
     self.lastTestAt = lastTestAt
@@ -366,6 +368,8 @@ public struct BackupStatus: Codable, Sendable, Equatable {
     self.filesLost = filesLost
     self.filesToPutBack = filesToPutBack
     self.destination = destination
+    self.reason = reason
+    self.testReason = testReason
     self.ledger = ledger
   }
 }

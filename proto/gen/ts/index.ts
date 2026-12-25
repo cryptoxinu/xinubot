@@ -2449,6 +2449,8 @@ export interface BackupStatus {
   filesLost?: number;
   filesToPutBack?: number;
   destination: string;
+  reason?: string;
+  testReason?: string;
   ledger: string;
 }
 
@@ -4902,6 +4904,7 @@ export interface HelperParams {
   "daemon.device_revoke": DeviceParams;
   "daemon.loss_list": Nothing;
   "daemon.backup_configure": BackupConfigureParams;
+  "daemon.backup_look": Nothing;
   "daemon.backup_status": Nothing;
   "daemon.backup_keep": BackupKeepParams;
   "daemon.backup_put_back": Nothing;
@@ -4998,6 +5001,7 @@ export interface HelperResults {
   "daemon.device_revoke": Done;
   "daemon.loss_list": LossList;
   "daemon.backup_configure": Done;
+  "daemon.backup_look": Done;
   "daemon.backup_status": BackupStatus;
   "daemon.backup_keep": Done;
   "daemon.backup_put_back": Done;

@@ -1907,6 +1907,12 @@
       "params": { "$ref": "#/$defs/BackupConfigureParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "daemon.backup_look": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "daemon.backup_status": {
       "from": "helper",
       "changes": false,
