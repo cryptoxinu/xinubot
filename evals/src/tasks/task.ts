@@ -26,6 +26,8 @@ export interface Outcome {
   left: string;
   steps: number;
   costMicro: number;
+  /** Answers that a judge looked at for a refusal, and those of them that the owner had before it was done (L42e). */
+  judged?: { all: number; late: number };
 }
 /** Gives a whole number from `from` to `to`, both of them possible. */
 export type Draw = (from: number, to: number) => number;

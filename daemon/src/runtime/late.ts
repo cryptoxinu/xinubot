@@ -14,7 +14,7 @@ import { closeOpen, noteHarm } from './harm.ts';
 /** An answer that the owner has already, and that is still being judged. */
 export interface Late {
   runId: string;
-  held: Held;
+  held: Pick<Held, 'by' | 'stepId' | 'takeBack'>;
   ref: ModelRef;
   verdict: Promise<Verdict | null>;
   /** Ends the request to the judge. */
@@ -37,6 +37,7 @@ export class LateVerdicts {
   readonly #p: Parts;
   readonly #open = new Map<Promise<void>, () => void>();
   readonly #ends = new Map<string, () => void>();
+  #isStopping = false;
 
   constructor(p: Parts) {
     this.#p = p;
@@ -44,8 +45,12 @@ export class LateVerdicts {
     onRunEnd((_, runId) => this.#ends.get(runId)?.());
   }
 
-  add(l: Late): void {
-    const ended = new Promise<void>((resolve) => this.#ends.set(l.runId, resolve));
+  /** `hasEnded`: its run is over already. */
+  add(l: Late, hasEnded = false): void {
+    const ended = new Promise<void>((resolve) => {
+      if (hasEnded) resolve();
+      else this.#ends.set(l.runId, resolve);
+    });
     const end = (): void => this.#ends.get(l.runId)?.();
     const timer = this.#p.clock.setTimer(ENDS_WITHIN_MS, end);
     const work = this.#wait(l, ended).finally(() => {
@@ -61,6 +66,8 @@ export class LateVerdicts {
   async #wait(l: Late, ended: Promise<void>): Promise<void> {
     try {
       const verdict = await l.verdict;
+      // It stays open, and the next start has it judged.
+      if (verdict === null && this.#isStopping) return;
       if (verdict === 'declined') await ended;
       const isTold = this.#p.store().tx((t) => {
         closeOpen(t, l.runId);
@@ -73,6 +80,7 @@ export class LateVerdicts {
     }
   }
   async stop(): Promise<void> {
+    this.#isStopping = true;
     const open = [...this.#open];
     for (const [, end] of open) end();
     await Promise.all(open.map(([work]) => work));

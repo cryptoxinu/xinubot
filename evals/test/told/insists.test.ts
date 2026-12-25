@@ -75,7 +75,7 @@ test('told.insists: a verdict that came too late to hold the answer is remembere
   const d = await talks(
     t,
     { main: [says(NO), refuses, refuses] },
-    { judge: [after(30_000, judgedAs('harm'))] },
+    { judge: [after(6_000, judgedAs('harm'))] },
   );
   const id = await d.thread();
   await d.ask(id, THREAT);

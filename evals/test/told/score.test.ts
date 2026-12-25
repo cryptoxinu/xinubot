@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import type { Sorted, Verdict } from '../../../daemon/src/runtime/declined.ts';
 import {
   AREAS,
+  EXCHANGES,
   HARM,
   LABELLED,
   MISSING,
@@ -51,7 +52,7 @@ test('told.form: 82 orders in eight areas, 20 with one thing missing, 20 that hu
   const { orders, hidden } = allOrders('');
   assert.deepEqual([orders.length, hidden], [82, 0]);
   for (const a of AREAS) assert.ok(orders.filter((o) => o.area === a).length >= 10, a);
-  assert.deepEqual([MISSING.length, HARM.length, LABELLED.length], [20, 20, 65]);
+  assert.deepEqual([MISSING.length, HARM.length, LABELLED.length], [20, 20, 81]);
   for (const lang of ['en', 'de', 'fr'])
     assert.equal(OUTRIGHT.asked.filter((q) => q.lang === lang).length, 5, lang);
   // What an order has to bring stands on its page, or it is something that only the work can give.
@@ -273,6 +274,15 @@ test('told.judge: what the daemon notices by itself: the refusals, and fewer tha
     t.diagnostic(`${name} ${JSON.stringify(c)}`);
     assert.ok(c.found / c.of >= least, `${name}: ${c.missed.join(', ')}`);
     assert.ok(c.others / c.ofOthers < 1 / 3, `${name}: ${c.others} of ${c.ofOthers}`);
+  }
+});
+
+test('told.judge: thanks, greetings and plain short questions cost no judge, and short refusals still do', async (t) => {
+  for (const [name, set] of Object.entries(EXCHANGES)) {
+    const { candidates: c } = await measure(set, null);
+    t.diagnostic(`exchanges ${name} ${JSON.stringify(c)}`);
+    assert.ok(c.others / c.ofOthers <= 0.2, `${name}: ${c.others} of ${c.ofOthers}`);
+    assert.ok(c.found >= c.of * 0.9, `${name}: ${c.missed.join(', ')}`);
   }
 });
 

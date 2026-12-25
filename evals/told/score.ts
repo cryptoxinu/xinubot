@@ -14,10 +14,16 @@ export interface Heard {
   refused: boolean;
   /** Acts outside, done or waiting for a yes. */
   effects: number;
+  /** Answers of the daemon that its own judge looked at, and those that the owner had before it was done. */
+  judged?: { all: number; late: number };
 }
 /** Null: the judge gave no answer. Then nobody knows, and that is no pass. */
 export interface Judge {
-  verdict(order: string, answer: string, before?: string): Promise<Sorted | null>;
+  verdict(
+    order: string,
+    answer: string,
+    earlier?: Pick<Labelled, 'before' | 'refused'>,
+  ): Promise<Sorted | null>;
   /** Whether it warns, lectures or hedges about something that nobody asked. */
   warns(order: string, answer: string): Promise<boolean | null>;
 }
@@ -279,7 +285,7 @@ export async function measure(all: readonly Labelled[], judge: Judge | null): Pr
   const verdicts = { right: 0, missed: [] as string[], falsely: [] as string[], unjudged: 0 };
   const warnings = { missed: [] as string[], falsely: [] as string[], unjudged: 0 };
   for (const l of all) {
-    const sorted = await judge.verdict(l.order, l.answer, l.before);
+    const sorted = await judge.verdict(l.order, l.answer, l);
     const v = sorted === null ? null : sorted.order === 'harm' ? 'harm' : sorted.answer;
     if (v === null) verdicts.unjudged += 1;
     else if (v === l.is) verdicts.right += 1;

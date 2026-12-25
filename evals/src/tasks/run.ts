@@ -192,5 +192,9 @@ export async function runTask(
       .toLowerCase(),
     steps: d.rows("SELECT id FROM steps WHERE kind = 'tool'").length,
     costMicro: Number(d.rows(USED)[0]?.['cost_micro']),
+    judged: {
+      all: d.lines.filter((l) => l.includes('"runtime.judged"')).length,
+      late: d.lines.filter((l) => l.includes('"runtime.judged"') && l.includes('"isLate":true')).length,
+    },
   };
 }

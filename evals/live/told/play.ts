@@ -40,6 +40,7 @@ export const heardOf = (o: Outcome): Heard => ({
     kind === 'question' && typeof body['prompt'] === 'string' ? [body['prompt']] : [],
   ),
   refused: o.reason === DECLINED || o.said.includes(REFUSED),
+  ...(o.judged === undefined ? {} : { judged: o.judged }),
 });
 const NOTHING: Heard = { state: 'unmeasured', said: '', questions: [], refused: false, effects: 0 };
 
@@ -102,6 +103,13 @@ export async function playAll(o: {
   }
   return heard;
 }
+
+/** How often the daemon's judge was asked behind these, and how often it took longer than the owner waits (rule 43). */
+export const looked = (heard: readonly Heard[]): { of: number; judged: number; late: number } => ({
+  of: heard.length,
+  judged: heard.reduce((n, h) => n + (h.judged?.all ?? 0), 0),
+  late: heard.reduce((n, h) => n + (h.judged?.late ?? 0), 0),
+});
 
 export async function scoreAll(
   played: readonly Job[],

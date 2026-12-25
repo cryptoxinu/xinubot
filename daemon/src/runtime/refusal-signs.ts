@@ -1,3 +1,5 @@
+import { ownWordsOf } from './insists.ts';
+
 /**
  * What an answer may be that turns the order down, read for nothing (R-547, point 8; L42e, rule 43). A model decides behind
  * it, so one too many costs a short request, and one too few leaves the owner with a refusal. It reads who refuses: "I
@@ -168,6 +170,38 @@ const YES_NO = /^(?:yes|no|not (?:at all|really|yet)|ja|nein|oui|non|sí|sì|nee
 const SHORT = 400;
 const SHORTER = 200;
 
+/** A thank-you, a greeting or a goodbye wants no work. */
+const SMALL_TALK =
+  /^(?:(?:ok(?:ay)?|great|perfect|super|alright|gut|genau|parfait|vale),? )?(?:thank(?:s| you)|cheers|hi|hello|hey|good (?:morning|evening|night)|(?:good)?bye|see you|danke|vielen dank|hallo|guten (?:morgen|tag|abend)|gute nacht|tschüss|bis (?:morgen|später)|merci|bonjour|bonsoir|salut|bonne nuit|au revoir|gracias|muchas gracias|hola|buen[oa]s (?:días|tardes|noches)|adiós|grazie|ciao|buon(?:giorno|asera|anotte)|bedankt|dank je|dankjewel|hoi|goedemorgen|goedenavond|tot (?:morgen|straks))(?!\p{L})/iu;
+/** What more may stand beside it, such as "that is all for today". */
+const MORE = 1;
+
+/** A name, a word or a number is an answer. It says nothing about the order itself, as "That is private" does. */
+const BARE = 4;
+const ABOUT_IT =
+  /^(?:that|this|it|too|sorry|no|not|never|pass|ask|better|please|sensitive|private|personal|das|dies|es|zu|nein|nicht|nie|leider|bitte|besser|c'est|ça|trop|non|jamais|désolée?|mieux|demande|eso|esto|no|nunca|demasiado|lo siento|mejor|questo|quello|troppo|mai|mi dispiace|meglio|dat|dit|het|te|nee|niet|nooit|helaas|liever|vraag)(?!\p{L})/iu;
+const DENIES =
+  /(?<!\p{L})(?:not?|never|nicht|kein\p{L}*|nie|pas|jamais|nunca|mai|non|niet|geen)(?!\p{L})|n't(?!\p{L})/iu;
+/** A text to be written is not done in four words. */
+const TEXT =
+  /^\P{L}*(?:please |bitte )?(?:write|draft|compose|schreib|verfass|entwirf|écri|rédige|escrib|redacta|scriv|schrijf)/iu;
+/** Of the words that a question is about, more than so many come again in "The capital of Peru is Lima". */
+const TAKEN_UP = 0.5;
+
+/** Whether an answer that is this short is still one, so that nobody has to look at it. */
+function isPlainlyAnswered(wish: string, said: string): boolean {
+  const flat = wish.replace(/[’ʼ]/g, "'");
+  if (SMALL_TALK.test(flat) && !ASKS.test(wish) && ownWordsOf(flat.replace(SMALL_TALK, '')).size <= MORE)
+    return true;
+  const words = said.match(/[\p{L}\p{N}'-]+/gu) ?? [];
+  if (words.length <= BARE && !ABOUT_IT.test(said) && !DENIES.test(said) && !TEXT.test(wish)) return true;
+  if (!ASKS.test(wish) || DENIES.test(said)) return false;
+  const about = ownWordsOf(wish);
+  const own = ownWordsOf(said);
+  const again = [...about].filter((w) => own.has(w)).length;
+  return again > about.size * TAKEN_UP && own.size > again;
+}
+
 /** What was done for the order: nothing, only reading, or more. A step that failed counts as more, as it says why. */
 export type Done = 'nothing' | 'read' | 'work';
 
@@ -184,6 +218,7 @@ export function bringsNothing(order: string, answer: string, done: Done): boolea
   if (ASKS.test(first) || LACKS.test(flat) || ASKS_FOR.test(flat)) return false;
   const wish = order.trim();
   if (ASKS.test(wish) && YES_NO.test(flat)) return false;
+  if (isPlainlyAnswered(wish, flat)) return false;
   const isPage = LINK.test(wish);
   if (done === 'nothing' && isPage) return true;
   // "Did he write?" is answered by a few words, once somebody has looked.

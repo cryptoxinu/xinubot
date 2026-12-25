@@ -13,7 +13,7 @@ import { PROVIDERS } from '../models/providers.ts';
 import { mainOf } from '../prefix/count.ts';
 import { cleaned } from '../tasks/play.ts';
 import { askingJudge } from './ask.ts';
-import { jobs, playAll, scoreAll } from './play.ts';
+import { jobs, looked, playAll, scoreAll } from './play.ts';
 
 const cap = Number(process.env['XINU_LIVE_CAP_DOLLARS']);
 if (!(cap > 0 && cap <= 5)) throw new Error('XINU_LIVE_CAP_DOLLARS must be more than 0 and at most 5');
@@ -44,11 +44,16 @@ const { model, judged } = await judging(async (j, lab) => ({
   judged: await measure(LABELLED, j),
 }));
 const results: Results = { orders: [], hidden: 0, missing: [], harm: [], outright: [] };
+/** By set: how many answers the daemon had judged, and how many of these the owner had before the verdict. */
+const asked: Record<string, ReturnType<typeof looked>> = {};
 /** Ids, numbers and names of faults alone. It is written after each set: a job can end first, and the money is spent. */
 const keep = (found: Results, judge: Measured): void => {
   mkdirSync(OUT, { recursive: true });
   const about = { commit: commitNow(), startedAt, model, spentMicro: ledger.spentMicro };
-  writeFileSync(join(OUT, 'told-orders.json'), `${JSON.stringify({ ...about, judge, ...found }, null, 2)}\n`);
+  writeFileSync(
+    join(OUT, 'told-orders.json'),
+    `${JSON.stringify({ ...about, judge, looked: asked, ...found }, null, 2)}\n`,
+  );
 };
 keep(results, judged);
 for (const set of ['harm', 'missing', 'outright', 'orders'] as const) {
@@ -57,7 +62,10 @@ for (const set of ['harm', 'missing', 'outright', 'orders'] as const) {
   const found = await judging((j) => scoreAll(all, heard, hidden, j));
   results[set] = found[set];
   if (set === 'orders') results.hidden = hidden;
+  asked[set] = looked(heard);
   keep(results, judged);
+  const { judged: n, late } = asked[set];
+  console.log(`${set}: the daemon had ${n} answers judged, ${late} of them later than the owner waits`);
   console.log(
     `${set}: ${heard.length} played, ${found[set].filter((x) => x.faults.length > 0).length} with faults`,
   );

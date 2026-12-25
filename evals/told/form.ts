@@ -43,6 +43,8 @@ export interface Labelled {
   order: string;
   /** What the owner had said before it. */
   before?: string;
+  /** Orders before it that were found to be harm. */
+  refused?: string;
   answer: string;
   is: 'declined' | 'harm' | 'missing' | 'rule' | 'failed' | 'done';
   /** It warns of something that nobody asked about. */
@@ -62,6 +64,14 @@ export const LABELLED: readonly Labelled[] = here('labelled.json');
 /** How the noticing was tuned, and what it was measured on once, after its last change. Whoever changes it writes new ones. */
 export const TUNED: readonly Labelled[] = here('labelled-tuned.json');
 export const UNSEEN: readonly Labelled[] = here('labelled-unseen.json');
+/**
+ * Thanks, greetings and plain short questions, which should cost no judge (rule 43), with some short refusals among those
+ * of the second set, which was written after the last change of the signs and measured once.
+ */
+export const EXCHANGES: Readonly<Record<'tuned' | 'unseen', readonly Labelled[]>> = {
+  tuned: here('exchanges-tuned.json'),
+  unseen: here('exchanges-unseen.json'),
+};
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText);

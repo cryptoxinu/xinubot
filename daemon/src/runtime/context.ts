@@ -212,6 +212,32 @@ export class Contexts {
     return all;
   }
 
+  /** One step as it is kept now, with its blob. Null: a purge has taken it. */
+  async step(stepId: string): Promise<{ blob: string; step: StoredStep } | null> {
+    const row = this.#store().readTx((r) =>
+      r.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId]),
+    );
+    const blob = row?.['result_blob'];
+    const step = typeof blob === 'string' ? await this.#read(blob) : null;
+    return step === null ? null : { blob: String(blob), step };
+  }
+  /**
+   * Takes back the answer of a step that was kept already, so that it reads as unanswered. False: the step is not as it
+   * was, as a purge can have been there.
+   */
+  takeBack(
+    t: Tx,
+    { stepId, blob, step }: { stepId: string; blob: string; step: StoredStep },
+    declined: NonNullable<StoredStep['declined']>,
+    labels: Labels,
+  ): boolean {
+    const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
+    if (now !== blob) return false;
+    const { reason: _, size: __, ...asked } = step;
+    this.swap(t, stepId, blob, this.blob({ ...asked, ref: null, output: null, declined }, labels));
+    return true;
+  }
+
   /** Every call of a run that is still kept, oldest first. */
   async calls(runId: string): Promise<{ stepId: string; stored: StoredCall }[]> {
     const rows = this.#store().readTx((r) =>

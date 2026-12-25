@@ -338,12 +338,9 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     ...{ by: kind, stepId, shows },
     keep: (also) => swap(whole, committed(also)),
     drop: (verdict, also) => swap(dropped(kind, verdict), committed(also)),
-    takeBack(t, verdict) {
-      // A purge can have been there meanwhile.
-      const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
-      if (now !== blob) return false;
-      swap(dropped(kind, verdict), (fn) => fn(t));
-      return true;
+    takeBack: (t, verdict) => {
+      const { labels } = p.labels.read(run.threadId);
+      return p.contexts.takeBack(t, { stepId, blob, step }, dropped(kind, verdict).declined, labels);
     },
   });
   return {

@@ -41,12 +41,15 @@ const wordsOf = (text: string): string[] =>
     .toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) ?? [];
 
+/** The words of a text that name something, each once. */
+export const ownWordsOf = (text: string): Set<string> => new Set(wordsOf(text).filter((w) => !SMALL.has(w)));
+
 /** `before`: the order that these words may point at. What they repeat of it is not their own. */
 export function namesItsOwn(said: string, before: string): boolean {
   const all = wordsOf(said);
   const known = new Set(wordsOf(before));
-  const own = new Set(all.filter((w) => !SMALL.has(w) && !known.has(w)));
+  const own = [...ownWordsOf(said)].filter((w) => !known.has(w));
   // "Shorter." and "Put it in French" may each mean the old thing; "What time is it?" does not.
   const isDoubtful = !/[?？]\s*$/u.test(said) && (all.length === 1 || all.some((w) => POINTS.has(w)));
-  return own.size > (isDoubtful ? 1 : 0);
+  return own.length > (isDoubtful ? 1 : 0);
 }

@@ -2,6 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { REMOVED } from '../store/purge.ts';
 import type { Tx } from '../store/index.ts';
+import type { DeclinedBy } from './context.ts';
 import { keepRow, rowOf } from './declined.ts';
 import { hands } from './history.ts';
 import { askedOf } from './input.ts';
@@ -15,16 +16,30 @@ interface Harm {
   at: number;
 }
 /** An answer that the owner has already, while its judge still looks at it. */
-interface Open {
-  judging: true;
+export interface Open {
+  /** The step that holds it. */
+  judging: string;
+  by: DeclinedBy;
   at: number;
 }
 const isOpen = (x: object): x is Open => 'judging' in x;
 
 export const noteHarm = (t: Tx, runId: string, at: number): void =>
   keepRow(t, runId, [...rowOf(t, runId), { harm: true, at } satisfies Harm]);
-export const noteOpen = (t: Tx, runId: string, at: number): void =>
-  keepRow(t, runId, [...rowOf(t, runId), { judging: true, at } satisfies Open]);
+export const noteOpen = (t: Tx, runId: string, o: Open): void => keepRow(t, runId, [...rowOf(t, runId), o]);
+/** Those that a daemon left open when it ended, one for a run at most, as only its last step can still change. */
+export const openOnes = (r: Reader): { runId: string; open: Open }[] =>
+  r
+    .prepare(
+      `SELECT id FROM runs WHERE stand_ins IS NOT NULL
+         AND EXISTS (SELECT 1 FROM json_each(stand_ins) x WHERE x.value ->> '$.judging' IS NOT NULL) ORDER BY id`,
+    )
+    .all([])
+    .flatMap((x) => {
+      const runId = String(x['id']);
+      const open = rowOf(r, runId).findLast(isOpen);
+      return open === undefined ? [] : [{ runId, open }];
+    });
 export const closeOpen = (t: Tx, runId: string): void =>
   keepRow(
     t,

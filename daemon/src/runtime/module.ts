@@ -13,6 +13,7 @@ import { mountRoutes } from './routes.ts';
 import { modelPicker, modelResolver } from './resolve-models.ts';
 import { registerRuntime } from './runtimes.ts';
 import { Sessions } from './session.ts';
+import { judgeStillOpen } from './still-open.ts';
 import { TurnHandlers } from './turn-handlers.ts';
 import { Worker } from './worker.ts';
 
@@ -23,6 +24,7 @@ export * from './types.ts';
 /** The agent loop: every bot's way from a message to an answer. */
 export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
   let late: LateVerdicts | null = null;
+  let begin = (): void => undefined;
   return {
     name: 'agent-loop',
     core: true,
@@ -61,15 +63,24 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       };
 
       const verdicts = (late = new LateVerdicts({ clock, log, store, choice }));
+      const asks = {
+        client: () => h.port('modelClient'),
+        allowed: () => h.port('allowedChain'),
+        resolveModels,
+      };
+      begin = () => {
+        const budget = () => h.port('budget');
+        judgeStillOpen({ ...common, ...asks, budget }, (l) => verdicts.add(l, true)).catch((e: unknown) =>
+          h.log.error('runtime.still_open', e),
+        );
+      };
       registerRuntime(
         'native',
         () =>
           new NativeRuntime({
             ...{ ...common, tools },
-            client: () => h.port('modelClient'),
-            allowed: () => h.port('allowedChain'),
+            ...asks,
             control,
-            resolveModels,
             chosenAt: (r, run) => choice()?.chosenAt(r, run) ?? 0,
             late: (l) => verdicts.add(l),
           }),
@@ -90,6 +101,10 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         }),
       );
       mountRoutes({ clock, store, pickModels, labels, sessions, prices: () => h.port('prices') });
+    },
+    work() {
+      begin();
+      return Promise.resolve();
     },
     stop: () => late?.stop() ?? Promise.resolve(),
   };

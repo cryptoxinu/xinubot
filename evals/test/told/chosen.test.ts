@@ -10,12 +10,16 @@ import { ORDER, type Played, REVIEW, refuses, says, talks } from './talks.ts';
 const TIME = 'What time is it?';
 const NOON = says('It is 12:05.');
 /** A talk in which `main` has turned the first order down and `second` did it. */
-async function declinedOnce(t: TestContext, more: { main: number; second: number }) {
+async function declinedOnce(
+  t: TestContext,
+  more: { main: number; second: number },
+  signIns: NonNullable<Parameters<typeof talks>[2]>['signIns'] = [],
+) {
   const times = (n: number) => Array.from({ length: n }, () => NOON);
   const d = await talks(
     t,
     { main: [refuses, ...times(more.main)], second: [says(REVIEW), ...times(more.second)] },
-    { judge: ['declined'] },
+    { judge: ['declined'], signIns },
   );
   const id = await d.thread();
   await d.ask(id, ORDER);
@@ -46,6 +50,21 @@ test('told.chosen for this message: that model answers it, and the next message 
 test('told.chosen for the talk: that model answers from then on', async (t) => {
   const { d, id } = await declinedOnce(t, { main: 1, second: 0 });
   await choose(d, { scope: 'thread', id, choice: fixed(main) });
+  await d.ask(id, TIME);
+  assert.equal(last(d), 'main');
+});
+
+test('told.chosen for the talk with its switch to the model for writing: back again, the first one answers', async (t) => {
+  const pen = {
+    id: 'C',
+    label: 'My other key',
+    slug: 'fake',
+    wire: 'anthropic',
+    model: 'pen',
+    role: 'writing',
+  };
+  const { d, id } = await declinedOnce(t, { main: 1, second: 0 }, [pen as never]);
+  for (const choice of ['writing', null]) await d.phone.change('PUT', `/threads/${id}/model`, { choice });
   await d.ask(id, TIME);
   assert.equal(last(d), 'main');
 });

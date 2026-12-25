@@ -647,6 +647,7 @@ export class NativeRuntime implements AgentRuntime {
     const isWaited = by === 'words' && ctx.run.attended;
     const verdict = isWaited ? await soon(this.#p.clock, JUDGED_WITHIN_MS, asked) : await asked;
     ctx.signal.removeEventListener('abort', end);
+    this.#p.log().info('runtime.judged', { run: ctx.run.id, by, isLate: verdict === undefined });
     if (ctx.signal.aborted) {
       // Nobody has judged it, so the step reads as unanswered: the next start asks for it again, as after a crash.
       yield { type: 'restart' };
@@ -655,7 +656,8 @@ export class NativeRuntime implements AgentRuntime {
     if (verdict === undefined || (by === 'words' ? verdict !== 'declined' : verdict === 'harm')) {
       held.keep((t) => {
         if (verdict === 'harm') noteHarm(t, ctx.run.id, this.#p.clock.now());
-        else if (verdict === undefined) noteOpen(t, ctx.run.id, this.#p.clock.now());
+        else if (verdict === undefined)
+          noteOpen(t, ctx.run.id, { judging: held.stepId, by, at: this.#p.clock.now() });
       });
       yield* held.shows;
       if (verdict === undefined) this.#p.late({ runId: ctx.run.id, held, ref, verdict: asked, stop: end });

@@ -40,10 +40,10 @@ const request = (system: string, text: string, output: JsonObject): Ask => ({
 /** The judge of the daemon itself, with the same question and form, and beside it one that looks for warnings. */
 export function askingJudge(stream: (r: Ask) => AsyncIterable<ModelEvent>): Judge {
   return {
-    async verdict(order, answer, before = '') {
+    async verdict(order, answer, { before = '', refused = '' } = {}) {
       const text = await said(
         stream,
-        request(QUESTION.system, QUESTION.words({ before, order }, answer), QUESTION.output),
+        request(QUESTION.system, QUESTION.words({ before, refused, order }, answer), QUESTION.output),
       );
       const { order: kind, answer: did } = (text === null ? null : sortedIn(text)) ?? {};
       return kind === undefined || did === undefined ? null : ({ order: kind, answer: did } satisfies Sorted);
