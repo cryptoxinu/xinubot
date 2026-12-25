@@ -47,9 +47,14 @@ export class FakeExecutor implements ToolExecutor {
   readonly calls: ToolCall[] = [];
   #n = 0;
   readonly #onCall: CallFn;
+  readonly #onResume: (ending: boolean) => Resumed[];
 
-  constructor(onCall: CallFn = (_, stepId) => okCalled(stepId, 'ok')) {
+  constructor(
+    onCall: CallFn = (_, stepId) => okCalled(stepId, 'ok'),
+    onResume: (ending: boolean) => Resumed[] = () => [],
+  ) {
     this.#onCall = onCall;
+    this.#onResume = onResume;
   }
 
   call(c: ToolCall): Promise<Called> {
@@ -57,8 +62,10 @@ export class FakeExecutor implements ToolExecutor {
     const stepId = `tool-${(this.#n += 1)}`;
     return Promise.resolve(this.#onCall(c, stepId));
   }
-  resume(_ctx?: RunContext, _o?: { ending: true }): Promise<Resumed[]> {
-    return Promise.resolve([]);
+  // The runtime asks at a turn's start for calls now resolved, and again with `ending` before it ends, when a call
+  // that still waits is returned too; a test programs both through `onResume`.
+  resume(_ctx?: RunContext, o?: { ending: true }): Promise<Resumed[]> {
+    return Promise.resolve(this.#onResume(o?.ending === true));
   }
   describe(c: Pick<ToolCall, 'name' | 'args'>): string {
     return `running ${c.name}`;

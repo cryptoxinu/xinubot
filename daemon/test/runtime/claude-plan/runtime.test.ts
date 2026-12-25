@@ -451,7 +451,11 @@ for (const field of ['isUsingOverage', 'overageInUse'] as const) {
     const d = done((await turn(m)).events);
     assert.equal(d.reason, 'error');
     assert.equal(d.error?.code, 'provider_not_allowed', 'the turn ends rather than spending real dollars');
-    assert.deepEqual(lapses, [{ provider: 'anthropic', profile: 'anthropic' }], 'the plan-only billing is lapsed once');
+    assert.deepEqual(
+      lapses,
+      [{ provider: 'anthropic', profile: 'anthropic' }],
+      'the plan-only billing is lapsed once',
+    );
   });
 }
 
@@ -631,7 +635,11 @@ test('LN-18: the stream ending with a wait pending ends the turn as waiting, not
   await m.clock.advance(5_000); // the grace window passes; the lingering child is force-closed and the stream ends
   await pump;
   const last = events.at(-1);
-  assert.equal(last?.type, 'waiting', 'the run waits for the owner rather than failing and withdrawing the card');
+  assert.equal(
+    last?.type,
+    'waiting',
+    'the run waits for the owner rather than failing and withdrawing the card',
+  );
 });
 
 // LN-13: the child ends the turn cleanly, but a call the owner was asked to approve is still open — the executor's
@@ -639,26 +647,32 @@ test('LN-18: the stream ending with a wait pending ends the turn as waiting, not
 // the approval card up, not as a plain `end` that would withdraw it. Skip the end-of-turn ask and the open approval is
 // dropped on a clean finish (RED).
 test('LN-13: an approval still open at a clean finish keeps the turn waiting, not ended', async () => {
-  const executor = new FakeExecutor();
   let endingAsks = 0;
-  executor.resume = (_ctx, o?: { ending: true }): Promise<Resumed[]> => {
-    if (o?.ending !== true) return Promise.resolve([]);
+  const executor = new FakeExecutor(undefined, (ending) => {
+    if (!ending) return [];
     endingAsks += 1;
-    return Promise.resolve([
+    return [
       {
         callId: 'c1',
         late: false,
         told: () => undefined,
-        result: { ...okCalled('s1', 'may I send it?'), wait: { needs: 'approval', expiresAt: 1_900_000_000_000 } },
+        result: {
+          ...okCalled('s1', 'may I send it?'),
+          wait: { needs: 'approval', expiresAt: 1_900_000_000_000 },
+        },
       },
-    ]);
-  };
+    ];
+  });
   const m = makeRuntime({ executor, onTurn: () => [say('On it.'), resultOk()] });
   const { events } = await turn(m);
   assert.equal(endingAsks, 1, 'the executor was asked at the clean finish whether a call still waits');
   const last = events.at(-1);
   assert.equal(last?.type, 'waiting', 'a still-open approval keeps the run waiting for the owner');
-  assert.equal((last as { needs?: string }).needs, 'approval', 'the waiting terminal carries what the call needs');
+  assert.equal(
+    (last as { needs?: string }).needs,
+    'approval',
+    'the waiting terminal carries what the call needs',
+  );
   assert.equal(done(events), undefined, 'the turn did not end — the approval it left open stands');
 });
 

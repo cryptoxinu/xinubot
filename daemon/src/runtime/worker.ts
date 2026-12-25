@@ -144,7 +144,12 @@ export class Worker implements RunWorker {
         from: run.lane,
         reason: first.fellBack.message,
       });
-      const fell = await this.#driveLane(ctx, screen, 'native', { ...shared, talk, begins: false, fallback: false });
+      const fell = await this.#driveLane(ctx, screen, 'native', {
+        ...shared,
+        talk,
+        begins: false,
+        fallback: false,
+      });
       // The native lane never returns `fellBack` (fallback: false), so this is always a real outcome.
       return 'fellBack' in fell ? this.#ended(screen, first.fellBack) : fell;
     } finally {

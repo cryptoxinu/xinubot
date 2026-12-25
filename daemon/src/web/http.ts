@@ -105,13 +105,7 @@ export class Http {
     }
   }
 
-  #exchange(
-    a: Ask,
-    socket: Socket,
-    host: string,
-    signal: AbortSignal,
-    tick: () => void,
-  ): Promise<Got> {
+  #exchange(a: Ask, socket: Socket, host: string, signal: AbortSignal, tick: () => void): Promise<Got> {
     const { promise, resolve, reject } = Promise.withResolvers<Got>();
     const tls = secure({
       ...{ socket, ALPNProtocols: ['http/1.1'] },
