@@ -12,6 +12,11 @@ import type { Deed } from './under-question.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
+/** Who ends a device or a key when a line of the ledger says so. */
+export const LEDGER = 'ledger';
+/** The same when Xinu Host remembers at a start that it has ended. */
+export const ENDED_BEFORE = 'ended_before';
+
 export interface Device {
   id: string;
   name: string;
@@ -19,6 +24,8 @@ export interface Device {
   hostInstalled: boolean;
   revoked: boolean;
   revokedAt: number | null;
+  /** The owner has said that it was never theirs. */
+  disowned: boolean;
   signPub: string;
   signKeyId: string;
   hostTag: string | null;
@@ -35,6 +42,7 @@ const toDevice = (r: Row): Device => ({
   hostInstalled: r['host_installed'] === 1,
   revoked: r['state'] === 'revoked',
   revokedAt: r['revoked_at'] as number | null,
+  disowned: r['disowned_at'] !== null,
   signPub: String(r['sign_pub']),
   signKeyId: String(r['sign_key_id']),
   hostTag: r['host_tag'] as string | null,
@@ -238,10 +246,10 @@ export class Devices implements DeviceService {
   }
 
   /** Rule 14, in one transaction. The sockets are closed when it has committed. A repeat changes nothing. */
-  revokeIn(t: Tx, deviceId: string, by: string): void {
+  revokeIn(t: Tx, deviceId: string, by: string, notMe?: readonly string[]): void {
     const d = this.find(t, deviceId);
     if (d === null) throw new XinuError('not_found', 'no such device');
-    if (d.revoked) return this.#endForGood(t, d, by);
+    if (d.revoked) return this.#endForGood(t, d, by, notMe);
     const now = this.#h().clock.now();
     const rows = t
       .prepare('SELECT key_id, state FROM approval_keys WHERE device_id = ? ORDER BY created_at')
@@ -254,7 +262,7 @@ export class Devices implements DeviceService {
     t.prepare(
       "UPDATE approval_keys SET state = 'retired', retired_at = ?, retired_why = 'revoked' WHERE device_id = ? AND state <> 'retired'",
     ).run([now, deviceId]);
-    this.#h().optional('ledgerPort')?.deviceRevoked(t, deviceId, keyIds);
+    this.#h().optional('ledgerPort')?.deviceRevoked(t, deviceId, keyIds, notMe);
     for (const fn of this.#hooks) fn(t, deviceId, { approvalOnly: false, keyIds });
     const entry = this.#entry({ kind: 'device', id: deviceId, refs: keyIds });
     this.tell(t, deviceId, 'revoked', { kind: 'revoke', by, entry });
@@ -266,7 +274,7 @@ export class Devices implements DeviceService {
    * Ends devices that were never the owner's, with all that they began, in the caller's transaction.
    */
   disownIn(t: Tx, devices: readonly string[], by: string, deeds: readonly Deed[]): Gone {
-    for (const id of devices) this.revokeIn(t, id, by);
+    for (const id of devices) this.revokeIn(t, id, by, devices);
     const all = JSON.stringify(devices);
     t.prepare('UPDATE devices SET disowned_at = ? WHERE id IN (SELECT value FROM json_each(?))').run([
       this.#h().clock.now(),
@@ -283,16 +291,19 @@ export class Devices implements DeviceService {
 
   /**
    * One that a restore alone has revoked may pair again. The owner says here that it will not: from now on the ledger
-   * names it (L34, S2). For any other it is there already.
+   * names it (L34, S2). For any other it is there already, and only a tap that takes back what it did is new.
    */
-  #endForGood(t: Tx, d: Device, by: string): void {
+  #endForGood(t: Tx, d: Device, by: string, notMe?: readonly string[]): void {
     const ledger = this.#h().optional('ledgerPort');
-    if (ledger === null || ledger.revoked(d.id, '')) return;
+    if (ledger === null) return;
+    const isNamed = ledger.revoked(d.id, '');
+    if (isNamed && notMe === undefined) return;
     const keyIds = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
       .all([d.id])
       .map((r) => String(r['key_id']));
-    ledger.deviceRevoked(t, d.id, keyIds);
+    ledger.deviceRevoked(t, d.id, keyIds, notMe);
+    if (isNamed) return;
     if (ledger.proof(d.id) === null) throw new Error('the ledger has no line for the device it just noted');
     const entry = this.#entry({ kind: 'device', id: d.id, refs: keyIds });
     this.tell(t, d.id, 'revoked', { kind: 'revoke', by, entry });
@@ -304,16 +315,20 @@ export class Devices implements DeviceService {
     );
   }
 
-  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void {
-    const { deviceId, key } = o;
+  endAgain(
+    t: Tx,
+    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+  ): void {
+    const { deviceId, notMe, key } = o;
+    if (notMe !== undefined) return this.#newcomers().notMeAgain(t, notMe);
     if (key === undefined) {
-      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, 'ledger');
+      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, LEDGER);
       return;
     }
     const known = t
       .prepare('SELECT 1 FROM approval_keys WHERE key_id = ? AND device_id = ?')
       .get([key.id, deviceId]);
-    if (known !== undefined) this.dropIn(t, { deviceId, keyId: key.id, by: 'ledger', why: key.why });
+    if (known !== undefined) this.dropIn(t, { deviceId, keyId: key.id, by: LEDGER, why: key.why });
   }
 
   /** Rule 31: ends an approval key for good and keeps the device. */

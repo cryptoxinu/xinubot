@@ -123,7 +123,8 @@ export interface SecretCarrier {
 /** L34. Until then nothing is pending, nothing is recorded and `/sync/ledger` is `unsupported`. */
 export interface LedgerPort {
   pending(deviceId: string): boolean;
-  deviceRevoked(t: Tx, deviceId: string, keyIds: string[]): void;
+  /** `notMe`: all the devices that ended by the same "This was not me", so that a line does the whole tap again. */
+  deviceRevoked(t: Tx, deviceId: string, keyIds: string[], notMe?: readonly string[]): void;
   revoked(deviceId: string, keyId: string): boolean;
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void;
   /** L06, when `mac_approval_on_host` goes out of force. */
@@ -163,8 +164,14 @@ export interface DeviceService {
   /** Returns once it is committed. A device that is revoked already is done: nothing changes. */
   revoke(deviceId: string, by: string): void;
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
-  /** A line of the ledger that this copy of the database may be too old to know (L34). An unknown id changes nothing. */
-  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void;
+  /**
+   * A line of the ledger that this copy of the database may be too old to know (L34). An unknown id changes nothing. With
+   * `notMe` the whole tap is done again, with what it takes back and its card.
+   */
+  endAgain(
+    t: Tx,
+    o: { deviceId: string; notMe?: readonly string[]; key?: { id: string; why: 'dropped' | 'replaced' } },
+  ): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
   onRevoked(fn: OnRevoked): void;
   /**
