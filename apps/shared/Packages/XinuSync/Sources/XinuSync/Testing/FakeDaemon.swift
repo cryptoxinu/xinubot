@@ -362,10 +362,11 @@
           Seen(
             method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
             device: device))
-        do { return try signed(200, prove(request.body.whole()), nonce) } catch let error
-          as Refusal
-        {
-          return try signed(409, JSONEncoder().encode(error.body), nonce)
+        let isGenuine = !impostor
+        do {
+          return try signed(200, prove(request.body.whole()), nonce, isGenuine)
+        } catch let error as Refusal {
+          return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
         }
       }
       seen.append(
