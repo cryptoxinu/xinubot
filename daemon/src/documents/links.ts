@@ -14,6 +14,12 @@ function* textsIn(value: Json | undefined): Generator<string> {
 /** Where a text goes on in the next answer the model chose the cut by its `offset`, so the word at the cut is none. */
 const withoutCut = (text: string): string => text.slice(0, text.search(/\s\S*$/) + 1);
 
+/** An address that the writer of a file has shortened, as `https://example.com/a…/b` or `https://example.com/a...`. */
+const SHORTENED = /…|\.{3}[)\],;:!?*_]*$/;
+/** Without those: what is left of one is the address of another page, or of none. */
+const withoutShortened = (text: string): string =>
+  text.replace(/https?:\/\/[^\s<>"'`{}|\\^]+/gi, (url) => (SHORTENED.test(url) ? ' ' : url));
+
 /**
  * The addresses in the documents that `sheet` and `doc` have read. A file counts that the owner sent, or that lies
  * outside the workspace; in the workspace a bot writes what it likes.
@@ -26,6 +32,7 @@ export function documentLinks({ result }: ReadStep): Link[] {
   const texts = FROM_FILE.flatMap((name) => [...textsIn(said[name])]);
   // The word at a cut is half an address at most.
   return [...texts.map((t) => t.replace(CUT, '')), nextOffset === undefined ? text : withoutCut(text)]
+    .map(withoutShortened)
     .flatMap(addressesIn)
     .map((url) => ({ url, from: 'file' }));
 }

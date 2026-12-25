@@ -63,7 +63,9 @@ export function choiceOf(t: Table, q: SheetQuery, a: Asked): Choice {
   /** The rows that the question settles, and whether they count. */
   const settled = (at: number): boolean | null => {
     if (a.kinds.has(at)) return true;
-    if (q.totals !== undefined) return q.totals === 'keep';
+    // Nobody but its numbers calls such a row a total, so a word on totals does not settle it.
+    if (q.totals === 'leave_out') return t.isSaid(at) ? false : null;
+    if (q.totals === 'keep') return true;
     return a.named.has(at) && !a.isBeside ? true : null;
   };
   const out = new Set<number>();
@@ -72,8 +74,9 @@ export function choiceOf(t: Table, q: SheetQuery, a: Asked): Choice {
     const rows = u.kind === 'total' ? u.rows.filter((at) => settled(at) === null) : u.rows;
     if (u.kind === 'total') for (const at of u.rows) if (settled(at) === false) out.add(at);
     if (rows.length === 0) continue;
-    if (u.isOut) for (const at of rows) out.add(at);
-    open.push({ ...u, rows });
+    const isOut = u.isOut || (u.kind === 'total' && q.totals === 'leave_out');
+    if (isOut) for (const at of rows) out.add(at);
+    open.push({ ...u, rows, isOut });
   }
   const proven = t.totalRows.filter((at) => settled(at) === true);
   const rows = [...(out.size === 0 ? t.rows : t.rows.filter((at) => !out.has(at))), ...proven];
@@ -87,6 +90,33 @@ export function choiceOf(t: Table, q: SheetQuery, a: Asked): Choice {
     ...{ rows: rows.filter(isSeen), leftOut, open },
     isAsked: q.totals === 'keep' ? [] : [...a.named].filter((at) => !a.kinds.has(at) && settled(at) === true),
     isNamed: (all) => all.some((at) => a.named.has(at)),
+    quiet: (told) => leftOut.filter((at) => !told.has(at)),
+  };
+}
+
+/** The choice again, with rows of the answer that can be the sum of the others there. */
+export function withSums(t: Table, q: SheetQuery, c: Choice, sums: ReadonlyMap<number, boolean>): Choice {
+  // Among the rows of one group it can be clear what it is not in the whole table.
+  const isClear = (u: Unsure, at: number): boolean => u.kind === 'total' && !u.isOut && sums.get(at) === true;
+  const open = c.open
+    .map((u) => ({ ...u, rows: u.rows.filter((at) => !isClear(u, at)) }))
+    .filter((u) => u.rows.length > 0);
+  const known = new Set(open.flatMap((u) => u.rows));
+  const out = new Set<number>();
+  for (const isLikely of [true, false]) {
+    const all = [...sums].filter(([at, l]) => l === isLikely && !known.has(at)).map(([at]) => at);
+    const isOut = isLikely || q.totals === 'leave_out';
+    if (isOut) for (const at of all) out.add(at);
+    const rows = all.filter((at) => q.totals !== 'leave_out' || !t.isSaid(at)).sort((a, b) => a - b);
+    if (rows.length === 0) continue;
+    const same = open.find((u) => u.kind === 'total' && u.isOut === isOut);
+    if (same === undefined) open.push({ kind: 'total', rows, isOut });
+    else same.rows = [...same.rows, ...rows].sort((a, b) => a - b);
+  }
+  if (out.size === 0) return { ...c, open };
+  const leftOut = [...c.leftOut, ...out].sort((a, b) => a - b);
+  return {
+    ...{ ...c, open, leftOut, rows: c.rows.filter((at) => !out.has(at)) },
     quiet: (told) => leftOut.filter((at) => !told.has(at)),
   };
 }

@@ -1,4 +1,5 @@
 import type { Column } from './columns.ts';
+import { Fits, type Names, halfOf, isSum } from './fits.ts';
 import { monthOf } from './dates.ts';
 import type { Grid } from './grid.ts';
 import type { Range } from './refs.ts';
@@ -98,8 +99,18 @@ export interface Totals {
   kinds: number[];
   /** The columns, from 0, in which a row says what it is. */
   signs: Map<number, number[]>;
+  /** Whether a row looks like a total by its words or by a name that is missing, and not by its numbers alone. */
+  isSaid: (at: number) => boolean;
+  /**
+   * The rows that can be the sum of others of their group, and whether that is likely. The groups are those of an answer.
+   * `columns`: whose numbers are asked for, from 0; without them those of all.
+   */
+  among: (groups: readonly (readonly number[])[], columns?: readonly number[]) => Map<number, boolean>;
 }
-const NONE: Totals = { proven: [], likely: [], maybe: [], named: [], kinds: [], signs: new Map() };
+const NONE: Totals = {
+  ...{ proven: [], likely: [], maybe: [], named: [], kinds: [], signs: new Map() },
+  ...{ isSaid: () => false, among: () => new Map() },
+};
 
 export interface TotalsOf {
   grid: Grid;
@@ -129,7 +140,13 @@ export function totalsOf(t: TotalsOf): Totals {
   const found = sumsIn({ columns: figures, count: rows.length, sign: (i) => signs.get(i), isBare, isLess });
   const kinds = new Set<number>();
   sameName(t, signs, where, found.rows, kinds);
+  const isSigned = new Set(where.keys());
   if (found.rows.every((r) => r === 'data')) sameKind(t, figures, found.rows, where, kinds);
+  const names = namesIn(t, figures, numbers);
+  const fits = new Fits({ columns: figures, ...names, parts: found.parts });
+  strict(fits, found.rows, names.names, where);
+  let places: Map<number, number> | null = null;
+  const placeOf = (at: number): number => (places ??= new Map(rows.map((r, i) => [r, i]))).get(at) ?? -1;
   const of = (...all: Row[]): number[] =>
     found.rows.flatMap((r, i) => (all.includes(r) ? [rows[i] ?? 0] : []));
   return {
@@ -139,7 +156,121 @@ export function totalsOf(t: TotalsOf): Totals {
       .map(([i]) => rows[i] ?? 0),
     kinds: [...kinds].map((i) => rows[i] ?? 0),
     signs: new Map([...where].map(([i, columns]) => [rows[i] ?? 0, columns])),
+    isSaid: (at) => isSigned.has(placeOf(at)) || fits.isSaid(placeOf(at)),
+    among: (groups, columns) => {
+      const own = groups.map((g) => Int32Array.from(new Set(g.map(placeOf).filter((i) => i >= 0))).sort());
+      const of = columns?.flatMap((c) => {
+        const k = numbers.findIndex((n) => n.column === t.range.left + c);
+        return k < 0 ? [] : [k];
+      });
+      return new Map([...fits.in(own, of)].map(([i, hit]) => [rows[i] ?? 0, hit.isLikely]));
+    },
   };
+}
+
+/** Words that name a whole, though a brand or a place can have one of them too. */
+const WIDE =
+  /^(?:(?:over)?all|alle[sr]?|world(?:wide)?|welt(?:weit)?|global|company|firma|everything|everyone|altogether|combined|together|whole|entire|zusammen|ensemble|tous|toutes|tout|todos?|todas?|tutti|tutte|tutto)(?:\s.*)?$|^in all$/iu;
+
+interface NamesOf extends Names {
+  /** From 0. */
+  column: number;
+}
+/** What stands in the columns that name the rows, as numbers. */
+function namesIn(
+  { grid, rows, range, names, column }: TotalsOf,
+  figures: readonly Figures[],
+  numbers: readonly Column[],
+): { names: NamesOf[]; isWide: (row: number) => boolean } {
+  const all: NamesOf[] = [];
+  const wide = new Set<number>();
+  for (let i = 0; i < names.length; i++) {
+    const c = column(i);
+    const { type } = c.info;
+    const of = figures[numbers.indexOf(c)];
+    // A year is written as a number and says which rows belong together.
+    if (type === 'empty' || type === 'percent' || (type === 'number' && !isYears(of))) continue;
+    const isDay = type === 'date' || type === 'datetime';
+    const known = new Map<string, number>();
+    const [ids, isWide]: [Int32Array, boolean[]] = [new Int32Array(rows.length).fill(-1), []];
+    let filled = 0;
+    rows.forEach((at, k) => {
+      const cell = grid.findIn(at, range.left + i);
+      const text =
+        type === 'number' ? String(of?.values[k] ?? '') : isDay ? c.value(cell).text : grid.textOf(cell);
+      if (text === null || text === '' || text === 'NaN') return;
+      let id = known.get(text);
+      if (id === undefined) {
+        known.set(text, (id = known.size));
+        isWide.push(WIDE.test(text.trim()));
+      }
+      ids[k] = id;
+      filled++;
+      if (isWide[id] === true) wide.add(k);
+    });
+    if (filled === 0) continue;
+    all.push({
+      column: i,
+      ids,
+      isMost: filled * 2 >= rows.length,
+      isName: type === 'text' || type === 'mixed',
+    });
+  }
+  return { names: all, isWide: (row) => wide.has(row) };
+}
+const isYears = (of: Figures | undefined): boolean =>
+  of !== undefined && of.places === 0 && of.values.every((v) => Number.isNaN(v) || (v >= 1900 && v <= 2100));
+
+/** Adds the rows of the whole table that can be a sum, whatever chance says of them. */
+function strict(fits: Fits, found: Row[], names: readonly NamesOf[], where: Map<number, number[]>): void {
+  const without = (...kinds: Row[]): Int32Array =>
+    Int32Array.from(found.flatMap((r, i) => (kinds.includes(r) ? [] : [i])));
+  // One that was taken for a total can be none, and then it is a part of another.
+  const ways = new Map(
+    [
+      without('proven'),
+      without('proven', 'open', 'likely'),
+      without('proven', 'open', 'likely', 'maybe'),
+    ].map((rows) => [rows.length, rows]),
+  );
+  const hits = new Map<number, boolean>();
+  for (const rows of ways.values())
+    for (const [i, { isLikely }] of fits.in([rows])) hits.set(i, isLikely || hits.get(i) === true);
+  // `All industries` in eight of nine years is the same in the ninth, whatever else hides it there.
+  for (const { ids, isName } of names) {
+    if (!isName) continue;
+    const byName = new Map<number, number[]>();
+    for (const i of hits.keys()) {
+      const id = ids[i] ?? -1;
+      if (id >= 0) byName.set(id, [...(byName.get(id) ?? []), i]);
+    }
+    const counts = new Map<number, number>();
+    for (const id of ids) if (byName.has(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    const same = new Map(
+      [...byName].filter(([id, own]) => own.length > 1 && own.length * 2 > (counts.get(id) ?? 0)),
+    );
+    ids.forEach((id, i) => {
+      const own = same.get(id);
+      if (own !== undefined && !hits.has(i))
+        hits.set(
+          i,
+          own.every((k) => hits.get(k)),
+        );
+    });
+  }
+  for (const [i, isLikely] of hits)
+    if (found[i] === 'data' || (found[i] === 'maybe' && isLikely)) found[i] = isLikely ? 'likely' : 'maybe';
+  // The names that only such rows have, so that a question can ask for one by its name.
+  for (const { ids, column, isName } of names) {
+    if (!isName) continue;
+    const isShared = new Set(ids.filter((_, i) => found[i] === 'data'));
+    for (const i of hits.keys()) {
+      const id = ids[i] ?? -1;
+      if (found[i] === 'data' || id < 0 || isShared.has(id) || where.get(i)?.includes(column) === true)
+        continue;
+      where.set(i, [...(where.get(i) ?? []), column]);
+    }
+  }
 }
 
 function figuresOf(grid: Grid, rows: readonly number[], c: Column): Figures {
@@ -168,7 +299,7 @@ function figuresOf(grid: Grid, rows: readonly number[], c: Column): Figures {
 function sameName(
   { grid, rows, range }: TotalsOf,
   signs: ReadonlyMap<number, Sign>,
-  where: ReadonlyMap<number, readonly number[]>,
+  where: Map<number, number[]>,
   found: Row[],
   kinds: Set<number>,
 ): void {
@@ -186,6 +317,12 @@ function sameName(
     if (all.length < OFTEN || !all.every((i) => signs.get(i) === 'sure' || signs.get(i) === 'part')) continue;
     const proven = all.filter((i) => found[i] === 'proven').length;
     if (proven * 2 >= all.length) continue;
+    // A word that stands in every row tells none of them from the others.
+    if (all.length === rows.length && proven === 0) {
+      found.fill('data');
+      where.clear();
+      return;
+    }
     for (const i of all) {
       found[i] = 'maybe';
       kinds.add(i);
@@ -220,6 +357,7 @@ function sameKind(
   kinds: Set<number>,
 ): void {
   if (rows.length < 2 * OFTEN || numbers.length === 0) return;
+  const halves = numbers.map(halfOf);
   /** Whether each of these rows is the sum of the others that have its value in some other column, as its year. */
   const isEach = (own: readonly number[], of: number): boolean =>
     names.some((_, key) => {
@@ -228,14 +366,18 @@ function sameKind(
       const left = new Map(own.map((i) => [keyOf(i), i]));
       if (left.size !== own.length || left.has('')) return false;
       const totals = new Set(own);
-      return numbers.some(({ values }) => {
-        const sums = new Map<string, number>();
+      return numbers.some(({ values }, c) => {
+        const sums = new Map<string, { sum: number; size: number; parts: number }>();
         rows.forEach((_, i) => {
-          if (!totals.has(i)) sums.set(keyOf(i), (sums.get(keyOf(i)) ?? 0) + (values[i] || 0));
+          const v = values[i] || 0;
+          if (totals.has(i) || v === 0) return;
+          const s = sums.get(keyOf(i)) ?? { sum: 0, size: 0, parts: 0 };
+          sums.set(keyOf(i), { sum: s.sum + v, size: s.size + Math.abs(v), parts: s.parts + 1 });
         });
         return [...left].every(([k, i]) => {
           const v = values[i] ?? NaN;
-          return Math.abs((sums.get(k) ?? NaN) - v) <= 1e-9 * Math.max(1, Math.abs(v));
+          const s = sums.get(k) ?? { sum: 0, size: 0, parts: 0 };
+          return isSum(s.sum, v, s.parts, halves[c] ?? 0, Math.max(1, s.size));
         });
       });
     });
@@ -265,9 +407,11 @@ function sameKind(
     );
     const whole = sums.map((s) => s.reduce((n, v) => n + Number(v ?? 0), 0));
     const fits = (k: number): boolean => {
-      const same = sums.map(
-        (s, c) => Math.abs(2 * Number(s[k] ?? NaN) - (whole[c] ?? 0)) < 1e-9 * Math.abs(whole[c] ?? 0),
-      );
+      // Each row was rounded by itself, the totals too.
+      const same = sums.map((s, c) => {
+        const [v, all] = [Number(s[k] ?? NaN), whole[c] ?? 0];
+        return isSum(all - v, v, rows.length, halves[c] ?? 0, Math.abs(all));
+      });
       return same.some(Boolean) && same.every((f, c) => f || s0(sums[c]?.[k]));
     };
     // Few parts can be as much as one of them by chance, so each of its rows has to be the sum of others too.
