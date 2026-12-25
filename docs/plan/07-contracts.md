@@ -857,6 +857,22 @@ interface BrowserService {
   lease(runId: string, as: 'public' | { account: string }): Promise<TabLease>;  release(leaseId: string): Promise<void>;
   snapshot(l: TabLease): Promise<Snapshot>;  act(l: TabLease, a: BrowserAct): Promise<ActResult>;
 }
+// scheduler/   work that begins by itself (L19). There is one engine for it: a lane brings a job, a check or a trigger.
+//              All three are registered in `wire`. Whatever needs no model is a job.
+registerJob(name: string, run: (i: JobInput, params: JsonObject, signal: AbortSignal) => Promise<JobOutput>, parts?: {
+  check?(params): void; effectOf?(params): 'free' | 'asks'; describe?(params): Span[];      // without effectOf it asks
+  mayPropose?(params, labels: Labels): void;                       // throws before any card is made
+  before?(t: Tx, o: Occurrence, params): 'fire' | 'skip' | { moveTo: number };              // in the transaction that tells
+  ended?(t: Tx, o: Occurrence, params, cardId: string | null): void; onTime?: true; endsItself?: true }): void;
+registerGate(name: string, fn: (i: GateInput, params: JsonObject) => Promise<GateOutput>): void;
+registerTrigger(kind: TriggerKind, parts: { check(trigger, a: AutomationId): void; arm(t: Tx, s: Stored, trigger): void;
+  disarm(t: Tx, s: Stored, trigger): void; describe(trigger): string; firedBy: string; immediate?: true }): void;
+interface JobOutput { result: 'nothing' | 'report'; text?: string; card?: CardContent; cards?: CardContent[];
+  state?: Json; wake?: { context: string }; labels?: Labels }      // wake: one run of a model, inside its budget
+type Fire = (t: Tx, id: AutomationId, f: { key: string; event?: JsonObject; labels: Labels; dueAt?: number })
+  => 'created' | 'folded' | 'repeat';                              // once for each key, in the caller's transaction
+interface Automations { propose(t: Tx, a: Automation, from: Asked): Proposed; costLine(a: Automation, bot: string): CostLine;
+  install(t: Tx, id: AutomationId, version: number, why: Authority): void }
 // modules.ts   how the daemon is put together (R-101); one entry for each lane that adds a daemon part
 interface PortMap {}                                     // each lane adds its ports by declaration merging
 interface Host { clock: Clock; store: Store;             // store: from step `reconcile` on; reading it in `wire` throws

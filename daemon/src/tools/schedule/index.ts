@@ -50,6 +50,8 @@ export interface ScheduleParts extends WorkParts {
   firstCost: () => FirstCost | null;
   /** The scheduler looks at once. */
   pulse: () => void;
+  /** Every tool that there is. */
+  tools: () => readonly Pick<Tool, 'name'>[];
 }
 
 const text = (maxLength: number, description?: string): JsonObject => ({
@@ -268,6 +270,12 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return v === null ? {} : brief(v);
   };
 
+  async function changeInPlace(op: string, args: unknown, ctx: ToolContext): Promise<JsonObject> {
+    const isApple = wantsApple(p, op);
+    requireOwnStore(p, isApple);
+    const done = await change(op, args, ctx);
+    return isApple ? { ...done, note: KEPT_HERE } : done;
+  }
   async function change(op: string, args: unknown, ctx: ToolContext): Promise<JsonObject> {
     if (op === 'enable') {
       return p.store().tx((t) => {
@@ -514,8 +522,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
           case 'run_now':
             return runNow(args as { slug: string }, ctx);
           default:
-            requireOwnStore(p, name);
-            return change(name, args, ctx);
+            return changeInPlace(name, args, ctx);
         }
       };
       const value = await answer();
@@ -538,11 +545,14 @@ const SUMMARY: Partial<Record<string, string>> = {
   test_gate: 'Testing a script',
 };
 
-/** The owner keeps their reminders in the Reminders of Apple, so they are made there and nowhere else (rule 52). */
-function requireOwnStore(p: ScheduleParts, op: string): void {
-  if (op !== 'remind') return;
-  const isApple = p.store().readTx((r) => remindersStore(r)) === 'apple';
-  if (isApple)
+const KEPT_HERE =
+  'The Reminders of Apple cannot be reached yet, so this one is kept here and rings from here.';
+/** The owner keeps their reminders in the Reminders of Apple. */
+const wantsApple = (p: ScheduleParts, op: string): boolean =>
+  op === 'remind' && p.store().readTx((r) => remindersStore(r)) === 'apple';
+/** Then they are made there and nowhere else (rule 52), as soon as there is a tool for it. */
+function requireOwnStore(p: ScheduleParts, isWanted: boolean): void {
+  if (isWanted && p.tools().some((x) => x.name === 'reminders'))
     throw new XinuError('conflict', 'the owner keeps reminders in Apple Reminders: use reminders.create', {
       use: 'reminders.create',
     });

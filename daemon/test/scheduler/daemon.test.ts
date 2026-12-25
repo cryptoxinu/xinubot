@@ -88,7 +88,8 @@ test('daemon.scheduler: made, signed and paused in the app, it fires once at its
   const done = await app.one('shop');
   assert.deepEqual([done.last?.state, done.enabled, done.unread], ['done', false, 1], logOf(x));
   assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'text'").length, 1);
-  assert.deepEqual(x.rows('SELECT attended, automation FROM runs'), [{ attended: 0, automation: 'shop' }]);
+  const [run] = x.rows('SELECT attended, automation FROM runs');
+  assert.deepEqual({ ...run }, { attended: 0, automation: 'shop' });
   x.script.check();
 
   // A free one needs no signature, and pausing or stopping needs none either.
@@ -123,7 +124,8 @@ test('daemon.reminders: made, moved, held by the phone, done and taken away, all
   assert.equal((await app.upcoming())[0]?.text, 'Water the plants');
 
   x.later(21 * 60_000);
-  const other = await app.remind({ text: 'Later', every: 'day', at: '9d' });
+  const from = new Date(x.host.clock.now() + 9 * DAY).toISOString().slice(0, 16);
+  const other = await app.remind({ text: 'Later', every: 'day', at: from });
   const cards = () =>
     x
       .rows("SELECT state, body FROM cards WHERE kind = 'reminder'")
@@ -131,7 +133,7 @@ test('daemon.reminders: made, moved, held by the phone, done and taken away, all
   await until('it comes', () => cards().length === 1);
   const [come] = cards();
   assert.deepEqual([come?.text, come?.firingId, come?.state], ['Water the plants', firingId, 'open']);
-  await app.reminder(made.slug, { state: 'snooze', firingId, until: x.host.clock.now() + DAY });
+  await app.reminder(made.slug, { state: 'snooze', firingId, until: 'tomorrow' });
   assert.ok((await app.upcoming()).some((f) => f.slug === made.slug));
   await app.reminder(made.slug, { state: 'done' });
   await app.reminder(other.slug, { state: 'remove' });
@@ -158,7 +160,10 @@ test('daemon.scheduler_killed: killed as the owner starts it by hand, it is done
       }
       await second.helper.call('daemon.shutdown', {});
       await second.ended;
-      assert.deepEqual(x.rows('SELECT state FROM occurrences'), [{ state: 'done' }]);
+      assert.deepEqual(
+        x.rows('SELECT state FROM occurrences').map((o) => o['state']),
+        ['done'],
+      );
       assert.equal(x.rows('SELECT id FROM runs').length, 1);
       assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'text'").length, 1);
       assert.equal(x.rows('SELECT card_id FROM deliveries').length, 1);

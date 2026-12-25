@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { GUIDE } from '../../src/tools/schedule/index.ts';
 import { WHY, automation } from '../support/automations.ts';
+import { signed } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -105,6 +106,28 @@ test('remind.tool: from the owner’s own words, with one line that has Undo, no
     x.rows('SELECT enabled FROM automations WHERE slug = ?', String(made?.['slug']))[0]?.['enabled'],
     0,
   );
+});
+
+test('remind.one_place: who keeps their reminders with Apple has them there, and here only while that cannot be', async (t) => {
+  const turns = [schedule('remind', { text: 'Call your mom', at: '20m' }), says('It is there.')];
+  const early = await lab(t, turns);
+  early.x.store.tx((tx) => {
+    signed(tx, { kind: 'thing_setting', key: 'reminders.store', value: 'apple', at: 0 });
+  });
+  assert.equal(await early.x.ask(early.thread, 'Remind me in 20 minutes to call my mom.'), 'succeeded');
+  assert.match(early.back(), /is kept here/);
+  assert.equal(early.x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'").length, 1);
+  await early.x.stop();
+
+  const apple = fakeTool('reminders', { create: {} });
+  const { x, thread, back } = await lab(t, turns, { tools: [apple] });
+  x.store.tx((tx) => {
+    signed(tx, { kind: 'thing_setting', key: 'reminders.store', value: 'apple', at: 0 });
+  });
+  assert.equal(await x.ask(thread, 'Remind me in 20 minutes to call my mom.'), 'succeeded', logOf(x));
+  assert.match(back(), /reminders\.create/);
+  assert.deepEqual(x.rows("SELECT slug FROM automations WHERE substr(slug, 1, 2) = 'r-'"), []);
+  assert.deepEqual(x.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
 });
 
 test('remind.untrusted: one that a page suggested is the bot’s, says so, and Undo takes it away', async (t) => {

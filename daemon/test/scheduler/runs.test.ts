@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { Json, PolicyPendingAnswer } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import type { Versions } from '../../src/scheduler/versions.ts';
+import type { Tool } from '../../src/tools/types.ts';
 import { WHY, automation } from '../support/automations.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
@@ -18,11 +20,18 @@ const BACKGROUND = {
 } as const satisfies Omit<SignIn, 'baseUrl' | 'keyName'>;
 const card = (markdown: string): Turn => calls({ name: 'send_card', args: { op: 'text', markdown } });
 
-async function lab(t: TestContext, turns: Turn[], o: { signIns?: (typeof BACKGROUND)[] } = {}) {
+async function lab(
+  t: TestContext,
+  turns: Turn[],
+  o: { signIns?: (typeof BACKGROUND)[]; tools?: Tool[] } = {},
+) {
   const read: string[] = [];
   const tool = (name: string) =>
     fakeTool(name, { read: { does: () => (read.push(name), words(`the ${name} is blue`)) } });
-  const x = await wholeDaemon(t, turns, { tools: [tool('lamp'), tool('door')], ...o });
+  const x = await wholeDaemon(t, turns, {
+    ...o,
+    tools: [tool('lamp'), tool('door'), ...(o.tools ?? [])],
+  });
   const versions = (): Versions => x.host.port('automations') as Versions;
   assert.equal(await x.host.need('scheduler'), 'ready', x.lines.slice(-5).join(''));
   const daily = (own: Partial<Automation> = {}): Automation =>
@@ -124,6 +133,46 @@ test('run.model: the one for the background, the first one when it says so, or i
     () => make(daily({ models: [{ provider: 'other', model: 'small' }] })),
     /no work without the owner can use/,
   );
+});
+
+test('run.unattended_ask: what goes out asks, nobody answers, and it never goes', async (t) => {
+  const sent: string[] = [];
+  const outbox = fakeTool('outbox', {
+    send: { effect: 'external_effect', does: () => (sent.push('sent'), words('sent')) },
+  });
+  const { x, make, daily } = await lab(
+    t,
+    [calls({ name: 'outbox', args: { op: 'send' } }), says('It did not go.')],
+    { tools: [outbox] },
+  );
+  // The widest right that a bot has does not reach work that nobody watches.
+  const wide = { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' };
+  const { pendingId, diffDigest, policyVersion } = (await x.phone.change('POST', '/policy/pending', {
+    items: [wide],
+  })) as unknown as PolicyPendingAnswer;
+  const authority = x.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+  await x.phone.change('POST', '/policy/confirm', { authority: authority as unknown as Json });
+  make(daily({ tools: ['outbox'] }));
+  x.store.tx((tx) => {
+    const id = { bot: 'primary', slug: 'morning' };
+    x.host.port('fire')(tx, id, { key: 'n:1', labels: NO_LABELS });
+  });
+  const run = () => x.rows('SELECT * FROM runs')[0];
+  await until('it asks', () => run()?.['state'] === 'needs_owner');
+  assert.deepEqual([run()?.['attended'], run()?.['mode']], [0, 'ask']);
+  assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length, 1);
+  x.later(25 * HOUR);
+  x.host.port('engine').notify(String(run()?.['thread_id']));
+  await until('its time is over', () => run()?.['state'] !== 'needs_owner');
+  await x.settled(String(run()?.['id']));
+  assert.deepEqual(sent, []);
+  assert.deepEqual(
+    x.rows('SELECT state FROM actions').map((a) => a['state']),
+    ['expired'],
+  );
+  assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length, 0);
+  assert.match(x.script.seen.at(-1)?.blocks.at(-1)?.body ?? '', /expired|nobody/);
+  assert.equal(x.script.seen.length, 2);
 });
 
 test('budget.asks_first: a run that cannot pay its first request costs nothing and says what it needs', async (t) => {

@@ -148,6 +148,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           pulse,
           labels: () => h.port('labels'),
           policy: () => h.port('policy'),
+          tools: () => h.port('toolRegistry').all(),
         },
         ...{ addresses: () => h.optional('addressRecord'), firstCost: () => h.optional('firstCost') },
       });

@@ -62,7 +62,7 @@ private func card(
     machine: "host", payload: text, digestInput: try canonicalJson(content),
     expiresAt: start.millis + 600_000, epoch: 4, policyVersion: 9, rule: "Mail asks first",
     floor: false, earlier: [], choices: [.once, .always, .never, .deny], grant: grant(content),
-    selection: try sheet(), covers: [.tainted])
+    covers: [.tainted], selection: try sheet())
   change(&body)
   return CardRecord(
     id: "crd_1", threadId: "thr_1", runId: run, state: .open, createdBy: createdBy,

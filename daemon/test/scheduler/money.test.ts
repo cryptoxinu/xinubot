@@ -95,6 +95,6 @@ test('priority.marks: with little money left the least important waits first, an
     'waiting is no failure',
   );
   lab.limits(100, 1000);
-  await lab.pass(HOUR);
+  await lab.pass(60_000);
   assert.deepEqual(ran(), [2, 3, 4], 'what waited is one run and no more');
 });
