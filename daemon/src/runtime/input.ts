@@ -43,7 +43,7 @@ export function messageParts(
     if (b.type === 'view_action') return [tapPart(b, about)];
     const labels = unionLabels(about, FILE);
     const line = textPart('file', fileLine({ ...b, where: whereabouts(b) }), labels);
-    return PICTURES.has(b.mediaType)
+    return PICTURES.has(b.mediaType) && b.lost !== true
       ? [line, part('file', { type: 'image', blob: b.blob, mediaType: b.mediaType }, labels)]
       : [line];
   });
@@ -69,7 +69,8 @@ function strangeIn({ text, inputKind, ranges = [] }: Extract<MessageBlock, { typ
   if (inputKind === 'pasted' || inputKind === 'quoted') return [{ start: 0, end: text.length }];
   const spans: Span[] = [];
   let at = 0;
-  for (const r of ranges.toSorted((a, b) => a.start - b.start)) {
+  const copied = ranges.filter((r) => r.kind === 'pasted' || r.kind === 'quoted');
+  for (const r of copied.toSorted((a, b) => a.start - b.start)) {
     const start = Math.max(at, r.start);
     const end = Math.min(text.length, r.end);
     if (end <= start) continue;

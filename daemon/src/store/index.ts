@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, rmSync, statSync } from 'node:fs';
-import type { Json } from '@xinu/proto';
+import type { Json, MessageBlock } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
@@ -9,6 +9,8 @@ import { type DataDir, touchPrivate } from './datadir.ts';
 import type { SqlDriver, Statement } from './driver.ts';
 import { openDatabase } from './driver-node-sqlite.ts';
 import { type EventQuery, type NewEvent, append, readEvents } from './events.ts';
+import { compact } from './fts.ts';
+import { HOST_TABLES } from './host-tables.ts';
 import { type InboxCounts, countInbox, noteInbox } from './inbox.ts';
 export { THREAD_OF_PROPOSAL } from './inbox.ts';
 import {
@@ -21,6 +23,7 @@ import {
 } from './messages.ts';
 import { type Migration, migrate, shippedMigrations } from './migrate.ts';
 import { type ClientOp, type OpAnswer, type TransientOp, claimOp, findOp, setOp, storeOp } from './ops.ts';
+import { readAgain, rewriteEvents, rewriteMessage } from './rewrite.ts';
 import { type StateQuery, asStored, putState, readStates, stateHead, unsentWith } from './owner-state.ts';
 import {
   type EventRow,
@@ -45,6 +48,7 @@ export type { Row, SqlDriver, SqlParams, SqlValue, Statement } from './driver.ts
 export type { NewEvent } from './events.ts';
 export type { InboxCounts } from './inbox.ts';
 export type { NewMessage, OwnerMessage, ViewTap } from './messages.ts';
+export type { OwnTable } from './purge.ts';
 export type { ClientOp, OpAnswer, TransientOp } from './ops.ts';
 export type { EventRow, OwnerStateRow } from './tx.ts';
 
@@ -58,6 +62,12 @@ export interface Tx {
   /** A tap on a view that asks the bot: the word of a program, and a run that the owner has started. */
   acceptViewTap(m: ViewTap): { messageId: string; runId: string; seq: number };
   putMessage(m: NewMessage): void;
+  /** Changes what a stored message says, with an event for each block that is another one. */
+  rewriteMessage(id: string, blocks: readonly MessageBlock[]): void;
+  /** Gives a message of the owner to a run once more, and says which. Null: its thread is archived. */
+  readAgain(id: string): string | null;
+  /** Takes content out of the stored events that hold this text, and gives their numbers. */
+  rewriteEvents(holding: string, change: (payload: Json) => Json): number[];
   putCard(c: NewCard): string;
   updateCard(id: string, patch: CardPatch): void;
   putState(s: { key: string; value: Json | null; deviceId: string }): OwnerStateRow;
@@ -76,8 +86,12 @@ export interface Store {
   readTx<T>(fn: (r: Pick<SqlDriver, 'prepare'>) => T): T;
   readEvents(q: EventQuery): EventRow[];
   head(): { epoch: number; seq: number };
-  snapshotInto(path: string): Promise<void>;
-  bumpEpoch(reason: 'restore', atLeast: number): number;
+  /** `goOn` is asked every 256 pages; on a no the copy is given up and its file removed. */
+  snapshotInto(path: string, goOn?: () => boolean): Promise<void>;
+  /** Writes the file anew, without what was deleted from it. For a purge. */
+  compact(): void;
+  /** `also`: what changes with it, in the same transaction. */
+  bumpEpoch(reason: 'restore', atLeast: number, also?: (t: Tx, epoch: number) => void): number;
   onCommit(fn: (events: EventRow[]) => void): () => void;
   ownerState(q: StateQuery): OwnerStateRow[];
   /** Where unsent text has this file attached, and as what. */
@@ -112,7 +126,10 @@ const SETTINGS = [
   ['foreign_keys', 'ON', 1],
   ['busy_timeout', String(BUSY_MS), BUSY_MS],
   ['trusted_schema', 'OFF', 0],
+  // What a row held before is overwritten, not only given up.
+  ['secure_delete', 'ON', 1],
   ['recursive_triggers', 'ON', 1],
+  ['temp_store', 'MEMORY', 2],
 ] as const;
 
 function applySettings(db: SqlDriver): void {
@@ -156,6 +173,7 @@ export function openStore(o: StoreOptions): OpenedStore {
   try {
     applySettings(db);
     const { from, to } = migrate(db, o.migrations ?? shippedMigrations(), o.clock.now());
+    db.exec(HOST_TABLES);
     db.transaction(() => {
       const first = db.prepare(
         'INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
@@ -205,6 +223,9 @@ function txOf(o: Open): Tx {
     acceptOwnerMessage: operation(acceptOwnerMessage),
     acceptViewTap: operation(acceptViewTap),
     putMessage: operation(putMessage),
+    rewriteMessage: operation(rewriteMessage),
+    readAgain: operation(readAgain),
+    rewriteEvents: operation(rewriteEvents),
     putCard: operation(putCard),
     updateCard: operation(updateCard),
     putState: operation(putState),
@@ -359,25 +380,32 @@ class SqliteStore implements OpenedStore {
     return { epoch: Number(readMeta(this.#db, 'epoch')), seq: Number(row?.['seq']) };
   }
 
-  async snapshotInto(path: string): Promise<void> {
+  async snapshotInto(path: string, goOn?: () => boolean): Promise<void> {
     if (existsSync(path)) fail('invalid_argument', 'a snapshot is never written over a file');
     touchPrivate(path);
     try {
-      await this.#db.copyTo(path, COPY_PAGES);
+      await this.#db.copyTo(path, COPY_PAGES, goOn);
     } catch (e) {
       rmSync(path, { force: true });
+      rmSync(`${path}-journal`, { force: true });
       throw e;
     }
   }
 
-  bumpEpoch(reason: 'restore', atLeast: number): number {
+  compact(): void {
+    if (this.#open !== null || this.#reads > 0) fail('conflict', 'the database is in use');
+    compact(this.#db);
+  }
+
+  bumpEpoch(reason: 'restore', atLeast: number, also?: (t: Tx, epoch: number) => void): number {
     if (!Number.isSafeInteger(atLeast)) fail('invalid_argument', 'an epoch is a whole number');
     const epoch = Math.max(Number(this.#epoch) + 1, atLeast);
     if (!Number.isSafeInteger(epoch)) fail('invalid_argument', 'the epoch cannot rise any further');
-    this.#run((o) => {
+    this.#run((o, t) => {
       const set = o.db.prepare('UPDATE meta SET value = ? WHERE key = ?');
       set.run([String(epoch), 'epoch']);
       set.run(['1', 'paused']);
+      also?.(t, epoch);
     }, String(epoch));
     this.#o.log.info('store.epoch', { reason, epoch });
     return epoch;

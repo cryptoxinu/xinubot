@@ -9,6 +9,9 @@ import { ROOT, isMain } from './lib.ts';
 const PROGRAMS = [
   { entry: 'daemon/src/main.ts', out: 'xinud.mjs' },
   { entry: 'daemon/src/tools/shell/keeper.ts', out: 'keeper.mjs' },
+  { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
+  { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },
+  { entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },
   // Reads web pages, away from the daemon.
   { entry: 'daemon/src/web/fetch/page-reader.ts', out: 'page-reader.mjs' },
@@ -16,6 +19,10 @@ const PROGRAMS = [
 
 const FILES = [
   ['daemon/src/store', 'migrations'],
+  ['daemon/src/memory', 'predicates.yaml'],
+  ['daemon/src/memory/retrieve', 'care.yaml'],
+  ['daemon/src/memory/pass', 'triggers.yaml'],
+  ['daemon/src/memory/pass', 'prompt.md'],
   ['daemon/src/prompt', 'harness.md'],
   ['daemon/src/prompt', 'default-bot'],
   ['daemon/src/views', 'guide.md'],
@@ -61,8 +68,8 @@ export async function buildBundles(o: { kind: BuildKind; outDir: string }): Prom
         banner: { js: REQUIRE },
         // Only for drawing pages of a PDF, which nobody does here.
         external: ['@napi-rs/canvas'],
-        // The named places where a test stops the process are not in what the owner runs.
-        dropLabels: o.kind === 'release' ? ['FAULT'] : [],
+        // What the owner runs has no named places where a test stops the process, and no simulated house.
+        dropLabels: o.kind === 'release' ? ['FAULT', 'SIMULATED'] : [],
         define: { __XINU_BUILD_KIND__: JSON.stringify(o.kind), __XINU_COMMIT__: JSON.stringify(commit) },
       }),
     ),

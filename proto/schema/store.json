@@ -91,6 +91,7 @@
     },
     "messages": {
       "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
         "id": { "type": "text", "mark": "metadata" },
         "thread_id": { "type": "text", "mark": "metadata" },
         "role": { "type": "text", "values": ["owner", "bot", "system", "peer"], "mark": "metadata" },
@@ -106,8 +107,8 @@
         },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["id"],
-      "unique": [["device_id", "client_op_id"]]
+      "primaryKey": ["n"],
+      "unique": [["id"], ["device_id", "client_op_id"]]
     },
     "client_ops": {
       "columns": {
@@ -146,6 +147,7 @@
             "grant_renewal",
             "notice",
             "model_picker",
+            "house",
             "view"
           ],
           "mark": "metadata"
@@ -661,12 +663,17 @@
     },
     "facts": {
       "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
         "id": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["fact", "decision", "promise", "preference"], "mark": "metadata" },
         "scope": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "optional": true, "mark": "metadata" },
         "subject": { "type": "text", "mark": "content" },
         "predicate": { "type": "text", "mark": "content" },
         "value": { "type": "text", "mark": "content" },
+        "reason": { "type": "text", "optional": true, "mark": "content" },
+        "due": { "type": "text", "optional": true, "mark": "metadata" },
+        "open": { "type": "flag", "optional": true, "mark": "metadata" },
         "valid_from": { "type": "integer", "mark": "metadata" },
         "valid_to": { "type": "integer", "optional": true, "mark": "metadata" },
         "superseded_by": { "type": "text", "optional": true, "mark": "metadata" },
@@ -677,16 +684,31 @@
         },
         "labels": { "type": "json", "mark": "metadata" },
         "sensitivity": { "type": "text", "values": ["normal", "sensitive"], "mark": "metadata" },
+        "known_to": { "type": "json", "optional": true, "mark": "metadata" },
+        "known_by": {
+          "type": "text",
+          "values": ["rule", "owner", "told_again", "asked", "removed"],
+          "mark": "metadata"
+        },
+        "unsure": { "type": "flag", "mark": "metadata" },
+        "vault_ref": { "type": "text", "optional": true, "mark": "metadata" },
         "source_msg": { "type": "text", "optional": true, "mark": "metadata" },
         "confidence": { "type": "real", "mark": "metadata" },
         "search_terms": { "type": "text", "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["id"]
+      "primaryKey": ["n"],
+      "unique": [["id"]]
     },
     "chunks": {
       "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
         "id": { "type": "text", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["note", "journal", "round", "document", "pending"],
+          "mark": "metadata"
+        },
         "scope": { "type": "text", "mark": "metadata" },
         "space": { "type": "text", "optional": true, "mark": "metadata" },
         "path": { "type": "text", "mark": "content" },
@@ -699,9 +721,20 @@
         },
         "labels": { "type": "json", "mark": "metadata" },
         "file_sha": { "type": "text", "mark": "metadata" },
+        "partial": { "type": "flag", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
-      "primaryKey": ["id"]
+      "primaryKey": ["n"],
+      "unique": [["id"]]
+    },
+    "vectors": {
+      "columns": {
+        "item": { "type": "text", "mark": "metadata" },
+        "model": { "type": "integer", "mark": "metadata" },
+        "v": { "type": "blob", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["item", "model"]
     },
     "wiki_pages": {
       "columns": {
@@ -821,7 +854,7 @@
         "contradicts": { "type": "text", "optional": true, "mark": "metadata" },
         "wanted_count": { "type": "integer", "mark": "metadata" },
         "last_wanted_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "diff_blob": { "type": "text", "optional": true, "mark": "metadata" },
+        "diff_blob": { "type": "text", "optional": true, "mark": "content" },
         "state": { "type": "text", "values": ["open", "accepted", "rejected", "lapsed"], "mark": "metadata" },
         "decided_by": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
@@ -975,6 +1008,15 @@
       },
       "primaryKey": ["id"]
     },
+    "memory_due": {
+      "columns": {
+        "message_id": { "type": "text", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "read": { "type": "flag", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["message_id"]
+    },
     "recall_log": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },
@@ -1064,7 +1106,7 @@
         },
         "folded_into": { "type": "text", "optional": true, "mark": "metadata" },
         "run_id": { "type": "text", "optional": true, "mark": "metadata" },
-        "event_blob": { "type": "text", "optional": true, "mark": "metadata" },
+        "event_blob": { "type": "text", "optional": true, "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"],
@@ -1284,6 +1326,87 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       }
     },
+    "vault_items": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": ["login", "card", "identity", "bank", "wifi", "code", "licence", "key", "recovery", "note", "address", "membership"],
+          "mark": "metadata"
+        },
+        "title": { "type": "text", "mark": "content" },
+        "title_by": { "type": "text", "values": ["code", "model", "owner"], "mark": "metadata" },
+        "person": { "type": "text", "optional": true, "mark": "content" },
+        "places": { "type": "json", "mark": "content" },
+        "bots": { "type": "json", "mark": "metadata" },
+        "hint": { "type": "json", "mark": "content" },
+        "plain": { "type": "json", "mark": "content" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "choice": { "type": "text", "values": ["always", "ask", "never"], "mark": "metadata" },
+        "choice_body": { "type": "text", "optional": true, "mark": "metadata" },
+        "choice_key_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "choice_signature": { "type": "text", "optional": true, "mark": "metadata" },
+        "card_limit": { "type": "json", "optional": true, "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["in_force", "provisional", "pending_same", "removed"],
+          "mark": "metadata"
+        },
+        "origin": {
+          "type": "text",
+          "values": ["owner", "sheet", "import", "scan", "received", "caught"],
+          "mark": "metadata"
+        },
+        "seen_by": { "type": "json", "optional": true, "mark": "metadata" },
+        "readable": { "type": "json", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "updated_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "vault_versions": {
+      "columns": {
+        "item_id": { "type": "text", "mark": "metadata" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "envelope": { "type": "json", "mark": "content" },
+        "host_wrap": { "type": "json", "optional": true, "mark": "content" },
+        "blob": { "type": "text", "optional": true, "mark": "content" },
+        "fields": { "type": "json", "mark": "metadata" },
+        "hint": { "type": "json", "mark": "content" },
+        "plain": { "type": "json", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["item_id", "version"]
+    },
+    "vault_takes": {
+      "columns": {
+        "source": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "version": { "type": "integer", "mark": "metadata" },
+        "how": { "type": "text", "values": ["new", "version", "same", "pending"], "mark": "metadata" },
+        "said": { "type": "text", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["source", "item_id"]
+    },
+    "vault_kept": {
+      "columns": {
+        "source": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      }
+    },
+    "vault_files": {
+      "columns": {
+        "source": { "type": "text", "mark": "metadata" },
+        "item_id": { "type": "text", "mark": "metadata" },
+        "path": { "type": "text", "mark": "metadata" },
+        "stand_in": { "type": "text", "mark": "content" },
+        "kept": { "type": "json", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["source", "item_id"]
+    },
     "model_choices": {
       "columns": {
         "scope_kind": { "type": "text", "values": ["message", "thread", "everyone"], "mark": "metadata" },
@@ -1322,12 +1445,252 @@
         "created_at": { "type": "integer", "mark": "metadata" },
         "updated_at": { "type": "integer", "mark": "metadata" }
       }
+    },
+    "house": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "place_label": { "type": "text", "optional": true, "mark": "content" },
+        "lat_tenths": { "type": "integer", "optional": true, "mark": "content" },
+        "lon_tenths": { "type": "integer", "optional": true, "mark": "content" },
+        "tz": { "type": "text", "optional": true, "mark": "content" },
+        "marks": { "type": "json", "mark": "metadata" },
+        "keeper": { "type": "text", "optional": true, "mark": "metadata" },
+        "first_added_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "house_rooms": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "ord": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "house_links": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "driver": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["bridge", "hub", "fabric"], "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "reach": {
+          "type": "text",
+          "values": ["ok", "no_answer", "sleeping", "away", "unconfirmed"],
+          "mark": "metadata"
+        },
+        "reach_since": { "type": "integer", "mark": "metadata" },
+        "added_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "house_devices": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "link_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "account_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "driver": { "type": "text", "mark": "metadata" },
+        "maker": { "type": "text", "optional": true, "mark": "content" },
+        "model": { "type": "text", "optional": true, "mark": "content" },
+        "room_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "kind": {
+          "type": "text",
+          "values": [
+            "light",
+            "plug",
+            "switch",
+            "lock",
+            "garage",
+            "gate",
+            "thermostat",
+            "blind",
+            "speaker",
+            "fan",
+            "vacuum",
+            "sensor",
+            "camera",
+            "alarm",
+            "valve",
+            "cooker",
+            "heater",
+            "siren",
+            "other"
+          ],
+          "mark": "metadata"
+        },
+        "reach": {
+          "type": "text",
+          "values": ["ok", "no_answer", "sleeping", "away", "unconfirmed"],
+          "mark": "metadata"
+        },
+        "reach_since": { "type": "integer", "mark": "metadata" },
+        "added_at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "house_parts": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "name_by": { "type": "text", "values": ["device", "owner"], "mark": "metadata" },
+        "runs": { "type": "text", "optional": true, "mark": "content" },
+        "kind": {
+          "type": "text",
+          "values": [
+            "light",
+            "plug",
+            "switch",
+            "lock",
+            "garage",
+            "gate",
+            "thermostat",
+            "blind",
+            "speaker",
+            "fan",
+            "vacuum",
+            "sensor",
+            "camera",
+            "alarm",
+            "valve",
+            "cooker",
+            "heater",
+            "siren",
+            "other"
+          ],
+          "mark": "metadata"
+        },
+        "abilities": { "type": "json", "mark": "metadata" },
+        "tells": { "type": "flag", "mark": "metadata" },
+        "class_floor": { "type": "text", "optional": true, "values": ["guarded"], "mark": "metadata" },
+        "choice": { "type": "text", "values": ["ask", "always", "never"], "mark": "metadata" },
+        "choice_body": { "type": "json", "optional": true, "mark": "content" },
+        "limits": { "type": "json", "mark": "metadata" },
+        "leave_alone": { "type": "flag", "mark": "metadata" },
+        "ord": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "house_groups": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "name": { "type": "text", "mark": "content" },
+        "kind": { "type": "text", "values": ["group", "scene"], "mark": "metadata" },
+        "members": { "type": "json", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "house_names": {
+      "columns": {
+        "alias": { "type": "text", "mark": "content" },
+        "part_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "group_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "uses": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["alias"]
+    },
+    "house_seen": {
+      "columns": {
+        "key": { "type": "text", "mark": "content" },
+        "first_at": { "type": "integer", "mark": "metadata" },
+        "is_new": { "type": "flag", "mark": "metadata" },
+        "not_mine": { "type": "flag", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["key"]
+    },
+    "house_state": {
+      "columns": {
+        "part_id": { "type": "text", "mark": "metadata" },
+        "ability": {
+          "type": "text",
+          "values": [
+            "power",
+            "level",
+            "colour",
+            "white",
+            "target",
+            "mode",
+            "lock",
+            "cover",
+            "sensor",
+            "media",
+            "vacuum",
+            "energy",
+            "camera"
+          ],
+          "mark": "metadata"
+        },
+        "value": { "type": "json", "mark": "content" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "source": { "type": "text", "values": ["told", "read", "set", "assumed"], "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["part_id", "ability"]
+    },
+    "house_log": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "part_id": { "type": "text", "mark": "metadata" },
+        "ability": {
+          "type": "text",
+          "values": [
+            "power",
+            "level",
+            "colour",
+            "white",
+            "target",
+            "mode",
+            "lock",
+            "cover",
+            "sensor",
+            "media",
+            "vacuum",
+            "energy",
+            "camera"
+          ],
+          "mark": "metadata"
+        },
+        "value_from": { "type": "json", "optional": true, "mark": "content" },
+        "value_to": { "type": "json", "mark": "content" },
+        "cause": { "type": "text", "mark": "content" },
+        "t_tap": { "type": "integer", "optional": true, "mark": "metadata" },
+        "t_in": { "type": "integer", "optional": true, "mark": "metadata" },
+        "t_out": { "type": "integer", "optional": true, "mark": "metadata" },
+        "t_ack": { "type": "integer", "optional": true, "mark": "metadata" },
+        "result": {
+          "type": "text",
+          "values": ["told", "sent", "confirmed", "no_answer", "refused", "replaced", "failed"],
+          "mark": "metadata"
+        },
+        "left_out": { "type": "integer", "optional": true, "mark": "metadata" },
+        "card_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
+    "house_days": {
+      "columns": {
+        "part_id": { "type": "text", "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "counts": { "type": "json", "mark": "content" },
+        "meter_sum": { "type": "integer", "optional": true, "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["part_id", "day"]
     }
   },
   "fts": {
-    "chunks_fts": { "source": "chunks", "columns": ["heading", "text"] },
     "messages_fts": { "source": "messages", "columns": ["blocks"] },
-    "facts_fts": { "source": "facts", "columns": ["subject", "predicate", "value", "search_terms"] },
+    "recall_fts": { "source": ["facts", "chunks"], "columns": ["head", "text"] },
     "telegram_messages_fts": { "source": "telegram_messages", "columns": ["sender", "chat_title", "text"] }
   },
   "paths": {
@@ -1347,6 +1710,7 @@
     "restore/": { "mark": "content", "tools": "none" },
     "backup-index.json": { "mark": "metadata", "tools": "none" },
     "desktop/act-journal.jsonl": { "mark": "metadata", "tools": "none" },
+    "house/": { "mark": "content", "tools": "none" },
     "logs/": { "mark": "content", "tools": "none" },
     "tmp/": { "mark": "content", "tools": "none" }
   }

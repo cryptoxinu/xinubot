@@ -10,6 +10,7 @@ import type {
   DeviceRecord,
   HealthComponent,
   HealthResult,
+  HouseNow,
   Json,
   MissedEntry,
   OwnerBody,
@@ -119,12 +120,16 @@ export interface LedgerPort {
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void;
   /** L06, when `mac_approval_on_host` goes out of force. */
   hostApprovalOff(t: Tx, itemId: string): void;
+  /** The line of a purge, in its transaction. */
+  purged(t: Tx, tombstoneId: string, refs: string[]): { n: number; proof: Proof };
   apply(t: Tx, deviceId: string, entries: ClientEntry[]): { applied: string[]; open: string[] };
   /** The number of the newest line, 0 without one. It loads no line. */
   head(): number;
   /** The lines after one up to another in their order: the first `limit` of them, and no more are loaded. */
   since(after: number, upTo: number, limit: number): MissedEntry[];
   proof(id: string): Proof | null;
+  /** Of a client, without a proof that holds: nothing is done, and the owner hears of it. */
+  unproven?(t: Tx, deviceId: string, entries: ClientEntry[]): void;
 }
 
 export type OnRevoked = (t: Tx, deviceId: string, o: { approvalOnly: boolean; keyIds: string[] }) => void;
@@ -134,6 +139,8 @@ export interface DeviceService {
   /** Returns once it is committed. A device that is revoked already is done: nothing changes. */
   revoke(deviceId: string, by: string): void;
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
+  /** A line of the ledger that this copy of the database may be too old to know (L34). An unknown id changes nothing. */
+  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
   onRevoked(fn: OnRevoked): void;
   /**
@@ -186,14 +193,18 @@ export interface HostStatus {
   /** The last health of Xinu Host; null while it could not be asked. */
   health(): HealthResult | null;
 }
-/** L08: what only the helper knows, for `GET /health`. */
+/** L08: what only the helper knows, for `GET /health`, and what the other parts say of themselves. */
 export interface HealthParts {
+  /** Rows of another part, read at each question. One with the name of a module stands for that module once it is ready. */
+  also(rows: () => HealthComponent[]): void;
   components(): HealthComponent[];
   dates(): DateRow[];
 }
 /** Text of a block that is being written. The gateway joins and sends it; it is never stored. */
 export interface DeltaSink {
   push(d: { threadId: string; messageId: string; blockIndex: number; text: string }): void;
+  /** What a part of the house is now, or with an empty key that the house is another. Made only when an app looks. */
+  house(key: string, make: () => HouseNow | null): void;
 }
 
 /** Routes marked T (SEC-171). `run` keeps its state with `Store.setOp`; a repeat calls `present` alone. */

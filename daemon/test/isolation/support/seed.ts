@@ -30,9 +30,16 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   // One that is still open would be looked up at the start, and be gone.
   kept_files: { state: 'undone', not_after: 8e15 },
   model_changes: { state: 'undone' },
+  // The ledger is made from them at the start, so they name something as every real one does.
+  tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}' },
+  // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
+  house: { id: 1 },
+  house_names: { group_id: null },
+  house_links: { reach: 'away' },
+  house_devices: { reach: 'away' },
 };
-/** The one column that is marked as content and holds none: 16 random bytes that `audit_log` itself makes. */
-const RANDOM = ['audit_log.salt'];
+/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house. */
+const UNMARKED = ['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
 const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state'];
 
@@ -41,7 +48,7 @@ export const seedable = (i: Inventory): Inventory => ({
   tables: Object.fromEntries(
     Object.entries(i.tables).map(([t, columns]) => [
       t,
-      Object.fromEntries(Object.entries(columns).filter(([c]) => !RANDOM.includes(`${t}.${c}`))),
+      Object.fromEntries(Object.entries(columns).filter(([c]) => !UNMARKED.includes(`${t}.${c}`))),
     ]),
   ),
 });
@@ -90,8 +97,13 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
         if (set !== undefined || Object.hasOwn(more, name)) return [[name, set ?? null]];
         const ref = refs.find((r) => r.from === name);
         if (ref !== undefined) return [[name, pointedAt(ref)]];
+        if (UNMARKED.includes(`${table}.${name}`) && c.type === 'integer') return [[name, n++]];
         const text = formOf(mark, n++);
-        if (c.type === 'blob') return [[name, Buffer.from(text)]];
+        if (c.type === 'blob') {
+          // A column that takes one size alone gets the mark, and nothing behind it.
+          const size = new RegExp(`length ?\\(${name}\\) = (\\d+)`).exec(sql)?.[1];
+          return [[name, Buffer.from(size === undefined ? text : text.padEnd(Number(size), '\0'))]];
+        }
         if (c.mark === 'content')
           return [[name, c.type === 'json' ? JSON.stringify({ first: text, then: halves(mark) }) : text]];
         if (c.optional === true) return [];
@@ -120,9 +132,9 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
     if (holds && there.has(table) && !BY_PRODUCT.includes(table) && !first.has(table)) add(table);
   }
   add('wiki_sources', { kind: 'added', text: null, blob: formOf(mark, 0) });
-  // No code writes these mirrors yet, except the one of the messages.
+  // The mirror of the messages is written by code, one of several tables by their triggers. No code writes the rest yet.
   for (const [mirror, { source, columns }] of Object.entries(inv.mirrors)) {
-    if (mirror === 'messages_fts' || !there.has(mirror)) continue;
+    if (mirror === 'messages_fts' || typeof source !== 'string' || !there.has(mirror)) continue;
     db.exec(
       `INSERT INTO "${mirror}" (rowid, ${columns.join(', ')}) SELECT rowid, ${columns.join(', ')} FROM "${source}"`,
     );

@@ -10,14 +10,20 @@ import type { ProposalQueue, Resolve } from '../../bots/proposals.ts';
 import { XinuError } from '../../errors.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
-import type { Tx } from '../../store/index.ts';
+import type { Store, Tx } from '../../store/index.ts';
+import type { FileWords, SealedFile } from '../../bots/file-words.ts';
+import { sealed } from './bots.ts';
 import { onCardAnswer } from '../mount.ts';
 import { Visibility, hidden } from '../private.ts';
 
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 
 /** The queue of what waits for the owner's yes, answered here or on the card of one proposal. */
-export function mountProposals(o: { queue: ProposalQueue }): void {
+export function mountProposals(o: {
+  store: () => Store;
+  queue: ProposalQueue;
+  words: () => FileWords | null;
+}): void {
   mount<RouteInput<unknown, ProposalsQuery>, ProposalsPage>('GET /proposals', {
     handle(t, { query }, c) {
       const seen = new Visibility(t, c.deviceId);
@@ -25,15 +31,35 @@ export function mountProposals(o: { queue: ProposalQueue }): void {
     },
   });
 
-  function resolve(t: Tx, id: string, q: Resolve, c: CallContext): ProposalResolveAnswer {
+  /** The owner's own words in the place of the proposed ones go through the vault's intake, as any that they write. */
+  async function edited(id: string, q: Resolve, c: CallContext): Promise<SealedFile | undefined> {
+    const { decision, editedText: text } = q;
+    if (decision !== 'accept' || text === undefined) return undefined;
+    const path = o.store().readTx((r) => {
+      if (!new Visibility(r, c.deviceId).shows('proposalId', id)) hidden('proposal');
+      return o.queue.find(r, id)?.target ?? '';
+    });
+    return sealed(o, { path, text });
+  }
+  function resolve(
+    t: Tx,
+    id: string,
+    q: Resolve,
+    c: CallContext,
+    file: SealedFile | undefined,
+  ): ProposalResolveAnswer {
     if (!new Visibility(t, c.deviceId).shows('proposalId', id)) hidden('proposal');
-    return o.queue.resolve(t, id, q, c);
+    o.words()?.write(t, file);
+    return o.queue.resolve(t, id, file === undefined ? q : { ...q, editedText: file.text }, c);
   }
   mount<RouteInput<ProposalResolveRequest>, ProposalResolveAnswer>('POST /proposals/{id}/resolve', {
-    handle(t, { params, body }, c) {
+    prepare: ({ params, body }, c) => edited(params['id'] ?? '', body, c),
+    undo: (prepared) => o.words()?.undo(prepared as SealedFile | undefined),
+    handle(t, { params, body }, c, prepared) {
       const { clientOpId, ...q } = body;
       void clientOpId;
-      return ok(resolve(t, params['id'] ?? '', q, c));
+      const file = prepared as SealedFile | undefined;
+      return { ...ok(resolve(t, params['id'] ?? '', q, c, file)), blind: file?.holds === true };
     },
   });
 
@@ -46,7 +72,11 @@ export function mountProposals(o: { queue: ProposalQueue }): void {
     void clientOpId;
     if (authority !== undefined)
       throw new XinuError('invalid_argument', 'a signed answer goes to the proposal itself');
-    resolve(t, card.body.proposalId, rest, c);
+    if (rest.editedText !== undefined)
+      throw new XinuError('invalid_argument', 'a changed text goes to the proposal itself', {
+        ...{ field: 'editedText', route: 'POST /proposals/{id}/resolve' },
+      });
+    resolve(t, card.body.proposalId, rest, c, undefined);
     // The queue has settled the card with it.
     return 'stays';
   });

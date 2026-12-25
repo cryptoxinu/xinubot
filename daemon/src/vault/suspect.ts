@@ -1,0 +1,44 @@
+import { reading } from '../redact/remembered.ts';
+import { cueOf } from './cues.ts';
+import type { Before } from './followup.ts';
+import { type Token, NUMBER_WORDS, bare, isNumber, isOdd, tokens } from './text.ts';
+
+/*
+ * What a second reader should see before a provider does (R-312, step 4): a message with a word of the vault, or with
+ * something that looks like a value. The rule is wide on purpose. It decides nothing about a value, the reader costs
+ * half a second and no money, and whatever is guessed here to be harmless is a value that nobody looks for.
+ */
+
+/** Names of secrets that the rules know only in longer forms. */
+const MORE =
+  /(?<!\p{L})(?:gift ?cards?|voucher|gutschein\p{L}*|geschenkkarte|(?:magic|secret|safe|code) ?word|losungswort|codewort|palabra (?:clave|secreta|mágica)|mot secret|parola|(?:security|secret) (?:question|answer)|sicherheitsfrage|(?:recovery|seed|backup|twelve|twenty-four) (?:words?|phrase|codes?|key)|set-?up (?:key|code)|(?:membership|member|loyalty|rewards?|customer|frequent flyer|airline|policy|account|passport|licen[cs]e|insurance|id|serial|card) (?:number|no|nr|id)|(?:mitglieds|kunden|versicherungs|sozialversicherungs|steuer|ausweis|konto|karten)-?(?:nummer|nr)|número de (?:socio|cliente|cuenta|pasaporte|tarjeta|la seguridad social)|dni|pasaporte|personalausweis|reisepass|numéro de|codice fiscale|back of (?:the|my) card|on the back|dial|combination)(?!\p{L})/iu;
+
+/** The words themselves in every form: "passwords", "Passwörter", "contraseñas", "my logins". */
+const FORMS =
+  /pass(?:word|wort|wört|code|phrase|key)|contrase[ñn]a|mots? de passe|kennw[oö]rt|wachtwoord|parol[ae]|senhas?(?!\p{L})|(?<!\p{L})(?:log-?ins?|pins?|credentials?|zugangsdaten)(?!\p{L})/iu;
+
+const isInWords = (t: Token | undefined): boolean =>
+  t !== undefined &&
+  bare(t.text)
+    .split('-')
+    .every((w) => NUMBER_WORDS.has(w));
+/** Mixed signs, a number of three or more digits, or two words of a number side by side. One alone is a count. */
+const isValueLike = (list: readonly Token[], i: number): boolean =>
+  isOdd(list[i]!.text) || isNumber(list[i]!.text) || (isInWords(list[i]) && isInWords(list[i + 1]));
+
+/** So long is an answer to the message before it. */
+const MOST_AFTER = 14;
+/**
+ * A message in which a second reader should look for what the rules missed. `before`: what the owner's message before it
+ * leaves open (`earlier`). Then the reader is given that one as well, as the two were read together.
+ */
+export const suspect = (text: string, before?: Before): boolean => reading(() => isSuspect(text, before));
+function isSuspect(text: string, before?: Before): boolean {
+  const list = tokens(text.replace(/\[(?:vault|removed): [^\][\n]{0,400}\]/g, (m) => '.'.repeat(m.length)));
+  if (before !== undefined && list.length > 0 && list.length <= MOST_AFTER) return true;
+  return (
+    FORMS.test(text) ||
+    MORE.test(text) ||
+    list.some((t, i) => cueOf(bare(t.text)) !== undefined || isValueLike(list, i))
+  );
+}

@@ -205,7 +205,8 @@
       "properties": {
         "rev": { "type": "integer", "minimum": 0 },
         "stateSeq": { "type": "integer", "minimum": 0 },
-        "value": { "x-json": true }
+        "value": { "x-json": true },
+        "localOnly": { "type": "boolean" }
       }
     },
     "BackupSet": {
@@ -216,7 +217,8 @@
         "name": { "type": "string" },
         "at": { "$ref": "common.json#/$defs/Millis" },
         "kept": { "type": "boolean" },
-        "stale": { "type": "boolean" }
+        "stale": { "type": "boolean" },
+        "damaged": { "type": "integer", "minimum": 1, "description": "So many of its files cannot be opened." }
       }
     },
     "BackupStatus": {
@@ -230,6 +232,8 @@
         "lastDrillAt": { "$ref": "common.json#/$defs/Millis" },
         "drillDueAt": { "$ref": "common.json#/$defs/Millis" },
         "sets": { "type": "array", "items": { "$ref": "#/$defs/BackupSet" } },
+        "filesLost": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, in no backup, and not let go by the owner." },
+        "filesToPutBack": { "type": "integer", "minimum": 1, "description": "Damaged on the Mac, good in the backup, and two attempts to put them back did not work, or there is no key for one." },
         "destination": { "type": "string" },
         "ledger": { "type": "string" }
       }
@@ -830,6 +834,7 @@
         "q": { "type": "string", "maxLength": 300 },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
+        "before": { "type": "string", "maxLength": 64 },
         "places": { "type": "integer", "minimum": 1, "maximum": 1 },
         "refs": { "type": "string", "maxLength": 8192 }
       }
@@ -844,6 +849,47 @@
         "refs": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 1000 },
         "reason": { "type": "string", "maxLength": 200 },
         "undo": { "$ref": "common.json#/$defs/TombstoneId" }
+      }
+    },
+    "AudienceRequest": {
+      "description": "Either refs with to, or undo with an audit id. For to = bot, that bot alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "refs": { "type": "array", "items": { "$ref": "common.json#/$defs/FactId" }, "maxItems": 100 },
+        "to": { "type": "string", "enum": ["bot", "all"] },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "undo": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "AudienceAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["auditId"],
+      "properties": { "auditId": { "type": "string" } }
+    },
+    "AddFactRequest": {
+      "description": "What the owner adds by hand, read as the owner's own words. Without to, code and the pass decide who knows it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "space", "bot", "text"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "text": { "type": "string", "maxLength": 500 },
+        "to": { "type": "string", "enum": ["bot", "all"] }
+      }
+    },
+    "AddFactAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "id"],
+      "properties": {
+        "status": { "type": "string", "enum": ["applied", "queued", "duplicate"] },
+        "id": { "type": "string" }
       }
     },
     "PurgeRequest": {
@@ -1446,6 +1492,60 @@
         "buildExpiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "VaultPutBackRequest": {
+      "description": "Where the value stood. The answer never holds it: the message comes back with its event.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "cardId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "cardId": { "$ref": "common.json#/$defs/CardId" }
+      }
+    },
+    "VaultPutBackAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "runId": { "$ref": "common.json#/$defs/RunId" } }
+    },
+    "VaultForgetAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tombstoneId"],
+      "properties": { "tombstoneId": { "$ref": "common.json#/$defs/TombstoneId" } }
+    },
+    "VaultSaveRequest": {
+      "description": "A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "x-exactlyOne": ["messageId", "message"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "message": { "$ref": "#/$defs/VaultSaveMessage" }
+      }
+    },
+    "VaultSaveMessage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["threadId", "blocks"],
+      "properties": {
+        "threadId": { "$ref": "common.json#/$defs/ThreadId" },
+        "blocks": { "type": "array", "items": { "$ref": "entities.json#/$defs/MessageBlock" }, "maxItems": 100 }
+      }
+    },
+    "VaultSaveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["messageId", "item"],
+      "properties": {
+        "messageId": { "$ref": "common.json#/$defs/MessageId" },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "runId": { "$ref": "common.json#/$defs/RunId" }
+      }
+    },
     "SecretRequest": {
       "description": "entry names one value inside a bundle.",
       "type": "object",
@@ -1488,6 +1588,184 @@
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "keyId": { "type": "string", "maxLength": 128 },
         "hostInstalled": { "type": "boolean" }
+      }
+    },
+    "HouseActRequest": {
+      "description": "tTap is the time of the tap by the clock of the phone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "ability", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "ability": { "$ref": "entities.json#/$defs/HouseAbility" },
+        "value": { "x-json": true, "x-maxSize": 500 },
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "group": { "$ref": "common.json#/$defs/HouseGroupId" },
+        "tTap": { "$ref": "common.json#/$defs/Millis" }
+      },
+      "x-exactlyOne": ["part", "group"]
+    },
+    "HouseActOutcome": {
+      "description": "confirmed: the device has said so after the act. sent: it has the act and is not done yet, as a lock or a blind; house.now tells its end. replaced: a newer act on the same thing came first. failed: it tried and says that it did not get there, as a lock that jams.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "result", "at"],
+      "properties": {
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "result": { "type": "string", "enum": ["confirmed", "sent", "no_answer", "refused", "away", "replaced", "failed"] },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseActAnswer": {
+      "description": "code when nothing of it was done.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcomes"],
+      "properties": {
+        "outcomes": { "type": "array", "items": { "$ref": "#/$defs/HouseActOutcome" }, "maxItems": 2000 },
+        "code": { "$ref": "common.json#/$defs/ErrorCode" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseReadRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "part"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "part": { "$ref": "common.json#/$defs/PartId" }
+      }
+    },
+    "HouseReadAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part"],
+      "properties": { "part": { "$ref": "entities.json#/$defs/HousePart" } }
+    },
+    "HouseFindAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["until"],
+      "properties": { "until": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "HouseProof": {
+      "description": "The code on the device, or the one another home app shows. Empty where none is needed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": { "code": { "type": "string", "maxLength": 64 } }
+    },
+    "HousePairRequest": {
+      "description": "Without a candidate the code says which device it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "proof"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "proof": { "$ref": "#/$defs/HouseProof" },
+        "candidate": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "HousePairAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "words"],
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": ["pairing", "added", "wrong_code", "no_room", "no_answer", "failed"]
+        },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseRemoveAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["removed", "answered"],
+      "properties": {
+        "removed": { "type": "array", "items": { "$ref": "common.json#/$defs/DeviceId" } },
+        "answered": { "type": "boolean" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HousePartPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "room": { "$ref": "common.json#/$defs/RoomId", "x-nullable": true },
+        "newRoom": { "type": "string", "maxLength": 64 },
+        "runs": { "type": "string", "maxLength": 40 },
+        "heats": { "type": "boolean" },
+        "notCalled": {
+          "description": "A name he once used for it, which means it no more: the undo of its line in \"What it knows about you\".",
+          "type": "string",
+          "maxLength": 40
+        },
+        "leaveAlone": { "type": "boolean" },
+        "order": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HouseRoomPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "order": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "HouseGroupPatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "members": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseMember" }, "maxItems": 500 }
+      }
+    },
+    "HouseSceneRequest": {
+      "description": "Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "name"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 500 }
+      }
+    },
+    "HouseSceneAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["group", "words"],
+      "properties": {
+        "group": { "$ref": "entities.json#/$defs/HouseGroup" },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseGoneAnswer": {
+      "description": "unanswered: so many bridges and devices did not answer and may still list Xinu Bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unanswered"],
+      "properties": {
+        "unanswered": { "type": "integer", "minimum": 0 },
+        "words": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HouseCandidatePatch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "notMine"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "notMine": { "type": "boolean" }
       }
     }
   },
@@ -1803,6 +2081,18 @@
       "request": { "$ref": "#/$defs/ForgetRequest" },
       "response": { "$ref": "#/$defs/TombstoneAnswer" }
     },
+    "POST /memory/audience": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AudienceRequest" },
+      "response": { "$ref": "#/$defs/AudienceAnswer" }
+    },
+    "POST /memory/facts": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AddFactRequest" },
+      "response": { "$ref": "#/$defs/AddFactAnswer" }
+    },
     "POST /memory/purge": {
       "auth": "device",
       "mutation": true,
@@ -2031,6 +2321,24 @@
       "response": { "x-json": true }
     },
     "WS /computer/{id}": { "auth": "device", "mutation": false },
+    "POST /vault/items/{id}/put-back": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultPutBackRequest" },
+      "response": { "$ref": "#/$defs/VaultPutBackAnswer" }
+    },
+    "POST /vault/items/{id}/forget": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/VaultForgetAnswer" }
+    },
+    "POST /vault/save": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/VaultSaveRequest" },
+      "response": { "$ref": "#/$defs/VaultSaveAnswer" }
+    },
     "POST /secrets/{name}": {
       "auth": "device",
       "mutation": true,
@@ -2055,6 +2363,86 @@
       "auth": "device",
       "mutation": true,
       "request": { "$ref": "#/$defs/DropApprovalRequest" },
+      "response": { "x-json": true }
+    },
+    "GET /house": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "entities.json#/$defs/HouseView" }
+    },
+    "POST /house/act": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseActRequest" },
+      "response": { "$ref": "#/$defs/HouseActAnswer" }
+    },
+    "POST /house/read": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseReadRequest" },
+      "response": { "$ref": "#/$defs/HouseReadAnswer" }
+    },
+    "POST /house/find": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/HouseFindAnswer" }
+    },
+    "POST /house/pair": {
+      "auth": "device",
+      "mutation": true,
+      "transient": true,
+      "request": { "$ref": "#/$defs/HousePairRequest" },
+      "response": { "$ref": "#/$defs/HousePairAnswer" }
+    },
+    "DELETE /house/devices/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/HouseRemoveAnswer" }
+    },
+    "POST /house/scenes": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseSceneRequest" },
+      "response": { "$ref": "#/$defs/HouseSceneAnswer" }
+    },
+    "POST /house/remove": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_remove"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/HouseGoneAnswer" }
+    },
+    "POST /house/parts/{id}/no-heat": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["house_no_heat"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/parts/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HousePartPatch" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/rooms/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseRoomPatch" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/groups/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseGroupPatch" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/candidates/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseCandidatePatch" },
       "response": { "x-json": true }
     }
   }

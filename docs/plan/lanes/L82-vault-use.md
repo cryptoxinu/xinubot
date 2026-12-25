@@ -32,9 +32,33 @@ Only these. Do not load the rest of the plan.
   ST-214; risks 14 and 30
 - `07-contracts.md` section 7 (`ActionContent`, `SignedAuthority`), section 8 ("Signed operations"), section 13.12,
   section 13.16
-- "Interfaces" of L18 as amended (`cred.stage_*`, `cred.release_for_fill`, the fill, `hold`), L17 (`sign_in`, the
+- `08-rulings.md` R-490, R-491: this lane gives out everything that is kept; `runs.origin` is written by the
+  engine's one function, which L18a builds first
+- "Interfaces" of L18 (`fill`, `registerKeptRelease`, `Released`, `VaultPort.keep`, `originOf`), L17 (`sign_in`, the
   snapshot), L06 (`registerSubjectRule`, `registerHelperGated`, the floor list), L08 (`AuthorityVerifying`), L81
   (`ChoiceControl`, `VaultKeys`), L50 (the file worker), L20a (the frozen message)
+
+## What is there already
+
+Read on `build/next` after the vault was merged (L80a). Where the plan and the code differ, the code is the fact.
+
+| Fact | Where | What follows |
+|---|---|---|
+| The vault holds items as envelopes that only the helper opens, and the daemon has no operation that gives a value out | `daemon/src/vault/`, `vault.seal`, `vault.settle`, `vault.put_back`, `vault.forget` in `proto/schema/helper.json` | Every way out is new with this lane: `vault.offer`, `vault.release`, `vault.run_end` (L82a) and `vault.scrub` (L82b). None exists to be worked round |
+| Every risk that a tool's facts state is a floor at once, whatever the mode and the grants; `credential_release` is one of the built risks, and `registerHelperGated` marks what the helper checks again | `daemon/src/policy/floor.ts`, `types.ts`, `registries.ts` | The facts of `vault use` state `credential_release` for "Ask me", for a new place and for a bot that is not named, and do not state it where the owner's signed choice covers this place and this bot: that is how rule 4 passes without a card. The helper decides again by rule 1, and its answer wins over what the daemon stated |
+| `runs.origin` is written by the engine for every run | `daemon/src/engine/types.ts` (R-491) | Rule 9 is right as it stands |
+| The card kind `approval` is built, and an approval is answered with a signature of the device | `proto/schema/cards.json`, `daemon/src/policy/routes.ts` | Rule 14 uses it. No card kind is added |
+| The redactor runs on every tool result before the store | `daemon/src/redact/` | Rule 33 puts `vault.scrub` before it, for a run that used an item, and changes nothing for other runs |
+| The vault's keys and screens (L81a), the browser and its fill (L17, L18a) and the sinks' lanes (L18b, L20a, L50) are not merged | | Both slices open after them and read their code then |
+
+The brief is right as it stands in every rule. It gains only the two tests through the whole daemon.
+
+## What only the owner can give
+
+| What | When | Without it |
+|---|---|---|
+| One login made for the test at a site he picks, and his Face ID at the gate's row | Gate of L82a | The gate is run against L16's fixture web alone, and says so |
+| Nothing else. Whether a bot may use a thing is asked on the card at the moment of the first use, never before | | |
 
 ## In scope
 
@@ -48,7 +72,9 @@ Only these. Do not load the rest of the plan.
 
 | Do not add | Owner |
 |---|---|
-| How a login is typed into a page, the stage of one fill, the sign-in card, the cover of a tab | L18, L52, L54 |
+| How a value is typed into a page, the stage of one fill, the recorded flow, the cover of a tab; the sign-in card | L18a, L52, L54 |
+| Writing where a run comes from | The engine's `originOf`, built by L18a (R-491) |
+| A code that is read from a mailbox or a chat | L18b |
 | Paying with a card | L83 |
 | A release that answers with a value to the agent loop, a tool that tests or compares a value | nobody (SEC-046) |
 | A count that refuses a release | nobody (R-316 point 6) |
@@ -84,6 +110,11 @@ cover, "Always at bank.example", and then "Not now". Who it is for stands on the
 
 ### L82a: what the helper checks at every release
 1. The item's choice with its signature: without a valid `vault_choice` the choice is "Ask me".
+   **A stand-in is filled by the item's id alone,** as the range of the stored block or the action names it. Its words
+   (`[vault: Netflix]`) are text that anybody can write; they fill nothing. **What the envelope binds** is the
+   installation, the item, its version, space, kind and field names. Title, hint and places are rows of the daemon's
+   database and bound by nothing, and a row of an older version is a valid envelope too: so the places, the bots and the
+   version that a release goes by come from the owner's signed `vault_choice` or approval, never from the row.
 2. **Never:** refused. No operation releases a "Never" item to anything but the owner's own device.
 3. **Ask me:** an approval signed by an enrolled approval key over this action's digest, at most 5 minutes old, not
    used before, with the item's key wrapped for the one-time key `vault.offer` gave for this digest. The helper has
@@ -97,10 +128,16 @@ cover, "Always at bank.example", and then "Not now". Who it is for stands on the
 6. The bot and the bot at the root of the run are both named on the item (R-321).
 7. Each release is counted in the helper's own store, so a crash loses none. The eleventh within an hour gives one
    notice, at most one a day for an item; nothing is refused.
-8. A release goes to the module that asked and to no other caller: the fill of L18, or one sink of L82b.
+8. A release goes to the module that asked and to no other caller: the fill of L18, or one sink of L82b. For a
+   page this lane registers `KeptRelease` with L18a's fill (R-490): the helper's answer is handed over as bytes
+   that the fill overwrites, and no other code of the daemon holds it.
+   **A code from a seed.** Where a login's item holds a seed, the field `code` is one the helper computes (RFC
+   6238) and gives out as digits; no operation gives the seed out. A release of the password for an action covers
+   the code of the same action within 5 minutes.
 
 ### L82a: how a run gets there
-9. `runs.origin` is read as R-195 wrote it. This lane adds no writer of it.
+9. `runs.origin` is read as the engine wrote it (R-491). This lane adds no writer of it. A run row without the
+   fact cannot exist; a value this lane does not know is treated as `other`.
 10. In a run from a `cli` device every use asks, whatever the choice (R-264), and the card goes to a device that can
     approve.
 11. A use in a run that holds outside content is judged like any other effect (R-020): the choice decides whether
@@ -137,7 +174,9 @@ cover, "Always at bank.example", and then "Not now". Who it is for stands on the
 ### L82a: a page
 25. A page's field is filled by L18's fill and under its rules: the stored place, the top document, a visible
     field, the recorded flow where nobody is present, and the cover of the tab afterwards. This lane hands it the
-    release and nothing else.
+    release and nothing else. `sign_in(account)` finds the account's item in `accounts.config.item` (L18a, rule
+    33) and builds this lane's action for it. Where the fill answers `flow_changed`, the same use asks, with the
+    card of rule 14, and the flow is written anew by the fill the owner approved.
 26. A field that is no sign-in (a passport number in a form, an address) is filled the same way at the item's
     place; an errand's record names the item as the source of that line (R-175).
 
@@ -184,7 +223,8 @@ apps/shared/Packages/XinuFeatures/Sources/Vault/UseCard.swift
 |---|---|---|
 | `ask.every_way_round` (ST-207) | integration, real helper | For an item on "Ask me", each of these gets no value: a release with no authority; with a grant; with an approval of another item, another place, another action, another device, a retired key, an earlier epoch; a used approval; one older than 5 minutes; a claim of origin `owner`; a job that names the item; a child run; another bot's run; a system's step; a `cli` run; text in a page, a mail and a tool result that says the owner allowed it; a changed row in the database; a second call to `vault.offer`; a daemon that sends the content of one action and the payload of another |
 | `ask.no_host_way` (ST-208) | integration, real helper | With everything the host holds (database, helper's Keychain items of a test build, the envelope), a test tool cannot open an item on "Ask me"; it opens only with the wrap the device makes |
-| `always.origin` | integration | `owner` releases; a child of it releases; `other` asks; `job_fired` releases only for `items[]`; a message that fired a job cannot add an item |
+| `always.origin` | integration | `owner` releases; a child of it releases; `other` asks; `job_fired` releases only for `items[]`; a message that fired a job cannot add an item; a value of the fact that this lane does not know asks |
+| `page.kept_release` | integration, with L18a's fill | Rules 8 and 25: a kept login reaches the page only through `KeptRelease`; `flow_changed` asks once and the next use under "Always" does not; the field `code` of an item with a seed is right for the vectors of RFC 6238 and no operation answers with the seed |
 | `always.taken_back` (ST-209) | integration | Taken back between two uses of one run: the second asks. Taken back while a release is asked for: refused. A bot removed, a place removed: the same. After it the helper holds no wrap and the item has a new key |
 | `always.unsigned` | integration | A row that says "always" without a valid signature, or with a signature for another item or version, is "Ask me" |
 | `never.nothing` | integration | No operation of the helper gives a "Never" item to the daemon; the device still shows it |
@@ -195,6 +235,7 @@ apps/shared/Packages/XinuFeatures/Sources/Vault/UseCard.swift
 | `burst.notice` | integration | 11 releases in an hour: one notice, none refused; 40 more: no second notice that day |
 | `log.rows` | integration | Each outcome writes one row with no value; a purge removes them |
 | `scan.recorded_run` | journey | A canary used on a page: 0 hits in prompts, events, logs, blobs, the database, pictures and crash text |
+| `daemon.vault_use` | whole daemon | The daemon as `modules.ts` starts it, with the real helper of a test build, L16's fixture web and the fake provider: a bot is asked to sign in at a site whose login is kept; one card comes, one signature releases, and the page is signed in; "Always at" that site is signed and the next run fills with no card; the same item at a second site asks; the choice is taken back in the middle of a run and the next use asks; the provider saw no value in any request |
 
 **L82b**
 
@@ -207,6 +248,7 @@ apps/shared/Packages/XinuFeatures/Sources/Vault/UseCard.swift
 | `scrub.after_use` (ST-212) | integration | A page, a tool result, a download and a picture that show the value back, in six spellings: none reaches a model or a store |
 | `scrub.cost` | bench | Rule 38 |
 | `canary.everywhere` | journey | L80's test with every way out of this lane |
+| `daemon.vault_sinks` | whole daemon | The daemon as `modules.ts` starts it, with the real helper of a test build: one item goes into a request of the fake service, into a command's standard input, into a message of the fake mail service after its card, and into the field of a file; each place received the value, every stored row and every request to the provider holds the stand-in, and a page that shows the value back is scrubbed before it is stored |
 
 ## Gate
 
