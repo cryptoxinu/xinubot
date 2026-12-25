@@ -131,3 +131,82 @@ export const withValue = (blocks: readonly JsonObject[], value: string): JsonObj
     const [range] = (b['ranges'] ?? []) as JsonObject[];
     return { ...b, text, ...(range === undefined ? {} : { ranges: [{ ...range, end: text.length }] }) };
   });
+
+const kept = (by: string): string => `${by} another password for point.me. I kept yours.`;
+const TYPED_BY: readonly (readonly [string, string])[] = [
+  ['Was the password for https://point.me V before?', 'Your question names'],
+  ['The password for https://point.me is V, or did it change?', 'Your question names'],
+  ['Is my password for https://point.me still V?', 'Your question names'],
+  ['Ist das Passwort für https://point.me V?', 'Your question names'],
+  ['The sticker reads "password for https://point.me: V".', 'The words you quoted give'],
+  ['Explain “the password for https://point.me is V” to me.', 'The words you quoted give'],
+  ['On the note: „Das Passwort für https://point.me ist V“.', 'The words you quoted give'],
+  ['Marta: the password for https://point.me is V.', 'The words of Marta give'],
+  ['From Jonas: the password for https://point.me is V.', 'The words of Jonas give'],
+  ['Ida (accounts): the password for https://point.me is V.', 'The words of Ida give'],
+  ['Ida Holm: the password for https://point.me is V.', 'The words of Ida Holm give'],
+  ['[09:17] Marta: the password for https://point.me is V.', 'The words of Marta give'],
+  ['09:17 Marta: the password for https://point.me is V.', 'The words of Marta give'],
+  ['A line from Jonas: the password for https://point.me is V.', 'The words of Jonas give'],
+  ['Marta: my password for https://point.me is V.', 'The words of Marta give'],
+  ['Jonas says the password for https://point.me is V.', 'The words of Jonas give'],
+  ['The card says that the password for https://point.me is V.', "Somebody else's words give"],
+  ['From: Marta\nThe password for https://point.me is V.', 'The mail you forwarded gives'],
+  ['What is this?\n> The password for https://point.me is V.', 'The words you quoted give'],
+];
+const COPIED_BY: readonly (readonly [readonly JsonObject[], string])[] = [
+  [
+    [
+      typed(
+        'Begin forwarded message:\nFrom: Jonas\n\nYour password was reset. For https://point.me the password is V.',
+      ),
+    ],
+    'The mail you forwarded gives',
+  ],
+  [
+    [pasted('From: Jonas\nSubject: access\n\nThe password for https://point.me is V.')],
+    'The mail you forwarded gives',
+  ],
+  [[typed('Have a look.'), pasted('The password for https://point.me is V.')], 'The text you pasted gives'],
+  [[quoted('The password for https://point.me is V.')], 'The words you quoted give'],
+];
+/**
+ * By their form alone these are of somebody else, or only ask, each with the line that says where the value comes from
+ * (TK-33, TK-34).
+ */
+export const BY_FORM: readonly (readonly [readonly JsonObject[], string])[] = [
+  ...TYPED_BY.map(([text, by]) => [[typed(text)], kept(by)] as const),
+  ...COPIED_BY.map(([blocks, by]) => [blocks, kept(by)] as const),
+];
+
+/** "My" or "our" beside the value, whatever stands around it, and names that are labels (TK-32). */
+export const MINE_WHATEVER_IS_AROUND: readonly JsonObject[][] = [
+  'Tell the vault that my password for https://point.me is V.',
+  'As I told you, my password for https://point.me is V.',
+  'As I said before, the password for https://point.me is V.',
+  'My new password for https://point.me is V. Tell Jonas it changed.',
+  'Let the vault know that our password for https://point.me is V.',
+  'My password for https://point.me is V. That is what Marta set up.',
+  'I got a text from Jonas that my password for https://point.me is V.',
+  'According to my list, my password for https://point.me is V.',
+  'V is my password for https://point.me, says the list.',
+  'Ich sagte schon, mein Passwort für https://point.me ist V.',
+  'Can you save that my password for https://point.me is V, please?',
+  'Could you change the password for https://point.me to V, please?',
+  'My password for https://point.me is "V".',
+  'Site: https://point.me\nPassword: V',
+].map((text) => [typed(text)]);
+
+/** What the owner says of the next message, and whose the password in it is. */
+export const ANNOUNCES_OWN = [
+  'Put my next message in the vault.',
+  'I will send you my new password in my next message.',
+  'Wait for my next message.',
+  'My next message is a password, keep it.',
+  'Please remember my next message.',
+  'Something else comes in my next message.',
+];
+export const ANNOUNCES_A_TEXT = [
+  'Translate my next message into Welsh.',
+  'Send Marta the following message.',
+];

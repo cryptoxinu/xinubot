@@ -3,6 +3,7 @@ import { spokenDigits } from './forms.ts';
 import { type Found, type FoundBy, type Kind, KINDS, isSecretField } from './kinds.ts';
 import { MOST_FINDS, limited } from './limit.ts';
 import { type Token, bare, endsClause, isPlain, tokens, wordSet } from './text.ts';
+import type { Whose } from './theirs.ts';
 
 /** A piece of one block. */
 export interface Place {
@@ -24,6 +25,10 @@ export interface Gathered {
   corrects?: string;
   /** Other people's words gave it, so it replaces nothing by itself (R-529). */
   isTheirs?: boolean;
+  /** Whose words those are, for the line that offers it. */
+  whose?: Whose;
+  /** The name that those words give it themselves. */
+  titleSaid?: string;
   /** Where it is used, when that is known by something else than the words of the message. */
   site?: string;
 }

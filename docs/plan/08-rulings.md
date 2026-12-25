@@ -6778,7 +6778,9 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    a text for somebody else: it teaches nothing, and the model cannot make it teach either. That holds for the dictated
    text alone: the next sentence, or a quoted text as a whole. What follows it may still be of it, so it goes to the model
    with that mark, and the model decides. After "Forward the next invoice to Ida." the next message is read like any other.
-   No plain teaching disappears without a word.
+   "Write mails to clients: always formal." says how, and is no such text: a lasting word right after a plain colon leaves
+   the sentence to the model. A sentence with a lasting word that code does not act on has a line in the note, also when it
+   stands in a dictated text. So no plain teaching disappears without a word.
 2. **What is left goes to the model that answers, in the turn that it runs anyway.** The note beside the message lists
    those sentences with what code takes them for and the tasks that there are. The model answers with `skill.teach`: the
    message, the number of the sentence, `as` (what it is) and `task`. It can still pass no word (R-373, point 2, is
@@ -6791,13 +6793,20 @@ its best guess, and of the sentences that nobody had shown it one in eight went 
    it asks with a card; otherwise it is done at once, with Undo. There the model can also add nothing by itself: what
    code is not sure of is asked with a card too. An `undo` of the model is held against his words like a removal:
    "Cancel my trip to Rome." and "Good night." take nothing back, and where they may mean it a card asks. When the change
-   came directly before, any words of taking back are enough ("Can we undo that?", "never mind that rule"). One undo takes
-   back all that the last answer changed, and says each of it.
-5. **A value or a rule that takes the place of another says so.** Only words that he typed or spoke himself can change
-   the password of a task; words that he pasted, quoted, attached or passed on never do, nor "Tom says ..." and a text that he
-   dictates. A value alone that he pasted into his own sentence is his. What other people's words give for a thing that the
-   vault has is kept beside it and offered: "There is another password for point.me in this message. I kept yours.", with
-   "Use this one". Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
+   came directly before, any words of taking back are enough ("Can we undo that?", "never mind that rule"). They are held
+   against each change of that answer by itself: "Undo the German rule." takes back that one, "Undo that." all of them, and
+   the answer says each. Once other talk lies between, only a word for what was taught ("rule", "task", "what you learnt")
+   or for what it is about makes it an undo; "it", "that" and "the old one" alone are asked with a card at most.
+5. **A value or a rule that takes the place of another says so.** By its form alone a value never replaces one that the
+   owner has when it was pasted, quoted, attached, forwarded or surely dictated for somebody else, when it stands in a
+   question or, with more than itself, in quotation marks, and when a name or "from <name>" stands before the colon ("Tom:",
+   "From Tom:", "[10:42] Tom:"; the names of the bots and tasks, and labels such as "Update:", are none). Then "my" or "our"
+   beside the value makes it the owner's, whatever stands around it, and plain words such as "Tom says ..." are a hint that it
+   is not. For everything else "said, with Undo" is the rule: no list of verbs is ever complete, so the newer value takes
+   its place, code says so and one tap or word brings the older one back. A value alone that he pasted into his own sentence
+   is his, and a value alone in the next message is of the login that the first message named. What does not replace is
+   kept beside his own and offered with "Use this one", and the line says where it comes from: "The mail you forwarded gives
+   another password for point.me. I kept yours." Its stand-in shows only what its own text said. Whichever way a newer value comes, code says "Your password for point.me was replaced.", with Undo. Of the matters that can have one answer only
    (the language, the length of an answer, the form of address and his name) the newer rule ends the older one, says
    which one that was, and one Undo brings both back to what they were.
 6. The figure that counts is "sure and wrong", and it must be 0 over the builder's sentences, over some thousands that a

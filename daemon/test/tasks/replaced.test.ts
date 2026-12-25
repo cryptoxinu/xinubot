@@ -70,7 +70,7 @@ test('vault.not_theirs: words that somebody else wrote give a task no value, how
   ]) {
     const told = (await send('', blocks)).join();
     // It is offered in one line, and nothing says that it is used.
-    assert.match(told, /"There is another password for point\.me in this message\. I kept yours\."/);
+    assert.match(told, /(?:gives?|names) another password for point\.me\. I kept yours\."/);
     assert.match(told, new RegExp(`"change":"offered","item":"${item.id}","messageId":"msg_`));
     assert.doesNotMatch(told, /new password|was replaced/);
     assert.deepEqual(
@@ -149,6 +149,26 @@ test('undo.together: one message changed a password and a task, and one undo tak
   assert.deepEqual(d.task('award-fares'), before);
   assert.match(back, /\*\*Award fares\*\* is as it was before\./);
   assert.match(back, /What you had in the vault before holds again\./);
+});
+
+test('vault.whose: the names of a bot and of a task before a colon are no speakers, and any other name is (TK-32)', async (t) => {
+  const { d, send, items, item } = await fares(t);
+  const bots = (await d.phone.call('GET', '/bots')) as { bots: { name: string }[] };
+  const bot = bots.bots[0]?.name ?? '';
+  assert.match(bot, /^\p{Lu}/u);
+  let version = item.version;
+  for (const [i, words] of [
+    `${bot}: the password for point.me is V.`,
+    'Award Fares: my password for point.me is V.',
+    'Update: the password for point.me is V.',
+  ].entries()) {
+    await send(words.replace(/V\.$/u, `quincetart${i + 3}.`));
+    version += 1;
+    assert.deepEqual(items(), [{ ...item, version }], words);
+  }
+  const told = (await send(`Kit: the password for point.me is ${THEIRS}.`)).join();
+  assert.match(told, /"The words of Kit give another password for point\.me\. I kept yours\."/);
+  assert.deepEqual(items(), [{ ...item, version }]);
 });
 
 test('vault.replaced: only the newest value is taken back', async (t) => {

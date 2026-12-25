@@ -56,6 +56,8 @@ export interface Tasks extends TaskPort, QuestionPort {
   teaching: Teaching;
   /** What a value for the vault is of when the words before it speak to a task by its name. Null: they do not. */
   itemToChange(r: Reader, at: { thread: string; kind: Kind; before: string }): ItemToChange | null;
+  /** What the tasks of the bot of a thread are called. */
+  titles(r: Reader, thread: string): string[];
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -276,11 +278,10 @@ export function tasksModule(): DaemonModule {
         },
         answered: (ctx, answer) => answered(ctx, answer),
         itemToChange(r, { thread, ...at }) {
-          const x = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([thread]);
-          return x === undefined
-            ? null
-            : itemOf(r, tasksOf(home().view(r), String(x['bot']), String(x['space'])), at);
+          const tasks = tasksIn(r, thread);
+          return tasks === null ? null : itemOf(r, tasks, at);
         },
+        titles: (r, thread) => tasksIn(r, thread)?.map((x) => x.title) ?? [],
         teaching: {
           route: (turn) =>
             Promise.try(() =>
@@ -309,6 +310,10 @@ export function tasksModule(): DaemonModule {
         },
       });
       /** Reads the answer to the one question: by code where it can, by one call for the rest (rule 24). */
+      function tasksIn(r: Reader, thread: string): ReturnType<typeof tasksOf> | null {
+        const x = r.prepare('SELECT bot, space FROM threads WHERE id = ?').get([thread]);
+        return x === undefined ? null : tasksOf(home().view(r), String(x['bot']), String(x['space']));
+      }
       async function answered(ctx: ToolContext, answer: string): Promise<JsonObject | null> {
         const now = h.store.readTx((r) => open(r, ctx.runId));
         if (now === null) return null;

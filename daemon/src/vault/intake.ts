@@ -28,7 +28,7 @@ import { type Kind, KINDS } from './kinds.ts';
 import { type Found, leftIn, recognise, signInCodes } from './recognise.ts';
 import { fileNameInShort } from './short.ts';
 import { atMost, isAddress, isStrong } from './text.ts';
-import { isAnnounced, isTheirOwn, ownTexts } from './theirs.ts';
+import { type Told, announcedIn, told } from './theirs.ts';
 
 /*
  * The one module of the daemon that holds a value on its way in (rule 21). It keeps none: a value lives as long as the
@@ -78,6 +78,8 @@ export interface IntakeOptions {
     r: Reader,
     at: { thread: string; kind: Kind; before: string },
   ) => Pick<Gathered, 'title' | 'corrects' | 'site'> | null;
+  /** What the bots and the tasks are called: "Atlas: my password is ..." is said to that bot. */
+  names?: (r: Reader, thread: string) => readonly string[];
   /** Another recogniser, for a test that makes it blind. */
   recognise?: typeof recognise;
 }
@@ -107,6 +109,17 @@ function corrected(
   if (first === undefined) return groups;
   if (first.kind !== last.kind || !mayBeNamed(first.title, last.title)) return groups;
   return [{ ...first, corrects: last.item }, ...more];
+}
+
+/**
+ * "I meant 9043" says no name, and neither does a value alone after "my new password for point.me is": it is of the thing
+ * that the message before it named.
+ */
+function named(g: Gathered, before: Earlier | undefined): Gathered {
+  if (before === undefined || g.kind !== before.kind) return g;
+  const title = g.title === '' || before.gave ? before.title : g.title;
+  const { site } = before;
+  return { ...g, title, ...(site === undefined || g.site !== undefined ? {} : { site }) };
 }
 
 /** "9043, not 9034", "not 9034, 9043": the value that was wrong is taken out with the right one and makes no item. */
@@ -178,18 +191,17 @@ export class Intake {
       return net ? this.#withNet(input.thread, text, own, codes[i] ?? []) : own;
     });
     if (net && file === undefined) this.#count.missed += 1;
-    // "I meant 9043" says no name: it is of the thing that the message before it named.
-    let groups = gather(texts, found).map((g) =>
-      (g.title === '' || before?.gave === true) && g.kind === before?.kind
-        ? { ...g, title: before.title }
-        : g,
-    );
+    let groups = gather(texts, found);
     if (file === undefined) {
-      const own = this.#ownTexts(input.thread, blocks);
-      const isOpen = before !== undefined && !before.gave;
-      groups = groups.map((g) =>
-        g.places.every((p) => isTheirOwn(p, texts, own, isOpen)) ? g : { ...g, isTheirs: true },
-      );
+      const { own, whose } = this.#told(input.thread, blocks);
+      const isAwaited = before !== undefined && !before.gave;
+      groups = groups.map((g) => {
+        const its = whose(g.places, { labels: [g.title], isAwaited });
+        const is = named(g, before);
+        if (its === null) return is;
+        // What it is shown as is what its own words say; what it is offered for is what the message before it named.
+        return { ...g, title: is.title, isTheirs: true, whose: its, titleSaid: g.title };
+      });
       groups = this.#ofTasks(input.thread, { texts, own }, corrected(groups, { texts, own }, last));
     }
     if (groups.length === 0 && how.whole === true) groups = whole(texts, codes);
@@ -203,11 +215,9 @@ export class Intake {
     return { ...written, codes: gone.length, renamed, net, stamp };
   }
 
-  #ownTexts(thread: string, blocks: readonly MessageBlock[]): string[] {
-    const isTheirs = this.#o.store().readTx((r) => isAnnounced(r, thread, this.#o.clock.now()));
-    return isTheirs
-      ? blocks.map((b) => (b.type === 'text' ? ' '.repeat(b.text.length) : ''))
-      : ownTexts(blocks);
+  #told(thread: string, blocks: readonly MessageBlock[]): Told {
+    const { store, clock, names } = this.#o;
+    return store().readTx((r) => told(blocks, announcedIn(r, thread, clock.now()), names?.(r, thread) ?? []));
   }
 
   /**
@@ -273,11 +283,13 @@ export class Intake {
     const newId = idMaker(this.#o.clock);
     const { outlines, known, stamp } = this.#o.store().readTx((r) => {
       const sites = { here: sitesHere(blocks, groups), before: lastSite(r, input.thread) };
-      const named = { here: sitesHere(asTyped(blocks), groups), before: undefined };
+      const asSaid = { here: sitesHere(asTyped(blocks), groups), before: undefined };
       const outlines = groups.map((g): Outline => {
         const o = outlineOf(g, texts, sites);
-        const theirSite = g.isTheirs === true ? outlineOf(g, texts, named).site : undefined;
-        return theirSite === undefined ? o : { ...o, theirSite };
+        if (g.isTheirs !== true) return o;
+        const theirSite = outlineOf(g, texts, asSaid).site;
+        const titleSaid = g.titleSaid || (theirSite === undefined ? '' : siteName(theirSite));
+        return { ...o, titleSaid, ...(theirSite === undefined ? {} : { theirSite }) };
       });
       if (file !== undefined) return { outlines, known: [], stamp: null };
       return knownFor(r, input.space, outlines);
@@ -542,6 +554,7 @@ function outlineOf(
     title: g.title !== '' ? g.title : site !== undefined ? siteName(site) : (brand ?? ''),
     ...(g.corrects === undefined ? {} : { corrects: g.corrects }),
     ...(g.isTheirs === true ? { isTheirs: true } : {}),
+    ...(g.whose === undefined ? {} : { whose: g.whose }),
     ...(site === undefined ? {} : { site, isSiteSaid: site === g.site || sites.here.includes(site) }),
   };
 }

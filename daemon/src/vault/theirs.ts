@@ -1,140 +1,263 @@
 import type { MessageBlock } from '@xinu/proto';
-import { ownWords, sentencesOf } from '../memory/pass/own-words.ts';
+import { FORWARDED, ownWords, sentencesOf } from '../memory/pass/own-words.ts';
 import { addressIn } from '../policy/named-sites.ts';
 import { announcesText, dictatedIn } from '../tasks/route/dictated.ts';
 import type { SqlDriver } from '../store/index.ts';
+import { cueOf, isPasswordWord } from './cues.ts';
+import { isTalk } from './ordinary.ts';
+import { type Said, announcesReport, isMine, reportedIn } from './reported.ts';
+import { bare, tokens } from './text.ts';
 
 /*
- * Whose words a value stands in. Somebody else's mail, a quote, "Tom says the password is ..." and a text that the owner
- * dictates for others can hold a value, and it is kept like any other. It never takes the place of the owner's own by
- * itself (R-529, TK-28): they are shown one line, and tap "Use this one" when they mean it.
+ * Whose words a value stands in. Somebody else's mail, a quote and a text that the owner dictates can hold a value, and it
+ * is kept like any other. It never takes the place of the owner's own by itself (R-529, point 5): they are shown one
+ * line that says where it comes from, and tap "Use this one" when they mean it.
+ *
+ * Only the form of a message is sure: what was pasted, quoted or dictated, a question, quotation marks, and a name before
+ * the colon. After these "my password" makes it the owner's, and then come the hints of `reported.ts`. All other words
+ * replace the older value, and that is said, with Undo.
  */
 
-const SAYS =
-  "say|says|said|tells|told|writes|wrote|written|texts|texted|mails|mailed|e-?mailed|sends|sent|gives|gave|claims|claimed|mentions|mentioned|messaged|posted|replied|replies|answered|answers|forwarded|asked|asks|wants|thinks|reckons|whispered|sagt|sagte|schreibt|schrieb|meint|meinte|schickt|schickte|gab|dice|dijo|escribe|escribió|manda|mandó|dit|écrit|envoie|raconte|m'a (?:dit|écrit|envoyé|donné)|hat (?:mir )?(?:\\p{L}+ )?(?:gesagt|geschrieben|geschickt|gegeben)|ha (?:dicho|escrito|mandado)";
-const OPENS = '^(?:(?:and|so|ok|okay|hey|hi|look|also|well|now|btw|by the way|fyi|und|also|y|et)[ ,:]+)*';
-/** Somebody other than he and the bot says it: "Tom says", "my colleague just told me", "the bank has sent me". */
-const SAID_BY = new RegExp(
-  `${OPENS}(?!(?:i|i've|i'd|we|we've|you|ich|wir|du|yo|je|nous|tu|please|always|never|don't|just)(?![\\p{L}'])|(?:here|this|that) is the )(?:[\\p{L}\\p{N}.&'-]+ ){1,5}?(?:${SAYS})(?![\\p{L}])`,
-  'iu',
-);
-const TOLD_HIM =
-  /(?<![\p{L}])(?:i was (?:told|sent|given)|i (?:got|have|received|copied) (?:it|this|that|these|them|a (?:mail|message|text|letter|note)|an e-?mail) (?:from|off|out of)|according to|as per|laut|según|selon|d'après|(?:it|the \p{L}+|this (?:mail|message|letter|note|text)) (?:says|said|reads|goes|sagt)|says here|quote|zitat)(?![\p{L}])/iu;
-/** "..., says Tom." and, in the sentence after it, "That's what Ida wrote me." */
-const SAID_AFTER = new RegExp(
-  `(?:[,–—-] ?(?:so )?(?:(?:${SAYS})(?: \\p{L}[\\p{L}'-]+){1,3}|(?!(?:i|we|you)(?![\\p{L}]))\\p{L}[\\p{L}'-]+ (?:${SAYS})(?: me| us)?))[.!]*$`,
-  'iu',
-);
-const THAT_WAS =
-  /^(?:(?:so |at least )?(?:says|said|wrote|writes) (?!i(?![\p{L}])|we(?![\p{L}]))\p{L}|(?:that's|that is|that was|this is|this was|it's|it is) (?:what|from|how|the (?:mail|message|text|note) (?:from|of)) (?!i(?![\p{L}'])|we(?![\p{L}'])))/iu;
-/** "Your new password is ...": written to him, since he does not say "your" of his own to a bot. */
-const WRITTEN_TO_HIM =
-  /(?<![\p{L}])(?:dear (?:customer|user|member|sir|madam|all)|(?:your|ihr|euer|tu|su|votre) (?:\p{L}+ ){0,2}(?:password|passcode|passwort|kennwort|pin|login|contraseña|clave|mot de passe))(?![\p{L}])/iu;
-/** "His password for ...". */
-const OF_ANOTHER =
-  /(?<![\p{L}])(?:his|her|their|seine?|deren) (?:[\p{L}.]+ ){0,2}(?:password|passcode|login|code|pin|key|passwort|account)(?![\p{L}])/iu;
-/** "Tell Jonas that the password is ...": it is for somebody else to know. */
-const TO_TELL =
-  /^(?:(?:and|so|ok|okay|please|now|also|can you|could you|und|bitte|y|et)[ ,]+)*(?:tell|let|remind|inform|text|message|write|e-?mail|sag|sage|schreib|dile|dis à|dis) (?!me(?![\p{L}])|us(?![\p{L}])|mir(?![\p{L}])|uns(?![\p{L}])|you|it|this|that|down)(?:\p{L}[\p{L}'-]* ){1,3}?(?:know )?(?:that|the|dass|das|die|que|le|la)(?![\p{L}])/iu;
-/** "Look what they wrote me." */
-const WHAT_THEY_SAID = new RegExp(
-  `(?<![\\p{L}])(?:what|was|lo que|ce que|ce qu') ?(?!(?:i|we|ich|wir|yo|je|nous)(?![\\p{L}]))(?:[\\p{L}'-]+ ){1,4}?(?:${SAYS})(?: \\p{L}+){0,2}\\W*$`,
-  'iu',
-);
-/** What such a sentence announces stands in those after it: "Tom wrote me this.", "The mail says:". */
-const GOES_ON =
-  /(?:(?<![\p{L}])(?:this|that|these|the following|as follows|folgendes|esto|ceci|it)\W*|:\s*)$/iu;
-/** "Tom: the password is ...", and not "Netflix: ..." or "Update: ...", which are his own labels. */
-const SPEAKER = /^(\p{Lu}\p{Ll}+): \S/u;
-const LABELS =
-  /^(?:update|note|correction|reminder|password|passwort|login|logins|user|username|code|change|sorry|wait|also|again|remember|important|new|access|account|site|vault|credentials|save|keep|store|fix|edit|here|wifi|wlan|merke|notiz|korrektur|nota)$/iu;
+export type Whose = Said | { by: 'mail' | 'pasted' | 'quoted' | 'dictated' | 'asked' };
 
-const blank = (text: string, start: number, end: number): string =>
-  text.slice(0, start) + text.slice(start, end).replace(/[^\n]/g, ' ') + text.slice(end);
-
-/** The owner's words with spaces where they pass on what somebody else says, or give a text for somebody else. */
-function withoutReported(words: string): string {
-  const all = sentencesOf(words);
-  let out = words;
-  const take = (from: number, to: number): void => {
-    const [first, last] = [all[from], all[to]];
-    if (first !== undefined && last !== undefined) out = blank(out, first.start, last.end);
-  };
-  /** The last sentence before an empty line. */
-  const lastOf = (i: number): number => {
-    let last = i;
-    while (last + 1 < all.length && !/\n[ \t]*\n/u.test(words.slice(all[last]?.end, all[last + 1]?.start)))
-      last += 1;
-    return last === i && last + 1 < all.length ? i + 1 : last;
-  };
-  for (const [i, { text }] of all.entries()) {
-    const head = text.slice(0, 160);
-    const speaker = SPEAKER.exec(text)?.[1];
-    const isSpeaker =
-      speaker !== undefined &&
-      !LABELS.test(speaker) &&
-      !words.split(/\s+/u).some((w) => addressIn(w)?.toLowerCase().includes(speaker.toLowerCase()) === true);
-    const isTheirs =
-      SAID_BY.test(head) ||
-      TO_TELL.test(head) ||
-      WHAT_THEY_SAID.test(text) ||
-      TOLD_HIM.test(text) ||
-      WRITTEN_TO_HIM.test(text) ||
-      OF_ANOTHER.test(text);
-    if (isTheirs || isSpeaker || SAID_AFTER.test(text)) take(i, i);
-    if (isTheirs && (GOES_ON.test(text) || WHAT_THEY_SAID.test(text))) take(i, lastOf(i));
-    if (THAT_WAS.test(text) && i > 0) take(i - 1, i);
+/** What the line says before "another password for point.me": only what code knows of the source. */
+export function giving(whose: Whose): string {
+  switch (whose.by) {
+    case 'mail':
+      return 'The mail you forwarded gives';
+    case 'pasted':
+      return 'The text you pasted gives';
+    case 'quoted':
+      return 'The words you quoted give';
+    case 'dictated':
+      return 'The text for somebody else gives';
+    case 'asked':
+      return 'Your question names';
+    case 'said':
+      return `The words of ${whose.name} give`;
+    case 'others':
+      return "Somebody else's words give";
   }
-  for (const d of dictatedIn(words)) out = blank(out, d.start, d.end);
-  return out;
 }
 
-/** The words of each block that are the owner's own, with spaces for all else, so a place in them is that place. */
-export function ownTexts(blocks: readonly MessageBlock[]): string[] {
-  const own = blocks.map((b) => ownWords([b]));
-  const parts = withoutReported(own.join('\n'));
-  let from = 0;
-  return own.map((text) => {
-    const part = parts.slice(from, from + text.length);
-    from += text.length + 1;
-    return part;
+export interface Place {
+  block: number;
+  start: number;
+  end: number;
+}
+
+const NAME = "\\p{Lu}[\\p{L}'’-]+(?: \\p{Lu}[\\p{L}'’.-]*){0,2}";
+const ROLE = '(?: ?\\([^()\\n]{1,40}\\))?';
+/** "Tom:", "From Tom:", "Tom (IT):", "[10:42] Tom:" at the beginning of a line or a sentence. */
+const SPEAKER = new RegExp(
+  `^(?:[-–*•] )?(?:[[(]?\\d[\\d/.:, ]*(?:[ap]m)?[\\])]?[ ,–-]+)?(?:(?:[Ff]rom|[Vv]on|[Dd]e|[Dd]a) )?(${NAME})${ROLE}:\\s`,
+  'u',
+);
+/** "I got a line from my landlord: ...": whoever stands after "from", right before the colon. */
+const FROM_SOMEBODY = new RegExp(
+  `(?<![\\p{L}])(?:[Ff]rom|[Vv]on|[Dd]e|[Dd]a) (?:(${NAME})|(?:my|our|the|mein\\p{L}*|mi|mon|ma) \\p{L}+(?: \\p{L}+)?)${ROLE}:\\s`,
+  'u',
+);
+/** The first line of a mail that lost its mark. */
+const HEADER = /^[ \t]*(?:from|von|de|da|van): *\S/imu;
+/** "Update:", "Vault:": what stands before the colon says what it is, and nobody speaks. */
+const LABELS =
+  /^(?:update|note|correction|reminder|user|username|change|sorry|wait|also|again|remember|important|new|access|account|site|vault|credentials|save|keep|store|fix|edit|here|merke|notiz|korrektur|nota)$/iu;
+const letters = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const FEWEST_WORDS = 3;
+
+/** Whose words a line says that they are, from what stands before the value in it. */
+function speakerOf(lead: string, isLabel: (name: string) => boolean): Said | null {
+  const starts = [lead, sentencesOf(`${lead}v`).at(-1)?.text ?? ''];
+  for (const text of starts) {
+    const m = SPEAKER.exec(text);
+    // "Email: ann@example.com, password: ..." is a list of fields, and what somebody says has words.
+    const words = text.slice(m?.[0].length).match(/(?<!\S)\p{L}+(?!\S)/gu) ?? [];
+    const name = m?.[1];
+    if (name !== undefined && words.length >= FEWEST_WORDS && !isLabel(name)) return { by: 'said', name };
+  }
+  const from = FROM_SOMEBODY.exec(starts[1] ?? '');
+  if (from === null || (from[1] !== undefined && isLabel(from[1]))) return null;
+  return from[1] === undefined ? { by: 'others' } : { by: 'said', name: from[1] };
+}
+
+const POLITELY = '^(?:(?:please|and|now|also|ok|okay|hey|hi|so)[ ,]+)*';
+/** "Is my password still ...", also without the mark. */
+const ASKS_WHETHER = new RegExp(
+  `${POLITELY}(?:is|was|isn't|wasn't|does|did|ist|war|es|era|est|était) (?:the|my|our|this|that|it|das|mein|unser|la|mi|nuestra|le|mon|notre)(?![\\p{L}])`,
+  'iu',
+);
+/** "Can you save my password, it is ...?" asks for it to be done. */
+const ASKS_TO_KEEP = new RegExp(
+  `${POLITELY}(?:(?:can|could|would|will) you (?:please |also |just |now )*(?:save|keep|store|remember|put|add|update|change|set|replace|note|use|log|sign)|(?:kannst|könntest|puedes|podrías|peux|pourrais)(?![\\p{L}]).*(?:speicher|merk|änder|aktualisier|guard|recuerd|recorda|cambi|enregistr|reten|retien|chang))`,
+  'iu',
+);
+function isAsked(text: string, p: Place): boolean {
+  const s = sentencesOf(text).find((x) => x.start <= p.start && p.start < x.end);
+  if (s === undefined || ASKS_TO_KEEP.test(s.text)) return false;
+  return text.slice(p.end, s.end).includes('?') || ASKS_WHETHER.test(s.text);
+}
+
+const IN_QUOTES = /"[^"]*"|“[^”]*”|„[^“”]*[“”]|«[^»]*»|(?<![\p{L}\p{N}])‘[^’]*’(?![\p{L}\p{N}])/gu;
+/** In quotation marks with more than the value: they quote what is said. Around a value alone they only show it. */
+function isQuoted(text: string, p: Place, all: readonly Place[]): boolean {
+  const [from, to] = paragraphAt(text, p);
+  return [...text.slice(from, to).matchAll(IN_QUOTES)].some((m) => {
+    const [start, end] = [from + m.index + 1, from + m.index + m[0].length - 1];
+    if (p.start < start || p.start >= end) return false;
+    const more = [...text.slice(start, end)].filter(
+      (_, i) => !all.some((x) => x.block === p.block && x.start <= start + i && start + i < x.end),
+    );
+    return /\p{L}/u.test(more.join(''));
   });
 }
+function paragraphAt(text: string, p: Place): [number, number] {
+  const before = [...text.slice(0, p.start).matchAll(/\n[ \t]*\n/gu)].at(-1);
+  const after = /\n[ \t]*\n/u.exec(text.slice(p.end));
+  return [
+    before === undefined ? 0 : before.index + before[0].length,
+    after === null ? text.length : p.end + after.index,
+  ];
+}
+const lineStart = (text: string, at: number): number => text.lastIndexOf('\n', at - 1) + 1;
 
-/**
- * Whether a value is one that the owner gives: it stands in their own words, or it was copied alone into them, as out of
- * a list of passwords. `texts`: the blocks as they are.
- */
-export function isTheirOwn(
-  { block, start, end }: { block: number; start: number; end: number },
-  texts: readonly string[],
-  own: readonly string[],
-  /** The owner's message before this one announced a value of their own: "my password for point.me is". */
-  isAwaited = false,
-): boolean {
-  if (/\S/u.test(own[block]?.slice(start, end) ?? '')) return true;
-  // What is no word of theirs around it, on its line.
-  const text = texts[block] ?? '';
-  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-  const strange = [...text.slice(lineStart, start)].filter(
-    (c, i) => /[\p{L}\p{N}>]/u.test(c) && own[block]?.[lineStart + i] === ' ',
-  );
-  const before = own.slice(0, block).join('\n') + (own[block]?.slice(0, start) ?? '');
-  return strange.length === 0 && (isAwaited || /[\p{L}]/u.test(before.split(/\n[ \t]*\n/u).at(-1) ?? ''));
+/** Where words that the owner did not type come from. */
+function sourceOf(b: MessageBlock | undefined, p: Place): Whose {
+  if (b?.type !== 'text') return { by: 'others' };
+  const line = lineStart(b.text, p.start);
+  if (/^[ \t]*>/u.test(b.text.slice(line))) return { by: 'quoted' };
+  const mail = FORWARDED.exec(b.text);
+  if ((mail !== null && mail.index <= p.start) || HEADER.test(b.text.slice(0, line))) return { by: 'mail' };
+  const range = (b.ranges ?? []).find((r) => r.start < p.end && p.start < r.end);
+  return { by: (range?.kind ?? b.inputKind) === 'pasted' ? 'pasted' : 'quoted' };
+}
+
+/** What the message before this one said of it. */
+export type Announced = Whose | null;
+export interface Told {
+  /** The words of each block that are the owner's own, with spaces for all else, so a place in them is that place. */
+  own: string[];
+  /**
+   * Whose words give a thing. Null: the owner's own, also where its value was copied alone into them, as out of a list of
+   * passwords. `labels`: what the thing is called.
+   */
+  whose: (
+    places: readonly Place[],
+    o: {
+      labels: readonly string[];
+      /** The message before this one announced a value of the owner's own: "my password for point.me is". */
+      isAwaited?: boolean;
+    },
+  ) => Whose | null;
+}
+/** Reads whose words are whose. `names`: of the bots and the tasks, which speak to nobody. */
+export function told(blocks: readonly MessageBlock[], announced: Announced, names: readonly string[]): Told {
+  const texts = blocks.map((b) => (b.type === 'text' ? b.text : ''));
+  const typed = blocks.map((b) => (b.type === 'text' ? ownWords([b]) : ''));
+  const starts = typed.map((_, i) => typed.slice(0, i).reduce((n, x) => n + x.length + 1, 0));
+  const joined = typed.join('\n');
+  const dictated = dictatedIn(joined).filter((d) => d.isSure);
+  const reported = reportedIn(joined);
+  const isMineAt = (at: number): boolean =>
+    isMine(sentencesOf(joined).find((s) => s.start <= at && at < s.end)?.text ?? '');
+
+  let rest = joined;
+  for (const { start, end } of [...dictated, ...reported])
+    rest = rest.slice(0, start) + rest.slice(start, end).replace(/[^\n]/gu, ' ') + rest.slice(end);
+  const own = typed.map((x, i) => rest.slice(starts[i], (starts[i] ?? 0) + x.length));
+
+  const calls = names.map(letters);
+  const hosts = texts
+    .flatMap((x) => x.split(/\s+/u))
+    .flatMap(
+      (w) =>
+        addressIn(w)
+          ?.toLowerCase()
+          .replace(/^\w+:\/\//u, '') ?? [],
+    );
+  const isLabel = (labels: readonly string[]) => {
+    // Where a site is named, the name of the thing can be taken from whoever speaks: "Tom: the password for point.me".
+    const known = [...(hosts.length > 0 ? [] : labels.map(letters)), ...calls];
+    return (name: string): boolean => {
+      const words = name.split(' ');
+      return (
+        known.includes(letters(name)) ||
+        words.every(isTalk) ||
+        // "PS:", "FYI:"
+        /^\p{Lu}{2,4}$/u.test(name) ||
+        words.some(
+          (w) =>
+            LABELS.test(w) ||
+            isPasswordWord(bare(w)) ||
+            cueOf(bare(w)) !== undefined ||
+            calls.includes(letters(w)),
+        ) ||
+        hosts.some((h) =>
+          h.split('.').some((part) => [name, ...words].some((w) => letters(w) === letters(part))),
+        )
+      );
+    };
+  };
+  /** The value alone stands in what they typed, and was copied into it. */
+  const isCopied = (p: Place, isAwaited: boolean): boolean => {
+    const [text, mine] = [texts[p.block] ?? '', typed[p.block] ?? ''];
+    const line = lineStart(text, p.start);
+    const isStrange = [...text.slice(line, p.start)].some(
+      (c, i) => /[\p{L}\p{N}>]/u.test(c) && mine[line + i] === ' ',
+    );
+    const before = typed.slice(0, p.block).join('\n') + mine.slice(0, p.start);
+    return !isStrange && (isAwaited || /\p{L}/u.test(before.split(/\n[ \t]*\n/u).at(-1) ?? ''));
+  };
+  const whoseAt = (
+    p: Place,
+    all: readonly Place[],
+    { labels, isAwaited = false }: { labels: readonly string[]; isAwaited?: boolean },
+  ): Whose | null => {
+    const text = texts[p.block] ?? '';
+    const at = (starts[p.block] ?? 0) + p.start;
+    const isIn = (x: { start: number; end: number }): boolean => x.start <= at && at < x.end;
+    if (!/\S/u.test(typed[p.block]?.slice(p.start, p.end) ?? '') && !isCopied(p, isAwaited))
+      return sourceOf(blocks[p.block], p);
+    if (dictated.some(isIn) || announced?.by === 'dictated') return { by: 'dictated' };
+    const line = lineStart(text, p.start);
+    if (HEADER.test(text.slice(0, line))) return { by: 'mail' };
+    const speaker = speakerOf(text.slice(line, p.start), isLabel(labels));
+    if (speaker !== null) return speaker;
+    if (isAsked(text, p)) return { by: 'asked' };
+    if (isQuoted(text, p, all)) return { by: 'quoted' };
+    if (isMineAt(at)) return null;
+    return announced ?? reported.find(isIn)?.whose ?? null;
+  };
+  return {
+    own: announced === null ? own : own.map((x) => (isMine(x) ? x : x.replace(/[^\n]/gu, ' '))),
+    whose(places, o) {
+      for (const p of places) {
+        const found = whoseAt(p, places, o);
+        if (found !== null) return found;
+      }
+      return null;
+    },
+  };
 }
 
 const NEXT_MS = 60 * 60_000;
+/** "Put my next message in the vault.": what comes is a thing of his own. */
+const isForTheVault = (sentence: string): boolean =>
+  tokens(sentence).some((t) => {
+    const w = bare(t.text);
+    return /^(?:vault|tresor|remember|merk\p{L}*)$/u.test(w) || isPasswordWord(w) || cueOf(w) !== undefined;
+  });
 /** The owner's message before this one said that a text for somebody else comes, or what somebody else writes. */
-export function isAnnounced(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): boolean {
+export function announcedIn(r: Pick<SqlDriver, 'prepare'>, thread: string, now: number): Announced {
   const last = r
     .prepare(
       "SELECT blocks FROM messages WHERE thread_id = ? AND source = 'owner' AND created_at > ? ORDER BY id DESC LIMIT 1",
     )
     .get([thread, now - NEXT_MS]);
-  if (last === undefined) return false;
+  if (last === undefined) return null;
   const blocks = JSON.parse(String(last['blocks'])) as MessageBlock[];
   const words = blocks.map((b) => ownWords([b])).join('\n');
-  const end = sentencesOf(words).at(-1)?.text ?? '';
-  const isReported = (SAID_BY.test(end) || TOLD_HIM.test(end)) && GOES_ON.test(end);
-  return isReported || announcesText(words) !== null;
+  // Where it may be such a text only, it is the owner's own: that is said when it replaces something, with Undo.
+  if (announcesText(words) === 'sure' && !isForTheVault(words)) return { by: 'dictated' };
+  return announcesReport(sentencesOf(words).at(-1)?.text ?? '');
 }

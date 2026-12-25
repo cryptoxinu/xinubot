@@ -96,7 +96,7 @@ import XinuSync
     #expect(TaskWords.act(block(nil, "msg_1", nil), bot: "atlas") == nil)
   }
 
-  /// "There is another password for point.me in this message. I kept yours." and below it "Use this one".
+  /// "The text you pasted gives another password for point.me. I kept yours." and below it "Use this one".
   @Test func aPasswordOfSomebodyElseIsOffered() {
     let offer = ReceiptBlock(change: .offered, item: "itm_1", messageId: "msg_1", lines: [])
     #expect(TaskWords.receipt(offer) == "")

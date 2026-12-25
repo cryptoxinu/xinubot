@@ -56,6 +56,8 @@ const FOR_GOOD =
   /(?<![\p{L}])(?:always|never|whenever|every ?time|each time|any ?time|from (?:now|here|today) on|in (?:the )?future|going forward|by default|immer|nie|niemals|jedes mal|ab (?:jetzt|heute|sofort)|künftig|siempre|nunca|cada vez|de ahora en adelante|toujours|jamais|chaque fois|désormais|dorénavant)(?![\p{L}])/iu;
 export const holdsForGood = (words: string): boolean =>
   FOR_GOOD.test(words) || STANDING.test(spokenPlainly(words));
+/** "Email: ann@example.com": alone before a colon it is no verb. */
+const NAMES_A_FIELD = /^(?:e-?mail|text|message|post)$/u;
 const ONE_SENTENCE =
   /(?<![\p{L}])(?:the next|this|den nächsten|la siguiente) (?:sentence|satz|frase|phrase|line)(?![\p{L}])/u;
 const FORWARD =
@@ -78,7 +80,7 @@ function opening(sentence: string): {
 } | null {
   const colon = sentence.search(/:(?=\s|$)/u);
   const head = spokenPlainly(colon < 0 ? sentence : sentence.slice(0, colon));
-  if (head === '' || IS_FOR_THE_BOT.test(head)) return null;
+  if (head === '' || IS_FOR_THE_BOT.test(head) || NAMES_A_FIELD.test(head)) return null;
   const isPointing = POINTS_ON.some((p) => p.test(head));
   const isToHim = TO_HIM.test(head);
   if (isToHim && !isPointing) return null;

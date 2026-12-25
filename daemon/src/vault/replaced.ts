@@ -3,6 +3,7 @@ import type { SqlDriver, Tx } from '../store/index.ts';
 import { chip } from './chip.ts';
 import { type SealedItem, type Source, isOffered } from './items.ts';
 import { type Kind, KINDS } from './kinds.ts';
+import { giving } from './theirs.ts';
 
 type Receipt = Extract<MessageBlock, { type: 'receipt' }>;
 
@@ -39,7 +40,7 @@ export function tellReplaced(
   o: {
     source: Source;
     threadId: string;
-    items: readonly Pick<SealedItem, 'item' | 'kind' | 'how' | 'isTheirs'>[];
+    items: readonly Pick<SealedItem, 'item' | 'kind' | 'how' | 'isTheirs' | 'whose'>[];
   },
 ): void {
   const blocks = o.items.flatMap((s): MessageBlock[] => {
@@ -48,10 +49,9 @@ export function tellReplaced(
     // The name as the stand-in in his words has it: the user can say more than the title does.
     const it = theirs(s.kind, `${shown.title}, ${shown.hint.user ?? ''}`);
     if (isOffered(s)) {
-      const place = 'messageId' in o.source ? 'message' : 'answer';
       const isMany = s.kind === 'bank' || s.kind === 'recovery';
-      const other = it.replace(/^your /u, isMany ? 'are other ' : 'is another ');
-      const text = `There ${other} in this ${place}. I kept yours.`;
+      const other = it.replace(/^your /u, isMany ? 'other ' : 'another ');
+      const text = `${giving(s.whose ?? { by: 'others' })} ${other}. I kept yours.`;
       const offer: Receipt = { type: 'receipt', change: 'offered', item: s.item, ...o.source, lines: [] };
       return [{ type: 'text', text }, offer];
     }

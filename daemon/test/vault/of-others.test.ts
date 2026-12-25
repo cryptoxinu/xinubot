@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { OF_OTHERS, OF_THE_OWNER, withValue } from '../support/passwords-of-others.ts';
+import {
+  ANNOUNCES_A_TEXT,
+  ANNOUNCES_OWN,
+  BY_FORM,
+  MINE_WHATEVER_IS_AROUND,
+  OF_OTHERS,
+  OF_THE_OWNER,
+  withValue,
+} from '../support/passwords-of-others.ts';
+import { gather } from '../../src/vault/gather.ts';
+import { recognise } from '../../src/vault/recognise.ts';
+import { told } from '../../src/vault/theirs.ts';
 import { vaultLab } from '../support/vault-lab.ts';
 
 /** The words of the vault about it, which stand in the thread by themselves. */
-const OFFERS = /There (?:is another|are other) [^".]*(?:\.[a-z]+)? in this message\. I kept yours\./u;
+const OFFERS = /(?:gives?|names) (?:another|other) [^".]*(?:\.[a-z]+)?\. I kept yours\./u;
 
 async function lab(t: TestContext) {
   const x = await vaultLab(t);
@@ -120,4 +131,139 @@ test('vault.of_others: a login that only other people named is no second one for
   assert.equal(sites.length, 1);
   await say(typed('My password for https://point.me is quincetart3.'));
   assert.equal(passwords().find((x) => x.id === sites[0]?.['id'])?.password, 'quincetart3');
+});
+
+test('vault.whose: a question, a quotation and a name before the colon replace nothing, and the line says whose it is (TK-33, TK-34)', async (t) => {
+  const { say, typed, passwords } = await lab(t);
+  await say(typed('My password for https://point.me is marmaladejar7.'));
+  const wrong: string[] = [];
+  for (const [i, [blocks, line]] of BY_FORM.entries()) {
+    const before = JSON.stringify(passwords());
+    const { told } = await say(withValue(blocks, value(i)));
+    if (JSON.stringify(passwords()) !== before) wrong.push(`REPLACED: ${JSON.stringify(blocks)}`);
+    else if (!told.includes(JSON.stringify(line)))
+      wrong.push(`${JSON.stringify(blocks)}\n  ${told}\n  ${line}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('vault.whose: "my" beside the value makes it the owner\'s, whatever stands around it (TK-32)', async (t) => {
+  const { say, typed, passwords } = await lab(t);
+  await say(typed('My password for https://point.me is marmaladejar7.'));
+  const wrong: string[] = [];
+  for (const [i, blocks] of MINE_WHATEVER_IS_AROUND.entries()) {
+    const { told } = await say(withValue(blocks, value(i)));
+    const [now, ...more] = passwords();
+    if (now?.password !== value(i) || more.length > 0) wrong.push(`${told}: ${JSON.stringify(blocks)}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('vault.whose: only a text for somebody else that was surely announced makes the next message theirs (TK-32)', async (t) => {
+  const { say, typed, passwords } = await lab(t);
+  await say(typed('My password for https://point.me is marmaladejar7.'));
+  for (const [i, before] of ANNOUNCES_OWN.entries()) {
+    await say(typed(before));
+    await say(typed(`My password for https://point.me is ${value(i)}.`));
+    assert.deepEqual(
+      passwords().map((p) => p.password),
+      [value(i)],
+      before,
+    );
+  }
+  const kept = passwords();
+  for (const [i, before] of ANNOUNCES_A_TEXT.entries()) {
+    await say(typed(before));
+    const { told } = await say(typed(`The password for https://point.me is ${value(i + 20)}.`));
+    assert.match(told, /"The text for somebody else gives another password for point\.me\. I kept yours\."/);
+    assert.deepEqual(passwords(), kept, before);
+  }
+});
+
+test('vault.whose: the password that a message leaves open is the next one of the login that it names (TK-35)', async (t) => {
+  const { say, typed, passwords, x } = await lab(t);
+  await say(typed('My password for https://point.me is marmaladejar7.'));
+  await say(typed('My password for https://shelfware.example is quincetart3.'));
+  for (const [i, before] of [
+    'My new password for https://point.me is',
+    'I changed the password for https://point.me, here it comes:',
+    'The https://point.me password is now...',
+  ].entries()) {
+    const other = passwords().find((p) => p.title === 'shelfware.example');
+    await say(typed(before));
+    const { told } = await say(typed(value(i)));
+    const all = passwords();
+    assert.equal(all.length, 2, before);
+    assert.equal(all.find((p) => p.title === 'point.me')?.password, value(i), before);
+    assert.deepEqual(
+      all.find((p) => p.title === 'shelfware.example'),
+      other,
+    );
+    assert.match(told, /"Your password for point\.me was replaced\."/);
+  }
+  // Of a site that the vault does not know it is a new one.
+  await say(typed('My new password for https://kestrel.example is'));
+  await say(typed('elderflower62'));
+  assert.equal(passwords().length, 3);
+  assert.ok(x.items().some((i) => i.title === 'kestrel.example'));
+});
+
+test('vault.whose: the stand-in of an offered password shows only what its own text said (TK-36)', async (t) => {
+  const { x, say, typed } = await lab(t);
+  await say(typed('My login for https://point.me is ann@example.com with the password marmaladejar7.'));
+  const text = async (words: string, kind: string): Promise<string> =>
+    x.text((await say([{ type: 'text', text: words, inputKind: kind }])).id);
+  assert.equal(
+    await text('The password for https://point.me is kettledrum55.', 'pasted'),
+    'The password for https://point.me is [vault: point.me].',
+  );
+  assert.equal(await text('No sorry, plumcustard9', 'pasted'), 'No sorry, [vault: Login]');
+  assert.equal(
+    await text('The login for https://point.me is ann@example.com, password rhubarbpie31.', 'pasted').then(
+      (s) => s.includes('ann@example.com'),
+    ),
+    true,
+  );
+  // The owner's own still shows what the vault knows.
+  assert.match(await text('My password for https://point.me is quincetart3.', 'typed'), /ann@example\.com/);
+});
+
+/** What stands before a colon and names a thing, a day or a bot, and nobody who speaks. */
+const LABELS = `Update: the password for point.me is V
+Hilton Honors: the password for hilton.com is V
+Email: ann@example.com, password: V
+Atlas: the password for point.me is V
+Hi Atlas: the password for point.me is V
+Dr. Eggbot: the password for point.me is V
+Book hunt: the password for point.me is V
+Here it is: the password for point.me is V
+Two things: the password for point.me is V and I need a flight.
+Monday: the password for point.me is V
+Hello: the password for point.me is V
+PS: the password for point.me is V
+Wifi Cabin: password V
+Point.me: the password is now V`.split('\n');
+/** Quotation marks around the value alone, and words that sound like a question or a report. */
+const NO_QUOTE_AND_NO_QUESTION = [
+  '{"site":"point.me","password":"V"}',
+  'My password for "point.me" is "V"',
+  'What I use for point.me now is the password V',
+  'What do you think? My password for point.me is V.',
+  'I said "no" to Marta. The password for point.me is V',
+  'Marta and I changed the password for point.me to V',
+  'Let me tell you the password for point.me: V',
+];
+
+test("vault.whose: labels, the names of bots and tasks, and a value alone in quotation marks are the owner's (TK-32)", () => {
+  for (const words of [...LABELS, ...NO_QUOTE_AND_NO_QUESTION]) {
+    const text = words.replace(/\bV\b/u, 'kettledrum55');
+    const [thing] = gather([text], [recognise(text)]);
+    assert.ok(thing !== undefined, words);
+    const { whose } = told([{ type: 'text', text, inputKind: 'typed' }], null, [
+      'Atlas',
+      'Dr. Eggbot',
+      'Book hunt',
+    ]);
+    assert.equal(whose(thing.places, { labels: [thing.title] }), null, words);
+  }
 });

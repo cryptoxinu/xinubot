@@ -18,6 +18,7 @@ import type { CardContent, Row, SqlDriver, Tx } from '../store/index.ts';
 import { type TextRange, chip, forgotten, without } from './chip.ts';
 import { type FoundBy, type Kind, KINDS } from './kinds.ts';
 import { atMost } from './text.ts';
+import type { Whose } from './theirs.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 export type How = 'new' | 'version' | 'same' | 'pending';
@@ -46,6 +47,10 @@ export interface Outline {
   corrects?: string;
   /** Other people's words gave it: it never takes the place of the owner's own by itself (R-529). */
   isTheirs?: boolean;
+  /** Whose words those are, for the line that offers it. */
+  whose?: Whose;
+  /** The name that those words give it themselves. */
+  titleSaid?: string;
   /** The site that those words name, which only says whose value of the owner it could replace. */
   theirSite?: string;
 }
@@ -241,9 +246,11 @@ function learnt(r: Reader, s: SealedItem): { title: string; hint: VaultHint; pla
 
 /** What the chip of a sealed item will show, for its stand-in. */
 export function shownAs(r: Reader, s: SealedItem): { title: string; hint: VaultHint } {
+  // The text goes on to others as it stands, so it says nothing that it did not say itself.
+  if (isOffered(s)) return { title: s.titleSaid || KINDS[s.kind].title, hint: s.hint };
   const { title, hint } = learnt(r, s);
   // A pending value may turn out to be the one that is there, so its item shows what it showed.
-  return s.how === 'pending' || isOffered(s)
+  return s.how === 'pending'
     ? { title, hint: parsed<VaultHint>(row(r, s.item)?.['hint'] ?? '{}') }
     : { title, hint };
 }
