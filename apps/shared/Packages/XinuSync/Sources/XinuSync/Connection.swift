@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuProtocol
 import XinuSecurity
+import XinuStore
 
 /// Which relay may carry what finds no direct way, and the owner's choice between them (R-353 to R-355, R-363). The
 /// choice is one for the installation: the daemon keeps it, and each device follows by itself.

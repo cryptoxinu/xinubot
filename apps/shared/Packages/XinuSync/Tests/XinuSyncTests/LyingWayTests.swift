@@ -2,8 +2,8 @@ import Foundation
 import Synchronization
 import Testing
 import XinuProtocol
+import XinuSigning
 import XinuStore
-import XinuVerify
 
 @testable import XinuSync
 
