@@ -156,6 +156,14 @@ const FORBIDS = [
   `Nie mehr ${S} benutzen`,
   `Bitte nicht auf ${S} gehen`,
   `Olvídate de ${S}`,
+  // From the third look of the audit.
+  `Don't search on ${S}`,
+  `Never look on ${S} again`,
+  `Can you stop using ${S}`,
+  `Could you please stop using ${S}?`,
+  `Can you not use ${S}?`,
+  `Can you log out of ${S}`,
+  `Peux-tu ignorer ${S} ?`,
 ];
 /** Nobody can be sure. Then nothing is connected, and what is connected stays. */
 const DOUBTS = [
@@ -175,6 +183,19 @@ const DOUBTS = [
   `Such auf ${S} nicht nach teuren Hotels`,
   `Ne cherche pas de vols sur ${S}`,
   `No busques vuelos en ${S}`,
+  // From the third look of the audit: the "no" is about leaving, and the login stays.
+  `Don't log out of ${S}`,
+  `Please don't sign out of ${S}`,
+  `Don't remove ${S} from the list`,
+  `Do not ever disconnect from ${S}`,
+  `Don't stop using ${S}`,
+  `Entferne ${S} nicht`,
+  `Ignoriere ${S} bitte nicht`,
+  `Melde dich nicht von ${S} ab`,
+  `Ne te déconnecte pas de ${S}`,
+  `Ne supprime pas ${S} de la liste`,
+  `On ne va plus sur ${S}`,
+  `Don't check this on ${S}`,
 ];
 const NOTHING = [
   'Compare the prices at the club',

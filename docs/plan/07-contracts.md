@@ -163,7 +163,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 
 An action is `confirmed` when its receipt is `submitted` (the service took it) or `read_back`; `receipt_level` keeps
 which. Anything else is `unconfirmed` and is never sent again (R-018). So is an approved read that ran
-out of time, or whose tool says that what it carried may have arrived (CHANGES 647). A connector or library retries only an operation
+out of time or was stopped while it ran, or whose tool says that what it carried may have arrived (CHANGES 647, 786). A connector or library retries only an operation
 marked `idempotent` in section 7, and a send never is.
 
 **One intent, one send** (R-102). At `evaluate`, and again inside the dispatch transaction, code looks for other sends

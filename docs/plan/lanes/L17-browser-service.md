@@ -210,14 +210,16 @@ tab's lease id. Every change emits `lease.changed`.
 17. A snapshot is an accessibility outline of at most 4,000 tokens: interactive elements, headings and visible text
     first. Over that it says `truncated`, and `offset` or `scope` reads on. Values of password, one-time-code and card
     fields are never included, only "filled" or "empty": what a field is goes by its type, its own names and its labels.
-    The number of a customer, a contract or a discount is no secret. A part of the page that is closed to every reader is
-    told, and is left out of pictures in an account tab, and elsewhere when it holds a field. Its links go into L16's `AddressRecord` as `page_link`.
+    The number of a customer, a contract or a discount is no secret, when a whole word says so right beside "code" or
+    "number". A code that was sent, made by a program or is to be confirmed is one, whatever else stands there. A part of
+    the page that is closed to every reader is told, and is left out of pictures in an account tab, and elsewhere when it
+    holds a field. A part that does not answer means no picture, and nothing stays covered after one. Its links go into L16's `AddressRecord` as `page_link`.
 18. A reference is valid only with its own `snapshotId`, for the tab's newest snapshot and the same document. Otherwise
     `act` returns `stale_reference` and does nothing. The element must be visible, enabled and not covered. Code waits
     for that first, with the pointer over it and nothing pressed. What ends there was given nothing and says so.
 19. An action waits at most 15 seconds, a navigation 30. `unverified` is an honest answer. A page that gives no answer
     after it was pressed may have taken it: the action is `unconfirmed`, never `failed`. The same holds for an approved
-    text that was typed, and for every approved read that ran out of time.
+    text that was typed, and for every approved read that ran out of time or was stopped while it ran.
 20. **Classes.** `classify` is a pure function. First match wins. `write` and `unclassified` are external effects.
 
     | # | Case | Class |
@@ -233,7 +235,7 @@ tab's lease id. Every change emits `lease.changed`.
     | 6c | "Add adult", "Fewer rooms" and the like, by a reviewed list, where nothing else is in the name and nothing is sent; "Apply" beside a code in a form that only searches | read |
     | 6d | In an account tab: a name that begins with a word of doing (make public, unfriend, pin, hide, going, turn off), by a reviewed list in four languages | write, whatever mark of a menu, a fold, a tab or a calendar the control carries |
     | 6e | An act that only looks something up (R-540, point 1): the form asks for nobody's name, address, mail, papers or card, sends to the page's own origin, and the name is on the lists of `lookup-words.ts` | lookup: an external effect that goes on the owner's yes for the task and asks once for the site without one. A choice in a public list is a read |
-    | 7 | An `https` link, also one that is an entry of a menu or a tab, a menu, a tab, paging, or submitting a GET search field | read. In an account tab a link that may do something by being opened is judged as `open` judges its address (S3), and asks unless the owner gave it: a word of doing in its path or after `#` (accept, unsubscribe, delete), a query that names something else than a page, an order, a filter or a search, or a made-up name of eight letters and digits with no word that says what is there |
+    | 7 | An `https` link, also one that is an entry of a menu or a tab, a menu, a tab, paging, or submitting a GET search field | read. In an account tab a link that may do something by being opened is judged as `open` judges its address (S3), and asks unless the owner gave it: a word of doing in its path or after `#` (accept, unsubscribe, delete), a query that names something else than a page, an order, a filter or a search, an answer as the value of a query (accepted, confirmed, declined), or a made-up name of eight letters and digits with no word that says what is there. Four words and more are a title, unless they begin with a word of doing or ask to press (click, yes, please) |
         | 7a | **A planned search** (R-378, point 2). Pressing a control or Enter in a form that holds typed text, when all four hold: `allTypedPlanned` is true; the control's name is on the reviewed list of search words and on no write or order list; `actionOrigin` is the page's own origin; and every document and frame of the form was read and none holds a card or payment field | read |
     | 8 | Submitting any other form, or pressing a control or Enter in a form that holds typed text | write |
     | 9 | Anything else | unclassified: asks, and no grant covers it (step 7 (d)) |

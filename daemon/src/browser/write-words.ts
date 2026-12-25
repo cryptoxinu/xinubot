@@ -284,8 +284,15 @@ const isMadeUp = (part: string): boolean => /^(?=.*\d)(?=.*[a-z])[a-z\d]{8,}$/i.
 const parts = (text: string): string[] => text.split(/[^\p{L}\p{N}]+/u).filter((x) => x !== '');
 const spaced = (text: string): string => text.replaceAll(/([a-z])([A-Z])/g, '$1 $2');
 const isWord = (w: string): boolean => /^\p{L}{3,}$/u.test(w);
-/** Four words and more are the title of something to read, unless it begins with what is done. */
+/** Four words and more are the title of something to read, unless it begins with what is done or asks to press. */
 const MIN_TITLE = 4;
+const ASKS_TO_PRESS = list(`
+  click, tap, press, push, yes, no, ok, okay, please, hier, klick*, ja, nein, bitte, clique*, clic, appuye*, ici, oui, non, haga, haz, pulse, pulsa, aqui, si, por favor
+`);
+/** As the value of a query: an answer that somebody gives by opening the address. */
+const ANSWERED = list(`
+  accepted, confirmed, declined, approved, rejected, refused, subscribed, unsubscribed, angenommen, bestatigt, abgelehnt, accepte, acceptee, confirme, confirmee, refusee, aceptado, aceptada, confirmado, confirmada, rechazado, rechazada
+`);
 
 /** Whether a query only turns a page, sorts, filters or looks something up. */
 function onlyLooks(query: URLSearchParams): boolean {
@@ -294,7 +301,7 @@ function onlyLooks(query: URLSearchParams): boolean {
     if (FREE_VALUE.has(name) || name.startsWith('utm_')) return true;
     if (!LOOKING.has(name) && !['ref', 'source', 'src'].includes(name) && !/_id$/.test(name)) return false;
     const said = plainWords(spaced(value));
-    return said !== null && !holds(DOING, said);
+    return said !== null && !holds(DOING, said) && !holds(ANSWERED, said);
   });
 }
 
@@ -319,7 +326,8 @@ export function mayDoByOpening(url: URL): boolean {
     if (real.length < parts(segment).length) hasMadeUp = true;
     const names = plainWords(spaced(real.join(' ')));
     if (names === null) return true;
-    const isTitle = names.length >= MIN_TITLE && names.some(isWord) && !DOING.some((p) => at(p, names, 0));
+    const begins = [...DOING, ...ASKS_TO_PRESS].some((p) => at(p, names, 0));
+    const isTitle = names.length >= MIN_TITLE && names.some(isWord) && !begins;
     said.push(...(isTitle ? ['title'] : names));
   }
   if (holds(DOING, said) || /^(?:on|off|yes|no|true|false)$/.test(said.at(-1) ?? '')) return true;

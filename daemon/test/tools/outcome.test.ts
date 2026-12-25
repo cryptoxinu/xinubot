@@ -83,6 +83,26 @@ test('executor.outcome: a read whose text may have arrived is not told as one th
   }
 });
 
+test('executor.outcome: a read that is stopped while its text is on its way is not told as one that never was', async (t) => {
+  let runs = false;
+  const does: Does = () => {
+    runs = true;
+    return new Promise(() => undefined);
+  };
+  const x = await toolStart(t, [fakeTool('desk', { go: { effect: 'read', does } })]);
+  const w = await atWork(x);
+  await x.call(w.ctx, 'desk', { op: 'go' });
+  x.approve(x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id'])));
+  // The run may be over before the tool, and then nobody takes its result.
+  const cut = x.executor.resume(w.ctx).catch(() => null);
+  await until('the tool runs', () => runs);
+  x.e.cancel(w.run.id, 'owner');
+  await until('the receipt is there', () => !['approved', 'dispatched'].includes(String(states(x)[0])));
+  assert.deepEqual(states(x), ['unconfirmed']);
+  await cut;
+  await w.end();
+});
+
 test('executor.outcome: an effect that was applied is told as done, whatever its tool says', async (t) => {
   const looked = await approved(
     t,

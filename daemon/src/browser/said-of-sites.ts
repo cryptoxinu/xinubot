@@ -86,28 +86,36 @@ const GO_FR = any(`
 const NEVER_DE = any(
   `nicht, nie, niemals, nie wieder, nie mehr, nicht mehr, nicht wieder, auf keinen fall, keinesfalls`,
 );
-/** A plain "no" to the site itself, up to where it stands. */
-const CLEAR = [
-  `(?:don t|dont|do not|never|must not|mustn t|should not|shouldn t|not to)(?:\\s+(?:please|ever|again|even|want|you|to|the bot|dare|try))*\\s+${GO_EN}`,
+/** A plain "no" to going there, up to where the site stands. */
+const NO_TO_GOING = [
+  `(?:don t|dont|do not|never|must not|mustn t|should not|shouldn t|not to|(?:can|could) you(?: please)? not)(?:\\s+(?:please|ever|again|even|want|you|to|the bot|dare|try))*\\s+${GO_EN}`,
+  `${GO_DE}(?:\\s+(?:dich|mich|bitte|da|dort|mir))*\\s+${NEVER_DE}`,
+  `(?:(?:n|ne)\\s+)?${GO_FR}\\s+(?:pas|plus|jamais|plus jamais|pas plus|jamais plus)`,
+  `ne\\s+(?:pas|plus|jamais|plus jamais)\\s+${GO_FR}`,
+  NO_ES,
+  `(?:nunca|jamas)\\s+${any('uses, use, utilices, entres, entre, vayas, vaya, abras, abra, visites, visite, busques, mires, vuelvas')}`,
+].map((p) => new RegExp(`${FROM}${p}${TAIL}`, 'u'));
+/** Right before such a word the "no" is about it, and the site stays: "don't log out of" (T-2). */
+const REFUSED = any(`
+  don t, dont, do not, never, not, not to, must not, mustn t, should not, shouldn t, won t, nicht, nie, niemals, ne, n, no, nunca, jamas
+`);
+const NOT_REFUSED = `(?<!${FROM}${REFUSED}\\s+(?:(?:please|ever|again|even|just|you|to|me|te|vous|bitte)\\s+)*)`;
+/** What puts the site out: to leave it, to take it off a list, to pass it by. */
+const PUT_OUT = [
   any(`
     skip, ignore, avoid, block, boycott, ban, remove, drop, forget, exclude, disconnect, stay away, stay off, stay out, stay clear, steer clear, keep away, keep off, keep out, keep clear
     hands off, log out, log me out, sign out, sign me out, leave out, no more, get off, stop using, stop going, stop visiting, stop opening, stop checking, stop searching, quit using
   `),
-  `${GO_DE}(?:\\s+(?:dich|mich|bitte|da|dort|mir))*\\s+${NEVER_DE}`,
   any(
     `ignorier*, meid*, vermeid*, uberspring*, vergiss, sperr*, entfern*, finger weg, hande weg, bleib weg, abmelden`,
   ),
-  `(?:(?:n|ne)\\s+)?${GO_FR}\\s+(?:pas|plus|jamais|plus jamais|pas plus|jamais plus)`,
-  `ne\\s+(?:pas|plus|jamais|plus jamais)\\s+${GO_FR}`,
   any(
     `evite*, ignore*, oublie*, saute*, boycotte*, bloque*, supprime*, retire*, deconnecte*, deconnecte toi, deconnectez vous, deconnecte moi`,
   ),
-  NO_ES,
-  `(?:nunca|jamas)\\s+${any('uses, use, utilices, entres, entre, vayas, vaya, abras, abra, visites, visite, busques, mires, vuelvas')}`,
   any(`
     evita*, evite, ignora*, olvida*, olvidate, omite, salta*, bloquea*, elimina*, quita*, cierra sesion, cierra la sesion, desconecta*, desconectate, alejate, deja de usar, deja de ir, deja de entrar
   `),
-].map((p) => new RegExp(`${FROM}${p}${TAIL}`, 'u'));
+].map((p) => new RegExp(`${FROM}${NOT_REFUSED}${p}${TAIL}`, 'u'));
 /** What may follow such a "no". Whatever else follows says when or for what, and then it is no plain one. */
 const NOTHING_MORE = new RegExp(
   `^(?:\\s+${any(`
@@ -142,9 +150,19 @@ const AROUND: readonly (readonly [RegExp, RegExp])[] = [
   [/(?<![\p{L}\p{N}])laisse[rz]?\s*$/u, /^\s+(?:tranquille|tomber|de cote)(?![\p{L}\p{N}])/u],
   [/(?<![\p{L}\p{N}])dej(?:a|e|en)(?:\s+a)?\s*$/u, /^\s+(?:en paz|fuera|de lado)(?![\p{L}\p{N}])/u],
 ];
-/** The owner tells of themselves, or of what does not work. That is no order. */
-const TELLS =
-  /(?<![\p{L}\p{N}])(?:i|we|they|ich|wir|je|nous|on|yo|can|cannot|could|couldn t|kann|konn\p{L}*|peux|peut|puedo|puede)(?![\p{L}\p{N}])/u;
+/**
+ * The owner tells of themselves, or of what does not work. That is no order. "Can you" is one, and "on" is a person only
+ * in French, before a verb (T-2).
+ */
+const TELLS = new RegExp(
+  `${FROM}(?:i|we|they|ich|wir|je|nous|yo|cannot|couldn t|kann|konn\\p{L}*|peut|puedo|puede|(?:can|could)(?!\\s+you${TO})|peux(?!\\s+tu${TO})|on(?=\\s+(?:n|ne|nous|peut|doit|${GO_FR})${TO}))${TO}`,
+  'u',
+);
+/** "Don't check this on shop.example": a "no" to one thing there and not to the site. */
+const A_THING_THERE = new RegExp(
+  `${FROM}(?:this|that|account|page|web)\\s+(?:on|onto|at|in|into|with|from|over|via|by)(?:\\s+the)?\\s*$`,
+  'u',
+);
 const WANTS =
   /(?<![\p{L}\p{N}])i (?:don t|do not|never) want (?:you|the bot|anybody|anyone) to(?![\p{L}\p{N}])/gu;
 /** Behind the site they may say no to it. */
@@ -260,14 +278,17 @@ function ofPart(part: string): Word | null {
   const all = part.slice(0, at);
   const before = all.slice(all.lastIndexOf(',') + 1).replaceAll(WANTS, 'don t ');
   const [near, next] = [` ${before.slice(-NEAR)}`, after.slice(0, NEAR)];
+  const isOut = PUT_OUT.some((p) => p.test(near));
+  const isClear = isOut || NO_TO_GOING.some((p) => p.test(near));
   const isPlain =
-    (CLEAR.some((p) => p.test(near)) && NOTHING_MORE.test(next)) ||
-    CLEAR_AFTER.some((p) => p.test(next)) ||
+    (isClear && NOTHING_MORE.test(next) && !A_THING_THERE.test(near)) ||
+    // "Ignoriere shop.example nicht": there the "no" behind the site is about the word before it.
+    (!isOut && CLEAR_AFTER.some((p) => p.test(next))) ||
     AROUND.some(([b, a]) => b.test(near) && a.test(next));
   if (isPlain && !TELLS.test(before)) return 'forbids';
   const mayBe =
     isPlain ||
-    CLEAR.some((p) => p.test(near)) ||
+    isClear ||
     NOT_THIS.test(near) ||
     REFUSES_MORE.test(before) ||
     NO_ES_MORE.test(before) ||

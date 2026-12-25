@@ -77,10 +77,13 @@ test('links.that_do: an address that does something is told from one that only s
   const does = `/i/8fK2x9Qa /friends/mallory/befriend /invitation/7 /rsvp/yes /unfriend/7 /addfriend/7 /acceptinvite/9 /magic/x
     /settings/public/on /turn-off-2fa /start-trial /upgrade /groups/7/members/me/role/admin /friends/accept/7 /#/account/delete /list?leave=1
     /list?page=2&delete=7 /go?token=abc /x?action=mute /photos?view=delete /g/550e8400-e29b-41d4-a716-446655440000 /delete-my-old-account-now /%E0%A4%A
-    /t?id=8fK2x9Qa /einladung/7 /list#confirm=1`;
+    /t?id=8fK2x9Qa /einladung/7 /list#confirm=1
+    /click-here-to-unsubscribe /yes-please-delete-my-account /tap-here-to-join-now /hier-klicken-und-abmelden /cliquez-ici-pour-confirmer
+    /friends?status=accepted /rsvps?status=confirmed /list?state=declined`;
   const shows = `/ /photos /list?page=2 /list?p=3&sort=price&order=asc /search?q=delete+my+account /news?utm_source=mail&utm_campaign=may2026x
     /photos/8fK2x9Qa /watch?v=dQw4w9WgXcQ1 /flights?from=ZRH&to=LIS&date=2027-03-14&adults=2 /blog/how-to-cancel-a-flight /products/iphone-15-pro
-    /list?filter[color]=red /#/orders?page=2 /groups/7/members /camera-bag-with-strap/dp/B08N5WRWNW?psc=1 /item?id=123`;
+    /list?filter[color]=red /#/orders?page=2 /groups/7/members /camera-bag-with-strap/dp/B08N5WRWNW?psc=1 /item?id=123
+    /yes-we-can-visit-lisbon /press-photos-of-the-old-town /list?status=open`;
   const all = (t: string): string[] => t.trim().split(/\s+/);
   const says = (path: string): boolean => mayDoByOpening(new URL(path, 'https://club.example.org'));
   assert.deepEqual(
