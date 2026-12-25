@@ -14,6 +14,7 @@ import {
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { copyTree } from '../../src/tools/files/copy-tree.ts';
+import { keepCopy } from '../../src/tools/files/kept-places.ts';
 import { treeDigest } from '../../src/tools/files/tree.ts';
 import { words } from '../support/core-tools.ts';
 import { ownerRoot } from '../support/folders.ts';
@@ -135,6 +136,15 @@ test('copy.sidecars: one alone, and in a folder that goes to the Trash and comes
   await x.undo();
   assert.deepEqual(readFileSync(x.path('pack/__MACOSX/src/._a.txt')), sidecar('of the zip'));
   assert.match(textIn(x.notices('files_put_back').at(-1)), /As before: Papers\/pack\./);
+});
+
+test('copy.behind_a_link: the copy is kept also where the data folder is reached through a link', async (t) => {
+  const { from, to, put } = place(t);
+  put('a.txt', 'a');
+  mkdirSync(to);
+  symlinkSync(to, `${to} by another way`);
+  await keepCopy(`${to} by another way`, { id: 1, path: from, newDigest: await treeDigest(from) });
+  assert.equal(readFileSync(join(to, '1/from/a.txt'), 'utf8'), 'a');
 });
 
 test('copy.pipe: a named pipe is refused before anything is copied', async (t) => {

@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, readdirSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, realpathSync } from 'node:fs';
 import { mkdir, rmdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { XinuError } from '../../errors.ts';
@@ -62,9 +62,15 @@ export const copyOf = (kept: string, row: Pick<Row, 'id' | 'path'>): string =>
   join(kept, String(row.id), basename(row.path));
 
 /** Before it goes to the Trash. The Trash itself is closed to programs without a right to the whole disk. */
-export async function keepCopy(kept: string, row: Row, stop?: AbortSignal): Promise<void> {
-  const copy = copyOf(kept, row);
-  await mkdir(dirname(copy), { recursive: true, mode: 0o700 });
+export async function keepCopy(
+  kept: string,
+  row: Pick<Row, 'id' | 'path' | 'newDigest'>,
+  stop?: AbortSignal,
+): Promise<void> {
+  const folder = dirname(copyOf(kept, row));
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  // The data folder may lie behind a link, and nothing is read through one.
+  const copy = join(realpathSync.native(folder), basename(row.path));
   await copyTree(row.path, copy, stop);
   if ((await treeDigest(copy)) !== row.newDigest)
     throw new XinuError('conflict', `${row.path} has changed meanwhile. Nothing was moved`);
