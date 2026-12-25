@@ -5,7 +5,8 @@ import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { type JsonBlob, type StoredCall, jsonBlob, readJson } from '../tools/stored.ts';
 import { type Entry, bare, has, hasState, withoutRefused, withoutState, withoutVolatile } from './history.ts';
-import { refusedRuns, wasStopped } from './input.ts';
+import { wasStopped } from '../engine/links.ts';
+import { refusedRuns } from './input.ts';
 import { hasPicture, seenOnce } from './pictures.ts';
 import type { Session } from './session.ts';
 

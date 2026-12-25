@@ -1,4 +1,5 @@
 import type { Json, JsonObject, MessageBlock, QuestionCard } from '@xinu/proto';
+import { tasksWhere, writeTask } from '../bots/delegation/tasks.ts';
 import { type Swap, swapped } from '../redact/withheld.ts';
 import { threadUpdated } from '../runtime/session.ts';
 import type { CardContent, EventRow, Row, Tx } from '../store/index.ts';
@@ -63,6 +64,7 @@ export class Rows {
     this.#titles();
     this.#t.rewriteUnsent(this.#w.threads, (v, threadId) => swapped(v, this.#reach.least(threadId)));
     this.#views();
+    this.#tasks();
     return seqs;
   }
 
@@ -167,6 +169,26 @@ export class Rows {
       if (next === title) continue;
       this.#t.prepare('UPDATE threads SET title = ? WHERE id = ?').run([next, id]);
       threadUpdated(this.#t, id);
+    }
+  }
+
+  /** What a bot has noted for itself or was given by another one, each part with the time of its words. */
+  #tasks(): void {
+    for (const task of tasksWhere(this.#t, `thread_id ${inThreads}`, [this.#list])) {
+      const at = (time: number): readonly Swap[] => this.#reach.at(task.threadId ?? null, time);
+      const { text, notes, report } = task.body;
+      const next = {
+        ...{ ...task, title: swapped(task.title, at(task.createdAt)) },
+        body: {
+          ...{ ...task.body, text: swapped(text, at(task.createdAt)) },
+          notes: notes.map((n) => ({ ...n, text: swapped(n.text, at(n.at)) })),
+          // Its end has no time of its own, and it is told after all that led to it.
+          ...(report === undefined
+            ? {}
+            : { report: { ...report, text: swapped(report.text, at(Infinity)) } }),
+        },
+      };
+      if (!isSame(next, task)) writeTask(this.#t, next);
     }
   }
 

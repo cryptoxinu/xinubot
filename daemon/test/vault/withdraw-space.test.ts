@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { tasksWhere, writeTask } from '../../src/bots/delegation/tasks.ts';
 import { systemClock } from '../../src/clock.ts';
 import { idMaker } from '../../src/ids.ts';
 import { finds } from '../support/spellings.ts';
@@ -200,6 +201,31 @@ test('vault_catch tells how many other places were left (R-545)', async (t) => {
   assert.equal(items(d).length, 1);
   assert.equal(textsOf(d, garden, 'owner')[0], 'the marigold needs water');
   assert.match(requests(d, 3), /stand 1 more time in this space/);
+});
+
+test('a task that a bot has noted loses it in its title, its text, its notes and its report, and stays (R-545)', async (t) => {
+  const d = await wholeDaemon(t, [
+    calls('task', { op: 'create', title: `Badge for ${VALUE}`, body: `Order the badge of ${VALUE}.` }),
+    says('I noted it.'),
+    says('Kept.'),
+  ]);
+  const [club, talk] = [await d.thread(), await d.thread()];
+  assert.equal(await d.ask(club, 'note that i need a badge for the club'), 'succeeded');
+  d.store.tx((tx) => {
+    const [task] = tasksWhere(tx, "state = 'open'");
+    assert.ok(task);
+    const note = { at: Date.now(), bot: 'primary', origin: 'agent' as const, text: `${VALUE} is in stock` };
+    const report = { state: 'succeeded', runId: 'run_1', text: `Ordered for ${VALUE}.` };
+    writeTask(tx, { ...task, body: { ...task.body, notes: [note], report } });
+  });
+  await d.ask(talk, `my netflix password is ${VALUE}`);
+  assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
+  assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  const [task] = d.store.readTx((r) => tasksWhere(r, "state = 'open'"));
+  assert.match(task?.title ?? '', /^Badge for \[vault: [^\]]+\]$/);
+  assert.match(task?.body.text ?? '', /^Order the badge of \[vault: [^\]]+\]\.$/);
+  assert.match(task?.body.notes[0]?.text ?? '', /^\[vault: [^\]]+\] is in stock$/);
+  assert.match(task?.body.report?.text ?? '', /^Ordered for \[vault: [^\]]+\]\.$/);
 });
 
 test('a take that finds its value nowhere else writes no purge', async (t) => {

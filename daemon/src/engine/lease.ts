@@ -4,7 +4,8 @@ import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { cancelledBy } from './fence.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
-import { automationGate } from './registry.ts';
+import { ANSWER_NOW, hearsOwner, isBelow, timeUp } from './links.ts';
+import { automationGate, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
@@ -21,6 +22,7 @@ import {
   type Step,
 } from './types.ts';
 import { waitEnd } from './waits.ts';
+import { takesOwner } from './word-waits.ts';
 
 export const LEASE_MS = 30_000;
 const RENEW_MS = 10_000;
@@ -48,6 +50,10 @@ interface Held {
   effects: Set<Promise<unknown>>;
   /** Waits that ended at once, since it last read something new or began a step. */
   idleWaits: number;
+  /** The calls of tools that are under way. */
+  acts: Set<string>;
+  /** It ends as soon as none of them is. */
+  makesRoom: boolean;
   /** One of its own effects ended with nobody knowing the result. */
   unknown: boolean;
   ended: PromiseWithResolvers<void>;
@@ -64,6 +70,10 @@ export class Workers {
 
   get size(): number {
     return this.#held.size;
+  }
+  /** Those at work that are not an answer to the owner. */
+  get others(): number {
+    return [...this.#held.values()].filter((h) => h.run.source !== 'owner').length;
   }
   has(runId: string): boolean {
     return this.#held.has(runId);
@@ -91,8 +101,15 @@ export class Workers {
       if (queued.state !== 'queued' || isPaused(t)) return null;
       const now = e.clock.now();
       if (queued.deadlineAt !== undefined && queued.deadlineAt <= now) {
-        endRun(e, t, queued, { state: 'failed', reason: 'timeout' });
+        endRun(e, t, queued, timeUp(queued));
         return null;
+      }
+      if (queued.link === 'handoff') {
+        const refused = linkHooks()?.starts(t, queued) ?? null;
+        if (refused !== null) {
+          endRun(e, t, queued, { state: 'cancelled', reason: refused });
+          return null;
+        }
       }
       if (queued.automation !== undefined) {
         const held = this.#gateSays(t, queued);
@@ -147,7 +164,7 @@ export class Workers {
         endRun(e, t, waiting, { state: 'out_of_budget', reason: this.#limitName(t, waiting) });
         return null;
       }
-      return { run: this.#goOn(t, waiting), resumed: { ref: wait.ref, by } };
+      return { run: this.#goOn(t, waiting, by), resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
     if (next === null) return false;
@@ -155,10 +172,21 @@ export class Workers {
     return true;
   }
 
-  /** Back to work under a new generation. The time it waited does not count against its deadline. */
-  #goOn(t: Tx, run: Run): Run {
-    const since = t.prepare('SELECT waiting_since FROM runs WHERE id = ?').get([run.id])?.['waiting_since'];
-    const waited = typeof since === 'number' ? this.#e.clock.now() - since : 0;
+  /**
+   * Back to work under a new generation. The time it waited does not count against its deadline. Of a run that another
+   * one counts on it does, but for the wait for an approval once that one has ended (R-525).
+   */
+  #goOn(t: Tx, run: Run, by: ResumedBy): Run {
+    if (by === 'owner_message') takesOwner(this.#e, t, run);
+    const row = t
+      .prepare(
+        `SELECT r.waiting_since, p.ended_at FROM runs r LEFT JOIN runs p ON p.id = r.parent_id WHERE r.id = ?`,
+      )
+      .get([run.id]);
+    const [since, ended] = [row?.['waiting_since'], row?.['ended_at']];
+    const alone = run.needs === 'approval' && typeof ended === 'number' ? ended : Infinity;
+    const from = typeof since !== 'number' ? Infinity : isBelow(run) ? Math.max(since, alone) : since;
+    const waited = Math.max(0, this.#e.clock.now() - from);
     return moveRun(t, run, 'running', {
       set: {
         ...this.#lease(run.generation + 1),
@@ -181,6 +209,7 @@ export class Workers {
   #start(run: Run, lowDisk: boolean, resumed?: Resumed, idleWaits = 0): void {
     const held: Held = {
       ...{ run, lowDisk, abort: new AbortController(), steer: new Set(), effects: new Set() },
+      ...{ acts: new Set(), makesRoom: false },
       ...{ idleWaits, unknown: false, ended: Promise.withResolvers<void>() },
       ...(resumed === undefined ? {} : { resumed }),
     };
@@ -188,7 +217,7 @@ export class Workers {
     this.#renewLater(held);
     if (run.deadlineAt !== undefined)
       this.#e.wakes.set(`deadline:${run.id}`, run.deadlineAt, () => {
-        void this.stop(run.id, { state: 'failed', reason: 'timeout' });
+        void this.stop(run.id, timeUp(run));
       });
     void this.#work(held);
   }
@@ -281,7 +310,8 @@ export class Workers {
       endRun(e, t, run, { state: 'outcome_unknown' });
       return null;
     }
-    if (outcome.state === 'out_of_budget' && !run.attended) {
+    // Of a run below another one it is that one that hears of it.
+    if (outcome.state === 'out_of_budget' && (!run.attended || isBelow(run))) {
       endRun(e, t, run, { state: 'out_of_budget', reason: e.budget.reasonFor(t, run.id, outcome.limit) });
       return null;
     }
@@ -301,7 +331,7 @@ export class Workers {
         endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
         return null;
       }
-      return { run: this.#goOn(t, run), resumed: { ref: wait.ref, by: ended } };
+      return { run: this.#goOn(t, run, ended), resumed: { ref: wait.ref, by: ended } };
     }
     e.budget.settleLeft(t, run.id);
     moveRun(t, run, 'needs_owner', {
@@ -327,6 +357,18 @@ export class Workers {
       this.#e.wakes.set(`grace:${runId}`, this.#e.clock.now() + GRACE_MS, () => this.#force(h));
     }
     return h.ended.promise;
+  }
+
+  /** Ends it for the word of the owner that waits behind it, once the act that is under way has come to its end. */
+  makeRoom(runId: string): void {
+    const h = this.#held.get(runId);
+    if (h === undefined) return;
+    h.makesRoom = true;
+    this.#mayEnd(h);
+  }
+  #mayEnd(h: Held): void {
+    if (h.makesRoom && h.acts.size === 0)
+      void this.stop(h.run.id, { state: 'cancelled', reason: ANSWER_NOW });
   }
 
   #force(h: Held): void {
@@ -367,6 +409,11 @@ export class Workers {
       void effect.catch(() => undefined).finally(() => h.effects.delete(effect));
     }
     return effect;
+  }
+
+  /** Resolves when this process no longer works on the run. */
+  ended(runId: string): Promise<void> {
+    return this.#held.get(runId)?.ended.promise ?? Promise.resolve();
   }
 
   signal(runId: string): AbortSignal | undefined {
@@ -423,6 +470,7 @@ export class Workers {
         FAULT: fault('after_step_begin');
         if (!('reached' in result)) {
           h.idleWaits = 0;
+          if (s.kind === 'tool') h.acts.add(result.id);
           return result;
         }
         if (!result.ends) throw new LegEnded(result.reached);
@@ -441,6 +489,8 @@ export class Workers {
           also?.(t);
         });
         FAULT: fault('after_step_end');
+        h.acts.delete(stepId);
+        this.#mayEnd(h);
       },
       commit: (fn) =>
         store.tx((t) => {
@@ -469,15 +519,20 @@ const nextStep = (t: Pick<Tx, 'prepare'>, runId: string): number =>
 /** What the run has not read yet, oldest first, and marks it read. */
 function takeInputs(t: Tx, runId: string): InputEvent[] {
   const run = readRun(t, runId);
-  const messages = t
-    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id")
-    .all([run.threadId])
-    .map((r) => String(r['id']));
-  t.prepare("UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL").run([
-    ...[runId, run.threadId],
-  ]);
+  const messages = hearsOwner(run) ? takeMessages(t, run) : [];
   const others = storedInputs(t, runId).filter(forWorker);
   writeInputs(t, runId, []);
   t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
   return [...others, ...messages.map((messageId) => ({ kind: 'owner_message' as const, messageId }))];
+}
+
+function takeMessages(t: Tx, run: Run): string[] {
+  const ids = t
+    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL ORDER BY id")
+    .all([run.threadId])
+    .map((r) => String(r['id']));
+  t.prepare("UPDATE messages SET run_id = ? WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL").run([
+    ...[run.id, run.threadId],
+  ]);
+  return ids;
 }

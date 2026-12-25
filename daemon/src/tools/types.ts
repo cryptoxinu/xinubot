@@ -114,9 +114,17 @@ export interface ToolContext {
   blobs: BlobStore;
   /** The id of the action, in an external effect only. */
   key?: string;
-  /** Of an external effect: what was allowed. A tool acts on these, and works out nothing of them again. */
+  /**
+   * Of an action that was allowed one by one: every external effect, and any other that the owner was asked about. A tool
+   * acts on these, and works out nothing of them again.
+   */
   approved?: { target: JsonObject; payload: Uint8Array };
   progress(line: string): void;
+  /**
+   * Writes together with the result that tells of it: after a crash both are there or neither is. `run` returns what this
+   * gives back, unchanged. At most once a call; a result with `wait` is noted as the wait.
+   */
+  commit(fn: (t: Tx) => ToolResult): ToolResult;
 }
 
 export type ToolWait =

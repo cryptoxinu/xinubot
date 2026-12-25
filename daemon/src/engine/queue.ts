@@ -4,10 +4,19 @@ import { expireDue } from './expiry.ts';
 import { isClosedSpace } from './registry.ts';
 import { runsWhere } from './rows.ts';
 import type { Run } from './types.ts';
+import { lookAtWords } from './word-waits.ts';
 
 /** Runs at work at the same time. An engineering value, not a setting. */
 const PLACES = 4;
+/** So many of them for work that is not an answer to the owner: they never wait for their bots to be done (R-122). */
+const PLACES_OF_OTHERS = 3;
 const RETRY_MS = 5000;
+
+/** The owner's answers first, then what a bot that answers them has asked of another one. */
+const urgency = (r: Run): number => (r.source === 'owner' ? 2 : r.link !== undefined && r.attended ? 1 : 0);
+
+/** The owner waits for these: for a run of theirs, or for the answer of a bot that such a run has asked. */
+const isAwaited = (r: Run): boolean => r.source === 'owner' || (r.link === 'consult' && r.attended);
 
 /**
  * Decides what goes on now. One pass reads the rows and does whatever is due; nothing is remembered between two, so a
@@ -76,6 +85,7 @@ export class Queue {
     if (e.barrier) return;
     e.ownerDispatch.pass();
     e.lookups.pass();
+    lookAtWords(e);
     for (const run of this.#recovered.values()) {
       if (isClosedSpace(run.space)) continue;
       this.#recovered.delete(run.id);
@@ -88,6 +98,9 @@ export class Queue {
   get #free(): boolean {
     return this.#e.workers.size < PLACES;
   }
+  get #freeForOthers(): boolean {
+    return this.#e.workers.others < PLACES_OF_OTHERS;
+  }
 
   #resumeWaiting(): void {
     const e = this.#e;
@@ -95,7 +108,8 @@ export class Queue {
     let next: number | null = null;
     for (const run of waiting) {
       if (isClosedSpace(run.space)) continue;
-      if (this.#free && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
+      const free = this.#free && (isAwaited(run) || this.#freeForOthers);
+      if (free && e.workers.resume(run.id, e.host.room !== 'enough')) continue;
       const until = run.waitUntil;
       if (until !== undefined && until > e.clock.now()) next = Math.min(next ?? Infinity, until);
     }
@@ -115,10 +129,11 @@ export class Queue {
     if (!this.#free || queued().length === 0) return;
     await e.host.read();
     // Read again: it may have been cancelled or paused meanwhile.
-    const runs = queued().sort((a, b) => Number(b.source === 'owner') - Number(a.source === 'owner'));
+    const runs = queued().sort((a, b) => urgency(b) - urgency(a));
     for (const run of runs) {
       if (!this.#free || e.barrier) return;
       if (isClosedSpace(run.space)) continue;
+      if (!isAwaited(run) && !this.#freeForOthers) continue;
       if (!e.admission.mayStart(run)) {
         this.#blocked = true;
         continue;

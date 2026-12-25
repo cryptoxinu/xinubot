@@ -1,7 +1,7 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
-import type { RunContext } from '../engine/types.ts';
+import { LeaseLost, type RunContext } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -12,8 +12,8 @@ import { NONE, resultLabels } from './labels.ts';
 import type { CallLimits } from './limits.ts';
 import { type Outcome, called, refused, targetOf } from './outcome.ts';
 import { type JsonBlob, type StoredCall, type StoredResult, jsonBlob } from './stored.ts';
-import type { Called, LabelStore, Operation, ToolWait } from './types.ts';
 import type { Tools } from './registry.ts';
+import type { Called, LabelStore, Operation, ToolResult, ToolWait } from './types.ts';
 
 FAULT: defineFaultPoints('tools', ['before_park_commit', 'after_park_commit']);
 
@@ -133,6 +133,33 @@ export class StepRecords {
     return { ...called(at.stepId, { ...out, isError: out.isError === true, labels: flags }), wait };
   }
 
+  /**
+   * Keeps the result in the transaction of what it tells of (`ToolContext.commit`). `close` or `park` then finds the same
+   * thing written, and after a crash the call counts as answered.
+   */
+  together(at: At, op: Operation, fn: (t: Tx) => ToolResult): ToolResult {
+    const { blob } = at;
+    const { labels } = this.#p.labels.read(at.ctx.run.threadId);
+    let given: ToolResult | null = null;
+    try {
+      at.ctx.commit((t) => {
+        const { out, flags } = this.#cleaned(at, op, fn(t));
+        const { wait } = out;
+        const kept =
+          wait === undefined ? { ...this.over(at), result: resultOf(out, flags) } : { ...this.of(at), wait };
+        const own = wait === undefined ? flags : unionLabels(labels, flags);
+        this.replace(t, at, { ...kept, ...lateOf(at) }, own);
+        this.#mark(t, at, flags);
+        given = out;
+      });
+    } catch (e) {
+      at.blob = blob;
+      throw e;
+    }
+    if (given === null) throw new LeaseLost();
+    return given;
+  }
+
   /** Without secrets, and with the labels that it has (rules 21 to 23). */
   #cleaned(at: At, op: Operation | null, given: Outcome): { out: Outcome; flags: Labels } {
     const { log, redactor } = this.#p;
@@ -156,19 +183,17 @@ export class StepRecords {
   close(at: At, op: Operation | null, given: Outcome): Called {
     const { blobs } = this.#p;
     const { out, flags } = this.#cleaned(at, op, given);
-    const origin = (out.origin as string | undefined) === undefined ? 'untrusted' : out.origin;
     const long =
       textLength(out.content) > (op?.maxChars ?? MAX_RESULT_CHARS)
         ? new TextEncoder().encode(wholeText(out.content))
         : null;
     const full = long === null ? undefined : sha256Hex(long);
     const holds = [...(full === undefined ? [] : [full]), ...this.#pictures(out)];
+    const whole = resultOf(out, flags);
+    const { origin } = whole;
     const result: StoredResult = {
-      content: full === undefined ? out.content : cutResult(out.content, full),
-      ...{ isError: out.isError === true, origin, labels: flags },
-      ...(out.code === undefined ? {} : { code: out.code }),
-      ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
-      ...(full === undefined ? {} : { full }),
+      ...whole,
+      ...(full === undefined ? {} : { content: cutResult(out.content, full), full }),
       ...(holds.length === 0 ? {} : { holds }),
     };
     const value: StoredCall = { ...this.over(at), result, ...lateOf(at) };
@@ -179,7 +204,8 @@ export class StepRecords {
       this.#swap(t, at, blob);
       this.#mark(t, at, flags);
     };
-    const status = out.code === undefined ? 'done' : 'failed';
+    // No place for it now is no failure: five parts asked for at once must not end the run (rule 6 of the engine).
+    const status = out.code === undefined || out.code === 'lease_limit' ? 'done' : 'failed';
     if (at.old)
       at.ctx.commit((t) => {
         keep(t);
@@ -203,6 +229,12 @@ export class StepRecords {
   }
 }
 
+const resultOf = (out: Outcome, labels: Labels): StoredResult => ({
+  ...{ content: out.content, isError: out.isError === true, labels },
+  origin: (out.origin as string | undefined) === undefined ? 'untrusted' : out.origin,
+  ...(out.code === undefined ? {} : { code: out.code }),
+  ...(out.unsupported === undefined ? {} : { unsupported: out.unsupported }),
+});
 const lateOf = ({ late }: At): Pick<StoredCall, 'late'> => (late === undefined ? {} : { late });
 const isObject = (v: Json | undefined): v is JsonObject =>
   typeof v === 'object' && v !== null && !Array.isArray(v);

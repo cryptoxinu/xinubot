@@ -21,6 +21,9 @@ interface Texts {
   thread: string;
   join?: string;
 }
+/** The newest words of a task: its last note, or the report of its end, which has no time of its own. */
+const NEWEST_OF_TASK = `iif(json_valid(x.body), max(x.created_at, ifnull(json_extract(x.body, '$.notes[#-1].at'), 0),
+  iif(json_type(x.body, '$.report') IS NULL, 0, ${Number.MAX_SAFE_INTEGER})), x.created_at)`;
 const OF_VIEW = { thread: 'v.thread_id', join: 'JOIN views v ON v.id = x.view_id' };
 /** Every text of a conversation that a row holds. */
 const TEXTS: readonly Texts[] = [
@@ -31,6 +34,7 @@ const TEXTS: readonly Texts[] = [
   { table: 'views', columns: ['x.title', 'x.name', 'x.body'], at: 'x.created_at', thread: 'x.thread_id' },
   { table: 'view_revs', columns: ['x.body', 'x.change'], at: 'x.created_at', ...OF_VIEW },
   { table: 'view_state', columns: ['x.state'], at: 'x.created_at', ...OF_VIEW },
+  { table: 'tasks', columns: ['x.title', 'x.body'], at: NEWEST_OF_TASK, thread: 'x.thread_id' },
 ];
 const PAGE = 500;
 /** So many files are read at once, which is ten times as fast as one after another. */

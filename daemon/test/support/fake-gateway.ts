@@ -73,6 +73,11 @@ export class FakeEngine implements EngineControl {
     return Promise.resolve();
   }
 
+  underWay(runId: string): boolean {
+    const row = this.#h().store.readTx((r) => r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]));
+    return ['queued', 'running', 'needs_owner'].includes(String(row?.['state']));
+  }
+
   cancel(runId: string, by: string): void {
     this.told.push(`cancel ${runId} ${by}`);
     this.#h().store.tx((t) => {
