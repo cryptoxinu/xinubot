@@ -3,11 +3,11 @@ import type { AuditHead, DeviceRecord, HealthAnswer, JsonObject } from '@xinu/pr
 import type { Client } from '../client.ts';
 import { failed } from '../failure.ts';
 import { type Output, when } from '../io.ts';
+import { findStop } from './stop-program.ts';
 
-/** The fixed command of Xinu Host (L08). It needs neither the daemon nor a pairing. */
-export const STOP = '/Applications/Xinu Host.app/Contents/MacOS/xinu-stop';
-
-export function stop(out: Output, program = STOP): Promise<void> {
+/** Runs the fixed command of Xinu Host (L08). It needs neither the daemon nor a pairing. */
+export async function stop(out: Output, given?: string): Promise<void> {
+  const program = given ?? (await findStop());
   return new Promise((resolve, reject) => {
     execFile(program, [], (e, stdout, stderr) => {
       if (e === null) {

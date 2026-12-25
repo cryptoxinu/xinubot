@@ -10,6 +10,8 @@ public struct StopOutcome: Sendable, Equatable {
   public var isUnclear = false
   /// Without the mark, or with the job still on, Xinu Bot may start again by itself.
   public var mayStartAgain = false
+  /// The folders of other copies of Xinu Host from which something still runs.
+  public var elsewhere: [String] = []
 
   public var isStopped: Bool { !stillRuns && !isUnclear && !mayStartAgain }
 
@@ -17,7 +19,7 @@ public struct StopOutcome: Sendable, Equatable {
   public var sentence: String {
     let what =
       stillRuns
-      ? "Something of Xinu Bot still runs."
+      ? "Something of Xinu Bot still runs\(elsewhere.isEmpty ? "" : ", from \(places)")."
       : isUnclear
         ? "Whether something of Xinu Bot still runs could not be found out."
         : "Nothing of Xinu Bot runs now."
@@ -26,6 +28,9 @@ public struct StopOutcome: Sendable, Equatable {
       ? "It may start again by itself. Restart the Mac and keep this account logged out."
       : "Restart the Mac to be sure. Nothing starts by itself after that."
     return "Stop is incomplete. \(what) \(next)"
+  }
+  private var places: String {
+    elsewhere.formatted(.list(type: .and).locale(.init(identifier: "en_GB")))
   }
 }
 
@@ -43,7 +48,8 @@ public struct StopCore: Sendable {
   private let table: any ProcessTable
   private let clock: any HostClock
 
-  /// `app` is the folder of Xinu Host. A program of this account that runs from it counts, recorded or not.
+  /// `app` is the folder of Xinu Host. A program of this account that runs from it, or from another copy, counts, recorded
+  /// or not. Only a recorded one is ever signalled.
   public init(
     run: RunFolder, labels: [String], app: String, launchd: any Launchd, table: any ProcessTable,
     clock: any HostClock
@@ -137,10 +143,13 @@ public struct StopCore: Sendable {
         outcome.isUnclear = true
       }
     }
-    if let programs = table.programs(under: app) {
+    if let programs = table.programs(ofHostAt: app) {
       let host = part == .others ? known.all.filter { $0.role == "host" }.map(\.pid) : []
       let mine = programs.filter { $0.account == getuid() && !$0.isStopTool }
-      if mine.contains(where: { !host.contains($0.pid) }) { outcome.stillRuns = true }
+      let left = mine.filter { !host.contains($0.pid) }
+      if !left.isEmpty { outcome.stillRuns = true }
+      outcome.elsewhere = Set(left.compactMap { HostCopy.folder(of: $0.path) }).subtracting([app])
+        .sorted()
     } else {
       outcome.isUnclear = true
     }
