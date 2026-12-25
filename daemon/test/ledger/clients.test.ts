@@ -40,7 +40,8 @@ async function restored(x: LedgerLab, former: IdentityKey): Promise<IdentityKey>
       "UPDATE approval_keys SET state = 'retired', retired_why = 'revoked', retired_at = ? WHERE state <> 'retired'",
     ).run([at]);
     putMeta(t, 'former_identity_keys', JSON.stringify([former.publicKey()]), at);
-    noteRestored(t, { kind: 'restore', set: 'x', startedAt: 1, at }, nothingEnded);
+    const from = { kind: 'restore' as const, set: 'x', startedAt: 1, epoch: 2, setAt: 1, auditN: 0 };
+    noteRestored(t, { ...from, at }, nothingEnded);
   });
   await x.p.crash();
   return now;

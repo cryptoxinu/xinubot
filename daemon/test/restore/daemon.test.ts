@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { plainFiles, setsIn } from '../support/backup-lab.ts';
 import { startDaemon } from '../support/daemon-process.ts';
@@ -73,8 +72,7 @@ test('restore.rehearsal: a used daemon is backed up, lost, restored in an empty 
   assert.ok(setsIn(disk).includes(set), 'the one that was restored from stays, though it is of the same day');
   assert.equal((await status()).state, 'awaiting_owner');
   assert.equal(d.script.seen.length, 0);
-  const authority = d.phone.own({ kind: 'resume' }) as unknown as JsonObject;
-  assert.deepEqual(await d.phone.change('POST', '/resume', { authority }), { paused: false });
+  assert.deepEqual(await resume(d.phone), { paused: false });
   assert.equal((await status()).state, 'none');
   d.signIn();
   assert.equal(await d.ask(thread, 'What was the word?'), 'succeeded', d.lines.slice(-8).join(''));

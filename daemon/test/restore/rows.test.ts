@@ -6,7 +6,16 @@ import type { RestoreReport } from '../../src/restore/report.ts';
 import { setsIn } from '../support/backup-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { ACCOUNT, insert, seedWork } from '../support/seed-rows.ts';
-import { onNewMac, pairAgain, postTool, rested, resume, says, usedDaemon } from '../support/used-daemon.ts';
+import {
+  onNewMac,
+  pairAgain,
+  postTool,
+  readRestore,
+  rested,
+  resume,
+  says,
+  usedDaemon,
+} from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
 const status = async (d: WholeDaemon) =>
@@ -86,6 +95,19 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   assert.deepEqual(late, [], 'no job of the days between is made up for');
 
   const phone = await pairAgain(d, used.d.phone);
+  // The page on the phone lists what waits for the owner, from the rows.
+  const waits = await readRestore(phone);
+  assert.deepEqual(new Set(waits.signIn.map((a) => a.id)), new Set(report.accountsToSignIn));
+  assert.ok(waits.signIn.every((a) => a.name !== '' && a.line !== ''));
+  assert.deepEqual(
+    waits.grants.map((g) => [g.grantId, g.scope]),
+    [[report.grantsSuspended[0], 'standing']],
+  );
+  assert.deepEqual(waits.automations, [
+    { bot: 'primary', slug: 'held', alsoStopped: true },
+    { bot: 'primary', slug: 'morning', alsoStopped: false },
+  ]);
+  assert.deepEqual(new Set(waits.settings.map((s) => s.id)), new Set(report.settingsToSign));
   await resume(phone);
   await rested(Object.assign(d, { phone }));
   check();

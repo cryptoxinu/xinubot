@@ -3,7 +3,7 @@ import { cpSync, mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import type { BackupStatus, Json, JsonObject } from '@xinu/proto';
+import type { BackupStatus, Json, JsonObject, RestoreAnswer, RestoreView } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { type KeyBundle, deriveBundle } from '../../src/backup/recovery-key.ts';
 import { RestoreFiles } from '../../src/restore/journal.ts';
@@ -132,8 +132,20 @@ export async function pairAgain(
   await phone.snapshot();
   return phone;
 }
-export const resume = (phone: ScriptedDevice): Promise<JsonObject> =>
+/** What the page `put-back` shows, read by the owner on this device. */
+export async function readRestore(phone: ScriptedDevice): Promise<RestoreView> {
+  const { restore } = (await phone.call('GET', '/restore')) as unknown as RestoreAnswer;
+  if (restore === undefined) throw new Error('nothing was restored here');
+  if (!restore.seen) await phone.change('POST', '/restore/seen', { restore: restore.id });
+  return restore;
+}
+export const resumeUnread = (phone: ScriptedDevice): Promise<JsonObject> =>
   phone.change('POST', '/resume', { authority: phone.own({ kind: 'resume' }) as unknown as JsonObject });
+/** "Go on" on that page. */
+export async function resume(phone: ScriptedDevice): Promise<JsonObject> {
+  await readRestore(phone);
+  return resumeUnread(phone);
+}
 
 /** Starts the real program in the folder of a new Mac: until it is killed, or the restore has ended or been refused. */
 export async function tryRestore(

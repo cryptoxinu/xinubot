@@ -1,3 +1,4 @@
+import type { GrantBody } from '@xinu/proto';
 import type { OpenedStore } from '../../src/store/index.ts';
 import { openOf } from '../../src/store/index.ts';
 
@@ -56,12 +57,26 @@ export function seedWork(store: OpenedStore, thread: string): void {
   const grant = {
     ...{ tool: 'post', operation: 'send', subject: '{}', bot: 'primary', space: 'personal' },
     ...{ covers_tainted: 0, covers_disclosure: 0, state: 'in_force', uses: 0, issued_at: now },
-    ...{ not_after: now + 1e9, device_id: 'x', body: '{}', key_id: 'x', signature: 'x', binding: 1 },
+    ...{ not_after: now + 1e9, device_id: 'x', key_id: 'x', signature: 'x', binding: 1 },
     created_at: now,
   };
+  const said = (scope: GrantBody['scope']): string => {
+    const body: GrantBody = {
+      ...{ v: 1, kind: 'grant', grantId: idOf('grt', scope === 'standing' ? 1 : 2), tool: 'post' },
+      ...{
+        operation: 'send',
+        subject: { kind: 'account', account: ACCOUNT.slack },
+        binding: 1,
+        bot: 'primary',
+      },
+      ...{ space: 'personal', coversTainted: false, coversDisclosure: false, scope, issuedAt: now },
+      ...{ notAfter: now + 1e9, epoch: 1, deviceId: 'x', nonce: 'x' },
+    };
+    return JSON.stringify(body);
+  };
   insert(store, 'grants', [
-    { id: idOf('grt', 1), scope: 'standing', ...grant },
-    { id: idOf('grt', 2), scope: 'task', run_id: 'run_x', ...grant },
+    { id: idOf('grt', 1), scope: 'standing', ...grant, body: said('standing') },
+    { id: idOf('grt', 2), scope: 'task', run_id: 'run_x', ...grant, body: said('task') },
   ]);
   const [run] = store.readTx((r) => r.prepare('SELECT id FROM runs ORDER BY id LIMIT 1').all());
   insert(
