@@ -245,7 +245,10 @@ export function helperModule(o: {
       h.provide('dates', dates);
       h.provide('hostStatus', hostStatus);
       h.provide('healthParts', healthParts);
-      answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
+      answer(h, client, {
+        ...{ port: () => port, shutdown: o.shutdown, parts: o.parts },
+        others: () => others.flatMap((rows) => rows()),
+      });
     },
     /** This part comes before every other that reads what the owner has signed. */
     async reconcile(h) {
@@ -298,7 +301,13 @@ export function helperModule(o: {
 function answer(
   h: Host,
   client: HostClient,
-  o: { port: () => number | null; shutdown: () => void; parts: () => Health[] },
+  o: {
+    port: () => number | null;
+    shutdown: () => void;
+    parts: () => Health[];
+    /** What the parts say of themselves beside whether they run. */
+    others: () => HealthComponent[];
+  },
 ): void {
   const by = 'host';
   const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
@@ -319,9 +328,16 @@ function answer(
       state: state === 'ready' ? 'ok' : state,
       ...(reason === undefined ? {} : { detail: reason }),
     }));
+    components.push(...o.others().filter((row) => row.component === 'link'));
     return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
   });
-  client.handle('daemon.pairing_begin', ({ link }) => need('pairing').begin(link));
+  client.handle('daemon.pairing_begin', async ({ link }) => {
+    const pairing = need('pairing');
+    const begun = pairing.begin(link);
+    // A code that leads nowhere is not shown.
+    if (link !== undefined) await pairing.reachable(begun.pairingId);
+    return begun;
+  });
   client.handle('daemon.pairing_cancel', ({ pairingId }) => {
     need('pairing').cancel(pairingId);
     offers.delete(pairingId);
