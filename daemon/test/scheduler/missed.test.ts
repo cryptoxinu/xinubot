@@ -63,7 +63,7 @@ test('missed.rules: no more than a hundred rows, however long the Mac was off', 
 test('missed.rules: a long time away is gone through in one go, not once more for each firing', () => {
   const trigger = every('*/5 * * * *', 'Europe/Berlin');
   // Over the night in which an hour comes twice.
-  const first = firstOf(trigger, 'UTC', at('2027-10-30T12:00:00Z'));
+  const first = firstOf(trigger, 'UTC', at('2027-10-30T20:00:00Z'));
   const steps: Firing[] = [first];
   for (let n = 0; n < 99; n++) steps.push(firstOf(trigger, 'UTC', steps.at(-1)?.at ?? 0));
   const soon = decide(automation({ trigger, missed: 'run_once' }), first, 'UTC', steps.at(-1)?.at ?? 0);
