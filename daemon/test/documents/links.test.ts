@@ -6,7 +6,7 @@ import { NO_LABELS } from '../support/temp-store.ts';
 
 const linksIn = (said: JsonObject, text?: string, origin: Origin = 'untrusted'): string[] =>
   documentLinks({
-    ...{ operation: 'read', args: {} },
+    ...{ tool: 'doc', operation: 'read', args: {} },
     result: {
       ...{ isError: false, origin, labels: NO_LABELS },
       content: [JSON.stringify(said), ...(text === undefined ? [] : [text])].map((t) => ({
