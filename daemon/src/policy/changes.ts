@@ -8,7 +8,7 @@ import type {
 } from '@xinu/proto';
 import { isLocalOnlyKey } from './settings.ts';
 import { canonicalJson, parseSignedBody, sha256Hex } from '@xinu/proto/signing';
-import { type Reader, epochOf, meta } from '../engine/rows.ts';
+import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
 import type { AuditSink, Clock } from '../ports.ts';
@@ -19,10 +19,19 @@ import { settleCards } from './proposal-cards.ts';
 import { type RulesFile, settleEntries } from './file-state.ts';
 import type { LedgerPort } from '../gateway/ports.ts';
 import { proposalRecord } from '../gateway/records.ts';
-import { checkSigned } from './keys.ts';
+import { closeRule } from './closed.ts';
+import { policyVersion } from './earlier.ts';
+import { checkSigned, requireHost } from './keys.ts';
+import { loosenedBy } from './loosens.ts';
 import { checkMinted, putGrant } from './minting.ts';
 import { type ChangeRule, applierOf, changeRulesOf } from './registries.ts';
-import { HOST_APPROVAL, type KeptSignature, endedRights, hostMayApprove } from './signed-items.ts';
+import {
+  HOST_APPROVAL,
+  type KeptSignature,
+  endedRights,
+  hostMayApprove,
+  noteSigned,
+} from './signed-items.ts';
 import {
   type SettingItem,
   folderDiff,
@@ -35,6 +44,7 @@ import {
   wholeEntry,
 } from './staging.ts';
 import type { AutomationDigests, Grants, OwnerBodyOf } from './types.ts';
+import { liftDenial } from './untold.ts';
 import {
   type Asked,
   type FileChange,
@@ -49,6 +59,9 @@ import {
 } from './waiting.ts';
 
 const KEEP_MS = 7 * 24 * 60 * 60_000;
+/** By how much more than the last one Xinu Host lets a version go up, and the last that it takes (`PolicyRules.swift`). */
+const VERSION_LEAP = 2 ** 20;
+const TOP_VERSION = 2 ** 40;
 
 export interface ChangeParts {
   clock: Clock;
@@ -59,8 +72,6 @@ export interface ChangeParts {
   bots: Bots;
   grants: () => Grants;
 }
-
-export const policyVersion = (r: Reader): number => Number(meta(r, 'policy_version') ?? 0);
 
 /** Changes of the policy (rules 20, 28, 33 and 34). Nothing is in force before the owner has signed exactly that. */
 export class PolicyChanges {
@@ -234,16 +245,17 @@ export class PolicyChanges {
   }
 
   /**
-   * Puts a change in force. `body` is what the gateway has checked, `signed` the bytes that are kept, and `grants` the
-   * signed body of every new grant that an edited file asks for.
+   * Puts a change in force, and gives the names of its rules. `body` is what the gateway has checked, `signed` the bytes
+   * that are kept, and `grants` the signed body of every new grant that an edited file asks for.
    */
   confirm(
     t: Tx,
     body: OwnerBodyOf<'policy'>,
     signed: OwnerSigned,
     grants: readonly SignedAuthority[] = [],
-  ): void {
-    checkSigned(t, signed, body);
+  ): string[] {
+    // Whether Xinu Host has to answer for it is known when the change itself is.
+    checkSigned(t, signed, body, { onlyCloses: true });
     const { row, waiting } = this.#open(t, body.pendingId);
     if (waiting.of !== 'items' && waiting.of !== 'file')
       throw new XinuError('approval_mismatch', 'this change is signed in another form');
@@ -252,6 +264,7 @@ export class PolicyChanges {
       throw new XinuError('conflict', 'the rules have changed since this was shown', {
         policyVersion: version,
       });
+    if (version >= TOP_VERSION) throw new XinuError('conflict', 'the version of the rules is out of range');
     const diff = String(row['diff']);
     const text = waiting.of === 'file' ? fileText(t, waiting) : itemsText(t, waiting);
     if (body.diffDigest !== sha256Hex(diff) || diff !== text)
@@ -260,6 +273,8 @@ export class PolicyChanges {
     checkItems(t, items);
     const automations = this.#named(t, items, body.automations ?? []);
     const lines = waiting.of === 'file' ? waiting.lines : [];
+    // What only takes away holds at once and is told later. A row that waits to be told keeps it over a kill.
+    if (grants.length > 0 || automations.length > 0 || loosenedBy(t, items).size > 0) requireHost(t);
     this.#exchange(t, lines, grants, body.deviceId);
     if (waiting.of === 'file') settleEntries(t, waiting.file, lines, this.#o.clock.now());
 
@@ -286,6 +301,7 @@ export class PolicyChanges {
         ...(automations.length === 0 ? {} : { automations: automations.map((a) => `${a.bot}/${a.slug}`) }),
       },
     });
+    return items.map(({ kind, key }) => `${kind} ${key}`);
   }
 
   /** Of the ledger (L34): approving at the host was switched off after this copy of the database was made. */
@@ -342,6 +358,7 @@ export class PolicyChanges {
 
   /** A folder is signed by its path, so that the helper can check the same body. */
   confirmFolder(t: Tx, body: OwnerBodyOf<'folder'>, signed: OwnerSigned): void {
+    requireHost(t);
     checkSigned(t, signed, body);
     const row = t
       .prepare("SELECT id FROM proposals WHERE kind = 'rule' AND state = 'open' AND target = ?")
@@ -436,20 +453,43 @@ export class PolicyChanges {
   #apply(t: Tx, item: SettingItem, deviceId: string, signed: KeptSignature | null): void {
     const { kind, key, value } = item;
     if (kind === 'denial') {
-      t.prepare('DELETE FROM denials WHERE id = ?').run([key]);
+      if (signed !== null) liftDenial(t, key, signed);
       return;
     }
-    t.prepare("DELETE FROM policy_items WHERE kind = ? AND key = ? AND state = 'in_force'").run([kind, key]);
-    if (value !== null)
+    let kept = signed;
+    if (signed === null) closeRule(t, kind, key);
+    else {
+      kept = noteSigned(t, item, signed);
+      // Of what waited to be told this takes the place, but for a removal without a signature, which comes before it.
+      t.prepare(
+        `DELETE FROM policy_items WHERE kind = ? AND key = ? AND (state = 'in_force' OR signature IS NOT NULL)`,
+      ).run([kind, key]);
+    }
+    // What was signed away waits as `pending` until Xinu Host has heard of it, so that a crash does not lose that.
+    if (value !== null || signed !== null)
       t.prepare(
         `INSERT INTO policy_items (id, kind, key, value, state, confirmed_by, signature, created_at)
-         VALUES (?, ?, ?, ?, 'in_force', ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run([
-        ...[`${this.#o.newId('prp')}`, kind, key, JSON.stringify(value), deviceId],
-        signed === null ? null : JSON.stringify(signed),
+        ...[`${this.#o.newId('prp')}`, kind, key, JSON.stringify(value)],
+        ...[value === null ? 'pending' : 'in_force', deviceId],
+        kept === null ? null : JSON.stringify(kept),
         this.#o.clock.now(),
       ]);
     applierOf(kind, key)?.fn(t, { ...item });
+  }
+
+  /**
+   * Xinu Host has seen a later version than this database, which is an old copy then. What the owner signs next has to
+   * come after everything that was signed before, so the count goes on from there. Also when the count here lies so far
+   * ahead that nobody can have reached it: Xinu Host would take no version from there.
+   */
+  goOnFrom(t: Tx, version: number): void {
+    const now = policyVersion(t);
+    if (now >= version && now <= version + VERSION_LEAP / 2) return;
+    this.#bump(t, version);
+    for (const { id, w } of this.#waitingRows(t))
+      if ('policyVersion' in w) this.#settle(t, id, 'lapsed', null);
   }
 
   #bump(t: Tx, version: number): void {
