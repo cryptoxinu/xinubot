@@ -27,13 +27,15 @@ final class HostModel {
   var fault: String? { didSet { if let fault { tell(fault) } } }
 
   @ObservationIgnored let core: HostCore
+  @ObservationIgnored private let watch: DaemonWatch
   /// The namespaces that this build can do something with.
   @ObservationIgnored let available: Set<String>
   @ObservationIgnored var tell: (String) -> Void = { _ in }
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, available: Set<String> = []) {
+  init(core: HostCore, watch: DaemonWatch, available: Set<String> = []) {
     self.core = core
+    self.watch = watch
     self.available = available
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete
@@ -43,6 +45,7 @@ final class HostModel {
   func run() async {
     async let _: Void = core.monitor.run()
     async let _: Void = poll()
+    async let _: Void = watch.run()
     await core.begin()
     for await _ in await core.supervisor.conditions() { await refresh() }
   }

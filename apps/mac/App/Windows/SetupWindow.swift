@@ -48,7 +48,7 @@ struct SetupWindow: View {
       Button("Open Login Items…") { SMAppService.openSystemSettingsLoginItems() }
     case "address" where takesName:
       LabeledContent("Name of this Mac") {
-        TextField("Name of this Mac", text: $name, prompt: Text("mac.example.net"))
+        TextField("Name of this Mac", text: $name, prompt: Text("mac.example.net:47615"))
           .labelsHidden()
           .onSubmit(remember)
         Button("Use", action: remember).disabled(!HostAddress.isName(name))

@@ -12,6 +12,8 @@ public protocol MacFacts: Sendable {
   func macosBuild() -> String
   func loadPerCore() -> Double
   func freeDiskBytes() -> Int
+  /// Nil when the Mac did not say.
+  func memory() -> HostMemory?
 }
 
 public struct ThisMac: MacFacts {
@@ -64,6 +66,32 @@ public struct ThisMac: MacFacts {
     let key = URLResourceKey.volumeAvailableCapacityForImportantUsageKey
     let values = try? dataFolder.resourceValues(forKeys: [key])
     return Int(clamping: values?.volumeAvailableCapacityForImportantUsage ?? 0)
+  }
+
+  public func memory() -> HostMemory? {
+    var facts = vm_statistics64()
+    var count = mach_msg_type_number_t(
+      MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+    let host = mach_host_self()
+    defer { mach_port_deallocate(mach_task_self_, host) }
+    let answer = withUnsafeMutablePointer(to: &facts) { pointer in
+      pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+        host_statistics64(host, HOST_VM_INFO64, $0, &count)
+      }
+    }
+    var pressure: Int32 = 0
+    var size = MemoryLayout<Int32>.size
+    guard answer == KERN_SUCCESS,
+      sysctlbyname("kern.memorystatus_vm_pressure_level", &pressure, &size, nil, 0) == 0
+    else { return nil }
+    let page = Int(getpagesize())
+    // The file cache is given back at once when others need it. What was read ahead is in both counts, so it is taken off.
+    let free =
+      Int(facts.free_count) - Int(facts.speculative_count) + Int(facts.external_page_count)
+      + Int(facts.purgeable_count)
+    return HostMemory(
+      freeBytes: max(0, free) * page,
+      pressure: Int(pressure), swappedOutBytes: Int(clamping: facts.swapouts) * page)
   }
 }
 

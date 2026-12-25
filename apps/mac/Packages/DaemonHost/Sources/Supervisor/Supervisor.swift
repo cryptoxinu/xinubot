@@ -149,6 +149,19 @@ public actor Supervisor {
     condition = .stopped
   }
 
+  /// The process of the daemon that runs now.
+  public var pid: Int32? { daemon?.pid }
+
+  /// Ends a daemon that runs and does not work, in the order of a Stop. What starts the next one is what starts it after a
+  /// fall. Nothing happens when another one runs by now.
+  public func replace(_ pid: Int32) async {
+    guard let daemon, daemon.pid == pid, !isEnding else { return }
+    let parts = parts
+    let asked = Task { await parts.askToEnd() }
+    await end(daemon, patience: Self.orderly)
+    asked.cancel()
+  }
+
   private func supervise() async {
     while !isEnding && !Task.isCancelled && !parts.run.isStopped {
       condition = .starting

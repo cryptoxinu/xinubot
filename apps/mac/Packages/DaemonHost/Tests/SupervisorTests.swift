@@ -241,6 +241,29 @@ private final class Bench: Sendable {
     #expect(b.launcher.last.signals.contains(SIGKILL))
   }
 
+  /// `watch.replace`: the order of a Stop, and then the start that follows a fall.
+  @Test func aDaemonThatIsReplacedEndsInOrderAndTheNextOneStarts() async throws {
+    let b = try Bench(obeys: [SIGKILL], askToEnd: { _ in })
+    let (clock, launcher) = (b.clock, b.launcher)
+    await b.supervisor.start()
+    await b.reaches(.greeted)
+    let pid = try #require(await b.supervisor.pid)
+    // Another one than was meant is left alone.
+    await b.supervisor.replace(pid + 1)
+    #expect(launcher.last.signals.isEmpty)
+    let work = Task { await b.supervisor.replace(pid) }
+    await until { clock.waits(10) }
+    clock.advance(10)
+    await until { launcher.last.signals == [SIGTERM] && clock.waits(3) }
+    clock.advance(3)
+    await work.value
+    await until { clock.waits(1) }
+    clock.advance(1)
+    await until { launcher.count == 2 }
+    launcher.last.end(DaemonExit(code: 0))
+    await b.supervisor.stop()
+  }
+
   @Test func aDaemonWithoutItsChannelIsEnded() async throws {
     let b = try Bench()
     let clock = b.clock

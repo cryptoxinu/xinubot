@@ -88,7 +88,12 @@ struct Assembly {
           StartGate.isDaemonOurs(
             path: path(bundle.bundleURL), files: files, config: config, code: code)
         }, notices: notices, labels: [config.agentLabel], link: link))
-    model = HostModel(core: core, available: Set(handlers.keys))
+    let watch = DaemonWatch(
+      .init(
+        core: core, bell: AlarmBell(state: state, secrets: secrets, clock: clock),
+        notes: WatchNotes(logs: data.appending(path: "logs"), commands: commands),
+        ports: OpenPorts(run: run, commands: commands), notices: notices, clock: clock))
+    model = HostModel(core: core, watch: watch, available: Set(handlers.keys))
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
       client: HostConfig.clientPath(beside: bundle.bundlePath),
