@@ -397,6 +397,52 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
       await !isLet("/usr/bin/touch", lab.blobs.appending(path: "new").path(percentEncoded: false)))
   }
 
+  /// Asks the system about this very process, as a picture that took our program over would, and says what it got.
+  private static let look = #"""
+    sub ask { my ($n, @name) = @_; my $room = $name[2] ? 65536 : 4000000;
+      my ($text, $size) = ("\0" x $room, pack("Q", $room));
+      return syscall(202, pack("i*", @name), $n, $text, $size, 0, 0) == 0 && unpack("Q", $size) > 0 }
+    sub info { my ($pid, $flavor) = @_; my $text = "\0" x 4096;
+      return syscall(336, 2, $pid, $flavor, 0, $text, 4096) >= 0 }
+    my $pid = $ARGV[0] + 0;
+    print "own\n" if ask(3, 1, 49, $$);
+    print "same group\n" if getpgrp($pid) == getpgrp(0);
+    print "arguments\n" if ask(3, 1, 49, $pid);
+    print "old arguments\n" if ask(3, 1, 38, $pid);
+    print "entry\n" if ask(4, 1, 14, 1, $pid);
+    print "list\n" if ask(3, 1, 14, 0);
+    print "path\n" if info($pid, 11);
+    print "usage\n" if info($pid, 4);
+    """#
+
+  @Test("a program that a picture took over reads nothing of other programs, also in their group")
+  func otherProcesses() async throws {
+    // `/usr/bin/perl` only starts the one with its number, and no other program may be started.
+    let perl = try #require(
+      try FileManager.default.contentsOfDirectory(atPath: "/usr/bin")
+        .first { $0.wholeMatch(of: /perl5\.\d+/) != nil }
+        .map { "/usr/bin/\($0)" })
+    let me = String(ProcessInfo.processInfo.processIdentifier)
+    func looks(_ rules: [String]) async throws -> [String] {
+      let command = rules + [perl, "-e", Self.look, me]
+      let ended = await RunningCommand(command[0], Array(command[1...]), grace: 0)
+        .result(patience: 20)
+      return String(decoding: try #require(ended).output, as: UTF8.self)
+        .split(separator: "\n").map(String.init)
+    }
+    let all = ["own", "same group", "arguments", "old arguments", "entry", "list", "path", "usage"]
+    let outside = try await looks([])
+    #expect(outside == all, "the look itself has to work")
+    let rules = ["/usr/bin/sandbox-exec", "-p", MediaTool.sandbox, "-D", "TOOL=\(perl)"]
+    let inside = try await looks(rules)
+    #expect(inside == ["own", "same group"])
+    // Rules that spare the own group would hold only for a program with a group of its own.
+    let half = MediaTool.sandbox.replacing(
+      "(deny process-info*)", with: "(deny process-info* (target others))")
+    let spared = try await looks(["/usr/bin/sandbox-exec", "-p", half, "-D", "TOOL=\(perl)"])
+    #expect(spared.contains("arguments"), "the test would not see it")
+  }
+
   /// Notes what each step was given.
   private final class Steps: MediaSteps {
     let ran = Mutex<[(MediaStep, isFile: Bool)]>([])
