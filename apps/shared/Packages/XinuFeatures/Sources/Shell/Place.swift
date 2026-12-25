@@ -48,7 +48,10 @@ struct PhoneShell: View {
       .presentationDetents([.large]).sheetLook()
     }
     #if DEBUG
-      .task(id: roster.threads.count) { if let place = asked { go(place) } }
+      .task(id: roster.threads.count) {
+        if let place = asked { go(place) }
+        await signAtStart()
+      }
     #endif
   }
 
@@ -57,8 +60,26 @@ struct PhoneShell: View {
   }
 
   #if DEBUG
+    /// "sign.<slug>" opens the talk of the bot and the signing sheet of what waits there.
+    private func signAtStart() async {
+      if opensAtStart == "sign.rules" {
+        return await stage.perform(.sign(.owner(Samples.rules)), card: nil)
+      }
+      guard let slug = opensAtStart.flatMap(Self.signs), roster.isLoaded,
+        let card = roster.entry(slug)?.needs.first,
+        let action = stage.catalog.actions(card, CardStatus()).first(where: { $0.id == "review" })
+      else { return }
+      await stage.perform(action.effect, card: card)
+    }
+
+    private static func signs(_ name: String) -> Slug? {
+      let parts = name.split(separator: ".").map(String.init)
+      return parts.count > 1 && parts[0] == "sign" ? parts[1] : nil
+    }
+
     private var asked: Place? {
-      guard roster.isLoaded, path.isEmpty, let name = opensAtStart else { return nil }
+      guard roster.isLoaded, path.isEmpty, let asked = opensAtStart else { return nil }
+      let name = Self.signs(asked) ?? asked
       switch name {
       case "inbox": return .inbox
       case "you": return showsYou ? nil : .you
@@ -73,7 +94,8 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac" or "device".
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "you", "mac", "device",
+    /// or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules.
     @Entry public var opensAtStart: String?
   }
 #endif

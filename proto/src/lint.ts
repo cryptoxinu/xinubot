@@ -22,11 +22,13 @@ const KEYWORDS: Record<string, readonly string[]> = {
   ref: ['$ref', 'x-maxSize'],
   const: ['const'],
   union: ['oneOf'],
+  either: ['anyOf'],
   json: ['x-json', 'type', 'x-maxSize'],
   object: ['type', 'additionalProperties', 'required', 'properties', 'x-exactlyOne'],
   array: ['type', 'items', 'maxItems'],
   string: ['type', 'enum', 'pattern', 'maxLength'],
   integer: ['type', 'minimum', 'maximum'],
+  number: ['type', 'minimum', 'maximum'],
   boolean: ['type'],
 };
 
@@ -34,12 +36,13 @@ function shapeOf(n: Node): string {
   if (n.$ref !== undefined) return 'ref';
   if (n.const !== undefined) return 'const';
   if (n.oneOf !== undefined) return 'union';
+  if (n.anyOf !== undefined) return 'either';
   if (n['x-json'] !== undefined) return 'json';
   return n.type ?? 'nothing';
 }
 
 const FILE_KEYS = ['$schema', '$id', '$defs', 'x-closed', 'events', 'cards', 'routes', 'methods'];
-const ROUTE = /^(GET|POST|PUT|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
+const ROUTE = /^(GET|POST|PUT|PATCH|DELETE|WS) (\/([a-z-]+|\{[A-Za-z]+\}))+$/;
 
 /** Checks the files against the allowed subset of JSON Schema and the rules of this protocol. */
 export function lintSchema(raw: RawSchema): Problem[] {
@@ -70,6 +73,9 @@ export function lintSchema(raw: RawSchema): Problem[] {
     if (shape === 'array' && n.items === undefined) say('array-without-items', at);
     if (shape === 'string') checkString(n, at, closed);
     if (shape === 'union') checkUnion(n, at, file, closed);
+    if (shape === 'either') checkEither(n, at, file, top, closed);
+    // What is signed is canonical JSON, which has whole numbers only.
+    if (shape === 'number' && closed) say('closed-has-fraction', at);
     if (shape === 'object') checkObject(n, at, file, top, closed);
   };
 
@@ -109,6 +115,18 @@ export function lintSchema(raw: RawSchema): Problem[] {
     if (new Set(tags).size !== tags.length) say('union-tag', at);
   };
 
+  /** A reader tells the members apart by their JSON type alone. */
+  const checkEither = (n: Node, at: string, file: string, top: boolean, closed: boolean): void => {
+    const members = n.anyOf ?? [];
+    if (!top || closed) say('either-place', at);
+    for (const [i, m] of members.entries()) checkNode(m, `${at}|${i}`, file, false, closed);
+    const kinds = members.map((m) =>
+      m.$ref === undefined ? shapeOf(m) : shapeOf(schema.defs.get(refName(m.$ref))?.node ?? {}),
+    );
+    const known = kinds.every((k) => ['string', 'number', 'boolean', 'object'].includes(k));
+    if (!known || kinds.length < 2 || new Set(kinds).size !== kinds.length) say('either-members', at);
+  };
+
   const checkObject = (n: Node, at: string, file: string, top: boolean, closed: boolean): void => {
     if (!top) say('object-inline', at);
     if (n.additionalProperties !== false) say('object-open', at);
@@ -139,6 +157,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
     ...(n.$ref === undefined ? [] : [refName(n.$ref)]),
     ...(n.items === undefined ? [] : refs(n.items)),
     ...(n.oneOf ?? []).flatMap(refs),
+    ...(n.anyOf ?? []).flatMap(refs),
     ...Object.values(n.properties ?? {}).flatMap(refs),
   ];
   const uses = (name: string): string[] => {
@@ -167,6 +186,7 @@ export function lintSchema(raw: RawSchema): Problem[] {
     const free = shape === 'json' || refName(n.$ref ?? '') === 'JsonObject';
     if (free && !closed && n['x-maxSize'] === undefined) say('request-unbounded', at);
     if (n.items !== undefined) needBounds(n.items, `${at}[]`, closed);
+    for (const m of n.anyOf ?? []) needBounds(m, at, closed);
     for (const [name, p] of Object.entries(n.properties ?? {})) needBounds(p, `${at}.${name}`, closed);
     for (const name of refs(n)) {
       if (bounded.has(name) || name === 'JsonObject' || !schema.defs.has(name)) continue;
@@ -241,10 +261,10 @@ function checkRoute(
 
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
-  ...['resolve', 'release', 'device'],
+  ...['resolve', 'release', 'device', 'house_remove', 'house_no_heat'],
 ] as const;
 
-const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag'];
+const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];
 const SQL_NAME = /^[a-z][a-z0-9_]*$/;
 
 export function lintStore(store: StoreSchema): Problem[] {
@@ -272,8 +292,10 @@ export function lintStore(store: StoreSchema): Problem[] {
     }
   }
   for (const [name, f] of Object.entries(store.fts)) {
-    const source = store.tables[f.source];
-    if (source === undefined || f.columns.some((c) => !(c in source.columns))) say('fts-source', name);
+    const sources = [f.source].flat().map((s) => store.tables[s]);
+    const lacks = (s: (typeof sources)[number]): boolean =>
+      s === undefined || (!Array.isArray(f.source) && f.columns.some((c) => !(c in s.columns)));
+    if (sources.some(lacks)) say('fts-source', name);
   }
   for (const [path, p] of Object.entries(store.paths)) {
     if (!['content', 'metadata', 'by_column'].includes(p.mark)) say('mark-missing', path);

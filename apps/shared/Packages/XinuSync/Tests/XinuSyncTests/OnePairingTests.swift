@@ -27,7 +27,7 @@ import XinuStore
       try await workspace.store.thread(thread, limit: 1).thread != nil
     }
     await mac.turn { $0.unreachable = .hostSilent }
-    let file = try workspace.attach(
+    let file = try await workspace.attach(
       Data("canary file".utf8), name: "c.txt", mediaType: "text/plain")
     try await workspace.send([.attachment(file)], in: thread)
     try await workspace.say("canary words")
@@ -74,6 +74,8 @@ import XinuStore
     await second.resumeSync()
     try await eventually("live again") { second.link.isLive }
     await isClean(other)
+    // The app ended. Two that write to one database get in each other's way.
+    await second.close()
     let again = phone.relaunched()
     await again.client.start()
     guard case .open(let third) = again.client.phase else {
@@ -108,6 +110,45 @@ import XinuStore
     let second = try await again.pair(.first, other)
     #expect(try await second.store.outbox().isEmpty)
     await isClean(other)
+  }
+
+  /// The system's service for notices can stand still. The keys must not wait for it, and neither must the next pairing.
+  @Test func aRemovalDoesNotWaitForTheNotices() async throws {
+    defer { clean() }
+    let (vault, notifier) = (SoftwareVault(), SilentNotifier())
+    let keys = KeyRef(with: mac.publicKey)
+    _ = vault.makeDeviceKey(keys)
+    let identities = MemoryIdentityStore(
+      Identity(
+        host: mac.host, daemonPub: mac.publicKey, deviceId: "dev_1", epoch: 1, keys: keys))
+    let client = Client(
+      platform: Platform(
+        keys: vault, mirror: MemoryVault(), notifier: notifier, links: TestLinks(),
+        session: TestSession()),
+      identities: identities, transport: { _ in nil }, clock: QuickClock())
+    let wiping = Task { await client.wipe(revoked: true) }
+    try await eventually("the welcome") {
+      if case .unpaired = client.phase { true } else { false }
+    }
+    #expect(client.wasRevoked)
+    #expect(throws: (any Error).self) { try vault.signers(keys) }
+    // It answers after all, and then the old notices go.
+    notifier.answer()
+    await wiping.value
+    try await eventually("gone") { notifier.withdrawn == ["old"] }
+  }
+
+  /// A reminder that was set for later would still show its words on a phone that was removed.
+  @Test func aRemovalTakesWhatWasScheduled() async throws {
+    defer { clean() }
+    let phone = try await pairedWithWork()
+    phone.notifier.show(Notice(id: "shown", title: "", body: "canary"))
+    phone.notifier.schedule(
+      Notice(id: "later", title: "", body: "canary"), .at(.distantFuture))
+    await phone.client.wipe()
+    try await eventually("nothing is left") {
+      phone.notifier.delivered().isEmpty && phone.notifier.pending().isEmpty
+    }
   }
 
   @Test func aSecondCodeMeansUnpairFirst() async throws {

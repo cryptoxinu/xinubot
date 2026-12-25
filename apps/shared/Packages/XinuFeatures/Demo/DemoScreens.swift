@@ -139,7 +139,7 @@
   }
 
   extension VaultShelf {
-    fileprivate static func sample(bots: [BotLook]) -> VaultShelf {
+    fileprivate static func sample(bots: [BotFace]) -> VaultShelf {
       VaultShelf(
         groups: [
           Group(

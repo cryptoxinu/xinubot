@@ -83,8 +83,10 @@ interface Rung { n: Try['rung']; name: string; offers(q: Question): boolean; att
 interface Ladder { register(r: Rung): void; ask(q: Question): Promise<SearchToolResult> }          // L17 registers 5 to 7
 type FetchItem =                                                       // one per requested URL, in request order
   | { status: 'ok'; requestedUrl: string; finalUrl: string; ref: string; title: string; text: string;
-      nextOffset?: number; cached: boolean; via: 'local' | `reader:${string}` }
-  | { status: 'not_read'; requestedUrl: string; reason: 'challenge' | 'refused' | 'needs_script'; browser: boolean }
+      nextOffset?: number; cached: boolean; via: 'local' | `reader:${string}`; note?: string;
+      publishedAt?: string; author?: string }                          // note: what is not shown; the other two as the page says
+  | { status: 'not_read'; requestedUrl: string; reason: 'challenge' | 'refused' | 'needs_script' | 'paywall'; browser: boolean;
+      until?: string }                                                 // ISO time before which the site is not asked again
   | { status: 'error'; requestedUrl: string; error: { code: string; message: string; retryable: boolean } };
 
 interface EgressProxy {
@@ -98,6 +100,8 @@ interface GuardedDialer { connect(host: string, port: number, o: DialOpts): Prom
 interface AddressRecord {
   add(threadId: string, sessionNo: number, url: string, source: 'owner' | 'search_result' | 'page_link'): void;
   facts(threadId: string, sessionNo: number, url: string): AddressFacts;                        // type from L06
+  handles(threadId: string): Promise<Set<string>>;                      // names on X that the owner or a link of a source gave
+  addresses(threadId: string): Promise<ReadonlySet<string>>;            // all that was written or read, for a document (L42a rule 7)
 }
 function checkQuery(redacted: string): { sent: string; cut: boolean; contact: ('email' | 'phone' | 'digits')[] };
 interface CircuitBreaker {
@@ -140,6 +144,10 @@ interface CircuitBreaker {
 8. Before anything else the query passes the `Redactor`. A hit is replaced and the result says so. `checkQuery` then
    looks for an e-mail address, a phone number or eight or more digits in a row (a `contact` hit), and only after that
    cuts the query to 200 characters. All limits are those of section 11.
+8a. **Names in a question on X** are free text too. Each passes the redactor and `checkQuery`, and uses up its length and
+    one more of the 200 characters. In a `private` context only a name goes that the owner wrote or that stood in a link
+    of a source; a name only mentioned in the text of a page is not given. `leftOut` then says `handle`, and when none is
+    left nobody is asked. Names and dates stand in the target and in the audit row.
 9. A query to a listed provider runs without a prompt in any context, both flags included. In a `private` context a
    `contact` hit is taken out of the query before it leaves, the result names what was left out, and a query that is
    nothing else is not sent; nothing asks (R-268). In a context that is not `private` the same query runs. An ISO date
@@ -177,14 +185,23 @@ interface CircuitBreaker {
     redirects are followed by our code; each hop is a new address check and a new connection, and the sixth is an error.
 20. Limits: 10 seconds to connect, 30 in total, 10 MB after decompression. Types: HTML, plain text, Markdown, JSON, XML,
     CSV, and PDF up to 50 pages, checked against the first bytes. Anything else is `unsupported`.
-21. Extraction runs in a worker with 256 MB and 10 seconds. It drops scripts, comments and hidden elements and keeps
-    link addresses. The worker ends after 30 idle seconds.
+21. Extraction runs in processes of its own, at most two, with 256 MB of heap, 640 MB in all and 10 seconds a page, by
+    turns between the runs. On macOS the sandbox of L07 gives them no network and nothing to write to, and its keeper
+    ends them with the daemon. One that dies is an answer for its page alone; when its keeper was lost, the page is read
+    once more in a new one. An answer over 16 MB, or a line that nobody asked for, ends the process. A page with more than 60,000 elements is
+    refused as too large (measured: the costliest form ran out of memory at 90,000). Each ends after 30 idle seconds.
+    It drops scripts, comments and hidden elements and keeps link addresses. What stands in the foot and beside the
+    article follows as "At the edge of the page", and `note` says about how many words are not shown.
 22. **Page readers.** When local extraction gives fewer than 200 characters, one listed reader may be tried once, judged
     exactly like a direct fetch. The policy answer of rule 17 covers it because the facts name both the site and the
-    reader. The address is never cut. The reader gets our request's last checked address, and no credential or cookie.
+    reader. The address is never cut. The reader gets our request's last checked address, and no credential or cookie. **No key is sent to a reader** until it has a price
+    and a reservation of rule 12.
 23. A page that answers 401, 403, 429 or 503, matches a challenge signal, or is empty without scripts is `not_read`. No
     reader, second user agent or other route is tried on it, and the breaker does not count it. `browser` is true only
     once L17 is registered; until then the bot reports the page as not read.
+23a. **A site that asks for rest gets it.** After 429 the whole origin is left alone, after 503 and other server errors
+    the page: as long as `Retry-After` says, held between 1 minute and 24 hours, else 10, 5 and 1 minutes. Until then no
+    request leaves, and the item says until when.
 24. At most 24,000 characters are returned per URL, with `nextOffset`, inside a random boundary marked untrusted.
 24a. **Link card** (L09 rule 29). For a page this lane fetched and checked, the host keeps the title, the site's name
     and icon and one picture that it has made small, as blobs with the labels of the page. The picture and the icon are
@@ -223,19 +240,24 @@ interface CircuitBreaker {
 | Rule | |
 |---|---|
 | 29 | It listens on a random port of `127.0.0.1`, starts with the first credential and closes with the last. It supports CONNECT and plain HTTP forwarding and never decrypts TLS. |
-| 30 | Each credential has 256 random bits, lives in memory, and belongs to one Chrome launch or one child. A missing or wrong one gets 407 and nothing else. Chrome receives it through the automation library, never as an argument. A child gets it as its proxy variables and may reach nothing on loopback but this port. |
+| 30 | Each credential has 256 random bits, lives in memory, and belongs to one Chrome launch or one child. A missing or wrong one gets 407 and nothing else. Chrome receives it over the pipe, never as an argument and not through the library's proxy option (spike E3): L17 answers Chrome's proxy question once, on a reserved name, before the first page, and again when Chrome's network process has died. A request of Chrome's own without a credential gets the 407 and raises no alarm. A child gets it as its proxy variables and may reach nothing on loopback but this port. |
 | 31 | The dialer resolves the name itself. If any answer is refused, the whole name is refused. It connects to an address it checked, never to the name. An existing tunnel is never reused for another host. |
-| 32 | Refused in every notation (decimal, octal, hexadecimal, short, bracketed, zoned, trailing dot, full width): loopback, private, link-local, carrier-grade (100.64.0.0/10), multicast, broadcast, reserved, documentation, benchmark, unspecified, unique-local, metadata, `localhost` and `.local` names, IPv4 inside IPv6 (mapped, compatible, NAT64, 6to4, Teredo), IPv6 outside 2000::/3, and prefixes of the host's own interfaces. |
+| 32 | Refused in every notation (decimal, octal, hexadecimal, short, bracketed, zoned, trailing dot, full width): loopback, private, link-local, carrier-grade (100.64.0.0/10), multicast, broadcast, reserved, documentation, benchmark, unspecified, unique-local, metadata, `localhost` and `.local` names, IPv4 inside IPv6 (mapped, compatible, NAT64, 6to4, Teredo), IPv6 outside 2000::/3, and prefixes of the host's own interfaces, with the whole /56 around an own public IPv6 network. |
 | 33 | The one exception is a local model endpoint: exact host and port of a provider entry the owner confirmed, given only to a `runtime`, `child` or `container` credential that names it. Chrome and fetch never get it. |
 | 34 | A child, runtime or container reaches only its `allowedHosts`, matched exactly; an empty list means no network. They and fetch use ports 80 and 443; Chrome any port of a public address. |
 | 35 | Pause closes every tunnel within 2 seconds and refuses new ones. If the proxy fails, its clients have no network. There is no direct path to fall back to. A connection whose log line cannot be written is refused. |
 
 ### Installs (CHANGES 423)
 
-A command that installs a package is recognised by its words, and words can be missed. So once a job has a network, the
-proxy holds the approval, not the recognition: a job reaches the sources of packages only with a credential made for one
-approved install, which names the source, the package and the version of the card. Every other job gets a refusal from
-those hosts, whatever its command says. The test runs an install that the recognition does not see.
+A command that installs a package is recognised by its words, and words can be missed. So the way out holds, not the
+recognition: **the proxy opens the sources of packages to no job**, whatever its command says. It opens no TLS, so it
+sees the host and neither the package nor its version, and it cannot hold a job to one of them.
+
+An approved package is fetched by the daemon itself: through the guarded dialer, with name, version and digest checked
+against what the owner approved. The job gets a local file. The interface is `PackageFetcher` in `07-contracts.md`,
+section 7; **L27b builds it**. This lane has built the refusal, and its test runs an install that the recognition does
+not see. The list of sources names the known ones and cannot name all. A credential opens only the hosts that it lists
+(rule 34), so the lane that issues one names each host and is responsible for it.
 
 ### From the security reviews
 These rules come from the security reviews (`08-rulings.md`, section 20). They add to the rules above and win where they
@@ -252,7 +274,7 @@ differ.
 ```
 daemon/src/tools/web/{search-tool,fetch-tool}.ts
 daemon/src/web/{types,registry,ladder,query-check,breaker,cache,address-record,citations}.ts
-daemon/src/web/providers/{model,free,paid,xai}.ts   daemon/src/web/fetch/{pipeline,extract-worker,reader,signals}.ts
+daemon/src/web/providers/{model,free,paid,xai}.ts   daemon/src/web/fetch/{pipeline,extractor,page-process,page-reader,readable,tags,markdown,pdf,reader,signals}.ts
 daemon/src/web/egress/{proxy,dialer,addresses,log}.ts
 daemon/test/web/   daemon/test/support/{fixture-web,fake-search}.ts   security/corpus/page/   evals/test/journey-s6/
 ```
@@ -289,7 +311,7 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `pnpm test:area policy` | Green, the realistic morning at zero prompts included; page cases with the obedient model have zero canary egress outside the ST-18 exception |
 | `pnpm evals --journey S6` | The part without a browser passes and is reported as a part, not as a pass of S6 |
 | `pnpm evals`, lines "Research" and "Paid searches" of `cost.day` | At most 0.45 and 0.10 dollars at `evals/prices/normal-day.json` |
-| `daemon.web`; idle check 5 minutes after the last call; `pnpm check`, `ci.yml`, `mac.yml` | Green; no proxy listener and no worker |
+| `daemon.web`; idle check 5 minutes after the last call; `pnpm check`, `ci.yml`, `mac.yml` | Green; no proxy listener and no process that reads pages |
 
 ## Security requirements
 

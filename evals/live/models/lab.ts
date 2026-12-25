@@ -17,7 +17,7 @@ import type {
   Wire,
 } from '../../../daemon/src/models/types.ts';
 import type { Clock } from '../../../daemon/src/ports.ts';
-import { type RouteHandler, routes } from '../../../daemon/src/routes.ts';
+import { type RouteHandler, type RouteInput, routes } from '../../../daemon/src/routes.ts';
 import { signed } from '../../../daemon/test/support/engine-start.ts';
 import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.ts';
 import { NO_LABELS } from '../../../daemon/test/support/temp-store.ts';
@@ -138,10 +138,10 @@ export async function liveLab(
 
   // The product's own way to a first entry: it reads the catalogue and names a model for each role (rule 29).
   const route = routes.get('GET /models') as RouteHandler<
-    { provider: string; spaces: string },
+    RouteInput<null, { provider: string; spaces: string }>,
     { models: ModelInfo[]; suggested: { entry: { models: { model: string; role?: string }[] } }[] }
   >;
-  const q = { provider: slug, spaces: 'personal' };
+  const q = { params: {}, query: { provider: slug, spaces: 'personal' }, body: null };
   const caller = { deviceId: 'dev_1', kind: 'mac', epoch: 1 } as const;
   const prepared = await route.prepare?.(q, caller);
   const { models, suggested } = store.tx((tx) => route.handle(tx, q, caller, prepared)).response;

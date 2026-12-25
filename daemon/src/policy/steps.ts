@@ -4,10 +4,12 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
+import { freeRule, sharedRule } from './free-list.ts';
 import { hardBlock } from './hard-blocks.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
+import { refusalFor } from './untold.ts';
 
 export type Fired = Decision['rules'][number];
 const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId });
@@ -37,13 +39,8 @@ export function blockOf(c: Case, o: { dataRoot: string; signed: boolean }): Fire
 function refusalOf(c: Case): Fired | null {
   const { a, t } = c;
   const mine = new Set([...c.subjects, exactTarget(a.target)].map((s) => canonicalJson(s as JsonObject)));
-  const rows = t
-    .prepare(
-      `SELECT id, subject FROM denials WHERE tool = ? AND operation = ? AND (bot IS NULL OR bot = ?) ORDER BY id`,
-    )
-    .all([a.tool, a.operation, a.run.bot]);
-  const hit = rows.find((r) => mine.has(canonicalJson(JSON.parse(String(r['subject'])) as JsonObject)));
-  return hit === undefined ? null : fired(2, `denial.${String(hit['id'])}`);
+  const id = refusalFor(t, { tool: a.tool, operation: a.operation, bot: a.run.bot }, mine);
+  return id === null ? null : fired(2, `denial.${id}`);
 }
 
 /** Step 3. */
@@ -113,7 +110,10 @@ export function isFromCli(r: Reader, run: Run): boolean {
   return false;
 }
 
-/** Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). */
+/**
+ * Step 5. A run that nobody attends, or that the owner did not start, asks like one in `ask` (SEC-022). What is on the
+ * free list goes in every mode that reaches this step (R-155).
+ */
 export function startOf(c: Case, fromCli: boolean): { answer: 'allow' | 'ask'; rules: Fired[] } {
   const { a, run, external } = c;
   if (fromCli) return { answer: 'ask', rules: [fired(5, 'cli_cap')] };
@@ -122,12 +122,14 @@ export function startOf(c: Case, fromCli: boolean): { answer: 'allow' | 'ask'; r
   if (!external && c.account !== null && c.account.space !== run.space && mcpServer(a.tool) === null)
     return { answer: 'ask', rules: [fired(5, 'other_space')] };
   if (!external) return { answer: 'allow', rules: [fired(5, `mode.${run.mode}`)] };
+  const free = freeRule(c);
+  if (free !== null) return { answer: 'allow', rules: [fired(5, free)] };
   if (run.mode === 'run_everything') {
     if (run.attended && run.source === 'owner')
       return { answer: 'allow', rules: [fired(5, 'mode.run_everything')] };
-    return { answer: 'ask', rules: [fired(5, 'unattended_cap')] };
+    return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'unattended_cap')] };
   }
-  return { answer: 'ask', rules: [fired(5, 'mode.ask')] };
+  return { answer: 'ask', rules: [fired(5, sharedRule(c) ?? 'mode.ask')] };
 }
 
 /**

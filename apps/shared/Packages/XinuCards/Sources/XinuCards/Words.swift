@@ -23,6 +23,9 @@ public enum Words {
     case .proposal: "Suggestion"
     case .grantRenewal: "Renewal"
     case .notice: "Notice"
+    case .modelPicker: "Model"
+    case .house: "House"
+    case .view: "Overview"
     case .unknown:
       kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"
     }
@@ -52,6 +55,13 @@ public enum Words {
         allowed: [.days, .hours, .minutes], width: isShort ? .abbreviated : .wide,
         maximumUnitCount: 1))
     return "\(time) left"
+  }
+
+  /// "4:12 left" in the last ten minutes, before that as the short form.
+  public static func countdown(until end: Date, now: Date) -> String? {
+    let left = end.timeIntervalSince(now)
+    guard left > 0, left < 10 * 60 else { return timeLeft(until: end, now: now, isShort: true) }
+    return "\(Duration.seconds(left.rounded(.down)).formatted(.time(pattern: .minuteSecond))) left"
   }
 
   /// The hour today, and the day too when it was earlier.
@@ -111,8 +121,11 @@ public enum Words {
     case WorkspaceError.cannotApprove:
       "This \(Compat.deviceWord) cannot approve. Pair it again to change that."
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
+    case WorkspaceError.askedNoLonger:
+      "This was answered or changed in the meantime. Nothing was done."
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
+    case DaemonError.refused(let body) where body.countsLater: countsLater
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
@@ -122,6 +135,9 @@ public enum Words {
     default: "That did not work. Nothing was done."
     }
   }
+
+  /// What was signed is kept. The daemon says it with the same words.
+  public static let countsLater = "This counts as soon as Xinu Host answers."
 
   public static func tooLong(_ limit: Int) -> String {
     "This is too long for one message (\(Int64(limit).formatted(.byteCount(style: .file))) at most). Send it in parts or as a file."
@@ -153,8 +169,8 @@ public enum Words {
   static func status(_ card: CardRecord, _ status: CardStatus, thisDevice: DeviceId?) -> String? {
     switch status.outbox {
     case .queued, .sending: return "Your answer is waiting to be sent"
-    case .held:
-      return "Your answer is from before you paired again. Send it again below the thread."
+    case .held where status.state == .open:
+      return "Your answer is from before you paired again, so it was not sent."
     case .accepted where status.state == .open: return "Answer sent"
     case .expired where status.state == .open:
       return "Your answer was not sent in time. Nothing was done."
@@ -178,9 +194,11 @@ public enum Words {
     }
   }
 
-  private static func done(_ card: CardRecord) -> String {
+  /// What became of a card that the owner answered. The card does not say what the answer was, and a refusal is one too,
+  /// so nothing that was asked is ever called done.
+  public static func done(_ card: CardRecord) -> String {
     switch card.body {
-    case .question: "Answered"
+    case .question, .approval, .grantRenewal, .proposal, .challenge, .signIn: "Answered"
     case .draft(let draft): draft.state == .discarded ? "Discarded" : "Done"
     default: "Done"
     }

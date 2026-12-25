@@ -9,9 +9,10 @@ import type { Clock } from '../ports.ts';
 import type { KeptSignature } from '../policy/signed-items.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { Repository } from './git/branch.ts';
-import { history, readCommit, writeCommit } from './git/commits.ts';
+import { byHand } from './git/beside.ts';
+import { commitAt, history, parentsOf, readCommit, writeCommit } from './git/commits.ts';
 import { merged } from './git/lines.ts';
-import { oidOf } from './git/objects.ts';
+import { OID, oidOf } from './git/objects.ts';
 import { blobAt, changedTree, filesUnder, treeDiff } from './git/trees.ts';
 import { showOnDisk } from './home-disk.ts';
 import {
@@ -22,8 +23,10 @@ import {
   appliedOf,
   changesOf,
   findChange,
+  addListed,
   headOf,
   lastChangeOf,
+  listed,
   logChange,
   setMeta,
 } from './home-log.ts';
@@ -36,10 +39,10 @@ import {
   requirePath,
   spaceOf,
 } from './home-paths.ts';
-import { type MadeByHand, keepChanges, madeByHand } from './kept-commits.ts';
+import { MESSAGE, type MadeByHand, keepChanges, madeByHand } from './kept-commits.ts';
 import { finishSwap, rewrite } from './rewrite.ts';
-import { packOf } from './transfer.ts';
-import { type Replaced, WorkFiles } from './work-files.ts';
+import { bundleOf } from './transfer.ts';
+import { NoPlainFile, type Replaced, WorkFiles } from './work-files.ts';
 
 export type { CommitInfo, LoggedChange } from './home-log.ts';
 export { importInto } from './transfer.ts';
@@ -70,7 +73,8 @@ export interface HomeChange {
   signed?: KeptSignature;
 }
 export type Checked = { ok: true } | { ok: false; reason: string };
-export type Check = (path: string, text: string) => Checked;
+/** `inForce`: what the file holds now, null for a new one. */
+export type Check = (path: string, text: string, inForce: string | null) => Checked;
 /** `home/` at one commit. It reads objects and never the working files. */
 export interface HomeView {
   readonly commit: string;
@@ -84,7 +88,8 @@ export interface Rewritten {
   map: { oldCommit: string; newCommit: string }[];
   removedBlobs: string[];
 }
-export type EditVersion = (path: string, blobId: string, text: string) => string | null;
+/** `byHand`: the version stands in a commit of the owner's, and not in one of ours. */
+export type EditVersion = (path: string, blobId: string, text: string, byHand: boolean) => string | null;
 
 export interface HomeRepo {
   read(path: string): Promise<string | null>;
@@ -123,6 +128,7 @@ export interface HomeRepo {
   versions(path?: string): AsyncIterable<{ path: string; blobId: string; text: string }>;
   /** `also` runs in the transaction that puts the new history in force. */
   rebuildHistory(edit: EditVersion, also?: (t: Tx, r: Rewritten) => void): Promise<Rewritten>;
+  /** With what the owner made by hand beside it, under its names. */
   exportAt(commit: string): Promise<Uint8Array>;
 }
 
@@ -133,7 +139,7 @@ declare module '../host.ts' {
 }
 
 FAULT: defineFaultPoints('home', [
-  ...['home_objects', 'home_recorded', 'home_file', 'home_aside', 'home_files', 'home_locked'],
+  ...['home_objects', 'home_recorded', 'home_files'],
   'home_branch',
   ...['rewrite_objects', 'rewrite_recorded', 'rewrite_committed', 'rewrite_files', 'rewrite_old_away'],
   ...['rewrite_new_in', 'rewrite_old_gone'],
@@ -153,6 +159,9 @@ export interface HomeParts {
 interface ByHand extends MadeByHand {
   open: Map<string, OutsideEdit | null>;
 }
+const STAGED = 'staged ';
+/** A larger file is no text that somebody wrote. */
+const MOST_READ = 2_000_000;
 const isInFolders = (path: string): boolean => HOME_FOLDERS.some((folder) => path.startsWith(`${folder}/`));
 
 /** What takes room away is always done. */
@@ -195,6 +204,11 @@ export class Home implements HomeRepo {
   /** Whether a commit is one of ours, also one from before the history was written anew. */
   readonly #isOurs = (commit: string): boolean =>
     this.#o.store().readTx((r) => findChange(r, commit) !== null);
+  /** One of ours, or one made by hand that is done with and stays as it is. */
+  #isDone(): (commit: string) => boolean {
+    const left = this.#o.store().readTx((r) => listed(r, 'home_left'));
+    return (commit) => left.has(commit) || this.#isOurs(commit);
+  }
 
   view(r: Reader): HomeView | null {
     const commit = headOf(r);
@@ -235,14 +249,17 @@ export class Home implements HomeRepo {
   onChange(fn: (t: Tx, c: HomeChange, info: CommitInfo) => void): void {
     this.#hooks.push(fn);
   }
+  #inForce(path: string): string | null {
+    return this.#o.store().readTx((r) => this.view(r)?.read(path) ?? null);
+  }
   /** Throws `invalid_argument` with the name of the field for a text that cannot stand at this path. */
-  check(path: string, text: string): void {
+  check(path: string, text: string, inForce = this.#inForce(path)): void {
     requirePath(path);
     requireLength(path, text);
     if (/\0|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text))
       throw new XinuError('invalid_argument', `${path} is no text`, { field: 'text', path });
     for (const { form, check } of this.#checks) {
-      const found = form.test(path) ? check(path, text) : { ok: true as const };
+      const found = form.test(path) ? check(path, text, inForce) : { ok: true as const };
       if (!found.ok) throw new XinuError('invalid_argument', found.reason, { field: 'text', path });
     }
   }
@@ -261,13 +278,15 @@ export class Home implements HomeRepo {
     const { objects } = this.#git;
     const head = headOf(t);
     const base = head === null ? null : readCommit(objects, head).tree;
+    // As it was given: what the redactor would take out is refused, and not lost without a word.
+    const view = head === null ? null : this.#viewAt(head);
+    for (const { path, text } of c.files) if (text !== null) this.check(path, text, view?.read(path) ?? null);
     const files = c.files.map((f) => ({ ...f, text: f.text === null ? null : t.clean(f.text) }));
     if (files.length === 0 || new Set(files.map((f) => f.path)).size < files.length)
       throw new XinuError('invalid_argument', 'a change names each of its files once');
     const blobs = new Map<string, string | null>();
     for (const { path, text } of files) {
       if (text === null) requirePath(path);
-      else this.check(path, text);
       const blob = text === null ? null : objects.write('blob', Buffer.from(text));
       if (base === null ? blob !== null : blobAt(objects, base, path) !== blob) blobs.set(path, blob);
     }
@@ -314,7 +333,7 @@ export class Home implements HomeRepo {
     const [before, after] = [applied === null ? null : treeAt(applied), treeAt(head)];
     showOnDisk(this.#work, treeDiff(git.objects, before, after), (oid) => git.objects.body(oid, 'blob'));
     FAULT: fault('home_files');
-    git.moveTo(head, after, this.#isOurs);
+    if (!git.isAtWork()) git.moveTo(head, after, this.#isDone());
     FAULT: fault('home_branch');
     store.tx((t) => setMeta(t, 'home_applied', head, this.#o.clock.now()));
   }
@@ -399,10 +418,11 @@ export class Home implements HomeRepo {
       }
     }
     const branch = this.#git.branch();
-    this.#git.keepHeads(this.#isOurs);
+    const isDone = this.#isDone();
+    this.#git.keepHeads(isDone);
     this.#byHand.clear();
     for (const [name, commit] of this.#git.kept()) {
-      const made = madeByHand(objects, commit, this.#isOurs);
+      const made = madeByHand(objects, commit, isDone);
       if (made === null) continue;
       const open: ByHand['open'] = new Map();
       for (const path of made.changes.keys()) {
@@ -470,7 +490,7 @@ export class Home implements HomeRepo {
       throw e;
     }
   }
-  /** These are kept as proposals now, so what held them may go. What is left over of a commit stays kept. */
+  /** These are kept as proposals now, so nobody has to be asked of them again. What is left over of a commit is. */
   forget(edits: readonly OutsideEdit[]): void {
     for (const [name, { base, changes, open }] of this.#byHand) {
       const isLeft = (path: string): boolean => {
@@ -479,6 +499,8 @@ export class Home implements HomeRepo {
       };
       const left = new Map([...changes].filter(([path]) => isLeft(path)));
       if (left.size === changes.size) continue;
+      // The commit itself stays, with a name of ours, whatever is asked of it from here on.
+      this.#git.putAside(name);
       this.#byHand.set(name, { base, changes: left, open });
       if (left.size === 0) this.#git.forgetKept(name);
       else keepChanges(this.#git, name, base, new Map([...left].map(([path, { after }]) => [path, after])));
@@ -489,15 +511,108 @@ export class Home implements HomeRepo {
       this.#held.delete(edit);
     }
   }
-  /** Puts the branch back on the commit in force. A commit made by hand stays kept until it is asked for. */
+  /** Puts the branch back on the commit in force, once git has ended what it is in the middle of. */
   takeBranch(): void {
     const head = this.#o.store().readTx(headOf);
-    if (head !== null && this.#git.branch() !== head)
-      this.#git.moveTo(head, readCommit(this.#git.objects, head).tree, this.#isOurs);
+    if (head !== null && this.#git.branch() !== head && !this.#git.isAtWork())
+      this.#git.moveTo(head, readCommit(this.#git.objects, head).tree, this.#isDone());
   }
+  /** What a file holds on the disk, null for none. Throws for what is no text. */
+  onDisk(path: string): string | null {
+    try {
+      return this.#work.oidAt(path) === null ? null : this.#work.text(path);
+    } catch (e) {
+      if (e instanceof NoPlainFile) throw new XinuError('invalid_argument', `${path} is no text`);
+      throw e;
+    }
+  }
+  /** Puts other words in the place of an edit that the last look found, unless it changed again since. */
+  reword(edit: OutsideEdit, text: string): void {
+    const held = this.#held.get(edit);
+    if (held !== undefined) this.#work.reword(held, text);
+    else if (edit.text !== null)
+      this.#work.replace(edit.path, oidOf('blob', Buffer.from(edit.text)), Buffer.from(text));
+  }
+  /** In the caller's transaction: the commits that hold these edits stay as they are, and nobody asks of them again. */
+  leave(t: Tx, edits: readonly OutsideEdit[]): void {
+    const names = [...this.#byHand].filter(([, { open }]) => edits.some((e) => open.get(e.path) === e));
+    addListed(
+      t,
+      'home_left',
+      names.map(([name]) => name),
+      this.#o.clock.now(),
+    );
+  }
+
+  /** What somebody else put into git, by a name for each: a commit that something leads to, or a file that is staged. */
+  *others(): Generator<string> {
+    const git = this.#git;
+    const done = git.done();
+    // What is left over of a commit is ours, and the commit itself is among those that are done with.
+    const kept = [...git.kept()].flatMap(([name, commit]) => (done.has(name) ? [] : [commit]));
+    const names = [...git.heads(), ...kept, ...done.values(), ...git.others().values()];
+    const seen = new Set<string>();
+    for (const name of [...names, git.before() ?? '']) {
+      try {
+        // A tag can say something of its own.
+        if (OID.test(name) && git.objects.read(name).type === 'tag') yield name;
+        const tip = commitAt(git.objects, name);
+        if (tip === null) continue;
+        for (const commit of byHand(git.objects, tip, (c) => seen.has(c) || this.#isOurs(c))) {
+          seen.add(commit);
+          yield commit;
+        }
+      } catch (e) {
+        // What git itself has lost holds nothing that could be read.
+        if (!(e instanceof XinuError)) throw e;
+      }
+    }
+    const head = this.#o.store().readTx(headOf);
+    const files = head === null ? new Map() : filesUnder(git.objects, readCommit(git.objects, head).tree);
+    for (const { path, oid } of git.staged()) if (files.get(path) !== oid) yield `${STAGED}${oid} ${path}`;
+  }
+  /**
+   * The texts that one of these brought, each with the one before it. Null when it is there no more. `ever`: also a text
+   * that was staged once.
+   */
+  broughtBy(name: string, ever = false): { path: string; text: string; before: string | null }[] | null {
+    const { objects } = this.#git;
+    const textOf = (oid: string | null): string | null => {
+      if (oid === null || !objects.has(oid)) return null;
+      const { type, body } = objects.read(oid);
+      const text = type === 'blob' && body.length <= MOST_READ ? body.toString('utf8') : null;
+      return text?.includes('\0') === true ? null : text;
+    };
+    if (name.startsWith(STAGED)) {
+      const [oid = '', path = ''] = name.slice(STAGED.length).split(/ (.*)/s);
+      const isThere = ever || this.#git.staged().some((s) => s.oid === oid && s.path === path);
+      const text = isThere ? textOf(oid) : null;
+      return text === null ? null : [{ path, text, before: this.#inForce(path) }];
+    }
+    if (!objects.has(name)) return null;
+    const { type, body } = objects.read(name);
+    if (type === 'tag') {
+      const said = body.toString('utf8');
+      return [{ path: MESSAGE, text: said.slice(said.indexOf('\n\n') + 2), before: null }];
+    }
+    const { tree, message } = readCommit(objects, name);
+    const [parent] = parentsOf(objects, name);
+    const from = parent === undefined || !objects.has(parent) ? null : readCommit(objects, parent).tree;
+    const files = [...treeDiff(objects, from, tree)].flatMap(([path, { before, after }]) => {
+      const text = textOf(after);
+      return text === null ? [] : [{ path, text, before: textOf(before) }];
+    });
+    return [{ path: MESSAGE, text: message, before: null }, ...files];
+  }
+
+  /** Whether the last look found it in a commit made by hand, so that the history has it. */
+  isInHistory(edit: OutsideEdit): boolean {
+    return [...this.#byHand.values()].some(({ open }) => open.get(edit.path) === edit);
+  }
+
   /** Puts one file back as it is in force, unless it changed again since the owner saw it. */
   putBack(path: string, seen: string | null): void {
-    const text = this.#o.store().readTx((r) => this.view(r)?.read(path) ?? null);
+    const text = this.#inForce(path);
     if (text === seen) return;
     const bytes = (x: string | null): Buffer | null => (x === null ? null : Buffer.from(x));
     const held = bytes(seen);
@@ -528,7 +643,7 @@ export class Home implements HomeRepo {
     });
   }
   exportAt(commit: string): Promise<Uint8Array> {
-    return this.#inTurn(() => packOf(this.#git.objects, commit));
+    return this.#inTurn(() => bundleOf(this.#git, commit));
   }
   #inTurn<T>(fn: () => Promise<T>): Promise<T> {
     const turn = this.#queue.then(fn);

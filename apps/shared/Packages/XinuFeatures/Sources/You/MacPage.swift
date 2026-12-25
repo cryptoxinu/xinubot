@@ -33,7 +33,7 @@ struct MacPage: View {
     }
   }
 
-  private var face: BotLook { roster.pinned.first?.face ?? .app }
+  private var face: BotFace { roster.pinned.first?.face ?? .app }
 }
 
 /// What this device may do, and how it ends.
@@ -71,6 +71,7 @@ struct SidePage<Content: View, Buttons: View>: View {
   private let content: Content
   private let buttons: Buttons
   @Environment(\.dismiss) private var dismiss
+  @Environment(\.dynamicTypeSize) private var textSize
 
   init(
     _ title: LocalizedStringKey, id: String, @ViewBuilder content: () -> Content,
@@ -85,6 +86,7 @@ struct SidePage<Content: View, Buttons: View>: View {
   var body: some View {
     ScrollView {
       content.padding(.top, Compat.isPhone ? 0 : Space.xxl).padding(.bottom, Space.xl)
+      if textSize.isAccessibilitySize { StepButtons { buttons }.padding(.bottom, Space.xl) }
     }
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
@@ -95,7 +97,9 @@ struct SidePage<Content: View, Buttons: View>: View {
       }
       .padding(.bottom, Space.tight)
     }
-    .safeAreaInset(edge: .bottom) { StepButtons { buttons } }
+    .safeAreaInset(edge: .bottom) {
+      if !textSize.isAccessibilitySize { StepButtons { buttons } }
+    }
     .background(Tint.canvas)
     .accessibilityElement(children: .contain).accessibilityIdentifier(id)
   }

@@ -12,7 +12,7 @@ public struct Maker: View {
     public var job = ""
 
     public init() {}
-    var look: BotLook { BotLook(slug: "", name: name, shape: shape, colour: colour) }
+    var look: BotFace { BotFace(slug: "", name: name, shape: shape, colour: colour) }
   }
 
   private let suggestions: [String]

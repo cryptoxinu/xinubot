@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import type { Receipt } from '@xinu/proto';
 import type { InputEvent } from '../../src/engine/module.ts';
 import { Wakes } from '../../src/engine/wakes.ts';
 import {
@@ -19,6 +20,7 @@ import {
 } from '../support/engine-start.ts';
 import { decision } from '../support/fake-gate.ts';
 import { FakeClock } from '../support/fake-clock.ts';
+import { fakeModule } from '../support/fake-start.ts';
 import { untilStopped } from '../support/scripted-worker.ts';
 import { CARD, DEVICE, typed } from '../support/temp-store.ts';
 
@@ -352,34 +354,57 @@ test('start.paused_mark', async (t) => {
 });
 
 test('stop.signals', async (t) => {
-  const x = await engineStart(t);
-  const w = await atWork(x);
-  const a = await allowed(x, w);
-  x.worker.next.push(untilStopped);
-  const other = x.say(x.thread(), 'Hello');
-  await rest();
-  // An effect that listens, as every one with a request does.
-  let listens = false;
-  const sent = w.ctx.effects.dispatch(
-    a.id,
-    (_, signal) =>
-      new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => reject(new Error('aborted')));
-        listens = true;
-      }),
-  );
-  await until('the effect is on its way', () => listens);
-  assert.equal(x.state(a.id), 'dispatched');
-  const stopped = x.e.stop();
-  assert.ok(w.ctx.signal.aborted);
-  await stopped;
-  await sent;
-  assert.equal(x.state(a.id), 'unconfirmed', 'its result was written before the end');
-  // Neither run is over: the next start goes on with them.
-  assert.deepEqual([x.run(w.run.id).state, x.run(other).state], ['running', 'running']);
-  const calls = x.worker.seen.length;
-  await x.crash();
-  assert.equal(x.worker.seen.length, calls + 2);
+  // An effect that listens, as every one with a request does. `by`: the run, or the engine for the owner's card.
+  for (const by of ['run', 'card'] as const)
+    for (const answers of [true, false])
+      await t.test(`a send of the ${by} that ${answers ? 'ends in time' : 'does not end'}`, async (t) => {
+        const x = await engineStart(t);
+        setPolicy(x, 'undo_seconds', 0);
+        const w = await atWork(x);
+        let cutAt: number | null = null;
+        let out = false;
+        const answer = Promise.withResolvers<Receipt>();
+        const listens = (signal: AbortSignal): Promise<Receipt> => {
+          signal.addEventListener('abort', () => {
+            cutAt = x.clock.now();
+            answer.reject(new Error('aborted'));
+          });
+          out = true;
+          return answer.promise;
+        };
+        let id: string;
+        if (by === 'run') {
+          id = (await allowed(x, w)).id;
+          void w.ctx.effects.dispatch(id, (_, signal) => listens(signal)).catch(() => undefined);
+        } else {
+          x.service.listens = listens;
+          id = (await draftSend(x, w.ctx)).action.id;
+          x.approve(id);
+        }
+        await until('the effect is on its way', () => out);
+        x.worker.next.push(untilStopped);
+        const other = x.say(x.thread(), 'Hello');
+        await rest();
+        assert.equal(x.state(id), 'dispatched');
+
+        const from = x.clock.now();
+        let over = false;
+        const stopped = x.e.stop().then(() => (over = true));
+        assert.ok(w.ctx.signal.aborted, 'the worker hears of it at once');
+        await x.clock.advance(1999);
+        assert.deepEqual([cutAt, over], [null, false], 'what is on its way has two seconds, as in a pause');
+        if (answers) answer.resolve({ level: 'submitted', ref: {}, at: x.clock.now() });
+        else await x.clock.advance(1);
+        await stopped;
+        // Its result was written before the end.
+        assert.deepEqual([x.state(id), cutAt], answers ? ['confirmed', null] : ['unconfirmed', from + 2000]);
+        // Neither run is over: the next start goes on with them.
+        assert.deepEqual([x.run(w.run.id).state, x.run(other).state], ['running', 'running']);
+        const calls = x.worker.seen.length;
+        x.service.listens = null;
+        await x.crash();
+        assert.equal(x.worker.seen.length, calls + 2);
+      });
 });
 
 test('wakes.one_throws', async () => {
@@ -396,4 +421,69 @@ test('wakes.one_throws', async () => {
   await clock.advance(20);
   assert.deepEqual(seen, ['two', 'three']);
   assert.deepEqual(errors, [['engine.wake', broken]]);
+});
+
+test('stop.no_new_dispatch: from the signal on nothing begins, however long another part takes to end', async (t) => {
+  const x = await engineStart(t, {
+    // It ends before the engine, as the gateway does, and a request keeps it.
+    more: [fakeModule('slow', { stop: () => new Promise(() => undefined) })],
+  });
+  const w = await atWork(x);
+  const { action } = await draftSend(x, w.ctx);
+  x.approve(action.id);
+  const other = await atWork(x);
+  const own = await allowed(x, other, { by: 'owner' });
+  await x.clock.advance((x.action(action.id).undoUntil ?? 0) - x.clock.now() - 400);
+  assert.equal(x.state(action.id), 'approved');
+
+  const stopped = x.daemon.stop();
+  // Each run hears of it with the engine: one that went on would read that Xinu Bot is paused, and say so.
+  assert.deepEqual([w.ctx.signal.aborted, other.ctx.signal.aborted], [true, true]);
+  await assert.rejects(x.send(other.ctx, own.id));
+  await x.clock.advance(1000);
+  await rest();
+  assert.deepEqual([x.state(action.id), x.service.done], ['approved', []]);
+  await x.clock.advance(9000);
+  await stopped;
+
+  await x.start();
+  await x.clock.advance(MINUTE);
+  await rest();
+  // A start sends nothing by itself (rule 32); the owner's word does, and once.
+  assert.deepEqual(
+    [x.state(action.id), x.action(action.id).undoUntil, x.service.done],
+    ['approved', undefined, []],
+  );
+  x.e.signals.sendNow(action.id);
+  await rest();
+  assert.deepEqual([x.state(action.id), x.service.done.length], ['confirmed', 1]);
+});
+
+test('wakes.clock_set: nothing waits longer than it was to wait, whichever way the time of day is put', async () => {
+  const clock = new FakeClock();
+  const wakes = new Wakes(clock, { error: () => assert.fail('nothing throws') });
+  const seen: string[] = [];
+  // What it is for is still to come by the time of day, so it looks again and waits for the rest.
+  const day = clock.now() + 24 * 3_600_000;
+  const look = (): void => {
+    seen.push('looked');
+    if (clock.now() < day) wakes.set('day', day, look);
+  };
+  wakes.set('day', day, look);
+  await clock.advance(1000);
+  clock.set(-3_600_000);
+  await clock.advance(24 * 3_600_000 - 1000);
+  assert.deepEqual(seen, ['looked']);
+  await clock.advance(3_600_000);
+  assert.deepEqual(seen, ['looked', 'looked']);
+  assert.equal(clock.waiting, 0);
+
+  seen.length = 0;
+  wakes.set('minute', clock.now() + 60_000, () => void seen.push('minute'));
+  wakes.set('week', clock.now() + 7 * 24 * 3_600_000, () => void seen.push('week'));
+  clock.set(6 * 24 * 3_600_000);
+  await clock.advance(60_000);
+  assert.deepEqual(seen, ['minute']);
+  await clock.advance(24 * 3_600_000);
+  assert.deepEqual(seen, ['minute', 'week'], 'a day is left of the week');
 });

@@ -12,7 +12,12 @@ export interface Scope {
 }
 
 export const ALL: Scope = { where: '1', params: [] };
-export const UNATTENDED: Scope = { where: 'r.attended = 0', params: [] };
+/** How the step ids of quiet work begin (`Budget.quiet`). */
+export const QUIET = 'quiet:';
+export const UNATTENDED: Scope = {
+  where: `(r.attended = 0 OR u.step_id GLOB '${QUIET}*')`,
+  params: [],
+};
 export const ofBot = (bot: string): Scope => ({ where: 'r.bot = ?', params: [bot] });
 export const ofAutomation = (bot: string, slug: string): Scope => ({
   where: 'a.bot = ? AND a.automation = ?',
@@ -25,7 +30,7 @@ export const shownTo = (deviceId: string): Scope => ({
 });
 /** A run with everything below it. */
 export const ofTree = (runId: string): Scope => ({
-  where: `r.id IN (WITH RECURSIVE below (id) AS (
+  where: `u.step_id NOT GLOB '${QUIET}*' AND r.id IN (WITH RECURSIVE below (id) AS (
       VALUES (?) UNION SELECT runs.id FROM runs JOIN below ON runs.parent_id = below.id) SELECT id FROM below)`,
   params: [runId],
 });
@@ -74,14 +79,21 @@ export function costBy(r: Reader, columns: string, s: Scope): Record<string, str
     .all([...s.params, ...times(s.period)]) as Record<string, string | number>[];
 }
 
-/** The highest number of input tokens for each byte of a request, over the requests whose tokens were counted. */
-export function ratioOf(r: Reader, provider: string, model: string): number | null {
-  const row = r
+/** How many requests, tokens and what cost, by the value of an expression; its key is null where that has none. */
+export function countBy(
+  r: Reader,
+  column: string,
+  s: Scope,
+): { key: string | null; requests: number; tokens: number; costMicro: number }[] {
+  return r
     .prepare(
-      `SELECT max(CAST(input + cached_read + cache_write AS REAL) / request_bytes) AS n FROM usage
-       WHERE provider = ? AND model = ? AND request_bytes > 0
-         AND input + cached_read + cache_write > 0`,
+      `SELECT ${column} AS key, count(*) AS requests, sum(u.cost_micro) AS cost,
+         sum(u.input + u.cached_read + u.cache_write + u.output) AS tokens
+       FROM usage u ${FROM} WHERE ${s.where}${during(s.period)} GROUP BY ${column} ORDER BY cost DESC, key`,
     )
-    .get([provider, model]);
-  return typeof row?.['n'] === 'number' ? row['n'] : null;
+    .all([...s.params, ...times(s.period)])
+    .map((x) => ({
+      key: x['key'] === null ? null : String(x['key']),
+      ...{ requests: Number(x['requests']), tokens: Number(x['tokens']), costMicro: Number(x['cost']) },
+    }));
 }

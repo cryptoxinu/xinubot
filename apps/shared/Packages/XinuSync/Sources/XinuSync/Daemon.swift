@@ -97,9 +97,10 @@ struct Daemon: Sendable {
 
   func send(
     _ method: String, _ path: String, _ body: Data = Data(), type: String = "application/json",
-    mutation: Bool = false
+    mutation: Bool = false, atMost limit: Int? = nil
   ) async throws -> Data {
-    let (request, nonce) = try signed(method, path, body, type: type, mutation: mutation)
+    var (request, nonce) = try signed(method, path, body, type: type, mutation: mutation)
+    request.largestAnswer = limit
     let answer = try await transport.send(request)
     let genuine = verifySignature(
       Wire.answer(nonce: nonce, status: answer.status, bodyDigest: sha256Hex(answer.body)),
@@ -141,9 +142,22 @@ struct Daemon: Sendable {
   }
 
   /// Opens the stream: the daemon's challenge, then this device's signature over it and the cursor.
-  func stream(epoch: Int, after: Int) async throws -> any Socket {
+  func stream(
+    epoch: Int, after: Int, speaking range: ProtocolRange = .own
+  ) async throws -> any Socket {
     let (request, nonce) = try signed("GET", "/stream", Data(), mutation: false)
     let socket = try await transport.open(request)
+    // A wait on a socket ends only when that is closed, also for a caller that was cancelled.
+    return try await withTaskCancellationHandler {
+      try await prove(socket, nonce, epoch: epoch, after: after, speaking: range)
+    } onCancel: {
+      socket.close()
+    }
+  }
+
+  private func prove(
+    _ socket: any Socket, _ nonce: String, epoch: Int, after: Int, speaking range: ProtocolRange
+  ) async throws -> any Socket {
     do {
       let frame = try JSONDecoder().decode(
         StreamChallenge.self, from: Data(try await socket.receive().utf8))
@@ -152,9 +166,9 @@ struct Daemon: Sendable {
         throw DaemonError.notVerified
       }
       let text = Wire.stream(
-        challenge: frame.challenge, epoch: epoch, after: after, protocol: .own)
+        challenge: frame.challenge, epoch: epoch, after: after, protocol: range)
       let hello = StreamHello(
-        epoch: epoch, after: after, protocol: .own, signature: try signer.sign(Data(text.utf8)))
+        epoch: epoch, after: after, protocol: range, signature: try signer.sign(Data(text.utf8)))
       try await socket.send(String(decoding: JSONEncoder().encode(hello), as: UTF8.self))
       return socket
     } catch {

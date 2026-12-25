@@ -13,11 +13,11 @@ struct Composer: View {
   let botName: String
   /// Files that fell onto the talk.
   @Binding var dropped: [URL]
+  /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
+  /// here it would depend on the very gap that is made of it.
+  let kept: CGFloat
   let openThread: (ThreadId) -> Void
   let didSend: () -> Void
-  @State private var isFocused = false
-  /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard.
-  @State private var kept: CGFloat = 0
   @State private var sent = 0
   @State private var picksPhotos = false
   @State private var picksFiles = false
@@ -48,11 +48,6 @@ struct Composer: View {
     .padding(.bottom, gap)
     .frame(maxWidth: Size.column + 2 * Space.xl)
     .frame(maxWidth: .infinity)
-    .background {
-      GeometryReader { place in
-        Color.clear.onChange(of: place.safeAreaInsets.bottom, initial: true) { kept = $1 }
-      }
-    }
     .photosPicker(
       isPresented: $picksPhotos, selection: $photos, maxSelectionCount: 10, matching: .images
     )
@@ -66,8 +61,6 @@ struct Composer: View {
       guard !urls.isEmpty else { return }
       dropped = []
       urls.forEach(take)
-    }
-    .onChange(of: desk?.writes, initial: true) { _, writes in if writes != nil { isFocused = true }
     }
     .onChange(of: photos) { _, items in
       guard !items.isEmpty else { return }
@@ -101,20 +94,20 @@ struct Composer: View {
       if !model.attachments.isEmpty { files }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
-          text: $model.text, isFocused: $isFocused, label: String(localized: "Ask \(botName)"),
-          maxLines: Size.fieldLines, onChange: model.edited, onSubmit: send,
+          text: $model.text, label: String(localized: "Ask \(botName)"),
+          maxLines: Size.fieldLines, focus: desk?.writes, onChange: model.edited, onSubmit: send,
           onFiles: { $0.forEach(take) }
         )
         .disabled(desk?.isSigning == true)
         .overlay(alignment: .topLeading) {
           if model.text.isEmpty {
-            Text("Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
-              .allowsHitTesting(false).accessibilityHidden(true).lineLimit(1)
+            Text(exactly: "Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
+              .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
         }
         .padding(.vertical, Compat.isPhone ? Space.ten : Space.s)
         .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
-        action
+        actions
       }
     }
     .padding(.leading, Compat.isPhone ? Corner.menu : Space.card)
@@ -122,29 +115,31 @@ struct Composer: View {
     .floating(.field)
   }
 
-  @ViewBuilder private var action: some View {
-    if model.canStop, !model.canSend {
-      button(.stop, "Stop", id: "composer.stop") { Task { await model.stop() } }
-        .disabled(model.isStopping)
+  /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
+  private var actions: some View {
+    // The circles are smaller than what a finger hits, and that must not touch either.
+    HStack(spacing: Size.field - Size.fieldButton + Space.m) {
+      if model.canStop {
+        button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
+          Task { await model.stop() }
+        }
         .keyboardShortcut(".", modifiers: .command).help("Stop")
-    } else if model.canSend || !Compat.isPhone {
-      button(.send, "Send", id: "composer.send", act: send)
-        .disabled(!model.canSend)
-    } else {
-      // The keyboard brings the dictation of the system, so this opens it.
-      button(.dictate, "Dictate", id: "composer.dictate") { isFocused = true }
+      }
+      if model.offersSend {
+        button(.send, "Send", id: "composer.send", isReady: model.canSend, act: send)
+      }
     }
+    .padding(.bottom, (Size.field - Size.fieldButton) / 2)
   }
 
   private func button(
-    _ kind: ComposerButton.Act, _ name: LocalizedStringKey, id: String, act: @escaping () -> Void
+    _ kind: ComposerButton.Act, _ name: LocalizedStringKey, id: String, isReady: Bool = true,
+    act: @escaping () -> Void
   ) -> some View {
-    Button(action: act) {
-      ComposerButton(kind, isReady: kind != .send || model.canSend).accessibilityLabel(name)
-    }
-    .buttonStyle(.plain)
-    .padding(.bottom, (Size.field - Size.fieldButton) / 2)
-    .accessibilityIdentifier(id)
+    Button(action: act) { ComposerButton(kind, isReady: isReady).accessibilityLabel(name) }
+      .buttonStyle(.plain)
+      .disabled(!isReady)
+      .accessibilityIdentifier(id)
   }
 
   private var files: some View {
@@ -185,10 +180,10 @@ struct Composer: View {
   private func offer(_ other: UnsentText) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
       Text("You also wrote this on another device").font(Letters.small).foregroundStyle(Tint.text2)
-      Text(other.text).font(Letters.second).lineLimit(3)
+      Text(Composition.offered(other)).font(Letters.second).lineLimit(3)
       HStack(spacing: Space.s) {
-        QuietButton("Use this", .line, id: "composer.other.use") { model.settle(useOther: true) }
-        QuietButton("Keep mine", .line, id: "composer.other.keep") {
+        WordButton("Use this", .ink, id: "composer.other.use") { model.settle(useOther: true) }
+        WordButton("Keep mine", id: "composer.other.keep") {
           model.settle(useOther: false)
         }
       }
@@ -213,27 +208,13 @@ struct Composer: View {
       return
     }
     let type = item.supportedContentTypes.first ?? .jpeg
-    model.attach(
+    await model.attach(
       data, name: "Photo.\(type.preferredFilenameExtension ?? "jpg")",
       mediaType: type.preferredMIMEType ?? "image/jpeg")
   }
 
   private func take(_ url: URL) {
-    let isScoped = url.startAccessingSecurityScopedResource()
-    defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-    // The size is asked first, so that a huge file is never read.
-    let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
-    guard size <= Workspace.largestFile else {
-      model.problem = Words.problem(WorkspaceError.tooLarge)
-      return
-    }
-    guard let data = try? Data(contentsOf: url) else {
-      model.problem = "This file cannot be read."
-      return
-    }
-    let type = UTType(filenameExtension: url.pathExtension)
-    model.attach(
-      data, name: url.lastPathComponent,
-      mediaType: type?.preferredMIMEType ?? "application/octet-stream")
+    let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+    Task { await model.attach(contentsOf: url, mediaType: type ?? "application/octet-stream") }
   }
 }

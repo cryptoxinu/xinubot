@@ -68,7 +68,7 @@ public struct RoundLabel: View {
 
 /// The button in the field of the composer.
 public struct ComposerButton: View {
-  public enum Act: Sendable { case dictate, send, stop }
+  public enum Act: Sendable { case send, stop }
 
   private let act: Act
   private let isReady: Bool
@@ -79,12 +79,10 @@ public struct ComposerButton: View {
   }
 
   public var body: some View {
-    let isQuiet = act == .dictate || !isReady
-    Circle().fill(isQuiet ? Tint.fill : Tint.ink)
+    Circle().fill(isReady ? Tint.ink : Tint.fill)
       .overlay {
         Group {
           switch act {
-          case .dictate: Image(systemName: "mic").font(Letters.small.medium)
           case .send: Image(systemName: "arrow.up").font(Letters.fieldSymbol.semibold)
           case .stop:
             RoundedRectangle(cornerRadius: Self.squareCorner)
@@ -92,7 +90,7 @@ public struct ComposerButton: View {
           }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        .foregroundStyle(isQuiet ? Tint.ink : Tint.onInk)
+        .foregroundStyle(isReady ? Tint.onInk : Tint.ink)
       }
       .frame(width: Size.fieldButton, height: Size.fieldButton)
       .frame(width: Size.field, height: Size.field).contentShape(.circle)

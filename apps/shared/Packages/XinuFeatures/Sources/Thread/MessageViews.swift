@@ -11,16 +11,21 @@ struct OwnerBubble: View {
   let blocks: [MessageBlock]
   let stage: Stage
   var isWaiting = false
+  /// Nothing stands below it then. The eye sees it in the pale bubble, and a listener hears it.
+  var isSending = false
 
   var body: some View {
     TalkSide(isOwner: true) {
       VStack(alignment: .trailing, spacing: Space.sender) {
         ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-          switch block {
-          case .text(let text): Bubble(text.text, from: .owner)
-          case .attachment(let file): AttachmentView(file: file, stage: stage)
-          default: EmptyView()
+          Group {
+            switch block {
+            case .text(let text): Bubble(text.text, from: .owner)
+            case .attachment(let file): AttachmentView(file: file, stage: stage)
+            default: EmptyView()
+            }
           }
+          .accessibilityValue(isSending ? Text("Sending") : Text(verbatim: ""))
         }
       }
     }
@@ -34,21 +39,24 @@ struct AttachmentView: View {
   let stage: Stage
   @State private var image: Image?
 
+  private var shown: ShownFile { ShownFile(file) }
+
   var body: some View {
     Group {
-      if let image {
+      if let image, !shown.isLost {
         image.resizable().scaledToFit().frame(maxHeight: Size.picture)
           .clipped(to: .bubble)
           .accessibilityLabel(Text("Picture: \(file.name)"))
       } else {
-        FileView(file: ShownFile(file), stage: stage)
+        FileView(file: shown, stage: stage, hasPage: !shown.isPicture)
       }
     }
-    .task(id: file.blob) {
-      guard ShownFile(file).isPicture, image == nil,
-        let data = try? await stage.host.blob(file.blob)
+    // It comes only over a verified link, so it is asked for again when there is one.
+    .task(id: "\(file.blob) \(stage.host.link.isLive) \(shown.isLost)") {
+      guard shown.isPicture, !shown.isLost, image == nil,
+        let data = try? await stage.host.unaskedBlob(file.blob)
       else { return }
-      image = Compat.image(data)
+      image = await Compat.picture(data, longest: Int(Size.column) * 3)
     }
   }
 }
@@ -65,7 +73,7 @@ struct BotWords: View {
 /// The words that are being written. Nothing but this view follows them.
 struct LiveWords: View {
   let live: LiveText
-  let bot: BotLook
+  let bot: BotFace
 
   var body: some View {
     BotWords(text: live.shown)
@@ -140,12 +148,15 @@ struct WaitingMessage: View {
 
   var body: some View {
     VStack(alignment: .trailing, spacing: Space.tight) {
-      OwnerBubble(blocks: item.blocks, stage: stage, isWaiting: item.state != .accepted)
-        .contextMenu {
-          Button("Copy", systemImage: "doc.on.doc") {
-            Compat.copy(MarkedText.words(of: item.blocks))
-          }
+      OwnerBubble(
+        blocks: item.blocks, stage: stage, isWaiting: isWaiting,
+        isSending: isWaiting && words == nil
+      )
+      .contextMenu {
+        Button("Copy", systemImage: "doc.on.doc") {
+          Compat.copy(MarkedText.words(of: item.blocks))
         }
+      }
       if let words {
         FootLine(Text(verbatim: words), isDanger: isStuck, id: "message.state") {
           if isStuck {
@@ -170,6 +181,8 @@ struct WaitingMessage: View {
     Task { do { try await work() } catch { stage.problem = Words.problem(error) } }
   }
 
+  private var isWaiting: Bool { item.state != .accepted }
+
   private var isStuck: Bool { [.expired, .refused, .held].contains(item.state) }
 
   /// Nothing while it is on its way: the pale bubble says that.
@@ -187,7 +200,7 @@ struct WaitingMessage: View {
 
 /// What the bot is doing now, where its answer will appear. It is drawn only while the link is live.
 struct WorkingLine: View {
-  let bot: BotLook
+  let bot: BotFace
   let run: RunStatus
 
   var body: some View {

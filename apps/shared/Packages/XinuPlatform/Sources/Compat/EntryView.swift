@@ -17,9 +17,10 @@ public struct TextChange: Equatable, Sendable {
 /// A growing text field that tells typed text from pasted text. SwiftUI's own field reports only the result.
 public struct EntryView {
   @Binding var text: String
-  @Binding var isFocused: Bool
   let label: String
   let maxLines: Int
+  /// On the Mac each new number asks for the keyboard. On a phone a finger does.
+  let focus: Int?
   let onChange: (TextChange) -> Void
   /// Return on a hardware keyboard. Shift and Return make a new line.
   let onSubmit: () -> Void
@@ -27,17 +28,27 @@ public struct EntryView {
   let onFiles: ([URL]) -> Void
 
   public init(
-    text: Binding<String>, isFocused: Binding<Bool>, label: String, maxLines: Int = 8,
+    text: Binding<String>, label: String, maxLines: Int = 8, focus: Int? = nil,
     onChange: @escaping (TextChange) -> Void, onSubmit: @escaping () -> Void,
     onFiles: @escaping ([URL]) -> Void = { _ in }
   ) {
     _text = text
-    _isFocused = isFocused
     self.label = label
     self.maxLines = maxLines
+    self.focus = focus
     self.onChange = onChange
     self.onSubmit = onSubmit
     self.onFiles = onFiles
+  }
+}
+
+extension EntryView.Coordinator {
+  /// Before SwiftUI takes the new text, it finishes what was waiting to be drawn, and that still has the old one. The
+  /// field would put it over the key that was just typed.
+  fileprivate func tell(_ text: String) {
+    isTelling = true
+    defer { isTelling = false }
+    parent.text = text
   }
 }
 
@@ -66,12 +77,8 @@ public struct EntryView {
 
     public func updateUIView(_ view: EntryTextView, context: Context) {
       context.coordinator.parent = self
+      guard !context.coordinator.isTelling else { return }
       if view.text != text, view.markedTextRange == nil { view.text = text }
-      if isFocused, !view.isFirstResponder, view.window != nil {
-        view.becomeFirstResponder()
-      } else if !isFocused, view.isFirstResponder {
-        view.resignFirstResponder()
-      }
     }
 
     public func sizeThatFits(
@@ -91,6 +98,7 @@ public struct EntryView {
     @MainActor
     public final class Coordinator: NSObject, UITextViewDelegate, UITextPasteDelegate {
       var parent: EntryView
+      fileprivate var isTelling = false
       private var pasting = false
 
       init(_ parent: EntryView) { self.parent = parent }
@@ -102,15 +110,7 @@ public struct EntryView {
         return true
       }
 
-      public func textViewDidChange(_ view: UITextView) { parent.text = view.text }
-
-      public func textViewDidBeginEditing(_ view: UITextView) {
-        if !parent.isFocused { parent.isFocused = true }
-      }
-
-      public func textViewDidEndEditing(_ view: UITextView) {
-        if parent.isFocused { parent.isFocused = false }
-      }
+      public func textViewDidChange(_ view: UITextView) { tell(view.text) }
 
       /// Every paste and drop ends here, so nothing pasted can pass for typed.
       public func textPasteConfigurationSupporting(
@@ -129,7 +129,7 @@ public struct EntryView {
         view.textStorage.replaceCharacters(
           in: NSRange(location: start, length: length),
           with: NSAttributedString(string: text, attributes: view.typingAttributes))
-        parent.text = view.text
+        tell(view.text)
         let end =
           view.position(from: view.beginningOfDocument, offset: start + text.utf16.count)
           ?? view.endOfDocument
@@ -164,13 +164,7 @@ public struct EntryView {
       view.onFiles = { [weak coordinator = context.coordinator] in
         coordinator?.parent.onFiles($0)
       }
-      view.onFocus = { [weak coordinator = context.coordinator] isFocused in
-        guard let coordinator, coordinator.parent.isFocused != isFocused else { return }
-        coordinator.parent.isFocused = isFocused
-      }
-      view.wantsFocus = { [weak coordinator = context.coordinator] in
-        coordinator?.parent.isFocused == true
-      }
+      view.onWindow = { [weak coordinator = context.coordinator] in coordinator?.focus($0) }
       view.font = .systemFont(ofSize: 14)
       view.isRichText = false
       view.importsGraphics = false
@@ -193,6 +187,7 @@ public struct EntryView {
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
+      guard !context.coordinator.isTelling else { return }
       if view.string != text, !view.hasMarkedText() { view.string = text }
       let isEnabled = context.environment.isEnabled
       if view.isEditable != isEnabled {
@@ -200,9 +195,7 @@ public struct EntryView {
         view.isSelectable = isEnabled
         if !isEnabled, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
       }
-      if isFocused, isEnabled, let window = view.window, window.firstResponder !== view {
-        window.makeFirstResponder(view)
-      }
+      context.coordinator.focus(view)
     }
 
     public func sizeThatFits(
@@ -222,6 +215,8 @@ public struct EntryView {
     @MainActor
     public final class Coordinator: NSObject, NSTextViewDelegate {
       var parent: EntryView
+      fileprivate var isTelling = false
+      private var focused: Int?
 
       init(_ parent: EntryView) { self.parent = parent }
 
@@ -236,35 +231,28 @@ public struct EntryView {
 
       public func textDidChange(_ notification: Notification) {
         guard let view = notification.object as? NSTextView else { return }
-        parent.text = view.string
+        tell(view.string)
       }
 
+      /// Once for each time it is asked, and only when it can be had.
+      func focus(_ view: EntryTextView) {
+        guard let focus = parent.focus, focus != focused, view.isEditable, let window = view.window
+        else { return }
+        focused = focus
+        window.makeFirstResponder(view)
+      }
     }
   }
 
   public final class EntryTextView: NSTextView {
     var onSubmit: () -> Void = {}
     var onFiles: ([URL]) -> Void = { _ in }
-    var wantsFocus: () -> Bool = { false }
-    var onFocus: (Bool) -> Void = { _ in }
+    var onWindow: (EntryTextView) -> Void = { _ in }
     private(set) var isPasting = false
 
     public override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
-      if wantsFocus() { window?.makeFirstResponder(self) }
-    }
-
-    public override func becomeFirstResponder() -> Bool {
-      report(super.becomeFirstResponder(), true)
-    }
-    public override func resignFirstResponder() -> Bool {
-      report(super.resignFirstResponder(), false)
-    }
-
-    /// Told after the change, which may itself come out of an update of the views.
-    private func report(_ did: Bool, _ isFocused: Bool) -> Bool {
-      if did { Task { onFocus(isFocused) } }
-      return did
+      onWindow(self)
     }
 
     /// Tab leads on to the next control. A message has no use for a tab.

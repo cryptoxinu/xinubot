@@ -154,7 +154,7 @@ These are the rules every lane is judged against. They come from the failures fo
 - **Tab governor.** A tab is leased to a run. There is a cap per run (3) and a cap in total (8), counted across both
   instances. Pop-ups and new targets count against both, and one over the limit is closed. A lease ends when the run
   ends or after 5 idle minutes, and its tab closes.
-- **Life cycle.** An instance is `active` while it has leases, in `grace` for ten minutes after the last one, and then
+- **Life cycle.** An instance is `active` while it has leases, in `grace` for two minutes after its last use, and then
   `stopped`. A pinned tab keeps its lease. When memory passes a set limit the watchdog stops Chrome at once. After a
   restart all references are stale, a page is reopened only by its address, and no form is submitted again.
 - **Challenge handling.** Bot walls and CAPTCHAs are detected by page signals. The run waits in state `needs_owner`, the
@@ -259,7 +259,7 @@ before the daemon accepts a connection.
 | Runs | `runs`, `steps`, `leases` | One active run per thread. A run has a root id, parent, bot, purpose, state, deadline, budget and a lease generation. An expired worker cannot commit. |
 | Effects | `actions`, `approvals`, `drafts`, `contacts_sent` | An action has an immutable id, a content digest, a target and a state (below). An approval is bound to one digest, single use, with an expiry. A draft becomes an action only when it is prepared. |
 | Cost | `usage`, `reservations`, `prices` | Every attempt at a provider request is a row keyed by bot, run, source (`owner`, `automation`, `bot`) and automation id. Worst-case cost is reserved before dispatch. |
-| Memory | `facts`, `entities`, `chunks`, `vectors`, `chunks_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
+| Memory | `facts`, `entities`, `chunks`, `vectors`, `recall_fts`, `messages_fts`, `proposals`, `tombstones`, `memory_audit`, `style_events`, `recall_log` | Every row has an `origin` (`owner`, `agent`, `untrusted`, `imported`, `system`) and labels set by the pipeline, never by a model. No job deletes on its own judgement; only an owner's purge removes content. |
 | Channels | `telegram_messages` | Received Telegram text, kept 90 days; a row goes when the message goes at the service. Every other channel is read live. |
 | Work | `tasks`, `automations`, `occurrences`, `deliveries`, `collections`, `records`, `record_history` | An occurrence has a unique id per trigger firing, so a firing runs at most once. A delivery has a unique key, so a result is shown once. |
 | Policy | `grants`, `denials`, `policy_log`, `audit_log` | Standing grants and remembered refusals, keyed by action and subject. `audit_log` is append-only and hash-chained. |

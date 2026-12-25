@@ -76,6 +76,24 @@ public struct GroupLabel: View {
   }
 }
 
+/// Facts below each other, with a line between two of them.
+public struct Facts<Rows: View>: View {
+  private let rows: Rows
+
+  public init(@ViewBuilder rows: () -> Rows) { self.rows = rows() }
+
+  public var body: some View {
+    VStack(spacing: 0) {
+      Group(subviews: rows) { all in
+        ForEach(all) { row in
+          if row.id != all.first?.id { Hairline() }
+          row
+        }
+      }
+    }
+  }
+}
+
 /// A fact on a card or a sheet: what it is, and beside it the fact.
 public struct FactRow<Value: View>: View {
   private let label: Text
@@ -114,7 +132,8 @@ public struct AddressRow: View {
     VStack(spacing: 0) {
       Abreast(alignment: .firstTextBaseline, spacing: Space.s) {
         Text(label).foregroundStyle(Tint.text2)
-        Text(value).foregroundStyle(Tint.ink).exactly()
+        // An address is never cut, however large its letters are.
+        Text(value).foregroundStyle(Tint.ink).exactly().fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
       .font(Letters.second).padding(.vertical, Space.ten)
@@ -177,56 +196,80 @@ public struct Hairline: View {
 }
 
 /// One step of a piece of work.
-public struct StepRow: View {
-  public enum State: Sendable { case done, now, toCome, failed }
-
+public struct StepRow<More: View>: View {
+  private let state: StepState
   private let text: Text
-  private let state: State
-  private let bot: BotLook
+  private let note: Text?
+  private let bot: BotFace
+  private let more: More
   /// As tall as a line, so that the mark stands beside the first one.
   @ScaledMetric(relativeTo: .callout) private var mark = Size.mark
 
-  public init(_ text: Text, _ state: State, bot: BotLook) {
+  /// `note` says why it waits or failed. `more` stands below, as far in as the words.
+  public init(
+    _ text: Text, _ state: StepState, note: Text? = nil, bot: BotFace,
+    @ViewBuilder more: () -> More = { EmptyView() }
+  ) {
     self.text = text
     self.state = state
+    self.note = note
     self.bot = bot
+    self.more = more()
   }
 
   public var body: some View {
-    HStack(alignment: .top, spacing: Space.m) {
-      Group {
-        switch state {
-        case .done:
-          Image(systemName: "checkmark").font(Letters.check).foregroundStyle(Tint.text2)
-        case .now: Avatar(bot, state: .working, size: Size.mark)
-        case .toCome:
-          Circle().strokeBorder(Tint.faint, lineWidth: Self.ring)
-            .frame(width: Size.emptyRing, height: Size.emptyRing)
-        case .failed:
-          Image(systemName: "exclamationmark").font(Letters.wordSymbol).foregroundStyle(Tint.danger)
+    VStack(alignment: .leading, spacing: Space.tight) {
+      HStack(alignment: .top, spacing: Space.m) {
+        picture.dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+          .frame(width: mark, height: mark)
+          .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: Space.hair) {
+          text.font(state.isNow ? Letters.message.medium : Letters.message)
+            .foregroundStyle(state.isNow ? Tint.ink : Tint.text2)
+          if let note { note.font(Letters.small).foregroundStyle(Tint.text2) }
         }
-      }
-      .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-      .frame(width: mark, height: mark)
-      .accessibilityHidden(true)
-      text.font(state == .now ? Letters.step.medium : Letters.step)
-        .foregroundStyle(state == .now ? Tint.ink : Tint.text2)
         .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      .accessibilityElement(children: .combine)
+      .accessibilityValue(state.word)
+      more.padding(.leading, mark + Space.m)
     }
-    .accessibilityElement(children: .combine)
-    .accessibilityValue(Self.word(state))
   }
 
-  private static func word(_ state: State) -> LocalizedStringKey {
+  @ViewBuilder private var picture: some View {
     switch state {
+    case .done:
+      Image(systemName: "checkmark").font(Letters.caption.medium).foregroundStyle(Tint.text2)
+    case .now: Avatar(bot, state: .working, size: Size.mark)
+    case .waiting: Image(systemName: "clock").font(Letters.wordSymbol).foregroundStyle(Tint.ink)
+    case .toCome:
+      Circle().strokeBorder(Tint.faint, lineWidth: ring)
+        .frame(width: Size.emptyRing, height: Size.emptyRing)
+    case .leftOut:
+      Image(systemName: "minus").font(Letters.caption.medium).foregroundStyle(Tint.text2)
+    case .failed:
+      Image(systemName: "exclamationmark").font(Letters.wordSymbol).foregroundStyle(Tint.danger)
+    }
+  }
+}
+
+private let ring: CGFloat = 1.5
+
+public enum StepState: Sendable {
+  case done, now, waiting, toCome, leftOut, failed
+
+  fileprivate var isNow: Bool { self == .now || self == .waiting }
+
+  fileprivate var word: LocalizedStringKey {
+    switch self {
     case .done: "Done"
     case .now: "Now"
+    case .waiting: "Waiting"
     case .toCome: "To come"
+    case .leftOut: "Left out"
     case .failed: "Did not work"
     }
   }
-
-  private static let ring: CGFloat = 1.5
 }
 
 public enum PlaceMark: Sendable { case done, working, next, needsOwner }
@@ -236,11 +279,11 @@ public struct PlaceRow<End: View>: View {
   private let place: String
   private let words: Text
   private let mark: PlaceMark
-  private let bot: BotLook
+  private let bot: BotFace
   private let end: End
 
   public init(
-    _ place: String, words: Text, mark: PlaceMark, bot: BotLook,
+    _ place: String, words: Text, mark: PlaceMark, bot: BotFace,
     @ViewBuilder end: () -> End = { EmptyView() }
   ) {
     self.place = place

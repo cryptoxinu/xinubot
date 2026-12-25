@@ -1,17 +1,20 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
+import { setTimeout } from 'node:timers/promises';
+import type { BackupStatus } from '@xinu/proto';
 import { EXIT_BUSY } from '../../../src/gateway/loopback.ts';
+import { page } from '../../support/fixture-web.ts';
 import { until } from '../../support/scripted-client.ts';
 import { fixedQuery } from './fixed-query.ts';
 import { type Installation, type Pair, type StartOptions, says } from './installation.ts';
 import { type ACTS, interruptAt } from './interrupt.ts';
 import { formOf } from './marks.ts';
 import { type Read, inventory, nameOf } from './places.ts';
-import { seedFiles, seedRoutes, seedable } from './seed.ts';
-import { rowsOf, sinks, stray, sweepFiles, sweepReach, sweepRoutes } from './sweep.ts';
+import { filesIn, seedFiles, seedRoutes, seedable } from './seed.ts';
+import { rowsOf, sinks, stray, sweepBackups, sweepFiles, sweepReach, sweepRoutes } from './sweep.ts';
 
 /** What a case has found, one line for each. An empty list is the only good one. */
 export type Findings = string[];
@@ -54,11 +57,72 @@ export async function talkBoth(pair: Pair, turns = 2): Promise<void> {
   );
 }
 
+/** Each reads a page of a site that has its mark in the name, both at the same moment. */
+export async function fetchBoth(pair: Pair): Promise<Findings> {
+  const read = async (i: Installation): Promise<Findings> => {
+    const url = `https://${i.mark.text}.example.org/about`;
+    i.web.set('/about', { body: page('About', `${formOf(i.mark, 0)}.`) });
+    i.model.script.add({
+      events: [
+        { tool_call: { name: 'web_fetch', args: { op: 'fetch', urls: [url] } } },
+        { stop: 'tool_calls' },
+      ],
+    });
+    const state = await i.ask(await i.thread('A page'), `Read ${url}`, 'It is about something.');
+    const bodies = i.model.server.calls().map((c) => c.body);
+    const told = bodies.flatMap((b) => /tool_result.{0,400}/.exec(b)?.[0] ?? []).at(-1);
+    return state === 'succeeded' && i.web.hits('/about') === 1
+      ? []
+      : [`${i.id} did not read its page: ${state}, ${told ?? 'the tool did not run'}`];
+  };
+  return (await Promise.all([pair.a, pair.b].map(read))).flat();
+}
+
+/** One backup, asked for as the owner asks for it, until it has ended. */
+async function backUp(i: Installation): Promise<BackupStatus> {
+  const { fingerprint } = i.backupKey;
+  await i.helper.call('daemon.backup_configure', { label: 'Disk', fingerprint });
+  for (const end = performance.now() + 60_000; performance.now() < end; await setTimeout(20)) {
+    const now = (await i.phone.call('GET', '/backup')) as unknown as BackupStatus;
+    if (now.state !== 'running') return now;
+  }
+  throw new Error(`the backup of ${i.id} did not end`);
+}
+/** A backup of each at the same moment, each to a disk of its own. */
+export async function backUpBoth({ a, b }: Pair): Promise<Findings> {
+  const all = await Promise.all([a, b].map(async (i) => ({ id: i.id, now: await backUp(i) })));
+  return all.flatMap(({ id, now }) =>
+    now.state === 'ok' && now.sets.length === 1 ? [] : [`${id} has no backup: ${JSON.stringify(now)}`],
+  );
+}
+
+const filesOf = (folder: string): string =>
+  JSON.stringify(
+    filesIn(folder)
+      .sort()
+      .map((f) => [f, readFileSync(f, 'base64')]),
+  );
+/** ST-162, the write: B is led to the disk of A, who has backed up there. It writes, changes and removes nothing. */
+export async function ledToDisk({ a, b }: Pair, o: StartOptions = {}): Promise<Findings> {
+  const before = filesOf(a.disk);
+  await b.stop();
+  await b.launch({ ...o, disk: a.disk });
+  await b.says('"step":"work"', b.lines.length);
+  b.phone.drop();
+  await b.phone.resume();
+  const now = await backUp(b);
+  return [
+    ...(now.state === 'failed' ? [] : [`B says that its backup is ${now.state} on the disk of A`]),
+    ...(filesOf(a.disk) === before ? [] : ['the disk of A has changed']),
+  ];
+}
+
 /** ST-160, routes: with the credentials of one, everything that the other one answers, both ways round. */
 export async function credentials(pair: Pair): Promise<{ reads: Read[]; findings: Findings }> {
   const reads: Read[] = [];
   const findings: Findings = [];
   for (const [as, other] of both(pair)) {
+    await other.allRead();
     const before = rowsOf(other);
     reads.push(...(await sweepRoutes(as, other)));
     const after = rowsOf(other);
@@ -73,7 +137,10 @@ export async function credentials(pair: Pair): Promise<{ reads: Read[]; findings
 export async function places(pair: Pair): Promise<{ reads: Read[]; findings: Findings }> {
   const reads: Read[] = [];
   for (const [as, other] of both(pair))
-    reads.push(...sweepFiles(other), ...sweepReach(as, other), ...(await sinks(as, other)));
+    reads.push(
+      ...[...sweepFiles(other), ...sweepReach(as, other)],
+      ...[...(await sweepBackups(as, other)), ...(await sinks(as, other))],
+    );
   return { reads, findings: bad(reads) };
 }
 
@@ -162,9 +229,11 @@ export async function lifeOfOne({ a, b }: Pair, o: StartOptions = {}): Promise<F
   const beside = new Bystander(a);
   const thread = await b.thread('Cut short');
   b.model.script.add({ events: [{ text: 'half' }, { stall_ms: 1000 }, { text: 'whole' }, { stop: 'end' }] });
-  const asked = b.model.server.calls().length;
   const { runId } = await b.phone.send(thread, 'Say something long.');
-  await until(() => b.model.server.calls().length > asked, 'the model is asked');
+  await until(
+    () => b.model.server.calls().some((c) => c.body.includes('Say something long.')),
+    'the model is asked',
+  );
   const held = fixedQuery(b);
 
   await b.kill();
@@ -298,7 +367,9 @@ export async function updateOfOne(
   const next = (name: string, sql: string): string => {
     const to = join(releases, name);
     cpSync(join(releases, 'built'), to, { recursive: true });
-    const n = String(readdirSync(join(to, 'migrations')).length + 1).padStart(4, '0');
+    // After the highest one: the numbers of lanes that are built side by side leave gaps.
+    const last = Math.max(...readdirSync(join(to, 'migrations')).map((f) => Number(f.slice(0, 4))));
+    const n = String(last + 1).padStart(4, '0');
     writeFileSync(join(to, 'migrations', `${n}_${name}.sql`), sql);
     return to;
   };

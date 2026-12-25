@@ -5,6 +5,7 @@ import type { TestContext } from 'node:test';
 import { systemClock } from '../../src/clock.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
+import type { EgressCredential } from '../../src/web/egress/proxy.ts';
 import { developerTools, jobEnvironment } from '../../src/tools/shell/developer.ts';
 import type { KeeperParts } from '../../src/tools/shell/keeper-link.ts';
 import type { Reach } from '../../src/tools/shell/profile.ts';
@@ -27,7 +28,7 @@ export interface Lab {
   lines: string[];
   run(
     command: string,
-    o?: { limits?: Partial<Limits>; reach?: Partial<Reach>; signal?: AbortSignal },
+    o?: { limits?: Partial<Limits>; reach?: Partial<Reach>; signal?: AbortSignal; proxy?: EgressCredential },
   ): Promise<JobResult & { text: string; folder: string }>;
 }
 
@@ -73,6 +74,7 @@ export function sandboxLab(
             ...{ readFiles: [], readRoots: [mount], writeRoots: [files, tmp], noStart: [], noRead: [] },
             ...o.reach,
           },
+          ...(o.proxy === undefined ? {} : { proxy: o.proxy }),
           limits: { ...JOB_LIMITS, timeoutMs: 30_000, ...o.limits },
         },
         o.signal ?? new AbortController().signal,

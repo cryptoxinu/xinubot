@@ -1,25 +1,30 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { randomBytes } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import type { Duplex, Readable } from 'node:stream';
 import type { TestContext } from 'node:test';
 import { StoredAuditLog } from '../../../src/audit/log.ts';
+import { type KeyBundle, deriveBundle } from '../../../src/backup/recovery-key.ts';
 import { systemClock } from '../../../src/clock.ts';
 import { createLogger } from '../../../src/log.ts';
 import { NO_PRICE, PriceBook } from '../../../src/models/prices.ts';
 import { PatternRedactor } from '../../../src/redact/pattern-redactor.ts';
 import { type DataDir, dataDir, openDataDir } from '../../../src/store/datadir.ts';
-import { signed } from '../../support/engine-start.ts';
+import { owner, signed } from '../../support/engine-start.ts';
 import { FakeClock } from '../../support/fake-clock.ts';
 import { FakeHelper } from '../../support/fake-helper.ts';
+import { HostMemory } from '../../support/host-memory.ts';
+import { PUBLIC } from '../../support/fake-network.ts';
+import { type FixtureWeb, startFixtureWeb } from '../../support/fixture-web.ts';
 import { freePort } from '../../support/program.ts';
 import { quickStore } from '../../support/quick-store.ts';
 import { ScriptedClients, type ScriptedDevice } from '../../support/scripted-client.ts';
-import { ScriptedProvider, type Turn } from '../../support/scripted-provider/script.ts';
+import { ScriptedProvider, nothingToKeep, type Turn } from '../../support/scripted-provider/script.ts';
 import { type WireServer, wireServer } from '../../support/scripted-provider/wire-server.ts';
 import { type Mark, formOf, newMark } from './marks.ts';
 import type { Place } from './places.ts';
@@ -50,10 +55,15 @@ export class Installation {
   readonly dir: DataDir;
   /** A folder that belongs to nobody, as `/tmp` does. Only a planted fault knows of it. */
   readonly shared: string;
+  /** The disk that the owner chose for the backups. Whoever is at the Mac can read it, so only the seal protects it. */
+  readonly disk: string;
+  backupKey!: KeyBundle;
   port = 0;
   /** Where the program lies. An update puts another one in its place. */
   main = MAIN;
   model!: { script: ScriptedProvider; server: WireServer; clock: FakeClock };
+  /** All of the internet that this daemon can reach. It writes down what it is asked. */
+  web!: FixtureWeb;
   phone!: ScriptedDevice;
   helper!: FakeHelper;
   process: ChildProcess | null = null;
@@ -66,6 +76,7 @@ export class Installation {
   readonly #waiting = new Set<() => void>();
   /** The helper keeps its secrets when the daemon goes, and so do its calls stay readable here. */
   #secrets: Record<string, string> = {};
+  readonly #memory = new HostMemory();
   /** Where its own mark was found after it had been planted. */
   readonly seeded: Place[] = [];
   /** The things of this owner that the other one asks for by name. */
@@ -78,6 +89,8 @@ export class Installation {
     this.mark = newMark(id);
     this.folder = join(parent, id);
     this.shared = join(parent, 'shared');
+    this.disk = join(parent, `disk-${id}`);
+    mkdirSync(this.disk);
     this.dir = dataDir(join(this.folder, 'data'));
     for (const name of ['', 'home', 'tmp', 'cache']) mkdirSync(join(this.folder, name), { mode: 0o755 });
   }
@@ -87,11 +100,14 @@ export class Installation {
     this.port = await freePort();
     const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
     const models = [{ provider: 'fake', ...main, capabilities: ['cache' as const] }];
-    const script = new ScriptedProvider({ models, turns: [] }, systemClock);
+    const script = new ScriptedProvider({ models, turns: [], answer: nothingToKeep }, systemClock);
     const clock = new FakeClock();
     const server = await wireServer(this.#t, { script, clock, provider: { anthropic: 'fake' } });
     this.model = { script, server, clock };
-    this.#secrets = { [KEY]: `the-key-of-${this.id}` };
+    this.web = await startFixtureWeb(this.#t);
+    writeFileSync(this.#authority, this.web.ca);
+    this.backupKey = await deriveBundle(randomBytes(32));
+    this.#secrets = { [KEY]: `the-key-of-${this.id}`, 'backup.key': JSON.stringify(this.backupKey) };
 
     openDataDir(this.dir.root);
     const redactor = new PatternRedactor();
@@ -136,7 +152,13 @@ export class Installation {
     } finally {
       store.close();
     }
+    this.#memory.trust(owner);
     seedRows(this);
+  }
+
+  /** Who signed the certificate of its site. */
+  get #authority(): string {
+    return join(this.folder, 'authority.pem');
   }
 
   /** Starts the daemon as Xinu Host does, with folders of its own, and waits until it works or has ended. */
@@ -154,16 +176,20 @@ export class Installation {
   }
 
   /** The same without waiting, for a start that is to fail. */
-  async launch(o: StartOptions & { data?: string; port?: number } = {}): Promise<void> {
+  async launch(o: StartOptions & { data?: string; port?: number; disk?: string } = {}): Promise<void> {
     const own = [this.folder, ...(this.main === MAIN ? [] : [join(this.main, '..')])];
     const plant = new URL('./plant.ts', import.meta.url);
     if (o.plant !== undefined)
       plant.search = new URLSearchParams({ name: o.plant, shared: this.shared }).toString();
+    const way = new URL('./way.ts', import.meta.url);
+    const site = String(this.web.net.places.get(PUBLIC.a));
+    way.search = new URLSearchParams({ port: site, address: PUBLIC.a }).toString();
     const args = [
       ...['--permission-audit', '--allow-child-process', '--allow-net', '--allow-worker', '--no-warnings'],
       ...[ROOT, ...own].map((path) => `--allow-fs-read=${path}`),
       `--allow-fs-write=${this.folder}`,
       ...['--import', new URL('./watch.ts', import.meta.url).href],
+      ...['--import', way.href],
       ...(o.plant === undefined ? [] : ['--import', plant.href]),
       ...(o.flags ?? []),
       ...[this.main, '--data', o.data ?? this.dir.root, '--port', String(o.port ?? this.port)],
@@ -174,11 +200,14 @@ export class Installation {
       env: {
         ...{ HOME: join(this.folder, 'home'), TMPDIR: join(this.folder, 'tmp') },
         ...{ XDG_CACHE_HOME: join(this.folder, 'cache'), PATH: '/usr/bin:/bin' },
+        NODE_EXTRA_CA_CERTS: this.#authority,
       },
     });
     const helper = new FakeHelper({
       ...{ fixtures: {}, stream: p.stdio[3] as Duplex },
+      backup: { root: o.disk ?? this.disk, data: this.dir.root },
       secrets: { ...this.#secrets, ...Object.fromEntries(this.helper?.secrets ?? []) },
+      memory: this.#memory,
     });
     this.helperCalls.push(helper.calls);
     createInterface(p.stdout as Readable).on('line', (l) => {
@@ -253,6 +282,15 @@ export class Installation {
   }
   rows(sql: string, ...params: (string | number)[]): Row[] {
     return this.read((db) => db.prepare(sql).all(...params) as Row[]);
+  }
+
+  /** Waits until memory has read all that the owner said, which it does behind the answers. */
+  async allRead(): Promise<void> {
+    const end = performance.now() + LONGEST_MS;
+    while (this.rows('SELECT 1 FROM memory_due WHERE read = 0').length > 0) {
+      if (performance.now() > end) throw new Error(`memory of ${this.id} did not read what was said`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
   }
 
   async thread(title = 'A thread'): Promise<string> {

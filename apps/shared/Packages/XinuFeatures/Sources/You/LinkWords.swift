@@ -51,15 +51,21 @@ struct LinkWords {
       self = Self(
         title: "Xinu Bot is paused", words: "Your bots do not work until you resume.",
         symbol: "pause")
-    case .tooOld(.app):
+    // Only a host that proved who it is still takes a Stop and a No.
+    case .tooOld(.app, let isProven):
       self = Self(
         title: "This app is too old for your Mac",
-        words: "Update it to go on. You can still read, stop and say no.",
+        words: isProven
+          ? "Update it to go on. You can still read, stop and say no."
+          : "Update it to go on. You can still read.",
         symbol: "arrow.down.circle")
-    case .tooOld(.daemon):
+    case .tooOld(.daemon, let isProven):
       self = Self(
         title: "Xinu Host on your Mac is too old",
-        words: "Update it there. You can still read, stop and say no.", symbol: "arrow.down.circle")
+        words: isProven
+          ? "Update it there. You can still read, stop and say no."
+          : "Update it there. You can still read.",
+        symbol: "arrow.down.circle")
     case .clock(let seconds):
       self = Self(
         title: "The clocks do not match",

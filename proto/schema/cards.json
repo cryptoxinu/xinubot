@@ -18,7 +18,10 @@
         "sign_in",
         "proposal",
         "grant_renewal",
-        "notice"
+        "notice",
+        "model_picker",
+        "house",
+        "view"
       ]
     },
     "CardState": {
@@ -36,7 +39,11 @@
         "state": { "$ref": "#/$defs/CardState" },
         "createdBy": { "type": "string", "enum": ["bot", "engine"] },
         "resolvedBy": { "$ref": "common.json#/$defs/DeviceId" },
-        "resolvedAt": { "$ref": "common.json#/$defs/Millis" }
+        "resolvedAt": { "$ref": "common.json#/$defs/Millis" },
+        "fallback": {
+          "type": "string",
+          "description": "Plain text that code made from the body, for an app that does not know the kind yet. Never needed to understand a kind it knows."
+        }
       }
     },
     "TextCard": {
@@ -54,9 +61,11 @@
         "options": { "type": "array", "items": { "type": "string" } },
         "allowFreeText": { "type": "boolean" },
         "missing": { "type": "array", "items": { "$ref": "#/$defs/MissingThing" } },
-        "answer": {
-          "description": "What the owner answered, once resolved: the text of the option or their own words.",
-          "type": "string"
+        "answer": { "description": "What the owner answered, once resolved: the text of the option or their own words.", "type": "string" },
+        "answerRanges": {
+          "description": "The parts of the answer that stand for an item of the vault, or that the owner put back.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/TextRange" }
         }
       }
     },
@@ -213,7 +222,8 @@
       "properties": {
         "blob": { "$ref": "common.json#/$defs/Sha256" },
         "name": { "type": "string" },
-        "preview": { "type": "string" }
+        "preview": { "type": "string" },
+        "lost": { "type": "boolean", "description": "As in AttachmentBlock." }
       }
     },
     "ProgressStep": {
@@ -405,7 +415,7 @@
         "dueAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
-    "NoticeAction": { "type": "string", "enum": ["ack", "undo", "keep", "raise", "open"] },
+    "NoticeAction": { "type": "string", "enum": ["ack", "undo", "undo_all", "keep", "raise", "open"] },
     "NoticeCard": {
       "type": "object",
       "additionalProperties": false,
@@ -413,7 +423,147 @@
       "properties": {
         "code": { "type": "string" },
         "text": { "type": "string" },
-        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } }
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/NoticeAction" } },
+        "chips": {
+          "description": "What was moved into the vault. Undo is `POST /vault/items/{id}/put-back` with the id of this card.",
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/VaultChip" },
+          "maxItems": 200
+        }
+      }
+    },
+    "ModelRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "model"],
+      "properties": {
+        "provider": { "type": "string", "maxLength": 64 },
+        "model": { "type": "string", "maxLength": 128 },
+        "profile": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "PickerOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "label"],
+      "properties": {
+        "ref": { "$ref": "#/$defs/ModelRef" },
+        "label": { "type": "string" }
+      }
+    },
+    "ModelPickerAction": { "type": "string", "enum": ["set", "change_for_everyone"] },
+    "ModelPickerChange": {
+      "description": "A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "digest", "lines"],
+      "properties": {
+        "id": { "type": "string" },
+        "digest": { "$ref": "common.json#/$defs/Sha256" },
+        "lines": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ModelPickerCard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "scope", "title", "current", "options", "actions"],
+      "properties": {
+        "role": { "type": "string", "enum": ["talk", "write_out", "background", "vision"] },
+        "scope": {
+          "type": "string",
+          "enum": ["message", "thread", "automation", "bot", "space", "everyone"]
+        },
+        "title": { "type": "string" },
+        "current": { "type": "string" },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/PickerOption" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/ModelPickerAction" } },
+        "wish": {
+          "description": "The one of the options that the owner has named, shown as chosen. Nothing holds before their tap.",
+          "$ref": "#/$defs/ModelRef"
+        },
+        "change": { "$ref": "#/$defs/ModelPickerChange" }
+      }
+    },
+    "HouseCardPart": {
+      "description": "state is what the card did to it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "icon"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/PartId" },
+        "name": { "type": "string", "maxLength": 64 },
+        "kind": { "$ref": "entities.json#/$defs/HouseKind" },
+        "icon": { "type": "string", "maxLength": 40 },
+        "room": { "type": "string", "maxLength": 64 },
+        "state": { "$ref": "entities.json#/$defs/HouseSetting" }
+      }
+    },
+    "HouseUndo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["until", "before"],
+      "properties": {
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "before": { "type": "array", "items": { "$ref": "#/$defs/HouseBefore" }, "maxItems": 2000 }
+      }
+    },
+    "HouseBefore": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["part", "ability", "value"],
+      "properties": {
+        "part": { "$ref": "common.json#/$defs/PartId" },
+        "ability": { "$ref": "entities.json#/$defs/HouseAbility" },
+        "value": { "x-json": true, "x-maxSize": 500 }
+      }
+    },
+    "HouseAsk": {
+      "description": "which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "parts", "set"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["which", "do"] },
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 },
+        "words": { "type": "string", "maxLength": 40 },
+        "steps": { "type": "array", "items": { "$ref": "#/$defs/HouseAskStep" }, "maxItems": 20 }
+      }
+    },
+    "HouseAskStep": {
+      "description": "A scene, or its parts and what each of them is put to.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parts", "set"],
+      "properties": {
+        "scene": { "$ref": "common.json#/$defs/HouseGroupId" },
+        "parts": { "type": "array", "items": { "$ref": "common.json#/$defs/PartId" }, "maxItems": 2000 },
+        "set": { "type": "array", "items": { "$ref": "entities.json#/$defs/HouseSetting" }, "maxItems": 13 }
+      }
+    },
+    "HouseCard": {
+      "description": "Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["line", "parts"],
+      "properties": {
+        "line": { "type": "string", "maxLength": 1000 },
+        "parts": { "type": "array", "items": { "$ref": "#/$defs/HouseCardPart" }, "maxItems": 6 },
+        "more": { "type": "integer", "minimum": 1 },
+        "undo": { "$ref": "#/$defs/HouseUndo" },
+        "ask": { "$ref": "#/$defs/HouseAsk" },
+        "taintSource": { "type": "string" }
+      }
+    },
+    "ViewCard": {
+      "description": "A view that a bot made (R-401). The view itself is read with GET /views/{id}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["viewId", "rev"],
+      "properties": {
+        "viewId": { "$ref": "common.json#/$defs/ViewId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "page": { "description": "There is more behind the card than it shows.", "type": "boolean" }
       }
     }
   },
@@ -431,6 +581,9 @@
     "sign_in": { "$ref": "#/$defs/SignInCard" },
     "proposal": { "$ref": "#/$defs/ProposalCard" },
     "grant_renewal": { "$ref": "#/$defs/GrantRenewalCard" },
-    "notice": { "$ref": "#/$defs/NoticeCard" }
+    "notice": { "$ref": "#/$defs/NoticeCard" },
+    "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
+    "house": { "$ref": "#/$defs/HouseCard" },
+    "view": { "$ref": "#/$defs/ViewCard" }
   }
 }

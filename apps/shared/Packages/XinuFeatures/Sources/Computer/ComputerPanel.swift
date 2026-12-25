@@ -6,9 +6,9 @@ import XinuCards
 public struct ComputerWork: Sendable, Equatable {
   public struct Step: Sendable, Equatable {
     public let words: String
-    public let state: StepRow.State
+    public let state: StepState
 
-    public init(_ words: String, _ state: StepRow.State) {
+    public init(_ words: String, _ state: StepState) {
       self.words = words
       self.state = state
     }
@@ -25,7 +25,7 @@ public struct ComputerWork: Sendable, Equatable {
 
 /// The bot's computer beside the talk, and over the whole window while the owner has it.
 public struct ComputerPanel<Picture: View>: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let state: AvatarState
   private let work: ComputerWork
   private let stop: () -> Void
@@ -33,7 +33,7 @@ public struct ComputerPanel<Picture: View>: View {
   @Environment(Desk.self) private var desk
 
   public init(
-    _ bot: BotLook, state: AvatarState, work: ComputerWork, stop: @escaping () -> Void,
+    _ bot: BotFace, state: AvatarState, work: ComputerWork, stop: @escaping () -> Void,
     @ViewBuilder picture: () -> Picture
   ) {
     self.bot = bot

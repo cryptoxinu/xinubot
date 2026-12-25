@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 import XinuPlatform
 import XinuProtocol
@@ -30,6 +31,24 @@ struct QuickClock: Clock {
   }
 }
 
+/// Notes how long each wait would be, and waits as little as the quick one. Its time stands still.
+final class NotingClock: Clock {
+  struct Instant: InstantProtocol {
+    var at: Duration
+    func advanced(by duration: Duration) -> Instant { Instant(at: at + duration) }
+    func duration(to other: Instant) -> Duration { other.at - at }
+    static func < (left: Instant, right: Instant) -> Bool { left.at < right.at }
+  }
+  private let noted = Mutex<[Duration]>([])
+  var waits: [Duration] { noted.withLock { $0 } }
+  var now: Instant { Instant(at: .zero) }
+  var minimumResolution: Duration { .zero }
+  func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+    noted.withLock { $0.append(deadline.at) }
+    try await Task.sleep(for: deadline.at / 1000)
+  }
+}
+
 let thread = "thr_01JZ0000000000000000000001"
 
 func plainThread(_ id: ThreadId = thread) -> ThreadRecord {
@@ -39,6 +58,23 @@ func plainThread(_ id: ThreadId = thread) -> ThreadRecord {
 }
 
 func unsent(_ text: String) -> UnsentText { UnsentText(text: text, ranges: [], attachments: []) }
+
+/// Every sleep lasts until it is cancelled, so the timers that are set can be counted.
+final class StoppedClock: Clock {
+  private let sleeping = Mutex<[Duration]>([])
+  var timers: [Duration] { sleeping.withLock { $0 } }
+  var now: NotingClock.Instant { .init(at: .zero) }
+  var minimumResolution: Duration { .zero }
+  func sleep(until deadline: NotingClock.Instant, tolerance: Duration?) async throws {
+    sleeping.withLock { $0.append(deadline.at) }
+    defer {
+      sleeping.withLock { all in
+        all.firstIndex(of: deadline.at).map { _ = all.remove(at: $0) }
+      }
+    }
+    try await Task.sleep(for: .seconds(3600))
+  }
+}
 
 /// One device that is paired with a fake daemon.
 @MainActor
@@ -101,13 +137,38 @@ struct Device {
 }
 
 extension Workspace {
-  func texts(_ id: ThreadId = thread) async throws -> [String] {
-    try await store.thread(id, limit: 10_000).messages.flatMap(\.blocks).compactMap {
+  func texts(
+    _ id: ThreadId = thread, of role: MessageRecord.Role? = nil
+  ) async throws -> [String] {
+    let messages = try await store.thread(id, limit: 10_000).messages
+    return messages.filter { role == nil || $0.role == role }.flatMap(\.blocks).compactMap {
       if case .text(let block) = $0 { block.text } else { nil }
     }
   }
 
   func say(_ text: String) async throws {
-    try await send([.text(TextBlock(text: text, inputKind: .typed))], in: thread)
+    try await send(
+      [.text(TextBlock(text: text, inputKind: .typed))], in: thread, typed: unsent(text))
   }
+}
+
+/// The service of the system that says nothing until it is told to.
+final class SilentNotifier: Notifier {
+  private let (asked, answered) = AsyncStream<Void>.makeStream()
+  private let gone = Mutex<[String]>([])
+  var withdrawn: [String] { gone.withLock { $0 } }
+  func answer() { answered.finish() }
+
+  func register() -> PushRegistration? { nil }
+  func show(_ notice: Notice) {}
+  func schedule(_ notice: Notice, _ time: NoticeTime) {}
+  func withdraw(_ ids: [String]) { gone.withLock { $0 += ids } }
+  func delivered() async -> [String] {
+    for await _ in asked {}
+    return ["old"]
+  }
+  func pending() -> [String] { [] }
+  func setBadge(_ count: Int) {}
+  func set(categories: [NoticeCategory]) {}
+  func replies() -> AsyncStream<NoticeReply> { AsyncStream { $0.finish() } }
 }

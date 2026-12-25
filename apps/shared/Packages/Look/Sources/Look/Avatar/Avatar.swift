@@ -3,7 +3,7 @@ import SwiftUI
 /// A bot: one shape in one colour with two eyes, in the pose of what it does. VoiceOver hears the state as a word from
 /// the row or the header around it.
 public struct Avatar: View {
-  private let look: BotLook
+  private let look: BotFace
   private let state: AvatarState
   private let isHead: Bool
   private let base: CGFloat
@@ -21,7 +21,7 @@ public struct Avatar: View {
 
   /// `isHead` is for the header of a chat, where the one bot on the screen may breathe at any size.
   public init(
-    _ look: BotLook, state: AvatarState = .idle, size: CGFloat = Size.Avatar.row,
+    _ look: BotFace, state: AvatarState = .idle, size: CGFloat = Size.Avatar.row,
     isHead: Bool = false
   ) {
     self.look = look
@@ -56,33 +56,45 @@ extension EnvironmentValues {
 
 /// One clock for all parts of one avatar.
 private struct MovingFigure: View {
-  let look: BotLook
+  let look: BotFace
   let state: AvatarState
   let moves: Bool
   @State private var began = Date.distantPast
   @State private var before: Pose?
   @State private var isChanging = false
+  /// The movement of `done` is over.
+  @State private var isFinished = false
 
   /// A change of pose takes as long as `Motion.move`.
   private static let change = 0.2
   /// After this the movement of a finished run is over, and the clock can stop.
   private static let finished = 0.7
+  /// Breathing is slow, so half of the frames show the same.
+  private static let calmly = 1.0 / 30
+
+  private func goesOn(_ state: AvatarState) -> Bool { moves && !(state == .done && isFinished) }
+
+  private var isCalm: Bool { [.idle, .waiting].contains(state) && !isChanging }
 
   var body: some View {
-    TimelineView(.animation(paused: !moves && !isChanging)) { context in
+    TimelineView(
+      .animation(minimumInterval: isCalm ? Self.calmly : nil, paused: !goesOn(state) && !isChanging)
+    ) { context in
       AvatarFigure(look: look, isAsleep: state == .asleep, pose: pose(at: context.date))
     }
     .onChange(of: state) { old, new in
       let now = Date()
       before = pose(old, at: now).settled(step: look.shape.step)
       began = now
-      isChanging = true
+      (isChanging, isFinished) = (true, false)
     }
     .onAppear { if moves { began = Date() } }
     .onChange(of: moves) { _, moves in if moves, !isChanging { began = Date() } }
-    .task(id: state) {
+    .task(id: "\(state) \(moves)") {
+      isFinished = false
       try? await Task.sleep(for: .seconds(Self.finished))
-      isChanging = false
+      guard !Task.isCancelled else { return }
+      (isChanging, isFinished) = (false, true)
     }
   }
 
@@ -93,26 +105,26 @@ private struct MovingFigure: View {
   }
 
   private func pose(_ state: AvatarState, at date: Date) -> Pose {
-    moves
+    goesOn(state)
       ? .at(state, step: look.shape.step, time: date.timeIntervalSince(began)) : .still(state)
   }
 }
 
 /// The drawing itself, in one pose. A widget and a notification use it as it is.
 public struct AvatarFigure: View {
-  private let look: BotLook
+  private let look: BotFace
   private let isAsleep: Bool
   private let pose: Pose
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
 
-  public init(look: BotLook, isAsleep: Bool = false, pose: Pose) {
+  public init(look: BotFace, isAsleep: Bool = false, pose: Pose) {
     self.look = look
     self.isAsleep = isAsleep
     self.pose = pose
   }
 
-  public init(_ look: BotLook, state: AvatarState) {
+  public init(_ look: BotFace, state: AvatarState) {
     self.init(look: look, isAsleep: state == .asleep, pose: .still(state))
   }
 

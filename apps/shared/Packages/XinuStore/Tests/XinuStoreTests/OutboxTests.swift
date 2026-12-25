@@ -88,9 +88,58 @@ private let hour: Millis = 3_600_000
     #expect(try await store.outbox().map(\.state) == [.accepted])
   }
 
+  /// An answer that waits for the owner after a new pairing is worth nothing once its card is closed or gone.
+  @Test(arguments: [true, false]) func aHeldAnswerEndsWithItsCard(live: Bool) async throws {
+    func card(_ state: CardState) -> CardRecord {
+      CardRecord(
+        id: "crd_1", threadId: thread, state: state, createdBy: .bot,
+        body: .text(TextCard(markdown: "Hi")))
+    }
+    try await store.replace(with: snapshot(cards: [card(.open)]))
+    try await store.enqueue(
+      Mutation(kind: .answer, route: "POST /cards/crd_1/answer", cardId: "crd_1"), id: UUID(),
+      at: 0)
+    try await store.replace(with: snapshot(epoch: 2, cards: [card(.open)]))
+    #expect(try await store.outbox().map(\.state) == [.held])
+    if live {
+      _ = try await store.apply([event(1, .cardUpdated(CardChanged(card: card(.resolved))))])
+    } else {
+      try await store.replace(with: snapshot(epoch: 2))
+    }
+    #expect(try await store.outbox().map(\.state) == [.expired])
+  }
+
+  /// A second tap on Stop is one Stop, and with the end of the run none is left.
+  @Test func stopLeavesWithItsRun() async throws {
+    let stop = Mutation(kind: .cancel, route: "POST /runs/run_1/cancel", threadId: thread)
+    for state in [OutboxState.refused, .expired] {
+      try await store.enqueue(stop, id: UUID(), at: 0)
+      try await store.settle(#require(try await store.outbox().first).id, state)
+    }
+    try await store.enqueue(stop, id: UUID(), at: 0)
+    #expect(try await store.outbox().map(\.state) == [.queued])
+    _ = try await store.apply([
+      event(1, .runState(RunStateChanged(runId: "run_1", state: .succeeded)))
+    ])
+    #expect(try await store.outbox().isEmpty)
+  }
+
   @Test func theListHasAnEnd() async throws {
     for _ in 0..<OutboxLimits.items { _ = try await add() }
     await #expect(throws: OutboxError.full) { _ = try await add() }
+  }
+
+  @Test func stopAndDenyHaveRoomOfTheirOwnAndGoFirst() async throws {
+    for _ in 0..<OutboxLimits.items { _ = try await add() }
+    let deny = try await add(.denial)
+    let stop = try await add(.cancel)
+    for id in [deny, stop] {
+      #expect(try await store.nextToSend(at: 1)?.id == id)
+      try await store.settle(id, .accepted)
+    }
+    #expect(try await store.nextToSend(at: 1)?.mutation.kind == .message)
+    for _ in 0..<OutboxLimits.items { _ = try await add(.cancel) }
+    await #expect(throws: OutboxError.full) { _ = try await add(.cancel) }
   }
 }
 
@@ -133,7 +182,139 @@ private let hour: Millis = 3_600_000
     try await store.applyState([unsentEntry("theirs", rev: 3)])
     let composer = try await store.composer(thread)
     #expect(composer.text.text == "mine" && composer.other?.text == "theirs")
-    #expect(composer.baseRev == 3 && composer.dirty)
+    // Revision 3 holds words that this text did not grow from. A message that named it would clear them.
+    #expect(composer.baseRev == 0 && composer.dirty)
+  }
+
+  @Test func theirTextComesIntoTheFieldAfterMineIsSent() async throws {
+    try await store.applyState([unsentEntry("both", rev: 2)])
+    try await store.type(unsent("mine"), in: thread)
+    try await store.applyState([unsentEntry("theirs", rev: 3, stateSeq: 2)])
+    #expect(try await store.composer(thread).baseRev == 2)
+    try await store.enqueue(
+      Mutation(kind: .message, route: route, threadId: thread), id: UUID(), at: 0,
+      emptying: (unsent("mine"), thread))
+    var composer = try await store.composer(thread)
+    #expect(composer.text.text == "theirs" && composer.other == nil)
+    #expect(composer.baseRev == 3 && !composer.dirty)
+    // The field follows what the other device writes from here on.
+    try await store.applyState([unsentEntry("theirs, longer", rev: 4, stateSeq: 3)])
+    composer = try await store.composer(thread)
+    #expect(composer.text.text == "theirs, longer" && composer.other == nil)
+    try await store.applyState([unsentEntry(nil, rev: 5, stateSeq: 4)])
+    composer = try await store.composer(thread)
+    #expect(composer.text.isEmpty && composer.other == nil && composer.baseRev == 5)
+  }
+
+  /// There is nothing here to choose, and "Keep mine" would empty the text there.
+  @Test func anEmptyFieldTakesTheOtherTextWithoutAQuestion() async throws {
+    // Emptied by hand while the other text is on offer.
+    try await store.type(unsent("mine"), in: thread)
+    try await store.applyState([unsentEntry("theirs", rev: 3)])
+    try await store.type(unsent(""), in: thread)
+    var composer = try await store.composer(thread)
+    #expect(composer.text.text == "theirs" && composer.other == nil)
+    #expect(composer.baseRev == 3 && !composer.dirty)
+    // Sent to another thread, so the daemon still has to hear that the field is empty when the other text comes.
+    try await store.type(unsent("elsewhere"), in: thread)
+    try await store.enqueue(
+      Mutation(kind: .message, route: route, threadId: otherThread), id: UUID(), at: 0,
+      emptying: (unsent("elsewhere"), thread))
+    #expect(try await store.composer(thread).dirty)
+    try await store.applyState([unsentEntry("new there", rev: 4, stateSeq: 2)])
+    composer = try await store.composer(thread)
+    #expect(composer.text.text == "new there" && composer.other == nil)
+    #expect(composer.baseRev == 4 && !composer.dirty)
+  }
+
+  @Test func theOwnersChoiceGoesOnTopOfBoth() async throws {
+    for useOther in [true, false] {
+      let store = try Store(.memory, of: "one")
+      try await store.type(unsent("mine"), in: thread)
+      try await store.applyState([unsentEntry("theirs", rev: 3)])
+      try await store.choose(useOther: useOther, in: thread)
+      let composer = try await store.composer(thread)
+      #expect(composer.text.text == (useOther ? "theirs" : "mine"))
+      #expect(composer.baseRev == 3 && composer.other == nil && composer.dirty == !useOther)
+    }
+  }
+
+  /// The echo of an earlier put of this device is no text of another one.
+  @Test func anEchoIsNoConflict() async throws {
+    try await store.speak(as: "dev_2", at: 0)
+    try await store.type(unsent("one two"), in: thread)
+    try await store.applyState([unsentEntry("one", rev: 4)])
+    let composer = try await store.composer(thread)
+    #expect(composer.other == nil && composer.baseRev == 4 && composer.dirty)
+  }
+
+  private func send(_ text: String, from composer: ThreadId = thread) async throws -> String {
+    let id = UUID()
+    try await store.enqueue(
+      Mutation(kind: .message, route: route, threadId: thread), id: id, at: 0,
+      emptying: (unsent(text), composer))
+    return id.uuidString.lowercased()
+  }
+
+  /// The put arrived and its answer did not. Then the text was sent, and the echo of the put comes last.
+  @Test func whatWasSentNeverComesBackIntoTheField() async throws {
+    try await store.speak(as: "dev_1", at: 0)
+    try await store.type(unsent("sent"), in: thread)
+    _ = try await send("sent")
+    try await store.applyState([unsentEntry("sent", rev: 1, from: "dev_1")])
+    let composer = try await store.composer(thread)
+    #expect(composer.text.isEmpty && composer.other == nil && composer.baseRev == 1)
+    #expect(composer.dirty, "the empty text goes on top")
+    // On a device that knows nothing of it the text comes back, as after its store was lost.
+    let new = try Store(.memory, of: "two")
+    try await new.speak(as: "dev_1", at: 0)
+    try await new.applyState([unsentEntry("sent", rev: 1, from: "dev_1")])
+    #expect(try await new.composer(thread).text.text == "sent")
+  }
+
+  /// Only what was sent leaves the field.
+  @Test func sendTakesOnlyTheTextThatWasSent() async throws {
+    try await store.type(unsent("second"), in: thread)
+    _ = try await send("first")
+    #expect(try await store.composer(thread).text.text == "second")
+    // Sent to another thread, so that message clears nothing here. This device puts the empty text itself.
+    try await store.type(unsent("elsewhere"), in: otherThread)
+    _ = try await send("elsewhere", from: otherThread)
+    let left = try await store.composer(otherThread)
+    #expect(left.text.isEmpty && left.dirty)
+  }
+
+  /// A message names the revision that holds its text when it leaves, and the same one at every later try.
+  @Test func aMessageNamesItsRevisionWhenItLeaves() async throws {
+    func named(_ item: OutboxItem?) -> JSONValue? { item?.mutation.body["composerRev"] }
+    try await store.type(unsent("one"), in: thread)
+    let first = try await send("one")
+    try await store.typed(unsent("one"), took: 4, in: thread)
+    #expect(named(try await store.nextToSend(at: 1)) == .integer(4))
+    try await store.applyState([unsentEntry("theirs", rev: 5)])
+    #expect(named(try await store.nextToSend(at: 1)) == .integer(4))
+    try await store.settle(first, .refused)
+    // Something else is in the field now, so the message says nothing of it.
+    try await store.type(unsent("newer"), in: thread)
+    let second = try await send("two")
+    let item = try await store.nextToSend(at: 1)
+    #expect(item?.id == second && named(item) == nil)
+    #expect(item?.mutation.body.keys.contains("composerRev") == false)
+  }
+
+  /// After a restore the daemon counts from an earlier number again.
+  @Test func textOutlivesARestore() async throws {
+    try await store.applyState([unsentEntry("old", rev: 9)])
+    try await store.replace(with: snapshot(epoch: 2, state: [unsentEntry("restored", rev: 2)]))
+    let composer = try await store.composer(thread)
+    #expect(composer.text.text == "old" && composer.dirty)
+    #expect(composer.other?.text == "restored" && composer.otherRev == 2)
+    try await store.choose(useOther: false, in: thread)
+    #expect(try await store.composer(thread).baseRev == 2)
+    // With nothing from the daemon the text is put as a new one.
+    try await store.replace(with: snapshot(epoch: 3))
+    let alone = try await store.composer(thread)
+    #expect(alone.text.text == "old" && alone.dirty && alone.baseRev == 0)
   }
 
   @Test func anUnchangedTextFollowsTheOtherDevice() async throws {

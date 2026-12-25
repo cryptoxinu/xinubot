@@ -1,4 +1,4 @@
-import type { Json, MessageBlock, MessageRecord, Origin } from '@xinu/proto';
+import type { Json, MessageBlock, MessageRecord, Origin, VaultChip, ViewActionBlock } from '@xinu/proto';
 import { validateMessageBlock } from '@xinu/proto/validators';
 import { addRef } from './blob-rows.ts';
 import { append } from './events.ts';
@@ -17,6 +17,7 @@ export interface NewMessage {
   blocks: MessageBlock[];
   runId?: string;
 }
+/** What the owner sent, after `Intake` has taken out what goes into the vault (L80). */
 export interface OwnerMessage {
   deviceId: string;
   clientOpId: string;
@@ -24,11 +25,22 @@ export interface OwnerMessage {
   blocks: MessageBlock[];
   composerRev?: number;
   stops?: string;
+  /** One for each item that a range of the blocks names. */
+  chips?: VaultChip[];
+}
+export interface ViewTap {
+  deviceId: string;
+  clientOpId: string;
+  threadId: string;
+  block: ViewActionBlock;
+  /** The view was made from text of others, and so is what its taps say. */
+  untrusted: boolean;
 }
 
 function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void {
   if (blocks.length === 0) fail('invalid_argument', 'a message needs a block');
   for (const b of blocks) {
+    if (b.type === 'attachment' && b.lost !== undefined) fail('invalid_argument', 'only code says so');
     if (b.type === 'text') {
       if (b.text.length > MAX_TEXT) fail('invalid_argument', 'the text is too long');
       if (fromOwner && !SPOKEN_KINDS.includes(b.inputKind ?? ''))
@@ -39,13 +51,15 @@ function checkBlocks(blocks: readonly MessageBlock[], fromOwner: boolean): void 
           fail('invalid_argument', 'a range lies outside its text');
         }
       }
+    } else if (b.type === 'view_action') {
+      fail('invalid_argument', 'only a tap on a view makes such a block');
     } else if (fromOwner && (b.type !== 'attachment' || b.inputKind !== 'attached')) {
       fail('invalid_argument', 'inputKind is required');
     }
   }
 }
 
-function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
+export function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
   // The words are cleaned once, together with the ranges that point into them.
   const rest = b.type === 'text' ? { ...b, text: '' } : b;
   let block = cleaned(o, rest as unknown as Json) as unknown as MessageBlock;
@@ -67,6 +81,19 @@ function cleanBlock(o: Open, b: MessageBlock): MessageBlock {
   return block;
 }
 
+/** Words of the owner in which something still reads as a secret are not stored: a value would be lost (R-313). */
+export function refuseSecrets(o: Open, words: string): void {
+  if (o.redactor.redact(words, 'store').edits.length > 0)
+    fail(
+      'intake_missed',
+      'Part of this belongs in the vault and could not be taken out. Send that part by itself.',
+    );
+}
+export function ownBlock(o: Open, b: MessageBlock): MessageBlock {
+  if (b.type === 'text') refuseSecrets(o, b.text);
+  return cleanBlock(o, b);
+}
+
 interface Row {
   id: string;
   threadId: string;
@@ -77,11 +104,12 @@ interface Row {
   deviceId?: string;
   clientOpId?: string;
   runId?: string;
+  chips?: VaultChip[];
 }
 
 /** Writes the row, its mirror, its hold on attached files and its event. */
 function insert(o: Open, m: Row): number {
-  const blocks = m.blocks.map((b) => cleanBlock(o, b));
+  const blocks = m.blocks.map((b) => (m.role === 'owner' ? ownBlock(o, b) : cleanBlock(o, b)));
   const at = o.clock.now();
   o.db
     .prepare(
@@ -100,6 +128,7 @@ function insert(o: Open, m: Row): number {
     ...maybe('deviceId', m.deviceId),
     ...maybe('clientOpId', m.clientOpId),
     ...maybe('runId', m.runId),
+    ...(m.chips === undefined || m.chips.length === 0 ? {} : { chips: m.chips }),
   };
   o.inboxTouched = true;
   return append(o, { type: 'message.created', threadId: m.threadId, payload: { message } }).seq;
@@ -123,9 +152,7 @@ export function acceptOwnerMessage(
   o: Open,
   m: OwnerMessage,
 ): { messageId: string; runId: string; seq: number } {
-  const thread = o.db.prepare('SELECT bot, space, archived_at FROM threads WHERE id = ?').get([m.threadId]);
-  if (thread === undefined) return fail('not_found', 'no such thread');
-  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+  openThread(o, m.threadId);
   checkBlocks(m.blocks, true);
   const messageId = o.newId('msg');
   const seq = insert(o, {
@@ -139,20 +166,46 @@ export function acceptOwnerMessage(
     },
     ...{ deviceId: m.deviceId, clientOpId: m.clientOpId },
     ...(m.stops === undefined ? {} : { runId: m.stops }),
+    ...(m.chips === undefined ? {} : { chips: m.chips }),
   });
   const composer = `unsent:${m.threadId}`;
   if (m.composerRev !== undefined && readState(o.db, composer)?.rev === m.composerRev) {
     putState(o, { key: composer, value: null, deviceId: m.deviceId });
   }
   if (m.stops !== undefined) return { messageId, runId: m.stops, seq };
+  return { messageId, runId: runFor(o, m.threadId), seq };
+}
 
+/**
+ * Accepts a tap on a view. It waits for a run as a message of the owner does, for they have tapped; its words are those
+ * of a program, so its source and its origin say so, and nothing that looks for the owner's words finds it (R-414).
+ */
+export function acceptViewTap(o: Open, m: ViewTap): { messageId: string; runId: string; seq: number } {
+  openThread(o, m.threadId);
+  const messageId = o.newId('msg');
+  const seq = insert(o, {
+    ...{ id: messageId, threadId: m.threadId, blocks: [m.block], role: 'owner', source: 'system' },
+    ...{ origin: m.untrusted ? 'untrusted' : 'system', deviceId: m.deviceId, clientOpId: m.clientOpId },
+  });
+  return { messageId, runId: runFor(o, m.threadId), seq };
+}
+
+function openThread(o: Open, id: string): void {
+  const thread = o.db.prepare('SELECT archived_at FROM threads WHERE id = ?').get([id]);
+  if (thread === undefined) return fail('not_found', 'no such thread');
+  if (thread['archived_at'] !== null) fail('conflict', 'the thread is archived');
+}
+
+/** The run that will read what the owner has sent: the one that is there, else a new one. */
+export function runFor(o: Open, threadId: string): string {
+  const thread = o.db.prepare('SELECT bot, space FROM threads WHERE id = ?').get([threadId]) ?? {};
   const there = o.db
     .prepare(
       `SELECT id FROM runs WHERE thread_id = ? AND state IN ('queued', 'running', 'needs_owner')
        ORDER BY state = 'queued' LIMIT 1`,
     )
-    .get([m.threadId]);
-  if (there !== undefined) return { messageId, runId: text(there, 'id'), seq };
+    .get([threadId]);
+  if (there !== undefined) return text(there, 'id');
 
   const runId = o.newId('run');
   o.db
@@ -163,11 +216,11 @@ export function acceptOwnerMessage(
     )
     .run({
       id: runId,
-      thread: m.threadId,
+      thread: threadId,
       bot: text(thread, 'bot'),
       space: text(thread, 'space'),
       at: o.clock.now(),
     });
-  append(o, { type: 'run.state', threadId: m.threadId, payload: { runId, state: 'queued' } });
-  return { messageId, runId, seq };
+  append(o, { type: 'run.state', threadId, payload: { runId, state: 'queued' } });
+  return runId;
 }

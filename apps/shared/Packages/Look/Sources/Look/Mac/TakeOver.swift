@@ -2,14 +2,14 @@ import SwiftUI
 
 /// The owner has the bot's computer: the picture on black, with controls of dark glass.
 public struct TakeOver<Picture: View, Items: View>: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let picture: Picture
   private let items: Items
   private let close: () -> Void
   private let handBack: () -> Void
 
   public init(
-    bot: BotLook, close: @escaping () -> Void, handBack: @escaping () -> Void,
+    bot: BotFace, close: @escaping () -> Void, handBack: @escaping () -> Void,
     @ViewBuilder picture: () -> Picture, @ViewBuilder items: () -> Items
   ) {
     self.bot = bot

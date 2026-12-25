@@ -8,14 +8,16 @@ import XinuVerify
 public struct CardFrame: View {
   private let card: CardRecord
   private let status: CardStatus
-  private let bot: BotLook
+  private let bot: BotFace
   private let stage: Stage
   private let labels: Labels?
   private let thisDevice: DeviceId?
   private let fullScreen: Bool
+  /// Only the harness lets a module draw past its box, to find one that does.
+  package var isBounded = true
 
   public init(
-    card: CardRecord, status: CardStatus, bot: BotLook, stage: Stage, labels: Labels? = nil,
+    card: CardRecord, status: CardStatus, bot: BotFace, stage: Stage, labels: Labels? = nil,
     thisDevice: DeviceId? = nil, fullScreen: Bool = false
   ) {
     self.card = card
@@ -29,23 +31,26 @@ public struct CardFrame: View {
 
   public var body: some View {
     let loaded = stage.catalog.load(card)
-    let context = CardContext(
-      card: card, status: status, bot: bot, stage: stage, isInTalk: !fullScreen)
     let look = fullScreen ? .bare : loaded?.look ?? .card
     let bar = ActionBar(
       actions: actions, status: status, place: look == .headed ? .corner : .foot,
       busy: stage.busy.contains(card.id)
-    ) { context.perform($0) }
+    ) { action in Task { await stage.perform(action.effect, card: card) } }
     VStack(alignment: .leading, spacing: Space.card) {
-      HStack(alignment: .top, spacing: Space.m) {
-        Group {
-          if let loaded {
+      Group {
+        if let loaded {
+          ContentBox(
+            isBounded: isBounded, fills: fullScreen || look.fills,
+            room: loaded.look == .bare ? Shadow.cardReach : 0
+          ) { width, textSize in
+            let context = CardContext(
+              card: card, status: status, bot: bot, stage: stage, isInTalk: !fullScreen,
+              width: width, textSize: textSize)
             if fullScreen { loaded.detail(context) } else { loaded.row(context) }
-          } else {
-            FallbackCard()
           }
+        } else {
+          FallbackCard(text: card.fallback)
         }
-        .frame(maxWidth: look == .headed ? .infinity : nil, alignment: .leading)
       }
       .overlay(alignment: .topTrailing) {
         // Beside the middle of the two lines.
@@ -93,6 +98,43 @@ extension CardRecord {
   }
 }
 
+/// Where a module draws. It learns the width of the box, and what it draws beside the box is neither seen nor tapped: not
+/// over the state and the actions, not over the composer, a header or a sheet.
+private struct ContentBox<Content: View>: View {
+  let isBounded: Bool
+  /// As wide as the card, and not only as wide as its content.
+  let fills: Bool
+  /// Around the box, for the line and the shadow of a module that draws its own shape.
+  let room: CGFloat
+  @ViewBuilder let content: (CGFloat, DynamicTypeSize) -> Content
+  @State private var width = Size.column
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    let drawn = content(width, textSize)
+    if isBounded {
+      drawn.frame(minWidth: 0, maxWidth: fills ? .infinity : nil, alignment: .leading)
+        .clipShape(.rect.inset(by: -room)).contentShape(.rect)
+        .onGeometryChange(for: CGFloat.self) {
+          $0.size.width
+        } action: {
+          width = $0
+        }
+    } else {
+      drawn
+    }
+  }
+}
+
+extension CardLook {
+  fileprivate var fills: Bool {
+    switch self {
+    case .card, .headed: true
+    case .bubble, .bare: false
+    }
+  }
+}
+
 /// Nothing that a module draws leaves its card, so it cannot lie over a neighbour.
 private struct CardShape: ViewModifier {
   let look: CardLook
@@ -112,14 +154,23 @@ private struct CardShape: ViewModifier {
   }
 }
 
-/// For a kind this version does not know, or a body it cannot read.
+/// For a kind this version does not know, or a body it cannot read. What the card says in words comes first.
 struct FallbackCard: View {
+  let text: String?
+
+  private var said: String? { text.flatMap { $0.isEmpty ? nil : $0 } }
+
   var body: some View {
-    HStack(spacing: Space.m) {
+    HStack(alignment: said == nil ? .center : .top, spacing: Space.m) {
       Tile("exclamationmark.triangle")
-      VStack(alignment: .leading, spacing: 0) {
-        Text("This needs a newer app").font(Letters.message.medium)
-        Text("Update Xinu Bot to see it.").font(Letters.second).foregroundStyle(Tint.text2)
+      VStack(alignment: .leading, spacing: Space.hair) {
+        if let said {
+          Text(MarkedText.attributed(said))
+          Text("Update the app to see all of it.").font(Letters.small).foregroundStyle(Tint.text2)
+        } else {
+          Text("This needs a newer app").font(Letters.message.medium)
+          Text("Update Xinu Bot to see it.").font(Letters.second).foregroundStyle(Tint.text2)
+        }
       }
     }
     .accessibilityElement(children: .combine)
@@ -131,18 +182,29 @@ public struct CardActs: View {
   private let card: CardRecord
   private let status: CardStatus
   private let stage: Stage
+  private let later: () -> Void
 
-  public init(_ card: CardRecord, status: CardStatus, stage: Stage) {
+  /// `later` is what "Not now" does here, so that it can be taken back.
+  public init(
+    _ card: CardRecord, status: CardStatus, stage: Stage, later: @escaping () -> Void
+  ) {
     self.card = card
     self.status = status
     self.stage = stage
+    self.later = later
   }
 
   public var body: some View {
     ActionBar(
       actions: stage.catalog.actions(card, status), status: status, place: .list,
       busy: stage.busy.contains(card.id)
-    ) { effect in Task { await stage.perform(effect, card: card) } }
+    ) { action in
+      if action.isNotNow {
+        later()
+      } else {
+        Task { await stage.perform(action.effect, card: card) }
+      }
+    }
   }
 }
 
@@ -152,7 +214,7 @@ struct ActionBar: View {
   let status: CardStatus
   let place: Place
   let busy: Bool
-  let perform: (ActionEffect) -> Void
+  let perform: (CardAction) -> Void
   @State private var asking: CardAction?
 
   enum Place {
@@ -179,7 +241,7 @@ struct ActionBar: View {
                   Pill(.pale, id: "action.\(action.id)") {
                     tap(action)
                   } words: {
-                    Text(action.title).fixedSize()
+                    Text(exactly: action.title).fixedSize()
                   }
                 }
               }
@@ -205,7 +267,7 @@ struct ActionBar: View {
         titleVisibility: .visible, presenting: asking
       ) { action in
         Button(role: action.style == .destructive ? .destructive : nil) {
-          perform(action.effect)
+          perform(action)
         } label: {
           Text(action.title)
         }
@@ -217,7 +279,7 @@ struct ActionBar: View {
     ChoiceList {
       ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
         ChoiceRow(
-          key: ChoiceRow.key(index), text: Text(action.title), id: "action.\(action.id)"
+          key: ChoiceRow.key(index), text: Text(exactly: action.title), id: "action.\(action.id)"
         ) { tap(action) }
       }
     }
@@ -264,13 +326,13 @@ struct ActionBar: View {
         Pill(id: id) {
           tap(action)
         } words: {
-          Text(action.title)
+          Text(exactly: action.title)
         }
       } else {
         WordButton(action.style == .destructive ? .danger : .quiet, id: id) {
           tap(action)
         } words: {
-          Text(action.title)
+          Text(exactly: action.title)
         }
       }
     }
@@ -278,11 +340,14 @@ struct ActionBar: View {
   }
 
   private func tap(_ action: CardAction) {
-    if action.confirm == nil { perform(action.effect) } else { asking = action }
+    if action.confirm == nil { perform(action) } else { asking = action }
   }
 }
 
 extension CardAction {
+  /// It puts the card away and does nothing. A question or a draft simply goes on waiting, so it has none.
+  public var isNotNow: Bool { ["deny", "dismiss"].contains(id) }
+
   fileprivate var answers: Bool { if case .answer = effect { true } else { false } }
 }
 

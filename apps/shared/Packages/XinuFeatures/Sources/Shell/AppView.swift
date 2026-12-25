@@ -133,6 +133,7 @@ struct WorkspaceView: View {
       }
     }
     .task { await roster.follow() }
+    .task { await stage.listen(to: workspace.notices) }
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
   }
 }
@@ -166,9 +167,11 @@ struct StageLayer: ViewModifier {
         Text(problem)
       }
       // The window of the Mac draws the sheet itself, in the place of its composer.
-      .cover(item: Compat.isPhone ? signing : .constant(nil)) { item in
+      .sheet(item: Compat.isPhone ? signing : .constant(nil)) { item in
         SigningSheet(
-          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning)
+          item, stage: stage, workspace: workspace, bots: roster.faces, close: stage.endSigning
+        )
+        .sheetLook()
       }
   }
 

@@ -57,13 +57,17 @@ export interface DaemonModule {
   /** Core modules only: from local data, without the network. */
   reconcile?(h: Host): Promise<void>;
   work?(h: Host, t: Try): Promise<void>;
-  /** `deadline` is the end of this module's own turn, an even part of the 10 seconds that are left. */
+  /** `deadline` is the end of this module's own turn, an even part of the 10 seconds that are left or its `stopMs`. */
   stop?(deadline: number): Promise<void>;
 }
-/** `whenPaused`: runs also while Xinu Bot is paused, as backup, renewal of sign-ins and housekeeping do. */
+/**
+ * `whenPaused`: runs also while Xinu Bot is paused, as backup, renewal of sign-ins and housekeeping do.
+ * `stopMs`: the least that its `stop` is given, however many modules have a turn and whatever hangs before it.
+ */
 export interface ModuleEntry {
   module: DaemonModule;
   whenPaused?: true;
+  stopMs?: number;
 }
 
 type Undo = () => void | Promise<void>;
@@ -244,6 +248,30 @@ function stopTurns(modules: readonly DaemonModule[]): DaemonModule[][] {
   return turns;
 }
 
+const reconcile = (host: Host, modules: readonly DaemonModule[]): Promise<void> =>
+  withoutNetworkUntil(async () => {
+    for (const m of modules) {
+      try {
+        await m.reconcile?.(host);
+      } catch (e) {
+        throw named(m.name, e);
+      }
+    }
+  });
+
+/**
+ * The steps `wire` and `reconcile` alone, on a store that nobody else uses: what the test of a backup needs of a start.
+ * Nothing serves, no module works, and the network is cut.
+ */
+export async function rehearse(
+  o: Pick<StartOptions, 'clock' | 'log' | 'entries'> & { store: Store },
+): Promise<void> {
+  const modules = o.entries.map((e) => e.module);
+  const host = new Wiring({ clock: o.clock, log: o.log, release: BUILD_KIND === 'release' });
+  host.wire(modules, o.store);
+  await reconcile(host, modules);
+}
+
 /** Starts the daemon in the eight steps of R-101. A failure before `work` takes everything back and names itself. */
 export async function start(o: StartOptions): Promise<Running> {
   const { clock, log, steps } = o;
@@ -284,17 +312,7 @@ export async function start(o: StartOptions): Promise<Running> {
   const store = await step('store', () => steps.store());
   undo.push(() => store.close());
   await step('wire', () => host.wire(modules, store));
-  await step('reconcile', () =>
-    withoutNetworkUntil(async () => {
-      for (const m of modules) {
-        try {
-          await m.reconcile?.(host);
-        } catch (e) {
-          throw named(m.name, e);
-        }
-      }
-    }),
-  );
+  await step('reconcile', () => reconcile(host, modules));
 
   const works = new Works({ host, entries: o.entries });
   host.works = works;
@@ -323,11 +341,14 @@ export async function start(o: StartOptions): Promise<Running> {
     works.close();
     const turns = stopTurns(modules);
     // Each turn gets an even part of what is left, so one that hangs takes nothing from those after it.
-    const share = (left: number): number =>
-      clock.now() + Math.floor(Math.max(0, deadline - CLOSE_MS - clock.now()) / left);
+    const share = (left: number, least = 0): number => {
+      const rest = Math.max(0, deadline - CLOSE_MS - clock.now());
+      return clock.now() + Math.min(rest, Math.max(least, Math.floor(rest / left)));
+    };
+    const leastOf = new Map(o.entries.map((e) => [e.module, e.stopMs ?? 0]));
     await end('serve', share(turns.length + 1), () => stopServing?.());
     for (const [i, turn] of turns.entries()) {
-      const until = share(turns.length - i);
+      const until = share(turns.length - i, Math.max(...turn.map((m) => leastOf.get(m) ?? 0)));
       await Promise.all(turn.map((m) => end(m.name, until, () => m.stop?.(until))));
     }
     for (const back of undo.reverse()) await end('store', deadline, back);

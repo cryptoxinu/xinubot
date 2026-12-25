@@ -95,6 +95,7 @@ struct Addressed {
 private struct DraftView: View {
   let model: DraftModule.Model
   let context: CardContext
+  @State private var isCut = false
   private static let inTalk = 6
 
   var body: some View {
@@ -118,8 +119,10 @@ private struct DraftView: View {
           AddressRow("Hidden copy", MarkedText.attributed(names(target.hidden)))
         }
       }
-      Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil)
-      if context.isInTalk, Paragraphs.split(model.draft.text).count > Self.inTalk {
+      Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
+        isCut = $0
+      }
+      if isCut {
         QuietAction(to: Text("Read all of it"), id: "draft.more", action: context.open)
       }
       ForEach(target.attachments, id: \.sha256) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { DeviceEnrolled } from '@xinu/proto';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { putCard, question } from '../support/cards.ts';
 import { paired } from '../support/paired.ts';
 import { Tally } from '../support/tally.ts';
@@ -59,6 +60,12 @@ async function run(t: TestContext, seed: number): Promise<void> {
   }
   const log = g.host.store.readEvents({ after: 0, limit: 1_000_000 });
   await until(() => phone.cursor === log.length && mac.cursor === log.length, `the end of the log`);
+  const got = [phone, mac].map((d) => d.applied().map((e) => e.seq));
+  const messages = g.rows('SELECT id FROM messages').length;
+  const lost = got.reduce((n, seqs) => n + log.filter((e) => !seqs.includes(e.seq)).length, 0);
+  const doubled = got.reduce((n, seqs) => n + seqs.length - new Set(seqs).size, 0);
+  sayMetric(t, 'reconnect.lost', lost + Math.max(0, sent - messages), drops);
+  sayMetric(t, 'reconnect.doubled', doubled + Math.max(0, messages - sent), drops);
   // The Mac came later and read all of it as well. Neither is told of its own enrolment.
   for (const d of [phone, mac]) {
     const seen = log.map((e) =>
@@ -68,7 +75,7 @@ async function run(t: TestContext, seed: number): Promise<void> {
     );
     assert.deepEqual(d.applied(), seen);
   }
-  assert.equal(g.rows('SELECT id FROM messages').length, sent, 'each message once');
+  assert.equal(messages, sent, 'each message once');
   t.diagnostic(`seed ${seed}: ${drops} drops, ${log.length} events, ${sent} messages. ${tally.words()}`);
 }
 /** The first answer came after all, so the outbox no longer holds it. */

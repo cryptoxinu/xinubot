@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
+import type { Host } from '../../src/host.ts';
 import { toolTokens } from '../../src/prompt/estimate.ts';
 import { argsFault, modelSchema } from '../../src/tools/schema.ts';
 import { TOOL_ORDER } from '../../src/tools/tool-order.ts';
+import { viewsModule } from '../../src/views/module.ts';
 import { type CoreTools, coreTools } from '../support/core-tools.ts';
 
 const NAMES = ['ask_owner', 'send_card', 'files', 'files_write', 'shell'];
@@ -35,6 +37,10 @@ const LEAST: Record<string, JsonObject> = {
       { title: 'x', summary: 'x', source: { kind: 'x', ref: 'x' }, asksOwner: false, actions: ['open'] },
     ],
   },
+  'send_card.view': { view: {} },
+  'send_card.page': { view: {} },
+  'send_card.change': { change: {} },
+  'send_card.help': {},
   'files.read': { path: 'x' },
   'files.list': { path: 'x' },
   'files.search': { path: 'x', query: 'x' },
@@ -44,11 +50,14 @@ const LEAST: Record<string, JsonObject> = {
   'files_write.trash': { paths: ['x'] },
   'shell.run': { command: 'x' },
 };
+/** What another module adds to one of these tools. */
+const OF_OTHERS = new Set(['send_card.model']);
 const toolsOf = async (x: CoreTools) =>
   Promise.all(NAMES.map(async (n) => (await x.tools.find(n, {} as never)) ?? assert.fail(n)));
 
 test('schemas: the tools are those of the contract, and take nothing that is not in it', async (t) => {
-  const all = await toolsOf(await coreTools(t, { canary: () => Promise.resolve([]) }));
+  const wire = (h: Host): void => void viewsModule().wire(h);
+  const all = await toolsOf(await coreTools(t, { wire, canary: () => Promise.resolve([]) }));
   for (const tool of all) {
     const want = listed[tool.name];
     assert.ok(
@@ -56,7 +65,13 @@ test('schemas: the tools are those of the contract, and take nothing that is not
       tool.name,
     );
     assert.equal(tool.load, want.load);
-    assert.deepEqual(Object.keys(tool.operations), Object.keys(want.operations), tool.name);
+    assert.deepEqual(
+      Object.keys(tool.operations).toSorted(),
+      Object.keys(want.operations)
+        .filter((op) => !OF_OTHERS.has(`${tool.name}.${op}`))
+        .toSorted(),
+      tool.name,
+    );
     for (const [op, { effect, schema, labels }] of Object.entries(tool.operations)) {
       const id = `${tool.name}.${op}`;
       const fixed: string | undefined = want.operations[op]?.effect;

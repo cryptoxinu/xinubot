@@ -16,7 +16,7 @@ import { NO_PRICE, PriceBook } from '../../src/models/prices.ts';
 import type { Adapter, WireBlock, WireCall, WireEvent } from '../../src/models/wire.ts';
 import type { Clock } from '../../src/ports.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
-import { Mutations, mount } from '../../src/routes.ts';
+import { Mutations, type RouteInput, mount } from '../../src/routes.ts';
 import { agentLoopModule, registerTurnHandler } from '../../src/runtime/module.ts';
 import { dataDir, openDataDir } from '../../src/store/datadir.ts';
 import type { OpenedStore, Tx } from '../../src/store/index.ts';
@@ -31,6 +31,7 @@ import { fakeModule } from './fake-start.ts';
 import { Mortal } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
 import { quickStore } from './quick-store.ts';
+import { withoutHost } from './without-host.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 import { factsOf, fakeTool, words } from './tool-start.ts';
 import { refusalOf } from './wire-check.ts';
@@ -286,8 +287,8 @@ const fakes = fakeModule('fakes', {
       };
     });
     h.provide('hostProbe', { sample: () => Promise.resolve({ loadPerCore: 0, freeDiskBytes: 2 ** 40 }) });
-    mount<{ text: string }, { runId: string }>('POST /threads/{id}/messages', {
-      handle(t, { text }) {
+    mount<RouteInput<{ text: string }>, { runId: string }>('POST /threads/{id}/messages', {
+      handle(t, { body: { text } }) {
         const { runId } = t.acceptOwnerMessage({
           ...{ deviceId: DEVICE, clientOpId: text, threadId: threadId(text), blocks: typed(text) },
         });
@@ -314,7 +315,11 @@ async function write(m: Mutations, text: string): Promise<void> {
     ...{ deviceId: DEVICE, clientOpId: text, bodyDigest: 'd' },
     route: 'POST /threads/{id}/messages',
   } as const;
-  const answer = await m.answer(op, { text }, { deviceId: DEVICE, kind: 'phone', epoch: 1 });
+  const answer = await m.answer(
+    op,
+    { params: {}, query: {}, body: { text } },
+    { deviceId: DEVICE, kind: 'phone', epoch: 1 },
+  );
   say(`accepted ${text} ${(answer.response as { runId: string }).runId}`);
   host.port('engine').notify(threadId(text));
 }
@@ -411,7 +416,7 @@ const daemon = await start({
       return () => lock.release();
     },
     store() {
-      store = quickStore({ dir, clock, redactor, log, openDriver: mortal.open });
+      store = withoutHost(quickStore({ dir, clock, redactor, log, openDriver: mortal.open }));
       store.tx(prepare);
       mortal.armed = true;
       return store;

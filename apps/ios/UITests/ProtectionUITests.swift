@@ -11,6 +11,22 @@ final class ProtectionUITests: DemoCase {
     see("pairing.scan")
   }
 
+  func testARefusedCameraSaysWhatHelps() {
+    app.resetAuthorizationStatus(for: .camera)
+    app.launch()
+    tap("welcome.pair")
+    // The refusal is the first button of the system's question, in every language.
+    let question = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+    XCTAssertTrue(question.waitForExistence(timeout: Self.patience))
+    question.buttons.firstMatch.tap()
+    let settings = see("camera.settings")
+    XCTAssertTrue(settings.isHittable)
+    XCTAssertEqual(settings.label, "Open Settings")
+    // The page is still the one for the code, so nothing takes it for another.
+    see("pairing.scan")
+    picture("camera refused")
+  }
+
   func testASignedRevocationWipes() {
     start("talks")
     open("poppy")
@@ -45,8 +61,9 @@ final class ProtectionUITests: DemoCase {
     see("bot.poppy")
     XCUIDevice.shared.press(.home)
     app.activate()
-    see("bot.poppy").tap()
-    see("composer.text")
+    // While the system opens the app from the home screen, it keeps every touch for itself.
+    comesToRest("bot.poppy")
+    open("poppy")
   }
 
   func testALinkShowsWhereItGoesAndAsks() {

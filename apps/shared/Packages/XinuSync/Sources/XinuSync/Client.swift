@@ -23,6 +23,7 @@ public final class Client {
   }
 
   public static let awayLimit: TimeInterval = 5 * 60
+  static let noticeLimit: Duration = .seconds(3)
 
   public private(set) var phase: Phase = .starting
   /// The app is not in front, so nothing may show in the app switcher.
@@ -122,7 +123,11 @@ public final class Client {
     switch event {
     case .inactive:
       // Face ID itself makes the app inactive for a moment.
-      if !asking, !isSigning { isCovered = true }
+      guard !asking, !isSigning else { return }
+      isCovered = true
+      if case .open(let workspace) = phase { await workspace.left() }
+    case .input:
+      if case .open(let workspace) = phase { await workspace.touched() }
     case .sleep:
       isCovered = true
       leftAt = leftAt ?? now()
@@ -144,7 +149,9 @@ public final class Client {
     if let leftAt, now().timeIntervalSince(leftAt) >= Self.awayLimit { await closeWorkspace() }
     leftAt = nil
     switch phase {
-    case .open(let workspace): await workspace.resumeSync()
+    case .open(let workspace):
+      await workspace.resumeSync()
+      await workspace.touched()
     case .locked where !hasAsked: await unlock()
     default: break
     }
@@ -290,17 +297,33 @@ public final class Client {
   /// Each step can be done again. The keys go first: without them nothing here can speak for the owner.
   private func remove(_ revoked: Bool) async {
     phase = .removing
-    await platform.notifier.withdraw(platform.notifier.delivered())
-    await platform.notifier.setBadge(0)
     let steps: [() throws -> Void] = [
       { try self.platform.keys.destroy(allBut: nil) }, { try self.platform.mirror.destroy() },
     ]
     let failed = steps.count { (try? $0()) == nil }
+    await removeNotices()
     guard failed == 0, (try? identities.clear()) != nil else {
       phase = .notRemoved
       return
     }
     wasRevoked = revoked
     phase = .unpaired
+  }
+
+  /// Those on the screen and those set for later. A service of the system shows them, and it can stand still: then they
+  /// go as soon as it answers, and nobody waits for it.
+  private func removeNotices() async {
+    let (done, finish) = AsyncStream<Void>.makeStream()
+    Task { [notifier = platform.notifier] in
+      await notifier.withdraw(notifier.delivered() + notifier.pending())
+      await notifier.setBadge(0)
+      finish.finish()
+    }
+    let limit = Task { [clock] in
+      try? await clock.sleep(for: Self.noticeLimit)
+      finish.finish()
+    }
+    for await _ in done {}
+    limit.cancel()
   }
 }

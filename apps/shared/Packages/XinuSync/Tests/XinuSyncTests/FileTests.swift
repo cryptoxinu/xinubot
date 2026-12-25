@@ -30,7 +30,7 @@ import XinuStore
     let photo = folder.appending(path: "photo.jpg")
     let bytes = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
     try bytes.write(to: photo)
-    let block = try workspace.attach(
+    let block = try await workspace.attach(
       Data(contentsOf: photo), name: "photo.jpg", mediaType: "image/jpeg")
     try await workspace.send([.attachment(block)], in: thread)
     try FileManager.default.removeItem(at: photo)
@@ -51,6 +51,8 @@ import XinuStore
     #expect(await daemon.blob(block.blob) == bytes)
     try await eventually("nothing waits") { try await later.store.outbox().isEmpty }
     try await eventually("the copy goes with it") { kept().isEmpty }
+    // Its bytes come from the daemon now, and only over a link that is live.
+    try await eventually("live") { later.link.isLive }
     #expect(try await later.blob(block.blob) == bytes)
     await later.close()
   }
@@ -62,7 +64,7 @@ import XinuStore
     let workspace = try await device.open()
     await daemon.turn { $0.unreachable = .noInternet }
     await workspace.pauseSync()
-    let block = try workspace.attach(Data("one".utf8), name: "a", mediaType: "text/plain")
+    let block = try await workspace.attach(Data("one".utf8), name: "a", mediaType: "text/plain")
     try await workspace.send([.attachment(block)], in: thread)
     try await workspace.send([.attachment(block)], in: thread)
     let items = try await workspace.store.outbox()
@@ -86,7 +88,7 @@ import XinuStore
     await daemon.add(thread: plainThread())
     let device = try await Device(daemon, id: "dev_1")
     let workspace = try await device.open()
-    let block = try workspace.attach(Data("one".utf8), name: "a", mediaType: "text/plain")
+    let block = try await workspace.attach(Data("one".utf8), name: "a", mediaType: "text/plain")
     try await workspace.send([.attachment(block)], in: thread)
     try await eventually("it arrives") { await daemon.messages.count == 1 }
     #expect(await daemon.blob(block.blob) == Data("one".utf8))

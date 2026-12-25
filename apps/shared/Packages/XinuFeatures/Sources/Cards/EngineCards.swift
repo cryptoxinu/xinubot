@@ -28,7 +28,8 @@ public enum ChallengeModule: CardModule {
 
   public static func row(_ model: ChallengeCard, _ context: CardContext) -> some View {
     AtTheMac(
-      symbol: "hand.raised", what: Text("A check on \(Text(MarkedText.attributed(model.site)))"),
+      symbol: "hand.raised",
+      what: Text("A check on \(Text(MarkedText.attributed(model.site)).exactly())"),
       why: Text(MarkedText.attributed(model.reason)))
   }
 
@@ -58,7 +59,7 @@ public enum SignInModule: CardModule {
   public static func row(_ model: SignInCard, _ context: CardContext) -> some View {
     AtTheMac(
       symbol: "person.badge.key",
-      what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)))"),
+      what: Text("Sign in to \(Text(MarkedText.attributed(model.accountId)).exactly())"),
       why: Text(words(model.reason)))
   }
 
@@ -90,7 +91,7 @@ private struct AtTheMac: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      TileRow(symbol, title: what, line: why)
+      TileRow(symbol, title: what, line: why.exactly())
       NoteLine(symbol: "desktopcomputer", text: Text("Finish this at your Mac"))
     }
   }
@@ -162,6 +163,9 @@ public enum NoticeModule: CardModule {
   public static let kind = CardKind.notice
   /// The answer to the notice of a new device (R-333), until the contract's list of actions names it.
   static let notMe = "not_me"
+  /// Files of the owner that a bot changed. They can be put back for as long as the daemon keeps the buttons, also after
+  /// the OK.
+  static let filesChanged = "files_changed"
 
   public static func model(_ card: CardRecord) throws -> NoticeCard {
     guard case .notice(let body) = card.body else { throw WrongBody() }
@@ -180,6 +184,7 @@ public enum NoticeModule: CardModule {
         switch action {
         case .ack: "OK"
         case .undo: "Undo"
+        case .undoAll: "Undo all"
         case .keep: "Keep"
         case .raise: "Raise"
         case .open: "Open"
@@ -188,7 +193,8 @@ public enum NoticeModule: CardModule {
       return title.map {
         CardAction(
           id: action.rawValue, title: $0, style: action == .ack ? .main : .plain,
-          effect: .answer(CardAnswerBody(action: action.rawValue)))
+          effect: .answer(CardAnswerBody(action: action.rawValue)),
+          afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
     }
   }

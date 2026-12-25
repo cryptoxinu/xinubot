@@ -17,7 +17,9 @@ import { type OpenedStore, openStore } from '../../src/store/index.ts';
 import { takeWriterLock } from '../../src/store/lock.ts';
 import { storeModule } from '../../src/store/module.ts';
 import { FakeClock } from './fake-clock.ts';
+import { onEnd } from './on-end.ts';
 import { tempRoot } from './temp-store.ts';
+import { withoutHost } from './without-host.ts';
 
 /** A module that does nothing but what a test gives it. */
 export const fakeModule = (name: string, o: Partial<DaemonModule> = {}): DaemonModule => ({
@@ -80,7 +82,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
             f.told.push('open');
             return openDatabase(...a);
           };
-          f.store = openStore({ dir, clock, redactor, log, openDriver });
+          f.store = withoutHost(openStore({ dir, clock, redactor, log, openDriver }));
           return f.store;
         },
         serve: (host) => {
@@ -105,7 +107,7 @@ export function fakeStart(t: TestContext, dir = dataDir(tempRoot(t))): FakeStart
       return daemon;
     },
   };
-  t.after(async () => {
+  onEnd(t, async () => {
     for (const daemon of running) {
       const stopped = daemon.stop();
       await clock.advance(10_000);

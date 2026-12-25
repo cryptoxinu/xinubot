@@ -5,6 +5,7 @@ import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
+import { isFolderClosed } from '../../policy/host-view.ts';
 import { checkSigned } from '../../policy/keys.ts';
 import type { Tx } from '../../store/index.ts';
 import { isIn } from './guard.ts';
@@ -17,6 +18,10 @@ export interface Folder {
   /** The real path, as the owner signed it. */
   path: string;
   access: 'read' | 'write';
+  /** The service that copied it when it was signed. */
+  copiedBy?: string;
+  /** The owner signed that bots may edit here without asking, although that service copies it (R-155). */
+  editsCopied?: boolean;
 }
 
 /** A folder that bears on what a run may touch. `folder` is null for one that is closed to it. */
@@ -52,6 +57,9 @@ export interface Folders {
   /** What is open and what is closed to the runs of this space. */
   layers(space: string): Layer[];
   confirm(t: Tx, item: Json): void;
+  /** Whether it is still open and only its path leads nowhere now, as when a disk was taken away. */
+  isAway(folderId: string): boolean;
+  /** Xinu Host is told after the commit, so that an old copy of the row opens nothing. */
   revoke(t: Tx, folderId: string): void;
   /** Tells the owner, once, of each folder whose path leads elsewhere now. */
   tellMoved(t: Tx): void;
@@ -65,11 +73,14 @@ export class StoredFolders implements Folders {
   readonly #read: <T>(fn: (r: Reader) => T) => T;
   readonly #clock: Clock;
   readonly #dataRoot: string;
+  readonly #tell: () => void;
 
-  constructor(o: { read: <T>(fn: (r: Reader) => T) => T; clock: Clock; dataRoot: string }) {
+  /** `tell`: something was taken away, and Xinu Host has to hear of it when the transaction is over. */
+  constructor(o: { read: <T>(fn: (r: Reader) => T) => T; clock: Clock; dataRoot: string; tell: () => void }) {
     this.#read = o.read;
     this.#clock = o.clock;
     this.#dataRoot = o.dataRoot;
+    this.#tell = o.tell;
   }
 
   list(space?: string): Folder[] {
@@ -111,11 +122,18 @@ export class StoredFolders implements Folders {
     ]);
   }
 
+  isAway(folderId: string): boolean {
+    return this.#read(folderRows).some(
+      ({ folder: f, counts }) => counts && f.id === folderId && leadsTo(f.path) !== f.path,
+    );
+  }
+
   revoke(t: Tx, folderId: string): void {
     const done = t
       .prepare('UPDATE folders SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
       .run([this.#clock.now(), folderId]);
     if (done.changes === 0) throw new XinuError('not_found', 'no such folder');
+    this.#tell();
   }
 
   tellMoved(t: Tx): void {
@@ -131,7 +149,7 @@ export class StoredFolders implements Folders {
   }
 }
 
-interface Confirmed extends Omit<Folder, 'id'> {
+interface Confirmed extends Omit<Folder, 'id' | 'copiedBy' | 'editsCopied'> {
   folderId: string;
   authority: { body: string; keyId: string; signature: string };
 }
@@ -151,7 +169,7 @@ function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {
     .prepare("SELECT * FROM folders WHERE revoked_at IS NULL AND opened_by = 'daemon' ORDER BY id")
     .all();
   return rows.map((row) => {
-    const f = {
+    const f: Folder = {
       ...{ id: String(row['id']), space: String(row['space']), label: String(row['label']) },
       ...{ path: String(row['path']), access: row['access'] as Folder['access'] },
     };
@@ -159,8 +177,17 @@ function folderRows(r: Reader): { folder: Folder; counts: boolean }[] {
       const body = parseSignedBody(String(row['body']), ['folder']);
       const signed = { body: String(row['body']), keyId: String(row['key_id']) };
       checkSigned(r, { ...signed, signature: String(row['signature']) }, body);
-      const same = body.folderId === f.id && body.path === f.path && body.access === f.access;
-      return { folder: f, counts: same && body.space === f.space };
+      const same =
+        body.folderId === f.id &&
+        body.path === f.path &&
+        body.access === f.access &&
+        !isFolderClosed(r, f.id);
+      const { copiedBy, editsCopied } = body;
+      const said = {
+        ...(copiedBy === undefined ? {} : { copiedBy }),
+        ...(editsCopied === true && { editsCopied }),
+      };
+      return { folder: { ...f, ...said }, counts: same && body.space === f.space };
     } catch {
       return { folder: f, counts: false };
     }

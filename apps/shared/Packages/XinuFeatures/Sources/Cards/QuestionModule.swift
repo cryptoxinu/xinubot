@@ -44,13 +44,14 @@ private struct QuestionView: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.card) {
-      MarkdownView(question.prompt).lines(.talk).padding(.bottom, Compat.isPhone ? 0 : -Space.hair)
+      MarkdownView(question.prompt).lines(.talk).exactly()
+        .padding(.bottom, Compat.isPhone ? 0 : -Space.hair)
       if let answer = question.answer {
         if let options = question.options, options.contains(answer) {
           ChoiceList {
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
               ChoiceRow(
-                key: ChoiceRow.key(index), text: Text(verbatim: option),
+                key: ChoiceRow.key(index), text: Text(verbatim: option).exactly(),
                 state: option == answer ? .picked : .passedOver, id: "answered.\(index)"
               ) {}
               .allowsHitTesting(false).accessibilityRemoveTraits(.isButton)

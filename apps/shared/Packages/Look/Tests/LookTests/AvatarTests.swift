@@ -81,23 +81,23 @@ import Testing
   }
 }
 
-@Suite struct BotLookTests {
+@Suite struct BotFaceTests {
   @Test func namesAreRead() {
-    let look = BotLook(slug: "a", name: "A", shape: "egg", colour: "tomato")
+    let look = BotFace(slug: "a", name: "A", shape: "egg", colour: "tomato")
     #expect(look.shape == .egg && look.colour == .tomato)
   }
 
   @Test func aNumberIsMappedAndNonsenseIsNot() {
-    let standing = BotLook(slug: "a", name: "A")
-    #expect(BotLook(slug: "a", name: "A", colour: "#1E8E5A").colour == .leaf)
-    #expect(BotLook(slug: "a", name: "A", shape: "seal", colour: "violet") == standing)
+    let standing = BotFace(slug: "a", name: "A")
+    #expect(BotFace(slug: "a", name: "A", colour: "#1E8E5A").colour == .leaf)
+    #expect(BotFace(slug: "a", name: "A", shape: "seal", colour: "violet") == standing)
   }
 
   @Test func aMissingLookStaysTheSame() {
-    #expect(BotLook(slug: "poppy", name: "Poppy") == BotLook(slug: "poppy", name: "Poppy"))
+    #expect(BotFace(slug: "poppy", name: "Poppy") == BotFace(slug: "poppy", name: "Poppy"))
     let looks = Set(
       ["ada", "bo", "cy", "di", "eli", "fay", "gus", "hal"].map {
-        let look = BotLook(slug: $0, name: $0)
+        let look = BotFace(slug: $0, name: $0)
         return "\(look.shape) \(look.colour)"
       })
     #expect(looks.count > 5)

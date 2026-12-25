@@ -198,6 +198,35 @@ test('jobs.registry', async (t) => {
   await rest();
   assert.deepEqual(ran.sort(), ['five', 'two']);
 
+  // Counted from a clock that ran a year ahead, with no run since: it does not wait until then.
+  ran.length = 0;
+  x.tx((t) =>
+    t
+      .prepare('UPDATE system_jobs SET last_run_at = NULL, next_due_at = next_due_at + ?')
+      .run([365 * 24 * HOUR]),
+  );
+  await x.crash();
+  await x.clock.advance(10 * MINUTE);
+  await rest();
+  assert.deepEqual([...new Set(ran)].sort(), ['five', 'two']);
+
+  // The clock is put right while the daemon runs: a year back, and then forward again.
+  for (const by of [-365 * 24 * HOUR, 365 * 24 * HOUR]) {
+    ran.length = 0;
+    x.clock.set(by);
+    await x.clock.advance(5 * MINUTE);
+    await rest();
+    assert.deepEqual([...new Set(ran)].sort(), ['five', 'two'], `${by}`);
+    const late = x.e.store.readTx((r) =>
+      r.prepare('SELECT name FROM system_jobs WHERE next_due_at > ?').all([x.clock.now() + 24 * HOUR]),
+    );
+    assert.deepEqual(late, []);
+    ran.length = 0;
+    await x.clock.advance(10 * MINUTE);
+    await rest();
+    assert.deepEqual(ran.toSorted(), ['five', 'five', 'two'], 'and it goes on as before');
+  }
+
   fails = true;
   await x.clock.advance(15 * MINUTE);
   await rest();
@@ -210,6 +239,27 @@ test('jobs.registry', async (t) => {
     ['job.five', 'degraded'],
     ['job.five', 'ok'],
   ]);
+
+  // At rest a job of ten minutes writes its due time and nothing else, and one of fewer minutes writes nothing.
+  const changes = (): number =>
+    Number(x.f.store?.readTx((r) => r.prepare('SELECT total_changes() AS n').get([]))?.['n']);
+  ran.length = 0;
+  const written = changes();
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual([ran, changes() - written], [['five'], 0]);
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual([ran.sort(), changes() - written], [['five', 'five', 'two'], 1]);
+  // After a crash the first has no due time but an old one, so it runs once; that of the other was written.
+  ran.length = 0;
+  await x.crash();
+  await x.clock.advance(0);
+  await rest();
+  assert.deepEqual(ran, ['five']);
+  await x.clock.advance(5 * MINUTE);
+  await rest();
+  assert.deepEqual(ran, ['five', 'five']);
 
   const zone = 'Europe/Berlin';
   const at = (s: string): number => Temporal.PlainDateTime.from(s).toZonedDateTime(zone).epochMilliseconds;
@@ -411,4 +461,60 @@ test('recovery.timing', async (t: TestContext) => {
   t.diagnostic(`reconcile took ${Math.round(took)} ms`);
   assert.ok(took < 1000, `${took} ms`);
   assert.equal(allRuns(x).filter((r) => r.state === 'running').length, 25);
+});
+
+test('jobs.clock: a clock that was ahead for a while leaves no job waiting for that time, with a restart and without (OA-6)', async (t) => {
+  const ran: string[] = [];
+  const add = (name: string, schedule: string): void =>
+    registerSystemJob(name, schedule, () => {
+      ran.push(name);
+      return Promise.resolve();
+    });
+  const jobs = fakeModule('jobs', {
+    wire: () => {
+      add('minute', 'every@1m');
+      add('daily', 'daily@04:40');
+      add('weekly', 'weekly@sun@03:00');
+    },
+  });
+  const YEAR = 365 * DAY;
+  for (const restart of [false, true]) {
+    const x = await engineStart(t, { more: [jobs] });
+    const due = (): number[] =>
+      x.store.readTx((r) =>
+        r
+          .prepare(
+            "SELECT next_due_at AS at FROM system_jobs WHERE name IN ('minute', 'daily', 'weekly') ORDER BY name",
+          )
+          .all()
+          .map((row) => Number(row['at'])),
+      );
+    await rest();
+    const before = due();
+    x.clock.set(YEAR);
+    await x.clock.advance(2 * MINUTE);
+    await rest();
+    // The due time of the job of each minute is in memory, so its row says nothing of it: that it ran twice does.
+    const [dailyAhead = 0, , weeklyAhead = 0] = due();
+    assert.ok([dailyAhead, weeklyAhead].every((at) => at > x.clock.now() - MINUTE));
+    assert.deepEqual([...ran].sort(), ['daily', 'minute', 'minute', 'weekly']);
+    x.clock.set(-YEAR);
+    if (restart) {
+      // The daemon goes down in the wrong time, and the clock is right at the next start.
+      await x.crash();
+      await rest();
+    } else await x.clock.advance(11 * MINUTE);
+    ran.length = 0;
+    const [daily = 0, minute = 0, weekly = 0] = due();
+    assert.deepEqual([daily, weekly], [before[0], before[2]]);
+    assert.ok(minute <= x.clock.now() + MINUTE);
+    await x.clock.advance(5 * MINUTE);
+    // A job whose last run lies ahead of now runs once at once, and then at its times.
+    const times = (name: string): number => ran.filter((n) => n === name).length;
+    assert.ok([5, 6].includes(times('minute')) && times('daily') <= 1, ran.join());
+    ran.length = 0;
+    await x.clock.advance(DAY);
+    assert.equal(times('daily'), 1);
+    ran.length = 0;
+  }
 });

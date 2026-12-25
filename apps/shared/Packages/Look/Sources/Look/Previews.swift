@@ -112,11 +112,14 @@ public struct PagePreview<Row: View>: View {
 public struct FileWords: View {
   private let title: AttributedString
   private let name: String
-  private let line: String
+  private let line: AttributedString
   private let isWhole: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
 
   /// `title` is what is read; the letters of the tile come from `name`. A whole title is never cut.
-  public init(_ title: AttributedString, name: String, line: String, isWhole: Bool = false) {
+  public init(
+    _ title: AttributedString, name: String, line: AttributedString, isWhole: Bool = false
+  ) {
     self.title = title
     self.name = name
     self.line = line
@@ -127,13 +130,16 @@ public struct FileWords: View {
     HStack(spacing: Space.m) {
       FileTile(name: name, mime: "")
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text(title).font(Letters.message.medium).foregroundStyle(Tint.ink)
-          .lineLimit(isWhole ? nil : 1).truncationMode(.middle)
-        Text(verbatim: line).font(Letters.small).foregroundStyle(Tint.text2)
-          .lineLimit(isWhole ? nil : 1)
+        Text(title).exactly().font(Letters.message.medium).foregroundStyle(Tint.ink)
+          .lineLimit(lines).truncationMode(.middle)
+        Text(line).font(Letters.small).foregroundStyle(Tint.text2)
+          .lineLimit(lines.map { $0 * 2 })
       }
       .frame(maxWidth: .infinity, alignment: .leading)
     }
     .accessibilityElement(children: .combine)
   }
+
+  /// One line of the largest letters holds half a word.
+  private var lines: Int? { isWhole ? nil : textSize.isAccessibilitySize ? 3 : 1 }
 }

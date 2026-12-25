@@ -85,9 +85,12 @@ public enum Tint {
   public static let camera = Color.black
   public static let onCamera = Color.white
   /// The second line over the camera.
-  public static let onCameraLine = Color.white.opacity(0.7)
+  public static let onCameraLine = Color.white.opacity(onCameraLinePart)
+  static let onCameraLinePart = 0.7
   public static let cameraBlock = Compat.colour(
-    light: 0x28282C, dark: 0x28282C, opacity: (0.62, 0.62))
+    light: cameraBlockInk, dark: cameraBlockInk, opacity: (cameraBlockPart, cameraBlockPart))
+  static let cameraBlockInk: UInt32 = 0x28282C
+  static let cameraBlockPart = 0.62
   static let eye = Color.white
   static let darkEye = Compat.colour(light: inkLight, dark: inkLight)
   /// The chip of a saved secret in the owner's bubble.

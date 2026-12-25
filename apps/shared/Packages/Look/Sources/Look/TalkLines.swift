@@ -2,11 +2,11 @@ import SwiftUI
 
 /// Stands where the answer will appear and says the step.
 public struct ProgressLine: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let state: AvatarState
   private let words: String?
 
-  public init(_ bot: BotLook, state: AvatarState, words: String?) {
+  public init(_ bot: BotFace, state: AvatarState, words: String?) {
     self.bot = bot
     self.state = state
     self.words = words

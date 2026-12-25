@@ -44,12 +44,12 @@ public struct Comparison: Sendable, Equatable {
 
 /// The whole comparison beside the talk, with every row.
 public struct ComparisonPanel: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let comparison: Comparison
   private let searchAgain: () -> Void
   @Environment(Desk.self) private var desk
 
-  public init(_ bot: BotLook, _ comparison: Comparison, searchAgain: @escaping () -> Void) {
+  public init(_ bot: BotFace, _ comparison: Comparison, searchAgain: @escaping () -> Void) {
     self.bot = bot
     self.comparison = comparison
     self.searchAgain = searchAgain

@@ -158,3 +158,45 @@ test('blob.put_in: the same bytes twice in one transaction leave one file, also 
     assert.deepEqual(readdirSync(s.dir.blobs), [name], next);
   }
 });
+
+test('blobs.erase: a purge takes the rows and the files, whoever holds them, and a file without a row', async (t) => {
+  const s = tempStore(t);
+  const [goes, stays] = [
+    await s.blobs.put(chunks('goes'), ABOUT),
+    await s.blobs.put(chunks('stays'), ABOUT),
+  ].map((b) => b.sha256);
+  s.store.tx((tx) => s.blobs.addRef(tx, goes ?? ''));
+  assert.throws(() =>
+    s.store.tx((tx) => {
+      s.blobs.erase(tx, (name) => name === goes);
+      throw new Error('stopped');
+    }),
+  );
+  assert.equal(readdirSync(s.dir.blobs).length, 2, 'nothing goes before the commit');
+  s.store.tx((tx) => s.blobs.erase(tx, (name) => name === goes));
+  writeFileSync(join(s.dir.blobs, sha('orphan')), 'orphan', { mode: 0o600 });
+  assert.equal(s.blobs.dropOrphans(), 1);
+  assert.deepEqual(readdirSync(s.dir.blobs), [stays]);
+  assert.equal(row(s, goes ?? ''), undefined);
+  await assert.rejects(Array.fromAsync(s.blobs.open('purged:tmb_1')), codeIs('not_found'));
+});
+
+test('blobs.lifecycle: a file whose last reference goes stays for one more day, however old it is (OA-7)', async (t) => {
+  const s = tempStore(t);
+  const { sha256 } = await s.blobs.put(chunks('used for long'), ABOUT);
+  s.store.tx((tx) => {
+    s.blobs.addRef(tx, sha256);
+    s.blobs.addRef(tx, sha256);
+  });
+  await s.clock.advance(40 * SWEEP_AGE_MS);
+  const made = row(s, sha256)?.['created_at'];
+  s.store.tx((tx) => s.blobs.dropRef(tx, sha256));
+  assert.equal(row(s, sha256)?.['let_go_at'], null, 'one is left');
+  s.store.tx((tx) => s.blobs.dropRef(tx, sha256));
+  assert.equal(row(s, sha256)?.['created_at'], made, 'a purge goes by when it was written');
+  assert.equal(await s.blobs.sweep(SWEEP_AGE_MS), 0);
+  assert.deepEqual(readdirSync(s.dir.blobs), [sha256]);
+  await s.clock.advance(SWEEP_AGE_MS + 1);
+  assert.equal(await s.blobs.sweep(SWEEP_AGE_MS), 1);
+  assert.deepEqual(readdirSync(s.dir.blobs), []);
+});

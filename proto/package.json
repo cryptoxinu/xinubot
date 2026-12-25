@@ -12,9 +12,12 @@
     "./signing": "./src/signing.ts",
     "./keys": "./src/keys.ts",
     "./wire": "./src/wire.ts",
+    "./house": "./house/channel.ts",
     "./decode": "./src/decode.ts",
     "./stop-words": "./src/stop-words.ts",
-    "./store.json": "./schema/store.json"
+    "./store.json": "./schema/store.json",
+    "./validator": "./src/validator.ts",
+    "./views.json": "./schema/views.json"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

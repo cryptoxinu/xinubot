@@ -34,7 +34,7 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |
-          paths=(apps proto daemon tools .github package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version)
+          paths=(apps proto daemon evals tools .github package.json pnpm-lock.yaml pnpm-workspace.yaml .node-version)
           changed=true
           if git cat-file -e "$BASE^{commit}" 2>/dev/null && git diff --quiet "$BASE...HEAD" -- "${paths[@]}"; then
             changed=false
@@ -61,16 +61,25 @@ jobs:
     if: needs.changes.outputs.changed == 'true'
     runs-on: xcode-27
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ['1/2', '2/2']
+    env:
+      PART: ${{ matrix.part }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
-      - run: >-
-          xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone
-          -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"
-          -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO
+      # Every class of tests is in one of the parts; `tools/test/phone` makes sure of it.
+      - run: |
+          only="$(node tools/src/phone-tests.ts "$PART")"
+          # shellcheck disable=SC2086
+          xcodebuild test -project apps/ios/XinuPhone.xcodeproj -scheme XinuPhone $only \
+            -destination "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE" \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO
 
   shared:
     needs: changes
@@ -84,15 +93,19 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/xcode
       - run: |
+          # All of them, also behind one that fails.
+          failed=""
           for folder in apps/shared/Packages/*/; do
             for destination in "platform=macOS" "platform=iOS Simulator,OS=$SIM_OS,name=$SIM_DEVICE"; do
               (cd "$folder" && xcodebuild test -scheme "$(basename "$folder")" -destination "$destination" \
-                -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO)
+                -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO) ||
+                failed="$failed $(basename "$folder")(${destination%%,*})"
             done
           done
-      # The client over real HTTP and WebSockets, against a development build of the daemon.
+          [[ -z $failed ]] || { echo "::error::failed:$failed"; exit 1; }
+      # The client over real HTTP and WebSockets, against the daemon beside a Mac that says yes.
       - env:
-          XINU_SERVER: node ${{ github.workspace }}/daemon/src/main.ts
+          XINU_SERVER: node ${{ github.workspace }}/daemon/test/support/mac-server.ts
         run: >-
           swift test --package-path apps/shared/Packages/XinuSync --scratch-path "$RUNNER_TEMP/server"
           --filter AgainstAServer
@@ -126,6 +139,11 @@ jobs:
       - uses: ./.github/actions/setup
       - run: pnpm --filter @xinu/daemon test
       - run: pnpm test:area isolation-long
+      # The pieces together, with the supervisor, the Stop command and the test-signed helper of this system.
+      - run: pnpm evals --suite composition
+      - run: pnpm test:area composition-long
+      # The tasks that need the owner's shell run here alone.
+      - run: pnpm evals --suite tasks
 
   mac:
     if: always()

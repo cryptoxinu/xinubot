@@ -13,7 +13,7 @@ import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
-import type { BlobStore, Store } from '../store/index.ts';
+import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { botCards } from './bot-cards.ts';
 import { TOOL_CALL } from './call.ts';
@@ -27,11 +27,11 @@ import {
   cannot,
   fieldsOf,
   neverRan,
-  outcomeOf,
   refOf,
   refused,
   said,
   sendsItself,
+  standing,
   stopped,
   targetOf,
   told,
@@ -42,7 +42,7 @@ import { type At, StepRecords } from './record.ts';
 import { type Tools, TOOL_MS } from './registry.ts';
 import { argsFault, argsText } from './schema.ts';
 import { TOOL_SEARCH } from './search.ts';
-import { type StoredCall, readBlob, readJson } from './stored.ts';
+import { type StoredCall, heldBy, readBlob, readJson } from './stored.ts';
 import type {
   BotCards,
   Called,
@@ -79,6 +79,8 @@ export interface ExecutorParts {
   whyOff: (module: string) => string | undefined;
   /** What the run was asked to do. */
   intent: (runId: string) => string;
+  /** Puts links in the place of the marks of sources that this run found. */
+  cite?: (runId: string, text: string) => string;
 }
 /** How one turn uses the executor. */
 export interface ExecutorView {
@@ -110,6 +112,11 @@ export class Executor implements ToolExecutor {
     this.#p = p;
     this.#steps = new StepRecords(p);
     this.#view = view;
+  }
+
+  /** In the transaction in which a run ends: its calls that waited keep nothing that their tools forget. */
+  endOf(t: Tx, runId: string): void {
+    this.#steps.endOf(t, runId);
   }
 
   /** The same executor for one turn. */
@@ -408,8 +415,10 @@ export class Executor implements ToolExecutor {
     const outside = ready.effect === 'external_effect';
     let ran: Outcome | null = null;
     try {
-      const a = await at.ctx.effects.dispatch(actionId, async (key, signal, { target }, payload) => {
+      const a = await at.ctx.effects.dispatch(actionId, async (key, given, { target }, payload) => {
         const effect = outside ? { key, approved: { target, payload } } : {};
+        // The signal of the engine leaves what goes outside the time to end. The rest hears of a stop at once.
+        const signal = outside ? given : AbortSignal.any([given, at.ctx.signal]);
         ran = await this.#attempt(at, ready, { signal, effect });
         this.#parkEarly(at, ready.op, ran);
         if (ran.receipt !== undefined) return ran.receipt;
@@ -433,7 +442,8 @@ export class Executor implements ToolExecutor {
       if (SENT.has(a.state)) return told(a, ran);
       if (!(e instanceof XinuError) || e.code !== 'conflict') return neverRan(e);
       // Somebody else has the action: the engine, or whoever was first. Its row says how it stands.
-      return a.state === 'approved' && byOwner(a) && sentByEngine(a) ? sendsItself() : told(a, ran);
+      if (a.state === 'approved' && byOwner(a) && sentByEngine(a)) return sendsItself();
+      return told(a, ran, this.#standing(a));
     }
   }
 
@@ -485,10 +495,11 @@ export class Executor implements ToolExecutor {
     const cards = botCards({
       ...{ runId: run.id, threadId: run.threadId, commit: (fn) => at.ctx.commit(fn) },
       labels: () => labels.read(run.threadId).labels,
+      cite: (text) => this.#p.cite?.(run.id, text) ?? text,
     });
     return {
       ...{ runId: run.id, stepId: at.stepId, threadId: run.threadId, bot: run.bot, space: run.space },
-      ...{ attended: run.attended, signal, clock, blobs: blobs() },
+      ...{ attended: run.attended, signal, stopping: at.ctx.signal, clock, blobs: blobs() },
       cards: this.#view.flush === true ? withoutQuestions(cards) : cards,
       progress: (line) => this.#view.progress(line.slice(0, MAX_LINE)),
     };
@@ -530,8 +541,13 @@ export class Executor implements ToolExecutor {
       told: (t) => {
         if (!late || result.wait !== undefined) return;
         const { code, isError = false, content, origin, labels = NONE } = result;
-        const kept = { content, isError, origin, labels, ...(code === undefined ? {} : { code }) };
-        this.#steps.replace(t, at, { ...this.#steps.of(at), result: kept }, labels);
+        const holds = at.holds ?? (stored.result === undefined ? [] : heldBy(stored));
+        const kept = {
+          ...{ content, isError, origin, labels },
+          ...(code === undefined ? {} : { code }),
+          ...(holds.length === 0 ? {} : { holds }),
+        };
+        this.#steps.replace(t, at, { ...this.#steps.over(at), result: kept }, labels);
       },
     };
   }
@@ -557,7 +573,7 @@ export class Executor implements ToolExecutor {
     }
     if (stored.late === 'over' && stored.result !== undefined) return called(at.stepId, stored.result);
     if (late) at.late = 'over';
-    if (action.state !== 'approved') return this.#settle(at, null, outcomeOf(action));
+    if (action.state !== 'approved') return this.#settle(at, null, this.#standing(action, stored.wait));
 
     const found = await this.#find(at);
     if (!('tool' in found)) {
@@ -566,6 +582,10 @@ export class Executor implements ToolExecutor {
     }
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
     return this.#settle(at, ready.op, await this.#dispatch(at, ready, action.id));
+  }
+
+  #standing(a: Action, wait?: ToolWait): Outcome {
+    return this.#p.store().readTx((r) => standing(r, a, wait));
   }
 
   /** The model goes on with the owner's message; the action stays open. */

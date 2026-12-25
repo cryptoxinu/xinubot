@@ -7,7 +7,7 @@ import { Registry } from '../registry.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { ownMessage } from './input.ts';
 
-/** All that one handler may take, its writes included. */
+/** How long an answer is waited for. One that is there is used, however long the computer stood still before it. */
 export const HANDLER_MS = 200;
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -94,8 +94,9 @@ export class TurnHandlers {
         if (more !== undefined) throw new XinuError('conflict', 'a handler writes in one go');
         const card = t.prepare('SELECT 1 AS n FROM cards WHERE run_id = ? LIMIT 1').get([ctx.run.id]);
         if (card === undefined) throw new XinuError('conflict', 'a handler that answers shows a card');
-        if (clock.elapsed() - began > HANDLER_MS) throw late();
       });
+      const ms = Math.round(clock.elapsed() - began);
+      if (ms > HANDLER_MS) log().info('runtime.handler_slow', { run: ctx.run.id, handler: name, ms });
       return true;
     } catch (e) {
       if (e instanceof LeaseLost || ctx.signal.aborted) throw new LeaseLost();

@@ -33,6 +33,8 @@ export interface Operation {
   /** May run in the turn before a compaction. */
   flush?: true;
   timeoutMs?: number;
+  /** How long its result may be before it is cut, when its own limits leave more than `MAX_RESULT_CHARS`. */
+  maxChars?: number;
   /**
    * Of a read: its result may have `wait`, so it runs alone. Any other read runs beside others, which would have begun
    * before it is known to wait; the executor drops its wait. What is no read runs alone anyway and need not say it.
@@ -68,6 +70,11 @@ export interface Tool {
   run(op: string, args: unknown, ctx: ToolContext): Promise<ToolResult>;
   /** Subject, target, account, risks. A tool without it cannot have an external effect. */
   facts?(op: string, args: unknown, ctx: ToolContext): Promise<ActionFacts>;
+  /**
+   * Arguments that only the call itself needs. They go from its step when it has ended, and from the step of the model once
+   * its session is over; the payload of an action that a card showed stays, as it is what the owner approved.
+   */
+  forgets?: readonly string[];
   /** All that this tool may say of what it cannot do, by a name of its own. */
   notYet?: Readonly<Record<string, Unsupported>>;
   /** A read-only check of the outcome. */
@@ -93,7 +100,13 @@ export interface ToolContext {
   bot: string;
   space: string;
   attended: boolean;
+  /** Ends what is on its way. In an external effect it leaves a request that is out two seconds after a stop. */
   signal: AbortSignal;
+  /**
+   * Fires as soon as the owner stops the run, pauses, or the daemon ends. A tool looks at it right before each step
+   * outside, the first one too, so that nothing new begins in those two seconds (`requireGoing`).
+   */
+  stopping: AbortSignal;
   clock: Clock;
   cards: BotCards;
   blobs: BlobStore;
@@ -131,8 +144,17 @@ export interface ToolResult {
 
 /** The cards that a tool may make, in its own thread. A kind of the engine is refused (`bot-cards.ts`). */
 export interface BotCards {
-  create(kind: CardKind, body: Json): string;
-  update(id: string, body: Json): void;
+  create(kind: CardKind, body: CardBody): string;
+  update(id: string, body: CardBody): void;
+}
+/** A body, or what makes one inside the transaction of the card, together with rows of its own. */
+export type CardBody = Json | ((t: Tx, labels: Labels) => MadeBody);
+export interface MadeBody {
+  body: Json;
+  /** The body in words, made by code, for an app that does not know the kind yet. */
+  fallback?: string;
+  /** After the row of the card. When it throws, neither is there. */
+  then?(cardId: string): void;
 }
 
 export interface ToolCall {

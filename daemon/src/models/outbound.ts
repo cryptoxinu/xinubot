@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { RedactHit, Redactor } from '../ports.ts';
-import type { Profile } from './profiles.ts';
+import type { EndpointProfile } from './profiles.ts';
 import type { CanonicalMessage, ContentBlock, ModelRequest, SystemBlock, ToolSchema } from './types.ts';
 import type { WireBlock, WireMessage } from './wire.ts';
 
@@ -103,13 +103,13 @@ function openState(b: State): { to: string; state: JsonObject } | null {
 }
 
 /** Names the one target that may see a state again: endpoint, profile, model and key. */
-export const targetOf = (p: Profile, model: string, key: string | null): string =>
+export const targetOf = (p: EndpointProfile, model: string, key: string | null): string =>
   createHash('sha256')
     .update(JSON.stringify([p.provider, p.profile, p.baseUrl, model, key]))
     .digest('hex')
     .slice(0, 32);
 
-export const sealState = (p: Profile, model: string, to: string, state: JsonObject): State => ({
+export const sealState = (p: EndpointProfile, model: string, to: string, state: JsonObject): State => ({
   ...{ type: 'provider_state', provider: p.provider, model, data: JSON.stringify({ to, state }) },
 });
 

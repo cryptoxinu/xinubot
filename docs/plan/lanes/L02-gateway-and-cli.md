@@ -160,7 +160,7 @@ lane mounts it.
 | `GET /sync` | `{ epoch, events[], next, more, nextExpectedAt }`, at most 500 events and 1 MB, or one larger event alone; or `snapshot_required` with `{ epoch, seq }` |
 | `POST /threads/{id}/messages` | `{ messageId, runId, seq }`, after the commit |
 | `GET /state` | `{ stateSeq, entries[], more }`, at most 1 MB or one entry, each `{ key, rev, stateSeq, deviceId, at, value }`; a cleared value is listed as `null` |
-| `PUT /state/{key}` | `{ rev, stateSeq, value }` as stored; or `conflict` with `rev` and `value` in `details` |
+| `PUT /state/{key}` | `{ rev, stateSeq, value, localOnly? }` as stored, `localOnly` when unsent text was not (R-313); or `conflict` with `rev` and `value` in `details` |
 | `GET /devices` | for each device: id, name, kind, state, `revokedAt` for a revoked one, last contact, `canApprove`, the id of its active approval key, `hostInstalled`, presence |
 | `POST /devices/enrol`; `POST /cards/{id}/notify` | takes `{ owner, hostTag, proof }`, returns `{ deviceId }`; `{ sent: [{ deviceId, at }] }` |
 
@@ -195,6 +195,7 @@ message once.
 | `xinu chat <thread>` | sends lines, prints streamed text, reconnects; Ctrl-C cancels the run |
 | `xinu send <thread>`, `xinu inbox`, `xinu deny <action>`, `xinu answer <card>` | sends stdin as one message; what waits; a denial; an answer from stdin |
 | `xinu cancel <run>`, `xinu pause`, `xinu stop` | stop one run; pause everything; run L08's fixed Stop command on this Mac, without the daemon |
+| `xinu model [<thread>]` | which model answers by default or in one thread, why, and what each sign-in has used and has left (L40); it changes nothing (R-264) |
 | `xinu devices`, `xinu revoke <device>`, `xinu usage`, `xinu diagnose` | as named; `diagnose` prints health, devices, link state and the audit head |
 
 **Scripted client** (`daemon/test/support/scripted-client.ts`): `pair(kind)`, `offer()` and `enrol(offer)`, `send()`,

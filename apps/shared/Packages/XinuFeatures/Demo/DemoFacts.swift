@@ -3,6 +3,7 @@
   import SwiftUI
   import XinuFeatures
   import XinuProtocol
+  import XinuStore
   import XinuSync
 
   /// What the daemon of the demo saw, as one line for UI tests: `messages=3 decisions=1 …`. Nobody else asks for it.
@@ -53,18 +54,24 @@
       return facts.map { "\($0)=\($1)" }.joined(separator: " ")
     }
 
-    /// The messages of the daemon that this device lacks, and those that it shows twice.
     private func compare() async -> (missing: Int, doubled: Int) {
       guard case .open(let workspace) = demo.client.phase else { return (0, 0) }
+      return await Self.compare(demo.daemon, workspace.store)
+    }
+
+    /// The messages of the daemon that this device lacks, and those that it shows twice. Not on the main actor, and
+    /// each message is looked at once.
+    @concurrent private static func compare(
+      _ daemon: FakeDaemon, _ store: Store
+    ) async -> (missing: Int, doubled: Int) {
       var (missing, doubled) = (0, 0)
-      for thread in await demo.daemon.threads {
-        guard let shown = try? await workspace.store.thread(thread.id, limit: 10_000) else {
-          continue
-        }
-        let there = await demo.daemon.messages.filter { $0.threadId == thread.id }
-        missing += there.count { !shown.messages.contains($0) }
+      let there = Dictionary(grouping: await daemon.messages, by: \.threadId)
+      for thread in await daemon.threads {
+        guard let shown = try? await store.thread(thread.id, limit: 10_000) else { continue }
+        let byId = Dictionary(shown.messages.map { ($0.id, $0) }) { $1 }
+        missing += there[thread.id, default: []].count { byId[$0.id] != $0 }
+        doubled += shown.messages.count - byId.count
         let sent = Set(shown.messages.compactMap(\.clientOpId))
-        doubled += shown.messages.count - Set(shown.messages.map(\.id)).count
         doubled += shown.outbox.count { sent.contains($0.id) }
       }
       return (missing, doubled)

@@ -23,7 +23,9 @@ public struct VerifiedApproval: Sendable, Equatable {
   public let content: ActionContent
   public let payload: Data
   public let choices: [ApprovalDecision]
-  public let grant: GrantBody?
+  /// The task that asks. "For this task" is offered only when it is known, for the grant names it.
+  public let runId: RunId?
+  private let grant: GrantBody?
   public let covers: [GrantSwitch]
   public let policyVersion: Int
   public let epoch: Int
@@ -36,7 +38,8 @@ public struct VerifiedApproval: Sendable, Equatable {
 
   fileprivate init(
     actionId: ActionId, digest: Sha256, content: ActionContent, payload: Data,
-    choices: [ApprovalDecision], grant: GrantBody?, covers: [GrantSwitch], policyVersion: Int,
+    choices: [ApprovalDecision], runId: RunId?, grant: GrantBody?, covers: [GrantSwitch],
+    policyVersion: Int,
     epoch: Int, expiresAt: Millis, floor: Bool, rule: String, taintSource: String?,
     disclosure: String?, earlier: [EarlierCopy]
   ) {
@@ -45,7 +48,10 @@ public struct VerifiedApproval: Sendable, Equatable {
     self.content = content
     self.payload = payload
     let standing: Set<ApprovalDecision> = [.task, .always]
-    self.choices = choices.filter { !standing.contains($0) || (!floor && grant != nil) }
+    self.choices = choices.filter {
+      !standing.contains($0) || (!floor && grant != nil && ($0 != .task || runId != nil))
+    }
+    self.runId = runId
     self.grant = floor ? nil : grant
     self.covers = covers
     self.policyVersion = policyVersion
@@ -56,6 +62,24 @@ public struct VerifiedApproval: Sendable, Equatable {
     self.taintSource = taintSource
     self.disclosure = disclosure
     self.earlier = earlier
+  }
+
+  /// The permission that a decision signs too, in the form in which it is shown and signed. Nil when it makes none.
+  /// The daemon offers it as a standing one, and "for this task" narrows it to the task (rule 15).
+  public func grant(
+    for decision: ApprovalDecision, covering: Set<GrantSwitch> = []
+  ) -> GrantBody? {
+    guard choices.contains(decision), var grant else { return nil }
+    switch decision {
+    case .always: break
+    case .task:
+      grant.scope = .task
+      grant.runId = runId
+    default: return nil
+    }
+    grant.coversTainted = covering.contains(.tainted)
+    grant.coversDisclosure = covering.contains(.disclosure)
+    return grant
   }
 
   /// Nil when the payload is no text, so it cannot be shown in full.
@@ -76,7 +100,8 @@ public func verify(_ card: CardRecord, payload fetched: Data? = nil) throws -> V
   try check(body.grant, against: content, epoch: body.epoch)
   return VerifiedApproval(
     actionId: body.actionId, digest: sha256Hex(body.digestInput), content: content,
-    payload: payload, choices: body.choices, grant: body.grant, covers: body.covers,
+    payload: payload, choices: body.choices, runId: card.runId, grant: body.grant,
+    covers: body.covers,
     policyVersion: body.policyVersion, epoch: body.epoch, expiresAt: body.expiresAt,
     floor: body.floor, rule: body.rule, taintSource: body.taintSource,
     disclosure: body.disclosure, earlier: body.earlier)
@@ -97,7 +122,7 @@ private func check(_ grant: GrantBody?, against content: ActionContent, epoch: I
   guard let grant else { return }
   guard grant.tool == content.tool, grant.operation == content.operation, grant.bot == content.bot,
     grant.space == content.space, grant.binding == content.binding, grant.epoch == epoch,
-    !grant.coversTainted, !grant.coversDisclosure
+    grant.scope == .standing, grant.runId == nil, !grant.coversTainted, !grant.coversDisclosure
   else { throw VerifyError.grantMismatch }
 }
 
@@ -118,7 +143,9 @@ public func verify(
   let held = try object(target)
   let approval = VerifiedApproval(
     actionId: answer.actionId, digest: answer.digest, content: answer.content,
-    payload: Data(text.utf8), choices: answer.choices, grant: answer.grant, covers: answer.covers,
+    // The answer names no task, so nothing is offered for one.
+    payload: Data(text.utf8), choices: answer.choices, runId: nil, grant: answer.grant,
+    covers: answer.covers,
     policyVersion: answer.policyVersion, epoch: answer.epoch, expiresAt: answer.expiresAt,
     floor: answer.floor, rule: rule, taintSource: nil, disclosure: nil, earlier: answer.earlier)
   return (approval, differences(held, answer.content.target))

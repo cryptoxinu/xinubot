@@ -1,16 +1,15 @@
 import type { ErrorBody, ErrorCode } from '@xinu/proto';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
-import { type Budget, LeaseLost, type Refusal, type RunContext } from '../engine/types.ts';
-import { XinuError, errorFields } from '../errors.ts';
+import { type Budget, LeaseLost, type RunContext } from '../engine/types.ts';
+import { errorFields } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type {
   AllowedChain,
-  AttemptGate,
-  Bill,
   ContentBlock,
   ModelClient,
   ModelRef,
   ModelRequest,
+  Skipped,
 } from '../models/types.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { systemTokens, toolTokens } from '../prompt/estimate.ts';
@@ -18,6 +17,7 @@ import type { Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
 import type { Contexts, EndReason, StoredStep } from './context.ts';
 import { type Entry, bare, callsOf, forModel, labelsOf, part, tokensOf } from './history.ts';
+import { BudgetGate } from './budget-gate.ts';
 import { checked, contextPolicy } from './provider-check.ts';
 import type { RuntimeEvent } from './types.ts';
 
@@ -39,6 +39,8 @@ export interface AnswerParts {
 export interface Question {
   ctx: RunContext;
   chain: ModelRef[];
+  /** What this step has left before, so that no limit is gone around. */
+  left?: readonly ModelRef[];
   /**
    * Runs inside the transaction that keeps the step, before anything leaves: what the blob holds, and the whole of what
    * is sent. Entries alone are taken, so nothing goes to a model that does not say which labels it has.
@@ -56,6 +58,8 @@ export type Answer =
       output: Entry | null;
       reason: EndReason;
       size?: NonNullable<StoredStep['size']>;
+      /** The entries before it that did not answer. */
+      passed: Skipped[];
     }
   | { kind: 'stopped'; output: Entry | null }
   | {
@@ -67,55 +71,6 @@ export type Answer =
       nobody?: true;
       estimate: number;
     };
-
-/**
- * Connects the requests of one run to its budget (L04 asks for one object for each run). The last refusal is kept, as an
- * error of the client has no room for it.
- */
-class BudgetGate implements AttemptGate {
-  readonly #budget: Budget;
-  readonly #tickets = new Map<string, { ref: ModelRef; requestBytes: number }>();
-  /** The step that asks now, and why its last request was refused. */
-  step = { runId: '', stepId: '' };
-  refusal: Refusal | null = null;
-
-  constructor(budget: Budget) {
-    this.#budget = budget;
-  }
-
-  ratio(ref: ModelRef): number | null {
-    return this.#budget.ratio(ref.provider, ref.model);
-  }
-  before({ ref, attempt, requestBytes, worstCaseMicro, priceVersion }: Attempt): Promise<string> {
-    const r = this.#budget.reserve({
-      ...{ ...this.step, ...ref, attempt, amountMicro: worstCaseMicro, priceVersion, requestBytes },
-    });
-    if (!r.ok) {
-      this.refusal = r;
-      return Promise.reject(new XinuError('out_of_budget', `the limit "${r.limit}" is reached`));
-    }
-    this.#tickets.set(r.id, { ref, requestBytes });
-    return Promise.resolve(r.id);
-  }
-  // Async, so that what the budget throws reaches the client as a settlement that failed.
-  async after(ticket: string, r: Bill | null): Promise<void> {
-    const t = this.#tickets.get(ticket);
-    this.#tickets.delete(ticket);
-    if (r === null || t === undefined) {
-      this.#budget.settle(ticket, null);
-      return Promise.resolve();
-    }
-    const { input, cachedRead, cacheWrite, output, units } = r.usage;
-    this.#budget.settle(ticket, {
-      ...{ provider: t.ref.provider, model: t.ref.model, requestBytes: t.requestBytes },
-      ...{ input, cachedRead, cacheWrite, output, units: { ...units } },
-      ...{ costMicro: r.costMicro, estimated: r.estimated },
-      ...(r.assumedFreeMicro === undefined ? {} : { assumedFreeMicro: r.assumedFreeMicro }),
-    });
-    return Promise.resolve();
-  }
-}
-type Attempt = Parameters<AttemptGate['before']>[0];
 
 const gates = new WeakMap<Budget, BudgetGate>();
 function gateOf(ctx: RunContext, stepId: string): BudgetGate {
@@ -220,10 +175,19 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
   const gate = gateOf(ctx, stepId);
   const pieces = new Pieces();
   let size: StoredStep['size'];
-  let end: { ref: ModelRef; reason: Extract<Answer, { kind: 'answer' }>['reason'] } | null = null;
+  let end: Pick<Extract<Answer, { kind: 'answer' }>, 'ref' | 'reason' | 'passed'> | null = null;
   try {
     const messages = forModel(entries);
-    const request = { ...q.request, chain, policy, messages, cacheTtl: 'short', attempts: gate } as const;
+    const left = q.left ?? [];
+    const request = {
+      ...q.request,
+      chain,
+      left,
+      policy,
+      messages,
+      cacheTtl: 'short',
+      attempts: gate,
+    } as const;
     for await (const e of p.client().stream(request, signal)) {
       if (e.type === 'text') {
         pieces.text(e.index, e.text, e.done);
@@ -235,7 +199,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
         const reported = usage.input + usage.cachedRead + usage.cacheWrite;
         size = reported > 0 ? { estimate, reported } : undefined;
         yield { type: 'usage', ref, usage, costMicro };
-      } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason };
+      } else if (e.type === 'stop') end = { ref: e.ref, reason: e.reason, passed: e.skipped ?? [] };
       else {
         const { code, detail, retryable, hadOutput, ref, skipped } = e;
         const limit = code === 'out_of_budget' ? gate.refusal?.limit : undefined;
@@ -297,7 +261,7 @@ export async function* ask(p: AnswerParts, q: Question): AsyncGenerator<RuntimeE
     ...{ estimate, reported: size?.reported, calls, reason: end.reason },
   });
   return {
-    ...{ kind: 'answer', ref: end.ref, output, reason: end.reason },
+    ...{ kind: 'answer', ref: end.ref, output, reason: end.reason, passed: end.passed },
     ...(size === undefined ? {} : { size }),
   };
 }

@@ -42,17 +42,66 @@ import XinuCards
   @Test func nothingLoadsFromOutside() throws {
     for folder in ["XinuFeatures/Sources", "XinuCards/Sources", "Look/Sources"] {
       for file in try sources(folder) {
-        for word in ["AsyncImage", "WKWebView", "import WebKit", "URLSession", "LPLinkView"] {
+        for word in ["AsyncImage", "URLSession", "LPLinkView"] {
           #expect(!file.text.contains(word), "\(file.name) has \(word)")
         }
       }
     }
   }
 
-  /// The mark stands on the signing sheet and on the row that points to it.
-  @Test func onlyTheSheetAndItsRowWearTheMark() throws {
-    for file in try sources("XinuFeatures/Sources") where file.text.contains("XinuSeal") {
-      #expect(["SigningSheet.swift", "ApprovalModule.swift"].contains(file.name), "\(file.name)")
+  /// Rule 29: the app has no web view. A file that may hold one is named here, and today there is none.
+  private static let withWebView: Set<String> = []
+
+  @Test func thereIsNoWebView() throws {
+    let folders = [
+      "XinuFeatures/Sources", "XinuCards/Sources", "Look/Sources", "XinuPlatform/Sources",
+      "XinuSync/Sources", "../../ios/App", "../../ios/Platform",
+    ]
+    var found: Set<String> = []
+    for folder in folders {
+      for file in try sources(folder) {
+        for word in ["WebKit", "WKWebView", "SafariServices", "SFSafariViewController"]
+        where file.text.contains(word) {
+          found.insert(file.name)
+        }
+      }
+    }
+    #expect(found == Self.withWebView)
+  }
+
+  /// A module draws a card and lays nothing over the app. Only the frame of the app has sheets, and only it shows the
+  /// one that the owner signs. The two other sheets say words of the app alone: the owner's own page, and why nothing is
+  /// live.
+  @Test func noModulePresentsASheet() throws {
+    let covers = [
+      ".sheet(", ".fullScreenCover(", ".popover(", ".inspector(", ".alert(", ".ignoresSafeArea(",
+      ".zIndex(", ".safeAreaInset(", "UIWindow", "NSWindow", "NSPanel",
+    ]
+    let cards = try sources("XinuFeatures/Sources/Cards")
+    #expect(cards.isEmpty || cards.count > 5)
+    for file in cards {
+      for word in covers { #expect(!file.text.contains(word), "\(file.name) has \(word)") }
+    }
+    for file in try sources("XinuFeatures/Sources") where file.name != "AppView.swift" {
+      for word in [".fullScreenCover(", " SigningSheet("] {
+        #expect(!file.text.contains(word), "\(file.name) has \(word)")
+      }
+      if !["Place.swift", "LinkBanner.swift"].contains(file.name) {
+        #expect(!file.text.contains(".sheet("), "\(file.name) has a sheet")
+      }
+    }
+  }
+
+  /// The mark stands in one line, for the signing sheet and for the row that points to it.
+  @Test func onlyTheSheetWearsTheSealColour() throws {
+    let marks = ["import XinuSeal", "SealTint", "SealHead", "Tint.seal"]
+    for file in try sources("XinuFeatures/Sources") {
+      if marks.contains(where: file.text.contains) {
+        #expect(file.name == "SignedParts.swift", "\(file.name)")
+      }
+      if file.text.contains("SealLine("), file.name != "SignedParts.swift" {
+        #expect(["SigningSheet.swift", "ApprovalModule.swift"].contains(file.name), "\(file.name)")
+      }
     }
   }
 }

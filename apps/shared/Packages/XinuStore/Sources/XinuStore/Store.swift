@@ -101,6 +101,14 @@ public final class Store: Sendable {
           INSERT INTO link (id, last_seq, state_seq, ledger_n, epoch) VALUES (1, 0, 0, 0, 0);
           """)
     }
+    migrator.registerMigration("2") { db in
+      try db.execute(
+        sql: """
+          ALTER TABLE composer ADD COLUMN other_rev INTEGER;
+          UPDATE composer SET other_rev = base_rev, base_rev = 0 WHERE other IS NOT NULL;
+          CREATE TABLE history (thread_id TEXT PRIMARY KEY, first_seq INTEGER NOT NULL);
+          """)
+    }
     return migrator
   }
 }

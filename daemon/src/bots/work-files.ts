@@ -11,11 +11,15 @@ import {
   renameSync,
   rmSync,
   rmdirSync,
+  writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { fault } from '../engine/fault.ts';
+import { defineFaultPoints, fault } from '../engine/fault.ts';
+import { filesBelow } from '../store/datadir.ts';
 import { FRESH, flushFolder, freshFile, oidOf } from './git/objects.ts';
 import { HOME_FOLDERS, MAX_TEXT } from './home-paths.ts';
+
+FAULT: defineFaultPoints('home-files', ['home_aside']);
 
 /** Why a file on the disk is none that we can take: it is a link, a folder, too large, or no text. */
 export class NoPlainFile extends Error {}
@@ -202,14 +206,10 @@ export class WorkFiles {
     if (lstatSync(root, { throwIfNoEntry: false })?.isDirectory() !== true) return [];
     return readdirSync(root).flatMap((name) => {
       const [before = '', after = ''] = name.split('.');
-      const files = readdirSync(join(root, name), { withFileTypes: true, recursive: true });
-      return files
-        .filter((e) => !e.isDirectory())
-        .map((e) => {
-          const at = join(e.parentPath, e.name);
-          const isDone = name.endsWith(DONE) || after === NONE;
-          return { path: relative(join(root, name), at), at, before, after, isDone };
-        });
+      const isDone = name.endsWith(DONE) || after === NONE;
+      return filesBelow(join(root, name)).map(({ path: at }) => ({
+        ...{ path: relative(join(root, name), at), at, before, after, isDone },
+      }));
     });
   }
   /** What somebody wrote into it since, null when nobody did. Throws `NoPlainFile`. */
@@ -221,6 +221,10 @@ export class WorkFiles {
   #oidOf({ at }: Replaced): string | null {
     const s = lstatSync(at);
     return s.isFile() && s.size <= MAX_BYTES ? oidOf('blob', bytesAt(at)) : null;
+  }
+  /** Puts other words into it, which are then what somebody wrote into it. */
+  reword({ at }: Replaced, text: string): void {
+    writeFileSync(at, text);
   }
   forget({ at, path }: Replaced): void {
     this.#drop(at, path);

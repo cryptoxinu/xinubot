@@ -73,7 +73,7 @@ public struct Abilities: Sendable, Equatable {
 
 /// What a bot can do, in the window of the Mac: the list, and beside it one task as a note.
 public struct CanDoPlace: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let abilities: Abilities
   private let act: ((Act) -> Void)?
   @State private var picked: String?
@@ -86,7 +86,7 @@ public struct CanDoPlace: View {
     case forget(task: String)
   }
 
-  public init(_ bot: BotLook, _ abilities: Abilities, act: ((Act) -> Void)? = nil) {
+  public init(_ bot: BotFace, _ abilities: Abilities, act: ((Act) -> Void)? = nil) {
     self.bot = bot
     self.abilities = abilities
     self.act = act
@@ -136,7 +136,7 @@ public struct CanDoPlace: View {
 
 /// One task as a note. It changes by telling the bot, so there is no field to edit and nothing to save.
 struct TaskNote: View {
-  let bot: BotLook
+  let bot: BotFace
   let task: Abilities.Task
   let act: ((CanDoPlace.Act) -> Void)?
   @State private var words = ""

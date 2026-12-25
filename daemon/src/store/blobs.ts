@@ -4,15 +4,17 @@ import {
   existsSync,
   fsyncSync,
   openSync,
+  readFileSync,
   readdirSync,
   renameSync,
   rmSync,
   statSync,
   writeSync,
 } from 'node:fs';
-import { open } from 'node:fs/promises';
+import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Labels, Origin } from '@xinu/proto';
+import { othersFirst } from '../clock.ts';
 import { XinuError, diskError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { addRef, dropRef, putBlobRow } from './blob-rows.ts';
@@ -36,9 +38,14 @@ export interface BlobStore {
   putIn(t: Tx, data: Uint8Array, o: About): { sha256: string; size: number };
   /** Checks the whole file against its name before the first byte goes out. */
   open(sha256: string): AsyncIterable<Uint8Array>;
+  /** The whole of a small file inside a transaction, which cannot wait. Null: it is gone. */
+  readNow(sha256: string): Uint8Array | null;
   addRef(t: Tx, sha256: string): void;
   dropRef(t: Tx, sha256: string): void;
   sweep(olderThanMs: number): Promise<number>;
+  erase(t: Tx, goes: (sha256: string) => boolean): void;
+  /** A crash between the file and its row, or between the row and the file, leaves a file that no row names. */
+  dropOrphans(before?: number): number;
 }
 
 const NAME = /^[0-9a-f]{64}$/;
@@ -46,6 +53,8 @@ const NAME = /^[0-9a-f]{64}$/;
 const UPLOAD = /^\.up-/;
 const HELD = /^\.in-([0-9a-f]{64})-/;
 const CHUNK = 256 * 1024;
+/** How many files a sweep looks at before it lets others have their turn. */
+const SLICE = 100;
 
 export class FileBlobStore implements BlobStore {
   readonly #dir: string;
@@ -174,6 +183,7 @@ export class FileBlobStore implements BlobStore {
   }
 
   async *open(sha256: string): AsyncGenerator<Uint8Array> {
+    if (sha256.startsWith('purged:')) fail('not_found', 'the file was purged');
     if (!NAME.test(sha256)) fail('invalid_argument', 'not the name of a file');
     this.#finish(sha256);
     let file;
@@ -208,12 +218,27 @@ export class FileBlobStore implements BlobStore {
     }
   }
 
+  readNow(sha256: string): Uint8Array | null {
+    if (!NAME.test(sha256)) return null;
+    this.#finish(sha256);
+    return existsSync(this.#path(sha256)) ? readFileSync(this.#path(sha256)) : null;
+  }
+
   addRef(t: Tx, sha256: string): void {
     addRef(openOf(t).db, sha256);
   }
 
   dropRef(t: Tx, sha256: string): void {
-    dropRef(openOf(t).db, sha256);
+    dropRef(openOf(t), sha256);
+  }
+
+  /** Deletes files whoever refers to them and whatever their age, also one whose row a crash took alone (L12). */
+  erase(t: Tx, goes: (sha256: string) => boolean): void {
+    for (const sha256 of this.#unnamed.keys()) if (goes(sha256)) this.#finish(sha256);
+    const { db, afterCommit } = openOf(t);
+    const names = readdirSync(this.#dir).filter((name) => NAME.test(name) && goes(name));
+    for (const name of names) db.prepare('DELETE FROM blobs WHERE sha256 = ?').run([name]);
+    afterCommit.push(() => names.forEach((name) => rmSync(this.#path(name), { force: true })));
   }
 
   /**
@@ -242,27 +267,69 @@ export class FileBlobStore implements BlobStore {
     );
   }
 
-  /** Deletes what nothing refers to and is older than `olderThanMs`; an upload that is not yet used is younger. */
-  sweep(olderThanMs: number): Promise<number> {
+  /**
+   * Deletes what nothing refers to and is older than `olderThanMs`; an upload that is not yet used is younger. In slices,
+   * so that nobody waits for it.
+   */
+  async sweep(olderThanMs: number): Promise<number> {
     for (const sha256 of this.#unnamed.keys()) this.#finish(sha256);
-    const before = this.#clock.now() - olderThanMs;
-    const names = this.#store().tx((t) => {
+    const now = this.#clock.now();
+    const before = now - olderThanMs;
+    // Of a clock that was ahead: its day begins now, or it would stay until that time has come.
+    this.#store().tx((t) => {
+      openOf(t)
+        .db.prepare(
+          `UPDATE blobs SET created_at = min(created_at, ?1), let_go_at = min(let_go_at, ?1)
+           WHERE refs = 0 AND (created_at > ?1 OR let_go_at > ?1)`,
+        )
+        .run([now]);
+    });
+    let gone = 0;
+    for (let last = SLICE; last === SLICE; gone += last) {
+      last = this.#sweepRows(before);
+      await othersFirst();
+    }
+    // A crash between the file and its row, or between the row and the file, leaves a file that no row names.
+    const names = (await readdir(this.#dir)).filter((name) => NAME.test(name));
+    for (let i = 0; i < names.length; i += SLICE) {
+      gone += this.#sweepOrphans(names.slice(i, i + SLICE), before);
+      await othersFirst();
+    }
+    return gone;
+  }
+
+  #sweepRows(before: number): number {
+    return this.#store().tx((t) => {
       const { db, afterCommit } = openOf(t);
       const rows = db
-        .prepare('DELETE FROM blobs WHERE refs = 0 AND created_at < ? RETURNING sha256')
+        .prepare(
+          `DELETE FROM blobs WHERE refs = 0 AND sha256 IN (
+             SELECT sha256 FROM blobs WHERE refs = 0 AND max(created_at, ifnull(let_go_at, 0)) < ? LIMIT ${SLICE}) RETURNING sha256`,
+        )
         .all([before]);
-      const gone = rows.map((r) => text(r, 'sha256'));
-      afterCommit.push(() => gone.forEach((name) => rmSync(this.#path(name), { force: true })));
-      return gone;
+      afterCommit.push(() => rows.forEach((r) => rmSync(this.#path(text(r, 'sha256')), { force: true })));
+      return rows.length;
     });
-    // A crash between the file and its row, or between the row and the file, leaves a file that no row names.
-    let orphans = 0;
-    for (const name of readdirSync(this.#dir)) {
-      if (!NAME.test(name) || this.#has(name)) continue;
-      if (statSync(this.#path(name)).mtimeMs >= before) continue;
-      rmSync(this.#path(name));
-      orphans += 1;
-    }
-    return Promise.resolve(names.length + orphans);
+  }
+
+  dropOrphans(before = Infinity): number {
+    return this.#sweepOrphans(
+      readdirSync(this.#dir).filter((name) => NAME.test(name)),
+      before,
+    );
+  }
+
+  /** From the look at the rows to the last deletion without a pause, so that no file gets its row in between. */
+  #sweepOrphans(names: readonly string[], before: number): number {
+    const orphans = this.#store()
+      .readTx((r) =>
+        r
+          .prepare('SELECT value FROM json_each(?) WHERE value NOT IN (SELECT sha256 FROM blobs)')
+          .all([JSON.stringify(names)]),
+      )
+      .map((r) => this.#path(text(r, 'value')))
+      .filter((path) => (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? before) < before);
+    for (const path of orphans) rmSync(path);
+    return orphans.length;
   }
 }

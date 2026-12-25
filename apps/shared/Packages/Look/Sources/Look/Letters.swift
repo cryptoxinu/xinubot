@@ -8,6 +8,8 @@ public enum Letters {
   /// A page's title, a sheet's question.
   public static let title = Compat.letters(.title, phone: 28, mac: 24).semibold
   public static let heading = Compat.letters(.title2, phone: 22, mac: 22).semibold
+  /// The question of a card that waits for a signature.
+  public static let question = Compat.letters(.title3, phone: 20, mac: 18).semibold
   /// The place on a sheet, a thing that needs the owner. `medium` in a sentence with pills.
   public static let lead = Compat.letters(.title3, phone: 19, mac: 18).semibold
   /// A task that reads as a note, and the words of the big pill.
@@ -35,7 +37,8 @@ public enum Letters {
   public static let digits = Compat.letters(.largeTitle, phone: 54, mac: 54).semibold
     .monospacedDigit()
   /// Read letter by letter.
-  public static let address = Compat.letters(.title3, phone: 19, mac: 19).semibold.monospaced()
+  public static let address = Compat.letters(.title3, phone: 19, mac: 19).monospaced().weight(
+    .semibold)
   public static let code = Compat.letters(.subheadline, phone: 14, mac: 13).monospaced()
   public static let codeSmall = small.monospaced()
 

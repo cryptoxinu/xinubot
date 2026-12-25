@@ -48,9 +48,9 @@ public struct ApprovalGate: Sendable {
       despite: despite && !approval.earlier.isEmpty ? approval.earlier.map(\.id) : nil)
     var bodies: [SignedBody] = [.approval(body)]
     if decision == .task || decision == .always {
-      guard var grant = approval.grant else { throw GateError.notOffered }
-      grant.coversTainted = covering.contains(.tainted)
-      grant.coversDisclosure = covering.contains(.disclosure)
+      guard let grant = approval.grant(for: decision, covering: covering) else {
+        throw GateError.notOffered
+      }
       bodies.append(.grant(filled(grant)))
     }
     let signed = try await sign(bodies, reason: reason)

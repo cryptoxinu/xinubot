@@ -58,14 +58,30 @@ public struct SealHead: View {
   }
 
   public var body: some View {
-    HStack(spacing: Space.paragraph) {
-      SealMark()
-      Text(words).font(Letters.small.semibold).foregroundStyle(SealTint.seal)
-      Spacer(minLength: Space.s)
-      if let time {
-        Text(verbatim: time).font(Letters.small).monospacedDigit().foregroundStyle(Tint.text2)
+    // Large letters put the time below the words, so that neither breaks.
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: Space.paragraph) {
+        mark
+        Spacer(minLength: Space.s)
+        left
       }
+      VStack(alignment: .leading, spacing: Space.hair) {
+        HStack(spacing: Space.paragraph) { mark }
+        left
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
     .accessibilityElement(children: .combine)
+  }
+
+  @ViewBuilder private var mark: some View {
+    SealMark()
+    Text(words).font(Letters.small.semibold).foregroundStyle(SealTint.seal)
+  }
+
+  @ViewBuilder private var left: some View {
+    if let time {
+      Text(verbatim: time).font(Letters.small).monospacedDigit().foregroundStyle(Tint.text2)
+    }
   }
 }

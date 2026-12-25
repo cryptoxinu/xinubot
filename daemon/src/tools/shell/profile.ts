@@ -20,6 +20,8 @@ export interface Given {
   developer: string | null;
   runtime?: Runtime | null;
   mark?: string;
+  /** The port of this Mac behind which our own proxy decides where the job may go. */
+  proxy?: number;
 }
 
 const TOOLS = ['/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec', '/usr/lib', '/usr/share', '/System'];
@@ -46,6 +48,19 @@ const KEPT_SIGNALS = ['SIGSTOP', 'SIGTSTP', 'SIGTTIN', 'SIGTTOU', 'SIGCONT'];
 const KEPT_CALLS = ['setsid', 'setpgid', 'shmget', 'semget', 'msgget'];
 const DEVICES = ['/dev/null', '/dev/zero', '/dev/random', '/dev/urandom'];
 
+/**
+ * The arguments and the environment of other programs can hold keys. The system hands them out when either of two rules
+ * lets it, the one for the name of the question or the one for the process, so both must refuse. `(deny default)` says
+ * nothing of `process-info`, and `(target others)` leaves out whoever shares the process group: a program that the
+ * daemon starts without a group of its own would read the daemon. `same-sandbox` is this one job: another with the same
+ * rules is not in it. They come after a rule that allows `sysctl-read`.
+ */
+export const ONLY_OWN_PROCESSES = [
+  '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
+  '(deny process-info*)',
+  '(allow process-info* (target same-sandbox))',
+];
+
 const quoted = (path: string): string => `"${path.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 const each = (kind: 'literal' | 'subpath' | 'path-ancestors', paths: readonly string[]): string =>
   paths.map((p) => `(${kind} ${quoted(p)})`).join(' ');
@@ -56,7 +71,7 @@ const rule = (says: string, filters: string): string => (filters === '' ? '' : `
  * The macOS sandbox of one job (rule 19). It denies by default, the last rule that fits wins, and every process that
  * the job starts is in it for good. No network, no service, no other process: only what is listed.
  */
-export function profile(r: Reach, { developer, runtime = null, mark }: Given): string {
+export function profile(r: Reach, { developer, runtime = null, mark, proxy }: Given): string {
   const tools = developer === null ? [] : [developer];
   const sensitive = sensitivePatterns()
     .map((p) => `(regex #"${p}")`)
@@ -76,10 +91,7 @@ export function profile(r: Reach, { developer, runtime = null, mark }: Given): s
     '(deny default)',
     '(allow process-fork)',
     '(allow sysctl-read)',
-    // The arguments and the environment of the owner's other programs can hold keys.
-    '(deny sysctl-read (sysctl-name-prefix "kern.proc"))',
-    '(deny process-info* (target others))',
-    '(allow process-info* (target self))',
+    ...ONLY_OWN_PROCESSES,
     // The sockets and connections of all programs, and which of them uses which device.
     '(deny sysctl-read (sysctl-name-prefix "net."))',
     // The list of the Mac's own network interfaces, which programs ask for as they start.
@@ -135,6 +147,7 @@ export function profile(r: Reach, { developer, runtime = null, mark }: Given): s
     `(deny file-read* file-write* file-link process-exec\n  ${sensitive})`,
     // The runtime that ships lies in our own app, which is on that list. This one file is open, and nothing beside it.
     rule('allow file-read* process-exec', each('literal', program)),
+    ...(proxy === undefined ? [] : [`(allow network-outbound (remote tcp "localhost:${proxy}"))`]),
     // The first two leave the group of the job. What the others make would be there after its end.
     rule('deny syscall-unix', KEPT_CALLS.map((name) => `(syscall-number SYS_${name})`).join(' ')),
     '',

@@ -18,13 +18,20 @@ export interface RouteHandler<Q, R> {
   prepare?(q: Q, c: CallContext): Promise<unknown>;
   /** Takes back what `prepare` did when the transaction did not commit. */
   undo?(prepared: unknown, c: CallContext): Promise<void> | void;
+  /**
+   * Prepares once more after a transaction that this error ended, for a handler that knows what to do better. Null: the
+   * error stands. `prepared`: what the try that failed was made with.
+   */
+  again?(e: unknown, q: Q, c: CallContext, prepared: unknown): Promise<unknown> | null;
   /** What the client gets for a stored response, at the first answer and at each repeat. It only reads. */
   present?(t: Tx, r: R, c: CallContext): Json;
   /** After the commit. The answer waits for it, a repeated one too, so it does nothing when its work is done. */
   after?(r: R, c: CallContext): Promise<void> | void;
   /** For a mutation this runs inside `runOp`. */
-  handle(t: Tx, q: Q, c: CallContext, prepared: unknown): { status: number; response: R };
+  handle(t: Tx, q: Q, c: CallContext, prepared: unknown): { status: number; response: R; blind?: boolean };
 }
+/** How often one request is prepared. */
+const TRIES = 3;
 
 const AFTER_MS = 10_000;
 FAULT: defineFaultPoints('routes', ['before_accept_commit', 'after_accept_commit']);
@@ -33,7 +40,7 @@ FAULT: defineFaultPoints('routes', ['before_accept_commit', 'after_accept_commit
 export const routes = new Registry<RouteId, RouteHandler<unknown, unknown>>('route');
 
 /** Hands over the handler of a route, in `wire` only. */
-export function mount<Q, R>(route: RouteId, h: RouteHandler<Q, R>): void {
+export function mount<Q extends RouteInput, R>(route: RouteId, h: RouteHandler<Q, R>): void {
   routes.add(route, h);
 }
 
@@ -71,20 +78,27 @@ export class Mutations {
     // A stored answer needs no module, unless there is work after the commit to finish.
     const before = this.#store.findOp(op);
     if (before === null || h.after !== undefined) await started(this.#need, module);
-    const prepared = before === null ? await h.prepare?.(q, c) : undefined;
-    FAULT: fault('before_accept_commit');
-    let answer: OpAnswer & { repeated: boolean };
-    try {
-      answer = this.#store.runOp(op, (t) => {
-        first(t);
-        const { status, response } = h.handle(t, q, c, prepared);
-        return { status, response: response as Json };
-      });
-    } catch (e) {
-      if (before === null) await h.undo?.(prepared, c);
-      throw e;
+    let prepared = before === null ? await h.prepare?.(q, c) : undefined;
+    let answer: (OpAnswer & { repeated: boolean }) | null = null;
+    for (let tries = 1; answer === null; tries++) {
+      FAULT: fault('before_accept_commit');
+      try {
+        answer = this.#store.runOp(op, (t) => {
+          first(t);
+          const { status, response, blind = false } = h.handle(t, q, c, prepared);
+          return { status, response: response as Json, blind };
+        });
+      } catch (e) {
+        if (before !== null) throw e;
+        await h.undo?.(prepared, c);
+        const next = tries < TRIES ? (h.again?.(e, q, c, prepared) ?? null) : null;
+        if (next === null) throw e;
+        prepared = await next;
+      }
     }
     FAULT: fault('after_accept_commit');
+    // Another request with the same id was first, so what this one prepared is used by nobody.
+    if (answer.repeated && before === null) await h.undo?.(prepared, c);
     if (h.after !== undefined) await this.#finish(op, () => h.after?.(answer.response, c));
     return answer;
   }

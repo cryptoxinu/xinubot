@@ -64,7 +64,9 @@
         if drawn.contains(where: { String(localized: $0.title).isEmpty }) {
           problems.append("\(fixture.name): an action without a title")
         }
-        if state != .open, drawn.contains(where: { !$0.afterExpiry }) {
+        if state != .open,
+          drawn.contains(where: { state == .resolved ? !$0.afterAnswer : !$0.afterExpiry })
+        {
           problems.append("\(fixture.name): an action on a card that is \(state.rawValue)")
         }
         status.outbox = .queued
@@ -90,15 +92,14 @@
     }
 
     private static func draw(_ fixture: Fixture, _ stage: Stage, _ look: Look) -> [String] {
-      let view = CardFrame(
+      var view = CardFrame(
         card: fixture.card, status: CardStatus(state: fixture.card.state),
-        bot: BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato),
-        stage: stage, fullScreen: look.full
-      )
+        bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato),
+        stage: stage, fullScreen: look.full)
+      view.isBounded = false
       // The same space around it as on its own screen.
-      .padding(look.full ? Space.page : 0)
-      // A busy simulator sometimes has no surface to draw on. A card that cannot be drawn fails twice.
-      guard let image = picture(view, look) ?? picture(view, look) else {
+      let framed = view.padding(look.full ? Space.page : 0)
+      guard let image = picture(framed, look) else {
         return ["\(fixture.name) (\(look.name)): no picture"]
       }
       var problems: [String] = []
@@ -119,7 +120,7 @@
           .dynamicTypeSize(look.size))
       renderer.proposedSize = ProposedViewSize(width: width, height: nil)
       renderer.scale = 1
-      return renderer.cgImage
+      return renderer.whole
     }
 
     /// Bot text must not be able to look like the sheet, so its colour may not appear anywhere on a card.
@@ -172,6 +173,8 @@
     public var canApprove = true
     public private(set) var queued: [Mutation] = []
     public private(set) var sentNow: [Mutation] = []
+    public private(set) var sentAgain: [String] = []
+    public private(set) var discarded: [String] = []
     public private(set) var browsed: [URL] = []
     public var blobs: [Sha256: Data] = [:]
     public var failure: (any Error)?
@@ -189,13 +192,18 @@
       return .object([:])
     }
 
+    public func sendAgain(_ item: String) async throws { sentAgain.append(item) }
+    public func discard(_ item: String) async throws { discarded.append(item) }
+
     public func blob(_ sha: Sha256) async throws -> Data {
       guard let data = blobs[sha] else { throw TransportError.hostSilent }
       return data
     }
 
+    public func unaskedBlob(_ sha: Sha256) async throws -> Data { try await blob(sha) }
+
     /// The harness never opens the viewer.
-    public func viewerCopy(_ data: Data, named name: String) throws -> URL {
+    public func viewerCopy(_ data: Data, named name: String) async throws -> URL {
       throw CocoaError(.fileWriteNoPermission)
     }
 

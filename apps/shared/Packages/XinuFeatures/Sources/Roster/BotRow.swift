@@ -22,7 +22,7 @@ struct BotRow: View {
           VStack(alignment: .leading, spacing: Space.hair) {
             name
             time
-            LineOfBot(line: line).lineLimit(2)
+            LineOfBot(line: line, lines: 2)
           }
           .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -31,11 +31,12 @@ struct BotRow: View {
               name.frame(maxWidth: .infinity, alignment: .leading)
               time
             }
-            LineOfBot(line: line).lineLimit(1)
+            LineOfBot(line: line)
           }
         }
       }
       .padding(.horizontal, Space.page)
+      .padding(.vertical, textSize.isAccessibilitySize ? Space.m : 0)
       .frame(minHeight: Size.rosterRow)
       .contentShape(.rect)
     }
@@ -45,7 +46,7 @@ struct BotRow: View {
 
   private var name: some View {
     Text(verbatim: entry.face.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
-      .lineLimit(1)
+      .nameLines()
   }
 
   @ViewBuilder private var time: some View {
@@ -91,6 +92,7 @@ struct PinnedBot: View {
   let entry: RosterModel.Entry
   let model: RosterModel
   let open: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
     let state = model.state(entry)
@@ -100,9 +102,11 @@ struct PinnedBot: View {
         Avatar(entry.face, state: state, size: Size.Avatar.pin)
         VStack(spacing: Space.xs) {
           Text(verbatim: entry.face.name).font(Letters.small.medium).foregroundStyle(Tint.ink)
-          LineOfBot(line: line, font: Letters.caption)
+            .minimumScaleFactor(textSize.isAccessibilitySize ? Fade.shrinkName : 1)
+            .lineLimit(lines).exactly()
+          LineOfBot(line: line, font: Letters.caption, lines: lines)
         }
-        .lineLimit(1)
+        .multilineTextAlignment(.center)
       }
       .frame(maxWidth: .infinity)
       .contentShape(.rect)
@@ -110,16 +114,22 @@ struct PinnedBot: View {
     .buttonStyle(RowStyle())
     .botLabel(entry, state: state, line: line, time: nil)
   }
+
+  private var lines: Int { textSize > .large ? 2 : 1 }
 }
 
 private struct LineOfBot: View {
   let line: RosterModel.Line
   var font = Letters.second
+  var lines = 1
 
   var body: some View {
-    Text(verbatim: line.words)
+    Text(verbatim: line.words).exactly()
       .font(line.rank == .needs ? font.semibold : font)
       .foregroundStyle(line.rank == .plain ? Tint.text2 : Tint.ink)
+      // What needs the owner gets a second line, and what an address stands in as many as it takes.
+      .lineLimit(line.isWhole ? nil : line.rank == .needs ? max(lines, 2) : lines)
+      .fixedSize(horizontal: false, vertical: line.isWhole)
       .contentTransition(.opacity)
   }
 }

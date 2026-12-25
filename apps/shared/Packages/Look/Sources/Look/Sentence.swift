@@ -60,12 +60,12 @@ public struct Sentence: Layout {
 /// The part of a sentence that can be changed. A tap offers the other words for it.
 public struct InlinePill<Items: View>: View {
   private let title: String
-  private let bot: BotLook?
+  private let bot: BotFace?
   private let id: String
   private let items: Items
 
   public init(
-    _ title: String, bot: BotLook? = nil, id: String, @ViewBuilder items: () -> Items
+    _ title: String, bot: BotFace? = nil, id: String, @ViewBuilder items: () -> Items
   ) {
     self.title = title
     self.bot = bot

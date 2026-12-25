@@ -95,9 +95,9 @@ public enum ProgressModule: CardModule {
 
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     let steps = model.body.steps
-    let done = steps.count { $0.state == .done }
+    let done = steps.count(where: \.isOver)
     // What runs now counts for a good half.
-    let now = steps.contains { $0.state == .doing } ? 0.6 : 0
+    let now = steps.contains { $0.state == .doing || $0.state == .waiting } ? 0.6 : 0
     return VStack(alignment: .leading, spacing: Space.card) {
       CardHead(
         Text(model.body.title.isEmpty ? Words.kind("progress") : model.body.title),
@@ -111,7 +111,7 @@ public enum ProgressModule: CardModule {
       if !steps.isEmpty { ProgressBar((Double(done) + now) / Double(steps.count)) }
       VStack(alignment: .leading, spacing: Space.m) {
         ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
-          StepRow(Text(verbatim: step.label), state(step), bot: context.bot)
+          StepLine(step: step, context: context)
         }
       }
     }
@@ -121,12 +121,83 @@ public enum ProgressModule: CardModule {
     row(model, context)
   }
 
-  private static func state(_ step: ProgressStep) -> StepRow.State {
+}
+
+private struct StepLine: View {
+  let step: ProgressStep
+  let context: CardContext
+
+  var body: some View {
+    StepRow(
+      Text(verbatim: step.label), state,
+      note: step.shownNote.map { Text(MarkedText.attributed($0)) }, bot: context.bot
+    ) {
+      if let button = step.button(in: context.stage.catalog) {
+        WordButton(button.title, .ink, id: "step.\(button.id)") {
+          switch button.effect {
+          case .follow(let url): context.stage.follow(url)
+          case .perform(let effect): Task { await context.stage.perform(effect, card: nil) }
+          }
+        }
+      }
+    }
+  }
+
+  private var state: StepState {
     switch step.state {
     case .done: .done
     case .doing: .now
+    case .waiting: .waiting
+    case .skipped: .leftOut
     case .failed: .failed
     default: .toCome
     }
+  }
+}
+
+/// The one button of a step.
+struct StepButton {
+  enum Effect {
+    /// An address, which the owner sees in full before it opens.
+    case follow(URL)
+    case perform(ActionEffect)
+  }
+  let id: String
+  let title: LocalizedStringKey
+  let effect: Effect
+}
+
+extension ProgressStep {
+  /// Nothing is left to do for it.
+  var isOver: Bool { state == .done || state == .skipped }
+
+  private static let longestNote = 80
+
+  /// The daemon sends no longer one. A longer one is cut and not trusted.
+  var shownNote: String? {
+    note.flatMap { $0.isEmpty ? nil : String($0.prefix(Self.longestNote)) }
+  }
+
+  /// Only while the step needs the owner, and only for what this version can open.
+  @MainActor func button(in catalog: Catalog) -> StepButton? {
+    guard let action, state == .waiting || state == .doing || state == .failed else { return nil }
+    switch action.kind {
+    case .openLink:
+      guard let url = action.url.flatMap(URL.init(string:)), WebLink.isAllowed(url) else {
+        return nil
+      }
+      return StepButton(id: "open_link", title: "Open the page", effect: .follow(url))
+    case .signIn: return Self.screen("sign_in", "Sign in", catalog)
+    case .openComputer: return Self.screen("computer", "Open the screen", catalog)
+    case .unknown: return nil
+    }
+  }
+
+  @MainActor private static func screen(
+    _ surface: String, _ title: LocalizedStringKey, _ catalog: Catalog
+  ) -> StepButton? {
+    guard catalog.hasSurface(surface) else { return nil }
+    return StepButton(
+      id: surface, title: title, effect: .perform(.open(surface: surface, [:])))
   }
 }

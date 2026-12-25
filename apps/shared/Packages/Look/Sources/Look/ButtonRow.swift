@@ -50,10 +50,3 @@ public struct ButtonRow: Layout {
     }
   }
 }
-
-extension View {
-  /// For addresses, names and everything that gets signed: the system never adds a hyphen that is not there.
-  public func exactly() -> some View {
-    typesettingLanguage(.explicit(Locale.Language(identifier: "zxx")))
-  }
-}

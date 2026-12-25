@@ -1,7 +1,7 @@
 import type { ErrorBody } from '@xinu/proto';
 import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import { XinuError, errorFields } from '../errors.ts';
-import type { ContextPolicy, ModelControl, ModelInfo, ModelRef } from '../models/types.ts';
+import type { ContextPolicy, ModelControl, ModelInfo, ModelRef, Skipped } from '../models/types.ts';
 import type { Prefix } from '../prompt/types.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -37,7 +37,14 @@ import type { ResolveModels } from './resolve-models.ts';
 import { readTo } from './input.ts';
 import { lateNote, resultsFor } from './results.ts';
 import type { Session } from './session.ts';
-import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from './types.ts';
+import type {
+  AgentRuntime,
+  RuntimeEvent,
+  SessionHandle,
+  SessionSpec,
+  TurnInput,
+  WhoAnswered,
+} from './types.ts';
 
 /** Of a model that the catalogue does not know. */
 const UNKNOWN = {
@@ -106,6 +113,8 @@ interface Turn {
   broken: ModelRef[];
   /** Those that cannot take this step, however much of it is shortened. */
   small: ModelRef[];
+  /** Who answered in the background since the last step. */
+  beside: WhoAnswered[];
   rounds: number;
 }
 type Done = Extract<RuntimeEvent, { type: 'done' | 'waiting' }>;
@@ -207,11 +216,15 @@ export class NativeRuntime implements AgentRuntime {
         wholes: [],
         broken: [],
         small: [],
+        beside: [],
         rounds: 0,
       },
     };
     if (tail?.step.size !== undefined && tail.step.ref !== null) this.#learn(tail.step.ref, tail.step.size);
     if (mine) this.#last ??= tail.step.ref;
+    // Whoever was to be told of it may not have been, when the process ended right after the answer.
+    if (mine && tail.step.ref !== null)
+      yield { type: 'answered', ref: tail.step.ref, passed: [], seen: this.#sees(turn, tail.step.ref) };
 
     const resumed = await spec.tools.resume(ctx);
     const wait = waitOf(resumed.map((r) => r.result));
@@ -240,6 +253,7 @@ export class NativeRuntime implements AgentRuntime {
       if (ctx.signal.aborted) return done('interrupted');
       const step = await this.#prepare(turn);
       if (ctx.signal.aborted) return done('interrupted');
+      for (const a of turn.beside.splice(0)) yield { type: 'answered', ...a, seen: false, background: true };
       if ('type' in step) return step;
       const answer = yield* this.#ask(turn, step);
       if (answer.kind === 'stopped') {
@@ -270,8 +284,9 @@ export class NativeRuntime implements AgentRuntime {
       turn.input.look();
       turn.next = withLines(joined(turn.next, this.#steered.splice(0)), this.#p.store);
       const shows = [...this.#history, ...turn.next].some(hasPicture);
-      const sees = (r: ModelRef): boolean => this.#info(turn.known, r).capabilities.includes('images');
-      const wanted = unique([...(this.#last === null ? [] : [this.#last]), ...spec.chain]);
+      const sees = (r: ModelRef): boolean => this.#canSee(turn, r);
+      const chosen = shows ? (spec.vision ?? []) : [];
+      const wanted = unique([...chosen, ...(this.#last === null ? [] : [this.#last]), ...spec.chain]);
       const passed = [...turn.broken, ...turn.small, ...this.#refused];
       const rest = wanted.filter((r) => !passed.some((b) => sameModel(b, r)));
       // A new picture goes to a model that can see it, when there is one.
@@ -312,6 +327,25 @@ export class NativeRuntime implements AgentRuntime {
         sees: sees(open),
       };
     }
+  }
+
+  #canSee(turn: Turn, r: ModelRef): boolean {
+    return this.#info(turn.known, r).capabilities.includes('images');
+  }
+  /** Whether this model sees a picture of the conversation. */
+  #sees(turn: Turn, r: ModelRef): boolean {
+    return this.#history.some(hasPicture) && this.#canSee(turn, r);
+  }
+  /** Those that were left in this step before the client was asked. */
+  #left(turn: Turn, seen: boolean): Skipped[] {
+    const all = (refs: readonly ModelRef[], why: Skipped['why'], detail: string): Skipped[] =>
+      refs.map((ref) => ({ ref, why, detail }));
+    const blind = seen ? this.#here().spec.chain.filter((r) => !this.#canSee(turn, r)) : [];
+    return [
+      ...all(turn.broken, 'failed', 'its answer broke off'),
+      ...all([...turn.small, ...this.#refused], 'too_long', 'the talk is too long for it'),
+      ...all(blind, 'unsupported', 'it reads no pictures'),
+    ];
   }
 
   /** From now on the text of each picture that a model has answered to stands in its place. */
@@ -401,6 +435,7 @@ export class NativeRuntime implements AgentRuntime {
       ...{ ctx: turn.ctx, session, prefix, history: this.#history, next },
       ...{ limits: { ...limits, ...smaller } },
       ...{ begun: !turn.first, background: await this.#background(turn) },
+      answered: ({ ref, passed }) => void turn.beside.push({ ref, passed }),
     });
     if (made !== null) {
       this.#session = made.session;
@@ -447,7 +482,7 @@ export class NativeRuntime implements AgentRuntime {
     const { input, ctx } = turn;
     const { prefix, session, spec } = this.#here();
     return yield* ask(this.#p, {
-      ...{ ctx, chain: o.chain, signal: ctx.signal },
+      ...{ ctx, chain: o.chain, left: turn.broken, signal: ctx.signal },
       request: { tools: prefix.tools, system: prefix.system, maxOutputTokens: o.limits.output },
       keep: (t) => {
         // It hands over by `steer` what has come since the turn began, so that nothing is marked and not shown.
@@ -457,7 +492,8 @@ export class NativeRuntime implements AgentRuntime {
         const added = withVolatile(news, turn.volatile).map((e) => ({ ...e, ...now }));
         for (const told of turn.told.splice(0)) told(t);
         const labels = unionLabels(this.#p.labels.read(spec.threadId).labels, labelsOf(added));
-        keepWhole(t, this.#p.blobs(), turn.wholes.splice(0), labels);
+        const wholes = turn.wholes.splice(0);
+        keepWhole(t, this.#p.blobs(), wholes, labels);
         const alone = turn.volatile.length > 0 && !this.#history.some((e) => has(e, 'volatile'));
         this.#history = [...this.#history, ...added];
         const notes = this.#notes;
@@ -473,6 +509,7 @@ export class NativeRuntime implements AgentRuntime {
             through: readTo(t, ctx.run.id),
             ...(alone ? { alone: true } : {}),
             ...(Object.keys(notes).length === 0 ? {} : { notes }),
+            ...(wholes.length === 0 ? {} : { holds: wholes.map((w) => w.sha256) }),
           },
           entries: o.sees ? entries : withoutPictures(entries),
         };
@@ -534,8 +571,12 @@ export class NativeRuntime implements AgentRuntime {
   /** Runs the calls of an answer, or ends the turn. Null: there is something more to ask. */
   async *#answered(
     turn: Turn,
-    { ref, output, reason, size }: Extract<Answer, { kind: 'answer' }>,
+    { ref, output, reason, size, passed }: Extract<Answer, { kind: 'answer' }>,
   ): AsyncGenerator<RuntimeEvent, Done | null> {
+    const seen = this.#sees(turn, ref);
+    const answered: RuntimeEvent = {
+      ...{ type: 'answered', ref, seen, passed: [...this.#left(turn, seen), ...passed] },
+    };
     // Another model cannot read the thoughts of the one before (rule 12).
     if (this.#last !== null && !sameModel(this.#last, ref)) this.#history = this.#history.map(withoutState);
     this.#last = ref;
@@ -548,6 +589,7 @@ export class NativeRuntime implements AgentRuntime {
     if (picture >= 0) this.#history = this.#history.map((e) => ({ ...e, seen: true }));
     if (output !== null) this.#history = [...this.#history, output];
     if (output?.parts.some((p) => p.block.type === 'text') === true) yield { type: 'answer' };
+    yield answered;
 
     const calls = callsOf(output);
     if (calls.length > 0) {

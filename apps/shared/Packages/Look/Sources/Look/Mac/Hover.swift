@@ -85,13 +85,13 @@ public struct FlatButton: View {
 
 /// Opens the bot's computer. It has the bot's colour while that is in view.
 public struct ComputerButton: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let isOpen: Bool
   private let action: () -> Void
   @Environment(\.colorScheme) private var scheme
   @Environment(\.colorSchemeContrast) private var contrast
 
-  public init(bot: BotLook, isOpen: Bool, action: @escaping () -> Void) {
+  public init(bot: BotFace, isOpen: Bool, action: @escaping () -> Void) {
     self.bot = bot
     self.isOpen = isOpen
     self.action = action

@@ -76,6 +76,35 @@
         "lidClosed": { "type": "boolean" }
       }
     },
+    "FilePlaceParams": {
+      "description": "path need not exist yet: the nearest folder that does answers for it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": { "path": { "type": "string", "maxLength": 4096 } }
+    },
+    "FilePlace": {
+      "description": "copiedBy: the service that copies it, as the system knows it. shared: with other people, through that service. othersRead: other accounts of this Mac can.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["shared", "othersRead"],
+      "properties": {
+        "copiedBy": { "type": "string", "maxLength": 64 },
+        "shared": { "type": "boolean" },
+        "othersRead": { "type": "boolean" }
+      }
+    },
+    "FilePublishParams": {
+      "description": "Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "temporary", "replaces"],
+      "properties": {
+        "path": { "type": "string", "maxLength": 4096 },
+        "temporary": { "type": "string", "maxLength": 4096 },
+        "replaces": { "type": "boolean" }
+      }
+    },
     "KeepAwakeParams": {
       "type": "object",
       "additionalProperties": false,
@@ -253,6 +282,108 @@
         "keyId": { "type": "string", "maxLength": 128 },
         "owner": { "$ref": "signing.json#/$defs/OwnerSigned" },
         "offer": { "$ref": "signing.json#/$defs/PairingOffer" }
+      }
+    },
+    "PolicyRule": {
+      "description": "A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one \"Never\" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "key", "value", "signed"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "denial"]
+        },
+        "key": { "type": "string", "maxLength": 1024 },
+        "value": { "x-json": true, "x-maxSize": 1048576 },
+        "signed": { "$ref": "signing.json#/$defs/OwnerSigned" },
+        "diff": { "type": "string", "maxLength": 1048576 },
+        "action": { "$ref": "signing.json#/$defs/ActionContent" },
+        "earlier": { "$ref": "#/$defs/SignedEarlier" }
+      }
+    },
+    "PolicyVerdict": {
+      "description": "current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here, or beyond what is kept here.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["verdict"],
+      "properties": { "verdict": { "type": "string", "enum": ["current", "old", "refused"] } }
+    },
+    "PolicyClosed": {
+      "description": "What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a \"Never\", with what it refuses in value.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "key"],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["thing_setting", "text_rule", "limit", "provider_entry", "bot_permission", "folder", "denial"]
+        },
+        "key": { "type": "string", "maxLength": 1024 },
+        "value": { "$ref": "#/$defs/RefusedForGood" },
+        "earlier": { "$ref": "#/$defs/SignedEarlier" }
+      }
+    },
+    "SignedEarlier": {
+      "description": "All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["epoch", "revision", "bodies"],
+      "properties": {
+        "epoch": { "type": "integer", "minimum": 0 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "bodies": { "type": "array", "maxItems": 64, "items": { "$ref": "common.json#/$defs/Sha256" } }
+      }
+    },
+    "RefusedForGood": {
+      "description": "subjectSha256: the SHA-256 of the key, a line break and the text of the subject as the daemon keeps it, so that a purge of the daemon leaves nobody's name here. bot: without one it is every bot.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "operation", "subjectSha256"],
+      "properties": {
+        "tool": { "type": "string", "maxLength": 256 },
+        "operation": { "type": "string", "maxLength": 128 },
+        "subjectSha256": { "$ref": "common.json#/$defs/Sha256" },
+        "bot": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ClosedThing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "key"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["folder", "denial"] },
+        "key": { "type": "string" },
+        "value": { "$ref": "#/$defs/RefusedForGood" }
+      }
+    },
+    "KnownRule": {
+      "description": "The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "key", "epoch", "revision", "digest", "removed"],
+      "properties": {
+        "kind": { "type": "string" },
+        "key": { "type": "string" },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "revision": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string" },
+        "removed": { "type": "boolean" },
+        "closed": { "type": "string", "enum": ["rule", "bot"] }
+      }
+    },
+    "PolicyKnown": {
+      "description": "What Xinu Host remembers outside the reach of the daemon: the rules in force, the folders that were closed, the refusals for good, and the grants, keys and devices that have ended. remembers: false when it knows keys and no rule was ever kept with them, as after an older version of Xinu Host.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["remembers", "rules", "closed", "grants", "keys", "devices"],
+      "properties": {
+        "remembers": { "type": "boolean" },
+        "rules": { "type": "array", "items": { "$ref": "#/$defs/KnownRule" } },
+        "closed": { "type": "array", "items": { "$ref": "#/$defs/ClosedThing" } },
+        "grants": { "type": "array", "items": { "type": "string" } },
+        "keys": { "type": "array", "items": { "type": "string" } },
+        "devices": { "type": "array", "items": { "type": "string" } }
       }
     },
     "CredentialEntry": {
@@ -864,6 +995,171 @@
         "expiresAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "VaultField": {
+      "description": "A field with its value. `ending`: the answer names the last characters of it, when it is long enough to spare them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "secret", "value"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 64 },
+        "secret": { "type": "boolean" },
+        "value": { "type": "string", "maxLength": 65536 },
+        "ending": { "type": "boolean" }
+      }
+    },
+    "VaultFieldName": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "secret"],
+      "properties": { "name": { "type": "string", "maxLength": 64 }, "secret": { "type": "boolean" } }
+    },
+    "VaultWrap": {
+      "description": "The key of a version for one recipient: HPKE with P-256, HKDF-SHA256 and AES-256-GCM. `key` is the id of the recipient's public key.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "encapsulated", "sealed"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 64 },
+        "encapsulated": { "type": "string", "maxLength": 128 },
+        "sealed": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "VaultEnvelope": {
+      "description": "One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "installation", "item", "version", "space", "kind", "fields", "sealed"],
+      "properties": {
+        "v": { "const": 1 },
+        "installation": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{22}$",
+          "maxLength": 22,
+          "examples": ["AAAAAAAAAAAAAAAAAAAAAA"]
+        },
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultFieldName" }, "maxItems": 40 },
+        "sealed": { "type": "string", "maxLength": 1400000 },
+        "owner": { "$ref": "#/$defs/VaultWrap" }
+      }
+    },
+    "VaultKnown": {
+      "description": "An item that is there and may be the one meant. `named`: its site and user, or its network, are the same, so another value is a new version of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["envelope", "newest", "named"],
+      "properties": {
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "newest": { "type": "integer", "minimum": 1 },
+        "named": { "type": "boolean" }
+      }
+    },
+    "VaultSealItem": {
+      "description": "`said`: the owner's own words that the item stands for, to put back to the character.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "kind", "fields", "said", "known"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "kind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "fields": { "type": "array", "items": { "$ref": "#/$defs/VaultField" }, "maxItems": 40 },
+        "said": { "type": "array", "items": { "type": "string", "maxLength": 100000 }, "maxItems": 1000 },
+        "known": { "type": "array", "items": { "$ref": "#/$defs/VaultKnown" }, "maxItems": 20 }
+      }
+    },
+    "VaultSealParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "space", "items"],
+      "properties": {
+        "op": { "$ref": "common.json#/$defs/ClientOpId" },
+        "space": { "$ref": "common.json#/$defs/Slug" },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSealItem" }, "maxItems": 50 }
+      }
+    },
+    "VaultSealed": {
+      "description": "`same`: a known item already holds it, and there is no envelope. `pending`: a known item that this Mac cannot open. `said` is sealed under the key of the version it names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version", "how", "said"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "how": { "type": "string", "enum": ["new", "version", "same", "pending"] },
+        "ending": { "type": "string", "maxLength": 4 },
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "said": { "type": "string" }
+      }
+    },
+    "VaultSealResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSealed" } } }
+    },
+    "VaultPutBackParams": {
+      "description": "Works for 10 minutes after the seal, once, from a key the helper holds in memory.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "envelope", "said"],
+      "properties": {
+        "op": { "$ref": "common.json#/$defs/ClientOpId" },
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "said": { "type": "string", "maxLength": 1400000 }
+      }
+    },
+    "VaultPutBackResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["said"],
+      "properties": { "said": { "type": "array", "items": { "type": "string" } } }
+    },
+    "VaultForgetParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item"],
+      "properties": { "item": { "$ref": "common.json#/$defs/ItemId" } }
+    },
+    "VaultSettleItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["envelope", "hostWrap", "said"],
+      "properties": {
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "hostWrap": { "$ref": "#/$defs/VaultWrap" },
+        "said": { "type": "array", "items": { "type": "string", "maxLength": 1400000 }, "maxItems": 1000 }
+      }
+    },
+    "VaultSettleParams": {
+      "description": "Provisional versions, sealed again under new keys for the owner alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettleItem" }, "maxItems": 50 } }
+    },
+    "VaultSettled": {
+      "description": "The answer for one version. Without an envelope this Mac cannot open it: it is of another vault, or damaged.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["item", "version"],
+      "properties": {
+        "item": { "$ref": "common.json#/$defs/ItemId" },
+        "version": { "type": "integer", "minimum": 1 },
+        "envelope": { "$ref": "#/$defs/VaultEnvelope" },
+        "said": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "VaultSettleResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": { "items": { "type": "array", "items": { "$ref": "#/$defs/VaultSettled" } } }
+    },
     "PauseParams": {
       "type": "object",
       "additionalProperties": false,
@@ -985,6 +1281,19 @@
         "fingerprint": { "type": "string", "maxLength": 64 }
       }
     },
+    "BackupLetGoParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "files": { "type": "integer", "minimum": 1, "description": "How many lost files the owner has read of. With another number now nothing is done." }
+      }
+    },
+    "RestoreDrillParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "set": { "type": "string", "maxLength": 200 } }
+    },
     "BackupKeepParams": {
       "type": "object",
       "additionalProperties": false,
@@ -1004,6 +1313,18 @@
       "changes": false,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/SessionState" }
+    },
+    "system.file_place": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/FilePlaceParams" },
+      "result": { "$ref": "#/$defs/FilePlace" }
+    },
+    "system.file_publish": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/FilePublishParams" },
+      "result": { "$ref": "#/$defs/Done" }
     },
     "system.keep_awake": {
       "from": "daemon",
@@ -1076,6 +1397,48 @@
       "changes": true,
       "params": { "$ref": "#/$defs/DeviceEnrolParams" },
       "result": { "$ref": "#/$defs/StoredResult" }
+    },
+    "system.policy_known": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/PolicyKnown" }
+    },
+    "system.policy_seen": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PolicyRule" },
+      "result": { "$ref": "#/$defs/PolicyVerdict" }
+    },
+    "system.policy_closed": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/PolicyClosed" },
+      "result": { "$ref": "#/$defs/PolicyVerdict" }
+    },
+    "vault.seal": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultSealParams" },
+      "result": { "$ref": "#/$defs/VaultSealResult" }
+    },
+    "vault.put_back": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultPutBackParams" },
+      "result": { "$ref": "#/$defs/VaultPutBackResult" }
+    },
+    "vault.forget": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VaultForgetParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vault.settle": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VaultSettleParams" },
+      "result": { "$ref": "#/$defs/VaultSettleResult" }
     },
     "cred.account_list": {
       "from": "daemon",
@@ -1390,6 +1753,24 @@
       "from": "helper",
       "changes": true,
       "params": { "$ref": "#/$defs/BackupKeepParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.backup_put_back": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.backup_let_go": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/BackupLetGoParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.restore_drill": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/RestoreDrillParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.restore_status": { "from": "helper", "changes": false, "params": { "$ref": "#/$defs/Nothing" }, "result": { "x-json": true } },

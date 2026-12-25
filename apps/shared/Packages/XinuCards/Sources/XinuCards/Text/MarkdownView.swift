@@ -119,6 +119,7 @@ public struct TableGrid: View {
   /// The last row adds up the others.
   private let hasSum: Bool
   @ScaledMetric(relativeTo: .callout) private var widest = Size.tableColumn
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(rows: [[String]], limit: Int?) {
     let shown = limit.map { min(rows.count, $0 + 1) } ?? rows.count
@@ -149,8 +150,46 @@ public struct TableGrid: View {
   }
 
   public var body: some View {
+    if textSize.isAccessibilitySize {
+      // Of columns this wide the screen shows one and a half, so a number would end at the edge.
+      ViewThatFits(in: .horizontal) {
+        grid
+        list
+      }
+    } else {
+      FullWidth { grid }
+    }
+  }
+
+  /// Each row below its own name, with a title before every value.
+  private var list: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      ForEach(Array(rows.enumerated()).dropFirst(), id: \.offset) { index, row in
+        if index > 1 { Hairline() }
+        VStack(alignment: .leading, spacing: Space.xs) {
+          ForEach(Array(zip(rows[0], row).enumerated()), id: \.offset) { column, pair in
+            if column == 0 {
+              Text(Markdown.inline(pair.1)).font(Letters.detail.semibold)
+            } else if !pair.1.isEmpty {
+              VStack(alignment: .leading, spacing: 0) {
+                Text(Markdown.inline(pair.0)).font(Letters.small).foregroundStyle(Tint.text2)
+                Text(Markdown.inline(pair.1)).font(Letters.detail).monospacedDigit().exactly()
+              }
+            }
+          }
+        }
+        .foregroundStyle(Tint.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, Self.edge)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label(row, index))
+      }
+    }
+  }
+
+  private var grid: some View {
     let width = rows.map(\.count).max() ?? 0
-    FullWidth {
+    return
       Grid(alignment: .topLeading, horizontalSpacing: Space.l, verticalSpacing: 0) {
         ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
           if index > 0 { Hairline().gridCellUnsizedAxes(.horizontal) }
@@ -167,7 +206,6 @@ public struct TableGrid: View {
           .accessibilityLabel(label(row, index))
         }
       }
-    }
   }
 
   private static var edge: CGFloat { Space.s + 1 }

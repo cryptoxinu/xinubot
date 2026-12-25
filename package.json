@@ -26,6 +26,13 @@
     "check:parity": "node tools/check-parity.ts",
     "check:vulns": "node tools/src/vulns.ts",
     "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm codegen:check && pnpm check:licences && pnpm check:secrets && pnpm check:leaks && pnpm check:workflows && pnpm check:seams && pnpm check:parity && pnpm check:vulns",
+    "evals": "node evals/src/runner.ts",
+    "evals:gate": "node evals/src/gate.ts",
+    "evals:compare": "node evals/src/compare.ts",
+    "evals:log-check": "node evals/src/log-check.ts",
+    "evals:live": "node evals/src/live.ts",
+    "host:measure": "node scripts/host-measure.mjs",
+    "house": "node fakes/house/main.ts",
     "hooks:install": "node tools/src/install-hook.ts",
     "xcode:generate": "node tools/src/xcode-generate.ts"
   },

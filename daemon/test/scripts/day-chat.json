@@ -19,5 +19,14 @@
     { "at": "17:30", "thread": "work", "bursts": [3] },
     { "at": "19:00", "thread": "personal", "bursts": [3, 2] },
     { "at": "21:00", "thread": "personal", "bursts": [3] }
-  ]
+  ],
+  "edits": {
+    "about": "Two edits of a workbook, each at the end of a session (`cost.day_plus.edit`): of three turns in `short`, and of five in `long`, where the edit takes the thread over the size at which it is compacted.",
+    "short": ["12:00", "17:30"],
+    "long": ["10:00", "15:00"],
+    "requests": [
+      { "adds": 3000, "writes": 200 },
+      { "adds": 3000, "writes": 200 }
+    ]
+  }
 }

@@ -12,6 +12,7 @@ function typeOf(n: Node, received: boolean): string {
   if (n['x-nullable'] === true) return `${typeOf({ ...n, 'x-nullable': false }, received)} | null`;
   if (n.$ref !== undefined) return refName(n.$ref);
   if (n.const !== undefined) return literal(n.const);
+  if (n.anyOf !== undefined) return n.anyOf.map((m) => typeOf(m, received)).join(' | ');
   if (n['x-json'] === true) return n.type === 'object' ? 'JsonObject' : 'Json';
   if (n.enum !== undefined) {
     const values = received && !n.enum.includes('unknown') ? [...n.enum, 'unknown'] : n.enum;
@@ -107,7 +108,7 @@ export function generateIndex(schema: Schema): string {
     `export const ERROR_CODES = ${literal(schema.defs.get('ErrorCode')?.node.enum)} as const satisfies ErrorCode[];\n`,
     "export type SignedBody = ApprovalBody | GrantBody | OwnerBody;\nexport type SignedKind = SignedBody['kind'];\n",
     'export type RouteId = keyof typeof ROUTES;\nexport interface RouteInfo {',
-    "  method: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'WS';\n  path: string;\n  auth: 'device' | 'none' | 'node';",
+    "  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'WS';\n  path: string;\n  auth: 'device' | 'none' | 'node';",
     '  /** The kinds of signed body the route takes; null when it needs no approval key. */',
     '  approvalKey: readonly SignedKind[] | null;\n  approvalKeyWhen: string | null;',
     '  /** It carries `clientOpId`, and its answer is kept under that id. */\n  mutation: boolean;',

@@ -3,7 +3,7 @@ import XinuCompat
 
 /// What stands beside the talk: a head with the bot, what it shows, and its acts at the foot.
 public struct SidePanel<Content: View, Foot: View>: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let state: AvatarState
   private let title: Text
   private let line: Text?
@@ -14,7 +14,7 @@ public struct SidePanel<Content: View, Foot: View>: View {
   private let foot: Foot
 
   public init(
-    _ bot: BotLook, state: AvatarState, title: Text, line: Text?, isFull: Bool = false,
+    _ bot: BotFace, state: AvatarState, title: Text, line: Text?, isFull: Bool = false,
     expand: @escaping () -> Void, close: @escaping () -> Void, @ViewBuilder content: () -> Content,
     @ViewBuilder foot: () -> Foot = { EmptyView() }
   ) {

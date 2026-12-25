@@ -15,6 +15,8 @@ public enum WorkspaceError: Error, Equatable {
   case cannotApprove
   /// The owner closed Face ID. Nothing was signed.
   case notSigned
+  /// What was signed changed or was answered while Face ID was asked. The signature is gone.
+  case askedNoLonger
   case wrongBytes
 }
 
@@ -22,13 +24,17 @@ public enum WorkspaceError: Error, Equatable {
 /// `renew` and `submit`, and each shows Face ID.
 @MainActor @Observable
 public final class Workspace {
-  public static let largestFile = 50 * 1024 * 1024
+  public nonisolated static let largestFile = 50 * 1024 * 1024
+  /// So long after the last touch the daemon hears that nobody is there.
+  static let idleAfter: Duration = .seconds(60)
   /// One message as it is sent, files not counted.
   public static let largestMessage = 1_000_000
   /// Room for the revision and the id of the operation.
   private static let messageMargin = 128
 
-  public let store: Store
+  public nonisolated let store: Store
+  /// The notices of the system.
+  public nonisolated let notices: any Notifier
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
@@ -45,7 +51,9 @@ public final class Workspace {
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let links: any LinkOpener
+  @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
+  @ObservationIgnored private var idling: Task<Void, Never>?
 
   init(
     platform: Platform, store: Store, identity: Identity, transport: any Transport,
@@ -59,6 +67,8 @@ public final class Workspace {
     vault = platform.keys
     keys = identity.keys
     links = platform.links
+    notices = platform.notifier
+    self.clock = clock
     deviceId = identity.deviceId
     canApprove = signers.approval != nil
     live = LiveTexts()
@@ -76,9 +86,10 @@ public final class Workspace {
   func open() async {
     let ownerState = ownerState
     let store = store
-    await engine.whenLive {
+    // The engine keeps this for its whole life, and `ownerState` keeps the engine.
+    await engine.whenLive { [weak ownerState] in
       let threads = (try? await store.threadsWithUnsentText()) ?? []
-      await ownerState.resume(threads)
+      await ownerState?.resume(threads)
     }
     let states = await engine.state
     watching = [
@@ -93,12 +104,18 @@ public final class Workspace {
       Task { [engine] in
         for await _ in await engine.daemon.transport.pathChanges { await engine.pathChanged() }
       },
+      Task { [engine] in
+        let changes = NotificationCenter.default.notifications(named: .NSSystemClockDidChange)
+        for await _ in changes.map({ _ in }) { await engine.clockChanged() }
+      },
     ]
     await engine.start()
+    await touched()
   }
 
   func close() async {
     for task in watching { task.cancel() }
+    idling?.cancel()
     await engine.stop()
     try? store.close()
   }
@@ -108,7 +125,24 @@ public final class Workspace {
     canApprove = (try? vault.signers(keys).approval) != nil
     await engine.start()
   }
-  func set(active: Bool) async { await engine.set(presence: active ? .active : .idle) }
+
+  // MARK: Presence
+
+  /// The owner touched something, or came back. Without another touch for a while they count as away.
+  func touched() async {
+    idling?.cancel()
+    idling = Task { [engine, clock] in
+      try? await clock.sleep(for: Self.idleAfter)
+      if !Task.isCancelled { await engine.set(presence: .idle) }
+    }
+    await engine.set(presence: .active)
+  }
+
+  /// The app is no longer in front.
+  func left() async {
+    idling?.cancel()
+    await engine.set(presence: .idle)
+  }
 
   public func retry() async { await engine.retry() }
   public func browse(_ url: URL) async -> Bool { await links.browse(url) }
@@ -122,29 +156,46 @@ public final class Workspace {
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
 
-  /// Sends what is in the composer of a thread and clears it. Text typed after this stays.
-  public func send(_ blocks: [MessageBlock], in thread: ThreadId) async throws {
-    var body: JSONObject = ["blocks": try json(blocks)]
+  /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
+  /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
+  public func send(
+    _ blocks: [MessageBlock], in thread: ThreadId, typed: UnsentText? = nil,
+    from composer: ThreadId? = nil
+  ) async throws {
+    let body: JSONObject = ["blocks": try json(blocks)]
     guard try Daemon.bytes(body).count + Self.messageMargin <= Self.largestMessage else {
       throw WorkspaceError.messageTooLong(Self.largestMessage)
     }
-    if let revision = await ownerState.revisionToSend(thread) {
-      body["composerRev"] = .integer(Int64(revision))
-    }
+    let composer = composer ?? thread
     try await store.enqueue(
       Mutation(
         kind: .message, route: "POST /threads/\(thread)/messages", body: body, threadId: thread),
-      id: UUID(), at: now().millis, emptying: thread)
+      id: UUID(), at: now().millis, emptying: typed.map { ($0, composer) })
     Task { await engine.flush() }
+    if typed != nil { Task { await ownerState.putUnsent(composer) } }
   }
 
-  /// Keeps a copy of the file, which the outbox uploads before the message that names it.
-  public func attach(_ data: Data, name: String, mediaType: String) throws -> AttachmentBlock {
+  /// Keeps a copy of the file, which the outbox uploads before the message that names it. Hashing and writing a large
+  /// one takes a while, so it happens beside the main actor.
+  @concurrent nonisolated public func attach(
+    _ data: Data, name: String, mediaType: String
+  ) async throws -> AttachmentBlock {
     guard data.count <= Self.largestFile else { throw WorkspaceError.tooLarge }
     let sha = sha256Hex(data)
     try store.keepOwnFile(data, as: sha)
     return AttachmentBlock(
       blob: sha, name: name, mediaType: mediaType, size: data.count, inputKind: "attached")
+  }
+
+  /// The same for a file of another app, which is not read when it is too large.
+  @concurrent nonisolated public func attach(
+    contentsOf url: URL, name: String, mediaType: String
+  ) async throws -> AttachmentBlock {
+    let isOpen = url.startAccessingSecurityScopedResource()
+    defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
+    let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+    guard size ?? 0 <= Self.largestFile else { throw WorkspaceError.tooLarge }
+    return try await attach(Data(contentsOf: url), name: name, mediaType: mediaType)
   }
 
   public func newThread(bot: Slug, space: Slug) async throws -> ThreadRecord {
@@ -171,13 +222,23 @@ public final class Workspace {
 
   /// Older events of a thread. Returns whether there are more.
   public func older(_ thread: ThreadId, before seq: Int?) async throws -> Bool {
-    try await engine.older(thread, before: seq)
+    guard link.isLive else { throw TransportError.hostSilent }
+    return try await engine.older(thread, before: seq)
   }
 
   /// Bytes by their digest, from this device or from the daemon. Bytes with another digest are refused.
-  public func blob(_ sha: Sha256) async throws -> Data {
+  @concurrent nonisolated public func blob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: false)
+  }
+
+  /// The same for what a screen shows by itself. A large file waits for the tap of the owner: `AnswerTooLarge`.
+  @concurrent nonisolated public func unaskedBlob(_ sha: Sha256) async throws -> Data {
+    try await blob(sha, isUnasked: true)
+  }
+
+  private nonisolated func blob(_ sha: Sha256, isUnasked: Bool) async throws -> Data {
     if let data = store.file(sha) { return data }
-    let data = try await engine.daemon.send("GET", "/blobs/\(sha)")
+    let data = try await engine.read("/blobs/\(sha)", isUnasked: isUnasked)
     guard sha256Hex(data) == sha else { throw WorkspaceError.wrongBytes }
     try? store.keepSeenFile(data, as: sha)
     return data
@@ -193,11 +254,21 @@ public final class Workspace {
     return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
   }
 
+  /// Whether what the sheet shows is still what is asked. The face takes a while, and an answer from another device can
+  /// come first. Then the signature goes nowhere.
+  public typealias StillAsked = @MainActor () async throws -> Bool
+
   /// Screens know no error of the key vault, so its two that matter get a name here.
-  private func signing<T>(_ sign: (ApprovalGate) async throws -> T) async throws -> T {
+  private func signing<T>(
+    ifStill isAsked: StillAsked, _ sign: (ApprovalGate) async throws -> T
+  ) async throws -> T {
     isAskingOwner = true
     defer { isAskingOwner = false }
-    do { return try await sign(gate()) } catch KeyVaultError.cancelled {
+    do {
+      let signed = try await sign(gate())
+      guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
+      return signed
+    } catch KeyVaultError.cancelled {
       throw WorkspaceError.notSigned
     } catch KeyVaultError.approvalKeyDead {
       canApprove = false
@@ -209,9 +280,10 @@ public final class Workspace {
   /// other and is never signed again.
   public func decide(
     _ approval: VerifiedApproval, _ decision: ApprovalDecision, covering: Set<GrantSwitch> = [],
-    despite: Bool = false, reason: String, thread: ThreadId?, card: CardId?
+    despite: Bool = false, reason: String, thread: ThreadId?, card: CardId?,
+    ifStill isAsked: StillAsked = { true }
   ) async throws {
-    let signed = try await signing {
+    let signed = try await signing(ifStill: isAsked) {
       try await $0.decide(
         approval, decision, covering: covering, despite: despite, reason: reason)
     }
@@ -235,26 +307,43 @@ public final class Workspace {
         body: ["decision": .string("deny")], expiresAt: expiresAt, threadId: thread, cardId: card))
   }
 
-  public func renew(_ card: CardRecord, reason: String) async throws {
+  public func renew(
+    _ card: CardRecord, reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws {
     guard case .grantRenewal(let body) = card.body, card.createdBy == .engine else {
       throw VerifyError.wrongCreator
     }
-    let grants = try await signing {
+    let grants = try await signing(ifStill: isAsked) {
       try await $0.renew(body.grants.map(\.body), reason: reason)
     }
     try await now(
       Mutation(kind: .other, route: "POST /policy/confirm", body: ["grants": try json(grants)]))
   }
 
-  /// Signs an owner's request and sends it to the one route that takes its kind.
-  public func submit(_ body: OwnerBody, reason: String) async throws {
+  /// Puts a change of the rules away. It leaves the rules as they are, so the device alone is enough.
+  public func decline(change id: ProposalId) async throws {
+    try await now(Mutation(kind: .other, route: "POST /policy/pending/\(id)/decline"))
+  }
+
+  /// Signs an owner's request and sends it to the one route that takes its kind. False: it was taken, and counts only as
+  /// soon as Xinu Host answers.
+  @discardableResult
+  public func submit(
+    _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked = { true }
+  ) async throws -> Bool {
     let epoch = try await store.link().epoch
     let filled = try fill(body, epoch: epoch)
     let route = try Self.route(of: filled)
-    let signed = try await signing { try await $0.sign(filled, reason: reason) }
+    let signed = try await signing(ifStill: isAsked) {
+      try await $0.sign(filled, reason: reason)
+    }
     var fields = route.body
     fields["authority"] = try json(signed)
-    try await now(Mutation(kind: .other, route: route.path, body: fields))
+    do {
+      let answer = try await now(Mutation(kind: .other, route: route.path, body: fields))
+      guard case .object(let said) = answer else { return true }
+      return said["countsLater"] != .bool(true)
+    } catch DaemonError.refused(let body) where body.countsLater { return false }
   }
 
   /// Who signs, when and in which epoch is set at the moment of signing.
@@ -276,6 +365,8 @@ public final class Workspace {
     case .limit: ("POST /limits/raise", [:])
     case .automation: ("POST /automations/enable", [:])
     case .resume: ("POST /resume", [:])
+    case .houseRemove: ("POST /house/remove", [:])
+    case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .purge(let purge):
       ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])
     case .resolve(let resolve): ("POST /actions/\(resolve.actionId)/resolve", [:])

@@ -16,9 +16,12 @@ public enum CardKind: OpenEnum {
   case proposal
   case grantRenewal
   case notice
+  case modelPicker
+  case house
+  case view
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .house, .view]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -36,6 +39,9 @@ public enum CardKind: OpenEnum {
     case "proposal": self = .proposal
     case "grant_renewal": self = .grantRenewal
     case "notice": self = .notice
+    case "model_picker": self = .modelPicker
+    case "house": self = .house
+    case "view": self = .view
     default: self = .unknown(rawValue)
     }
   }
@@ -56,6 +62,9 @@ public enum CardKind: OpenEnum {
     case .proposal: "proposal"
     case .grantRenewal: "grant_renewal"
     case .notice: "notice"
+    case .modelPicker: "model_picker"
+    case .house: "house"
+    case .view: "view"
     case .unknown(let value): value
     }
   }
@@ -105,8 +114,9 @@ public struct CardFields: Codable, Sendable, Equatable {
   public var createdBy: CreatedBy
   public var resolvedBy: DeviceId?
   public var resolvedAt: Millis?
+  public var fallback: String?
 
-  public init(id: CardId, threadId: ThreadId, runId: RunId? = nil, state: CardState, createdBy: CreatedBy, resolvedBy: DeviceId? = nil, resolvedAt: Millis? = nil) {
+  public init(id: CardId, threadId: ThreadId, runId: RunId? = nil, state: CardState, createdBy: CreatedBy, resolvedBy: DeviceId? = nil, resolvedAt: Millis? = nil, fallback: String? = nil) {
     self.id = id
     self.threadId = threadId
     self.runId = runId
@@ -114,6 +124,7 @@ public struct CardFields: Codable, Sendable, Equatable {
     self.createdBy = createdBy
     self.resolvedBy = resolvedBy
     self.resolvedAt = resolvedAt
+    self.fallback = fallback
   }
 
   public enum CreatedBy: OpenEnum {
@@ -155,13 +166,15 @@ public struct QuestionCard: Codable, Sendable, Equatable {
   public var allowFreeText: Bool
   public var missing: [MissingThing]?
   public var answer: String?
+  public var answerRanges: [TextRange]?
 
-  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil) {
+  public init(prompt: String, options: [String]? = nil, allowFreeText: Bool, missing: [MissingThing]? = nil, answer: String? = nil, answerRanges: [TextRange]? = nil) {
     self.prompt = prompt
     self.options = options
     self.allowFreeText = allowFreeText
     self.missing = missing
     self.answer = answer
+    self.answerRanges = answerRanges
   }
 }
 
@@ -423,11 +436,13 @@ public struct FileCard: Codable, Sendable, Equatable {
   public var blob: Sha256
   public var name: String
   public var preview: String?
+  public var lost: Bool?
 
-  public init(blob: Sha256, name: String, preview: String? = nil) {
+  public init(blob: Sha256, name: String, preview: String? = nil, lost: Bool? = nil) {
     self.blob = blob
     self.name = name
     self.preview = preview
+    self.lost = lost
   }
 }
 
@@ -808,17 +823,19 @@ public struct GrantRenewalCard: Codable, Sendable, Equatable {
 public enum NoticeAction: OpenEnum {
   case ack
   case undo
+  case undoAll
   case keep
   case raise
   case open
   case unknown(String)
 
-  public static let known: [Self] = [.ack, .undo, .keep, .raise, .open]
+  public static let known: [Self] = [.ack, .undo, .undoAll, .keep, .raise, .open]
 
   public init(rawValue: String) {
     switch rawValue {
     case "ack": self = .ack
     case "undo": self = .undo
+    case "undo_all": self = .undoAll
     case "keep": self = .keep
     case "raise": self = .raise
     case "open": self = .open
@@ -830,6 +847,7 @@ public enum NoticeAction: OpenEnum {
     switch self {
     case .ack: "ack"
     case .undo: "undo"
+    case .undoAll: "undo_all"
     case .keep: "keep"
     case .raise: "raise"
     case .open: "open"
@@ -842,11 +860,287 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var code: String
   public var text: String
   public var actions: [NoticeAction]
+  public var chips: [VaultChip]?
 
-  public init(code: String, text: String, actions: [NoticeAction]) {
+  public init(code: String, text: String, actions: [NoticeAction], chips: [VaultChip]? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
+    self.chips = chips
+  }
+}
+
+public struct ModelRef: Codable, Sendable, Equatable {
+  public var provider: String
+  public var model: String
+  public var profile: String?
+
+  public init(provider: String, model: String, profile: String? = nil) {
+    self.provider = provider
+    self.model = model
+    self.profile = profile
+  }
+}
+
+public struct PickerOption: Codable, Sendable, Equatable {
+  public var ref: ModelRef
+  public var label: String
+
+  public init(ref: ModelRef, label: String) {
+    self.ref = ref
+    self.label = label
+  }
+}
+
+public enum ModelPickerAction: OpenEnum {
+  case set
+  case changeForEveryone
+  case unknown(String)
+
+  public static let known: [Self] = [.set, .changeForEveryone]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "set": self = .set
+    case "change_for_everyone": self = .changeForEveryone
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .set: "set"
+    case .changeForEveryone: "change_for_everyone"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// A change for everyone that waits for a yes: its preview, and what it changes, a line for each bot.
+public struct ModelPickerChange: Codable, Sendable, Equatable {
+  public var id: String
+  public var digest: Sha256
+  public var lines: [String]
+
+  public init(id: String, digest: Sha256, lines: [String]) {
+    self.id = id
+    self.digest = digest
+    self.lines = lines
+  }
+}
+
+public struct ModelPickerCard: Codable, Sendable, Equatable {
+  public var role: Role
+  public var scope: Scope
+  public var title: String
+  public var current: String
+  public var options: [PickerOption]
+  public var actions: [ModelPickerAction]
+  public var wish: ModelRef?
+  public var change: ModelPickerChange?
+
+  public init(role: Role, scope: Scope, title: String, current: String, options: [PickerOption], actions: [ModelPickerAction], wish: ModelRef? = nil, change: ModelPickerChange? = nil) {
+    self.role = role
+    self.scope = scope
+    self.title = title
+    self.current = current
+    self.options = options
+    self.actions = actions
+    self.wish = wish
+    self.change = change
+  }
+
+  public enum Role: OpenEnum {
+    case talk
+    case writeOut
+    case background
+    case vision
+    case unknown(String)
+
+    public static let known: [Self] = [.talk, .writeOut, .background, .vision]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "talk": self = .talk
+      case "write_out": self = .writeOut
+      case "background": self = .background
+      case "vision": self = .vision
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .talk: "talk"
+      case .writeOut: "write_out"
+      case .background: "background"
+      case .vision: "vision"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Scope: OpenEnum {
+    case message
+    case thread
+    case automation
+    case bot
+    case space
+    case everyone
+    case unknown(String)
+
+    public static let known: [Self] = [.message, .thread, .automation, .bot, .space, .everyone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "message": self = .message
+      case "thread": self = .thread
+      case "automation": self = .automation
+      case "bot": self = .bot
+      case "space": self = .space
+      case "everyone": self = .everyone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .message: "message"
+      case .thread: "thread"
+      case .automation: "automation"
+      case .bot: "bot"
+      case .space: "space"
+      case .everyone: "everyone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// state is what the card did to it.
+public struct HouseCardPart: Codable, Sendable, Equatable {
+  public var id: PartId
+  public var name: String
+  public var kind: HouseKind
+  public var icon: String
+  public var room: String?
+  public var state: HouseSetting?
+
+  public init(id: PartId, name: String, kind: HouseKind, icon: String, room: String? = nil, state: HouseSetting? = nil) {
+    self.id = id
+    self.name = name
+    self.kind = kind
+    self.icon = icon
+    self.room = room
+    self.state = state
+  }
+}
+
+public struct HouseUndo: Codable, Sendable, Equatable {
+  public var until: Millis
+  public var before: [HouseBefore]
+
+  public init(until: Millis, before: [HouseBefore]) {
+    self.until = until
+    self.before = before
+  }
+}
+
+public struct HouseBefore: Codable, Sendable, Equatable {
+  public var part: PartId
+  public var ability: HouseAbility
+  public var value: JSONValue
+
+  public init(part: PartId, ability: HouseAbility, value: JSONValue) {
+    self.part = part
+    self.ability = ability
+    self.value = value
+  }
+}
+
+/// which: one of the parts on the card, and words become its other name. do: all of parts, after a yes. steps, when it is more than one thing: what is done, in this order, instead of set.
+public struct HouseAsk: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var parts: [PartId]
+  public var set: [HouseSetting]
+  public var words: String?
+  public var steps: [HouseAskStep]?
+
+  public init(kind: Kind, parts: [PartId], set: [HouseSetting], words: String? = nil, steps: [HouseAskStep]? = nil) {
+    self.kind = kind
+    self.parts = parts
+    self.set = set
+    self.words = words
+    self.steps = steps
+  }
+
+  public enum Kind: OpenEnum {
+    case which
+    case `do`
+    case unknown(String)
+
+    public static let known: [Self] = [.which, .`do`]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "which": self = .which
+      case "do": self = .`do`
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .which: "which"
+      case .`do`: "do"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A scene, or its parts and what each of them is put to.
+public struct HouseAskStep: Codable, Sendable, Equatable {
+  public var scene: HouseGroupId?
+  public var parts: [PartId]
+  public var set: [HouseSetting]
+
+  public init(scene: HouseGroupId? = nil, parts: [PartId], set: [HouseSetting]) {
+    self.scene = scene
+    self.parts = parts
+    self.set = set
+  }
+}
+
+/// Answers: {action: undo}; {action: pick, part}; {action: do}; {action: no}.
+public struct HouseCard: Codable, Sendable, Equatable {
+  public var line: String
+  public var parts: [HouseCardPart]
+  public var more: Int?
+  public var undo: HouseUndo?
+  public var ask: HouseAsk?
+  public var taintSource: String?
+
+  public init(line: String, parts: [HouseCardPart], more: Int? = nil, undo: HouseUndo? = nil, ask: HouseAsk? = nil, taintSource: String? = nil) {
+    self.line = line
+    self.parts = parts
+    self.more = more
+    self.undo = undo
+    self.ask = ask
+    self.taintSource = taintSource
+  }
+}
+
+/// A view that a bot made (R-401). The view itself is read with GET /views/{id}.
+public struct ViewCard: Codable, Sendable, Equatable {
+  public var viewId: ViewId
+  public var rev: Int
+  public var page: Bool?
+
+  public init(viewId: ViewId, rev: Int, page: Bool? = nil) {
+    self.viewId = viewId
+    self.rev = rev
+    self.page = page
   }
 }
 
@@ -858,6 +1152,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
   public var createdBy: CardFields.CreatedBy
   public var resolvedBy: DeviceId?
   public var resolvedAt: Millis?
+  public var fallback: String?
   public var body: Body
 
   /// What `kind` says on the wire.
@@ -878,6 +1173,9 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case proposal(ProposalCard)
     case grantRenewal(GrantRenewalCard)
     case notice(NoticeCard)
+    case modelPicker(ModelPickerCard)
+    case house(HouseCard)
+    case view(ViewCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -896,12 +1194,15 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .proposal: "proposal"
       case .grantRenewal: "grant_renewal"
       case .notice: "notice"
+      case .modelPicker: "model_picker"
+      case .house: "house"
+      case .view: "view"
       case .unknown(let tag, _): tag
       }
     }
   }
 
-  public init(id: CardId, threadId: ThreadId, runId: RunId? = nil, state: CardState, createdBy: CardFields.CreatedBy, resolvedBy: DeviceId? = nil, resolvedAt: Millis? = nil, body: Body) {
+  public init(id: CardId, threadId: ThreadId, runId: RunId? = nil, state: CardState, createdBy: CardFields.CreatedBy, resolvedBy: DeviceId? = nil, resolvedAt: Millis? = nil, fallback: String? = nil, body: Body) {
     self.id = id
     self.threadId = threadId
     self.runId = runId
@@ -909,11 +1210,12 @@ public struct CardRecord: Codable, Sendable, Equatable {
     self.createdBy = createdBy
     self.resolvedBy = resolvedBy
     self.resolvedAt = resolvedAt
+    self.fallback = fallback
     self.body = body
   }
 
   private enum CodingKeys: String, CodingKey {
-    case id, threadId, runId, state, createdBy, resolvedBy, resolvedAt, kind, body
+    case id, threadId, runId, state, createdBy, resolvedBy, resolvedAt, fallback, kind, body
   }
 
   public init(from decoder: any Decoder) throws {
@@ -925,6 +1227,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     self.createdBy = try values.decode(CardFields.CreatedBy.self, forKey: .createdBy)
     self.resolvedBy = try values.decodeIfPresent(DeviceId.self, forKey: .resolvedBy)
     self.resolvedAt = try values.decodeIfPresent(Millis.self, forKey: .resolvedAt)
+    self.fallback = try values.decodeIfPresent(String.self, forKey: .fallback)
     let tag = try values.decode(String.self, forKey: .kind)
     switch tag {
     case "text": self.body = .text(try values.decode(TextCard.self, forKey: .body))
@@ -941,6 +1244,9 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "proposal": self.body = .proposal(try values.decode(ProposalCard.self, forKey: .body))
     case "grant_renewal": self.body = .grantRenewal(try values.decode(GrantRenewalCard.self, forKey: .body))
     case "notice": self.body = .notice(try values.decode(NoticeCard.self, forKey: .body))
+    case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
+    case "house": self.body = .house(try values.decode(HouseCard.self, forKey: .body))
+    case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -954,6 +1260,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     try values.encode(createdBy, forKey: .createdBy)
     try values.encodeIfPresent(resolvedBy, forKey: .resolvedBy)
     try values.encodeIfPresent(resolvedAt, forKey: .resolvedAt)
+    try values.encodeIfPresent(fallback, forKey: .fallback)
     try values.encode(kind, forKey: .kind)
     switch body {
     case .text(let value): try values.encode(value, forKey: .body)
@@ -970,6 +1277,9 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .proposal(let value): try values.encode(value, forKey: .body)
     case .grantRenewal(let value): try values.encode(value, forKey: .body)
     case .notice(let value): try values.encode(value, forKey: .body)
+    case .modelPicker(let value): try values.encode(value, forKey: .body)
+    case .house(let value): try values.encode(value, forKey: .body)
+    case .view(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

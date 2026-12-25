@@ -9,7 +9,7 @@ import { NativeRuntime } from './native.ts';
 import { noteReader } from './pictures.ts';
 import { Planner } from './planner.ts';
 import { mountRoutes } from './routes.ts';
-import { modelResolver } from './resolve-models.ts';
+import { modelPicker, modelResolver } from './resolve-models.ts';
 import { registerRuntime } from './runtimes.ts';
 import { Sessions } from './session.ts';
 import { TurnHandlers } from './turn-handlers.ts';
@@ -40,7 +40,9 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const sessions = new Sessions({ clock, log, store, blobs, sources, harness: texts.harness });
       const contexts = new Contexts(clock, store, blobs);
       const control = () => h.optional('modelControl');
-      const resolveModels = modelResolver({ store, sources, control });
+      const choice = () => h.optional('modelChoice');
+      const pickModels = modelPicker({ store, sources, control, choice });
+      const resolveModels = modelResolver(pickModels);
       const noteOf = noteReader({ log, redactor, pictures: () => h.optional('pictures') });
       const common = {
         noteOf,
@@ -76,11 +78,13 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
           need: (module) => h.need(module),
           whyOff: (module) => h.health().find((x) => x.module === module)?.reason,
           deltas: () => h.optional('deltas'),
-          resolveModels,
+          pickModels,
+          choice,
+          citations: () => h.optional('citations'),
           newId: idMaker(clock),
         }),
       );
-      mountRoutes({ clock, store, sources, labels, sessions, prices: () => h.port('prices') });
+      mountRoutes({ clock, store, pickModels, labels, sessions, prices: () => h.port('prices') });
     },
   };
 }

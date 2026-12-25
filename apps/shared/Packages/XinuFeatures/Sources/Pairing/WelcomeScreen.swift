@@ -19,7 +19,15 @@ public struct WelcomeScreen: View {
       // The largest letters need the whole page.
       if !textSize.isAccessibilitySize { Crowd() }
       ViewThatFits(in: .vertical) {
-        FirstPlace.welcome { words }
+        if textSize.isAccessibilitySize {
+          VStack(spacing: Space.xl) {
+            FirstBots(state: .idle)
+            words
+          }
+        } else {
+          FirstPlace.welcome { words }
+        }
+        words
         ScrollView { words.padding(.vertical, Space.xxl) }
       }
       .ignoresSafeArea(edges: textSize.isAccessibilitySize ? [] : .all)

@@ -7,7 +7,8 @@ final class ReconnectUITests: DemoCase {
   private static let messages = 8
 
   private func loseNothing(seed: Int) {
-    start("talks", pace: 4, ["XINU_HURRY": "20"])
+    // Once everything is written nothing new gets through, and the waits between two tries grow to their longest.
+    start("talks", pace: 4, ["XINU_HURRY": "100"])
     open("post")
     send("cut \(Self.cuts) seed \(seed)")
     for number in 1...Self.messages { send("message \(number)") }
@@ -19,6 +20,25 @@ final class ReconnectUITests: DemoCase {
     XCTAssertEqual(fact("doubled"), 0)
     XCTAssertEqual(fact("repeated"), 0)
     seeText("Noted: message \(Self.messages)")
+  }
+
+  /// The screen moves with every cut, and a tap that comes in between counts too. It goes to a place on the screen and
+  /// not to a button that was looked for first, for that look would wait until the screen is quiet.
+  func testEveryTapOnSendCounts() {
+    let taps = 20
+    start("talks", pace: 4, ["XINU_HURRY": "100"])
+    open("post")
+    send("cut \(Self.cuts) seed 1")
+    write("tap 1")
+    let middle = see("composer.send").frame
+    let place = app.coordinate(withNormalizedOffset: .zero)
+      .withOffset(CGVector(dx: middle.midX, dy: middle.midY))
+    for number in 1...taps {
+      place.tap()
+      if number < taps { app.typeText("tap \(number + 1)") }
+    }
+    stays("messages", taps + 1)
+    XCTAssertEqual(fact("different"), taps + 1)
   }
 
   func testFirstSeed() { loseNothing(seed: 1) }

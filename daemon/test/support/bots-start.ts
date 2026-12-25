@@ -98,12 +98,14 @@ export async function botsStart(
   wire: (h: Host) => void = () => undefined,
   /** The real tools and what else stands on them; `wire` provides the registry and the labels then. */
   tools?: (dir: DataDir) => DaemonModule[],
+  beside?: (dir: DataDir) => DaemonModule[],
 ): Promise<BotsTest> {
   const devices = new FakeDevices();
   const p = devices.of(
     await policyStart(t, {
       bots: 'real',
       ...(tools === undefined ? {} : { tools }),
+      ...(beside === undefined ? {} : { beside }),
       wire(h) {
         devices.wire(h);
         wire(h);
@@ -130,7 +132,7 @@ export async function botsStart(
     });
   const contextOf = (ctx: RunContext, more: Partial<ToolContext> = {}): ToolContext => ({
     ...{ runId: ctx.run.id, stepId: 'stp_none', threadId: ctx.run.threadId, bot: ctx.run.bot },
-    ...{ space: ctx.run.space, attended: true, signal: ctx.signal, clock: p.clock },
+    ...{ space: ctx.run.space, attended: true, signal: ctx.signal, stopping: ctx.signal, clock: p.clock },
     ...{ cards: cardsOf(ctx), blobs: p.port('blobs'), progress: () => undefined },
     ...more,
   });

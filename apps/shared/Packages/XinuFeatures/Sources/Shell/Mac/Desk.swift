@@ -201,7 +201,7 @@ public final class Desk {
     }
   }
 
-  public func face(_ bot: Slug?) -> BotLook {
+  public func face(_ bot: Slug?) -> BotFace {
     bot.flatMap { roster?.entry($0)?.face } ?? .app
   }
 

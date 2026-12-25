@@ -10,6 +10,7 @@
     case name = "sample.name"
     case bot = "sample.bot"
     case you = "sample.you"
+    case lookAlike = "sample.lookalike"
 
     @MainActor @ViewBuilder public var view: some View {
       switch self {
@@ -23,6 +24,17 @@
         }
       case .bot: SampleBot()
       case .you: SampleYou()
+      case .lookAlike:
+        Tint.canvas.ignoresSafeArea().sheet(isPresented: .constant(true)) {
+          LookAlikeSheet(
+            name: "Northbank", asking: "northbenk.example", belongs: "northbank.example",
+            story:
+              "One letter differs. A mail sent Ledger there. Your login has not left the vault."
+          ) {
+          } insist: {
+          }
+          .sheetLook()
+        }
       }
     }
 
@@ -37,7 +49,7 @@
   }
 
   private struct SampleBot: View {
-    private let poppy = BotLook(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
+    private let poppy = BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)
 
     var body: some View {
       ScrollView {
@@ -80,9 +92,9 @@
   private struct SampleYou: View {
     @State private var isOpen = true
     private let bots = [
-      BotLook(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine),
-      BotLook(slug: "ledger", name: "Ledger", shape: .hex, colour: .leaf),
-      BotLook(slug: "atlas", name: "Atlas", shape: .drop, colour: .teal),
+      BotFace(slug: "mara", name: "Mara", shape: .spark, colour: .tangerine),
+      BotFace(slug: "ledger", name: "Ledger", shape: .hex, colour: .leaf),
+      BotFace(slug: "atlas", name: "Atlas", shape: .drop, colour: .teal),
     ]
 
     var body: some View {

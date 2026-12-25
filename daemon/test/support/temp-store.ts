@@ -12,14 +12,16 @@ import { FileBlobStore } from '../../src/store/blobs.ts';
 import { type DataDir, openDataDir } from '../../src/store/datadir.ts';
 import { type OpenedStore, type StoreOptions, openStore } from '../../src/store/index.ts';
 import { FakeClock } from './fake-clock.ts';
+import { GONE, onEnd } from './on-end.ts';
+import { withoutHost } from './without-host.ts';
 
 /** A data folder that is gone when the test ends. */
 export function tempRoot(t: TestContext): string {
   const parent = mkdtempSync(join(tmpdir(), 'xinu-daemon-'));
-  t.after(() => {
+  onEnd(t, () => {
     // A copy of a skill is only read, and its folders let nothing be deleted either.
     unlock(parent);
-    rmSync(parent, { recursive: true, force: true });
+    rmSync(parent, GONE);
   });
   return join(parent, 'data');
 }
@@ -58,7 +60,7 @@ export function tempStore(t: TestContext, o: Partial<StoreOptions> = {}): TempSt
   const lines: string[] = [];
   const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
   const newId = idMaker(clock);
-  const open = (): OpenedStore => openStore({ dir, clock, redactor, log, ...o });
+  const open = (): OpenedStore => withoutHost(openStore({ dir, clock, redactor, log, ...o }));
   let closed = false;
   const s: TempStore = {
     ...{ dir, clock, log, lines, newId, store: open() },
@@ -98,7 +100,7 @@ export function tempStore(t: TestContext, o: Partial<StoreOptions> = {}): TempSt
       return [...files.map((f) => readFileSync(join(f.parentPath, f.name), 'latin1')), ...lines].join('\n');
     },
   };
-  t.after(() => s.close());
+  onEnd(t, () => s.close());
   return s;
 }
 

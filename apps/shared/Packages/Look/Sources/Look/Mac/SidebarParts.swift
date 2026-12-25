@@ -5,13 +5,13 @@ public struct SideRow: View {
   /// How loud the line of a bot is.
   public enum Rank: Sendable { case plain, unread, needs }
 
-  private let bot: BotLook
+  private let bot: BotFace
   private let state: AvatarState
   private let line: String
   private let rank: Rank
   private let time: String?
 
-  public init(_ bot: BotLook, state: AvatarState, line: String, rank: Rank, time: String?) {
+  public init(_ bot: BotFace, state: AvatarState, line: String, rank: Rank, time: String?) {
     self.bot = bot
     self.state = state
     self.line = line
@@ -44,11 +44,11 @@ public struct SideRow: View {
 
 /// A pinned bot, one of three beside each other. A dot and its bold name say that it needs the owner.
 public struct SidePin: View {
-  private let bot: BotLook
+  private let bot: BotFace
   private let state: AvatarState
   private let isOpen: Bool
 
-  public init(_ bot: BotLook, state: AvatarState, isOpen: Bool) {
+  public init(_ bot: BotFace, state: AvatarState, isOpen: Bool) {
     self.bot = bot
     self.state = state
     self.isOpen = isOpen

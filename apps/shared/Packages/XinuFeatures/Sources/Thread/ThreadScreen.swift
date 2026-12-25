@@ -9,7 +9,7 @@ import XinuSync
 /// One thread with one bot.
 public struct ThreadScreen: View {
   @State private var model: ThreadModel
-  private let bot: BotLook
+  private let bot: BotFace
   private let state: AvatarState
   private let threads: [ThreadSummary]
   private let stage: Stage
@@ -19,8 +19,10 @@ public struct ThreadScreen: View {
   @State private var isAtEnd = true
   /// The end stays in view while the thread grows. Only the owner's own finger stops that.
   @State private var follows = true
-  @State private var isScrolling = false
-  @State private var reading = Reading()
+  @State private var scroll = ScrollPhase.idle
+  @State private var place = KeptPlace()
+  @State private var end = MacEnd()
+  @State private var kept: CGFloat = 0
   @State private var position = ScrollPosition(edge: .bottom)
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.dismiss) private var dismiss
@@ -30,11 +32,11 @@ public struct ThreadScreen: View {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   public init(
-    _ id: ThreadId, bot: BotLook, state: AvatarState, threads: [ThreadSummary], stage: Stage,
+    _ id: ThreadId, bot: BotFace, state: AvatarState, threads: [ThreadSummary], stage: Stage,
     workspace: Workspace, openThread: @escaping (ThreadId) -> Void,
     openBot: @escaping () -> Void
   ) {
-    _model = State(initialValue: ThreadModel(id, workspace: workspace))
+    _model = State(initialValue: ThreadModel(id, workspace: workspace, catalog: stage.catalog))
     self.bot = bot
     self.state = state
     self.openBot = openBot
@@ -47,7 +49,7 @@ public struct ThreadScreen: View {
   public var body: some View {
     timeline
       .overlay(alignment: .bottom) { if !isAtEnd { toTheEnd } }
-      .overlay { if model.isLoaded, model.rows.isEmpty, live == nil { empty } }
+      .overlay { if model.isLoaded, model.items.isEmpty, live == nil { empty } }
       .safeAreaBar(edge: .top, spacing: 0) {
         VStack(spacing: Space.ten) {
           header
@@ -55,15 +57,19 @@ public struct ThreadScreen: View {
         }
         .padding(.bottom, Space.s)
       }
-      .safeAreaBar(edge: .bottom, spacing: 0) {
-        Composer(model: model, botName: bot.name, dropped: $dropped, openThread: openThread) {
-          toEnd()
-        }
+      // Not `safeAreaBar`: that one belongs to the scroll view, and while the talk scrolls by itself the system drops
+      // every touch on it. One tap on Send in four did nothing while the banner came and went.
+      .safeAreaInset(edge: .bottom, spacing: 0) {
+        Composer(
+          model: model, botName: bot.name, dropped: $dropped, kept: kept, openThread: openThread
+        ) { toEnd() }
+        .background { fade }
       }
       .background(Tint.canvas)
       .dropDestination(for: URL.self) { urls, _ in
         dropped = urls.filter(\.isFileURL)
       }
+      .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
       .task { await model.follow() }
       .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
         guard isAtEnd, scenePhase == .active else { return }
@@ -86,86 +92,75 @@ public struct ThreadScreen: View {
     ScrollView {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(model.items) { item in
-          TimelineRowView(row: item.row, model: model, bot: bot, stage: stage, live: live)
-            .padding(.top, item.space)
-            .transition(.arriving(reduceMotion))
-            .onGeometryChange(for: CGRect.self) {
-              $0.frame(in: .scrollView)
-            } action: {
-              reading.rows[item.id] = $0
-            }
-            .onDisappear { reading.rows[item.id] = nil }
+          TimelineRowView(
+            item: item, model: model, bot: bot, stage: stage, live: item.own(live)
+          )
+          .padding(.top, item.space)
+          .transition(.arriving(reduceMotion))
         }
         // Words without a stored message yet. When it comes, its row takes over.
-        if let live, !model.content.messages.contains(where: { $0.id == live.id }) {
+        if let live, !model.stored.contains(live.id) {
           LiveWords(live: live, bot: bot).padding(.top, space(.bot)).id(live.id)
         }
         if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
           WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
             .transition(.opacity)
         }
+        if model.stopWaits {
+          EventLine(Text("Stops as soon as there is a connection"))
+            .padding(.top, space(.app)).id("stop waits")
+            .accessibilityIdentifier("thread.stop_waits")
+        }
       }
       .font(Letters.message)
       .padding(.horizontal, Compat.isPhone ? Space.chatSide : Space.xl)
       .padding(.top, Compat.isPhone ? Size.headerFade : Size.Mac.talkTop)
       .padding(.bottom, Space.turn)
-      .frame(maxWidth: Size.column + 2 * Space.xl)
+      // Over the rows and not among them, so that it moves none.
+      .overlay(alignment: .top) { if model.isLoadingOlder { ProgressView().controlSize(.small) } }
+      .frame(maxWidth: Size.column + (Compat.isPhone ? Space.xxl : 2 * Space.xl))
       .frame(maxWidth: .infinity)
-      // It takes no room, or the words below it would move.
-      .overlay(alignment: .top) {
-        if model.isLoadingOlder { ProgressView().controlSize(.small).padding(.top, Space.s) }
-      }
     }
     .scrollPosition($position)
-    // The system leaves out changes that come in one frame, and with them a step to the end. So this looks again.
+    // On the Mac the system leaves out changes that come in one frame, and with them a step to the end. So this looks again.
     .task(id: follows && !isAtEnd) {
-      if follows, !isAtEnd, reading.isPulledAway() { follows = false }
+      guard !Compat.isPhone, follows, !isAtEnd else { return }
+      if end.isPulledAway() { follows = false }
       while follows, !isAtEnd {
         try? await Task.sleep(for: .milliseconds(50))
         guard !Task.isCancelled else { return }
-        if !reading.isGliding { position.scrollTo(edge: .bottom) }
+        if !end.isGliding { position.scrollTo(edge: .bottom) }
       }
-    }
-    // Older words came in above. A row that is being read stays where it is, in the same step.
-    .onChange(of: model.items.first?.id) { old, _ in
-      guard old != nil, !follows, let row = reading.row else { return }
-      position.scrollTo(id: row.id, anchor: row.anchor)
     }
     .defaultScrollAnchor(.bottom)
     // A short talk starts at the top.
     .defaultScrollAnchor(.top, for: .alignment)
     // New words push the text up only while the end is in view. Whoever reads further up is left alone.
     .defaultScrollAnchor(follows ? .bottom : .top, for: .sizeChanges)
-    .onScrollPhaseChange { _, phase in
-      let wasScrolling = isScrolling
-      isScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
-      if wasScrolling, phase == .idle { follows = isAtEnd }
+    .onScrollPhaseChange { _, phase, context in
+      scroll = phase
+      if phase == .idle { follows = isAtEnd }
+      loadOlder(near: context.geometry.contentOffset.y)
     }
     .scrollDismissesKeyboard(.interactively)
     .onScrollGeometryChange(for: Edges.self) { geometry in
       Edges(
         isAtEnd: geometry.visibleRect.maxY >= geometry.contentSize.height - Size.touch,
-        isAtStart: geometry.contentOffset.y < Size.column,
-        top: geometry.contentOffset.y + geometry.contentInsets.top,
         room: geometry.containerSize.height - geometry.contentInsets.bottom,
-        length: geometry.contentSize.height)
+        length: geometry.contentSize.height, y: geometry.contentOffset.y,
+        top: geometry.contentInsets.top)
     } action: { old, edges in
+      keepPlace(old, edges)
       isAtEnd = edges.isAtEnd
-      // Not the size of `old`: a change in between may have been left out.
-      let onlyMoved = reading.room == edges.room && reading.length == edges.length
-      if !onlyMoved { reading.changed = .now }
-      (reading.room, reading.length) = (edges.room, edges.length)
-      // The bar at the side and the keys of a Mac scroll without a gesture. A move right after a change of size is the
-      // system's own.
-      let isOwnMove = onlyMoved && edges.top < old.top && reading.isSettled
-      if isScrolling || isOwnMove {
+      if isMoved || end.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
         follows = edges.isAtEnd
-      } else if follows, !onlyMoved {
+      } else if follows, old.room != edges.room {
+        // The keyboard comes, and the talk goes up together with it.
+        withAnimation(Compat.isPhone ? Motion.keyboard : nil) { position.scrollTo(edge: .bottom) }
+      } else if follows, old.length != edges.length {
         position.scrollTo(edge: .bottom)
-      } else if onlyMoved, edges.isAtEnd {
-        follows = true
       }
-      if edges.isAtStart, !edges.isAtEnd, !follows { Task { await model.loadOlder() } }
+      loadOlder(near: edges.y)
     }
     .environment(
       \.openURL,
@@ -177,62 +172,58 @@ public struct ThreadScreen: View {
     .accessibilityIdentifier("thread")
   }
 
-  /// Where the rows on screen are. No view is drawn from it, so it may change with every frame.
-  @MainActor private final class Reading {
-    var rows: [String: CGRect] = [:]
-    var room: CGFloat = 0
-    var length: CGFloat = 0
-    var changed = ContinuousClock.now
-    var isSettled: Bool { ContinuousClock.now - changed > .milliseconds(300) }
-    private var pulls: [ContinuousClock.Instant] = []
-
-    /// The system moves a text off its end once or twice. Whoever does it again and again within a second is the owner.
-    func isPulledAway() -> Bool {
-      let now = ContinuousClock.now
-      pulls = pulls.filter { now - $0 < .seconds(1) } + [now]
-      return pulls.count > 3
-    }
-
-    /// The owner asked for the end, and the text is on its way there.
-    private var glide: ContinuousClock.Instant?
-    var isGliding: Bool { glide.map { ContinuousClock.now - $0 < .milliseconds(600) } ?? false }
-
-    func reachesForEnd() {
-      glide = .now
-      pulls = []
-    }
-
-    /// The first row that is seen whole, and the point of it that lies at the same point of the screen.
-    var row: (id: String, anchor: UnitPoint)? {
-      rows.filter { $0.value.minY >= 0 && $0.value.maxY <= room }
-        .min { $0.value.minY < $1.value.minY }
-        .map { ($0.key, UnitPoint(x: 0, y: $0.value.minY / max(room - $0.value.height, 1))) }
-    }
-  }
-
   private struct Edges: Equatable {
     let isAtEnd: Bool
-    let isAtStart: Bool
-    let top: CGFloat
     let room: CGFloat
     let length: CGFloat
+    let y: CGFloat
+    let top: CGFloat
+  }
+
+  private func keepPlace(_ old: Edges, _ edges: Edges) {
+    let next = place.move(
+      KeptPlace.Look(y: old.y, length: old.length),
+      KeptPlace.Look(y: edges.y, length: edges.length),
+      oldest: model.content.messages.first?.id, isAtEnd: follows)
+    guard let next else { return }
+    var transaction = Transaction()
+    transaction.scrollPositionUpdatePreservesVelocity = true
+    withTransaction(transaction) { position.scrollTo(y: next + edges.top) }
+  }
+
+  /// The owner moves the talk, or it still runs on from that.
+  private var isMoved: Bool { isHeld || scroll == .decelerating }
+  /// A finger that is down holds the rows it touches, so nothing comes in above them until it lifts.
+  private var isHeld: Bool { scroll == .tracking || scroll == .interacting }
+
+  private func loadOlder(near y: CGFloat) {
+    guard y < Size.column, !follows, !isHeld, place.owed == 0 else { return }
+    Task { await model.loadOlder() }
   }
 
   private func toEnd() {
     follows = true
-    reading.reachesForEnd()
-    withAnimation(Motion.settle) { position.scrollTo(edge: .bottom) }
+    end.reachesFor()
+    withAnimation(Motion.unless(reduceMotion, Motion.settle)) { position.scrollTo(edge: .bottom) }
   }
 
   /// A card at the end of the talk names every step already.
   private var showsSteps: Bool {
-    guard case .card(let card) = model.rows.last, card.state == .open else { return false }
+    guard case .card(let card) = model.items.last?.row, card.state == .open else { return false }
     if case .progress = card.body { return true } else { return false }
   }
 
   /// Above words that no stored row stands for yet.
   private func space(_ side: Timeline.Side) -> CGFloat {
-    model.rows.last.map { Timeline.space(after: Timeline.side($0), before: side) } ?? 0
+    model.items.last.map { Timeline.space(after: Timeline.side($0.row), before: side) } ?? 0
+  }
+
+  /// The words go out of sight below the field, as they do below the header.
+  private var fade: some View {
+    LinearGradient(
+      colors: [Tint.canvas.opacity(0), Tint.canvas], startPoint: .top, endPoint: .center
+    )
+    .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
   }
 
   private var toTheEnd: some View {
@@ -311,23 +302,25 @@ public struct ThreadScreen: View {
 }
 
 private struct TimelineRowView: View {
-  let row: TimelineRow
+  let item: TimelineItem
   let model: ThreadModel
-  let bot: BotLook
+  let bot: BotFace
   let stage: Stage
+  /// The words that come in for this very row. The other rows are not drawn anew for them.
   let live: LiveText?
 
   var body: some View {
-    switch row {
+    switch item.row {
     case .moment(let at):
       EventLine(Text(verbatim: Words.stamp(Date(millis: at), now: model.workspace.now())))
         .accessibilityAddTraits(.isHeader)
     case .message(let message):
-      if let live, live.id == message.id {
+      if let live {
         LiveWords(live: live, bot: bot)
       } else {
         MessageView(message: message, stage: stage, quote: model.quote)
       }
+    case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .card(let card):
       TalkSide(isOwner: false, isCard: true) {
         ThreadCard(card: card, model: model, bot: bot, stage: stage)
@@ -346,7 +339,7 @@ private struct TimelineRowView: View {
 private struct ThreadCard: View {
   let card: CardRecord
   let model: ThreadModel
-  let bot: BotLook
+  let bot: BotFace
   let stage: Stage
   @State private var isVisible = false
   @Environment(\.scenePhase) private var scenePhase

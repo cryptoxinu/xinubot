@@ -27,11 +27,20 @@ with the manifests. A version must be at least seven days old; an exception name
 | `@ai-sdk/openai-compatible` | 3.0.106 | Apache-2.0 | `ModelClient`, in `daemon/src/models/adapters/` | yes | L04 | 2026-12-23 |
 | `@ai-sdk/provider` | 4.0.41 | Apache-2.0 | the types of the four above | yes | L04 | 2026-12-23 |
 | `@eslint/js` | 10.0.1 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `@matter/general` | 0.18.2 | Apache-2.0 | `HouseDriver` in `daemon/src/house/local/matter/driver.ts`; its `Network` and `Crypto` are given by us, so it opens no socket of its own. The package `@matter/nodejs`, which would, is not taken | yes | L92a | 2026-12-24 |
+| `@matter/node` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the controller; in `fakes/house` the simulated devices | yes | L92a | 2026-12-24 |
+| `@matter/protocol` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the fabric and the reports of a subscription | yes | L92a | 2026-12-24 |
+| `@matter/types` | 0.18.2 | Apache-2.0 | `HouseDriver`, as above: the clusters and the pairing codes | yes | L92a | 2026-12-24 |
+| `@mozilla/readability` | 0.6.0 | Apache-2.0 | `daemon/src/web/fetch/readable.ts`, in the process that reads pages: finds the article of a page | yes | L16 | 2026-12-24 |
+| `@scure/base` | 2.5.1 | MIT | `daemon/src/backup/recovery-key.ts`: bech32 for the text of an age key and Crockford base32 for the recovery key | yes | L34 | 2026-12-24 |
 | `@types/node` | 26.6.12 | MIT | `pnpm typecheck` | no | L00 | 2026-12-23 |
 | `@types/ws` | 8.18.1 | MIT | `pnpm typecheck` | no | L02 | 2026-12-23 |
+| `age-encryption` | 0.3.1 | BSD-3-Clause | `daemon/src/backup/seal.ts` and `recovery-key.ts`: every file of a backup is sealed to one X25519 recipient, as a stream. It brings `@noble/ciphers`, `curves`, `hashes` and `post-quantum` (MIT) | yes | L34 | 2026-12-24 |
 | `ajv` | 8.20.0 | MIT | `pnpm codegen`, for the validators in `proto/gen/ts/`; in the daemon, the shape of a model's structured answer (L04) | yes | L01 | 2026-12-23 |
 | `esbuild` | 0.28.2 | MIT | `pnpm build` | no | L00 | 2026-12-23 |
 | `eslint` | 10.17.0 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
+| `linkedom` | 0.18.15 | ISC | `daemon/src/web/fetch/readable.ts`: reads HTML into a tree without a browser. It runs no script. Its parser is given `domutils` 4.1.2 by an override in `pnpm-workspace.yaml`, because its own range takes one with two high advisories; the override goes when the parser takes a repaired one itself | yes | L16 | 2026-12-24 |
+| `pdfjs-dist` | 6.5.438 | Apache-2.0 | `daemon/src/web/fetch/pdf.ts`, in the same process: the text of a PDF. Without its optional `@napi-rs/canvas`, which is native code for drawing | yes | L16 | 2026-12-24 |
 | `prettier` | 3.10.3 | MIT | `pnpm lint` | no | L00 | 2026-12-23 |
 | `tree-sitter-bash` | 0.25.1 | MIT | `ShellParser` in `daemon/src/tools/shell/parse.ts`: the grammar of bash. Only its WebAssembly file is used and copied beside the bundle; its native build is not run | yes | L07 | 2026-12-23 |
 | `typescript` | 6.0.3 | Apache-2.0 | `pnpm typecheck` | no | L00 | 2026-12-23 |
@@ -49,18 +58,33 @@ with the manifests. A version must be at least seven days old; an exception name
 
 ## Native programs and model files
 
-Planned by spike E8 and rule R-299; none is in a manifest yet. L12 adds each to `tools/pinned-tools.json` with its
-full digest, and L33 puts them into the signed app. A row here is a decision, not yet a pin. The rows of E22 say where
-they are pinned.
+The program and the model of memory (R-299) are pinned with their full digests in `tools/pinned-tools.json`, for the
+platform `host-app`, which no install fetches; L33 fetches them there and puts them into the signed app. The rows of E22
+say where they are pinned.
 
 | File | Version or source | Licence | Size | What it is behind | Shipped | Lane |
 |---|---|---|---|---|---|---|
-| `llama-server` with its libraries | llama.cpp, the build E8 measured (10090) or a newer one at least seven days old | MIT | about 50 MB | `Embedder`; a sandboxed child on a Unix socket, never a port | yes, signed with Xinu Host | L12, L33 |
-| Bekko A25M, GGUF, Q8_0 | Hugging Face, `hotchpotch/bekko-embedding-v1-a25m-GGUF`; SHA-256 begins `f905325002c0ac60` | MIT | about 137 MB | the vectors of memory | yes, inside the app bundle; never downloaded by an installation | L12, L33 |
-| Granite 97M multilingual, GGUF, Q8_0 | Hugging Face, `mykor/granite-embedding-97m-multilingual-r2-GGUF`, a conversion by a third party of weights published under Apache 2.0; SHA-256 begins `25155b89638e501a` | Apache-2.0 | about 100 MB | the other candidate, L12 rule 46 | only if it wins the check; then it is converted from the publisher's own weights in the release job | L12 |
+| `llama-server` with its libraries | llama.cpp b10090 (2026-07-22), the build that E8 measured; the archive `llama-b10090-bin-macos-arm64.tar.gz`. Newer ones are not taken without a new measurement | MIT | 11 MB to fetch, 24 MB on disk, of which the embedder needs `llama-server`, `libllama-server-impl`, `libllama-common`, `libllama`, `libmtmd` and the `libggml` files | `Embedder`; a sandboxed child on a Unix socket, never a port | yes, signed with Xinu Host | L12, L33 |
+| Bekko A25M, GGUF, Q8_0 | Hugging Face, `hotchpotch/bekko-embedding-v1-a25m-GGUF`, revision `e66a79c`; SHA-256 begins `f905325002c0ac60` | MIT | 137 MB | the vectors of memory | yes, inside the app bundle; never downloaded by an installation | L12, L33 |
+| Granite 97M multilingual, GGUF, Q8_0 | Hugging Face, `mykor/granite-embedding-97m-multilingual-r2-GGUF`, revision `45ce642`; SHA-256 begins `25155b89638e501a` | Apache-2.0 | 115 MB | the other candidate of L12 rule 46. **Not taken** (2026-12-24): of the lane's 40 paraphrases it found 34 and Bekko 35, and it holds everything for near, so that all 12 messages of small talk brought rows with them | no; only `evals/memory/run.ts --model granite` reads it | L12 |
 | `iroh-relay`, stock, Linux musl for x86_64 and arm64 | 1.7.0 (2026-12-10), n0-computer/iroh; both archives by full digest in `relay/Dockerfile` | MIT or Apache-2.0 | about 10 MB | our relay, behind the door of `relay/src/`; in no app | no: only in the relay's container | E22, L88b |
 | `node`, Alpine image | 26.15.0-alpine3.25, by digest in `relay/Dockerfile` | MIT; the image also holds Alpine's own packages | not measured | the relay's door; it installs no package | no: only in the relay's container | E22, L88b |
 | `IrohLib`, a Swift package with a ready archive | iroh-ffi 2.0.0 (2026-12-21, iroh 1.7.0); archive SHA-256 `7efda4522c6a8b527a3a9f98520b0dedadde132f601947aa9c7d2bf16acf17ad`. **Takes effect on 2026-12-28,** when it is seven days old; 1.2.0 and older are never taken (GHSA-58v7-prvq-5462, GHSA-6c8f-xpqm-ff3v) | MIT or Apache-2.0 | 42 MB to fetch, 12 MB in an app | `Transport` and `Listener`, in the package `XinuLink` alone | yes, in both apps and Xinu Host | L88a |
 
 Both models are fetched by digest when a release is built and copied into our own release, so that a file withdrawn at
 its source changes nothing. `check:licences` gains these rows with L12.
+
+## Services
+
+Search services and page readers, chosen by L16. Terms and prices were read on 2026-12-23 at the pages of each service.
+None is asked without a key or an entry that the owner listed. Prices live in the price book, dated.
+
+| Service | Behind | Price | Terms that matter |
+|---|---|---|---|
+| Tavily | `daemon/src/web/providers/free.ts` | 1,000 searches a month free | it may train on what it is sent; the guide for its key has to tell the owner |
+| Exa | `daemon/src/web/providers/paid.ts` | 7 dollars for 1,000 searches | none found that forbids keeping results |
+| xAI, X search | `daemon/src/web/providers/xai.ts` | 5 dollars for 1,000 posts, 10 for 1,000 profiles, and tokens | no cap of its own; at most 20 names; without `store: false` it keeps an answer for 30 days. Address `https://api.grok.com/v1`, model `grok-4.7`; read again on 2026-12-24 at docs.grok.com: `/docs/api-reference`, `/developers/tools/x-search`, `/docs/models` |
+| Anthropic and OpenAI, their own search | `daemon/src/web/providers/model.ts` | 10 dollars for 1,000 searches, and tokens | as for their models |
+| Jina Reader | `daemon/src/web/fetch/reader.ts` | free without a key, 20 requests a minute | off until the owner lists it as a `reader`; no key is sent until it has a price and a reservation |
+| HaGeZi's Multi LIGHT, names of advertising hosts | L17, rule H11 | free | GPL-3.0: fetched by each installation, in no release of ours. His page has a disclaimer that whoever downloads accepts; the guide for the browser names it. Read 2026-12-24 |
+| Brave Search | not taken | | forbids keeping its results |

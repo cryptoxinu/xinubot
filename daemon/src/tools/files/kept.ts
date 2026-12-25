@@ -1,0 +1,565 @@
+import type { ErrorCode, JsonObject, Labels, NoticeAction } from '@xinu/proto';
+import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
+import { putNotice } from '../../engine/health.ts';
+import { sureTime } from '../../engine/nights.ts';
+import { ownerZone } from '../../engine/zone.ts';
+import { XinuError, diskError } from '../../errors.ts';
+import type { Logger } from '../../log.ts';
+import { visible } from '../../policy/odd-characters.ts';
+import type { Clock } from '../../ports.ts';
+import { type BlobStore, type Store, type Tx, openOf } from '../../store/index.ts';
+import type { Folders } from '../paths/folders.ts';
+import type { PathGuard } from '../paths/guard.ts';
+import { sha256 } from './hash.ts';
+import {
+  KEPT_DAYS,
+  LEAST_DAYS,
+  type Row,
+  type State,
+  type Why,
+  type WordParts,
+  backText,
+  changedText,
+  goneText,
+  ofLastRun,
+  withoutVersions,
+} from './kept-words.ts';
+import { type Publish, present, replaceOwn, settle, temporaryFor } from './safe-write.ts';
+import type { ToTrash } from './trash.ts';
+
+const POINTS = ['kept_before_row', 'kept_after_row', 'kept_after_restore', 'kept_before_told'] as const;
+FAULT: defineFaultPoints('L42a', POINTS);
+
+const DAY_MS = 24 * 60 * 60_000;
+/** All versions together. The oldest make room once they are older than `LEAST_DAYS`; else the change asks. */
+export const MAX_KEPT_BYTES = 2_000_000_000;
+/** The notice with Undo, the one that says how it went, and the one of a save that got a name of its own. */
+export const CHANGED = 'files_changed';
+export const PUT_BACK = 'files_put_back';
+const SAVED_BESIDE = 'files_saved_beside';
+
+export interface Change {
+  runId: string;
+  folderId: string;
+  /** The real path. */
+  path: string;
+  /** What stands there, or null for nothing. */
+  old: { data: Uint8Array; sha256: string } | null;
+  next: Uint8Array;
+}
+const rowOf = (r: Record<string, unknown>): Row => ({
+  ...{ id: Number(r['id']), runId: String(r['run_id']), folderId: String(r['folder_id']) },
+  ...{ path: String(r['path']), temporary: r['temporary'] as string | null },
+  ...{ oldBlob: r['old_blob'] as string | null, newDigest: String(r['new_digest']) },
+  ...{ cardId: r['card_id'] as string | null, state: r['state'] as State, why: r['why'] as Why | null },
+  ...{ askedAt: r['asked_at'] as number | null, backCard: r['back_card'] as string | null },
+  createdAt: Number(r['created_at']),
+});
+/** What Undo can still take back. */
+const canGoBack = (r: Row): boolean => r.state === 'written' || r.state === 'crossed' || r.state === 'undo';
+
+export interface KeeperParts {
+  store: () => Store;
+  blobs: () => BlobStore;
+  clock: Clock;
+  log: Logger;
+  folders: Pick<Folders, 'list' | 'isAway'>;
+  guard: Pick<PathGuard, 'resolve'>;
+  toTrash: ToTrash;
+  publish: Publish;
+  /** For tests. */
+  maxBytes?: number;
+}
+
+/**
+ * The versions that stood in the files of the owner before a bot changed them, and the way back (L42a rule 7). Whoever
+ * writes through `replace` may say `keepsEarlier`: the bytes are kept before the file is touched, or it is not touched.
+ */
+export class KeptFiles {
+  readonly #p: KeeperParts;
+  /** Rows whose file is being written now. Nobody else judges them. */
+  readonly #busy = new Set<number>();
+  /** What was asked for is put back one after the other. */
+  #work: Promise<void> = Promise.resolve();
+  #stopping = false;
+
+  constructor(p: KeeperParts) {
+    this.#p = p;
+  }
+
+  /** Writes a file of the owner that a version is kept of. */
+  async replace(c: Change): Promise<void> {
+    FAULT: await faultAt('kept_before_row');
+    const row = this.#p.store().tx((t) => this.#keep(t, c));
+    this.#busy.add(row.id);
+    let isOut = false;
+    try {
+      FAULT: await faultAt('kept_after_row');
+      await this.#write(c.path, c.next, {
+        ...{ old: c.old?.sha256 ?? null, temporary: row.temporary ?? temporaryFor(c.path) },
+        ...{ row, isOut: (now: boolean) => void (isOut = now) },
+      });
+      // The file is written, so nothing here may say that it was not. The next look finds what is missing.
+      await this.#look(row);
+    } catch (e) {
+      // Whatever was thrown, the file says best whether our bytes are in it.
+      const now = isOut ? row.newDigest : await this.#digestAt(row);
+      if (now === row.newDigest || (typeof now === 'object' && now !== null)) await this.#look(row);
+      else
+        this.#p.store().tx((t) => {
+          this.#drop(t, row);
+        });
+      throw e;
+    } finally {
+      this.#busy.delete(row.id);
+    }
+  }
+
+  /**
+   * Writes a file of the owner that no version is kept of: the owner has said yes to this very change, and nothing stood
+   * there, or there is no room for it.
+   */
+  write(c: Change): Promise<void> {
+    return this.#write(c.path, c.next, {
+      ...{ old: c.old?.sha256 ?? null, temporary: temporaryFor(c.path) },
+      ...{ row: c, isOut: () => undefined },
+    });
+  }
+
+  #write(
+    path: string,
+    next: Uint8Array,
+    o: {
+      row: Pick<Row, 'runId' | 'folderId' | 'path'>;
+      old: string | null;
+      temporary: string;
+      isOut: (now: boolean) => void;
+    },
+  ): Promise<void> {
+    return replaceOwn(path, next, { ...o, publish: this.#p.publish }).catch((e: unknown) => {
+      const savedAs = e instanceof XinuError ? e.details?.['savedAs'] : undefined;
+      if (typeof savedAs === 'string') this.#p.store().tx((t) => void sayBoth(t, o.row, savedAs));
+      throw e;
+    });
+  }
+
+  /** Whether a version of this size can be kept, once those that are old enough have made room. */
+  hasRoomFor(bytes: number): boolean {
+    return this.#p.store().readTx((r) => {
+      const goes = new Set(this.#oldRuns(r).map((x) => x.id));
+      const stays = r.prepare('SELECT * FROM kept_files WHERE old_blob IS NOT NULL').all().map(rowOf);
+      return (
+        bytesOf(
+          r,
+          stays.filter((x) => !goes.has(x.id)),
+        ) +
+          bytes <=
+        this.#max
+      );
+    });
+  }
+  get #max(): number {
+    return this.#p.maxBytes ?? MAX_KEPT_BYTES;
+  }
+
+  /** Rows of runs that are older than the owner was promised at least, and that nobody wants back, the oldest first. */
+  #oldRuns(r: Pick<Tx, 'prepare'>): Row[] {
+    const rows = r.prepare('SELECT * FROM kept_files ORDER BY id').all().map(rowOf);
+    const end = sureTime(r, this.#p.clock.now()) - LEAST_DAYS * DAY_MS;
+    const stay = new Set(
+      rows
+        .filter((x) => x.createdAt > end || x.state === 'undo' || x.state === 'kept' || this.#busy.has(x.id))
+        .map((x) => x.runId),
+    );
+    return rows.filter((x) => !stay.has(x.runId));
+  }
+
+  /** A run goes as a whole, so that Undo never stops half-way back. */
+  #makeRoom(t: Tx, bytes: number): void {
+    const size = (): number => bytesOf(t, t.prepare('SELECT * FROM kept_files').all().map(rowOf)) + bytes;
+    const old = this.#oldRuns(t);
+    for (const runId of new Set(old.map((r) => r.runId))) {
+      if (size() <= this.#max) return;
+      this.#letGo(
+        t,
+        old.filter((r) => r.runId === runId),
+      );
+    }
+    if (size() > this.#max)
+      throw new XinuError('conflict', 'there is no room to keep the version before. Try again');
+  }
+
+  #keep(t: Tx, c: Change): Row {
+    // By these labels nothing that comes back out of here is ever more trusted than the folder is (rule 7).
+    const labels = labelsIn(c.folderId, runOf(t, c.runId).space);
+    const now = this.#p.clock.now();
+    if (c.old !== null) this.#makeRoom(t, c.old.data.length);
+    const old = c.old === null ? null : this.#p.blobs().putIn(t, c.old.data, { ...ABOUT, labels }).sha256;
+    if (old !== null) this.#p.blobs().addRef(t, old);
+    const row = t
+      .prepare(
+        `INSERT INTO kept_files (run_id, folder_id, path, temporary, old_blob, new_digest, not_after, state, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'kept', ?) RETURNING *`,
+      )
+      .get([
+        ...[c.runId, c.folderId, c.path, temporaryFor(c.path), old, sha256(c.next)],
+        ...[now + KEPT_DAYS * DAY_MS, now],
+      ]);
+    if (row === undefined) throw new XinuError('tool_failed', 'the version before could not be kept');
+    return rowOf(row);
+  }
+
+  /** What became of a file that was to be written: the file itself says it. While nobody can read it, the row waits. */
+  async #look(row: Row): Promise<void> {
+    try {
+      await this.#clear(row, { ours: row.newDigest, old: row.oldBlob });
+      const now = await this.#digestAt(row);
+      if (typeof now === 'object' && now !== null) return;
+      this.#p.store().tx((t) => {
+        if (now === row.oldBlob && now !== row.newDigest) this.#drop(t, row);
+        else this.#tell(t, row, now === row.newDigest ? 'written' : 'crossed');
+      });
+    } catch (e) {
+      this.#p.log.error('files.kept', e, { run: row.runId });
+    }
+  }
+
+  /** Lets go of the file beside it. Where a save of the owner was in it, that is in its place again, or named. */
+  async #clear(row: Row, o: { ours: string; old: string | null }): Promise<void> {
+    if (row.temporary === null || this.#closed(row) !== null) return;
+    const { kept } = await settle(row.path, { ...o, temporary: row.temporary, publish: this.#p.publish });
+    this.#p.store().tx((t) => {
+      t.prepare('UPDATE kept_files SET temporary = NULL WHERE id = ?').run([row.id]);
+      if (kept !== 'nothing' && kept !== 'in its place') sayBoth(t, row, kept);
+    });
+  }
+
+  /** The digest of what stands there, null for nothing in a folder that is there, or why nobody can say it now. */
+  async #digestAt(row: Row): Promise<string | null | { why: Why }> {
+    const why = this.#closed(row);
+    if (why !== null) return { why };
+    try {
+      return (await present(row.path))?.sha256 ?? null;
+    } catch (e) {
+      return { why: whyOf(e) };
+    }
+  }
+
+  /** Why the bots of this space have no way to the file now, and null when they have. */
+  #closed(row: Row): 'away' | 'closed' | 'unlike' | null {
+    if (this.#p.folders.isAway(row.folderId)) return 'away';
+    try {
+      const at = this.#p.guard.resolve(row.path, row.runId);
+      if (at.real !== row.path) return 'unlike';
+      // The owner may have closed the folder and opened it again, which counts as well.
+      return at.zone === 'folder_write' ? null : 'closed';
+    } catch (e) {
+      if (e instanceof XinuError) return 'closed';
+      throw e;
+    }
+  }
+
+  /** One open notice for each conversation, written again with each file. After the owner has closed it, a new one begins. */
+  #tell(t: Tx, row: Row, state: State): void {
+    const run = runOf(t, row.runId);
+    const labels = labelsIn(row.folderId, run.space);
+    const open = t
+      .prepare(
+        `SELECT id FROM cards WHERE thread_id = ? AND kind = 'notice' AND state = 'open'
+           AND json_extract(body, '$.code') = ?`,
+      )
+      .get([run.threadId, CHANGED]);
+    const cardId =
+      open === undefined
+        ? putNotice(t, {
+            ...{ code: CHANGED, text: changedText([{ ...row, state }], this.#words(t)), labels },
+            actions: ['undo', 'ack'],
+            ...{ runId: row.runId, threadId: run.threadId },
+          })
+        : String(open['id']);
+    t.prepare('UPDATE kept_files SET state = ?, card_id = ? WHERE id = ?').run([state, cardId, row.id]);
+    if (open !== undefined && cardId !== null) this.#rewrite(t, cardId, labels);
+  }
+
+  /** The notice says what can be taken back now, and has the buttons for just that. */
+  #rewrite(t: Tx, cardId: string, labels?: Labels): void {
+    const rows = rowsOfCard(t, cardId).filter(canGoBack);
+    if (rows.length === 0) return;
+    const more = ofLastRun(rows).length < rows.length;
+    const actions: NoticeAction[] = ['undo', ...(more ? (['undo_all'] as const) : []), 'ack'];
+    t.updateCard(cardId, {
+      body: { code: CHANGED, text: changedText(rows, this.#words(t)), actions },
+      ...(labels === undefined ? {} : { labels }),
+    });
+  }
+
+  #words(t: Tx): WordParts {
+    return { folders: this.#p.folders.list(), now: this.#p.clock.now(), zone: ownerZone(t) };
+  }
+
+  /**
+   * The buttons of the notice, also of one that the owner has closed: Undo takes back the last run on it, and "Undo all"
+   * each. The files follow once its transaction has committed. 'stays': more can be taken back.
+   */
+  undo(t: Tx, cardId: string, all: boolean): 'final' | 'stays' {
+    const now = this.#p.clock.now();
+    const rows = rowsOfCard(t, cardId).filter((r) => canGoBack(r) && !this.#busy.has(r.id));
+    if (rows.length === 0) throw new XinuError('not_found', 'the versions before are not kept any more');
+    const ready = rows.filter((r) => r.state !== 'undo');
+    const asked = all ? ready : ofLastRun(ready);
+    // Each press has a time of its own, also two within a millisecond.
+    const at = Math.max(now, ...rowsOfCard(t, cardId).map((r) => (r.askedAt ?? 0) + 1));
+    for (const { id } of asked)
+      t.prepare("UPDATE kept_files SET state = 'undo', asked_at = ? WHERE id = ?").run([at, id]);
+    openOf(t).afterCommit.push(() => void this.resume());
+    return asked.length < ready.length ? 'stays' : 'final';
+  }
+
+  /**
+   * Goes on with what a stop, a crash or a failure left open: files that were written and not yet told of, and those to
+   * put back. It never throws.
+   */
+  resume(): Promise<void> {
+    this.#work = this.#work
+      .then(() => this.#goOn())
+      .catch((e: unknown) => this.#p.log.error('files.kept', e, {}));
+    return this.#work;
+  }
+
+  /** Ends after the file at hand. The next start goes on with the rest. */
+  async stop(): Promise<void> {
+    this.#stopping = true;
+    await this.#work;
+  }
+
+  async #goOn(): Promise<void> {
+    for (const row of this.#where("state = 'kept'"))
+      if (!this.#busy.has(row.id) && !this.#stopping) await this.#look(row);
+    // Those of a press that were all put back, too, as long as nobody was told.
+    const open = this.#where("state = 'undo' OR (asked_at IS NOT NULL AND back_card IS NULL)");
+    for (const askedAt of new Set(open.map((r) => r.askedAt)))
+      if (askedAt !== null && !this.#stopping) await this.#putBack(askedAt);
+  }
+
+  #where(what: string): Row[] {
+    return this.#p
+      .store()
+      .readTx((r) => r.prepare(`SELECT * FROM kept_files WHERE ${what} ORDER BY id`).all().map(rowOf));
+  }
+
+  /**
+   * One press of Undo, the last change first, so that a file changed twice goes back through both. A file that cannot be
+   * reached now stays asked for.
+   */
+  async #putBack(askedAt: number): Promise<void> {
+    for (const row of this.#where('asked_at IS NOT NULL')
+      .filter((r) => r.askedAt === askedAt)
+      .toReversed()) {
+      if (this.#stopping) return;
+      if (row.state !== 'undo') continue;
+      // What an earlier change left there is not to be seen before the later one is back.
+      const became = this.#later(row) ?? (await this.#restore(row));
+      FAULT: await faultAt('kept_after_restore');
+      this.#p.store().tx((t) => {
+        t.prepare('UPDATE kept_files SET state = ?, why = ? WHERE id = ?').run([
+          became.state,
+          became.why,
+          row.id,
+        ]);
+      });
+    }
+    FAULT: await faultAt('kept_before_told');
+    this.#p.store().tx((t) => {
+      this.#tellBack(t, askedAt);
+    });
+  }
+
+  /**
+   * What a later change of the same file, that is not back, makes of this one. What stands there now can look like the
+   * work of this one, and what the owner wrote in between is then only in the version that the later one kept.
+   */
+  #later(row: Row): Pick<Row, 'state' | 'why'> | undefined {
+    const later = this.#where("state <> 'undone'").find((r) => r.id > row.id && r.path === row.path);
+    if (later === undefined) return undefined;
+    // One that is asked for, or not looked at yet, can still go back.
+    const waits = later.state === 'undo' || later.state === 'kept';
+    return waits ? { state: 'undo', why: later.why } : { state: 'left', why: 'edited' };
+  }
+
+  /** One notice for each press. While something waits it is written again when there is news, and not at each try. */
+  #tellBack(t: Tx, askedAt: number): void {
+    const rows = t
+      .prepare('SELECT * FROM kept_files WHERE asked_at = ? ORDER BY id')
+      .all([askedAt])
+      .map(rowOf);
+    const cardId = rows.find((r) => r.cardId !== null)?.cardId ?? null;
+    if (cardId === null) return;
+    const body = { code: PUT_BACK, text: backText(rows, this.#words(t)), actions: ['ack' as const] };
+    const told = rows.find((r) => r.backCard !== null)?.backCard ?? null;
+    const before =
+      told === null
+        ? undefined
+        : t.prepare("SELECT state, json_extract(body, '$.text') AS text FROM cards WHERE id = ?").get([told]);
+    let backCard = told;
+    if (before?.['state'] === 'open' && told !== null) {
+      if (before['text'] !== body.text) t.updateCard(told, { body });
+    } else if (before?.['text'] !== body.text) {
+      const card = t.prepare('SELECT thread_id, labels, run_id FROM cards WHERE id = ?').get([cardId]);
+      if (card === undefined) return;
+      backCard = putNotice(t, {
+        ...{ code: PUT_BACK, text: body.text, labels: JSON.parse(String(card['labels'])) as Labels },
+        ...{ threadId: String(card['thread_id']), runId: String(card['run_id']) },
+      });
+    }
+    t.prepare('UPDATE kept_files SET back_card = ? WHERE asked_at = ?').run([backCard, askedAt]);
+    this.#rewrite(t, cardId);
+    if (!rowsOfCard(t, cardId).some(canGoBack)) this.#close(t, cardId, body.text);
+  }
+
+  /** Nothing stands behind this notice any more, so it has no button that would do nothing. */
+  #close(t: Tx, cardId: string, text: string): void {
+    const isOpen = t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([cardId]);
+    const body = { code: CHANGED, text, actions: ['ack' as const] };
+    t.updateCard(cardId, isOpen === undefined ? { body } : { body, state: 'resolved', resolvedBy: null });
+  }
+
+  /** Puts one file back, if it is still what the bot wrote. Twice does no harm: a crash can come in between. */
+  async #restore(row: Row): Promise<Pick<Row, 'state' | 'why'>> {
+    const waits = (why: Why) => ({ state: 'undo', why }) as const;
+    let at: 'reading' | 'writing' = 'reading';
+    try {
+      const old = row.oldBlob;
+      if (row.temporary !== null && old !== null) await this.#clear(row, { ours: old, old: row.newDigest });
+      const now = await this.#digestAt(row);
+      if (typeof now === 'object' && now !== null) return waits(now.why);
+      if (now === old) return { state: 'undone', why: null };
+      if (now === null) return waits('gone');
+      if (now !== row.newDigest) return { state: 'left', why: 'edited' };
+      if (old === null) {
+        await this.#p.toTrash(row.path, new AbortController().signal);
+        return { state: 'undone', why: null };
+      }
+      const bytes = await this.#bytes(old);
+      at = 'writing';
+      const temporary = temporaryFor(row.path);
+      this.#p.store().tx((t) => {
+        t.prepare('UPDATE kept_files SET temporary = ? WHERE id = ?').run([temporary, row.id]);
+      });
+      await this.#write(row.path, bytes, {
+        ...{ row, old: row.newDigest, temporary, isOut: () => undefined },
+      });
+      return { state: 'undone', why: null };
+    } catch (e) {
+      this.#p.log.error('files.put_back', e, { run: row.runId });
+      if (at === 'reading') return waits('lost');
+      // The owner saved at that very moment.
+      if (e instanceof XinuError && e.code === 'conflict') {
+        const now = await this.#digestAt(row);
+        if (typeof now === 'string' && now !== row.newDigest) return { state: 'left', why: 'edited' };
+      }
+      return waits(whyOf(e));
+    }
+  }
+
+  async #bytes(blob: string): Promise<Uint8Array> {
+    const parts: Uint8Array[] = [];
+    for await (const part of this.#p.blobs().open(blob)) parts.push(part);
+    const all = Buffer.concat(parts);
+    if (sha256(all) !== blob) throw new XinuError('tool_failed', 'the version before is not whole');
+    return all;
+  }
+
+  /** Lets go of what is older than the owner was promised, and of the notices that nothing stands behind any more. */
+  expire(t: Tx): void {
+    const old = t
+      .prepare('SELECT * FROM kept_files WHERE not_after <= ?')
+      .all([sureTime(t, this.#p.clock.now())])
+      .map(rowOf)
+      .filter((r) => !this.#busy.has(r.id));
+    this.#letGo(t, old);
+  }
+
+  #letGo(t: Tx, rows: readonly Row[]): void {
+    const words = this.#words(t);
+    for (const cardId of new Set(rows.map((r) => r.cardId))) {
+      const its = rows.filter((r) => r.cardId === cardId);
+      const could = its.filter(canGoBack);
+      for (const row of its) this.#drop(t, row);
+      if (cardId === null || could.length === 0) continue;
+      this.#rewrite(t, cardId);
+      if (!rowsOfCard(t, cardId).some(canGoBack)) this.#close(t, cardId, goneText(could, words));
+    }
+  }
+
+  #drop(t: Tx, row: Row): void {
+    t.prepare('DELETE FROM kept_files WHERE id = ?').run([row.id]);
+    if (row.oldBlob !== null) this.#p.blobs().dropRef(t, row.oldBlob);
+  }
+}
+
+/**
+ * After a restore. The sets hold no versions before (L34), and what stands in the files now nobody has compared, so no
+ * notice offers Undo and none says that Xinu Bot tries again.
+ */
+export function endUndo(t: Tx): void {
+  t.prepare('DELETE FROM kept_files').run();
+  const cards = t
+    .prepare(
+      `SELECT id, json_extract(body, '$.code') AS code, json_extract(body, '$.text') AS text FROM cards
+       WHERE kind = 'notice' AND (json_extract(body, '$.code') = ? AND EXISTS
+           (SELECT 1 FROM json_each(body, '$.actions') WHERE value IN ('undo', 'undo_all'))
+         OR json_extract(body, '$.code') = ? AND state = 'open') ORDER BY id`,
+    )
+    .all([CHANGED, PUT_BACK]);
+  for (const { id, code, text } of cards) {
+    const now = withoutVersions(String(text), code === CHANGED ? 'changed' : 'back');
+    if (now !== text) t.updateCard(String(id), { body: { code: String(code), text: now, actions: ['ack'] } });
+  }
+}
+
+const ABOUT = { mediaType: 'application/octet-stream', origin: 'untrusted' } as const;
+const labelsIn = (folderId: string, space: string): Labels => ({
+  ...{ spaces: [space], private: true, untrusted: true, privateSources: [`folder:${folderId}`] },
+});
+const rowsOfCard = (t: Tx, cardId: string): Row[] =>
+  t.prepare('SELECT * FROM kept_files WHERE card_id = ? ORDER BY id').all([cardId]).map(rowOf);
+function runOf(t: Tx, runId: string): { threadId: string; space: string } {
+  const run = t.prepare('SELECT thread_id, space FROM runs WHERE id = ?').get([runId]);
+  if (run === undefined) throw new XinuError('not_found', 'the run is gone');
+  return { threadId: String(run['thread_id']), space: String(run['space']) };
+}
+/** Two saves of the owner met one change. The newer one is in its place, and the other one has a name of its own. */
+function sayBoth(
+  t: Tx,
+  { runId, folderId, path }: Pick<Row, 'runId' | 'folderId' | 'path'>,
+  savedAs: string,
+): void {
+  const { threadId, space } = runOf(t, runId);
+  putNotice(t, {
+    code: SAVED_BESIDE,
+    text: `You saved a file while it was being changed. Both are there: ${visible(path)} and ${visible(savedAs)}.`,
+    ...{ threadId, runId, labels: labelsIn(folderId, space) },
+  });
+}
+/** The same bytes are there once, however many versions they are. */
+const bytesOf = (r: Pick<Tx, 'prepare'>, rows: readonly Row[]): number =>
+  Number(
+    r
+      .prepare('SELECT ifnull(sum(size), 0) AS n FROM blobs WHERE sha256 IN (SELECT value FROM json_each(?))')
+      .get([JSON.stringify(rows.flatMap((x) => x.oldBlob ?? []))])?.['n'],
+  );
+
+const WHY_OF: Partial<Record<ErrorCode, Why>> = {
+  disk_low: 'no_room',
+  permission_missing: 'no_access',
+  not_found: 'gone',
+  policy_blocked: 'unlike',
+  invalid_argument: 'unlike',
+};
+function whyOf(given: unknown): Why {
+  const e = diskError(given);
+  return (e instanceof XinuError ? WHY_OF[e.code] : undefined) ?? 'failed';
+}
+
+/** Of a target: whether the version before is kept, as it was stated when the change was judged. */
+export const saysKept = (target: JsonObject | undefined): boolean => target?.['keepsEarlier'] === true;

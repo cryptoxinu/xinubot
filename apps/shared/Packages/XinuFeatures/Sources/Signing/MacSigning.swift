@@ -1,224 +1,121 @@
 import Look
 import SwiftUI
 import XinuCards
+import XinuCompat
 import XinuProtocol
-import XinuSync
-import XinuVerify
 
 /// The signing sheet in the window of the Mac: as high as what it says, and never higher than the window. Return does
-/// not sign, and Escape leaves everything as it was.
-struct MacSigning<Head: View, Content: View>: View {
+/// not sign, and Escape puts the sheet away without an answer, as a swipe does on a phone.
+struct MacSigning<Page: View>: View {
   let model: SigningModel
+  let isLive: Bool
   let now: @Sendable () -> Date
-  /// "Never" is signed, so it needs the engine there and a device that may sign.
-  let canSayNever: Bool
-  /// The mark, and the time that is left.
-  @ViewBuilder let head: (String?) -> Head
-  @ViewBuilder let content: Content
+  let turn: (ApprovalDecision) -> Void
+  @ViewBuilder let page: Page
   @State private var height: CGFloat = 0
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
+    let reading = model.reading
     VStack(alignment: .leading, spacing: 0) {
-      TimelineView(.periodic(from: .now, by: 1)) { _ in
-        head(model.approval.flatMap(timeLeft))
-      }
+      SealLine(words: "Xinu Bot", until: model.approval?.expiresAt, now: now)
       ScrollViewReader { scroll in
         ScrollView {
           VStack(alignment: .leading, spacing: 0) {
-            content
-            if !model.isLoading { EndOfSigning(model: model) }
+            page
+            Color.clear.frame(height: Size.line)
+              .onScrollVisibilityChange(threshold: 0.5) { model.end(of: reading, isVisible: $0) }
+              .id(model.end)
+              .accessibilityHidden(true)
           }
+          .foregroundStyle(Tint.ink)
           .frame(maxWidth: .infinity, alignment: .leading)
           .onGeometryChange(for: CGFloat.self, of: \.size.height) { height = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: height)
         .accessibilityIdentifier("signing.sheet")
-        SigningNotes(model: model) {
-          withAnimation(Motion.settle) { scroll.scrollTo(EndOfSigning.id, anchor: .bottom) }
-        }
-        .padding(.top, Space.s)
-      }
-      foot.padding(.top, Space.m)
-    }
-    .padding(.horizontal, Space.xl).padding(.vertical, Space.page)
-    .accessibilityElement(children: .contain)
-    .accessibilityLabel("Xinu Bot asks")
-  }
-
-  private func timeLeft(_ approval: VerifiedApproval) -> String? {
-    let seconds = approval.expiresAt.timeIntervalSince(now())
-    guard seconds > 0 else { return nil }
-    guard seconds < Self.hour else { return Words.timeLeft(until: approval.expiresAt, now: now()) }
-    let time = Duration.seconds(seconds.rounded(.down)).formatted(.time(pattern: .minuteSecond))
-    return String(localized: "\(time) left")
-  }
-
-  private static var hour: TimeInterval { 60 * 60 }
-
-  private var foot: some View {
-    HStack(spacing: Space.l) {
-      if model.standingChoices.count > 1 { howLong }
-      if model.approval != nil { deny }
-      Spacer(minLength: 0)
-      WordButton("Not now", id: "signing.not_now") { model.dismiss() }
-        .keyboardShortcut(.cancelAction)
-      if !model.isRefused {
-        Pill(size: .large, id: "signing.approve") {
-          Task { await model.sign() }
-        } words: {
-          if model.isSigning {
-            ProgressView().controlSize(.small)
-          } else {
-            Label(model.signTitle, systemImage: "touchid")
+        MacSigningFoot(model: model, isLive: isLive, turn: turn) {
+          withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
+            scroll.scrollTo(model.end, anchor: .bottom)
           }
         }
-        .fixedSize().disabled(!model.canSign)
       }
     }
-    .lineLimit(1)
-  }
-
-  /// How long the answer counts. Another choice brings the whole permission onto the sheet.
-  private var howLong: some View {
-    WordMenu(id: "signing.how_long") {
-      ForEach(model.standingChoices, id: \.self) { choice in
-        Toggle(
-          SigningWords.choice(choice),
-          isOn: Binding(get: { model.choice == choice }, set: { if $0 { model.choice = choice } })
-        )
-        .accessibilityIdentifier("signing.choice.\(choice.rawValue)")
-      }
-    } words: {
-      ChoiceWord(SigningWords.choice(model.choice))
+    .padding(.horizontal, Space.xl).padding(.vertical, Space.page)
+    .background {
+      Button("Close") { model.dismiss() }.keyboardShortcut(.cancelAction)
+        .opacity(0).accessibilityHidden(true)
     }
-    .disabled(model.isSigning)
-  }
-
-  @ViewBuilder private var deny: some View {
-    Group {
-      if model.approval?.choices.contains(.never) == true {
-        WordMenu(id: "signing.deny") {
-          Button("Deny this time") { Task { await model.deny() } }
-            .accessibilityIdentifier("signing.deny.once")
-          Button("Never allow this", role: .destructive) { Task { await model.never() } }
-            .disabled(!canSayNever).accessibilityIdentifier("signing.never")
-        } words: {
-          Text("Deny")
-        }
-      } else {
-        WordButton("Deny", id: "signing.deny") { Task { await model.deny() } }
-      }
-    }
-    .disabled(model.isSigning)
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel("Xinu Bot asks")
+    .accessibilityAction(.escape) { model.dismiss() }
   }
 }
 
-/// What will be done, where, with what, and who asked, on one sheet.
-struct MacDecision: View {
+/// One line: at the left what goes further than this act, at the right "Not now" and the black pill.
+private struct MacSigningFoot: View {
   let model: SigningModel
-  let approval: VerifiedApproval
-  let differences: [DraftDifference]
-  let stage: Stage
-  let bot: BotLook?
-  let now: Date
+  let isLive: Bool
+  let turn: (ApprovalDecision) -> Void
+  let toEnd: () -> Void
 
   var body: some View {
-    let target = approval.content.target
-    let place = ActionWords.place(target)
-    VStack(alignment: .leading, spacing: 0) {
-      Text(verbatim: ActionWords.title(approval.content) + "?").exactly().titleLetters()
-        .accessibilityAddTraits(.isHeader)
-      if let place {
-        Text(MarkedText.attributed(place.words)).exactly().font(Letters.place)
-          .padding(.top, Space.hair)
-      }
-      VStack(alignment: .leading, spacing: Space.s) {
-        ForEach(Array(differences.enumerated()), id: \.offset) { _, difference in
-          SheetWarning(SigningWords.difference(difference))
+    VStack(spacing: Space.tight) {
+      SigningNotes(model: model, toEnd: toEnd)
+      HStack(alignment: .bottom, spacing: Space.page) {
+        if case .refused = model.content {
+          Spacer(minLength: 0)
+          Pill("Close", size: .large, id: "signing.not_now") { model.dismiss() }.fixedSize()
+        } else if let note = model.note {
+          Text(note).font(Letters.act).foregroundStyle(Tint.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("signing.note")
+          Pill("Done", size: .large, id: "signing.done") { model.dismiss() }.fixedSize()
+        } else {
+          further
+          Spacer(minLength: 0)
+          notNow.disabled(model.isSigning)
+          SignPill(model: model).fixedSize()
         }
-        HostWarnings(target: target)
-        if !approval.earlier.isEmpty {
-          EarlierCopies(model: model, approval: approval, stage: stage, now: now)
-        }
-      }
-      .padding(.top, Space.s)
-      facts(besides: place)
-      if let text = approval.payloadText {
-        if !text.isEmpty, !isShort(text) { SignedPayload(text: text).padding(.top, Space.ten) }
-      } else {
-        SheetWarning("The content is not text and cannot be shown in full. It can only be denied.")
-      }
-      let files = ActionWords.attachments(target)
-      if !files.isEmpty {
-        VStack(alignment: .leading, spacing: Space.s) {
-          ForEach(files, id: \.sha256) { FileRow(file: ShownFile($0), stage: stage, isWhole: true) }
-        }
-        .padding(.top, Space.m)
-      }
-      if let grant = model.grant {
-        PermissionToSign(model: model, grant: grant, bot: bot, now: now).padding(.top, Space.l)
       }
     }
-    .padding(.top, Space.ten)
-    .foregroundStyle(Tint.ink)
+    .padding(.top, Space.l)
   }
 
-  private struct Fact: Identifiable {
-    let id: String
-    let name: Text
-    let value: String
-    var bot: BotLook?
-  }
-
-  private func facts(besides place: ActionWords.Place?) -> some View {
-    let facts = list(besides: place)
-    return VStack(spacing: 0) {
-      ForEach(Array(facts.enumerated()), id: \.element.id) { index, fact in
-        if index > 0 { Hairline() }
-        FactRow(fact.name) {
-          HStack(alignment: .firstTextBaseline, spacing: Space.s) {
-            if let bot = fact.bot {
-              Avatar(bot, state: .waiting, size: Size.Avatar.fact)
-                .alignmentGuide(.firstTextBaseline) { $0[.bottom] - Space.xs }
-            }
-            Text(MarkedText.attributed(fact.value)).exactly()
-              .fixedSize(horizontal: false, vertical: true)
+  @ViewBuilder private var further: some View {
+    if let approval = model.approval, model.choice == .once {
+      VStack(alignment: .leading, spacing: 0) {
+        StandingChoices(model: model, approval: approval, height: Size.target, turn: turn)
+        if approval.choices.contains(.never) {
+          WordButton("Never allow this", .danger, id: "signing.never") {
+            Task { await model.never() }
           }
+          .frame(minHeight: Size.target).disabled(!isLive)
         }
       }
+      .disabled(model.isSigning)
+    } else if model.change != nil {
+      word("Drop", .danger, id: "signing.drop") { Task { await model.decline() } }
+        .disabled(model.isSigning)
     }
-    .padding(.top, Space.ten)
   }
 
-  /// First what the act is about, then who asked, from where and why. None of the signed fields is left out.
-  private func list(besides place: ActionWords.Place?) -> [Fact] {
-    let content = approval.content
-    var facts = ActionWords.fields(content.target)
-      .filter { place?.isWhole != true || $0.id != place?.field }
-      .map { Fact(id: $0.id, name: Text(verbatim: $0.name), value: $0.value) }
-    func add(_ id: String, _ name: LocalizedStringKey, _ value: String?, _ bot: BotLook? = nil) {
-      // A field of the target may be called like one of these.
-      if let value {
-        facts.append(Fact(id: "about." + id, name: Text(name), value: value, bot: bot))
-      }
+  @ViewBuilder private var notNow: some View {
+    if model.approval == nil {
+      word("Not now", id: "signing.not_now") { model.dismiss() }
+    } else if model.choice == .once {
+      word("Not now", id: "signing.deny") { Task { await model.deny() } }
+    } else {
+      word("Back", id: "signing.back") { turn(.once) }
     }
-    add("what", "What", approval.payloadText.flatMap { !$0.isEmpty && isShort($0) ? $0 : nil })
-    add("account", "Account", ActionWords.account(content.target))
-    add("bot", "Asked by", "\(bot?.name ?? content.bot), in \(Words.space(content.space))", bot)
-    add("machine", "Where", ActionWords.machine(content.machine))
-    add("rule", "Because of", approval.rule.isEmpty ? nil : approval.rule)
-    add("source", "It had read", approval.taintSource)
-    add("leaves", "What leaves", approval.disclosure)
-    return facts
   }
 
-  /// A few plain lines read as a fact. Anything longer, and every change, stands in a block of its own.
-  private func isShort(_ text: String) -> Bool {
-    text.count <= Self.shortText && text.split(whereSeparator: \.isNewline).count <= Self.shortLines
-      && !SignedPayload.isDiff(text)
+  /// As high as the pill, so that both stand on one line.
+  private func word(
+    _ title: LocalizedStringKey, _ kind: WordKind = .quiet, id: String,
+    act: @escaping () -> Void
+  ) -> some View {
+    WordButton(title, kind, id: id, action: act).frame(minHeight: Size.pillLarge)
   }
-
-  private static let shortText = 200
-  private static let shortLines = 3
 }

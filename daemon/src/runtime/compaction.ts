@@ -29,6 +29,7 @@ import type { ContextLimits } from './limits.ts';
 import { type KeptParts, type LogWriter, aside, deadline, logWriter, quietly } from './log-writer.ts';
 import { type NoteOf, withoutPictures } from './pictures.ts';
 import type { Opening, Session, Sessions } from './session.ts';
+import type { WhoAnswered } from './types.ts';
 
 const FLUSH_MS = 60_000;
 const FLUSH_REQUESTS = 3;
@@ -95,6 +96,8 @@ export interface CompactionOrder {
   limits: ContextLimits;
   /** Writes notes and log: the model and what is known of it; null when none may see this context. */
   background: { chain: ModelRef[]; info: ModelInfo } | null;
+  /** Is told of each answer in the background. */
+  answered: (a: WhoAnswered) => void;
 }
 
 /** Shortens a conversation that has grown too long. It never fails: what no model does, code does (rule 31). */
@@ -136,6 +139,7 @@ export class Compactor {
     const opening: Opening = {
       ...{ v: 2, notes: written.lines, words: written.words },
       entries: [...notes, ...entries.map(bare)],
+      ...(wholes.length === 0 ? {} : { holds: wholes.map((w) => w.sha256) }),
     };
     let session: Session | null = null;
     ctx.commit((t) => {
@@ -188,6 +192,7 @@ export class Compactor {
           log().info('runtime.flush', { run: ctx.run.id, ended: answer.kind });
           return;
         }
+        o.answered(answer);
         const calls = callsOf(answer.output);
         if (answer.output === null || calls.length === 0) return;
         const results = await Promise.all(calls.map((c) => only.call(c, ctx)));
@@ -207,7 +212,10 @@ export class Compactor {
   }
 }
 
-/** Keeps the whole of each text that was cut, under the name that the cut one gives. */
+/**
+ * Keeps the whole of each text that was cut, under the name that the cut one gives. What the caller stores says so in
+ * `holds`, or nobody ever lets go of it.
+ */
 export function keepWhole(
   t: Tx,
   blobs: BlobStore,

@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync } from 'node:fs';
+import {
+  type Dirent,
+  chmodSync,
+  closeSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { XinuError } from '../errors.ts';
 
@@ -8,6 +17,7 @@ const FOLDERS = [
   ...[
     'blobs',
     'home',
+    'house',
     'workspaces',
     'quarantine',
     'extensions',
@@ -17,7 +27,7 @@ const FOLDERS = [
     'vm',
     'run',
   ],
-  ...['previous', 'backup', 'restore', 'logs'],
+  ...['previous', 'backup', 'restore', 'logs', 'tmp'],
 ] as const;
 
 /**
@@ -33,6 +43,8 @@ export interface DataDir {
   /** Xinu Host leaves this file when the owner starts everything again after a Stop. */
   startPaused: string;
   blobs: string;
+  /** For what is only needed for a moment. It is emptied at every start. */
+  temp: string;
 }
 
 export const dataDir = (root: string): DataDir => ({
@@ -41,6 +53,7 @@ export const dataDir = (root: string): DataDir => ({
   lock: join(root, 'run', 'writer.lock'),
   startPaused: join(root, 'run', 'start-paused'),
   blobs: join(root, 'blobs'),
+  temp: join(root, 'tmp'),
 });
 
 /** The folders that Xinu Host gave this process, so that a program it starts writes nothing outside the data folder. */
@@ -135,7 +148,47 @@ export function openDataDir(root: string): DataDir {
   return dataDir(root);
 }
 
+/** What was there a moment ago is gone: whoever made it has taken it away again. */
+export const isAway = (e: unknown): boolean =>
+  ['ENOENT', 'ENOTDIR'].includes(String((e as NodeJS.ErrnoException).code));
+
+interface OnFolder {
+  cannot: ((folder: string, error: unknown) => void) | undefined;
+  enter: ((folder: string) => void) | undefined;
+}
+/**
+ * Everything in a folder that is no folder, at every depth. A link is named and never followed: what it leads to is not
+ * ours. The recursive listing of Node goes into linked folders. A folder that is gone by then is empty. `cannot` is told of
+ * one that cannot be read, and without it the first one ends the listing. `enter` comes before a folder is read.
+ */
+export function filesBelow(
+  folder: string,
+  { cannot, enter }: Partial<OnFolder> = {},
+): { path: string; isFile: boolean }[] {
+  let entries: Dirent[];
+  enter?.(folder);
+  try {
+    entries = readdirSync(folder, { withFileTypes: true });
+  } catch (e) {
+    if (isAway(e)) return [];
+    if (cannot === undefined) throw e;
+    cannot(folder, e);
+    return [];
+  }
+  return entries.flatMap((e) => {
+    const path = join(folder, e.name);
+    return e.isDirectory() ? filesBelow(path, { cannot, enter }) : [{ path, isFile: e.isFile() }];
+  });
+}
+
 /** Makes an empty file that only the owner can read, unless it exists. */
 export function touchPrivate(path: string): void {
   closeSync(openSync(path, 'a', 0o600));
+}
+
+/** Who has no right to look into a folder can delete nothing in it: a job can take it away, and copies have none to write. */
+export function unlock(folder: string): void {
+  chmodSync(folder, 0o700);
+  for (const e of readdirSync(folder, { withFileTypes: true }))
+    if (e.isDirectory()) unlock(join(folder, e.name));
 }

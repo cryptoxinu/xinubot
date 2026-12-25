@@ -16,12 +16,17 @@ struct InboxScreen: View {
   @State private var passed: [CardId: Task<Void, Never>] = [:]
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var textSize
   private static let undo: Duration = .seconds(5)
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 20)) { _ in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
+          if cards.isEmpty, textSize.isAccessibilitySize {
+            nothing.padding(.top, Space.l)
+            if !model.earlier.isEmpty { earlier }
+          }
           ForEach(cards, id: \.id) { card in
             block(card)
             if card.id != cards.last?.id { Hairline().padding(.horizontal, Space.page) }
@@ -33,14 +38,10 @@ struct InboxScreen: View {
       .swipeActionsContainer()
     }
     .overlay {
-      if cards.isEmpty {
+      if cards.isEmpty, !textSize.isAccessibilitySize {
         VStack(spacing: 0) {
-          Hero(
-            model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
-            line: Text("Your bots will ask here when something does.")
-          )
-          .padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : 0)
-          .frame(maxHeight: .infinity)
+          nothing.padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
+            .frame(maxHeight: .infinity)
           if !model.earlier.isEmpty { earlier }
         }
       }
@@ -68,10 +69,18 @@ struct InboxScreen: View {
 
   private var cards: [CardRecord] { model.needs }
 
+  /// It stands in the middle of the page, and at large letters in the list, where it can be scrolled.
+  private var nothing: some View {
+    Hero(
+      model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
+      line: Text("Your bots will ask here when something does."))
+  }
+
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]
     return CardStatus(
-      state: card.state, outbox: item?.state, link: model.workspace.link,
+      state: card.state, outbox: item?.state, held: item?.state == .held ? item?.id : nil,
+      link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
       now: model.workspace.now())
   }
@@ -81,14 +90,7 @@ struct InboxScreen: View {
   @ViewBuilder private func block(_ card: CardRecord) -> some View {
     let bot = model.face(of: card.threadId)
     if passed[card.id] != nil {
-      HStack(spacing: Space.ten) {
-        Avatar(bot, state: .waiting, size: Size.Avatar.inbox)
-        Text("\(NeedWords.question(card)) Not now.").font(Letters.message)
-          .foregroundStyle(Tint.text2).lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
-        WordButton("Undo", .ink, id: "inbox.undo") { take(back: card) }
-      }
-      .padding(.horizontal, Space.page).frame(minHeight: Size.row)
+      PassedNeed(card: card, bot: bot) { take(back: card) }
     } else {
       question(card, bot)
         .swipeActions(edge: .trailing) {
@@ -99,28 +101,26 @@ struct InboxScreen: View {
     }
   }
 
-  private func question(_ card: CardRecord, _ bot: BotLook) -> some View {
+  private func question(_ card: CardRecord, _ bot: BotFace) -> some View {
     VStack(alignment: .leading, spacing: 0) {
       Button {
         go(.thread(card.threadId))
       } label: {
         VStack(alignment: .leading, spacing: 0) {
-          HStack(spacing: Space.ten) {
-            Avatar(bot, state: .needs, size: Size.Avatar.inbox)
-            Text(verbatim: bot.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
-              .lineLimit(1)
-            Spacer(minLength: Space.s)
+          let layout =
+            textSize.isAccessibilitySize ? AnyLayout(Self.stacked) : AnyLayout(Self.beside)
+          layout {
+            HStack(spacing: Space.ten) {
+              Avatar(bot, state: .needs, size: Size.Avatar.inbox)
+              Text(verbatim: bot.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
+                .nameLines()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             if let time = time(card) {
               Text(verbatim: time).font(Letters.small).foregroundStyle(Tint.text2)
             }
           }
-          Text(MarkedText.attributed(NeedWords.question(card))).font(Letters.lead)
-            .foregroundStyle(Tint.ink).lineLimit(4).multilineTextAlignment(.leading)
-            .padding(.top, Space.ten)
-          if let line = NeedWords.line(card) {
-            Text(MarkedText.attributed(line)).font(Letters.second).foregroundStyle(Tint.text2)
-              .lineLimit(2).multilineTextAlignment(.leading)
-          }
+          NeedText(card: card).padding(.top, Space.ten)
         }
         .contentShape(.rect)
       }
@@ -131,11 +131,16 @@ struct InboxScreen: View {
         Pill("Answer", .pale, id: "inbox.answer") { go(.thread(card.threadId)) }
           .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, Space.m)
       } else {
-        CardActs(card, status: status(card), stage: stage).padding(.top, Space.m)
+        CardActs(card, status: status(card), stage: stage) { pass(card) }
+          .padding(.top, Space.m)
       }
     }
     .padding(.horizontal, Space.page).padding(.vertical, Space.l)
   }
+
+  /// The time stands beside the name, and below it when the letters are large.
+  private static let beside = HStackLayout(spacing: Space.s)
+  private static let stacked = VStackLayout(alignment: .leading, spacing: Space.hair)
 
   private func time(_ card: CardRecord) -> String? {
     card.endsAt.flatMap {
@@ -145,9 +150,9 @@ struct InboxScreen: View {
 
   // MARK: Not now
 
-  /// What "Not now" does. A question or a draft simply goes on waiting, so it has none.
+  /// What "Not now" does.
   private func later(_ card: CardRecord) -> CardAction? {
-    stage.catalog.actions(card, status(card)).first { ["deny", "dismiss"].contains($0.id) }
+    stage.catalog.actions(card, status(card)).first(where: \.isNotNow)
   }
 
   private func pass(_ card: CardRecord) {
@@ -182,9 +187,7 @@ struct InboxScreen: View {
         let again = stage.catalog.actions(card, status(card)).first {
           ["ask_again", "reopen"].contains($0.id)
         }
-        ListRow(Text(verbatim: NeedWords.question(card)), line: Text(verbatim: ending(card))) {
-          Avatar(model.face(of: card.threadId), size: Size.Avatar.list)
-        } end: {
+        EarlierNeed(card: card, bot: model.face(of: card.threadId), now: model.workspace.now()) {
           if let again {
             WordButton("Ask again", .ink, id: "inbox.ask_again") {
               Task { await stage.perform(again.effect, card: card) }
@@ -194,11 +197,64 @@ struct InboxScreen: View {
       }
     }
   }
+}
 
-  private func ending(_ card: CardRecord) -> String {
+/// What is asked and the line below it.
+struct NeedText: View {
+  let card: CardRecord
+
+  var body: some View {
+    // Where an act would go is never cut, however long the address is.
+    let isWhole = card.kind == CardKind.approval.rawValue
+    VStack(alignment: .leading, spacing: 0) {
+      Text(MarkedText.attributed(NeedWords.question(card))).exactly().font(Letters.lead)
+        .foregroundStyle(Tint.ink).lineLimit(isWhole ? nil : 4)
+      if let line = NeedWords.line(card) {
+        Text(MarkedText.attributed(line)).exactly().font(Letters.second)
+          .foregroundStyle(Tint.text2).lineLimit(isWhole ? nil : 2)
+      }
+    }
+    .multilineTextAlignment(.leading)
+  }
+}
+
+/// In the place of a question that was put off a moment ago.
+struct PassedNeed: View {
+  let card: CardRecord
+  let bot: BotFace
+  let undo: () -> Void
+
+  var body: some View {
+    HStack(spacing: Space.ten) {
+      Avatar(bot, state: .waiting, size: Size.Avatar.inbox)
+      Text(exactly: "\(NeedWords.whole(card)) Not now.").font(Letters.message)
+        .foregroundStyle(Tint.text2).lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      WordButton("Undo", .ink, id: "inbox.undo", action: undo)
+    }
+    .padding(.horizontal, Space.page).frame(minHeight: Size.row)
+  }
+}
+
+/// What was asked before, and how that ended.
+struct EarlierNeed<End: View>: View {
+  let card: CardRecord
+  let bot: BotFace
+  let now: Date
+  @ViewBuilder let end: End
+
+  var body: some View {
+    ListRow(Text(verbatim: NeedWords.whole(card)).exactly(), line: Text(verbatim: ending)) {
+      Avatar(bot, size: Size.Avatar.list)
+    } end: {
+      end
+    }
+  }
+
+  private var ending: String {
     let isOver = card.state == .expired
-    let words = isOver ? "Ran out of time" : "Done"
+    let words = isOver ? "Ran out of time" : Words.done(card)
     guard let end = isOver ? card.endsAt : card.resolvedAt else { return words }
-    return "\(words) \(Words.at(Date(millis: end), now: model.workspace.now()))"
+    return "\(words) \(Words.at(Date(millis: end), now: now))"
   }
 }

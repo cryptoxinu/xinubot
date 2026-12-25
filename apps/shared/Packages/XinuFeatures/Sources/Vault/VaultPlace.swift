@@ -58,9 +58,9 @@ public struct VaultShelf: Sendable, Equatable {
   public let uses: [String: [Use]]
   /// "61.20 of 300 EUR", by item.
   public let sums: [String: String]
-  public let bots: [BotLook]
+  public let bots: [BotFace]
 
-  public init(groups: [Group], uses: [String: [Use]], sums: [String: String], bots: [BotLook]) {
+  public init(groups: [Group], uses: [String: [Use]], sums: [String: String], bots: [BotFace]) {
     self.groups = groups
     self.uses = uses
     self.sums = sums
@@ -249,7 +249,7 @@ struct VaultItemPage: View {
     case words(String)
     /// Never broken at the end of a line.
     case end(String)
-    case choice(String, BotLook?)
+    case choice(String, BotFace?)
   }
 
   private var parts: [Part] {
