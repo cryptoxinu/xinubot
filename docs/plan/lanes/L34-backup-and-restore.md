@@ -220,7 +220,8 @@ codes:** `backup_failed`, `backup_data_damaged`, `backup_file_lost`, `backup_fil
 | `placed` | 3 | An old `-wal` and `-shm` go first; then database, `home/`, blobs and ledger are renamed into place, one by one. No row is written and nothing is migrated | A file already in place with the right digest is skipped |
 | `committed` | 6, first | The one transaction of rule 24, after L01's one open and migration in step 4 | All or nothing, and never twice |
 | `replayed` | 6, after L06's check of the audit chain | Rule 20 over the whole ledger, then the report is written. No network | Runs again; `reapply` skips what is done; no listener until it ends |
-| `claimed` | 8, `work` of `backup`, paused | Writes `claim.age`, copies the ledger out, makes the first new set | Runs again. A missing destination is a failed check in the report, not a stop: the next run that finds it does all three |
+| | | A `rollback` is over here (R-542): its journal goes, and `restore/first-set.json` asks for the first new set until one is made, also when there is no destination yet | At the next start step 6 ends it |
+| `claimed` | 8, `work` of `backup`, paused. Of a `restore` alone | Writes `claim.age`, copies the ledger out, makes the first new set | Runs again. A missing destination is a failed check in the report, not a stop: the next run that finds it does all three |
 | `done` | 8 | Empties staging and removes the journal | The next start is a normal one |
 
 | What (rule 24) | Becomes |

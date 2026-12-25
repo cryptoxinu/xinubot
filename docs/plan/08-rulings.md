@@ -6819,9 +6819,15 @@ Mac, so nothing in an update may end with a build that nobody can start. An audi
 18. **An app that is missing is put back.** The kept build is never deleted then. After five minutes it goes into the empty
     place, and never over something that has come there meanwhile. After a "Stop" nothing is put there.
 19. **What lies in place is started also when the next step cannot be written down,** as on a full disk.
+20. **A way back ends by itself.** Its restore is over once the ledger has been gone through (`replayed`). The first backup of
+    what came back is asked for apart from it, as a Mac without a backup disk never makes one. The next update is free at once.
+21. **One signature is enough for a way back.** The build before does not wait for a second one when the owner has signed the
+    change of builds: that it runs is the proof that Xinu Host agreed.
+22. **What was purged during the trial may still stand in the newer data that goes aside,** when the newer build fell before the
+    purge was through. That data is then marked from the start, and the notice of point 12 says so.
 
-Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts`, `aside.test.ts`, `taken.test.ts` and
-`again.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`, `SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
+Tests: `trial.test.ts`, `rescue.test.ts`, `running.test.ts`, `folders.test.ts`, `aside.test.ts`, `taken.test.ts`,
+`again.test.ts` and `after-back.test.ts` (L86), `WayBackTests`, `BuildSwitchTests`, `SupervisorTests`, and `JoinedTests`, in which the real Xinu Host and the real daemon meet.
 
 **R-547. A bot does what the owner tells it.** The owner's words of 2026-12-25: a bot should carry out a task when it is
 told to, and come back only for what it needs, such as a missing password, never with "I will not do that because the

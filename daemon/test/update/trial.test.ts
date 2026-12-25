@@ -130,6 +130,9 @@ test('R-542: a purge during the trial leaves the copy that the way back needs, s
   await mac.up();
   mac.phone.epoch = Number((await mac.daemon.helper.call('daemon.status', {})).epoch);
   await mac.rests('went_back');
+  // Nobody knows how far the purge had come in the newer data, and only the owner deletes that.
+  assert.equal((await mac.status()).aside?.[0]?.holdsPurged, true);
+  assert.match(await mac.told('update_holds_aside'), /Nothing deletes that but you/);
   await mac.down();
   assert.deepEqual(mac.rows(PLANTED), ['0']);
   assert.deepEqual(mac.rows("SELECT id FROM messages WHERE blocks LIKE '%marzipan%'"), []);

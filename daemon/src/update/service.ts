@@ -759,8 +759,13 @@ export class Updates {
     const { dataFrom, added = {}, taken = {}, unread = [] } = back;
     const id = String(back.startedAt);
     const isAside = dataFrom !== undefined && existsSync(asideOf(root, id));
+    // The newer build may have fallen before a purge had gone through its database.
+    const holds = isAside && this.files.owesPurge();
     if (isAside)
-      writeAside(root, { v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) });
+      writeAside(root, {
+        ...{ v: 1, id, from: back.from, dataFrom, added, size: sizeOf(asideOf(root, id)) },
+        ...(holds ? { holdsPurged: true as const } : {}),
+      });
     this.#h.store.tx((t) => {
       const now = this.#h.clock.now();
       this.#say(t, { state: 'went_back', version: back.from });
@@ -770,6 +775,7 @@ export class Updates {
       if (isAside) {
         const text = `Your data is as it was before version ${back.from}. What came after that is not lost: it lies aside on this Mac until you delete it. "Update" says how much it is.${unread.length === 0 ? '' : UNREAD}`;
         putNotice(t, { code: 'update_aside', text });
+        if (holds) putNotice(t, { code: 'update_holds_aside', text: HOLDS_ASIDE });
       }
       // It always starts paused, and only the owner ends that.
       this.#h.port('pauseSwitch').write(t, true, 'rollback');

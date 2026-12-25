@@ -35,7 +35,9 @@ export function waitsFor(root: string): Waits | null {
   // Also the newer build that was good, and fell and fell after that.
   const journal = [files.journal(), files.kept()].find((j) => j !== null && j.step !== 'preparing') ?? null;
   const back = files.back();
-  if (journal === null || (back !== null && back.step !== 'asked')) return null;
+  if (journal === null) return null;
+  // The owner has signed it. Where the builds change, this one runs only because Xinu Host agreed.
+  if (back !== null && (back.swaps || back.step !== 'asked')) return null;
   const { database } = dataDir(root);
   if (isReadable(database) !== false) return null;
   if (new RestoreFiles(root).journal() !== null) return null;
