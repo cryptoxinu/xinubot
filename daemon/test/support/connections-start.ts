@@ -143,6 +143,8 @@ export async function connectionsStart(
   o: {
     guard?: ConnectGuard;
     isTest?: boolean;
+    /** Where the document of this program is published. */
+    document?: string;
     more?: (h: Host, ask: AskService) => void;
     /** Modules that work beside it. With them `more` provides the labels and the tools. */
     beside?: (dir: DataDir, web: FixtureWeb) => DaemonModule[];
@@ -162,7 +164,10 @@ export async function connectionsStart(
   let life = { alive: true };
   let ops = 0;
 
-  const module = connectionsModule({ ca: web.ca, isTest: o.isTest ?? true });
+  const module = connectionsModule({
+    ...{ ca: web.ca, isTest: o.isTest ?? true },
+    ...(o.document === undefined ? {} : { document: o.document }),
+  });
   /** From here on nothing of the old process does anything: not its timers, not its calls. */
   const kill = (): void => {
     life.alive = false;

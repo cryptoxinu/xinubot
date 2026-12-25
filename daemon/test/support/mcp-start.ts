@@ -92,10 +92,15 @@ export async function mcpStart(
     wire?: (h: Host) => void;
     /** With the real sandbox, so that servers on this Mac run. */
     runs?: boolean;
+    /** The services that the build knows, in the place of its own list. */
+    directory?: unknown;
+    /** Where the document of this program is published. */
+    document?: string;
   } = {},
 ): Promise<McpTest> {
   let got!: ReturnType<typeof wireTools>;
   const c = await connectionsStart(t, {
+    ...(o.document === undefined ? {} : { document: o.document }),
     more(h) {
       got = wireTools(h);
       o.wire?.(h);
@@ -104,7 +109,7 @@ export async function mcpStart(
     beside: ({ root }, web) => [
       coreToolsModule({ folder: root, volumes: oneDisk(), helper: hostOfFiles() }),
       ...(o.runs === true ? [coreShellModule({ folder: root, canary: () => Promise.resolve([]) })] : []),
-      mcpModule({ folder: root, ca: web.ca }),
+      mcpModule({ folder: root, ca: web.ca, directory: o.directory }),
     ],
   });
   let calls = 0;

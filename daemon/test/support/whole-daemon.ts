@@ -163,6 +163,8 @@ export async function wholeDaemon(
     signIns?: Omit<SignIn, 'baseUrl' | 'keyName'>[];
     /** The internet that the module `web` reaches, and the keys of the services on it. */
     web?: Pick<FixtureWeb, 'net' | 'ca'>;
+    /** The services that the build knows, in the place of its own list. */
+    directory?: unknown;
     secrets?: Record<string, string>;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
@@ -281,7 +283,13 @@ export async function wholeDaemon(
   const running = await start({
     ...{ clock, log },
     entries: [
-      ...shipped({ dir, redactor, address, ...(web === undefined ? {} : { web }) }, () => link)
+      ...shipped(
+        {
+          ...{ dir, redactor, address, connections: { directory: o.directory } },
+          ...(web === undefined ? {} : { web }),
+        },
+        () => link,
+      )
         .filter((e) => !(o.without ?? []).includes(e.module.name))
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };

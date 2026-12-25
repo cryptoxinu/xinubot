@@ -14,6 +14,8 @@ interface Options {
   redactor: Redactor;
   address?: Address;
   web?: Pick<WebOptions, 'net' | 'ca'>;
+  /** The services that the build knows, in the place of its own list. */
+  connections?: { directory?: unknown };
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */
