@@ -13,7 +13,7 @@ import {
 } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
-import type { AtWork } from '../support/engine-start.ts';
+import { type AtWork, until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 
 const HOST = 'shop.example.com';
@@ -182,8 +182,17 @@ describe('the tool browser', { skip: noChrome }, () => {
   });
 
   test('nav.blocked, popup.held: a window that a page opens never asks for a forbidden address', async () => {
-    const KEYS = 'keys.example.org';
-    x.p.item('thing_setting', `browser.control_site.${KEYS}`, true);
+    const KEYS = 'docs.example.org';
+    // As a change of the owner does it: with the version that everybody who keeps a list looks at.
+    const block = (value: true | null, version: string): void => {
+      x.p.item('thing_setting', `browser.control_site.${KEYS}`, value);
+      x.p.tx((t) =>
+        t
+          .prepare("INSERT OR REPLACE INTO meta (key, value, created_at) VALUES ('policy_version', ?, 0)")
+          .run([version]),
+      );
+    };
+    block(true, '71');
     x.web.set(`${KEYS}/leave`, { body: page('Left', 'You have left') });
     x.web.set('/hop', { status: 302, headers: { location: `https://${KEYS}/leave` } });
     x.web.set('/fine', { body: page('Fine', 'A second window') });
@@ -216,8 +225,13 @@ describe('the tool browser', { skip: noChrome }, () => {
     const before = x.web.hits('/fine');
     await x.act(w, facts, { kind: 'click', ref: refIn(outline, 'button', 'Fine') });
     assert.equal(x.web.hits('/fine'), before + 1);
+    // Without the owner's block the same window gets there: nothing else in this test keeps it away.
+    block(null, '72');
+    for (const o of x.browser.tabs.ofRun(w.run.id)) await x.b(w, 'close', { tab: o.id });
+    const free = await x.open(w, at('/opener'));
+    await x.act(w, free.facts, { kind: 'click', ref: refIn(free.outline, 'button', 'Direct') });
+    await until('the free window arrives', () => x.web.hits(`${KEYS}/leave`) === 1);
     await w.end();
-    x.p.item('thing_setting', `browser.control_site.${KEYS}`, null);
   });
 
   test('type.disclosure, type.limits: private words ask before a site gets them', async () => {
