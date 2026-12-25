@@ -51,7 +51,14 @@ struct Beside: Layout {
       let least = min(KitSize.besideLeast, room / CGFloat(max(ideals.count, 1)))
       let rest = Self.shared(
         Array(ideals.dropFirst()), in: max(room / 2, room - first), least: least)
-      widths = [max(room - rest.reduce(0, +), 0)] + rest
+      // Words that break into lines are narrower than what they were offered. The first part has what they leave, or the
+      // row would be too narrow and stand in the middle of its place.
+      let taken = Swift.zip(subviews.dropFirst(), rest).map { part, offered in
+        min(
+          part.sizeThatFits(ProposedViewSize(width: offered, height: nil)).width.rounded(.up),
+          offered)
+      }
+      widths = [max(room - taken.reduce(0, +), 0)] + rest
     } else if proposal.width != nil {
       widths = [.infinity] + ideals.dropFirst()
     }

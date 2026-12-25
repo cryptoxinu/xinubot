@@ -335,6 +335,20 @@ import XinuProtocol
     #expect(card(model).width <= 334.5)
   }
 
+  /// What stands at the right ends at the edge of its row, also where it breaks into lines.
+  @Test(arguments: [DynamicTypeSize.large, .xLarge, .xxxLarge])
+  func aRowIsAsWideAsItsPlace(letters: DynamicTypeSize) {
+    let row = Beside(gap: KitSpace.row, isOnLine: false) {
+      Text(verbatim: "1 refund not known · 1 cost not known").letters(.small).wraps()
+        .frame(maxWidth: .infinity, alignment: .leading)
+      Text(verbatim: "currency not known").letters(.rowEndNote).wraps()
+    }
+    for width in [180, 215, 247, 301] as [CGFloat] {
+      let found = size(of: row, width: width, size: letters).width
+      #expect(abs(found - width) < 1, "\(found) of \(width)")
+    }
+  }
+
   // MARK: Sums
 
   private static let costs = """
