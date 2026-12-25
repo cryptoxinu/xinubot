@@ -61,7 +61,27 @@
         "runId": { "$ref": "common.json#/$defs/RunId" },
         "state": { "$ref": "entities.json#/$defs/RunState" },
         "reason": { "type": "string" },
-        "needs": { "$ref": "entities.json#/$defs/Needs" }
+        "needs": { "$ref": "entities.json#/$defs/Needs" },
+        "until": {
+          "description": "When it goes on by itself, of a wait that a time ends so.",
+          "$ref": "common.json#/$defs/Millis"
+        }
+      }
+    },
+    "RunLeg": {
+      "description": "One line for a leg of long work that is over (R-338), and the figures for the head of its row. `task` is the start of what the owner asked, in their own words.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId", "leg", "line", "task", "spentMicro", "limitMicro", "startedAt"],
+      "properties": {
+        "runId": { "$ref": "common.json#/$defs/RunId" },
+        "leg": { "type": "integer", "minimum": 1 },
+        "line": { "type": "string", "maxLength": 400 },
+        "task": { "type": "string", "maxLength": 60 },
+        "spentMicro": { "type": "integer", "minimum": 0 },
+        "limitMicro": { "type": "integer", "minimum": 0 },
+        "startedAt": { "$ref": "common.json#/$defs/Millis" },
+        "deadlineAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
     "StepProgress": {
@@ -430,6 +450,7 @@
     "message.delta": { "payload": { "$ref": "#/$defs/MessageDelta" }, "live": true },
     "message.block": { "payload": { "$ref": "#/$defs/MessageBlockDone" } },
     "run.state": { "payload": { "$ref": "#/$defs/RunStateChanged" } },
+    "run.leg": { "payload": { "$ref": "#/$defs/RunLeg" } },
     "step.progress": { "payload": { "$ref": "#/$defs/StepProgress" } },
     "card.created": { "payload": { "$ref": "#/$defs/CardChanged" } },
     "card.updated": { "payload": { "$ref": "#/$defs/CardChanged" } },

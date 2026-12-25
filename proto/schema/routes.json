@@ -627,6 +627,27 @@
         "next": { "type": "string" }
       }
     },
+    "WishRecord": {
+      "description": "What a bot was asked for and no tool can do yet. Every text is the tool's own; none is the owner's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "tool", "operation", "count", "day"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["not_built"] },
+        "tool": { "type": "string" },
+        "operation": { "type": "string" },
+        "what": { "type": "string" },
+        "lane": { "type": "string" },
+        "count": { "type": "integer", "minimum": 1 },
+        "day": { "description": "The last day on which it was asked for.", "type": "string" }
+      }
+    },
+    "WishesAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wishes"],
+      "properties": { "wishes": { "type": "array", "items": { "$ref": "#/$defs/WishRecord" } } }
+    },
     "TaskAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -2259,6 +2280,11 @@
       "mutation": false,
       "query": { "$ref": "#/$defs/TasksQuery" },
       "response": { "$ref": "#/$defs/TasksPage" }
+    },
+    "GET /wishes": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/WishesAnswer" }
     },
     "POST /tasks/{id}/cancel": {
       "auth": "device",

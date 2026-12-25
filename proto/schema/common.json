@@ -116,6 +116,12 @@
       "maxLength": 30,
       "examples": ["trn_01JZ0000000000000000000000"]
     },
+    "WishId": {
+      "type": "string",
+      "pattern": "^wsh_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["trn_01JZ0000000000000000000000"]
+    },
     "RecordId": {
       "type": "string",
       "pattern": "^rec_[0-9A-HJKMNP-TV-Z]{26}$",

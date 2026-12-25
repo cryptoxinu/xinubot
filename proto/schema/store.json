@@ -353,6 +353,7 @@
         "recoveries": { "type": "integer", "mark": "metadata" },
         "step_limit": { "type": "integer", "mark": "metadata" },
         "leg": { "type": "integer", "optional": true, "mark": "metadata" },
+        "until_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
         "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
         "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
@@ -1156,6 +1157,40 @@
       },
       "primaryKey": ["id"],
       "unique": [["run_id", "task"]]
+    },
+    "run_legs": {
+      "columns": {
+        "run_id": { "type": "text", "mark": "metadata" },
+        "leg": { "type": "integer", "mark": "metadata" },
+        "started_at": { "type": "integer", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "steps": { "type": "integer", "optional": true, "mark": "metadata" },
+        "ended_by": {
+          "type": "text",
+          "optional": true,
+          "values": ["step_limit", "repeated_call", "failure_limit", "deadline", "end"],
+          "mark": "metadata"
+        },
+        "checkpoint_digest": { "type": "text", "optional": true, "mark": "metadata" },
+        "spent_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["run_id", "leg"]
+    },
+    "wishes": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "kind": { "type": "text", "values": ["not_built"], "mark": "metadata" },
+        "tool": { "type": "text", "mark": "content" },
+        "operation": { "type": "text", "mark": "content" },
+        "lane": { "type": "text", "optional": true, "mark": "metadata" },
+        "count": { "type": "integer", "mark": "metadata" },
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"],
+      "unique": [["thread_id", "day", "tool", "operation"]]
     },
     "recall_log": {
       "columns": {
