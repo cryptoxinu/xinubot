@@ -49,8 +49,8 @@ export class Place {
       const late = setTimeout(no, limitMs);
       socket.onerror = no;
       socket.onclose = no;
-      socket.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-        const frame = Buffer.from(event.data);
+      socket.onmessage = (event) => {
+        const frame = Buffer.from(event.data as ArrayBuffer);
         const kind = frame[0];
         if (kind === CHALLENGE) {
           const said = Buffer.concat([frame.subarray(1), Buffer.from(called)]);

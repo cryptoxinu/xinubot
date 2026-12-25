@@ -2,6 +2,7 @@
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
+import process from 'node:process';
 
 const [from, to] = process.argv.slice(2);
 mkdirSync(to, { recursive: true });

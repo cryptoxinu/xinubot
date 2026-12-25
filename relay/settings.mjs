@@ -2,6 +2,10 @@
 // limits it would give the relay whatever the plan allows, 24 processors and 24 GB, and bill what is used of them.
 //   railway status --json | node settings.mjs | railway environment edit --message limits --json
 //   railway status --json | node settings.mjs --check      after each deploy: ends with 1 when they do not hold
+import { Buffer } from 'node:buffer';
+import console from 'node:console';
+import process from 'node:process';
+
 const DEPLOY = {
   numReplicas: 1,
   limitOverride: { containers: { cpu: 0.25, memoryBytes: 96 * 1024 * 1024 } },
