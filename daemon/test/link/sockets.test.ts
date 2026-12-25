@@ -108,22 +108,22 @@ test('link.sockets: the door for a code is there while the code is, and each cha
   await until(() => existsSync(path), 'the door again');
 });
 
-const hello = (path: string, name: string): Promise<number> =>
+const nonce = Buffer.alloc(16, 3).toString('base64url');
+/** The status that a stranger gets at this socket. */
+const ask = (path: string, route: string, body: object, name = 'xinu'): Promise<number> =>
   new Promise((resolve, reject) => {
-    const body = JSON.stringify({
-      nonce: Buffer.alloc(16, 3).toString('base64url'),
-      protocol: { min: 1, max: 1 },
-    });
     const req = request(
-      { socketPath: path, method: 'POST', path: '/v1/hello', headers: { host: name } },
+      { socketPath: path, method: 'POST', path: `/v1${route}`, headers: { host: name } },
       (res) => {
         res.resume();
         resolve(res.statusCode ?? 0);
       },
     );
     req.on('error', reject);
-    req.end(body);
+    req.end(JSON.stringify(body));
   });
+const hello = (path: string, name?: string): Promise<number> =>
+  ask(path, '/hello', { nonce, protocol: { min: 1, max: 1 } }, name);
 
 test('link.sockets: the gateway answers there under its fixed name and no other', async (t) => {
   const run = runFolder(t);
@@ -134,4 +134,15 @@ test('link.sockets: the gateway answers there under its fixed name and no other'
   assert.equal(await hello(path, 'my-mac.example'), 401);
   await g.stop();
   assert.equal(existsSync(path), false);
+});
+
+// A phone whose Mac came back from a backup has only the key of the code, and asks for the proof before all else.
+test('link.sockets: the door for a code leads to the greeting and to the proof of a restore', async (t) => {
+  const run = runFolder(t);
+  const l = waysIn({ run, address: null });
+  await fakeGateway(t, { listener: l });
+  await l.pairing?.(true);
+  const path = join(run, 'pairing.sock');
+  assert.equal(await hello(path), 200);
+  assert.equal(await ask(path, '/pair/successor', { nonce }), 200);
 });
