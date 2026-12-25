@@ -3,6 +3,7 @@ import Testing
 import XinuPlatform
 import XinuProtocol
 import XinuSecurity
+import XinuSigning
 import XinuStore
 
 @testable import LinkCore
