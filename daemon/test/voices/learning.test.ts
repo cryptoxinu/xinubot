@@ -117,7 +117,7 @@ test('drafts.purge: a purge takes the words of a draft in every state, and a dra
   }
   const d = await x.draft(args('the quokkatown plan comes tomorrow'));
   const p = x.port('purger');
-  const { places } = await p.card([d.id]);
+  const { places } = await p.card([d.id], '');
   const g = await p.gather([d.id, ...places.map((i) => i.ref)]);
   const id = x.tx((tx) => p.begin(tx, g, false));
   await p.written(id);

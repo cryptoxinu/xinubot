@@ -253,7 +253,7 @@ test('samples.import: examples that were purged are not offered again, and leave
       .all()
       .map((m) => String(m['id'])),
   );
-  const { places } = await p.card(messages);
+  const { places } = await p.card(messages, '');
   const g = await p.gather([...messages, ...places.map((i) => i.ref)]);
   await p.written(x.tx((tx) => p.begin(tx, g, false)));
   await p.idle();

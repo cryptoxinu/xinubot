@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { Agent, request } from 'node:http';
 import type { Socket } from 'node:net';
 import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
 import { beforeEachRequest } from '../../src/gateway/mount.ts';
 import {
   ACK,
@@ -190,27 +191,36 @@ test('newcomer.behind: a request that waited for another one looks once more bef
 });
 
 test('newcomer.purge: a stranger purges neither the card about itself nor the way back of a rule, and finds neither', async (t) => {
-  const { d, mac, threadId } = await wholeWithStranger(t, [says('Hello.')], { tools: [posting()] });
+  const { d, mac, threadId } = await wholeWithStranger(t, [says('Hello.'), says('Hello.')], {
+    tools: [posting()],
+  });
   const { phone } = d;
   await signs(d, phone, setting(SEND, 'block'));
   await assert.rejects(signs(d, mac, setting(SEND, null)), SAY_FIRST);
   const card = cardAbout(d, mac);
-  const { messageId, runId } = (await mac.send(threadId, 'A Mac')) as { messageId: string; runId: string };
-  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
-
-  // Its own name stands on the card that is kept from it.
-  const found = async (by: typeof mac): Promise<string> =>
-    JSON.stringify(await by.call('GET', `/memory/search?places=1&refs=${messageId}`));
-  assert.ok((await found(phone)).includes(card));
-  assert.ok(!(await found(mac)).includes(card));
-  assert.ok(!(await found(mac)).includes('can now use Xinu Bot'));
+  const sent: string[] = [];
+  // Words of the card that is kept from it: a whole sentence, and a few that anybody could say.
+  for (const [list, words] of [
+    ['places', 'If that was not you, say so here'],
+    ['mayHold', 'Let it in'],
+  ] as const) {
+    const { messageId, runId } = (await mac.send(threadId, words)) as { messageId: string; runId: string };
+    assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
+    const found = async (by: typeof mac): Promise<JsonObject> =>
+      (await by.call('GET', `/memory/search?places=1&refs=${messageId}`)) as JsonObject;
+    assert.ok(JSON.stringify((await found(phone))[list]).includes(card), list);
+    const told = JSON.stringify(await found(mac));
+    assert.ok(!told.includes(card), list);
+    assert.ok(!told.includes('can now use Xinu Bot'), list);
+    sent.push(messageId);
+  }
 
   const rules = d.rows('SELECT n FROM rule_changes ORDER BY n').map((r) => `rul:${String(r['n'])}`);
   assert.equal(rules.length, 1);
   await assert.rejects(purges(mac, card), SAY_FIRST);
   await assert.rejects(purges(mac, ...rules), SAY_FIRST);
   // An open question about a device goes with no purge, whoever asks.
-  await purges(phone, messageId, card);
+  await purges(phone, ...sent, card);
   await d.host.port('purger').idle();
   assert.equal(d.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'open');
   await assert.rejects(purges(phone, card), { code: 'conflict' });
