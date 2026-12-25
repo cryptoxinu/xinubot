@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { CardChanged, DeviceEnrolled } from '@xinu/proto';
-import { sayMetric } from '../../../evals/src/say.ts';
 import type { EventRow } from '../../src/store/index.ts';
+import { sayMetric } from '../../../evals/src/say.ts';
 import { putCard, question } from '../support/cards.ts';
 import { paired } from '../support/paired.ts';
 import { Tally } from '../support/tally.ts';

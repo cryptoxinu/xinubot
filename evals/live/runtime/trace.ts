@@ -25,6 +25,7 @@ import { DEVICE, NO_LABELS, typed } from '../../../daemon/test/support/temp-stor
 import { fakeTool, words } from '../../../daemon/test/support/tool-start.ts';
 import { withoutHost } from '../../../daemon/test/support/without-host.ts';
 import { cacheShare } from '../../src/cache-share.ts';
+import { USED } from '../../src/usage.ts';
 import type { ProviderSpec } from '../models/lab.ts';
 import { type Verdict, verdictOf } from '../models/cache.ts';
 
@@ -206,11 +207,11 @@ export async function playTrace(
     const share = cacheShare(rows.map((u) => ({ ...u, estimated: false })));
     shares.push(silent || share === 'unknown' ? null : share);
   }
-  const used = store.readTx((r) => r.prepare('SELECT cost_micro FROM usage').all([]));
+  const used = store.readTx((r) => r.prepare(USED).get([]));
   return {
-    ...{ provider: slug, model, shares, requests: used.length },
+    ...{ provider: slug, model, shares, requests: Number(used?.['requests']) },
     verdict: trouble === undefined ? verdictOf(shares) : 'incomplete',
-    costMicro: used.reduce((sum, u) => sum + Number(u['cost_micro']), 0),
+    costMicro: Number(used?.['cost_micro']),
     ...(trouble === undefined ? {} : { trouble }),
   };
 }

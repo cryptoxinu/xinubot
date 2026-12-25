@@ -431,6 +431,40 @@ private struct Spy: NamespaceHandling {
     #expect(try secrets.list().map(\.name) == ["site.acc1.password"])
   }
 
+  @Test func whatADeviceGivesThatTheOwnerIsAskedAboutWaits() throws {
+    let (mac, other) = ("dev_a", "dev_b")
+    func entry(_ name: String, _ text: String) -> JSONValue {
+      .object(["entry": .string(name), "value": .string(text)])
+    }
+    try secrets.put("provider.here", .string("the owner's"))
+    #expect(code { try secrets.putAside("provider.here", .string("x"), by: mac) } == .conflict)
+    #expect(code { try secrets.putAside("site.a.b", .string("x"), by: mac) } == .policyBlocked)
+    #expect(code { try secrets.putAside("provider.new", .string(""), by: mac) } == .invalidArgument)
+    try secrets.putAside("provider.new", .string("new"), by: mac)
+    try secrets.putAside("provider.late", .string("theirs"), by: mac)
+    try secrets.putAside("connector.a", entry("client", "c"), by: mac)
+    try secrets.putAside("connector.a", entry("secret", "s"), by: mac)
+    try secrets.putAside("provider.other", .string("gone"), by: other)
+    #expect(try secrets.list().map(\.name) == ["provider.here"])
+    #expect(code { try secrets.get("provider.new") } == .notFound)
+    #expect(code { try secrets.get("aside.dev_a") } == .policyBlocked)
+    // A device cannot fill the Keychain.
+    let large = String(repeating: "x", count: Secrets.largest)
+    #expect(code { try secrets.putAside("hook.a", .string(large), by: mac) } == .invalidArgument)
+
+    try secrets.dropAside(of: other)
+    try secrets.put("provider.late", .string("the owner's"))
+    for _ in 0..<2 { try secrets.releaseAside(of: mac) }
+    #expect(try secrets.get("provider.here") == "the owner's")
+    #expect(try secrets.get("provider.late") == "the owner's")
+    #expect(try secrets.get("provider.new") == "new")
+    #expect(try secrets.get("connector.a").contains("client"))
+    #expect(try secrets.get("connector.a").contains("secret"))
+    try secrets.releaseAside(of: other)
+    #expect(code { try secrets.get("provider.other") } == .notFound)
+    #expect(vault.items.withLock { !$0.keys.contains { $0.hasPrefix("aside.") } })
+  }
+
   @Test func aCanaryIsInNoErrorAndInNoState() async throws {
     let host = try TestHost()
     let wire = Wire(host.service)
