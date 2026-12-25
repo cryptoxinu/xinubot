@@ -102,6 +102,8 @@ describe('a page in Chrome', { skip: noChrome }, () => {
         'account_number',
       ],
       ...['ssn', 'authCode', 'login_code', 'cardNumber', 'cvv2', 'kontonummer', 'tan'],
+      ...['code', 'cc', 'ccn', 'pan', 'creditcard', 'apiKey', 'client_secret', 'recoveryCode', 'backup_code'],
+      ...['puk', 'private_key', 'mnemonic', 'passport_number'],
     ];
     const fields = names.map((n, i) => `<label>Field ${i} <input name="${n}" value="geheim-${i}"></label>`);
     const plain = ['compass', 'postcode', 'discount_code', 'passenger', 'tokens_wanted', 'country'];
@@ -114,6 +116,40 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     const shown = names.filter((_, i) => outline.includes(`geheim-${i}`));
     assert.deepEqual(shown, []);
     for (const n of [...plain, 'ski']) assert.ok(outline.includes(`plain-${n}`), n);
+
+    // Most fields are named by a label alone.
+    const labels = [
+      ...['Verification code', 'One-time code', 'Security code', 'Card number', 'PIN', 'Passcode', 'IBAN'],
+      ...['Bank account number', 'Company credit card number', 'Kreditkartennummer', 'Code de vérification'],
+      ...[1, 2, 3, 4, 5, 6].map((n) => `Digit ${n}`),
+    ];
+    // What a rental or an airline asks for is no secret, though a word of it stands in the list.
+    const open: [label: string, more: string][] = [
+      ['Company code', 'name=code'],
+      ['Corporate account number', 'name=account_number'],
+      ['Loyalty account number', ''],
+      ['Contract', 'placeholder="Contract ID or account number"'],
+      ['Member card number', ''],
+      ['Discount code', 'name=code'],
+      ['Postcode', 'name=code'],
+      ['Frequent flyer number', ''],
+    ];
+    const l = await tab(
+      '/labels',
+      `${labels.map((n, i) => `<label for=l${i}x>${n}</label><input id=l${i}x value="geheim-${i}.">`).join('')}
+       ${labels.map((n, i) => `<span id=s${i}>${n}</span><input aria-labelledby=s${i} value="heimlich-${i}.">`).join('')}
+       <form>${[1, 2, 3, 4].map((n) => `<input maxlength=1 title="Box ${n}" value="&${n};">`).join('')}</form>
+       ${open.map(([n, more], i) => `<label>${n} <input ${more} value="plain-${i}."></label>`).join('')}
+       <label><input type=checkbox> Remember my password</label>`.replaceAll(/&(\d);/g, 'Ω'),
+    );
+    const s = await l.snapshot();
+    const told = (what: string) => labels.filter((_, i) => s.outline.includes(`${what}-${i}.`));
+    assert.deepEqual([told('geheim'), told('heimlich'), s.outline.includes('Ω')], [[], [], false]);
+    for (const [i, [name]] of open.entries()) {
+      assert.ok(s.outline.includes(`plain-${i}.`), name);
+      const ref = refOf(l, 'textbox', name);
+      assert.equal(l.judged(s.snapshotId, { kind: 'type', ref, text: 'K 100' }).class, 'read', name);
+    }
 
     const card = (n: string, code: string): string =>
       `<h1>Card</h1><input autocomplete=cc-number aria-label=Card value="${n}"><input name=otpCode value="${code}">
@@ -168,6 +204,29 @@ describe('a page in Chrome', { skip: noChrome }, () => {
     assert.match(c.note ?? '', /a part of this page cannot be read/);
   });
 
+  test('secrets.in_picture: what stands in a closed part is in no picture where the owner is signed in, nor a field anywhere', async () => {
+    const part = (inside: string): string =>
+      `<h1>Card</h1><my-part style="display:block;width:300px;height:60px"></my-part><script>
+       document.querySelector('my-part').attachShadow({ mode: 'closed' }).innerHTML = '${inside}'; document.title = 'P';</script>`;
+    const picture = async (path: string, inside: string, isPublic: boolean): Promise<Buffer> => {
+      const t = await tab(path, part(inside), undefined, isPublic);
+      const p = Buffer.from(await t.picture());
+      assert.equal(await t.page.evaluate("document.querySelector('my-part').style.opacity"), '');
+      if (!isPublic) assert.match((await t.snapshot()).note ?? '', /pictures leave it out/);
+      return p;
+    };
+    const same = async (one: string, two: string, isPublic: boolean): Promise<boolean> =>
+      (await picture('/part-1', one, isPublic)).equals(await picture('/part-2', two, isPublic));
+    const field = (n: string): string => `<input value="${n}">`;
+    assert.equal(await same('<p>4000 0000</p>', '<p>5111 1111</p>', false), true);
+    assert.equal(await same(field('4000 0000'), field('5111 1111'), true), true);
+    assert.equal(
+      await same('<p>80 francs</p>', '<p>95 euros</p>', true),
+      false,
+      'a fare is still to be seen',
+    );
+  });
+
   test('classify.notice, classify.search_parts: what refuses, shows more or changes a search is no write', async () => {
     const body = `<div id=cookie-box role=dialog aria-label=Cookies><p>We use cookies</p><button>Accept all</button>
       <button>Reject all</button><button>Manage options</button><button aria-label=Close>×</button></div>
@@ -208,6 +267,24 @@ describe('a page in Chrome', { skip: noChrome }, () => {
       { ...open, 'Accept all': '' },
       { 'Accept all': '', ...both, Decline: 'read', ...asks, 'Apply in the search': 'read' },
     );
+    // The class is a word of the site: only what speaks of cookies is a notice about them. And a mark of a menu is one too.
+    const club = await tab(
+      '/club',
+      `<div class=consent-box><p>Alex wants to be your friend</p><button>Reject</button><button>Settings</button></div>
+       <button aria-haspopup=true>Make public</button><button aria-expanded=false>Unfriend</button>
+       <button role=tab>Pin</button><button aria-haspopup=true>Details</button>`,
+      undefined,
+      false,
+    );
+    const { snapshotId: at } = await club.snapshot();
+    const press = (name: string, role = 'button') =>
+      club.judged(at, { kind: 'click', ref: refOf(club, role, name) }).class;
+    for (const name of ['Reject', 'Settings']) assert.notEqual(press(name), 'read', name);
+    assert.deepEqual(
+      [press('Make public'), press('Unfriend'), press('Pin', 'tab')],
+      ['write', 'write', 'write'],
+    );
+    assert.equal(press('Details'), 'read');
     // A dialog of a site where somebody is signed in can ask for more than cookies.
     const mine = await classes(false);
     assert.notEqual(mine['Decline'], 'read');

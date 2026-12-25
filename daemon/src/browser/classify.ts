@@ -1,5 +1,6 @@
 import {
   isBooking,
+  isDoing,
   isJoin,
   isMoreOfNotice,
   isOrder,
@@ -110,6 +111,8 @@ const is = (c: ControlClass, reason: string): Classed => ({ class: c, reason });
 const TEXT_ROLES = new Set(['textbox', 'searchbox', 'combobox', 'spinbutton']);
 const CHOICE_ROLES = new Set(['checkbox', 'radio', 'option', 'menuitemradio', 'menuitemcheckbox', 'slider']);
 const LINK_TAGS = new Set(['a', 'area']);
+/** An entry of a menu and a tab with an address lead there, as a link does. */
+const LINK_ROLES = new Set(['link', 'menuitem', 'tab']);
 
 /**
  * What an act on a control is, by code alone (rule 20). The first case that fits wins. `write` and `unclassified` are
@@ -161,6 +164,9 @@ function ofPress(a: BrowserAct, f: ControlFacts, words: readonly string[]): Clas
     return isPlainField(a, f)
       ? is('read', 'it goes to a field')
       : is('write', 'its name is on the list of writes');
+  // The mark of a menu, of a fold or of a tab is the word of the site, and there it may be the owner's own thing.
+  if (f.isAccount === true && namesIn(words).some((n) => isDoing(n, link)) && !isPlainField(a, f))
+    return is('write', 'its name says that it does something on a signed-in site');
   if (link) {
     if (isOrder(words) || isBooking(words) || isPasswordChange(words))
       return namesNoOrder(words) ? is('read', 'a link') : is('unclassified', 'a link that names an order');
@@ -187,10 +193,7 @@ const isSpace = (a: BrowserAct): boolean => a.kind === 'key' && a.key === 'Space
 
 /** Each thing it is called by refuses, closes or shows the choices. A cross alone says nothing. */
 function saysNo(words: readonly string[]): boolean {
-  const names = words
-    .join(' ')
-    .split(' | ')
-    .map((n) => n.split(' '));
+  const names = namesIn(words);
   const isX = (n: readonly string[]): boolean => n.length === 1 && n[0] === 'x';
   return names.some((n) => !isX(n)) && names.every((n) => isX(n) || isRefusal(n) || isMoreOfNotice(n));
 }
@@ -203,10 +206,7 @@ function isOfSearch(f: ControlFacts, words: readonly string[]): boolean {
     form.passwordFields === 0 &&
     form.payment.fields + form.payment.frames + form.payment.unreadable === 0 &&
     (form.isSearch || (form.submits.length > 0 && form.submits.every((s) => isSearch(plainWords(s) ?? []))));
-  const names = words
-    .join(' ')
-    .split(' | ')
-    .map((n) => n.split(' '));
+  const names = namesIn(words);
   if (f.submits) return false;
   if (names.every(isStepper)) return looksUp || (f.isAccount !== true && form?.hasTypedText !== true);
   return looksUp && names.every(isTakingCode);
@@ -267,6 +267,12 @@ function wordsOf(f: ControlFacts, a: BrowserAct): string[] | null {
         .flatMap((w, i) => (i === 0 ? (w ?? []) : ['|', ...(w ?? [])]))
         .filter((w, i, x) => w !== '|' || (i > 0 && i < x.length - 1));
 }
+/** What `wordsOf` put together, each name for itself. */
+const namesIn = (words: readonly string[]): string[][] =>
+  words
+    .join(' ')
+    .split(' | ')
+    .map((n) => n.split(' '));
 const same = (a: string, b: string): boolean => {
   const [x, y] = [plainWords(a), plainWords(b)];
   return x !== null && y !== null && x.length > 0 && x.join(' ') === y.join(' ');
@@ -281,7 +287,7 @@ function isPress(a: BrowserAct, f: ControlFacts | null): boolean {
 }
 const isMoveKey = (k: BrowserKey): boolean => k !== 'Enter' && k !== 'Space' && k !== 'Backspace';
 const isPlainLink = (f: ControlFacts): boolean =>
-  LINK_TAGS.has(f.tag) && f.role === 'link' && f.hrefScheme === 'https' && !f.submits;
+  LINK_TAGS.has(f.tag) && LINK_ROLES.has(f.role) && f.hrefScheme === 'https' && !f.submits;
 /** A click into a field, which only puts the cursor there. */
 const isPlainField = (a: BrowserAct, f: ControlFacts): boolean =>
   a.kind === 'click' && TEXT_ROLES.has(f.role) && !f.submits;
@@ -289,7 +295,8 @@ const isPlainField = (a: BrowserAct, f: ControlFacts): boolean =>
 function contradiction(f: ControlFacts): string | null {
   if (f.role === 'link' && !isPlainLink(f) && !(f.isPaging || f.isTab || f.opensMenu))
     return f.hrefScheme === 'http' ? 'a link without encryption' : 'a link that leads nowhere';
-  if (LINK_TAGS.has(f.tag) && f.role !== 'link' && f.hrefScheme !== undefined && !f.isTab && !f.opensMenu)
+  const hidesLink = LINK_TAGS.has(f.tag) && f.hrefScheme !== undefined && !isPlainLink(f);
+  if (hidesLink && f.role !== 'link' && !f.isTab && !f.opensMenu)
     return 'a link that says it is something else';
   if (f.tag === 'button' && f.hrefScheme !== undefined) return 'a button with an address';
   if (f.role === '' || f.role === 'generic') return 'it says of itself that it is no control';

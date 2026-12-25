@@ -54,12 +54,29 @@ export function readControl(el: Dom): RawControl {
   const cut = (s: unknown, n: number): string =>
     typeof s === 'string' ? s.replace(/\s+/g, ' ').trim().slice(0, n) : '';
   const list = (x: ArrayLike<Dom>): Dom[] => Array.prototype.slice.call(x) as Dom[];
+  /** What the page says beside a field: its labels, and what `aria-labelledby` names. */
+  const labelsOf = (e: Dom): string[] => [
+    ...(e.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .map((id) => (id === '' ? '' : (e.ownerDocument.getElementById(id)?.textContent ?? ''))),
+    ...(e.labels == null ? [] : list(e.labels).map((l) => l.innerText ?? '')),
+  ];
   const secret = (e: Dom): boolean => {
     if (!['input', 'textarea'].includes(tagOf(e))) return false;
-    if ((e.type ?? '') === 'password') return true;
+    const type = e.type ?? '';
+    if (type === 'password') return true;
+    if (['checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'file', 'range', 'color'].includes(type))
+      return false;
     const complete = (e.getAttribute('autocomplete') ?? '').toLowerCase();
     if (
       /(?:^|\s)(?:current-password|new-password|one-time-code|cc-(?!name|given|family)[\w-]+)/.test(complete)
+    )
+      return true;
+    // Boxes for one letter each, side by side, are for a code.
+    const single = 'input[maxlength="1"]';
+    if (
+      e.matches(single) &&
+      (e.closest('form, fieldset, [role=group], body')?.querySelectorAll(single).length ?? 0) >= 4
     )
       return true;
     // `otpCode`, `user[pass]` and `sms_code` in single words, small and without accents.
@@ -73,35 +90,59 @@ export function readControl(el: Dom): RawControl {
         .trim()
         .toLowerCase();
     const own = [e.name, e.id].map(words);
-    const seen = [e.getAttribute('aria-label'), e.getAttribute('placeholder')].map(words);
-    return (
-      // A ski pass has a label with that word too, so these two count only in what the site itself calls the field.
+    // A whole sentence beside a field speaks of more than the field.
+    const seen = [e.getAttribute('aria-label'), e.getAttribute('placeholder'), ...labelsOf(e)]
+      .map(words)
+      .filter((w) => w.length <= 80);
+    const all = [...own, ...seen];
+    if (
+      // A ski pass has a label with that word too, so these count only in what the site itself calls the field.
       own.some((w) =>
-        /^(?:(?:user|login|account|admin|my|new|old|current) )*pass(?: \d)?$|\btoken\b/.test(w),
-      ) ||
-      [...own, ...seen].some((w) =>
-        /passw|passcode|passphrase|\bpwd\b|kennwort|contrase|mot de passe|\bt?otp(?:code)?\b|one ?time|\bcvv|\bcvc|csc\b|card ?(?:number|num|no|nr)\b|kartennummer|cc ?num|\biban\b|\bpin\b|\bm?tan\b|\bmfa|\b2 ?fa\b|(?:verification|verify|security|sms|auth(?:entication)?|authenticator|login) ?code|(?:sicherheits|bestatigungs|prufungs?)code|code de (?:verification|securite)|codigo de (?:verificacion|seguridad)|account ?(?:number|num|no)\b|kontonummer|routing ?number|\bssn\b|social security/.test(
+        /^(?:(?:user|login|account|admin|my|new|old|current) )*pass(?: \d)?$|\btoken\b|^(?:cc|ccn|pan)(?: \d)?$/.test(
           w,
         ),
+      ) ||
+      all.some((w) =>
+        /passw|passcode|passphrase|\bpwd\b|kennwort|contrase|mot de passe|\bt?otp(?:code)?\b|one ?time|\bcvv|\bcvc|csc\b|cc ?num|\biban\b|\bpin\b|\bpuk\b|\bm?tan\b|\bmfa|\b2 ?fa\b|(?:verification|verify|security|sms|auth(?:entication)?|authenticator|login|recovery|backup|einmal|wiederherstellungs) ?code|(?:sicherheits|bestatigungs|prufungs?)code|code de (?:verification|securite|secours|recuperation)|code a usage unique|codigo de (?:verificacion|seguridad|recuperacion|respaldo|un solo uso)|routing ?number|\bssn\b|social security|(?:api|private|secret) ?key|client ?secret|mnemonic|(?:seed|recovery) ?phrase|pass(?:port)? ?(?:number|num|no|nr)\b|passport ?id|passnummer|reisepass|numero de (?:passeport|pasaporte)/.test(
+          w,
+        ),
+      ) ||
+      // Six boxes, one for each sign of a code.
+      all.some((w) =>
+        /^(?:(?:code|pin) )?(?:digit|character|ziffer|zeichen|chiffre|digito|cifra) \d(?: \w+ \d)?$/.test(w),
       )
+    )
+      return true;
+    // A number of a customer, a contract or a discount is what a search for a price asks for (BW-10).
+    const about = all.join(' | ');
+    const card = all.some((w) =>
+      /(?:card|creditcard) ?(?:number|num|no|nr)\b|^credit ?card$|kartennummer|numero de (?:la )?(?:carte|tarjeta)/.test(
+        w,
+      ),
     );
+    if (card)
+      return (
+        /credit|debit|kredit|bank|bancaire|bancari|visa|mastercard|amex/.test(about) ||
+        !/loyal|member|mitglied|bonus|vorteil|kunden|frequent|miles|meilen|discount|rabatt|fidelite|membre|reduction|socio|fidelidad|descuento/.test(
+          about,
+        )
+      );
+    if (/\b(?:bank|checking|savings|bankkonto)\b/.test(about) && /account|konto/.test(about)) return true;
+    const isOfCustomer =
+      /compan|corporat|business|employer|loyal|member|frequent|flyer|miles|contract|discount|promo|coupon|voucher|offer|rate|customer|agency|partner|gift|referr|invit|firm|unternehmen|mitglied|kunden|vielflieger|meilen|vertrag|rabatt|gutschein|aktion|entreprise|societe|fidelite|membre|client|contrat|remise|reduction|empresa|fidelidad|socio|cliente|contrato|descuento|cupon/;
+    if (all.some((w) => /account ?(?:number|num|no)\b|kontonummer|numero de (?:compte|cuenta)/.test(w)))
+      return !isOfCustomer.test(about);
+    const isOfPlace =
+      /post|\bzip\b|\bplz\b|country|area|dial|region|state|city|airport|station|iata|currency|language|booking|reservation|product|item|article|course|class|track|\bland|vorwahl|flughafen|wahrung|sprache|buchung|artikel|pays|indicatif|aeroport|devise|langue|produit|pais|prefijo|aeropuerto|moneda|idioma|reserva|producto/;
+    return own.some((w) => /^code(?: \d)?$/.test(w)) && !isOfCustomer.test(about) && !isOfPlace.test(about);
   };
   const TEXT =
     'textarea, [contenteditable=""], [contenteditable="true"], input:not([type]), input[type=text], input[type=search], input[type=email], input[type=tel], input[type=url], input[type=number], input[type=password], input[type=date], input[type=time], input[type=month], input[type=datetime-local]';
   const valueOf = (e: Dom): string =>
     e.isContentEditable === true ? cut(e.innerText, 10_000) : (e.value ?? '').slice(0, 10_000);
   const labelOf = (e: Dom): string => {
-    const by = (e.getAttribute('aria-labelledby') ?? '')
-      .split(/\s+/)
-      .map((id) => (id === '' ? '' : (e.ownerDocument.getElementById(id)?.textContent ?? '')))
-      .join(' ');
-    const own =
-      e.labels == null
-        ? ''
-        : list(e.labels)
-            .map((l) => l.innerText ?? '')
-            .join(' ');
-    for (const x of [e.getAttribute('aria-label'), by, own, e.getAttribute('placeholder'), e.name, e.id])
+    const said = labelsOf(e).join(' ');
+    for (const x of [e.getAttribute('aria-label'), said, e.getAttribute('placeholder'), e.name, e.id])
       if (cut(x, 200) !== '') return cut(x, 200);
     return tagOf(e);
   };
@@ -214,7 +255,7 @@ export function readControl(el: Dom): RawControl {
       (label !== null && list(label.querySelectorAll('input')).some(file)) ||
       file(label === null ? null : label.ownerDocument.getElementById(label.getAttribute('for') ?? '')),
     inNotice: notice !== null,
-    inConsent: consent !== null,
+    inConsent: consent !== null && /cookie/i.test(consent.innerText ?? consent.textContent ?? ''),
     isSecret: secret(pressed),
     isFilled: filled !== '',
     value: secret(pressed) ? '' : filled.slice(0, 2000),
@@ -233,6 +274,14 @@ export function cover(el: unknown): string {
     '-webkit-text-fill-color': 'transparent',
   };
   for (const [name, value] of Object.entries(how)) style.setProperty(name, value, 'important');
+  return before;
+}
+/** The same for a part of the page that nobody can read: all of it is left out. */
+export function coverWhole(this: unknown): string {
+  const { style } = this as Dom;
+  const before = style.cssText;
+  for (const [name, value] of Object.entries({ transition: 'none', opacity: '0', visibility: 'hidden' }))
+    style.setProperty(name, value, 'important');
   return before;
 }
 export function uncover(el: unknown, before: string): void {
@@ -273,6 +322,19 @@ export function readSignIn(): 'form' | 'link' | null {
   );
   const asks =
     'input[type=text], input[type=email], input[type=tel], input:not([type]), input[autocomplete~=username]';
+  // The first of two steps: a field for who it is, alone, and a button that goes on.
+  const whoIs = 'input[type=email], input[autocomplete~=username], input[autocomplete~=email]';
+  const goesOn = (e: Dom): boolean =>
+    /^(?:next|continue|weiter|fortfahren|suivant|continuer|siguiente|continuar)$/i.test(
+      (e.innerText || e.value || e.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim(),
+    );
+  const isFirstStep = list('button, input[type=submit], [role=button]').some((b) => {
+    if (!isSeen(b) || !goesOn(b)) return false;
+    const around = b.closest('form') ?? document.body;
+    const fields = (Array.prototype.slice.call(around?.querySelectorAll(asks) ?? []) as Dom[]).filter(isSeen);
+    return fields.length === 1 && fields[0]?.matches(whoIs) === true;
+  });
+  if (isFirstStep) return 'form';
   const inForm = buttons.some((b) => {
     const form = b.closest('form');
     return form !== null && (Array.prototype.slice.call(form.querySelectorAll(asks)) as Dom[]).some(isSeen);

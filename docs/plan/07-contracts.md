@@ -160,7 +160,8 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `unconfirmed` | `confirmed` or `failed`, by look-up or by the owner through `/actions/{id}/resolve` |
 
 An action is `confirmed` when its receipt is `submitted` (the service took it) or `read_back`; `receipt_level` keeps
-which. Anything else is `unconfirmed` and is never sent again (R-018). A connector or library retries only an operation
+which. Anything else is `unconfirmed` and is never sent again (R-018). So is an approved read that ran
+out of time, or whose tool says that what it carried may have arrived (CHANGES 647). A connector or library retries only an operation
 marked `idempotent` in section 7, and a send never is.
 
 **One intent, one send** (R-102). At `evaluate`, and again inside the dispatch transaction, code looks for other sends
@@ -1372,7 +1373,7 @@ lanes are codes that exist.
 | L54 | socket | `want` gains `at?` (a lease of that computer); `control` gains `also?` (`at`, `name`); `record_stop` | Which tab the picture shows; the run's other tabs in work, by the site's name; the end of a recording that leaves the take (R-500) |
 | L54, L89g | interface | `registerRecorder(TakeRecorder)`; `OwnerAct` (`takeId`, `n`, `origin`, `path`, `role`, `label`, `kind`, `text?`) | One recorder at most. The judge hands it each applied event of a take with `record`, never a frame, never the text of a secret field (R-385, R-500) |
 | L17 | `ComputerSource`, more | `allowed(id, scope, { at?, point?, signed })`; `target(id, at, point?)`; `shown(id, at?)`; `also(id, at?)`; `watch(id)`, all in `daemon/src/browser/computer.ts`; the first two answer with a promise | A signed scope `challenge` reaches a pinned challenge in a tab of a kept profile; what an owner's event hit: origin, path, role, label, `secret`, `otherTab` (R-500, R-501) |
-| L17 | function, tool | `ensureSite(space, origin, by: { runId })`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498). `config.namedTo` holds the bots he named it to; it counts only while he has signed no list `browser.account.<id>`, and only in runs whose root is his own message (R-531). An automation of such a bot stages that list once, as a `proposal` card |
+| L17 | function, tool | `ensureSite(space, origin, by: { runId })`; `sign_in` takes `account` or `site` | A `site` connection made by code, in the state `needs_sign_in`, only for an origin from the owner's own words or the place of a kept login (R-498). `config.namedTo` holds the bots he named it to; it counts only while he has signed no list `browser.account.<id>`, and only in runs that his own message began, in a talk without a word of a command line (R-531). An automation of such a bot stages that list once, as a `proposal` card |
 | L54 | run wait | `owner_takeover` | No end time; ended only by the control gate |
 | L54 | lease kind | `live_view` goes | Control is the gate's state, not a lease |
 | L54 | errors | `owner_in_control`; `stale_control` | A bot's act or look while the owner or nobody holds the computer; one that names an old `gen` |

@@ -4,6 +4,7 @@ import type { Clock } from '../ports.ts';
 import { PRIME_HOST } from '../web/egress/proxy.ts';
 import type { Chrome } from './chrome/chrome.ts';
 import type { SiteRule } from './classify.ts';
+import type { Guard } from './page/guard.ts';
 import { Tab } from './page/tab.ts';
 import type { Running } from './running.ts';
 import type { OpenTab, PageView, Pages } from './tabs.ts';
@@ -30,7 +31,7 @@ export class ChromePages implements Pages {
   readonly #p: ChromePagesParts;
   readonly #tabs = new Map<Page, OpenTab>();
   /** The same, by the name that Chrome has for the page: only those whose own rules stand before their addresses. */
-  readonly #ruled = new Map<string, OpenTab>();
+  readonly #ruled = new Map<string, { o: OpenTab; guard: Guard }>();
   readonly #stood = new WeakMap<Chrome, Promise<void>>();
   readonly #watched = new WeakSet<BrowserContext>();
   /** What we ourselves are opening in a context: until it is there, nobody knows whose a new page is. */
@@ -71,8 +72,9 @@ export class ChromePages implements Pages {
       siteRule: (origin) => this.#p.siteRule(o, origin),
       reopenWay: () => this.#own(page.context(), () => chrome.reopenWay(page.context())),
     });
-    const { frame } = tab.guard;
-    this.#ruled.set(frame, o);
+    const { guard } = tab;
+    const { frame } = guard;
+    this.#ruled.set(frame, { o, guard });
     page.once('close', () => this.#ruled.delete(frame));
     return tab;
   }
@@ -80,7 +82,8 @@ export class ChromePages implements Pages {
   /**
    * Before the documents of a window that a page has opened, for the library tells of it only when its first one is
    * there. Until the window has rules of its own, those of the tab that opened it hold, at every address it is led to
-   * (rule 25). What has rules already is let through here, and nothing but documents is stopped at all.
+   * (rule 25). What has rules already is judged by them here too: a request that was held here before the guard of the
+   * window began never comes to that guard. Nothing but documents is stopped at all.
    */
   #stand(chrome: Chrome): Promise<void> {
     const there = this.#stood.get(chrome);
@@ -89,9 +92,15 @@ export class ChromePages implements Pages {
       const browser = chrome.profile.browser();
       if (browser === null) throw new XinuError('tool_failed', 'the browser is gone');
       const cdp = await browser.newBrowserCDPSession();
+      /** Every window there ever was. One that is just closing is on no list of Chrome, and is still no frame. */
+      const windows = new Set<string>();
+      cdp.on('Target.targetCreated', ({ targetInfo: { targetId, type } }) => {
+        if (type === 'page') windows.add(targetId);
+      });
+      await cdp.send('Target.setDiscoverTargets', { discover: true });
       cdp.on('Fetch.requestPaused', ({ requestId, frameId, request }) => {
         const answer = async (): Promise<void> => {
-          const may = await this.#mayLoad(cdp, frameId, request.url).catch(() => false);
+          const may = await this.#mayLoad(cdp, windows, frameId, request.url).catch(() => false);
           if (may) await cdp.send('Fetch.continueRequest', { requestId });
           else await cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
         };
@@ -103,15 +112,21 @@ export class ChromePages implements Pages {
     this.#stood.set(chrome, work);
     return work;
   }
-  async #mayLoad(cdp: CDPSession, frame: string, address: string): Promise<boolean> {
-    if (this.#ruled.has(frame)) return true;
+  async #mayLoad(
+    cdp: CDPSession,
+    windows: ReadonlySet<string>,
+    frame: string,
+    address: string,
+  ): Promise<boolean> {
+    const own = this.#ruled.get(frame);
+    if (own !== undefined) return !own.guard.refuses(address);
     const url = URL.parse(address);
     if (url?.hostname === PRIME_HOST) return true;
     const { targetInfos } = await cdp.send('Target.getTargets');
     const window = targetInfos.find((t) => t.targetId === frame);
     // It is a frame inside a page, and rule 25 is about the page.
-    if (window?.type !== 'page') return true;
-    const from = this.#ruled.get(window.openerId ?? '');
+    if (window === undefined ? !windows.has(frame) : window.type !== 'page') return true;
+    const from = this.#ruled.get(window?.openerId ?? '')?.o;
     return from !== undefined && url !== null && this.#p.why(from, url) === null;
   }
 

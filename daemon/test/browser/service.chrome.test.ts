@@ -3,11 +3,14 @@ import { existsSync } from 'node:fs';
 import { availableParallelism, loadavg } from 'node:os';
 import { join } from 'node:path';
 import { after, afterEach, before, describe, test } from 'node:test';
+import type { Page } from 'playwright-core';
 import { macBrowserSystem } from '../../src/browser/chrome/system.ts';
+import { Tab } from '../../src/browser/page/tab.ts';
 import type { OpenTab } from '../../src/browser/tabs.ts';
 import { systemClock } from '../../src/clock.ts';
 import { type BrowserLab, browserLab } from '../support/browser-lab.ts';
 import { Ends, noChrome } from '../support/chrome-lab.ts';
+import { until } from '../support/engine-start.ts';
 import { page } from '../support/fixture-web.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -33,6 +36,54 @@ describe('the browser service', { skip: noChrome }, () => {
   const leases = (): number =>
     x.p.read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all()).length;
   const memory = async (): Promise<number> => (await x.browser.running.need('work')).memory();
+
+  test('popup.held: a window that is led on while its own rules come to stand does not get to a forbidden address', async (t) => {
+    const KEYS = 'blog.example.org';
+    x.p.item('thing_setting', `browser.control_site.${KEYS}`, true);
+    x.web.set(`${KEYS}/leave`, { body: page('Left', 'You have left') });
+    x.web.set('/second', { body: page('Second', 'A second window') });
+    const o = await own('work');
+    await x.browser.visit(o, `${SHOP}/`);
+    const opener = o.page?.page;
+    assert.ok(opener !== undefined);
+    const second = () => x.browser.tabs.all.find((a) => a !== o && a.page?.url.endsWith('/second') === true);
+    /** Every other tab is given back, once it is there or its window was closed for where it went. */
+    const rest = async (window: Page): Promise<void> => {
+      const others = () => x.browser.tabs.all.filter((a) => a !== o);
+      await until('the window has a tab', () => window.isClosed() || others().some((a) => a.page !== null));
+      for (const a of others()) await x.browser.drop(a);
+    };
+    const leave = `https://${KEYS}/leave`;
+
+    // In the moment in which its guard begins, a request can be held by the gate of the whole browser alone.
+    await opener.evaluate("void window.open('/second')");
+    await until('the window has rules of its own', () => second() !== undefined);
+    const view = second()?.page;
+    assert.ok(view instanceof Tab);
+    await view.guard.session?.send('Fetch.disable');
+    const lead = (url: string): Promise<string> =>
+      view.page.goto(url).then(
+        () => 'there',
+        (e: unknown) => (/ERR_BLOCKED_BY_CLIENT/.test(String(e)) ? 'refused' : String(e)),
+      );
+    assert.equal(await lead(`${SHOP}/`), 'there');
+    assert.equal(await lead(leave), 'refused');
+    await rest(view.page);
+
+    // The same moment as it comes by itself.
+    const TRIES = 30;
+    const before = x.web.hits('/second');
+    for (let n = 0; n < TRIES; n++) {
+      const opened = opener.waitForEvent('popup');
+      const on = `setTimeout(()=>{window.open('${leave}','w${n}');r()},${10 + (n % 8) * 3})`;
+      await opener.evaluate(`new Promise((r)=>{window.open('/second','w${n}');${on}})`);
+      await rest(await opened);
+    }
+    t.diagnostic(`${x.web.hits(`${KEYS}/leave`)} of ${TRIES} arrived`);
+    assert.ok(x.web.hits('/second') > before);
+    assert.equal(x.web.hits(`${KEYS}/leave`), 0);
+    x.p.item('thing_setting', `browser.control_site.${KEYS}`, null);
+  });
 
   test('computer.room: three tabs, the fourth waits in the line, and advertising is refused', async () => {
     const [a, , c] = [await own('work'), await own('work'), await own('work')];

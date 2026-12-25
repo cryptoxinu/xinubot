@@ -6812,8 +6812,14 @@ connected a site as well. Settled:
 3. An automation of a bot he named the site to asks once: a card "Use your login at <site> also in runs that begin by
    themselves" that leads to the signed list. His "no" stands until he changes the list in Settings. A run of the
    program, or of a mail, never asks and never gets in.
-4. A sentence that forbids a site connects nothing, in any talk of the space, and ends what was connected by naming.
-   Code reads it by a reviewed list in English, German, French and Spanish. What is not clear counts as "no": then the
-   bot asks him. A list that he signed is his to change, so no sentence ends that.
+4. Two questions, two answers. **Connecting:** a sentence that forbids a site connects nothing, in any talk of the
+   space, and here a doubt counts as "no": then the bot asks him. **Ending:** a login made by naming ends only at a
+   plain "no" to the site itself ("don't use X", "stay away from X", "skip X", "X: no", "log out of X"). On a doubt it
+   stays: "find me a non-stop flight on X" ends nothing. When one ends, he is told in one line in the talk where he
+   said it, with the way back. Code reads both by a reviewed list in English, German, French and Spanish. A list that
+   he signed is his to change, so no sentence ends that.
+5. "His own message" is the message that began the root run. A tap on a view is stored under his name and is not his
+   word (R-414), and a talk in which a command line had a word is not his alone (R-264): neither gets the login of a
+   site that he only named. A bot on a list that he signed keeps it.
 
 Tests: `signin.by_site`, `signin.only_own_runs`, `signin.forbidden_words` (L17).

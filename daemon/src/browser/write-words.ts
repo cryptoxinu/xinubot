@@ -84,6 +84,38 @@ const WRITE = list(`
   actualizar, subir, adjuntar, compartir, reenviar, responder, comentar, seguir, anadir, agregar, crear, anular, transferir, denunciar, bloquear, archivar, mover, renombrar, editar, activar, desactivar
   conectar, desconectar, autorizar, permitir, revocar, votar, valorar, canjear, cerrar sesion, terminar, si, salir
 `);
+/**
+ * It begins the name of what is done to somebody's own things. On a signed-in site such a button may carry the mark of a
+ * menu or of a fold, and that mark is the word of the site.
+ */
+const DOES = list(`
+  make public, make private, make visible, make primary, make admin, make default, go public, go private, go live, go offline, publish, share, share to, share with, set, set as, set to, unset, mark, mark as, mark all, flag, unflag
+  friend, unfriend, befriend, add friend, pin, unpin, hide, unhide, show to, going, not going, maybe going, interested, not interested, attend, attending, not attending, rsvp
+  love, haha, wow, sad, angry, react, celebrate, like, unlike, dislike, favorite, favourite, unfavorite, unfavourite, unstar, bookmark, clap, upvote, downvote, poke, wave, endorse, recommend
+  turn on, turn off, switch on, switch off, switch to, enable, disable, snooze, pause, restore, undo, redo, assign, unassign, reassign, unlink, pair, unpair, sync, import, promote, demote, ban, unban, kick, unblock, unmute, unarchive, unsave
+  restrict, unrestrict, lock, unlock, unwatch, notify, remind, resend, reset, wipe, revert, close account, close issue, reopen, resolve, mark done, reschedule, postpone
+  offentlich machen, auf offentlich, auf privat, privat machen, sichtbar machen, unsichtbar machen, offentlich stellen, privat stellen, veroffentlichen, freigeben, festlegen als, setzen als, als standard, als gelesen, als ungelesen, als erledigt, markieren, markiere
+  befreunden, entfreunden, freund hinzufugen, freundin hinzufugen, freundschaft beenden, anheften, anpinnen, losen, loslosen, ausblenden, verbergen, verstecken, einblenden fur, nimmt teil, teilnehmen, nicht teilnehmen, ich nehme teil, ich komme, dabei, nicht dabei
+  interessiert, nicht interessiert, gefallt mir, gefallt mir nicht, liebe, favorisieren, merken, empfehlen, einschalten, ausschalten, anschalten, abschalten, stummschalten, stumm schalten, entsperren, sperren, zuweisen, verknupfen, koppeln, zurucksetzen, wiederherstellen
+  pausieren, leeren, erinnern, beobachten, verwerfen, wechseln zu, freischalten, ruckgangig, ruckgangig machen, wieder offnen, erledigt, befordern, verbannen
+  rendre public, rendre publique, rendre prive, rendre privee, rendre visible, passer en public, passer en prive, publier, definir comme, definir par defaut, marquer comme, marquer, marquer tout, ajouter en ami, ajouter comme ami, retirer des amis, devenir ami
+  epingler, desepingler, masquer, cacher, je participe, participe, participer, ne participe pas, je ne participe pas, je viens, je ne viens pas, interesse, interessee, pas interesse, pas interessee, j aime, je n aime plus, je n aime pas, j adore, recommander, activer, desactiver
+  allumer, eteindre, attribuer, associer, dissocier, reinitialiser, restaurer, mettre en pause, mettre en sourdine, vider, rappeler, surveiller, verrouiller, deverrouiller, debloquer, rouvrir, resoudre, bannir, promouvoir
+  hacer publico, hacer publica, hacer privado, hacer privada, hacer visible, poner en publico, poner en privado, publicar, definir como, establecer como, establecer, marcar, marcar como, marcar todo, agregar a amigos, anadir a amigos, eliminar de amigos, dejar de seguir
+  fijar, desfijar, dejar de fijar, ocultar, esconder, asistire, asistir, no asistire, no asistir, voy, no voy, ire, no ire, me interesa, no me interesa, interesado, interesada, me gusta, ya no me gusta, no me gusta, me encanta, me divierte, me asombra, me entristece, me enoja, recomendar
+  encender, apagar, prender, asignar, vincular, desvincular, restablecer, restaurar, pausar, reanudar, vaciar, recordar, vigilar, silenciar, desbloquear, bloquear, reabrir, resolver, promover, expulsar
+  change to, change role, change visibility, change privacy, change status, change audience, switch account, switch plan, clear all, clear history, clear cart, mark complete, complete task, empty trash, remind me
+  sichtbarkeit andern, status andern, rolle andern, konto wechseln, papierkorb leeren, changer la visibilite, changer le statut, changer de compte, vider la corbeille, cambiar visibilidad, cambiar la visibilidad, cambiar estado, cambiar de cuenta, vaciar papelera
+`);
+/** They begin so and only fold or turn the page. */
+const FOLDS = list(`
+  hide details, hide filter, hide filters, hide menu, hide sidebar, hide navigation, hide map, hide more, hide options, hide replies, hide comments, hide results, hide description, hide all details, hide transcript, hide table of contents
+   clear all filters, reset filter, reset filters, reset search, reset view, change currency, change dates, change date, change view, change month, change year, change sort order, change sorting
+  switch to list view, switch to grid view, switch to map view, set dates, set filters, wave height, love songs
+  details ausblenden, filter ausblenden, menu ausblenden, seitenleiste ausblenden, karte ausblenden, antworten ausblenden, kommentare ausblenden, filter zurucksetzen, suche zurucksetzen, filter leeren, suche leeren, daten andern, datum andern, ansicht wechseln
+  masquer les details, masquer les filtres, masquer le menu, masquer la carte, masquer les reponses, masquer les commentaires, reinitialiser les filtres, vider la recherche, changer les dates, changer la date, changer de vue
+  ocultar detalles, ocultar filtros, ocultar menu, ocultar el menu, ocultar mapa, ocultar el mapa, ocultar respuestas, ocultar comentarios, restablecer filtros, cambiar fechas, cambiar la fecha, cambiar vista
+`);
 /** On the control of a form that only looks something up. */
 const SEARCH = list(`
   search*, find*, show results, show*, look up, lookup, view results, see results, get quotes, compare*, check availability, check prices, update results
@@ -137,6 +169,8 @@ const DOING = list(`
   bestatigen, bestaetigen, annehmen, akzeptieren, zustimmen, abmelden, abbestellen, kundigen, kuendigen, loschen, loeschen, entfernen, einladen, beitreten, folgen, senden, absenden, teilen, hinzufugen, hinzufuegen, stornieren, bezahlen, kaufen, buchen, widerrufen, ablehnen
   confirmer, accepter, valider, supprimer, annuler, desabonner, sabonner, inviter, rejoindre, suivre, envoyer, partager, ajouter, payer, refuser, resilier, deconnexion
   confirmar, aceptar, validar, eliminar, borrar, cancelar, anular, invitar, unirse, seguir, enviar, compartir, anadir, pagar, rechazar, baja, suscribir*, cerrar sesion
+  magic, magiclink, invitation*, invitacion*, einladung*, rsvp, unfriend, addfriend, befriend, acceptinvite, turn on, turn off, turnon, turnoff, switch on, switch off, start trial, start free trial, starttrial, upgrade, downgrade, promote, demote, ban, unban, kick
+  role admin, role owner, role member, role editor, set role, make admin, make owner, make public, make private, set public, set private, public on, public off, private on, private off, unarchive, archive, pin, unpin, hide, unhide, restore, assign, unassign, one click, oneclick
 `);
 /** Nothing is charged, held or due when it is cancelled. */
 const FREE = list(`
@@ -215,6 +249,15 @@ export const isSignature = (words: readonly string[]): boolean => holds(SIGN, wi
 export const isPasswordChange = (words: readonly string[]): boolean => holds(PASSWORD, words);
 export const isJoin = (words: readonly string[]): boolean => holds(JOIN, words);
 export const isWrite = (words: readonly string[]): boolean => holds(WRITE, words);
+/** One name of a control: it begins with a word of doing, or ends with a German one. A link has to be that and no more. */
+export const isDoing = (name: readonly string[], link: boolean): boolean => {
+  if (isWhole(FOLDS, name)) return false;
+  return DOES.some(
+    (p) =>
+      (at(p, name, 0) && (!link || p.length === name.length)) ||
+      (!link && p.length === 1 && /en$/.test(p[0] ?? '') && at(p, name, name.length - 1)),
+  );
+};
 export const isRefusal = (words: readonly string[]): boolean => isWhole(REFUSE, words);
 export const isMoreOfNotice = (words: readonly string[]): boolean => isWhole(NOTICE_MORE, words);
 /** "Add adult", "Weniger Kinder": a word of more or less, and what is counted, and nothing else. */
@@ -224,18 +267,63 @@ export const isStepper = (words: readonly string[]): boolean =>
   words.every((w) => STEP.has(w) || STEPPED.has(w) || FILLER.has(w));
 export const isTakingCode = (words: readonly string[]): boolean => isWhole(TAKE_CODE, words);
 
-/** Whether an address does something by being opened, as far as it can be seen: it asks for something, or says so. */
+/** What a query names that only looks: pages, sorting, filters, a search, and where somebody came from. */
+const LOOKING = words(`
+  page, p, pg, paged, pageno, pagenumber, page_number, offset, start, end, limit, size, per_page, perpage, pagesize, page_size, cursor, after, before, sort, sortby, sort_by, sort_order, sortorder, order, orderby, order_by, dir, direction, asc, desc
+  filter, filters, category, categories, cat, subcategory, tag, tags, topic, type, kind, view, tab, section, lang, language, locale, hl, gl, country, currency, theme, layout, status, state, year, month, week, day, date, from, to, since, until, period, range
+  min, max, price, price_min, price_max, min_price, max_price, color, colour, size, brand, model, condition, rating, location, city, region, area, near, radius, lat, lng, lon, zoom, origin, destination, depart, departure, return, arrival, checkin, checkout, check_in, check_out, nights
+  adults, children, infants, rooms, guests, passengers, travelers, travellers, cabin, class, stops, airline, airlines, carrier, bags, id, v, item, product, article, story, thread, post, issue, chapter, episode, season, version, variant, sku, seite, seccion, pagina
+  psc, th, qid, sr, crid, rh, rnid, dib, dib_tag, encoding
+`);
+/** What somebody looks for, and where they came from. Any words may stand there. */
+const FREE_VALUE = words(`
+  q, query, search, search_query, searchterm, s, k, keyword, keywords, term, terms, text, title, sprefix, gclid, fbclid, msclkid, cursor, dib, dib_tag, qid, crid
+`);
+/** Letters and digits mixed, as a name that a program made up. */
+const isMadeUp = (part: string): boolean => /^(?=.*\d)(?=.*[a-z])[a-z\d]{8,}$/i.test(part);
+const parts = (text: string): string[] => text.split(/[^\p{L}\p{N}]+/u).filter((x) => x !== '');
+const spaced = (text: string): string => text.replaceAll(/([a-z])([A-Z])/g, '$1 $2');
+const isWord = (w: string): boolean => /^\p{L}{3,}$/u.test(w);
+/** Four words and more are the title of something to read, unless it begins with what is done. */
+const MIN_TITLE = 4;
+
+/** Whether a query only turns a page, sorts, filters or looks something up. */
+function onlyLooks(query: URLSearchParams): boolean {
+  return [...query].every(([key, value]) => {
+    const name = key.toLowerCase().replace(/\[.*$/, '').replace(/^_/, '');
+    if (FREE_VALUE.has(name) || name.startsWith('utm_')) return true;
+    if (!LOOKING.has(name) && !['ref', 'source', 'src'].includes(name) && !/_id$/.test(name)) return false;
+    const said = plainWords(spaced(value));
+    return said !== null && !holds(DOING, said);
+  });
+}
+
+/**
+ * Whether an address does something by being opened, as far as it can be seen: it says so, it asks for something else than
+ * a page, an order or a search, or it holds a made-up name and no word that tells what is there.
+ */
 export function mayDoByOpening(url: URL): boolean {
-  const hash = url.hash.slice(1);
-  if (url.search.length > 1 || hash.includes('?') || hash.includes('=')) return true;
-  let path = `${url.pathname} ${hash}`;
+  const [inHash = '', ...more] = url.hash.slice(1).split('?');
+  const queries = [url.searchParams, new URLSearchParams(more.join('?'))];
+  if (inHash.includes('=') || !queries.every(onlyLooks)) return true;
+  let path = `${url.pathname}/${inHash}`;
   try {
     path = decodeURIComponent(path);
   } catch {
     return true; // nobody can read it
   }
-  const said = plainWords(path.replaceAll(/([a-z])([A-Z])/g, '$1 $2'));
-  return said === null || holds(DOING, said);
+  const said: string[] = [];
+  let hasMadeUp = queries.some((q) => [...q].some(([k, v]) => !FREE_VALUE.has(k) && parts(v).some(isMadeUp)));
+  for (const segment of path.split('/')) {
+    const real = parts(segment).filter((x) => !isMadeUp(x));
+    if (real.length < parts(segment).length) hasMadeUp = true;
+    const names = plainWords(spaced(real.join(' ')));
+    if (names === null) return true;
+    const isTitle = names.length >= MIN_TITLE && names.some(isWord) && !DOING.some((p) => at(p, names, 0));
+    said.push(...(isTitle ? ['title'] : names));
+  }
+  if (holds(DOING, said) || /^(?:on|off|yes|no|true|false)$/.test(said.at(-1) ?? '')) return true;
+  return hasMadeUp && !said.some(isWord);
 }
 /** It begins or ends with a word of search and is on no other list. */
 export const isSearch = (words: readonly string[]): boolean =>

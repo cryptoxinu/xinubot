@@ -179,8 +179,9 @@ export function browserTool(p: BrowserToolParts): Tool {
       return await work();
     } catch (e) {
       const isUntouched = !o.touched || (e instanceof XinuError && e.details?.['applied'] === false);
-      if (!isUntouched) throw e;
       const known = e instanceof XinuError ? e : new XinuError('tool_failed', 'the browser failed');
+      if (!isUntouched)
+        throw new XinuError(known.code, known.message, { ...known.details, applied: 'unknown' });
       return { ...plain(`${known.code}: ${known.message}`), isError: true, applied: false };
     }
   };
@@ -454,8 +455,8 @@ export function outlineLinks({ result: { content } }: ReadStep): Link[] {
   }
   const from = URL.parse(String(url))?.origin;
   if (from === undefined || from === 'null') return [];
-  const links = [...second.text.matchAll(/^ *(?:- )?link .*<(https?:\/\/[^\s<>]+)>:?.*$/gm)].map(
-    (m) => m[1] ?? '',
-  );
+  const links = [
+    ...second.text.matchAll(/^ *(?:- )?(?:link|menuitem|tab) .*<(https?:\/\/[^\s<>]+)>:?.*$/gm),
+  ].map((m) => m[1] ?? '');
   return [String(url), ...links].map((u) => ({ url: u, from }));
 }

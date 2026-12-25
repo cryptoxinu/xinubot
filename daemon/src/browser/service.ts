@@ -611,7 +611,23 @@ export class Browser implements BrowserService {
     // Almost every message is said where there is none, and then nothing is written.
     if (this.#read((r) => r.prepare(`SELECT 1 FROM accounts WHERE ${named}`).get([space])) === undefined)
       return;
-    for (const account of this.#p.store().tx((t) => endForbidden(t, space))) this.sites.signedOut(account);
+    const ended = this.#p.store().tx((t) => {
+      const all = endForbidden(t, space);
+      // They are told where they said it, which is where they wrote last.
+      const last = t
+        .prepare(
+          `SELECT m.thread_id FROM messages m JOIN threads t ON t.id = m.thread_id
+           WHERE t.space = ? AND m.role = 'owner' AND m.source = 'owner' ORDER BY m.id DESC LIMIT 1`,
+        )
+        .get([space]);
+      for (const { label } of all.filter((e) => e.wasSignedIn && last !== undefined))
+        t.putMessage({
+          ...{ threadId: String(last?.['thread_id']), role: 'system', source: 'system', origin: 'system' },
+          blocks: [{ type: 'text', text: loginEnded(label) }],
+        });
+      return all;
+    });
+    for (const { account } of ended) this.sites.signedOut(account);
   }
   #follow(runId: string, state: string, needs: string | undefined): void {
     try {
@@ -807,6 +823,10 @@ interface InTab {
   asOwner?: boolean;
   signal?: AbortSignal;
 }
+
+/** One line, with the way back. */
+const loginEnded = (site: string): string =>
+  `You said no to ${site}, so your login there is no longer used. To take it back, write “Use ${site}” and sign in once.`;
 
 function notOwnersAlone(now: Judged): void {
   if (['order', 'sign', 'password_change'].includes(now.class))

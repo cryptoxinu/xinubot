@@ -208,12 +208,15 @@ tab's lease id. Every change emits `lease.changed`.
 ### Reading and acting
 17. A snapshot is an accessibility outline of at most 4,000 tokens: interactive elements, headings and visible text
     first. Over that it says `truncated`, and `offset` or `scope` reads on. Values of password, one-time-code and card
-    fields are never included, only "filled" or "empty". Its links go into L16's `AddressRecord` as `page_link`.
+    fields are never included, only "filled" or "empty": what a field is goes by its type, its own names and its labels.
+    The number of a customer, a contract or a discount is no secret. A part of the page that is closed to every reader is
+    told, and is left out of pictures in an account tab, and elsewhere when it holds a field. Its links go into L16's `AddressRecord` as `page_link`.
 18. A reference is valid only with its own `snapshotId`, for the tab's newest snapshot and the same document. Otherwise
     `act` returns `stale_reference` and does nothing. The element must be visible, enabled and not covered. Code waits
     for that first, with the pointer over it and nothing pressed. What ends there was given nothing and says so.
 19. An action waits at most 15 seconds, a navigation 30. `unverified` is an honest answer. A page that gives no answer
-    after it was pressed may have taken it: the action is `unconfirmed`, never `failed`.
+    after it was pressed may have taken it: the action is `unconfirmed`, never `failed`. The same holds for an approved
+    text that was typed, and for every approved read that ran out of time.
 20. **Classes.** `classify` is a pure function. First match wins. `write` and `unclassified` are external effects.
 
     | # | Case | Class |
@@ -227,10 +230,15 @@ tab's lease id. Every change emits `lease.changed`.
     | 6a | In an account tab: a tick, a radio button, an entry of a list or a `select`, outside a search form | write: many a site saves it at once |
     | 6b | In a notice about cookies, or a dialog over a public page: refusing, closing, or showing the choices ("Manage options") | read. To accept asks |
     | 6c | "Add adult", "Fewer rooms" and the like, by a reviewed list, where nothing else is in the name and nothing is sent; "Apply" beside a code in a form that only searches | read |
-    | 7 | An `https` link, a menu, a tab, paging, or submitting a GET search field | read. In an account tab a link with a query, or a word of doing in its path or after `#` (accept, unsubscribe, delete), is judged as `open` judges its address (S3), and asks unless the owner gave it |
+    | 6d | In an account tab: a name that begins with a word of doing (make public, unfriend, pin, hide, going, turn off), by a reviewed list in four languages | write, whatever mark of a menu, a fold, a tab or a calendar the control carries |
+    | 7 | An `https` link, also one that is an entry of a menu or a tab, a menu, a tab, paging, or submitting a GET search field | read. In an account tab a link that may do something by being opened is judged as `open` judges its address (S3), and asks unless the owner gave it: a word of doing in its path or after `#` (accept, unsubscribe, delete), a query that names something else than a page, an order, a filter or a search, or a made-up name of eight letters and digits with no word that says what is there |
         | 7a | **A planned search** (R-378, point 2). Pressing a control or Enter in a form that holds typed text, when all four hold: `allTypedPlanned` is true; the control's name is on the reviewed list of search words and on no write or order list; `actionOrigin` is the page's own origin; and every document and frame of the form was read and none holds a card or payment field | read |
     | 8 | Submitting any other form, or pressing a control or Enter in a form that holds typed text | write |
     | 9 | Anything else | unclassified: asks, and no grant covers it (step 7 (d)) |
+
+    **Accepted risk** (audit, S-4). A site can put the mark of a menu, a fold, a tab, a day or a page on anything. In an
+    account tab a neutral name with such a mark ("Details", "Friends", "Everyone", a day, "Next") and a plain link with a
+    script behind it are pressed without a question, though they could act. Without that the bot could open no menu.
 
 21. **Typed text is outward text.** `type` and `select` give L06 the text and the page's origin as a disclosure: it asks
     when both flags are set and names what goes where, is allowed and logged when the context is only `private`, and
@@ -247,7 +255,8 @@ tab's lease id. Every change emits `lease.changed`.
 25. Control sites (private-network console, repository settings, developer and provider consoles, Apple Account, owner
     additions) are a hard block on every top-level address change, even under owner control. A hit blanks it. A window
     that a page opens has no rules of its own at first: until then every document it asks for, each redirect too, is
-    held and judged by the rules of the tab that opened it. One that no known tab opened loads nothing.
+    held and judged by the rules of the tab that opened it. One that no known tab opened loads nothing. Once the window
+    has rules, the gate of the whole browser judges by them too, so no request falls between the two.
 26. Page dialogs are dismissed and reported. Certificate errors, permission prompts and HTTP sign-in boxes are refused.
 27. **Files.** Downloads go to `quarantine/<run>/`: 100 MB a file, 500 MB a run, documents, images, text, data and
     archives only. Programs, scripts and disk images are refused. Nothing is opened or unpacked. Code copies a checked
@@ -262,7 +271,7 @@ tab's lease id. Every change emits `lease.changed`.
 | 29 | After each navigation and action code looks for a visible challenge: known challenge frames, their response headers, or a wall page (403, 429 or 503 with challenge text). Invisible checks do not count. It is a `wall` when it stands in front of the page, and `embedded` when it is a frame inside a page that also holds a form with other fields (R-176). |
 | 30 | On detection of a wall the lease is pinned, the run waits with `needs: challenge`, and one `challenge` card and push are created. No agent input is ever sent to that page. An embedded challenge pins nothing and makes no card at detection: the rest of the page takes input as before, and an act whose target is in the challenge's frame, or is the challenge's own control, is refused with `challenge` and sends nothing. The card comes when the unsolved challenge stands before the next act: at the press of that form's submitting control, or at the last step of L46 through `showChallenge`, with the live view cut to the frame, where the owner's input reaches that frame and nothing else, after Face ID on a signed-in tab. Once the page shows it solved, the owner's control of the tab ends at once, without waiting for its 15 minutes, and the caller takes a new snapshot before any act. If the owner's device is lost meanwhile, the session ends and nothing is pressed. On `done`, or when the signals go after owner input, code checks again: gone means unpin and resume with a fresh snapshot; if not, the card stays. |
 | 31 | `give_up` or the end of the 24 hours ends the lease. The call returns `challenge`, not retryable, and the bot reports what it could not read. After three challenges in a run that site is not opened again. |
-| 32 | **Tier 0.** The identity check of rule 40 comes first: the right account gives `already_signed_in`. Otherwise the run waits with `needs: sign_in` and the connection's one `sign_in` card. The owner signs in by hand, in the live view or in the window at the Mac ("done at the Mac"), under the hold `owner_sign_in`. Code then runs the check again, claims the identity through L36a, and resumes. A page without a password field proves nothing. Where a site shows no name (a site connected by naming it, until L54 lets him point at his name), "Done" does not count while the page has a field for a password or a code, or a form that signs in, and his word stands until the site asks for a password again. Expiry gives `expired`, and the row stays `needs_sign_in`. |
+| 32 | **Tier 0.** The identity check of rule 40 comes first: the right account gives `already_signed_in`. Otherwise the run waits with `needs: sign_in` and the connection's one `sign_in` card. The owner signs in by hand, in the live view or in the window at the Mac ("done at the Mac"), under the hold `owner_sign_in`. Code then runs the check again, claims the identity through L36a, and resumes. A page without a password field proves nothing. Where a site shows no name (a site connected by naming it, until L54 lets him point at his name), "Done" does not count while the page has a field for a password or a code, a form that signs in or its first step, or a link to one that is still there when the site is opened anew, and his word stands until the site asks for a password again. Expiry gives `expired`, and the row stays `needs_sign_in`. |
 | 33 | `hold` stops screenshots, snapshots, page text and network logging of that tab for every caller; `fill` stops its live view as well. A holder that fails closes the tab. |
 
 ### Live view

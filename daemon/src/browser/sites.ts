@@ -4,6 +4,7 @@ import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
+import { isFromCli } from '../policy/steps.ts';
 import type { Clock } from '../ports.ts';
 import type { Store } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
@@ -148,9 +149,7 @@ export class Sites {
     if (may !== 'yes')
       throw new XinuError(
         'policy_blocked',
-        may === 'ask'
-          ? 'the owner has not said yet whether a run that begins by itself may use their login there'
-          : 'this bot may not use the signed-in site; the owner can allow it in Settings',
+        WHY_NOT[may],
         ...(may === 'ask' ? [{ reason: 'needs_list' }] : []),
       );
     const site = siteOf(row);
@@ -298,11 +297,17 @@ export class Sites {
   }
 }
 
+const WHY_NOT = {
+  ask: 'the owner has not said yet whether a run that begins by itself may use their login there',
+  cli: 'a command line had a word in this chat, so the owner’s login is not used in it: they can ask in a new chat, or put this bot on the list of the site in Settings',
+  no: 'this bot may not use the signed-in site; the owner can allow it in Settings',
+} as const;
+
 /** The page that the owner left still wants somebody to sign in, and so does the site when it is opened anew. */
 async function isAsking(site: Site, page: PageView): Promise<boolean> {
-  if ((await page.asksToSignIn()) !== 'form') return false;
+  if ((await page.asksToSignIn()) === null) return false;
   await page.open(site.signInUrl);
-  return (await page.asksToSignIn()) === 'form';
+  return (await page.asksToSignIn()) !== null;
 }
 
 /** The owner's own list of who may use a connection. One whose signature no longer holds lets nobody. Null: none. */
@@ -322,18 +327,32 @@ export function namedTo(r: Reader, account: string): string[] {
  * use it, in what their own message began: they signed in there for that (R-498, R-531). `ask`: it is that bot, in an
  * automation, for which only a signed list is enough.
  */
-function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' {
-  const { bot, rootId } = readRun(r, runId);
+function mayUse(r: Reader, account: string, runId: string): 'yes' | 'no' | 'ask' | 'cli' {
+  const run = readRun(r, runId);
+  const { bot, rootId } = run;
   const list = listOf(r, account);
   if (list !== null) return list.includes(bot) ? 'yes' : 'no';
   if (!namedTo(r, account).includes(bot)) return 'no';
   const root = readRun(r, rootId);
-  if (isFromOwner(root)) return 'yes';
-  return root.automation === undefined ? 'no' : 'ask';
+  if (root.automation !== undefined) return 'ask';
+  if (!isBegunByOwner(r, root)) return 'no';
+  return isFromCli(r, run) ? 'cli' : 'yes';
 }
 
-/** Whether the owner's own message began it, and not a time, a mail or the program. */
-export const isFromOwner = (root: Run): boolean => root.source === 'owner' && root.automation === undefined;
+/**
+ * Whether the owner's own words began it, and not a time, a mail, the program or a tap on a view, whose words are those
+ * of a program (R-414). Every run that a device asks for has the owner as its source, so the message itself is looked at.
+ */
+function isBegunByOwner(r: Reader, root: Run): boolean {
+  if (root.source !== 'owner' || root.automation !== undefined) return false;
+  const first = r
+    .prepare("SELECT source FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY id LIMIT 1")
+    .get([root.id]);
+  return first?.['source'] === 'owner';
+}
+/** The same, and no command line had a word in it (R-264). */
+export const isFromOwner = (r: Reader, run: Run): boolean =>
+  isBegunByOwner(r, readRun(r, run.rootId)) && !isFromCli(r, run);
 
 function siteOf(row: Record<string, unknown>): Site {
   const config = record(JSON.parse(text(row['config']) || '{}'));
