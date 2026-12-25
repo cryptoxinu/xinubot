@@ -11,22 +11,29 @@ public struct Identity: Codable, Sendable, Equatable {
   public var daemonPub: String
   public var deviceId: DeviceId
   public var epoch: Int
+  /// The public half of the key that Xinu Host signs with, from the QR code. Without it this device wraps the key of the
+  /// vault for nobody else (R-314).
+  public var hostSignPub: String?
   /// The keys of this device id. They name the pairing too.
   public let keys: KeyRef
   /// The last audit entry this device saw (lane L09b compares it).
   public var auditN: Int?
   public var auditHash: String?
 
-  public init(place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef) {
+  public init(
+    place: HostPlace, daemonPub: String, deviceId: DeviceId, epoch: Int, keys: KeyRef,
+    hostSignPub: String? = nil
+  ) {
     self.place = place
     self.daemonPub = daemonPub
     self.deviceId = deviceId
     self.epoch = epoch
     self.keys = keys
+    self.hostSignPub = hostSignPub
   }
 
   private enum CodingKeys: String, CodingKey {
-    case place, daemonPub, deviceId, epoch, keys, auditN, auditHash
+    case place, daemonPub, deviceId, epoch, hostSignPub, keys, auditN, auditHash
   }
   private enum OldKeys: String, CodingKey { case host }
 
@@ -42,6 +49,7 @@ public struct Identity: Codable, Sendable, Equatable {
     daemonPub = try values.decode(String.self, forKey: .daemonPub)
     deviceId = try values.decode(DeviceId.self, forKey: .deviceId)
     epoch = try values.decode(Int.self, forKey: .epoch)
+    hostSignPub = try values.decodeIfPresent(String.self, forKey: .hostSignPub)
     keys = try values.decode(KeyRef.self, forKey: .keys)
     auditN = try values.decodeIfPresent(Int.self, forKey: .auditN)
     auditHash = try values.decodeIfPresent(String.self, forKey: .auditHash)

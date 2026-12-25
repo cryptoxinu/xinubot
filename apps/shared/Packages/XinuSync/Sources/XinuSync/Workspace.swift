@@ -55,6 +55,8 @@ public final class Workspace {
   @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
+  /// The key of Xinu Host from the QR code, under which it says whom the vault may be closed for.
+  @ObservationIgnored let hostSignPub: String?
   @ObservationIgnored private let links: any LinkOpener
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private var watching: [Task<Void, Never>] = []
@@ -72,6 +74,7 @@ public final class Workspace {
     self.setsUpVault = setsUpVault
     vault = platform.keys
     keys = identity.keys
+    hostSignPub = identity.hostSignPub
     links = platform.links
     notices = platform.notifier
     self.clock = clock
@@ -277,14 +280,14 @@ public final class Workspace {
     guard let approval else { throw WorkspaceError.cannotApprove }
     let epoch = try await store.link().epoch
     return ApprovalGate(
-      signer: approval, deviceId: deviceId, epoch: epoch, rider: try? rider(epoch), now: now)
+      signer: approval, deviceId: deviceId, epoch: epoch, rider: try? await rider(epoch), now: now)
   }
 
   /// The first signature after the pairing also sets up the vault, so that the owner is asked once.
-  private func rider(_ epoch: Int) throws -> ApprovalGate.Rider? {
+  private func rider(_ epoch: Int) async throws -> ApprovalGate.Rider? {
     guard setsUpVault, link.isLive, secrets.content.isRead, !secrets.content.isSetUp
     else { return nil }
-    let body = try fill(setUp(OwnerKey()), epoch: epoch)
+    let body = try fill(await setUp(OwnerKey()), epoch: epoch)
     return ApprovalGate.Rider(body, words: "This also sets up your vault.") {
       [weak self] signed in
       Task { @MainActor [weak self] in try? await self?.sendSetUp(signed) }
@@ -319,13 +322,27 @@ public final class Workspace {
 
   // MARK: The vault
 
-  /// The private half goes with the wrap alone. It is in memory for as long as the caller holds the key.
-  private func setUp(_ owner: OwnerKey) throws -> OwnerBody {
-    let pub = try vault.vaultKey(keys)
+  /// The private half goes with the wraps alone: for this device, and for the recovery key when the Mac has one. It is in
+  /// memory for as long as the caller holds the key.
+  private func setUp(_ owner: OwnerKey) async throws -> OwnerBody {
+    var wraps = [try owner.letIn(deviceId, try vaultPub())]
+    if let paper = try? await secrets.heard().said.recoveryPub {
+      wraps.append(try owner.letIn(VaultDesk.paperName, paper))
+    }
     return .vaultSetup(
       OwnerVaultSetup(
-        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: owner.pub,
-        wraps: [try owner.letIn(deviceId, pub)]))
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: owner.pub, wraps: wraps))
+  }
+  /// What the owner's key is wrapped for on this device.
+  func vaultPub() throws -> String { try vault.vaultKey(keys) }
+
+  /// This device wants to be let into the vault. Its device key says so, without a face.
+  func question(_ vaultPub: String) async throws -> VaultWord {
+    let ask = VaultAsk(
+      deviceId: deviceId, vaultPub: vaultPub, epoch: try await store.link().epoch)
+    let body = try canonicalJson(ask)
+    return VaultWord(
+      body: body, signature: try vault.signers(keys).device.sign(Data(body.utf8)))
   }
 
   private func sendSetUp(_ signed: OwnerSigned) async throws {
@@ -339,7 +356,7 @@ public final class Workspace {
     guard setsUpVault else { throw VaultProblem.notYet }
     guard link.isLive, secrets.content.isRead else { throw VaultProblem.needsLink }
     let owner = OwnerKey()
-    let body = try setUp(owner)
+    let body = try await setUp(owner)
     let gesture = try await gesture(.openAndSign, reason: reason)
     try await sendSetUp(sign(body, with: gesture))
     return (owner, gesture)
@@ -448,7 +465,7 @@ public final class Workspace {
     return filled
   }
 
-  private static func route(of body: OwnerBody) throws -> (path: String, body: JSONObject) {
+  static func route(of body: OwnerBody) throws -> (path: String, body: JSONObject) {
     switch body {
     case .policy, .folder: ("POST /policy/confirm", [:])
     case .limit: ("POST /limits/raise", [:])
@@ -467,8 +484,7 @@ public final class Workspace {
     case .vaultSetup: ("POST /vault/setup", [:])
     case .vaultChoice(let choice): ("POST /vault/items/\(choice.item)/choice", [:])
     case .vaultDevice: ("POST /vault/device", [:])
-    // Lane L81b makes a new key for the vault.
-    case .vaultRekey: throw GateError.notOffered
+    case .vaultRekey: ("POST /vault/rekey", [:])
     // Lane L35a sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
     // It is published beside the release and goes to no route. Lane L33 builds that step.

@@ -103,7 +103,7 @@ struct Device {
     identities = MemoryIdentityStore(
       Identity(
         place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: id, epoch: 1,
-        keys: keys))
+        keys: keys, hostSignPub: daemon.hostSignPub))
     self.daemon = daemon
     self.mirror = mirror
     self.clock = clock

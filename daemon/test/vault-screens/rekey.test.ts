@@ -235,3 +235,14 @@ describe('the started daemon', { concurrency: 2 }, () => {
       assert.deepEqual(rowsOf(x.data, "SELECT value FROM meta WHERE key = 'vault_rekey'"), []);
     });
 });
+
+test('rekey.digest: the text over the new locks is the one that the device writes', () => {
+  // The same example stands in VaultKeysTests.swift.
+  const lock = (item: string, version: number) => ({
+    item,
+    version,
+    owner: { key: `k${version}`, encapsulated: `e_${item}`, sealed: `s-${version}` },
+  });
+  const digest = sha256Hex(locksText([lock('itm_a', 1), lock('itm_b', 12)]));
+  assert.equal(digest, '6829e08415e361d6466d5940337f89d85a29f230a9d8c1149f981078276ca562');
+});

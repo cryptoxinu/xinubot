@@ -23,6 +23,8 @@
     public nonisolated let host: String
     public nonisolated let code: String
     public nonisolated let publicKey: String
+    /// The public half that Xinu Host signs with. It stands in the QR code.
+    public nonisolated let hostSignPub: String
     private let pair: P256.Signing.PrivateKey
     private let now: @Sendable () -> Date
 
@@ -131,6 +133,7 @@
       self.host = host
       pair = P256.Signing.PrivateKey()
       publicKey = base64url(pair.publicKey.x963Representation)
+      hostSignPub = base64url(room.signer.publicKey.x963Representation)
       code = Wire.nonce()
       self.now = now
     }
@@ -417,9 +420,8 @@
     ) async throws -> Data {
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))
-      let number = { (name: String) in
-        query?.queryItems?.first { $0.name == name }?.value.flatMap(Int.init)
-      }
+      let asked = { (name: String) in query?.queryItems?.first { $0.name == name }?.value }
+      let number = { (name: String) in asked(name).flatMap(Int.init) }
       let words = parts[0].split(separator: "/").map(String.init)
       switch (method, words.first ?? "", words.count) {
       case ("POST", "pair", _): return try complete(body)
@@ -466,7 +468,7 @@
         let sha = sha256Hex(body)
         blobs[sha] = body
         return try json(BlobAnswer(sha256: sha, size: body.count))
-      case ("GET", "vault", _): return try json(vault(words, device))
+      case ("GET", "vault", _): return try json(vault(words, asked, device))
       default: return try once(words, body, device)
       }
     }
@@ -572,13 +574,29 @@
           throw refusal(.approvalMismatch)
         }
         try room.setUp(signed)
+      case ("vault", "ask"):
+        return try json(room.ask(read(VaultAskRequest.self, body).ask, device))
+      case ("vault", "device"):
+        guard case .vaultDevice(let signed) = try owner(fields, [.vaultDevice], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        try room.letIn(signed, by: device)
+      case ("vault", "locks"): try room.stage(read(VaultLocksRequest.self, body).locks)
+      case ("vault", "rekey"):
+        guard case .vaultRekey(let signed) = try owner(fields, [.vaultRekey], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        try room.rekey(signed)
+      case ("vault", "put-back"):
+        try room.putBack(words[2], read(VaultPutBackRequest.self, body).words)
+        append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
       case ("vault", "choice"):
         if fields["authority"] == nil {
           try room.choose(words[2], read(VaultChoiceRequest.self, body))
         } else if case .vaultChoice(let signed) = try owner(fields, [.vaultChoice], device) {
           try room.choose(words[2], signed)
         }
-        return try json(vault(["vault", "items", words[2]], device))
+        return try json(vault(["vault", "items", words[2]], { _ in nil }, device))
       case ("vault", "forget"):
         room.kept.remove(at: try room.index(words[2]))
         room.ways[words[2]] = nil

@@ -30,7 +30,7 @@ const CLI: RouteId[] = [
 const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
   // Reading, but only a device with a key of its own opens it.
-  if (id === 'GET /vault/items/{id}/envelope') return kind !== 'cli';
+  if (/^GET \/vault\/(keys|locks|items\/\{id\}\/(envelope|words))$/.test(id)) return kind !== 'cli';
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
 };
 
@@ -90,7 +90,7 @@ test('permissions.table: a command line answers questions and notices only, and 
 
 /** What they do with a right signature has tests of its own: `gateway/pairing` and `vault-screens`. */
 const TESTED: readonly RouteId[] = [
-  ...(['POST /devices/enrol', 'POST /vault/setup', 'POST /vault/device'] as const),
+  ...(['POST /devices/enrol', 'POST /vault/setup', 'POST /vault/device', 'POST /vault/rekey'] as const),
   'POST /vault/items/{id}/choice',
 ];
 
@@ -113,7 +113,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 13);
+  assert.equal(own.length, 14);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -170,8 +170,9 @@ const SIGNED: Record<string, JsonObject> = {
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   vault_setup: { ownerPub: 'x', wraps: [] },
-  vault_choice: { item: 'itm_1', version: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
-  vault_device: { forDevice: 'dev_1', vaultPub: 'x', wrap: 'x' },
+  vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
+  vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
+  vault_rekey: { ownerPub: 'x', wraps: [], items: 0, former: 'x', digest: 'x' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

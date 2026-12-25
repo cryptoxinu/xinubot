@@ -122,6 +122,10 @@ public final class Store: Sendable {
           INSERT INTO vault_state (id) VALUES (1);
           """)
     }
+    migrator.registerMigration("4") { db in
+      // What the list said beside the items: who asks, and what the Mac holds.
+      try db.execute(sql: "ALTER TABLE vault_state ADD COLUMN said TEXT")
+    }
     return migrator
   }
 }

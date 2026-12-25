@@ -25,6 +25,7 @@ public struct OwnerKey: VaultKeyHolder, Sendable {
   }
 
   public var pub: String { base64url(key.publicKey.x963Representation) }
+  var publicKey: P256.KeyAgreement.PublicKey { key.publicKey }
 
   /// For one device: `<encapsulated>.<sealed>`.
   public func wrapped(for devicePub: String) throws -> String {
@@ -58,6 +59,11 @@ public struct OwnerKey: VaultKeyHolder, Sendable {
   /// The fields of an item.
   public func open(_ e: VaultEnvelope) throws -> [VaultFieldBytes] {
     try VaultBox.open(e, try itemKey(e))
+  }
+
+  /// What the owner had written, sealed under the key of the item.
+  public func openSaid(_ said: String, of e: VaultEnvelope) throws -> [SecretBytes] {
+    try VaultBox.openSaid(said, try itemKey(e), VaultBox.header(e))
   }
 
   /// The key of this version for the Mac, which goes into a signed "Always".

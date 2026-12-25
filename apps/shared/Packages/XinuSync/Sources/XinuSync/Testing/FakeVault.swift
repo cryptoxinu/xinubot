@@ -1,6 +1,7 @@
 #if DEBUG
   import CryptoKit
   import Foundation
+  import XinuPlatform
   import XinuProtocol
   import XinuSigning
   import XinuVaultBox
@@ -31,13 +32,24 @@
     let host = P256.KeyAgreement.PrivateKey()
     var hostPub: String { base64url(host.publicKey.x963Representation) }
 
-    private struct Host: VaultKeyHolder {
-      let key: P256.KeyAgreement.PrivateKey
-      func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient {
-        try HPKE.Recipient(
-          privateKey: key, ciphersuite: VaultBox.suite, info: info, encapsulatedKey: encapsulated)
-      }
-    }
+    /// The key that Xinu Host signs with.
+    var signer = P256.Signing.PrivateKey()
+    /// Somebody hands out an earlier word of Xinu Host.
+    var replayed: VaultWord?
+    /// The owner's key as Xinu Host has it. A new Mac has none.
+    var hostOwner: String?
+    /// The recovery key of the Mac.
+    var paper: P256.KeyAgreement.PrivateKey?
+    var asks: [DeviceId: String] = [:]
+    var wereAlways: [ItemId] = []
+    /// New locks that wait for a new key.
+    var waiting: [ItemId: VaultWrap] = [:]
+    /// Somebody puts something in, just before the locks are handed in.
+    var disturb = 0
+    /// The ten minutes of "Put back" are over.
+    var isLate = false
+    var words: [ItemId: [String]] = [:]
+    var putBack: [ItemId: [String]] = [:]
 
     mutating func seal(_ index: Int) throws {
       guard let ownerPub, let point = bytes(ofBase64url: ownerPub) else { return }
@@ -63,10 +75,120 @@
     }
 
     mutating func setUp(_ signed: OwnerVaultSetup) throws {
+      if ownerPub == signed.ownerPub {
+        hostOwner = ownerPub
+        return
+      }
       guard ownerPub == nil else { throw Refusal(.conflict) }
-      ownerPub = signed.ownerPub
+      (ownerPub, hostOwner) = (signed.ownerPub, signed.ownerPub)
       for wrap in signed.wraps { wraps[wrap.deviceId] = wrap }
       for index in kept.indices { try seal(index) }
+    }
+
+    // MARK: Who opens it
+
+    /// The word of Xinu Host, signed as the real one signs it.
+    func said(_ nonce: String) throws -> VaultWord {
+      guard !hostIsSilent else { throw Refusal(.vaultUnavailable) }
+      let body = try canonicalJson(
+        VaultSaid(
+          nonce: nonce, hostPub: hostPub, ownerPub: hostOwner,
+          recoveryPub: paper.map { base64url($0.publicKey.x963Representation) },
+          devices: asks.sorted { $0.key < $1.key }
+            .map { VaultAsker(deviceId: $0.key, vaultPub: $0.value) }))
+      let signature = try signer.signature(for: Data(body.utf8)).rawRepresentation
+      return VaultWord(body: body, signature: base64url(signature))
+    }
+    func keys(_ nonce: String, _ device: DeviceId) throws -> VaultKeysAnswer {
+      let own = wraps[device]
+      return VaultKeysAnswer(
+        said: try replayed ?? said(nonce), ownerPub: own == nil ? nil : ownerPub,
+        ownerWrap: own?.wrap,
+        holders: wraps.values.sorted { $0.deviceId < $1.deviceId }
+          .map { VaultHolder(recipient: $0.deviceId, vaultPub: $0.vaultPub, proof: $0.proof) })
+    }
+
+    mutating func ask(_ word: VaultWord, _ device: DeviceId) throws -> VaultAskAnswer {
+      let ask = try parseCanonical(word.body, as: VaultAsk.self, whole: true)
+      guard ask.deviceId == device else { throw Refusal(.invalidArgument) }
+      if wraps[device]?.vaultPub == ask.vaultPub { return VaultAskAnswer(opens: true) }
+      (wraps[device], asks[device]) = (nil, ask.vaultPub)
+      return VaultAskAnswer(opens: false)
+    }
+    mutating func letIn(_ signed: OwnerVaultDevice, by device: DeviceId) throws {
+      guard wraps[device] != nil else { throw Refusal(.needsDevice) }
+      guard signed.ownerPub == ownerPub else { throw Refusal(.conflict) }
+      wraps[signed.forDevice] = OwnerKeyWrap(
+        deviceId: signed.forDevice, vaultPub: signed.vaultPub, wrap: signed.wrap,
+        proof: signed.proof)
+      asks[signed.forDevice] = nil
+    }
+
+    var locks: [VaultLock] {
+      kept.compactMap(\.envelope).sorted { $0.item < $1.item }.compactMap { e in
+        e.owner.map {
+          VaultLock(
+            installation: e.installation, item: e.item, version: e.version, space: e.space,
+            kind: e.kind, title: e.title, fields: e.fields, owner: $0)
+        }
+      }
+    }
+    mutating func stage(_ new: [VaultNewLock]) throws {
+      for lock in new {
+        guard kept[try index(lock.item)].envelope?.owner?.sealed == lock.from else {
+          throw Refusal(.conflict)
+        }
+        waiting[lock.item] = lock.owner
+      }
+    }
+    mutating func rekey(_ signed: OwnerVaultRekey) throws {
+      if disturb > 0 {
+        disturb -= 1
+        try seal(0)
+        waiting = [:]
+      }
+      let new = locks.compactMap { lock in
+        waiting[lock.item].map {
+          VaultNewLock(item: lock.item, version: lock.version, from: "", owner: $0)
+        }
+      }
+      let isBegin = wraps.isEmpty
+      guard isBegin || new.count == locks.count, signed.items == new.count,
+        signed.digest == VaultNewLock.digest(new)
+      else { throw Refusal(.conflict) }
+      for lock in new { kept[try index(lock.item)].envelope?.owner = lock.owner }
+      waiting = [:]
+      (ownerPub, hostOwner) = (signed.ownerPub, signed.ownerPub)
+      wraps = Dictionary(uniqueKeysWithValues: signed.wraps.map { ($0.deviceId, $0) })
+      asks = asks.filter { wraps[$0.key] == nil }
+    }
+
+    /// The same set on another Mac: nothing is on "Always", and Xinu Host has other keys and no key of the owner.
+    mutating func restore() {
+      wereAlways = kept.map(\.item).filter { $0.choice == .always }.map(\.id)
+      for index in kept.indices where kept[index].item.choice == .always {
+        kept[index].item.choice = .ask
+      }
+      (ways, hostOwner, asks) = ([:], nil, [:])
+    }
+
+    // MARK: Put back
+
+    func words(of item: ItemId, for device: DeviceId) throws -> VaultWordsAnswer {
+      let index = try index(item)
+      let open = try sealed(item, for: device)
+      guard let key = kept[index].key else { throw Refusal(.vaultUnavailable) }
+      return VaultWordsAnswer(
+        open: open,
+        said: try VaultBox.sealSaid(
+          (words[item] ?? []).map { SecretBytes(copying: $0.utf8) }, key,
+          VaultBox.header(open.envelope)))
+    }
+    mutating func putBack(_ item: ItemId, _ given: [String]?) throws {
+      guard let given = given ?? (isLate ? nil : words[item]) else { throw Refusal(.needsDevice) }
+      guard given.count == words[item]?.count else { throw Refusal(.invalidArgument) }
+      putBack[item] = given
+      kept.remove(at: try index(item))
     }
 
     func index(_ item: ItemId) throws -> Int {
@@ -96,7 +218,7 @@
         guard let text = signed.hostWrap, let envelope = kept[index].envelope,
           let key = kept[index].key,
           let found = try? VaultBox.unwrap(
-            VaultWrap(text, for: hostPub), with: Host(key: host), VaultBox.header(envelope)),
+            VaultWrap(text, for: hostPub), with: host, VaultBox.header(envelope)),
           found == key
         else { throw Refusal(.approvalMismatch) }
         ways[id] = found
@@ -107,6 +229,7 @@
       kept[index].item.limit = signed.limit
       kept[index].item.count = signed.count
       kept[index].item.closing = nil
+      wereAlways.removeAll { $0 == id }
       if signed.choice == .always {
         kept[index].item.lastSigned = VaultSignedScope(
           places: signed.places, everyBot: signed.everyBot, bots: signed.bots)
@@ -172,6 +295,22 @@
           wraps: [try owner.letIn(device, vaultPub)]))
     }
 
+    /// The Mac has a recovery key from now on.
+    public func makePaper() { room.paper = P256.KeyAgreement.PrivateKey() }
+    /// Whether the recovery key opens what the vault holds.
+    public func opensWithPaper() throws -> Bool {
+      guard let paper = room.paper, let pub = room.ownerPub,
+        let wrap = room.wraps[VaultDesk.paperName]?.wrap
+      else { return false }
+      let owner = try OwnerKey(wrap, for: pub, with: paper)
+      for e in room.kept.compactMap(\.envelope) { _ = try owner.open(e) }
+      return true
+    }
+    /// The backup comes back on another Mac.
+    public func restoreVault() { room.restore() }
+    public var vaultHolders: [String] { room.wraps.keys.sorted() }
+    public var vaultOwner: String? { room.ownerPub }
+
     /// The next signature of a device is its first.
     public func beginWithNewVault() { room.isNew = true }
 
@@ -194,17 +333,44 @@
     }
 
     /// `GET /vault/…`
-    func vault(_ words: [String], _ device: DeviceId) throws -> any Encodable {
+    func vault(_ words: [String], _ query: (String) -> String?, _ device: DeviceId) throws
+      -> any Encodable
+    {
       switch (words.count, words.last) {
-      case (2, "items"):
-        return VaultItemsAnswer(
-          items: room.kept.map(\.item), setUp: room.ownerPub != nil || !room.isNew,
-          opens: room.wraps[device] != nil)
+      case (2, "items"): return list(for: device)
+      case (2, "keys"): return try room.keys(query("nonce") ?? "", device)
+      case (2, "locks"):
+        // A page of one, so that each change of the key turns some.
+        let locks = room.locks
+        let from = query("after").flatMap { after in
+          locks.firstIndex { "\($0.item):\($0.version)" == after }.map { $0 + 1 }
+        }
+        let page = locks.dropFirst(from ?? 0).prefix(1)
+        let isLast = page.last?.item == locks.last?.item
+        return VaultLocksAnswer(
+          locks: Array(page), next: isLast ? nil : page.last.map { "\($0.item):\($0.version)" })
+      case (4, "words"): return try room.words(of: words[2], for: device)
       case (4, "envelope"): return try room.sealed(words[2], for: device)
       default:
         return VaultItemAnswer(
           item: room.kept[try room.index(words[2])].item, log: room.log[words[2]] ?? [])
       }
+    }
+
+    private func list(for device: DeviceId) -> VaultItemsAnswer {
+      let own = room.wraps[device]
+      let paper: VaultItemsAnswer.Paper? = room.paper.map { key in
+        let pub = base64url(key.publicKey.x963Representation)
+        return room.wraps[VaultDesk.paperName]?.vaultPub == pub ? .ready : .waits
+      }
+      return VaultItemsAnswer(
+        items: room.kept.map(\.item), setUp: room.ownerPub != nil || !room.isNew,
+        opens: own != nil, key: own.flatMap { keyId(of: $0.vaultPub) }, ownerPub: room.ownerPub,
+        paper: paper,
+        host: room.ownerPub == nil
+          ? nil : room.hostOwner == nil ? VaultItemsAnswer.Host.none : .same,
+        asks: room.asks.isEmpty ? nil : room.asks.keys.sorted(),
+        wereAlways: room.wereAlways.isEmpty ? nil : room.wereAlways)
     }
 
     /// What was typed under the lock becomes a message with a stand-in where the value was.

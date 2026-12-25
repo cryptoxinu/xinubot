@@ -27,6 +27,10 @@ public enum VaultProblem: Error, Equatable {
   case broken
   /// The item is sealed as something else than the list says: another kind, space or field (VK-15).
   case another
+  /// This device was paired before the Mac had a key of its own to sign with, so it cannot know whom to let in.
+  case unproven
+  /// What came is not signed by the Mac that this device was paired with.
+  case notTheMac
   /// It was called this when it was sealed. The owner looks at that name before they sign for it.
   case renamed(String)
 }
@@ -118,15 +122,17 @@ public final class VaultDesk {
   /// Where the secret stood too when an item was typed in: the title, or an open field. The Mac left it out there.
   public private(set) var leftOut: [ItemId: [String]] = [:]
 
-  @ObservationIgnored private weak var workspace: Workspace?
+  @ObservationIgnored weak var workspace: Workspace?
   @ObservationIgnored private let store: Store
-  @ObservationIgnored private let engine: SyncEngine
+  @ObservationIgnored let engine: SyncEngine
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private var hiding: Task<Void, Never>?
   @ObservationIgnored private var watching: Task<Void, Never>?
   @ObservationIgnored private var reading: Task<Void, Never>?
   @ObservationIgnored private var following: Task<Void, Never>?
   @ObservationIgnored private var readUpTo = -1
+  /// The key that this device has asked with.
+  @ObservationIgnored var askedWith: String?
 
   init(workspace: Workspace, store: Store, engine: SyncEngine, clock: any Clock<Duration>) {
     self.workspace = workspace
@@ -185,6 +191,7 @@ public final class VaultDesk {
       (readUpTo, hasFailed) = (changes, false)
       try await store.replaceVault(answer)
       for item in try await store.outdated() { try? await keep(item) }
+      if try await askToBeLetIn(answer) { try await store.replaceVault(get("/vault/items")) }
     } catch {
       // Without a link the screen says so by itself, and the next one reads again.
       if await engine.isLive, !Task.isCancelled { hasFailed = true }
@@ -197,13 +204,13 @@ public final class VaultDesk {
     return answer.log
   }
 
-  private func get<A: Decodable>(_ path: String) async throws -> A {
+  func get<A: Decodable>(_ path: String) async throws -> A {
     do { return try JSONDecoder().decode(A.self, from: await engine.read(path)) } catch {
       throw Self.problem(error)
     }
   }
 
-  private static func problem(_ error: any Error) -> any Error {
+  static func problem(_ error: any Error) -> any Error {
     if error is TransportError { return VaultProblem.needsLink }
     return switch (error as? DaemonError)?.code {
     case .vaultUnavailable: VaultProblem.notReady
@@ -255,15 +262,20 @@ public final class VaultDesk {
     // First what is opened, then the face: nobody is asked for one in vain.
     let sealed = try await sealed(item)
     if use == .openAndSign { try Self.compare(sealed.envelope, with: item, former: former) }
-    let gesture = try await workspace.gesture(use, reason: reason)
-    return try await Self.apart {
-      try work(OwnerKey($0.ownerWrap, for: $0.ownerPub, with: $1), $0, $1)
+    let owed = await owed()
+    let gesture = try await workspace.gesture(
+      owed == nil ? use : .openAndSign, reason: reason + (owed?.words ?? ""))
+    let (result, bodies) = try await Self.apart { sealed, gesture in
+      let owner = try OwnerKey(sealed.ownerWrap, for: sealed.ownerPub, with: gesture)
+      return (try work(owner, sealed, gesture), try owed?.bodies(owner) ?? [])
     }(sealed, gesture)
+    if !bodies.isEmpty { Task { try? await self.give(bodies, with: gesture) } }
+    return result
   }
 
   /// What the owner signs for is what they see: the list comes from the daemon, and the words of the seal do not open when
   /// somebody changed them (VK-15).
-  private static func compare(_ e: VaultEnvelope, with item: VaultItem, former: String?) throws {
+  static func compare(_ e: VaultEnvelope, with item: VaultItem, former: String?) throws {
     guard e.version == item.version else { throw VaultProblem.changed }
     let shown = item.fields.map { VaultFieldName(name: $0.name, secret: $0.secret) }
     guard e.kind == item.kind, e.space == item.space,
@@ -279,8 +291,7 @@ public final class VaultDesk {
   }
 
   /// The open fields too: the user name on the page is the one in the seal.
-  private nonisolated static func compare(_ values: [VaultFieldBytes], with item: VaultItem) throws
-  {
+  nonisolated static func compare(_ values: [VaultFieldBytes], with item: VaultItem) throws {
     for field in item.fields where !field.secret {
       let sealed = try values.first { $0.name == field.name }?.value.text()
       // The list has the first part of a long one.
@@ -291,7 +302,7 @@ public final class VaultDesk {
   }
 
   /// Beside the main actor: a key of the Enclave takes its time, and the system may ask there once more.
-  private nonisolated static func apart<T: Sendable>(
+  nonisolated static func apart<T: Sendable>(
     _ work: @escaping @Sendable (VaultEnvelopeAnswer, any OwnerGesture) throws -> T
   ) -> @Sendable (VaultEnvelopeAnswer, any OwnerGesture) async throws -> T {
     { sealed, gesture in
@@ -301,7 +312,7 @@ public final class VaultDesk {
     }
   }
 
-  private func sealed(_ item: VaultItem) async throws -> VaultEnvelopeAnswer {
+  func sealed(_ item: VaultItem) async throws -> VaultEnvelopeAnswer {
     let sealed: VaultEnvelopeAnswer
     if workspace?.link.isLive == true {
       sealed = try await get("/vault/items/\(item.id)/envelope")
@@ -341,10 +352,11 @@ public final class VaultDesk {
     guard let workspace else { throw VaultProblem.needsLink }
     let signed: OwnerSigned
     if wish.choice == .always {
+      // Never the key that the daemon names: whoever it belongs to could open the item from then on.
+      let hostPub = try await heard().said.hostPub
       let (wrap, gesture) = try await opened(item, .openAndSign, former: former, reason: reason) {
         owner, sealed, gesture in
         try Self.compare(try owner.open(sealed.envelope), with: item)
-        guard let hostPub = sealed.hostPub else { throw VaultProblem.notReady }
         return (try owner.hostWrap(of: sealed.envelope, for: hostPub), gesture)
       }
       signed = try await workspace.sign(body(wish, item, hostWrap: wrap), with: gesture)
@@ -354,7 +366,7 @@ public final class VaultDesk {
     try await sendChoice(item, ["authority": workspace.json(signed)])
   }
 
-  private func body(_ wish: VaultWish, _ item: VaultItem, hostWrap: String?) -> OwnerBody {
+  func body(_ wish: VaultWish, _ item: VaultItem, hostWrap: String?) -> OwnerBody {
     .vaultChoice(
       OwnerVaultChoice(
         expiresAt: 0, epoch: 0, deviceId: "", nonce: "", item: item.id, version: item.version,
@@ -375,14 +387,14 @@ public final class VaultDesk {
     return fields
   }
 
-  private func sendChoice(_ item: VaultItem, _ body: JSONObject) async throws {
+  func sendChoice(_ item: VaultItem, _ body: JSONObject) async throws {
     let answer = try await post("/vault/items/\(item.id)/choice", body, as: VaultItemAnswer.self)
     try await store.put(answer.item)
     // An item that left "Always" has a new key, so the sealed form that is kept here opens no more.
     for id in try await store.outdated() { try? await keep(id) }
   }
 
-  private func post<A: Decodable>(_ path: String, _ body: JSONObject = [:], as: A.Type)
+  func post<A: Decodable>(_ path: String, _ body: JSONObject = [:], as: A.Type)
     async throws -> A
   {
     do {
@@ -431,7 +443,7 @@ public final class VaultDesk {
     try await post("/secrets/vault", body, as: VaultAddAnswer.self)
   }
 
-  private func json(_ value: some Encodable) throws -> JSONValue {
+  func json(_ value: some Encodable) throws -> JSONValue {
     guard let workspace else { throw VaultProblem.needsLink }
     return try workspace.json(value)
   }

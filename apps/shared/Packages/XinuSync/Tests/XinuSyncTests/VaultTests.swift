@@ -13,10 +13,10 @@ import XinuVerify
 @testable import XinuSync
 
 /// Made up, like every value in these tests.
-private let secret = "Heron#Mast77"
-private let shop = VaultPlace.site(SitePlace(origin: "https://shop.example"))
+let madeUpSecret = "Heron#Mast77"
+let shop = VaultPlace.site(SitePlace(origin: "https://shop.example"))
 
-private func login(
+func login(
   _ id: ItemId = "itm_1", _ choice: VaultChoice = .ask, places: [VaultPlace] = [shop],
   everyBot: Bool = true, bots: [Slug] = [], limit: CardLimit? = nil
 ) -> VaultItem {
@@ -29,8 +29,9 @@ private func login(
     count: 0, isProvisional: true, uses: 0, createdAt: 1, updatedAt: 1)
 }
 
-private let values = [
-  (name: "user", secret: false, value: "sam"), (name: "password", secret: true, value: secret),
+let madeUpLogin = [
+  (name: "user", secret: false, value: "sam"),
+  (name: "password", secret: true, value: madeUpSecret),
 ]
 
 @MainActor @Suite struct VaultDeskTests {
@@ -48,7 +49,7 @@ private let values = [
     } else {
       await daemon.beginWithNewVault()
     }
-    try await daemon.keep(item, values)
+    try await daemon.keep(item, madeUpLogin)
     let workspace = try await device.open()
     try await eventually("the list") { workspace.secrets.item(item.id) != nil }
     return (device, workspace)
@@ -67,9 +68,9 @@ private let values = [
     let item = try #require(workspace.secrets.item("itm_1"))
     try await workspace.secrets.show(item, for: 30)
     let shown = try #require(workspace.secrets.shown)
-    #expect(shown.text("password") == secret && shown.seconds == 30)
+    #expect(shown.text("password") == madeUpSecret && shown.seconds == 30)
     #expect(prompts(device) == ["Show Shop"])
-    #expect(await !sent().contains(secret))
+    #expect(await !sent().contains(madeUpSecret))
     #expect(try await workspace.store.outbox().isEmpty)
     workspace.secrets.hide()
     #expect(workspace.secrets.shown == nil)
@@ -143,7 +144,7 @@ private let values = [
     // The private half went to the Mac only closed for this device.
     let item = try #require(workspace.secrets.item("itm_1"))
     try await workspace.secrets.show(item)
-    #expect(workspace.secrets.shown?.text("password") == secret)
+    #expect(workspace.secrets.shown?.text("password") == madeUpSecret)
     _ = try await workspace.resumeForTest()
     #expect(prompts(device).last?.contains("vault") == false)
     await workspace.close()
@@ -175,7 +176,7 @@ private let values = [
     let (device, workspace) = try await open(setUp: false)
     let item = try #require(workspace.secrets.item("itm_1"))
     try await workspace.secrets.show(item)
-    #expect(workspace.secrets.shown?.text("password") == secret)
+    #expect(workspace.secrets.shown?.text("password") == madeUpSecret)
     #expect(prompts(device).count == 1)
     #expect(await daemon.isVaultSetUp)
     await workspace.close()
@@ -198,7 +199,7 @@ private let values = [
     try await desk.choose(wish, for: try #require(desk.item("itm_1")), reason: "")
     #expect(await daemon.openToTheMac.isEmpty)
     #expect(prompts(device).count == 1)
-    #expect(await !sent().contains(secret))
+    #expect(await !sent().contains(madeUpSecret))
     await workspace.close()
   }
 
@@ -301,12 +302,12 @@ private let values = [
     try await desk.keep("itm_1")
     try await eventually("kept") { desk.content.kept == ["itm_1"] }
     let kept = try #require(try await workspace.store.kept("itm_1"))
-    #expect(!String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains(secret))
+    #expect(!String(decoding: try JSONEncoder().encode(kept), as: UTF8.self).contains(madeUpSecret))
     await daemon.turn { $0.unreachable = .noInternet }
     await daemon.cut()
     try await eventually("no link") { !workspace.link.isLive }
     try await desk.show(item)
-    #expect(desk.shown?.text("password") == secret)
+    #expect(desk.shown?.text("password") == madeUpSecret)
     try await desk.dropKept("itm_1")
     await #expect(throws: VaultProblem.needsLink) { try await desk.show(item) }
     await workspace.close()
@@ -360,7 +361,7 @@ private let values = [
   @Test func anotherDeviceHasToBeLetIn() async throws {
     let first = try await Device(daemon, id: "dev_1")
     try await daemon.setUpVault(for: "dev_1", vaultPub: first.vault.vaultKey(first.keys))
-    try await daemon.keep(login(), values)
+    try await daemon.keep(login(), madeUpLogin)
     let second = try await Device(daemon, id: "dev_2")
     let workspace = try await second.open()
     try await eventually("the list") { workspace.secrets.item("itm_1") != nil }

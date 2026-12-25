@@ -13,6 +13,13 @@ public struct VaultContent: Sendable, Equatable {
   public var isSetUp = false
   /// This device holds that key, sealed for its own.
   public var opens = false
+  /// What the Mac holds of the owner's key, and whether the recovery key opens the vault too.
+  public var host: VaultItemsAnswer.Host?
+  public var paper: VaultItemsAnswer.Paper?
+  /// The devices that want to be let in.
+  public var asks: [DeviceId] = []
+  /// What was on "Always" before a restore and waits for the owner.
+  public var wereAlways: [ItemId] = []
   /// Goes up with each event that names an item, so that the list is read again.
   public var changes = 0
 
@@ -33,8 +40,8 @@ extension Store {
           arguments: [item.id, index, try encoded(item)])
       }
       try db.execute(
-        sql: "UPDATE vault_state SET is_read = 1, set_up = ?, opens = ?",
-        arguments: [answer.setUp, answer.opens])
+        sql: "UPDATE vault_state SET is_read = 1, set_up = ?, opens = ?, said = ?",
+        arguments: [answer.setUp, answer.opens, try encoded(answer.withoutItems)])
       if answer.opens {
         try db.execute(sql: "DELETE FROM vault_kept WHERE id NOT IN (SELECT id FROM vault_items)")
       } else {
@@ -87,6 +94,14 @@ extension Store {
   }
 }
 
+extension VaultItemsAnswer {
+  fileprivate var withoutItems: VaultItemsAnswer {
+    var answer = self
+    answer.items = []
+    return answer
+  }
+}
+
 func vaultChanged(_ db: Database) throws {
   try db.execute(sql: "UPDATE vault_state SET changes = changes + 1")
 }
@@ -99,7 +114,8 @@ func dropFromVault(_ item: String, _ db: Database) throws {
 
 func dropVault(_ db: Database) throws {
   for table in ["vault_items", "vault_kept"] { try db.execute(sql: "DELETE FROM \(table)") }
-  try db.execute(sql: "UPDATE vault_state SET is_read = 0, set_up = 0, opens = 0, changes = 0")
+  try db.execute(
+    sql: "UPDATE vault_state SET is_read = 0, set_up = 0, opens = 0, changes = 0, said = NULL")
 }
 
 private func vaultContent(_ db: Database) throws -> VaultContent {
@@ -111,6 +127,11 @@ private func vaultContent(_ db: Database) throws -> VaultContent {
     content.isSetUp = row["set_up"]
     content.opens = row["opens"]
     content.changes = row["changes"]
+    if let said: String = row["said"] {
+      let answer = try decoded(VaultItemsAnswer.self, said)
+      (content.host, content.paper) = (answer.host, answer.paper)
+      (content.asks, content.wereAlways) = (answer.asks ?? [], answer.wereAlways ?? [])
+    }
   }
   return content
 }

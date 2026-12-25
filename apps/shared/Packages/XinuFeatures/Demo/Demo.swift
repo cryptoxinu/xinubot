@@ -108,8 +108,7 @@
           .paired(
             Identity(
               place: .name("mac.example.net"), daemonPub: daemon.publicKey, deviceId: Self.device,
-              epoch: 1,
-              keys: keys)))
+              epoch: 1, keys: keys, hostSignPub: daemon.hostSignPub)))
       }
       client = Client(
         platform: Platform(

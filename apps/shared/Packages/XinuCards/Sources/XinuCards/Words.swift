@@ -146,13 +146,16 @@ public enum Words {
     case .notYet:
       "You can open this here once your recovery key works for the vault too. Until then your Mac keeps it."
     case .cannotOpen:
-      "This \(Compat.deviceWord) cannot open the vault yet. Use the device you set it up with."
+      "This \(Compat.deviceWord) cannot open the vault yet. Let it in on another device that can."
     case .notReady: "The vault on your Mac does not answer right now. Try again in a moment."
     case .needsLink: "This needs a connection to your Mac. Nothing was done."
     case .changed: "This changed since you opened it. Look at it again."
     case .broken: "This does not open. Nothing was shown."
     case .another:
       "Your Mac keeps something else under this name, so nothing was allowed. Remove it and add it again."
+    case .unproven:
+      "This \(Compat.deviceWord) was paired before your Mac could prove which devices are yours. Pair it again, then try once more."
+    case .notTheMac: "This does not come from your Mac. Nothing was done."
     case .renamed(let name):
       name.isEmpty
         ? "This had no name when it was kept. Look at it, and allow it if it is the right one."
