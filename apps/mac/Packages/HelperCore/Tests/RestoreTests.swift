@@ -19,7 +19,7 @@ import Testing
     try host.add(phone)
     try host.state.change { $0.pendingRevocations = [phone.id] }
     let old = try host.ownPub
-    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "vault.acc1"] {
+    for name in ["provider.a", "connector.a", "mcp.a", "hook.a", "site.a.b"] {
       try host.vault.write(name, Data("x".utf8))
     }
     #expect(host.service.knowsDevices)
@@ -33,7 +33,7 @@ import Testing
     #expect(now.epoch == 7)
     #expect(
       names.filter { !$0.hasPrefix("aside.") }
-        == ["backup.key", "provider.a", "vault.acc1", "vault.recovery_pub"])
+        == ["backup.key", "provider.a", "site.a.b", "vault.recovery_pub"])
     #expect(try host.ownPub != old)
     // The daemon has no name for what lies aside.
     for name in names where name.hasPrefix("aside.") { #expect(SecretName(name) == nil) }
@@ -60,6 +60,44 @@ import Testing
     // Twice does nothing more.
     try host.service.undoRestore()
     #expect(host.state.now == state)
+  }
+
+  /// What is sealed after the restore is never for the devices of the vault that was here, and that vault comes back whole.
+  @Test func aVaultThatWasHereGoesAsideAndComesBack() throws {
+    let own = ["vault.owner_pub", "vault.installation", "vault.host", "vault.recovery_pub"]
+    for name in own + ["vault.guesses"] { try host.vault.write(name, Data(name.utf8)) }
+    let items = host.vault.items.withLock { $0 }
+    _ = try host.service.prepareRestore(bundle)
+    #expect(own.allSatisfy { names.contains("aside.\($0)") })
+    #expect(!names.contains("vault.owner_pub"))
+    // They open what lies in the backup, when it is of this Mac.
+    #expect(names.contains("vault.host") && names.contains("vault.installation"))
+    // The restored vault has another name, and its owner's key.
+    try host.vault.write("vault.installation", Data("of the backup".utf8))
+    try host.vault.write("vault.owner_pub", Data("of the backup".utf8))
+    // This Mac counts on: an undo gives nobody more guesses.
+    try host.vault.write("vault.guesses", Data("more".utf8))
+    try host.service.undoRestore()
+    var after = host.vault.items.withLock { $0 }
+    #expect(after["vault.guesses"] == Data("more".utf8))
+    after["vault.guesses"] = items["vault.guesses"]
+    #expect(after.filter { $0.key != "daemon.identity" } == items)
+  }
+
+  /// A lane that adds something to the state of the helper says here whether it is of the Mac that was here, and then adds
+  /// it to `HelperState.Aside`, or has nothing to do with a restore.
+  @Test func eachPartOfTheStateIsSaid() {
+    func parts(_ of: Any) -> Set<String> {
+      Set(Mirror(reflecting: of).children.compactMap(\.label))
+    }
+    let aside = parts(
+      HelperState.Aside(devices: [:], keys: [:], switches: [], pendingRevocations: nil))
+    let stays: Set = [
+      "epoch", "used", "grantUses", "revokedGrants", "membershipEnds", "administrators", "lastGood",
+      "bootTime", "policyRules", "closedOnes", "acceptedRestore", "aside",
+    ]
+    #expect(parts(HelperState()) == aside.union(stays))
+    #expect(aside.isDisjoint(with: stays))
   }
 
   /// BR-19: the vault never holds the key of one paper beside the point of another.

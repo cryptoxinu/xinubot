@@ -97,7 +97,10 @@ public final class BackupModel {
       drillSince = nil
       if (status.lastDrillAt ?? 0) <= since {
         fault = status.testReason ?? "The test was stopped before its end. Try your key again."
+      } else {
+        do { try await parts.vault.opensInDrill() } catch { fault = sentence(error) }
       }
+      parts.vault.hold(nil)
     }
     // The daemon was away when the place was chosen.
     if status?.state == "not_configured" { try? await tell(daemon, place, key) }
@@ -132,6 +135,8 @@ public final class BackupModel {
     let name: String
     /// The key on paper goes on opening what was sealed with it.
     let isNewKey: Bool
+    /// The one before is lost, and with it the paper that opened the vault.
+    let isPaperLost: Bool
     /// Where the backups went until now, and where the old ones stay.
     let before: String?
   }
@@ -159,7 +164,7 @@ public final class BackupModel {
       stage = .confirm(
         Choice(
           root: there.root, name: there.name, isNewKey: own == nil,
-          before: parts.memory.load()?.label))
+          isPaperLost: isPaperLost, before: parts.memory.load()?.label))
     } catch { fault = sentence(error) }
   }
   func leaveChoice() {
@@ -291,14 +296,15 @@ public final class BackupModel {
     guard stage == .tryKey else { return }
     fault = nil
     do {
-      guard let own = try parts.service.secrets.backupKey(),
-        try drill.check(under: own.fingerprint).isOfTheKey(of: own)
-      else { throw RecoveryKey.Fault.other }
+      guard let own = try parts.service.secrets.backupKey() else { throw RecoveryKey.Fault.other }
+      let typed = try drill.key(under: own.fingerprint)
+      guard typed.bundle.isOfTheKey(of: own) else { throw RecoveryKey.Fault.other }
       let before = status?.lastDrillAt ?? 0
       let _: Done = try await parts.control.daemon().call(
         .daemonRestoreDrill, RestoreDrillParams())
       // Not before: 56 letters are not typed twice because a backup was under way.
       drill.clear()
+      parts.vault.hold(try typed.paper.vaultKey())
       (drillSince, stage) = (before, .kept)
     } catch { fault = sentence(error) }
     await look()

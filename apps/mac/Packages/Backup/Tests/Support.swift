@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HelperCore
 import HelperTestSupport
@@ -191,6 +192,21 @@ final class Scratch: Sendable {
   }
 }
 
+/// The vault, as far as the paper opens it.
+final class FakeOpening: VaultOpening {
+  /// The public half of each key that it was given, and nil for the end of it.
+  let held = Mutex<[Data?]>([])
+  let fault = Mutex<HelperFailure?>(nil)
+  let tries = Mutex(0)
+  func hold(_ key: P256.KeyAgreement.PrivateKey?) {
+    held.withLock { $0.append(key?.publicKey.x963Representation) }
+  }
+  func opensInDrill() async throws {
+    tries.withLock { $0 += 1 }
+    if let fault = fault.withLock({ $0 }) { throw fault }
+  }
+}
+
 /// A Mac with everything beside it.
 @MainActor
 struct Bench {
@@ -203,6 +219,7 @@ struct Bench {
   let place: MemoryPlace
   let owner = Owner()
   let control = FakeControl()
+  let opening = FakeOpening()
   let clock = TestClock()
   let state: StateBox
   let service: HelperService
@@ -234,7 +251,8 @@ struct Bench {
         notices: NoNotices(), prompts: owner, permissions: NothingNeeded(), clock: clock,
         appVersion: "1", posture: { [] }, dates: { [] }, wantsEnclave: false))
     parts = BackupParts(
-      service: service, memory: place, control: control, clock: clock, data: data)
+      service: service, memory: place, control: control, clock: clock, data: data,
+      vault: opening)
   }
 
   /// Backups of these moments under this key.

@@ -111,7 +111,11 @@ import XinuProtocol
     await pick(bench.disk, isPaperLost: true)
     #expect(model.fault == "A new key needs a folder without backups.")
     let other = try bench.scratch.folder("other")
-    await pick(other, isPaperLost: true)
+    await model.choose(other, isPaperLost: true)
+    guard case .confirm(let choice) = model.stage else { return #expect(Bool(false)) }
+    #expect(
+      choice.isPaperLost && choice.isNewKey, "the page says what the new paper does not open yet")
+    await model.confirmChoice()
     let key = try #require(shown)
     #expect(try bench.service.secrets.backupKey() == old, "until it is on paper")
     // The window is closed: all is as before.
@@ -159,6 +163,9 @@ import XinuProtocol
     try status("ok", set)
     await model.look()
     #expect(model.fault == "The test was stopped before its end. Try your key again.")
+    let point = try key.vaultKey().publicKey.x963Representation
+    #expect(bench.opening.held.withLock { $0 } == [point, nil])
+    #expect(bench.opening.tries.withLock { $0 } == 0)
 
     model.askForKey()
     model.drill.typed = key.text
@@ -169,6 +176,19 @@ import XinuProtocol
     await model.tryKey()
     #expect(model.fault == nil && model.drillSince == nil)
     #expect(model.line.contains("Tried with your key"))
+    #expect(bench.opening.held.withLock { $0 } == [point, nil, point, nil])
+    #expect(bench.opening.tries.withLock { $0 } == 1)
+    // The backup opens and the vault in it does not.
+    model.askForKey()
+    model.drill.typed = key.text
+    bench.opening.fault.withLock { $0 = HelperFailure(.toolFailed, "the vault does not open") }
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"ok","lastDrillAt":1798083060000,"sets":[\#(set)],"destination":"ok","ledger":"ok"}"#
+    )
+    await model.tryKey()
+    #expect(model.fault == "The vault does not open.")
+    #expect(bench.opening.held.withLock { $0.last } == .some(nil))
     // Closing the window takes a key that was typed away.
     model.askForKey()
     model.drill.typed = key.text

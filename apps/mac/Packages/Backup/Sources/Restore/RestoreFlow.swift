@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HelperCore
 import Observation
@@ -20,17 +21,19 @@ public struct BackupParts: Sendable {
   let control: any DaemonControl
   let clock: any HostClock
   let data: URL
+  let vault: any VaultOpening
   let disk: DiskLook
 
   public init(
     service: HelperService, memory: any PlaceMemory, control: any DaemonControl,
-    clock: any HostClock, data: URL
+    clock: any HostClock, data: URL, vault: any VaultOpening = NoVaultOpening()
   ) {
     self.service = service
     self.memory = memory
     self.control = control
     self.clock = clock
     self.data = data
+    self.vault = vault
     disk = DiskLook(clock)
   }
   var files: RestoreFiles { RestoreFiles(data: data) }
@@ -193,8 +196,15 @@ final class RestoreFlow {
     guard case .choose(let found) = stage, let set, isOldHostGone else { return }
     fault = nil
     let bundle: KeyBundle
+    // Nil where this Mac has the key of these backups: then nobody was asked for the paper.
+    var paper: P256.KeyAgreement.PrivateKey?
     do {
-      bundle = try own(found) ?? key.check(under: found.fingerprint)
+      if let own = own(found) {
+        bundle = own
+      } else {
+        let typed = try key.key(under: found.fingerprint)
+        (bundle, paper) = (typed.bundle, try typed.paper.vaultKey())
+      }
       guard set.at <= parts.clock.now() else {
         throw HelperFailure(.conflict, "the clock of this Mac is wrong: the backup is newer")
       }
@@ -210,8 +220,11 @@ final class RestoreFlow {
         return
       }
       let (aside, now, replaces) = (parts.aside, parts.clock.now(), replaces)
+      let (vault, opening) = (parts.vault, paper)
       try await parts.whileStopped {
         try aside.begin(set, bundle, place, at: now, replaces: replaces)
+        // Before the daemon starts, which may ask for it at once.
+        vault.hold(opening)
       }
       key.clear()
       (isOldHostGone, asksForOldHost) = (false, false)
@@ -385,6 +398,7 @@ final class RestoreFlow {
       guard try await parts.service.confirm(.giveUpRestore) else { return }
       let (aside, now) = (parts.aside, parts.clock.now())
       try await parts.whileStopped { try aside.giveUp(at: now) }
+      parts.vault.hold(nil)
       (stage, asksToLeave) = (.none, false)
     } catch { fault = sentence(error) }
   }

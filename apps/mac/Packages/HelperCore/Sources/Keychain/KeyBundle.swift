@@ -74,13 +74,13 @@ extension Secrets {
   // -- A restore
 
   /// No name that the daemon can say begins so.
-  private static let aside = "aside."
+  static let aside = "aside."
 
   /// Before a restore: a second copy of what the restore ends or writes over. The state of the helper notes that all of
   /// it is there, and only then does any of it go.
   func copyAside() throws {
     try forgetAside()
-    for secret in try vault.list() where goesAside(secret.name) {
+    for secret in try vault.list() where AtRestore(secret.name)?.goesAside == true {
       if let value = try vault.read(secret.name) {
         try vault.write(Self.aside + secret.name, value)
       }
@@ -88,7 +88,7 @@ extension Secrets {
   }
   /// This Mac gets a new key of its own, and what belongs to a sign-in does not outlive the host that had it (rule 22).
   func forgetHost() throws {
-    for secret in try vault.list() where goesAside(secret.name) && !isOfBackup(secret.name) {
+    for secret in try vault.list() where AtRestore(secret.name) == .ends {
       try vault.delete(secret.name)
     }
   }
@@ -101,21 +101,13 @@ extension Secrets {
     for name in old {
       if let value = try vault.read(Self.aside + name) { try vault.write(name, value) }
     }
-    for name in names where goesAside(name) && !old.contains(name) { try vault.delete(name) }
+    for name in names where AtRestore(name)?.goesAside == true && !old.contains(name) {
+      try vault.delete(name)
+    }
   }
   func forgetAside() throws {
     for secret in try vault.list() where secret.name.hasPrefix(Self.aside) {
       try vault.delete(secret.name)
     }
-  }
-
-  private func goesAside(_ name: String) -> Bool {
-    switch SecretName(name) {
-    case .identity, .connector, .mcp, .hook: true
-    default: isOfBackup(name)
-    }
-  }
-  private func isOfBackup(_ name: String) -> Bool {
-    [Self.backupKey, Self.vaultPoint].contains(name)
   }
 }

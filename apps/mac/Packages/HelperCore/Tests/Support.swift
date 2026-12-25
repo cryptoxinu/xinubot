@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import HelperTestSupport
 import Synchronization
+import Testing
 import XinuProtocol
 import XinuSigning
 
@@ -28,6 +29,9 @@ final class MemoryVault: SecretVault {
   func write(_ name: String, _ value: Data) throws {
     try open()
     if refuses.withLock({ $0 }) == name { throw HelperFailure(.toolFailed, "not written") }
+    if !name.hasPrefix(Secrets.aside), AtRestore(name) == nil {
+      Issue.record("say in AtRestore what a restore does with \(name)")
+    }
     items.withLock { $0[name] = value }
   }
   func delete(_ name: String) throws {

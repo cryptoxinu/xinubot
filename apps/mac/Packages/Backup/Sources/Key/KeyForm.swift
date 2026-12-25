@@ -19,10 +19,12 @@ final class KeyForm {
 
   /// A wrong key stays, so that one letter can be mended.
   @discardableResult
-  func check(under fingerprint: String) throws -> KeyBundle {
-    let derived = try RecoveryKey(typed: typed).derive()
-    guard derived.fingerprint == fingerprint else { throw RecoveryKey.Fault.other }
-    return derived
+  func check(under fingerprint: String) throws -> KeyBundle { try key(under: fingerprint).bundle }
+  func key(under fingerprint: String) throws -> (bundle: KeyBundle, paper: RecoveryKey) {
+    let paper = try RecoveryKey(typed: typed)
+    let bundle = try paper.derive()
+    guard bundle.fingerprint == fingerprint else { throw RecoveryKey.Fault.other }
+    return (bundle, paper)
   }
   /// A right one goes at once.
   func take(under fingerprint: String) throws -> KeyBundle {

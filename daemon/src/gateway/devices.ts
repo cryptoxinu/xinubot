@@ -228,6 +228,8 @@ export class Devices implements DeviceService {
       .all([d.id])
       .map((r) => String(r['key_id']));
     ledger.deviceRevoked(t, d.id, keyIds);
+    // The restore told nobody, as it might have come back.
+    for (const fn of this.#hooks) fn(t, d.id, { approvalOnly: false, keyIds });
     if (ledger.proof(d.id) === null) throw new Error('the ledger has no line for the device it just noted');
     const entry = this.#entry({ kind: 'device', id: d.id, refs: keyIds });
     this.tell(t, d.id, 'revoked', { kind: 'revoke', by, entry });

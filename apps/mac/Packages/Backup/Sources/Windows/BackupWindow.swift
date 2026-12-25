@@ -92,6 +92,11 @@ public struct BackupWindow: View {
         : nil,
       fault: model.fault
     ) {
+      if choice.isPaperLost {
+        Text(
+          "The new key opens what your bots keep for you only after your next Face ID or Touch ID on one of your devices. If the old paper turns up, keep it until then."
+        )
+      }
       if let before = choice.before {
         Text(
           "The backups in \(before) stay there. What you delete from now on is not deleted in them."

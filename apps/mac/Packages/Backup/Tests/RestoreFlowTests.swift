@@ -2,6 +2,7 @@ import Foundation
 import SQLite3
 import Testing
 import XinuProtocol
+import XinuSigning
 
 @testable import Backup
 @testable import HelperCore
@@ -90,6 +91,10 @@ private let older = "20261223T033000Z-e7-s1100"
       atPath: bench.data.appending(path: "restore/journal.json").path)
     #expect(attributes[.posixPermissions] as? Int == 0o600)
     #expect(flow.key.typed.isEmpty)
+    // The paper opens the vault too, and nobody types it again.
+    #expect(try bench.opening.held.withLock { $0 } == [key.vaultKey().publicKey.x963Representation])
+    #expect(
+      try key.derive().vaultPoint == base64url(key.vaultKey().publicKey.x963Representation))
   }
 
   @Test func theKeyIsInNoFile() async throws {
@@ -261,6 +266,7 @@ private let older = "20261223T033000Z-e7-s1100"
     await flow.begin()
     #expect(isWorking)
     #expect(try bench.service.secrets.backupKey() == key.derive())
+    #expect(bench.opening.held.withLock { $0 } == [nil], "no paper was asked for")
     // The paper of another backup is asked for.
     let other = RecoveryKey.make()
     _ = try bench.scratch.folder("other")
@@ -367,6 +373,7 @@ private let older = "20261223T033000Z-e7-s1100"
     await flow.giveUp()
     #expect(flow.stage == .none && flow.fault == nil && !flow.asksToLeave)
     #expect(bench.owner.asked.withLock { $0.last } == .giveUpRestore)
+    #expect(bench.opening.held.withLock { $0.count == 2 && $0[0] != nil && $0[1] == nil })
     #expect(bench.scratch.files("data") == before)
     #expect(bench.vault.names.isEmpty && bench.place.load() == nil)
     #expect(bench.control.now.withLock { $0.isRunning })

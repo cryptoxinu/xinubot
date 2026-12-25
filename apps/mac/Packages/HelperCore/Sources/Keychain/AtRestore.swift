@@ -1,0 +1,31 @@
+/// What a restore does with a thing that this Mac alone keeps. Whoever adds a name to the Keychain says it here, and a
+/// name that is missing turns each test red that writes it.
+enum AtRestore {
+  /// It belongs to the host that was here. It goes aside, and the restored one makes or gets its own.
+  case ends
+  /// It goes aside too, and lies there as it is until something of the restore is written over it.
+  case mayChange
+  /// A restore has nothing to do with it.
+  case stays
+
+  init?(_ name: String) {
+    switch SecretName(name) {
+    case .identity, .connector, .mcp, .hook: self = .ends
+    case .backup: self = .mayChange
+    case .push, .provider, .site: self = .stays
+    case nil:
+      switch name {
+      case Secrets.vaultPoint: self = .mayChange
+      // What is sealed for the devices of before is lost to those that come back.
+      case VaultSealer.ownerName: self = .ends
+      // On the same Mac they open what lies in the backup. The restore takes over the name that the backup carries.
+      case VaultSealer.installationName, EnclaveHostKey.name: self = .mayChange
+      // An older count would allow more guesses.
+      case VaultGuesses.storeName: self = .stays
+      default: return nil
+      }
+    }
+  }
+  /// A second copy of it lies aside until the owner has read what the restore changed.
+  var goesAside: Bool { self != .stays }
+}

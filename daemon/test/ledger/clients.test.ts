@@ -120,6 +120,21 @@ test('ledger_port.clients: a device that pairs after a restore says first what i
   assert.equal(x.ledger.pending(quiet.deviceId), false, 'also after a start');
 });
 
+test('ledger_port.clients: one that the restore revoked and the owner gives up ends all that hangs on it', async (t) => {
+  const old = identityOf(newKey());
+  const x = await ledgerLab(t, { identity: old });
+  const phone = x.p.device('phone', { kind: 'phone' });
+  await restored(x, old);
+  const told: string[][] = [];
+  const devices = x.p.port('devices');
+  devices.onRevoked((_, id, { approvalOnly, keyIds }) => told.push([id, String(approvalOnly), ...keyIds]));
+  devices.revoke(phone.deviceId, 'owner');
+  assert.deepEqual(told, [[phone.deviceId, 'false', phone.keyId]]);
+  assert.equal(x.ledger.revoked(phone.deviceId, ''), true);
+  devices.revoke(phone.deviceId, 'owner');
+  assert.equal(told.length, 1, 'once');
+});
+
 test('ledger_port.clients: a kill or a failure before it is done is made good before anything listens', async (t) => {
   const old = identityOf(newKey());
   const x = await ledgerLab(t, { identity: old });

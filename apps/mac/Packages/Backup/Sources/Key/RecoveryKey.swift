@@ -73,13 +73,18 @@ public struct RecoveryKey: Sendable, Equatable {
   public func derive() throws -> KeyBundle {
     let secret = part("xinu-backup/age/v1")
     let recipient = try Self.recipient(secret)
-    let vault = try P256.KeyAgreement.PrivateKey(rawRepresentation: part("vault-recovery-v1"))
     return KeyBundle(
       ageIdentity: Bech32.encode("age-secret-key-", secret).uppercased(),
       macKey: base64url(part("xinu-backup/mac/v1")),
       fingerprint: String(sha256Hex(recipient).prefix(16)),
-      vaultPoint: base64url(vault.publicKey.x963Representation),
+      vaultPoint: base64url(try vaultKey().publicKey.x963Representation),
       exportPub: try Self.recipient(part("xinu-export/recovery/v1")))
+  }
+
+  /// What opens the vault when no device is left (R-315). For the memory of the helper alone: this Mac keeps its public
+  /// half and nothing else of it.
+  public func vaultKey() throws -> P256.KeyAgreement.PrivateKey {
+    try P256.KeyAgreement.PrivateKey(rawRepresentation: part("vault-recovery-v1"))
   }
 
   /// The public half in the form of the program `age`.
