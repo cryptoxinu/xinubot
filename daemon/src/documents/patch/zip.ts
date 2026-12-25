@@ -92,12 +92,20 @@ export function unpack(zip: Zip, m: Member): Buffer {
   return out;
 }
 
-/** The same package with some parts replaced. Every other member is copied as it lies, its packed bytes included. */
-export function replaceParts(zip: Zip, parts: ReadonlyMap<string, Buffer>): Buffer {
+/**
+ * The same package with some parts replaced, and without those that are `gone`. Every other member is copied as it lies,
+ * its packed bytes included.
+ */
+export function replaceParts(
+  zip: Zip,
+  parts: ReadonlyMap<string, Buffer>,
+  gone: ReadonlySet<string> = new Set(),
+): Buffer {
+  const members = zip.members.filter((m) => !gone.has(m.name));
   const out: Buffer[] = [];
   const now = new Map<Member, { at: number; crc: number; packed: number; size: number }>();
   let at = 0;
-  for (const m of [...zip.members].sort((a, b) => a.start - b.start)) {
+  for (const m of members.toSorted((a, b) => a.start - b.start)) {
     const next = parts.get(m.name);
     if (next === undefined) {
       now.set(m, { at, crc: m.crc, packed: m.packed, size: m.size });
@@ -119,7 +127,7 @@ export function replaceParts(zip: Zip, parts: ReadonlyMap<string, Buffer>): Buff
     at += head.length + body.length;
   }
   const directory = at;
-  for (const m of zip.members) {
+  for (const m of members) {
     const n = now.get(m) ?? { at: 0, crc: 0, packed: 0, size: 0 };
     const record = Buffer.from(m.record);
     if (parts.has(m.name)) record.writeUInt16LE(record.readUInt16LE(8) & ~HAS_DESCRIPTOR, 8);
@@ -131,6 +139,8 @@ export function replaceParts(zip: Zip, parts: ReadonlyMap<string, Buffer>): Buff
     at += record.length;
   }
   const tail = Buffer.from(zip.tail);
+  tail.writeUInt16LE(members.length, 8);
+  tail.writeUInt16LE(members.length, 10);
   tail.writeUInt32LE(at - directory, 12);
   tail.writeUInt32LE(directory, 16);
   out.push(tail);

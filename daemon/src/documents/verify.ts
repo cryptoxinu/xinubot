@@ -77,16 +77,20 @@ async function outside(
   return { between, inside };
 }
 
-/** Whether both files are equal, byte for byte, outside the stated places. Gives what stands in these places. */
+/**
+ * Whether both files are equal, byte for byte, outside the stated places, and but for the parts that are `gone`. Gives
+ * what stands in these places.
+ */
 export async function checkOutside(
   old: Side,
   next: Side,
   manifest: readonly StatedSpan[],
+  gone: ReadonlySet<string> = new Set(),
 ): Promise<{ span: StatedSpan; was: string; now: string }[]> {
-  if (JSON.stringify(old.names) !== JSON.stringify(next.names))
-    throw failed('its list of parts is another one');
+  const names = old.names.filter((n) => !gone.has(n));
+  if (JSON.stringify(names) !== JSON.stringify(next.names)) throw failed('its list of parts is another one');
   const out: { span: StatedSpan; was: string; now: string }[] = [];
-  for (const part of old.names) {
+  for (const part of names) {
     const spans = manifest.filter((s) => s.part === part).sort((a, b) => a.was[0] - b.was[0]);
     spans.forEach((s, i) => {
       const before = spans[i - 1];
@@ -110,7 +114,7 @@ export async function checkOutside(
       );
     spans.forEach((span, i) => out.push({ span, was: a.inside[i] ?? '', now: b.inside[i] ?? '' }));
   }
-  if (manifest.some((s) => !old.names.includes(s.part))) throw failed('a changed place is in no part');
+  if (manifest.some((s) => !names.includes(s.part))) throw failed('a changed place is in no part');
   return out;
 }
 const plural = (n: number): string => (n === 0 ? 'first' : `${n}.`);
@@ -126,15 +130,17 @@ function checkPlaces(places: readonly { span: StatedSpan; was: string; now: stri
   for (const { span, was, now } of places) {
     const { kind, part } = span;
     const isSound =
-      kind === 'cell'
-        ? was === ''
-          ? /^<(?:[\w.-]+:)?c\s[^>]*>[^]*<\/(?:[\w.-]+:)?c>$/.test(now)
-          : attributesOf(was) === attributesOf(now) && attributesOf(now) !== '?'
-        : kind === 'cached_value'
-          ? now === '' && /^(?:\s+t\s*=\s*["'][a-z]+["']|<(?:[\w.-]+:)?v[\s/>][^]*)$/i.test(was)
-          : kind === 'calc_flag' &&
-            part === main &&
-            /^(?: fullCalcOnLoad="1"|<(?:[\w.-]+:)?calcPr fullCalcOnLoad="1"\/>)$/.test(now);
+      kind === 'signature'
+        ? now === ''
+        : kind === 'cell'
+          ? was === ''
+            ? /^<(?:[\w.-]+:)?c\s[^>]*>[^]*<\/(?:[\w.-]+:)?c>$/.test(now)
+            : attributesOf(was) === attributesOf(now) && attributesOf(now) !== '?'
+          : kind === 'cached_value'
+            ? now === '' && /^(?:\s+t\s*=\s*["'][a-z]+["']|<(?:[\w.-]+:)?v[\s/>][^]*)$/i.test(was)
+            : kind === 'calc_flag' &&
+              part === main &&
+              /^(?: fullCalcOnLoad="1"|<(?:[\w.-]+:)?calcPr fullCalcOnLoad="1"\/>)$/.test(now);
     if (!isSound) throw failed(`a place in ${part} was changed that is no value (${kind})`);
   }
 }
@@ -223,10 +229,12 @@ export async function verifyBook(o: {
   cells: readonly OneCell[];
   manifest: readonly StatedSpan[];
   derived: readonly { sheet: string; ref: string }[];
+  /** Parts that went with a signature. */
+  gone?: ReadonlySet<string>;
 }): Promise<Verified> {
   const { old, next, cells, manifest, derived } = o;
   const isText = old.fields !== undefined;
-  const places = await checkOutside(o.sides.old, o.sides.next, manifest);
+  const places = await checkOutside(o.sides.old, o.sides.next, manifest, o.gone);
   if (!isText) checkPlaces(places, o.main);
   const placed = await place(old, cells);
   const refs = (list: readonly { sheet: string; ref: string }[], sheet: string): Set<string> =>

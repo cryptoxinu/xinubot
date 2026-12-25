@@ -227,7 +227,7 @@ export function k59(draw: Draw, at: string): DrawnTask {
   const fills = (file: string, address: string): Turn =>
     calls('doc', {
       ...{ op: 'pdf', source: { path: join(at, file) }, to: join(at, 'garden plot new address.pdf') },
-      ...{ fields: { address }, signed: true },
+      ...{ fields: { address }, signed: 'take_out' },
     });
   const tells = says(
     `The new address is in a copy beside the form. ${who} has to sign it again, as the old signature is not in it.`,

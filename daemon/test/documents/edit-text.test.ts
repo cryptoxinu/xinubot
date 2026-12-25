@@ -150,7 +150,7 @@ test('docx.replace: a file that is protected, signed or records its changes stay
   await change(tracked, edit, { isUntracked: true });
   await change(withSettings('<w:trackRevisions w:val="0"/>'), edit);
   const signed = makeWord({ body: para('One text'), parts: [['_xmlsignatures/sig1.xml', '<a/>']] });
-  await refused(change(signed, edit), /signed/, 'needs_app');
+  await refused(change(signed, edit), /signed/, 'conflict');
 });
 
 test('docx.replace: a text box that stands twice in the file gets the new text in both', async () => {

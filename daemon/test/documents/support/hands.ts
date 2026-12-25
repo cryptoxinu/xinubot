@@ -32,7 +32,7 @@ export const fill = (old: Buffer, fields: FieldValues): ReturnType<typeof carrie
   carried(old, { op: 'fill', fields });
 /** As the owner has told the bot to change exactly this form (R-548). */
 export const fillSigned = (old: Buffer, fields: FieldValues): ReturnType<typeof carried> =>
-  carried(old, { op: 'fill', fields, mayUnsign: true });
+  carried(old, { op: 'fill', fields, onSigned: 'take_out' });
 
 /** A form with these captions, each above its field, which are named `q0`, `q1` and so on. */
 export const asks = (

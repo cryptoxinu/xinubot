@@ -22,9 +22,11 @@ import { type DocFile, docFile } from './files.ts';
 import type { EditJournal, EditKind, EditState } from './journal.ts';
 import { DocFault } from './limits.ts';
 import type { NewFile } from './make/spec.ts';
+import { requireOwner } from './order.ts';
 import { type ParserProcess, type Source, type Sources, Unread, type Worked } from './parser-process.ts';
 import type { FieldValues, FilledField } from './pdf/change.ts';
 import type { DocText } from './reader.ts';
+import type { OwnersWord } from './signed.ts';
 import type { Change } from './work.ts';
 
 const POINTS = ['doc_before_row', 'doc_after_row', 'doc_written', 'doc_to_copy', 'doc_before_end'] as const;
@@ -39,9 +41,18 @@ export type EditAsk =
       changes: SetCells[];
       separator?: Separator;
       isCopy: boolean;
+      /** What the owner has said of this file, where it looks signed (R-548). */
+      onSigned?: OwnersWord;
     }
-  | { op: 'text'; path: string; baseTag: string; change: TextChange; isUntracked: boolean }
-  | { op: 'fill'; path: string; fields: FieldValues; mayUnsign: boolean; to: string }
+  | {
+      op: 'text';
+      path: string;
+      baseTag: string;
+      change: TextChange;
+      isUntracked: boolean;
+      onSigned?: OwnersWord;
+    }
+  | { op: 'fill'; path: string; fields: FieldValues; onSigned?: OwnersWord; to: string }
   | { op: 'pages'; path: string; keep?: string; add?: { path: string; pages: string }; to: string }
   | { op: 'make'; file: NewFile; to: string }
   | { op: 'undo'; editId: string };
@@ -106,6 +117,7 @@ export interface EditorParts {
 
 const NOT_CHECKED =
   'edited workbooks have not been checked by hand in Excel and Numbers yet, so the change is in a copy and the file itself stays as it is';
+const WAS_SIGNED = 'the file is signed, so the change is in a copy and the file itself stays as it is';
 /** Plans that wait for their run, so that a file is not worked out twice within one call. */
 const MOST_PLANS = 2;
 /** Bytes of all plans that wait. A larger one is worked out again when it runs. */
@@ -247,6 +259,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       });
     }
 
+    if ('onSigned' in ask && ask.onSigned !== undefined) requireOwner(this.#p.store(), ctx.runId);
     const source = await this.#source(ask.path, ctx);
     const change = changeOf(ask, context.untrusted);
     const other = ask.op === 'pages' && ask.add !== undefined ? await this.#source(ask.add.path, ctx) : null;
@@ -300,6 +313,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (ask.op === 'text') return beside();
     if (at === null) return beside('a file that came with a message stays as it came');
     if (ask.isCopy) return beside();
+    if (draft.told['takenOut'] !== undefined) return beside(WAS_SIGNED);
     const now = await present(at.real);
     if (now?.sha256 !== draft.beforeTag) throw changedSince();
     const why = await this.#whyNot(at, now);
@@ -630,18 +644,25 @@ function told(e: unknown): never {
 function changeOf(ask: Exclude<EditAsk, { op: 'make' | 'undo' }>, isUntrusted: boolean): Change {
   switch (ask.op) {
     case 'cells': {
-      const { changes, separator } = ask;
+      const { changes, separator, onSigned } = ask;
       return {
         op: 'cells',
         changes,
+        ...(onSigned === undefined ? {} : { onSigned }),
         formulasAsText: isUntrusted,
         ...(separator === undefined ? {} : { separator }),
       };
     }
     case 'text':
-      return { op: 'text', change: ask.change, isUntracked: ask.isUntracked };
+      return {
+        ...{ op: 'text', change: ask.change, isUntracked: ask.isUntracked },
+        ...(ask.onSigned === undefined ? {} : { onSigned: ask.onSigned }),
+      };
     case 'fill':
-      return { op: 'fill', fields: ask.fields, mayUnsign: ask.mayUnsign };
+      return {
+        ...{ op: 'fill', fields: ask.fields },
+        ...(ask.onSigned === undefined ? {} : { onSigned: ask.onSigned }),
+      };
     case 'pages': {
       const { keep, add } = ask;
       return {

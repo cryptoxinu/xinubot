@@ -21,7 +21,7 @@ const laid = (
     }
     form.updateFieldAppearances();
   });
-const isSignedForm = /This form is signed: /;
+const isSignedForm = /This file is signed: /;
 const namesOf = async (old: Buffer): Promise<string[]> => [...(await ownersPart(old)).owners.keys()];
 
 describe('pdf.hints', () => {

@@ -15,6 +15,7 @@ import { DocFault, needsApp, wrong } from '../limits.ts';
 import { fontFile, signsFile } from '../make/fonts.ts';
 import { hasFromRight } from '../make/letters.ts';
 import { readsFonts } from '../make/pdf.ts';
+import { type OwnersWord, outOf, toSignAgain, unsureOf } from '../signed.ts';
 import type { StatedSpan } from '../verify.ts';
 import { type Calculated, workOut } from './calculate.ts';
 import { givenTo, seenFor, shownAs } from './held.ts';
@@ -24,16 +25,7 @@ import { type OwnersPart, isSignedAs, whoIn } from './owners-fields.ts';
 import type { FormAround } from './read.ts';
 import { lookOf, scriptOf, setsInXfa, textIn } from './scripts.ts';
 import { type Signatures, holds, signaturesIn } from './signatures.ts';
-import {
-  closedBy,
-  isOfPerson,
-  outOf,
-  requireOrder,
-  standingIn,
-  takeOut,
-  toSignAgain,
-  unsureOf,
-} from './take-out.ts';
+import { closedBy, isOfPerson, requireOrder, standingIn, takeOut } from './take-out.ts';
 
 /** In the words of the owner's answer. */
 const LEFT_OUT = 'Filled in a copy. The publisher\u2019s own signature is not in the copy.';
@@ -76,13 +68,13 @@ function staysWhole(l: Library, pdf: PDFDocument, bytes: Buffer, s: Signatures):
 /**
  * Fills fields of a form. All is added behind the last byte, or written as a file of its own where the form comes with a
  * signature of its publisher, with its older description (XFA) or with a signature that goes (R-548). `around`: what the
- * pages say of the fields. `mayUnsign`: the owner has told the bot to change this very form.
+ * pages say of the fields. `word`: what the owner has said of this very form, where it looks signed.
  */
 export async function fillPdf(
   bytes: Buffer,
   values: FieldValues,
   around: FormAround,
-  mayUnsign = false,
+  word?: OwnersWord,
 ): Promise<ChangedPdf> {
   const { owners, pictures } = around;
   const l = await library();
@@ -95,7 +87,7 @@ export async function fillPdf(
     );
   const isWhole = staysWhole(l, pdf, bytes, signatures);
   const standing = standingIn(l, pdf, signatures, around, isWhole);
-  requireOrder(around, standing, mayUnsign);
+  requireOrder(around, standing, word);
   // Behind the old bytes the old signature would still be in the file.
   const isAdded = isWhole && standing.length === 0;
   const hasOlder = !isAdded && setsInXfa(l, pdf);

@@ -21,12 +21,12 @@ describe('pdf.unsigned', () => {
   const words = ['Amount', 'Signature'];
   it('without an order for this file a signed form is left alone, and the answer names the signature', async (t) => {
     const typed = await asks(words, { q0: '100', q1: 'Robin Example' });
-    const says = /This form is signed: "q1" .*Robin Example.* with `?signed: true/;
+    const says = /This file is signed: "q1" .*Robin Example.* with signed: "take_out"/;
     await refuses(fill(typed, { q0: '9999' }), says, 'conflict');
     const drawn = await asks(words, {}, (pdf) => over(pdf, 'Ink', placeOf(1)));
-    await refuses(fill(drawn, { q0: '9999' }), /This form is signed: .*page 1/, 'conflict');
+    await refuses(fill(drawn, { q0: '9999' }), /This file is signed: .*page 1/, 'conflict');
     const digital = await signedForm(signer(t), { as: 'person', isSeen: true });
-    await refuses(fill(digital, { name: 'x' }), /This form is signed: "signed" .*Example Office/, 'conflict');
+    await refuses(fill(digital, { name: 'x' }), /This file is signed: "signed" .*Example Office/, 'conflict');
   });
   it('told to, the bot fills a copy in which a typed signature is gone, by whatever words it was one', async () => {
     for (const [typed, who] of [
@@ -77,7 +77,7 @@ describe('pdf.unsigned', () => {
       ['Date of signature', '2026-12-01'],
     ] as const) {
       const old = await asks(['Amount', caption], { q0: '100', q1: typed });
-      await refuses(fill(old, { q0: '9999' }), /This form is signed: "q1"/, 'conflict');
+      await refuses(fill(old, { q0: '9999' }), /This file is signed: "q1"/, 'conflict');
       const { next } = await fillSigned(old, { q0: '9999' });
       assert.equal((await valuesIn(next)).get('q1'), '');
     }
@@ -162,7 +162,7 @@ describe('pdf.unsigned', () => {
       await signedForm(sign, { as: 'certified', more: within }),
       await madeForm(within),
     ]) {
-      await refuses(fill(old, { name: 'Ana' }), /This form is signed: "person" .*Anna Muster/, 'conflict');
+      await refuses(fill(old, { name: 'Ana' }), /This file is signed: "person" .*Anna Muster/, 'conflict');
       const { next, answer } = await fillSigned(old, { name: 'Ana' });
       assert.deepEqual(saysOf(answer), again(' by Anna Muster'));
       assert.doesNotMatch(await wholeOf(next), /ByteRange/);
@@ -271,7 +271,7 @@ describe('pdf.drawn', () => {
       });
       w?.dict.set(PDFName.of('AP'), context.obj({ N: context.register(drawn) }));
     });
-    await refuses(fill(old, { q0: '2' }), /This form is signed: "q1"/, 'conflict');
+    await refuses(fill(old, { q0: '2' }), /This file is signed: "q1"/, 'conflict');
     const { next, answer } = await fillSigned(old, { q0: '2' });
     assert.deepEqual(saysOf(answer), again(' at "Signature"'));
     await fill(next, { q0: '3' });
@@ -359,7 +359,7 @@ describe('pdf.unsigned_check', () => {
       (pdf) => over(pdf, 'Ink', [230, 436, 340, 460]),
     );
     const { next } = await fillSigned(old, { q0: '200' });
-    await checkFilled(old, next, { q0: '200' }, {}, true);
+    await checkFilled(old, next, { q0: '200' }, {}, 'take_out');
     const changed = async (from: Buffer, how: (pdf: PDFDocument) => void): Promise<Buffer> => {
       const pdf = await PDFDocument.load(from, { updateMetadata: false });
       how(pdf);
@@ -376,7 +376,7 @@ describe('pdf.unsigned_check', () => {
       [Buffer.concat([old, Buffer.from('\n')]), /signature|something else/],
     ];
     for (const [bytes, words] of cases)
-      await refuses(checkFilled(old, bytes, { q0: '200' }, {}, true), words, 'tool_failed');
+      await refuses(checkFilled(old, bytes, { q0: '200' }, {}, 'take_out'), words, 'tool_failed');
     await refuses(checkFilled(old, next, { q0: '200' }), /without an order/, 'tool_failed');
   });
   it('whoever reads the form is told that it is signed', async () => {

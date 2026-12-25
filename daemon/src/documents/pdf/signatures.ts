@@ -156,6 +156,13 @@ export function holds(l: Library, bytes: Buffer, length: number, signature?: PDF
   }
 }
 
+/** The day that the signature names, as `2026-03-04`. */
+export function signedOn(l: Library, signature: PDFDict): string | null {
+  const said = at(l, signature, 'M');
+  const text = said instanceof l.PDFString || said instanceof l.PDFHexString ? said.decodeText() : '';
+  const [, year, month, day] = /^(?:D:)?(\d{4})(\d\d)(\d\d)/.exec(text) ?? [];
+  return day === undefined ? null : `${year ?? ''}-${month ?? ''}-${day}`;
+}
 /** Who has signed, in the words of the signature or of its certificate. They are the signer's own and prove nothing. */
 export function signerOf(l: Library, signature: PDFDict): string | null {
   const name = at(l, signature, 'Name');
@@ -168,12 +175,17 @@ export function signerOf(l: Library, signature: PDFDict): string | null {
     const parts = inside(inside(content, FIRST)[0], SEQUENCE);
     const certificates = parts.find((p, i) => i > 2 && p.tag === FIRST);
     const all = inside(certificates, FIRST).map((c) => new X509Certificate(c.all));
-    const own = all.find((c) => !c.ca) ?? all[0];
-    return /^CN=(.+)$/m.exec(own?.subject ?? '')?.[1]?.trim() ?? null;
+    return ownerOf(all);
   } catch {
     // Written in another way than is read here, so nobody is named.
     return null;
   }
+}
+
+/** Whom the certificate of a signature names, among those that came with it. */
+export function ownerOf(all: readonly X509Certificate[]): string | null {
+  const own = all.find((c) => !c.ca) ?? all[0];
+  return /^CN=(.+)$/m.exec(own?.subject ?? '')?.[1]?.trim() ?? null;
 }
 
 /** Bends that a hand draws. A frame with round corners has fewer. */

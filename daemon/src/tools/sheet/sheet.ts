@@ -5,9 +5,10 @@ import type { DocumentEditor } from '../../documents/editor.ts';
 import type { NewSheet } from '../../documents/make/spec.ts';
 import { OPS } from '../../documents/query/conditions.ts';
 import type { SheetAsk, Workbooks } from '../../documents/reader.ts';
+import type { OwnersWord } from '../../documents/signed.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
-import { type Given, SOURCE, documentTool, localPath } from '../files/document-tool.ts';
+import { type Given, SIGNED, SOURCE, documentTool, localPath } from '../files/document-tool.ts';
 import type { WriteOperation } from '../files/document-writes.ts';
 import type { FileParts } from '../files/parts.ts';
 import type { Tool } from '../types.ts';
@@ -154,6 +155,7 @@ const WRITES: Record<string, WriteOperation> = {
         baseTag: tag,
         changes,
         to: { type: 'string', enum: ['in_place', 'copy'] },
+        signed: SIGNED,
       },
       ['source', 'baseTag', 'changes'],
     ),
@@ -164,6 +166,7 @@ const WRITES: Record<string, WriteOperation> = {
         changes: SetCells[];
         separator?: Separator;
         to?: string;
+        signed?: OwnersWord;
       };
       const at = localPath(a.source);
       if (at === null) return null;
@@ -172,6 +175,7 @@ const WRITES: Record<string, WriteOperation> = {
       return {
         ...{ op: 'cells', path: at, baseTag: a.baseTag, changes: a.changes, isCopy: a.to === 'copy' },
         ...(a.separator === undefined ? {} : { separator: a.separator }),
+        ...(a.signed === undefined ? {} : { onSigned: a.signed }),
       };
     },
   },
@@ -206,7 +210,7 @@ export const sheetTool = (o: {
     ...{ files: o.files, editor: o.editor, writes: WRITES },
     name: 'sheet',
     description:
-      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table, also of another file (`source`); `read` says how a text column is meant. `edit` sets values of cells and keeps all else: give `file.tag` as `baseTag`, and tell the owner what `why`, `notUpdated`, `stale` and `asText` say, `why` of a copy only with `first: true`; `sends` names formulas that hand values to the outside. With `state: "copy"` the file is unchanged and the change is in `path`: make the next changes there. `create` makes a new .xlsx or .csv, with units, totals and formulas such as {"formula": "=B2*C2"} (row 1 holds the names). `undo` takes back an edit.',
+      'Read workbooks and CSV files (.xlsx, .xlsm, .csv, .tsv): `describe` for sheets, tables and columns, then `query` to filter, group, join and add up, `find` for a word or value, `sample` for some rows. Never add up yourself: state only figures from a result, with their unit. With `exact: false` say to the owner what `notes` say was left out or guessed. Rows that are totals are left out unless `totals` is "keep". In a query fields may end in .year, .quarter, .month, .day or .unit; `lookup` adds columns of a second table, also of another file (`source`); `read` says how a text column is meant. `edit` sets values of cells and keeps all else: give `file.tag` as `baseTag`, and tell the owner what `why`, `notUpdated`, `stale` and `asText` say, `why` of a copy only with `first: true`; `sends` names formulas that hand values to the outside. With `state: "copy"` the file is unchanged and the change is in `path`: make the next changes there. `create` makes a new .xlsx or .csv, with units, totals and formulas such as {"formula": "=B2*C2"} (row 1 holds the names). `undo` takes back an edit. A changed file keeps no old signature: tell the owner what `notes` say.',
     schemas: {
       describe: object({ source: SOURCE, separator, after }, ['source']),
       sample: object(

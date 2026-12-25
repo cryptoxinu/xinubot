@@ -17,6 +17,11 @@ export interface Given {
 interface OfFile {
   source: Given;
 }
+/** The owner's word on a file that looks signed (R-548). */
+export const SIGNED: JSONSchema = {
+  ...{ type: 'string', enum: ['take_out', 'blank'] },
+  description: 'said by the owner: leave the signature out, or nobody has signed',
+};
 export const SOURCE: JSONSchema = {
   type: 'object',
   properties: {

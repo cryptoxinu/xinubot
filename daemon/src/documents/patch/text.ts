@@ -1,6 +1,8 @@
 import { short } from '../answer.ts';
 import type { DiffLine, TextChange } from '../edits.ts';
+import type { OwnersWord } from '../signed.ts';
 import { DocFault, broken, needsApp, wrong } from '../limits.ts';
+import { Unsigned } from '../unsign/unsign.ts';
 import {
   type ChangedSpan,
   Parts,
@@ -15,19 +17,24 @@ import {
 } from './zip.ts';
 
 /** One letter of a text with the bytes that write it. `node`: the text element that it stands in. */
-interface Letter {
+export interface Letter {
   char: string;
   node: Node;
   from: number;
   to: number;
 }
-interface Node {
+export interface Node {
   /** Where the sign that ends its tag stands, for an attribute that has to go in. */
   tagEnd: number;
   keepsSpaces: boolean;
 }
-interface Paragraph {
+export interface Paragraph {
   part: string;
+  /** Where its element begins and ends. */
+  from: number;
+  to: number;
+  /** Its cell, in a table that lies in no other one. */
+  cell?: { table: number; row: number; column: number };
   /** As `doc.read` names it: `p3`, `t1r2`, `header1`, `slide 2`. */
   at: string;
   letters: Letter[];
@@ -80,7 +87,7 @@ function paragraphsOf(
     throw new DocFault('unsupported', 'the file is written in a form that is not changed here, only read');
   const flow: Flow = { paragraphs: [], hasContents: false, hasSums: false };
   const open: Open[] = [];
-  const tables: { number: number; rows: number }[] = [];
+  const tables: { number: number; rows: number; cells: number }[] = [];
   const fields: { instruction: string; isResult: boolean }[] = [];
   const bound: boolean[] = [];
   const locked: boolean[] = [];
@@ -113,8 +120,13 @@ function paragraphsOf(
     switch (tag) {
       case 'p':
         if (isOpen && !isBoth) {
+          const [outer] = tables;
           const made: Open = {
             ...{ part, at: '', letters: [], isHeading: false, closed: [], told: [], isTwin: fallback > 0 },
+            ...{ from: m.index, to: m.index },
+            ...(outer === undefined
+              ? {}
+              : { cell: { table: outer.number, row: outer.rows, column: outer.cells } }),
             hasMore: false,
           };
           open.push(made);
@@ -125,6 +137,7 @@ function paragraphsOf(
         } else if (isClose) {
           const done = open.pop();
           if (done === undefined) break;
+          done.to = TAG.lastIndex;
           const isSaid = done.hasMore || done.letters.some((l) => l.char.trim() !== '');
           const table = tables[0];
           if (table !== undefined && !isSlide) done.at = `t${table.number}r${table.rows + 1}`;
@@ -144,11 +157,16 @@ function paragraphsOf(
         break;
       case 'tbl':
         if (isClose) tables.pop();
-        else tables.push({ number: tables.length === 0 ? ++tableCount : 0, rows: 0 });
+        else tables.push({ number: tables.length === 0 ? ++tableCount : 0, rows: 0, cells: 0 });
         break;
       case 'tr':
-        if (isClose && tables.at(-1) !== undefined) (tables.at(-1) as { rows: number }).rows++;
+      case 'tc': {
+        const table = tables.at(-1);
+        if (!isClose || table === undefined) break;
+        if (tag === 'tc') table.cells++;
+        else [table.rows, table.cells] = [table.rows + 1, 0];
         break;
+      }
       case 'footnote':
       case 'endnote': {
         const type = attribute(attributes, '(?:\\w+:)?type');
@@ -288,7 +306,7 @@ function note(flow: Flow, instruction: string): void {
 
 /** A blank that does not break looks like any other to whoever quotes a text. */
 const seen = (text: string): string => text.replaceAll(/[\u00a0\u202f]/g, ' ');
-const textOf = (p: Paragraph): string => p.letters.map((l) => l.char).join('');
+export const textOf = (p: Paragraph): string => p.letters.map((l) => l.char).join('');
 
 interface Match {
   paragraph: Paragraph;
@@ -338,22 +356,28 @@ function inXml(text: string, isSlide: boolean): string {
 
 export interface PatchedText {
   bytes: Buffer;
-  manifest: ChangedSpan<'text'>[];
+  manifest: ChangedSpan<'text' | 'signature'>[];
   diff: DiffLine[];
   /** Marks that were given a value and stand nowhere, and marks in the file that nobody gave one. */
   notFound: string[];
   left: string[];
   notUpdated: string[];
   notes: string[];
+  /** Signatures that are not in the copy, one line each, with what stood there. */
+  takenOut: string[];
 }
 
-/** Replaces text in a Word file or a deck, also where it runs over several pieces, and touches nothing else (rule 25). */
-export function patchText(bytes: Buffer, change: TextChange, o: { isUntracked: boolean }): PatchedText {
+/**
+ * Replaces text in a Word file or a deck, also where it runs over several pieces, and touches nothing else but a signature
+ * that speaks for the old text (rule 25 and R-548).
+ */
+export function patchText(
+  bytes: Buffer,
+  change: TextChange,
+  o: { isUntracked: boolean; onSigned?: OwnersWord },
+): PatchedText {
   const parts = new Parts(bytes);
-  if (parts.names.some((n) => /^_xmlsignatures\//i.test(n)))
-    throw needsApp(
-      'the file is signed, and any change would break the signature. The owner has to save a copy without it',
-    );
+  const unsigned = new Unsigned(parts, o.onSigned);
   const main = parts.links('').find((l) => l.type === 'officeDocument')?.part;
   if (main === undefined) throw broken('it is no Office file');
   const isSlide = /<(?:[\w.-]+:)?presentation[\s>]/.test(parts.text(main));
@@ -363,18 +387,21 @@ export function patchText(bytes: Buffer, change: TextChange, o: { isUntracked: b
     'fill' in change ? marksIn(paragraphs, change.fill) : editsIn(paragraphs, change.edits);
 
   const next = new Map<string, Buffer>();
-  const manifest: ChangedSpan<'text'>[] = [];
-  for (const [part, spans] of spansOf([...matches, ...twinsOf(paragraphs, matches)], isSlide)) {
-    const made = writeSpans(part, parts.text(part), spans);
+  const manifest: PatchedText['manifest'] = [];
+  const changed = spansOf([...matches, ...twinsOf(paragraphs, matches)], isSlide);
+  for (const part of new Set([...changed.keys(), ...unsigned.touched])) {
+    const made = writeSpans(part, parts.text(part), unsigned.spans(part, changed.get(part) ?? []));
     next.set(part, made.bytes);
     manifest.push(...made.manifest);
   }
   const touched = new Set(matches.map((m) => m.paragraph));
   const has = (of: 'hasContents' | 'hasSums'): boolean => flows.some((f) => f.flow[of]);
+  const made = replaceParts(parts.zip, next, unsigned.parts);
+  const { notes, takenOut } = unsigned.done(made);
   return {
-    ...{ bytes: replaceParts(parts.zip, next), manifest, ...told },
+    ...{ bytes: made, manifest, takenOut, ...told },
     diff: [...touched].map((p) => lineOf(p, matches)),
-    notes: [...new Set(matches.flatMap(notesOf))].slice(0, MOST_NOTES),
+    notes: [...notes, ...new Set(matches.flatMap(notesOf))].slice(0, MOST_NOTES),
     notUpdated: [
       ...(has('hasContents') && [...touched].some((p) => p.isHeading) ? ['the table of contents'] : []),
       ...(has('hasSums') && [...touched].some((p) => p.at.startsWith('t'))
@@ -416,6 +443,11 @@ function wordOf(parts: Parts, main: string, isUntracked: boolean): PartFlow[] {
     throw needsApp(
       'the document records its changes, and a change from here would not be marked. Ask the owner; if they agree to a change without a mark, call again with untracked: true',
     );
+  return textFlows(parts, main);
+}
+/** Every paragraph of a Word file, by the part that it stands in. */
+export function textFlows(parts: Parts, main: string): PartFlow[] {
+  const links = parts.links(main).filter((l) => parts.names.includes(l.part));
   const headings = headingsIn(parts, links.find((l) => l.type === 'styles')?.part);
   const flowOf = (part: string, name: string): PartFlow => ({
     part,

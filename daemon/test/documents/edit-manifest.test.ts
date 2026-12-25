@@ -122,6 +122,7 @@ test('manifest.bytes: a writer that does more than it says is caught', async () 
   old.set(sheet, Buffer.from(text.replace('<c r="B3"><v>2</v></c>', now), 'latin1'));
   const forgot: Patched = {
     ...{ bytes: writeZip([...old]), derived: [], notUpdated: [], asText: [], sends: [], notes: [] },
+    ...{ emptied: [], takenOut: [] },
     manifest: [{ part: sheet, was: [at, at + 22], now: [at, at + now.length], kind: 'cell' }],
   };
   await assert.rejects(verified(other.bytes, forgot, cells), /would show a sum that is old/);
@@ -134,7 +135,10 @@ test('manifest.refuse: what only the app can do is refused with a reason, and no
       count++;
       assert.throws(
         () => patch(bytes, c.changes),
-        (e) => e instanceof DocFault && e.code === 'needs_app' && e.message.length > 20,
+        (e) =>
+          e instanceof DocFault &&
+          e.code === (c.refuse === 'signed package' ? 'conflict' : 'needs_app') &&
+          e.message.length > 20,
         `${file}: ${c.refuse}`,
       );
     }

@@ -260,6 +260,46 @@ export function ownersPlaces(
   }
   return found;
 }
+/** Whether a short text is the caption of a place for a signature, outside of a form with fields. */
+export const isPlaceToSign = (text: string, isSpanish = false): boolean =>
+  text.length <= LONGEST &&
+  (asks(text) || (isSpanish && FIRMA.test(text))) &&
+  !DATE.test(text) &&
+  !OF_SIGNER.test(text) &&
+  (!BESIDE.test(text) || BOTH.test(text) || FIRST.test(text));
+/** Such a caption alone, as `Signature of tenant`, and no sentence that speaks of one. */
+export const isBareCaption = (text: string, isSpanish = false): boolean =>
+  isPlaceToSign(text, isSpanish) &&
+  (isPlainRequest(text) ||
+    FIRMA.test(text) ||
+    (text.trim().split(/\s+/).length <= MOST_WORDS && (FIRST.test(text) || ENDING.test(text))));
+const MOST_WORDS = 5;
+/** Whether it asks for a day, and whether its own words say that it is that of a signature. */
+export function dayAskedIn(text: string): 'of signing' | 'any' | null {
+  if (text.length > LONGEST || !DATE.test(text)) return null;
+  if (SIGNATURE.test(text) || SIGNED.test(text) || asks(text)) return 'of signing';
+  return OTHER_DAY.test(text) ? null : 'any';
+}
+export const isInSpanish = (text: string): boolean => SPANISH.test(text);
+/** Whoever signs, by what they are and not by name. */
+const ROLES =
+  /(?<!\p{L})(suppliers?|contractors?|consultants?|less(or|ee)|licens(or|ee)|compan(y|ies)|directors?|managers?|part(y|ies)|chair(man|person)?|secretary|treasurer|auftrag(nehmer|geber)(in)?|gesch[a\u00e4]ftsf[u\u00fc]hrer(in)?|vertragspartner|proveedor|gerente|directeur|fournisseur)(?!\p{L})/iu;
+/** Whether it says what belongs beside or below it, as `Date`, `Title` and `Name of the witness` do. */
+export const isLabel = (text: string): boolean =>
+  /:\s*$/.test(text) || [BESIDE, DATE, ROLES].some((x) => x.test(text)) || asks(text);
+/** Small words within a name. In a sentence others are small too. */
+const SMALL = /^(van|von|vom|zu|zur|der|den|de|del|della|di|da|dos|du|la|le|el|al|bin|ibn|y|e|und)$/u;
+/** What stands at such a place in the text of a document. A name is one, and a word that says what belongs there is none. */
+export function signsWith(value: string, isWord = false): 'name' | 'mark' | null {
+  const text = value.trim();
+  if (text === '' || text.length > LONGEST_NAME || isInvitation(text)) return null;
+  if (isSignedAs(text)) return 'name';
+  if (isLabel(text)) return null;
+  const isName = whoIn(text) !== null && text.split(/\s+/).every((w) => /^\P{Ll}/u.test(w) || SMALL.test(w));
+  if (!isName) return isWord && LETTERS.test(text) ? 'mark' : null;
+  return /\s/.test(text) ? 'name' : isWord ? 'mark' : null;
+}
+
 /** Where the page asks for a signature on paper, and whether it does so at all, be it in a field or not. */
 export const askingTexts = (items: readonly Any[]): Printed[] =>
   printed(items).filter((t) => asks(ends(t.text)));

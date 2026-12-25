@@ -1,25 +1,14 @@
 import type { PDFDict, PDFDocument, PDFField, PDFObject } from '@cantoo/pdf-lib';
-import { short } from '../answer.ts';
-import { DocFault, needsApp } from '../limits.ts';
-import { type OwnersPart, isBeside, isInvitation, whoIn } from './owners-fields.ts';
+import { needsApp } from '../limits.ts';
+import { type Signed, type OwnersWord, placeName, quoted, requireWord } from '../signed.ts';
+import { isBeside, isInvitation, whoIn } from './owners-fields.ts';
 import type { Library } from './library.ts';
 import type { FormAround } from './read.ts';
 import { textIn } from './scripts.ts';
-import { type Certified, type Signatures, drawsByHand, signerOf } from './signatures.ts';
+import { type Certified, type Signatures, drawsByHand, signedOn, signerOf } from './signatures.ts';
 
 /** A signature that stands in a form, or its day (R-548). */
-export interface Standing {
-  as: 'typed' | 'drawn' | 'digital';
-  part: OwnersPart;
-  /** The name of its field, or the page that it lies on. */
-  name?: string;
-  page?: number;
-  /** The caption of its place, what stands there, and who has signed. Each may be empty. */
-  at: string;
-  text: string;
-  who: string | null;
-  /** It may be something else than a signature or its day, so the answer says what stood there. */
-  isUnsure: boolean;
+export interface Standing extends Signed {
   /** The dictionaries that hold it, with the keys that go. None of them stays where `isWhole`. */
   holders: PDFDict[];
   isWhole: boolean;
@@ -72,6 +61,7 @@ function digitalIn(
       part: String(at(l, signature, 'Type')) === '/DocTimeStamp' ? 'date' : 'signature',
       ...{ as: 'digital', name, at: around.owners.get(name)?.at ?? '', text: '' },
       ...{ who: signature === undefined ? null : signerOf(l, signature), isUnsure: false, isWhole: false },
+      on: signature === undefined ? null : signedOn(l, signature),
       place: around.owners.get(name),
       holders: [field, ...kidsOf(l, field)],
     };
@@ -88,6 +78,7 @@ function digitalIn(
       ...(field === null ? {} : { name: nameOf(l, field) }),
       holders,
       who: signerOf(l, signature),
+      on: signedOn(l, signature),
     });
   }
   // One that no field leads to goes with everything else that nothing leads to.
@@ -239,56 +230,11 @@ export function closedBy(l: Library, signatures: Signatures, name: string): bool
   });
 }
 
-const quoted = (text: string, most = 60): string => `"${short(text, most)}"`;
-/** The caption without the line that is there to write on. */
-const placeName = (words: string): string => words.replaceAll(/[\s_.:]+$|_{3,}.*$/g, '').trim();
-/** One line for each thing that is taken out, with what stood there. */
-export function outOf(standing: readonly Standing[], beside: ReadonlyMap<string, string>): string[] {
-  return standing.map(({ as, name, page, at: words, text, who }) => {
-    const place = placeName(words);
-    const said = short(text === '' ? (who ?? '') : text, 80);
-    const by = name === undefined ? '' : (beside.get(name) ?? '');
-    const where =
-      page !== undefined
-        ? `page ${page}${place === '' ? '' : `, at ${quoted(place)}`}`
-        : name === undefined
-          ? 'the file'
-          : quoted(name, 80);
-    const how = [...(by === '' ? [] : [by]), ...(as === 'typed' ? [] : [as])].join(', ');
-    return `${where}${how === '' ? '' : ` (${how})`}${said === '' ? '' : `: ${said}`}`;
-  });
-}
-const listed = (all: readonly string[]): string =>
-  all.length < 3 ? all.join(' and ') : `${all.slice(0, -1).join(', ')} and ${all.at(-1) ?? ''}`;
-/** The one sentence that the owner is told (R-548). */
-export function toSignAgain(standing: readonly Standing[]): string {
-  const signs = standing.filter((s) => s.part === 'signature');
-  const all = signs.length === 0 ? standing : signs;
-  const who = [...new Set(all.flatMap((s) => (s.who === null ? [] : [short(s.who, 80)])))];
-  const places = all.flatMap((s) => {
-    const place = placeName(s.at) || (s.name ?? '');
-    return s.who !== null || place === '' ? [] : [quoted(place)];
-  });
-  const [by, where] = [listed(who), listed([...new Set(places)])];
-  const again = [...(by === '' ? [] : [` by ${by}`]), ...(where === '' ? [] : [` at ${where}`])].join(
-    ', and',
-  );
-  return `The copy has to be signed again${again}; the old signature and its day are not in it.`;
-}
-
-/** What may have been something else, with what stood in it, so that nothing is lost without a word. */
-export function unsureOf(standing: readonly Standing[], beside: ReadonlyMap<string, string>): string[] {
-  const unsure = standing.filter((s) => s.isUnsure);
-  return unsure.length === 0
-    ? []
-    : [`Emptied as well, as it may belong to a signature: ${outOf(unsure, beside).join('; ')}.`];
-}
-
 /** Ends the change where a signature cannot be taken out, and where nobody said that this very form is to be changed. */
 export function requireOrder(
   { fixed, beside }: FormAround,
   standing: readonly Standing[],
-  mayUnsign: boolean,
+  word?: OwnersWord,
 ): void {
   const [one] = fixed;
   if (one !== undefined) {
@@ -297,10 +243,5 @@ export function requireOrder(
       `a signature${place === '' ? '' : ` at ${quoted(place)}`} is part of page ${one.page} itself and cannot be taken out, so a change would stand above it. Tell the owner so in one sentence and ask for a blank form`,
     );
   }
-  if (standing.length === 0 || mayUnsign) return;
-  throw new DocFault(
-    'conflict',
-    `This form is signed: ${outOf(standing, beside).slice(0, MOST_NAMED).join('; ')}. When the owner has told you to change exactly this file, ask nothing and call again with signed: true, which gives a copy without the signature. Else leave it as it is`,
-  );
+  requireWord(standing, word, beside);
 }
-const MOST_NAMED = 10;

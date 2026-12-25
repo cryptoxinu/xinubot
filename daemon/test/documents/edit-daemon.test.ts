@@ -130,7 +130,7 @@ test(
       reads(form),
       calls('doc', fills),
       { events: [{ text: 'The form is signed, so I left it as it is.' }, { stop: 'end' }] },
-      calls('doc', { ...fills, signed: true }),
+      calls('doc', { ...fills, signed: 'take_out' }),
       { events: [{ text: 'It is in a copy, which has to be signed again.' }, { stop: 'end' }] },
       // What takes the form by its name afterwards gets the form.
       reads(form),
@@ -150,7 +150,7 @@ test(
       return seen().slice(before);
     };
 
-    assert.match(await says('What is in the form?'), /This form is signed/);
+    assert.match(await says('What is in the form?'), /This file is signed/);
     assert.deepEqual(readdirSync(folder), ['form.pdf'], 'without an order nothing is made');
 
     const told = await says('Change the name in the signed form to Robin Example.');

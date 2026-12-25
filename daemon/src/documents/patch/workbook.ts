@@ -1,8 +1,10 @@
 import { DocFault, broken, needsApp, tooLarge, wrong } from '../limits.ts';
 import type { OneCell } from '../edits.ts';
+import type { OwnersWord } from '../signed.ts';
 import type { CellValue } from '../types.ts';
 import { type Format, formatOf } from '../formats.ts';
 import { letterOf } from '../refs.ts';
+import { Unsigned } from '../unsign/unsign.ts';
 import { type WaysOut, waysOutOf } from './functions.ts';
 import { notUpdatedOf } from './shown-elsewhere.ts';
 import { type Area, type Names, type NamedTable, areaOf, dependants, holds } from './references.ts';
@@ -21,7 +23,7 @@ import {
   writeSpans,
 } from './zip.ts';
 
-export type SpanKind = 'cell' | 'cached_value' | 'calc_flag';
+export type SpanKind = 'cell' | 'cached_value' | 'calc_flag' | 'signature';
 type Put = (part: string, span: Span<SpanKind>) => void;
 
 export interface Patched {
@@ -38,6 +40,9 @@ export interface Patched {
   sends: string[];
   /** What stands beside a changed cell and was left as it is: a link, a rule for its values. */
   notes: string[];
+  /** Cells that a signature or its day has filled, with what is left of them, and one line for each signature. */
+  emptied: OneCell[];
+  takenOut: string[];
 }
 
 /** What the workbook says of its sheets, names and tables. */
@@ -254,15 +259,13 @@ function targetsOf(main: Main, cells: readonly OneCell[]): Target[] {
 export function patchWorkbook(
   bytes: Buffer,
   cells: readonly OneCell[],
-  o: { formulasAsText: boolean },
+  o: { formulasAsText: boolean; onSigned?: OwnersWord },
 ): Patched {
   const parts = new Parts(bytes);
-  if (parts.names.some((n) => /^_xmlsignatures\//i.test(n)))
-    throw needsApp(
-      'the file is signed, and any change would break the signature. A copy that the owner saves without it can be changed',
-    );
+  const unsigned = new Unsigned(parts, o.onSigned);
   const main = readMain(parts);
-  const targets = targetsOf(main, cells);
+  const all = unsigned.cells(cells);
+  const targets = targetsOf(main, all);
   const sheets = main.sheets.map(({ name, link }, index) => {
     if (link?.type !== 'worksheet') return undefined;
     const rows = new Set(targets.filter((t) => t.at.sheet === index).map((t) => t.at.top));
@@ -313,21 +316,24 @@ export function patchWorkbook(
 
   const manifest: ChangedSpan<SpanKind>[] = [];
   const next = new Map<string, Buffer>();
-  for (const [part, list] of spans) {
-    const text = part === main.part ? main.text : (sheets.find((s) => s?.part === part)?.text ?? '');
-    const made = writeSpans(part, text, list);
+  for (const part of new Set([...spans.keys(), ...unsigned.touched])) {
+    const text =
+      part === main.part ? main.text : (sheets.find((s) => s?.part === part)?.text ?? parts.text(part));
+    const made = writeSpans(part, text, unsigned.spans(part, spans.get(part) ?? []));
     manifest.push(...made.manifest);
     next.set(part, made.bytes);
   }
+  const made = replaceParts(parts.zip, next, unsigned.parts);
+  const { notes, takenOut } = unsigned.done(made);
   return {
-    ...{ bytes: replaceParts(parts.zip, next), manifest, derived },
+    ...{ bytes: made, manifest, derived, emptied: all.slice(cells.length), takenOut },
     notUpdated,
     sends: [...found]
       .sort((a, b) => a.sheet - b.sheet || a.row - b.row || a.column - b.column)
       .flatMap(({ sheet, row, column, waysOut }) =>
         waysOut.map((way) => `${main.sheets[sheet]?.name ?? ''}!${letterOf(column)}${row} (${way})`),
       ),
-    notes: targets.flatMap((t) => besideCell(sheets[t.at.sheet], t)),
+    notes: [...notes, ...targets.flatMap((t) => besideCell(sheets[t.at.sheet], t))],
     asText: targets.flatMap((t) =>
       typeof t.value === 'string' && t.value.startsWith('=') ? [`${t.sheet}!${t.ref}`] : [],
     ),

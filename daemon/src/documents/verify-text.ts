@@ -36,6 +36,22 @@ function asked(u: Unit, change: TextChange, isTouched: boolean): string {
   return text;
 }
 
+/** Ways to look for one of several equal texts in one place. */
+const MOST_WAYS = 64;
+/** The words without those that went with a signature. Where they stand there more than once, each way that it may be. */
+function without(text: string, gone: readonly string[]): string[] {
+  let ways = [words(text)];
+  for (const g of gone.map(words)) {
+    const next = new Set<string>();
+    for (const way of ways)
+      for (let at = way.indexOf(g); at >= 0 && next.size < MOST_WAYS; at = way.indexOf(g, at + 1))
+        next.add(way.slice(0, at) + way.slice(at + g.length));
+    if (next.size === 0) throw failed('a signature stood where the reader sees none');
+    ways = [...next];
+  }
+  return ways;
+}
+
 /**
  * Compares a changed Word file or deck with the old one: equal byte for byte outside the changed letters, and by the
  * reader that answers questions every piece the same but those that were asked for (rules 18 and 25). Gives those, as they
@@ -47,10 +63,15 @@ export async function verifyText(o: {
   sides: { old: Side; next: Side };
   change: TextChange;
   manifest: readonly StatedSpan[];
+  /** Parts, and texts in their places, that went with a signature (R-548). */
+  gone?: ReadonlySet<string>;
+  texts?: readonly { at: string; text: string }[];
 }): Promise<{ diff: DiffLine[]; counts: { cells: number; derived: number } }> {
   const { old, next, change } = o;
-  for (const { span, was, now } of await checkOutside(o.sides.old, o.sides.next, o.manifest))
-    if (span.kind !== 'text' || !WAS.test(was) || !NOW.test(now))
+  for (const { span, was, now } of await checkOutside(
+    ...([o.sides.old, o.sides.next, o.manifest, o.gone] as const),
+  ))
+    if (span.kind === 'signature' ? now !== '' : span.kind !== 'text' || !WAS.test(was) || !NOW.test(now))
       throw failed(`a place in ${span.part} was changed that is no text`);
   if (old.kind !== next.kind) throw failed('it is a file of another kind');
   if (JSON.stringify(old.comments.map(said)) !== JSON.stringify(next.comments.map(said)))
@@ -62,14 +83,30 @@ export async function verifyText(o: {
     changed++;
     if (diff.length < MOST_LINES) diff.push({ sheet: 'text', ref: was.at, ...around(was.text, after) });
   };
+  const [seenAt, texts] = [new Set<string>(), Map.groupBy(o.texts ?? [], (t) => t.at)];
   for (let i = 0; i < old.count; i++) {
     const was = await old.unit(i);
+    // A header is several pieces under one name, and nothing tells here in which of them it stood.
+    const emptied = (texts.get(was.at) ?? []).filter((t) => words(was.text).includes(words(t.text)));
+    if (emptied.length > 0) seenAt.add(was.at);
     const isNamed =
       'fill' in change ||
       change.edits.some((e) =>
         e.in === undefined ? seen(was.text).includes(seen(e.find)) : e.in === was.at,
       );
     const wanted = asked(was, change, isNamed);
+    if (emptied.length > 0) {
+      const ways = without(
+        wanted,
+        emptied.map((t) => t.text),
+      );
+      const isGone = ways.some((w) => w.replaceAll(/[|←↑]/g, '') === '');
+      const now = isGone ? undefined : await next.unit(n++);
+      tell(was, now?.text ?? '');
+      if (now !== undefined && !(ways.includes(words(now.text)) && now.level === was.level))
+        throw failed(`${was.at} does not read back without its signature`);
+      continue;
+    }
     // A paragraph without a word is none for the reader.
     if (wanted.trim() === '') {
       tell(was, '');
@@ -90,6 +127,8 @@ export async function verifyText(o: {
       );
     if (now.level !== was.level) throw failed(`${was.at} has another level`);
   }
+  if ([...texts.keys()].some((at) => !seenAt.has(at)))
+    throw failed('a signature stood where nobody reads one');
   if (n !== next.count) throw failed('it has a piece that is new');
   if (changed === 0) throw failed('nothing in it has changed');
   return { diff, counts: { cells: changed, derived: 0 } };
