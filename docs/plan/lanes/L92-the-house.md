@@ -458,8 +458,7 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
 ### L92d, the helped way
 
 63. **`hue`, `shelly` and `hass`.** Three more drivers of the interface of L92a. Each is built only when a
-    house of an installation announces its sign or its owner names such a device (R-461); his own home announces
-    none of the three (E24). `hass` runs in `xinud` when the address is public and in the process when it is in
+    house of an installation announces its sign or its owner names such a device (R-461). `hass` runs in `xinud` when the address is public and in the process when it is in
     the home; its token is a secret entry of its connection.
 
 64. **The list first.** "Can you reach / I have a [maker] [thing]" is answered from `makers.json` by code: the
