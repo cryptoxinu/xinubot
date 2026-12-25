@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { FIRST_DRILL_MS, noteDrill } from '../../src/backup/known.ts';
-import { LossList, ownLosses } from '../../src/backup/loss-list.ts';
+import { FIRST_DRILL_MS, exportPubOf, noteDrill } from '../../src/backup/known.ts';
+import { LossList, STEP, ownLosses } from '../../src/backup/loss-list.ts';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { STALE_MS } from '../../src/backup/retention.ts';
 import { metaOf, putMeta } from '../../src/backup/claim.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { XinuError } from '../../src/errors.ts';
 import { GB, backupLab, plainFiles } from '../support/backup-lab.ts';
 import { DAY, HOUR, jobsOf } from '../support/jobs-lab.ts';
 
@@ -350,4 +353,64 @@ test('loss.list: accounts, devices and the names of secrets, a suite once, and n
     ],
   );
   assert.ok(!JSON.stringify(list.list()).includes('canary'));
+});
+
+test('loss.list: the printed page has every step of the list under its number', () => {
+  const page = readFileSync(
+    join(import.meta.dirname, '../../../docs/operations/loss-export-retirement.md'),
+    'utf8',
+  );
+  const [, list = ''] = /## 2\. The Mac that runs([^]*?)\n## 3\./.exec(page) ?? [];
+  const steps = [...list.matchAll(/^(\d)\. \*\*(.+?)\.\*\*/gm)].map(([, n, what]) => [Number(n), what]);
+  const names: Record<keyof typeof STEP, string> = {
+    ...{ host: 'The Mac', relay: 'The relay', web_session: 'Web sign-ins', suite: 'Suites' },
+    ...{ account: 'Other accounts', key: 'Keys', vault: 'Logins in the vault' },
+    ...{ vendor: 'Vendors and other Macs', node: 'Vendors and other Macs', device: 'Your devices' },
+  };
+  const wanted = new Map(Object.entries(STEP).map(([kind, n]) => [n, names[kind as keyof typeof STEP]]));
+  assert.deepEqual(steps, [...wanted]);
+});
+
+test('backup.told: each choice of a place, a new key and a switch turned off are on every device at once', async (t) => {
+  const lab = await backupLab(t);
+  const { b, words } = jobsOf(lab);
+  b.configure({ label: 'Red Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  assert.match(words('backup_place')[0] ?? '', /^Backups go to “Red Disk” from now on\. If you did not/);
+  // The same place once more is a choice too: it may be another disk of this name.
+  b.configure({ label: 'Red Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+  assert.equal(words('backup_place').length, 2);
+  b.configure({ label: 'Blue Disk', fingerprint: '0123456789abcdef' });
+  assert.match(words('backup_place').at(-1) ?? '', /“Blue Disk” from now on, and only your new recovery key/);
+  await b.idle();
+  b.configure({ label: 'Red Disk', fingerprint: lab.key.fingerprint });
+  await b.idle();
+
+  const stat = lab.to.stat.bind(lab.to);
+  lab.to.stat = () =>
+    Promise.reject(new XinuError('permission_missing', 'backup is switched off', { reason: 'switched_off' }));
+  await lab.clock.advance(HOUR);
+  for (let look = 0; look < 2; look++) await b.housekeeping();
+  assert.equal(words('backup_off').length, 1, 'at once, and once');
+  assert.equal(b.status().state, 'failed');
+  assert.match(b.status().reason ?? '', /turned off/);
+  lab.to.stat = stat;
+  await b.housekeeping();
+  await b.idle();
+  assert.equal(b.status().reason, undefined);
+});
+
+test('export.recovery_pub: a run notes the second lock of an export, which goes with the key', async (t) => {
+  const lab = await backupLab(t);
+  lab.configured();
+  assert.equal(
+    lab.store.readTx((r) => exportPubOf(r)),
+    null,
+  );
+  await lab.runner.run('nightly');
+  assert.equal(
+    lab.store.readTx((r) => exportPubOf(r)),
+    lab.key.exportPub,
+  );
 });

@@ -1,3 +1,4 @@
+import Backup
 import DaemonHost
 import Foundation
 import HelperCore
@@ -14,6 +15,7 @@ struct Assembly {
     var vault: any SecretVault
     var storage: any StateStorage
     var data = DataRoot.folder
+    var place: any PlaceMemory = PlaceSetting()
     var commands: any CommandRunner = SystemCommands()
     var launchd: any Launchd = SystemLaunchd()
     /// Nil for a service without a name.
@@ -56,9 +58,10 @@ struct Assembly {
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
     let handlers: [String: any NamespaceHandling] = [
+      "backup": BackupNamespace(memory: outside.place, data: data),
       "vault": VaultSealer(
         host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state, clock: clock
-      )
+      ),
     ]
     let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
     let link = LinkKeeper(
@@ -80,6 +83,10 @@ struct Assembly {
         // With the link in the build no port of this Mac is open any more (R-351).
         address: link.isBuilt ? nil : monitor.addressForStart())
     }
+    let restore = RestoreFiles(data: data)
+    let aside = Aside(data: data, service: service, memory: outside.place)
+    // What does not work now is tried again at the next start of the app.
+    try? service.tidyKeys()
     let core = HostCore(
       .init(
         service: service, monitor: monitor, state: state, clock: clock, run: run,
@@ -88,8 +95,15 @@ struct Assembly {
         isOurs: {
           StartGate.isDaemonOurs(
             path: path(bundle.bundleURL), files: files, config: config, code: code)
-        }, notices: notices, labels: [config.agentLabel], link: link))
-    model = HostModel(core: core, available: Set(handlers.keys))
+        }, notices: notices, labels: [config.agentLabel],
+        restore: .init(
+          isUnderWay: { restore.isUnderWay }, staysDown: { restore.reasonToStay() },
+          beforeStart: { aside.reasonNotToStart() }), link: link))
+    let backup = BackupModel(
+      .init(
+        service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
+        data: data))
+    model = HostModel(core: core, backup: backup, available: Set(handlers.keys))
     offers = OfferService(
       service: outside.offerService, peer: config.client.requirement,
       client: HostConfig.clientPath(beside: bundle.bundlePath),
@@ -98,4 +112,16 @@ struct Assembly {
         return await service.offers.take(offer, secret: secret, daemon: daemon)
       })
   }
+}
+
+/// The daemon in the hands of a restore.
+struct CoreControl: DaemonControl {
+  let core: HostCore
+
+  func whileStopped(_ work: @escaping @Sendable () throws -> Void) async throws -> Bool {
+    try await core.whileStopped(work)
+  }
+  func standsStill() async -> String? { await core.standsStill() }
+  func start() async { await core.supervisor.start() }
+  func daemon() throws -> any DaemonCalling { try core.daemon() }
 }

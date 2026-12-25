@@ -14,6 +14,7 @@ import {
   Said,
   tellFiles,
   tellOnce,
+  tellPlace,
   toldBy,
 } from './health.ts';
 import {
@@ -21,15 +22,17 @@ import {
   choosePlace,
   chosen,
   drillDueAt,
+  failedTries,
   lastDrillAt,
   lastFailure,
   lastGoodAt,
   lastTested,
   noteFailure,
-  noteTestFailed,
+  noteTestFailure,
   noteTold,
+  noteTries,
   placeOf,
-  testFailed,
+  testFailure,
   toldFiles,
 } from './known.ts';
 import type { Reason } from './manifest.ts';
@@ -41,6 +44,8 @@ import { dayInWords } from './whereabouts.ts';
 export type BackupState = (typeof BACKUP_STATES)[number];
 const HOUR = 60 * 60 * 1000;
 const LAST_CALL_MS = 1500;
+/** After a failure the next try comes in an hour, then in two, in four, and from then on after so many. */
+const TRY_HOURS_MAX = 8;
 /** From two days before a purged set must be gone, a new one is tried for. */
 const AHEAD_MS = STALE_MS - RENEW_MS;
 
@@ -85,14 +90,17 @@ export class Backups {
       this.#say();
       const done = await run;
       this.#note(null);
+      this.#tried(null);
       this.tellFiles();
       await this.#p.ran?.(done);
-      // What had not opened was sent again, so whether it opens now is worth a look.
-      if (done.mended) this.beginTest();
+      // What had not opened was sent again or may open now, which is worth a look.
+      const why = this.#p.store().readTx((r) => testFailure(r));
+      if (done.mended || (why !== null && NOT_READ.includes(why))) this.beginTest();
       return done;
     } catch (e) {
       const why = whyOf(e);
       this.#note(why);
+      this.#tried(why);
       this.#p.log.error('backup.failed', e, { reason, why });
       await this.#p.ran?.(null, why);
       throw e;
@@ -112,6 +120,26 @@ export class Backups {
       const code = why === null ? undefined : AT_ONCE[why];
       if (code !== undefined) tellOnce(t, code, since, now);
     });
+  }
+
+  /** A run copies the whole database and sends it, so one that goes on failing is tried less and less often. */
+  #tried(why: Why | null): void {
+    const { store, clock } = this.#p;
+    const now = clock.now();
+    store().tx((t) => {
+      const before = failedTries(t);
+      const next =
+        why === null || COSTS_NOTHING.includes(why) ? null : { count: (before?.count ?? 0) + 1, at: now };
+      if (before !== null || next !== null) noteTries(t, next, now);
+    });
+  }
+  #mayTry(): boolean {
+    const tries = this.#p.store().readTx((r) => failedTries(r));
+    if (tries === null) return true;
+    const waited = this.#p.clock.now() - tries.at;
+    const hours = Math.min(2 ** (tries.count - 1), TRY_HOURS_MAX);
+    // The look comes each hour, and a run takes a while: half an hour more or less is the same look.
+    return waited < 0 || waited >= (hours - 0.5) * HOUR;
   }
 
   /** Begins a run and leaves it to itself: what comes of it is in the state and the log. */
@@ -172,9 +200,13 @@ export class Backups {
     // One under the old key, or to the old place, must not count for the new one.
     void runner.stop();
     store().tx((t) => {
-      noteFailure(t, null, clock.now());
-      choosePlace(t, p, clock.now());
+      const now = clock.now();
+      const before = placeOf(t);
+      noteFailure(t, null, now);
+      noteTries(t, null, now);
+      choosePlace(t, p, now);
       audit().append(t, { kind: 'backup', body: chosen(p) });
+      tellPlace(t, p.label, before !== null && before.fingerprint !== p.fingerprint, now);
     });
     runner.forget();
     this.#superseded = false;
@@ -192,14 +224,14 @@ export class Backups {
     if (test === null) return false;
     try {
       const { ok } = await test(set, mode);
-      this.#tested(ok, mode, 'it did not open as it was written');
+      this.#tested(ok ? null : 'set_damaged', mode);
       this.tellFiles();
       return ok;
     } catch (e) {
       // Not a word on the set: it was not tried.
       if (reasonOf(e) === 'busy' || reasonOf(e) === 'stopped') throw e;
       this.#p.log.error('restore.test', e);
-      this.#tested(false, mode, reasonOf(e) ?? 'failed');
+      this.#tested(reasonOf(e) ?? 'failed', mode);
       return false;
     }
   }
@@ -207,22 +239,27 @@ export class Backups {
     this.#later(this.test(set, mode));
   }
   testState(): 'ok' | 'never' | 'failed' | 'drill_due' {
-    if (this.#p.store().readTx((r) => testFailed(r))) return 'failed';
+    if (this.#p.store().readTx((r) => testFailure(r)) !== null) return 'failed';
     if (this.#p.store().readTx((r) => lastTested(r)) === null) return 'never';
     return this.#drillLate() ? 'drill_due' : 'ok';
   }
   /** The owner hears of each drill that failed, as they wait for it, and of the weekly test once a day. */
-  #tested(ok: boolean, mode: TestMode, why: string): void {
+  #tested(why: string | null, mode: TestMode): void {
     const { store, clock, runner } = this.#p;
     const now = clock.now();
     store().tx((t) => {
-      if (testFailed(t) === ok) noteTestFailed(t, !ok, now);
-      if (ok) return;
+      if (testFailure(t) !== why) noteTestFailure(t, why, now);
+      if (why === null) return;
+      const since = mode === 'drill' ? now : now - 24 * HOUR;
+      if (NOT_READ.includes(why)) {
+        tellOnce(t, 'restore_test_not_read', since, now, SAYS[why as Why]);
+        return;
+      }
       const again = 'What is damaged is sent again with the next backup, within the hour.';
       const more = runner.sets().at(-1)?.damaged === 0 ? '' : again;
-      tellOnce(t, 'restore_test_failed', mode === 'drill' ? now : now - 24 * HOUR, now, more);
+      tellOnce(t, 'restore_test_failed', since, now, more);
     });
-    this.#said.say('restore_test', ok ? 'ok' : 'failed', ...(ok ? [] : [why]));
+    this.#said.say('restore_test', why === null ? 'ok' : 'failed', ...(why === null ? [] : [why]));
   }
 
   /**
@@ -306,7 +343,7 @@ export class Backups {
     const was = this.#last();
     const at = await this.#look();
     this.#say();
-    if (at !== null) {
+    if (at !== null && this.#mayTry()) {
       const due = this.#due();
       const newest = this.#p.runner.sets().at(-1);
       const again = was !== null || this.#isOlder(DUE_MS) || (newest !== undefined && newest.damaged > 0);
@@ -318,20 +355,27 @@ export class Backups {
 
   /** Null when it is not there. */
   async #look(): Promise<Awaited<ReturnType<Destination['stat']>> | null> {
+    let why: Why = 'destination_missing';
     try {
       const at = await this.#p.destination()?.stat();
       if (at?.present === true) return at;
     } catch (e) {
+      why = whyOf(e);
       this.#p.log.error('backup.stat', e);
     }
-    this.#note('destination_missing');
+    this.#note(why);
+    // When it is back, the next look is the next try.
+    this.#tried(null);
     return null;
   }
 
-  /** Whether a set must go soon that holds what was purged. A new one is made first, and with it the old one goes. */
+  /**
+   * Whether a set must go soon that holds what was purged. A new one is made first, and with it the old one goes. When
+   * there is a new one already, the old one waits for its day and not for more new ones.
+   */
   #due(): boolean {
-    const { deleteBy } = this.#p.runner.olderSets();
-    return deleteBy !== null && deleteBy - AHEAD_MS <= this.#p.clock.now();
+    const { deleteBy, waitsForNewSet } = this.#p.runner.olderSets();
+    return deleteBy !== null && deleteBy - (waitsForNewSet ? AHEAD_MS : 0) <= this.#p.clock.now();
   }
 
   #tell(sameDisk: boolean): void {
@@ -417,6 +461,8 @@ export class Backups {
     const time = (key: string, at: number | null | undefined): object =>
       at === null || at === undefined ? {} : { [key]: at };
     const state = this.state();
+    const why = this.#last();
+    const untested = store().readTx((r) => testFailure(r));
     const [lost, toPutBack] = [this.#filesLost(), this.#toPutBack()];
     return {
       state,
@@ -433,10 +479,12 @@ export class Backups {
         })),
       ...(lost === 0 ? {} : { filesLost: lost }),
       ...(toPutBack === 0 ? {} : { filesToPutBack: toPutBack }),
+      ...(why === null ? {} : { reason: SAYS[why] }),
+      ...(untested === null ? {} : { testReason: saysOfTest(untested) }),
       destination:
         state === 'not_configured' || state === 'destination_missing' || state === 'destination_full'
           ? state
-          : (this.#last() ?? 'ok'),
+          : (why ?? 'ok'),
       ledger: this.#p.ledger(),
     };
   }
@@ -466,7 +514,14 @@ export class Backups {
 
 /** Why a run did not work. */
 export type Why =
-  BackupTrouble | 'disk_low' | 'host_locked' | 'set_forged' | 'schema_newer' | 'format_newer' | 'failed';
+  | BackupTrouble
+  | 'switched_off'
+  | 'disk_low'
+  | 'host_locked'
+  | 'set_forged'
+  | 'schema_newer'
+  | 'format_newer'
+  | 'failed';
 const whyOf = (e: unknown): Why => {
   const why = reasonOf(e) ?? (e instanceof XinuError ? e.code : 'failed');
   return why in SAYS ? (why as Why) : 'failed';
@@ -477,32 +532,57 @@ const goodBefore = (r: Reader, now: number): number | null => {
   return good === null || good > now ? null : good;
 };
 
+/** The disk is at fault, or a question of macOS that waits, and nobody knows anything against a backup. */
+const NOT_READ: readonly string[] = ['destination_missing', 'destination_unreadable', 'destination_silent'];
+
+/** Known before anything is copied, or over in a moment: the next look tries again. */
+const COSTS_NOTHING: readonly Why[] = [
+  ...(['busy', 'stopped', 'not_configured', 'destination_missing'] as const),
+  ...(['switched_off', 'host_locked', 'disk_low'] as const),
+];
+
 /** What waits for no second night. */
 const AT_ONCE: Partial<Record<Why, NoticeCode>> = {
   copy_damaged: 'backup_data_damaged',
   home_damaged: 'backup_data_damaged',
   second_copy: 'backup_second_copy',
+  switched_off: 'backup_off',
 };
+
+/** `failed`: the sentence of a run speaks of the log of a run. */
+const saysOfTest = (why: string): string =>
+  why === 'set_damaged' || !(why in SAYS)
+    ? 'The last backup did not open as it was written. What is damaged is sent again with the next one, within the hour.'
+    : SAYS[why as Why];
 
 /** What stands behind the notice that no backup worked. */
 const SAYS: Record<Why, string> = {
-  busy: 'Something else was under way each time.',
+  busy: 'Something else was under way each time. It is tried again each hour.',
   not_configured: 'The recovery key is not on this Mac. Open Xinu Host.',
-  destination_missing: 'The backup disk is not connected.',
-  destination_full: 'The backup disk is full.',
-  other_key: 'The folder holds backups under another recovery key.',
+  destination_missing:
+    'The backup disk is not connected. Connect it, and the next backup is made within the hour.',
+  destination_full: 'The backup disk is full. Make room on it, or choose another folder in Xinu Host.',
+  destination_unreadable:
+    'The backup disk could not be read or written, so nothing there was deleted. Look for a question of macOS on the screen of the Mac, or connect the disk again.',
+  destination_silent:
+    'The backup disk does not answer. macOS may be asking for permission on the screen of the Mac.',
+  other_key: 'The folder holds backups under another recovery key. Choose another folder in Xinu Host.',
   superseded: 'Another Mac has taken over from this one.',
   second_copy: 'A second copy of this Mac makes backups in the same place.',
-  snapshot_slow: 'The Mac was too busy to copy its data.',
-  copy_damaged: 'The data itself does not pass its check.',
-  home_damaged: 'The history of the files of the bots is damaged.',
-  blob_missing: 'Stored files went away while they were copied.',
-  not_as_written: 'The backup disk does not keep what is written to it.',
-  stopped: 'Each one was stopped before its end.',
-  disk_low: 'This Mac has too little free space to copy its data.',
+  snapshot_slow: 'The Mac was too busy to copy its data. It is tried again by itself.',
+  copy_damaged:
+    'The data on this Mac does not pass its check. The backups made before are good: restore the newest in Xinu Host.',
+  home_damaged:
+    'The history of the files of the bots is damaged on this Mac. The backups made before are good: restore the newest in Xinu Host.',
+  blob_missing: 'Stored files went away while they were copied. It is tried again by itself.',
+  not_as_written: 'The backup disk does not keep what is written to it. Use another disk.',
+  stopped: 'It was stopped before its end. It is tried again each hour.',
+  switched_off: 'Backups are turned off. Turn them on in Xinu Host, under Permissions.',
+  disk_low: 'This Mac has too little free space to copy its data. Make room on it.',
   host_locked: 'The Mac is locked since it was started. Sign in there once.',
-  set_forged: 'The folder holds something that was not made with your recovery key.',
-  schema_newer: 'The folder holds backups of a newer Xinu Bot.',
-  format_newer: 'The folder holds backups of a newer Xinu Bot.',
-  failed: 'It failed, and the log on the Mac says where.',
+  set_forged:
+    'The folder holds something that was not made with your recovery key. Choose another folder in Xinu Host.',
+  schema_newer: 'The folder holds backups of a newer Xinu Bot. Update Xinu Host.',
+  format_newer: 'The folder holds backups of a newer Xinu Bot. Update Xinu Host.',
+  failed: 'It failed for a reason that only the log on the Mac names. It is tried again by itself.',
 };
