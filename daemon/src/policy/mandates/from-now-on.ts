@@ -5,7 +5,7 @@ import type { Action } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Tx } from '../../store/index.ts';
 import { omit, sameJson } from '../case.ts';
-import { readGrant } from '../grants.ts';
+import { DISCLOSE, readGrant, toldServer } from '../grants.ts';
 import { usedToday, usesOf } from './counts.ts';
 import { type Draft, draftsWhere } from './drafts.ts';
 import type { Want } from './draw.ts';
@@ -39,8 +39,12 @@ export function fromNowOn(
   o: { conditions: readonly Condition[]; covers: readonly GrantSwitch[]; limitedBy?: string },
 ): FromNowOn | null {
   const [sheet, term] = [sheetFor(t, a), termFor(p, t, a, o)];
-  // What stands beside outside content can never be told by a term, so none would answer this again (rule 18).
-  if (sheet === null || term === null || (a.labels.untrusted && o.covers.includes('disclosure'))) return null;
+  if (sheet === null || term === null) return null;
+  // A server may be told what the chat has read, whatever that is. That covers itself and has no switches (R-539).
+  const tells = term.operation === DISCLOSE ? { tells: term.tool } : {};
+  const switches = term.operation === DISCLOSE ? [] : [...o.covers];
+  // What else stands beside outside content can never be told by a term, so none would answer this again (rule 18).
+  if (a.labels.untrusted && switches.includes('disclosure')) return null;
   const there = openFor(t, a.id);
   const isThis = (x: TermDraft): boolean =>
     x.tool === term.tool && x.operation === term.operation && sameJson(x.subject, term.subject);
@@ -56,7 +60,7 @@ export function fromNowOn(
       }),
     ).offer;
   try {
-    return { offer: drawn({ ...rest, add, switches: [...o.covers] }), isFull: false };
+    return { offer: drawn({ ...rest, add, switches, ...tells }), isFull: false };
   } catch (e) {
     if (!(e instanceof XinuError)) throw e;
     if (e.details?.['reason'] !== 'sheet_full') return null;
@@ -84,13 +88,17 @@ function sheetFor(t: Tx, a: Action): Want | null {
 function termFor(
   p: MandateParts,
   t: Tx,
-  { tool, operation, target, facts }: Action,
+  a: Action,
   o: { conditions: readonly Condition[]; limitedBy?: string },
 ): TermDraft | null {
-  if (o.limitedBy === undefined)
-    return facts.subject === null
-      ? null
-      : { tool, operation, subject: facts.subject, covers: [...o.conditions] };
+  const { tool, operation, target, facts } = a;
+  if (o.limitedBy === undefined) {
+    const { subject } = facts;
+    if (subject === null) return null;
+    const server = o.conditions.length === 0 ? toldServer(a) : null;
+    if (server !== null) return { tool: server, operation: DISCLOSE, subject, covers: [] };
+    return { tool, operation, subject, covers: [...o.conditions] };
+  }
   const row = t.prepare("SELECT * FROM grants WHERE id = ? AND state = 'in_force'").get([o.limitedBy]);
   if (row === undefined) return null;
   const { body, line, perDay = MOST_A_DAY } = readGrant(row);

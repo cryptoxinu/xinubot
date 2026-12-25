@@ -42,8 +42,6 @@ enum OwnerWords {
     case .device: "Add device"
     case .release: "Release"
     case .mandate: "Let it do this"
-    case .houseRemove: "Remove"
-    case .houseNoHeat: "Confirm"
     }
   }
 

@@ -190,7 +190,11 @@
       "properties": {
         "name": { "type": "string", "maxLength": 255 },
         "sha256": { "type": "string", "maxLength": 64 },
-        "size": { "type": "integer", "minimum": 0, "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded." }
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Bytes. Signed with the rest, so the sheet shows it before anything is downloaded."
+        }
       }
     },
     "MailReplyTo": {
@@ -346,6 +350,7 @@
         "issuedAt": { "type": "integer", "minimum": 0 },
         "notAfter": { "type": "integer", "minimum": 0 },
         "epoch": { "type": "integer", "minimum": 0 },
+        "toolDigest": { "type": "string", "maxLength": 64 },
         "codeSource": { "type": "string", "maxLength": 128 },
         "mandateId": { "type": "string", "maxLength": 128 },
         "covers": { "type": "array", "items": { "$ref": "#/$defs/Condition" }, "maxItems": 12 },
@@ -523,7 +528,18 @@
       "description": "copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "folderId", "path", "access", "space"],
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "folderId",
+        "path",
+        "access",
+        "space"
+      ],
       "properties": {
         "v": { "const": 1 },
         "kind": { "const": "folder" },

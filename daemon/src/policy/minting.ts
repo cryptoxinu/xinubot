@@ -5,7 +5,7 @@ import { XinuError } from '../errors.ts';
 import type { AuditSink } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { sameJson } from './case.ts';
-import { CLOCK_SKEW_MS, bindingOf, grantColumns, tellGrant } from './grants.ts';
+import { CLOCK_SKEW_MS, bindingOf, checkTool, grantColumns, tellGrant } from './grants.ts';
 import { checkSigned } from './keys.ts';
 
 const MIN_NONCE = 16;
@@ -23,14 +23,17 @@ export function mint(o: {
   epoch: number;
   notAfter: number;
   codeSource?: string;
+  /** From `toolDigestOf`. Without one the grant of such a tool counts for nothing. */
+  toolDigest?: string | null | undefined;
   /** Of a term, with what only a term has. */
   term?: Pick<GrantBody, 'mandateId' | 'covers' | 'perDay' | 'sameText' | 'errand' | 'maxUses'>;
 }): GrantBody {
-  const { runId, codeSource, term = {}, ...rest } = o;
+  const { runId, codeSource, toolDigest, term = {}, ...rest } = o;
   return {
     ...{ v: 1, kind: 'grant', ...rest, coversTainted: false, coversDisclosure: false },
     ...(runId === undefined ? { scope: 'standing' } : { scope: 'task', runId }),
     ...(codeSource === undefined ? {} : { codeSource }),
+    ...(toolDigest === undefined || toolDigest === null ? {} : { toolDigest }),
     ...term,
     ...{ issuedAt: 0, deviceId: '', nonce: '' },
   };
@@ -88,6 +91,7 @@ export function checkMinted(
   if (body.nonce.length < MIN_NONCE) mismatch('its nonce');
   if (bindingOf(r, body.subject) !== body.binding)
     throw new XinuError('superseded', 'the account is another one since');
+  checkTool(r, body);
   assertNewNonce(r, 'grants', signed.keyId, body.nonce);
   return body;
 }

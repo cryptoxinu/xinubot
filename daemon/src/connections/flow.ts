@@ -42,6 +42,7 @@ import type {
   Allowed,
   Choice,
   ConnectionDescriptor,
+  ConnectionReason,
   Credentials,
   Entry,
   Identity,
@@ -240,12 +241,21 @@ export class Flow {
         !madeFor(claims, client.issuer, client.id, asked.issuerInToken)
       )
         throw new ConnectionError('issuer_changed');
-      const slot: Slot = { tokens };
+      const slot: Slot = { tokens, ...(await this.#keptOf(root)) };
       return await this.#settle(attempt, slot, registration);
     } catch (e) {
       this.attempts.drop(attempt);
       throw this.#failed(root.id, attempt, e);
     }
+  }
+
+  /** What goes along with a sign-in: values that were kept when the row was made, or that the sign-in before had. */
+  async #keptOf(root: Account): Promise<Pick<Slot, 'entries'>> {
+    const { keeps = [] } = (await descriptorOf(root)) ?? {};
+    if (keeps.length === 0) return {};
+    const { entered = {}, slots } = await this.#p.bundles.read(root.id);
+    const known = { ...slots[stateOf(root).inForce]?.entries, ...entered };
+    return { entries: Object.fromEntries(Object.entries(known).filter(([name]) => keeps.includes(name))) };
   }
 
   /** Before the code is used (rule 7). */
@@ -267,7 +277,9 @@ export class Flow {
     this.#p.store().tx((t) => {
       const root = findRow(t, rootId);
       if (root === null || !stillHolds(t, new Map([[rootId, attempt.stamp.get(rootId) ?? -1]]))) return;
-      if (root.state !== 'ok') changeRow(t, this.#p.clock, rootId, { connection: { reason } });
+      const { leadsTo } = e instanceof ConnectionError ? (e.details ?? {}) : {};
+      const to = typeof leadsTo === 'string' ? leadsTo : undefined;
+      if (root.state !== 'ok') changeRow(t, this.#p.clock, rootId, { connection: { reason, leadsTo: to } });
       else changeRow(t, this.#p.clock, rootId, {});
       if (reason !== 'admin_must_approve') return;
       // Only the parts that do not work yet wait for the administrator.
@@ -304,8 +316,8 @@ export class Flow {
     } catch (e) {
       this.attempts.drop(attempt);
       const met = reasonOf(e);
-      // What was typed and refused is not kept.
-      if (met !== 'server_unreachable')
+      // What was typed and refused is not kept. These say nothing about it.
+      if (met === null || !SAYS_NOTHING_OF_THE_KEY.has(met))
         await this.#p.bundles
           .change(root.id, untyped)
           .catch((x: unknown) => this.#p.log().error('connections.entered', x, { account: root.id }));
@@ -375,7 +387,10 @@ export class Flow {
       if (claim.kind !== 'clear') return this.attempts.ask(attempt, passed, claim);
       return await this.taking.take(attempt, passed);
     } catch (e) {
-      await this.attempts.giveBack(attempt.root, { slot, key });
+      await this.attempts.giveBack(attempt.root, {
+        ...{ slot, key },
+        ...(registration === undefined ? {} : { registration }),
+      });
       throw e;
     }
   }
@@ -392,6 +407,12 @@ const shownProof = (p: Proof, i: Identity | null): Proof => ({
 });
 /** What a service with one key asks for. */
 const ONE_KEY: Entry = { name: 'key', label: 'Key', secret: true };
+const SAYS_NOTHING_OF_THE_KEY: ReadonlySet<ConnectionReason> = new Set([
+  ...(['server_unreachable', 'no_server', 'moved', 'bad_answer', 'folder_closed'] as const),
+  'turned_away',
+  // It wants a sign-in as well, and the values go along with that.
+  'setup_incomplete',
+]);
 const works = (a: Account): boolean => a.state === 'ok' && stateOf(a).inForce > 0;
 /** More access is for the one row that needs it, and stays where it was given before (rule 44). */
 const useOf = (row: Account, { use, asked }: { use: Use; asked: string }): Use =>

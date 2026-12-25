@@ -27,6 +27,7 @@ import {
   checkGrant,
   longestTerm,
   readGrant,
+  toolDigestOf,
 } from '../grants.ts';
 import { mint } from '../minting.ts';
 import { isHelperGated } from '../registries.ts';
@@ -54,6 +55,11 @@ export type Want = MandateDraft & {
   purposeBy?: 'owner' | 'bot';
   /** What a renewal is offered for, by name, so that it is not offered again once the owner put it away. */
   due?: string[];
+  /**
+   * The server of the card on which the owner is asked whether it may be told what the chat has read (R-027, R-539). That
+   * question comes up only beside outside content, so this one term may stand there, and no other that tells.
+   */
+  tells?: string;
   /** Which switches the owner may turn on for the terms that are added. They begin turned off. */
   switches?: GrantSwitch[];
 };
@@ -229,7 +235,9 @@ function newTerm(
   const there = kept.find(({ g }) => key(g.body) === key(x))?.g;
   const old = there?.body;
   // Under any name: the switch, the operation that tells by itself, or a term that has the switch turned on already.
-  const tells = x.coversDisclosure === true || x.operation === DISCLOSE || old?.coversDisclosure === true;
+  const isAsked = x.operation === DISCLOSE && x.tool === d.want.tells;
+  const tells =
+    x.coversDisclosure === true || old?.coversDisclosure === true || (x.operation === DISCLOSE && !isAsked);
   if (d.untrusted && tells) wrong('what outside content asked for cannot allow telling something private');
   const covers = [...new Set([...(old?.covers ?? []), ...(x.covers ?? [])])].sort();
   return mintTerm(r, d, at, {
@@ -258,6 +266,8 @@ function againTerm(r: Reader, d: Drawn, id: string, at: number): MandateTerm | n
   const account = accountOf(body.subject);
   if (account !== null && findAccount(r, account) === null) return null;
   if (body.maxUses !== undefined && uses >= body.maxUses) return null;
+  // Of a tool that is another one now it is not offered again: whoever wants it says so at the next question (R-539).
+  if (toolDigestOf(r, body) !== body.toolDigest) return null;
   return mintTerm(r, d, at, {
     ...{ tool: body.tool, operation: body.operation, subject: body.subject, covers: body.covers ?? [] },
     ...{ ...numbersFor(body.subject, body.covers ?? []), ...numbersOf(g) },
@@ -292,11 +302,15 @@ function mintTerm(r: Reader, d: Drawn, at: number, x: NewTerm): MandateTerm {
   }
   const kind = kindOf(r, { subject });
   const where = { tool, operation, kind };
+  const toolDigest = toolDigestOf(r, where);
+  if (toolDigest === null)
+    throw new XinuError('superseded', 'this tool is not what you have signed, so there is nothing to allow');
   const grant: GrantBody = {
     ...mint({
       ...{ grantId: d.newId('grt'), tool, operation, subject, binding: bindingOf(r, subject), bot, space },
       ...{ epoch: epochOf(r), notAfter: at + longestTerm(where) },
       ...(codeSource === undefined ? {} : { codeSource }),
+      toolDigest,
       term: { mandateId: d.mandateId, ...term },
     }),
     ...{ coversTainted: tainted, coversDisclosure: disclosure },

@@ -147,15 +147,30 @@ private func checkedPayload(
 
 private func answering(_ content: ActionContent, in sheet: VerifiedOffer) -> MandateTerm? {
   sheet.fresh.first {
-    $0.grant.tool == content.tool && $0.grant.operation == content.operation
-      && $0.grant.binding == content.binding
+    ($0.grant.isFor(content) || $0.grant.tells(content)) && $0.grant.binding == content.binding
+  }
+}
+
+extension GrantBody {
+  /// This very tool, as it is now where a server has it.
+  fileprivate func isFor(_ content: ActionContent) -> Bool {
+    tool == content.tool && operation == content.operation
+      && (toolDigest == nil || content.target["toolDigest"] == toolDigest.map(JSONValue.string))
+  }
+
+  /// Of a tool that only reads at a server the question is what that server may be told. The permission is about the
+  /// server then, for all its tools that only read, and allows nothing that they do.
+  fileprivate func tells(_ content: ActionContent) -> Bool {
+    operation == "disclose" && toolDigest == nil && content.tool.hasPrefix("mcp:")
+      && content.tool.hasPrefix(tool + ":")
+      && tool.split(separator: ":", omittingEmptySubsequences: false).count == 2
   }
 }
 
 /// A grant may never reach further than the action that is shown with it.
 private func check(_ grant: GrantBody?, against content: ActionContent, epoch: Int) throws {
   guard let grant else { return }
-  guard grant.tool == content.tool, grant.operation == content.operation, grant.bot == content.bot,
+  guard grant.isFor(content) || grant.tells(content), grant.bot == content.bot,
     grant.space == content.space, grant.binding == content.binding, grant.epoch == epoch,
     grant.scope == .standing, grant.runId == nil, !grant.coversTainted, !grant.coversDisclosure
   else { throw VerifyError.grantMismatch }

@@ -21,5 +21,6 @@ public let registrations: [Registration] = [
   .surface(MandatesSurface.self),
   .surface(ReminderSurface.self),
   .part(SignInPart.self),
+  .part(ConnectorPart.self),
   .surface(ConnectionsSurface.self),
 ]

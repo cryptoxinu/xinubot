@@ -28,6 +28,7 @@ export interface TakeBackParts {
  */
 export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
   const back: RuleItem[] = [];
+  const until = new Map<string, Json>();
   const stricter: RuleItem[] = [];
   const builtOn: RuleItem[] = [];
   for (const all of changesBy(t, d.devices)) {
@@ -50,9 +51,10 @@ export function takeBackRules(t: Tx, p: TakeBackParts, d: Disowned): string[] {
     }
     const was = d.devices.includes(String(first.before?.['confirmed_by'])) ? null : first.before;
     putRuleRow(t, kind, key, was);
+    if (last.after !== null) until.set(key, last.after);
     back.push({ kind, key, value: valueIn(was) });
   }
-  const asked = p.changes.takeBack(t, back, d);
+  const asked = p.changes.takeBack(t, back, until, d);
   // Xinu Host remembers what they signed as the newest, so of what was there before only the least counts until the
   // owner has signed it again.
   const isShut = ({ kind, key, value }: RuleItem): boolean =>

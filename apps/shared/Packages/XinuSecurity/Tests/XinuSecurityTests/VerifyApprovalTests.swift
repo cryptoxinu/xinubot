@@ -153,6 +153,66 @@ private func card(
     }
   }
 
+  /// What a server may be told is allowed for all its tools that only read, so that permission names the server. One for
+  /// a tool of a server holds what the tool is now.
+  @Test func acceptsThePermissionsOfAConnector() throws {
+    let digest = String(repeating: "ab", count: 32)
+    let content = ActionContent(
+      tool: "mcp:tasks:list_tasks", operation: "call", bot: "sage", space: "personal",
+      machine: "host", binding: 2,
+      target: [
+        "account": .string("acc_1"), "server": .string("tasks"), "tool": .string("list_tasks"),
+        "toolDigest": .string(digest),
+      ],
+      payloadSha256: sha256Hex("See you at seven."))
+    /// The same for the task and, as a term of the sheet, from now on.
+    func made(
+      _ change: (inout GrantBody) -> Void, term: ((inout GrantBody) -> Void)? = nil
+    ) throws -> CardRecord {
+      var (offered, fresh) = (grant(content), grant(content))
+      change(&offered)
+      (term ?? change)(&fresh)
+      let selection = try sheet(fresh)
+      let text = try canonicalJson(content)
+      return try card(run: "run_1") {
+        $0.choices = [.once, .task, .always, .deny]
+        $0.target = content.target
+        $0.digestInput = text
+        $0.grant = offered
+        $0.selection = selection
+      }
+    }
+    let telling = try verify(
+      made {
+        $0.tool = "mcp:tasks"
+        $0.operation = "disclose"
+      })
+    let exact = try verify(made { $0.toolDigest = digest })
+    for choice in [ApprovalDecision.task, .always] {
+      #expect(telling.grant(for: choice)?.tool == "mcp:tasks")
+      #expect(telling.grant(for: choice)?.operation == "disclose")
+      #expect(exact.grant(for: choice)?.toolDigest == digest)
+    }
+    // Nobody counts what a server is told, so that term offers no number.
+    let numbers = [telling, exact].map { shown in
+      shown.term.map { shown.selection?.takesNumber(on: $0) == true }
+    }
+    #expect(numbers == [false, true])
+    let wrong: [(inout GrantBody) -> Void] = [
+      { $0.toolDigest = String(repeating: "cd", count: 32) }, { $0.tool = "mcp:tasks" },
+      { $0.operation = "disclose" },
+      { ($0.tool, $0.operation) = ("mcp:task", "disclose") },
+      { ($0.tool, $0.operation) = ("mcp:other", "disclose") },
+      { ($0.tool, $0.operation) = ("mcp", "disclose") },
+    ]
+    for change in wrong {
+      #expect(throws: VerifyError.grantMismatch) { try verify(made(change)) }
+      // A term of the sheet that is about something else does not answer this question.
+      let other = try made({ $0.toolDigest = digest }, term: change)
+      #expect(throws: VerifyError.sheetMismatch) { try verify(other) }
+    }
+  }
+
   @Test func asksForALargePayload() throws {
     let sha = content().payloadSha256
     let large = try card(text: sha)

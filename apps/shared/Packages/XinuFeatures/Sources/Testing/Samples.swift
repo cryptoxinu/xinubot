@@ -4,6 +4,7 @@
   import Foundation
   import XinuProtocol
   import XinuSigning
+  import XinuSync
   import XinuVerify
 
   /// Invented cards of every kind, for the harness, the demo and the UI tests. No name or address in here is real.
@@ -229,8 +230,11 @@
     /// A change of the rules that waits for the owner's signature.
     public static let rules = OwnerBody.policy(
       OwnerPolicy(
-        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: "prp_1",
-        diffDigest: sha256Hex(diff), policyVersion: 3))
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", pendingId: change.pendingId,
+        diffDigest: change.diffDigest, policyVersion: 3))
+    /// The same change as the daemon lists it.
+    public static let change = PolicyNow.Change(
+      pendingId: "prp_1", diff: diff, diffDigest: sha256Hex(diff), policyVersion: 3)
 
     public static let diff = """
       - Prefers a window seat

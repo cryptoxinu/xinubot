@@ -20,7 +20,7 @@ import { XinuError } from '../../errors.ts';
 import type { Disowned } from '../../gateway/ports.ts';
 import type { Row, Store, Tx } from '../../store/index.ts';
 import { findAccount, omit } from '../case.ts';
-import { type OfMandates, accountOf, readGrant } from '../grants.ts';
+import { type OfMandates, accountOf, readGrant, toolDigestOf } from '../grants.ts';
 import { type Work, bind, choose, settleChoices } from './binding.ts';
 import { commit } from './commit.ts';
 import { perDayOf, usedToday } from './counts.ts';
@@ -214,6 +214,18 @@ export class StoredMandates implements Mandates, OfMandates {
     for (const id of openIds(t, 'bot = ?', [bot]))
       this.#end(t, id, { deviceId: null, reason: 'bot_removed' });
     this.#lapse(t, draftsWhere(t, "state = 'open' AND bot = ?", [bot]));
+  }
+
+  endTool(t: Tx, tool: string): void {
+    const isFor = (d: Draft): boolean =>
+      d.offer.terms.some(
+        ({ digest, grant }) =>
+          digest === undefined && grant.tool === tool && toolDigestOf(t, grant) !== grant.toolDigest,
+      );
+    const waiting = draftsWhere(t, "state = 'open'").filter(isFor);
+    // A sheet that is offered by itself, such as a renewal, goes on without it at the next look.
+    this.#lapse(t, waiting);
+    for (const { actionId } of waiting) if (actionId !== undefined) this.#p.redrawAction(t, actionId);
   }
 
   /**

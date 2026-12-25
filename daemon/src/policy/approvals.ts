@@ -12,7 +12,7 @@ import { askedBy, placeOf, wordsFor } from './card-words.ts';
 import { findAccount, sameJson } from './case.ts';
 import { type Copy, type SendId, earlierCopies } from './duplicates.ts';
 import { floodOf, holdBehind, noteLimit } from './flood.ts';
-import { accountOf, bindingOf, longestGrant } from './grants.ts';
+import { DISCLOSE, accountOf, bindingOf, longestGrant, toldServer, toolDigestOf } from './grants.ts';
 import { MAX_SHOWN_BYTES, shownText } from './judge.ts';
 import { labelsAround } from './labels.ts';
 import { asksOf } from './asks.ts';
@@ -135,7 +135,9 @@ export class Approvals {
     );
     const asked =
       last?.asked ?? (decision.answer === 'ask' && rule !== undefined ? { at: now, rule } : undefined);
-    const offered = { choices, covers: granting ? decision.covers : [], earlier };
+    // One for telling a server covers that by itself, and nothing else.
+    const covers = granting && toldServer(a) === null ? decision.covers : [];
+    const offered = { choices, covers, earlier };
     const kept: KeptOffer = {
       ...offered,
       ...(isTask ? this.#grantOf(t, a, last, offered, now) : {}),
@@ -280,9 +282,13 @@ function grantFor(
   subject: Subject,
   o: { grantId: string; notAfter: number },
 ): GrantBody {
+  const server = toldServer(a);
+  const what =
+    server === null ? { tool: a.tool, operation: a.operation } : { tool: server, operation: DISCLOSE };
   return mint({
-    ...{ ...o, tool: a.tool, operation: a.operation, subject, bot: a.bot, space: a.space },
+    ...{ ...o, ...what, subject, bot: a.bot, space: a.space },
     ...{ binding: accountOf(subject) === null ? 0 : bindingOf(t, subject), epoch: epochOf(t) },
+    toolDigest: toolDigestOf(t, what),
   });
 }
 

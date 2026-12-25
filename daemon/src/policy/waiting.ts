@@ -52,6 +52,10 @@ export type Waiting =
       policyVersion: number;
       again?: Again;
       takenBack?: true;
+      /** A part of Xinu Bot asks for it by itself, for this thing of its own (`PolicyChanges.offer`). */
+      about?: string;
+      /** The account whose words are among the items, so that they go when it is forgotten. */
+      account?: string;
     } & Partial<Asked> &
       FromDevice)
   | ({ of: 'folder'; item: FolderItem } & FromDevice)

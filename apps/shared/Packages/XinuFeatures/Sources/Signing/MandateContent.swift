@@ -131,7 +131,7 @@ private struct TermCard: View {
   var body: some View {
     Facts {
       ForEach(fields) { field in
-        if field.id == GrantWords.often, let model, isNew, sheet.takesNumbers {
+        if field.id == GrantWords.often, let model, isNew, sheet.takesNumber(on: term) {
           MostADay(term: term, model: model)
         } else {
           SignedFact(field)

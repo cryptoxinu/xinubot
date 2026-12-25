@@ -12,6 +12,7 @@ import {
 } from './grants.ts';
 import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
+import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
@@ -94,6 +95,8 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   for (const [ruleId, asks, noted] of step7)
     if (asks || noted) log.push({ step: 7, ruleId, answer: asks ? 'ask' : 'allow' });
 
+  // The owner has said "Always" to this tool of a server, and it asks only for what the chat has read since (R-539).
+  const taskFirst = mcpServer(c.a.tool) !== null && match.grant !== null && (left.tainted || left.disclosure);
   const tightened = step7.some(([, asks]) => asks);
   const isFree = start.answer === 'allow' && conditions.length === 0;
   const allowed = !onFloor && !tightened && (isFree || match.grant !== null);
@@ -112,7 +115,7 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       covers: allowed || onFloor ? [] : covers,
       earlier: floor.copies.map((x) => x.id),
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
-      ...choicesFor(c, allowed, { onFloor, uncovered, conditions, stopped }),
+      ...choicesFor(c, allowed, { onFloor, uncovered, conditions, stopped, taskFirst }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
     },
     log,
@@ -127,6 +130,8 @@ interface Asked {
   conditions: readonly Condition[];
   /** By which limit a fitting grant was stopped, and whether that is all there is to ask. */
   stopped: { grant: GrantRow; limit: string; alone: boolean } | null;
+  /** Whether "for this task" is what a card offers first. */
+  taskFirst: boolean;
 }
 function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choices' | 'limitedBy'> {
   if (allowed) return { choices: [] };
@@ -134,7 +139,10 @@ function choicesFor(c: Case, allowed: boolean, o: Asked): Pick<Decision, 'choice
   const term = choices.includes('always') ? o.stopped?.grant.id : undefined;
   return { choices, ...(term === undefined ? {} : { limitedBy: term }) };
 }
-/** What the owner can answer (rule 11). What cannot be shown whole can only be refused. */
+/**
+ * What the owner can answer (rule 11), the one that a card offers first at the front. What cannot be shown whole can only
+ * be refused.
+ */
 function choicesOf(c: Case, o: Asked): ApprovalDecision[] {
   if (shownText(c.a.payload) === null) return ['deny'];
   if (o.onFloor) return ['once', 'deny'];
@@ -150,7 +158,12 @@ function choicesOf(c: Case, o: Asked): ApprovalDecision[] {
   // Only a term answers a reason of step 4, and work of a mandate is answered by its sheet alone.
   if (o.conditions.length > 0) return ['once', ...more, 'deny'];
   const task = isTerm && c.run.mandate === undefined ? (['task'] as const) : [];
-  return ['once', ...task, ...more, 'never', 'deny'];
+  return [
+    ...(o.taskFirst ? [...task, 'once' as const] : ['once' as const, ...task]),
+    ...more,
+    'never',
+    'deny',
+  ];
 }
 
 const grantRule = ({ id, body }: GrantRow): string =>

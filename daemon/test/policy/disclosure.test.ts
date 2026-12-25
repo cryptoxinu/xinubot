@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Labels } from '@xinu/proto';
+import type { Labels, MandateDraft, MandateOffer } from '@xinu/proto';
 import type { Sink } from '../../src/policy/types.ts';
 import { type Call, mcp, open, post, read, send } from '../fakes/fixture-tools.ts';
 import { sayMetric } from '../../../evals/src/say.ts';
@@ -89,6 +89,52 @@ test('disclosure.table', async (t) => {
     // One for another server does not help.
     p.grant({ tool: 'mcp:other', operation: 'disclose', subject });
     assert.equal((await judge(reads, BOTH)).answer, 'ask');
+  });
+
+  await t.test('"Always" on a read lets the bot tell that server things, and nothing else', async (t) => {
+    const p = await policyStart(t);
+    const thread = p.thread();
+    p.labels.threads.set(thread, { labels: BOTH, sources: [] });
+    const reads = (tool: string) => ({ ...mcp(p.server, { note: 'x' }, { effect: 'read' }), tool });
+    const w = await p.atWork({ thread });
+    const { action } = await p.propose(w.ctx, reads('mcp:tickets:find'));
+    const { body } = p.card(action?.id ?? '');
+    assert.match(
+      body.disclosure ?? '',
+      /"Always" means: let primary send what it has read to "the ticket server"\.$/,
+    );
+    assert.deepEqual([body.covers, body.grant?.tool, body.grant?.operation], [[], 'mcp:tickets', 'disclose']);
+    const [term] = body.selection?.terms ?? [];
+    assert.deepEqual(
+      [term?.grant.tool, term?.grant.operation, term?.switches],
+      ['mcp:tickets', 'disclose', []],
+    );
+    // The chat has read what others wrote, so no term but this one may tell, and only of this server (R-156, R-539).
+    const add = { tool: 'mcp:other', operation: 'disclose', subject: { kind: 'account', account: p.server } };
+    const draft = { bot: 'primary', space: 'work', add: [add] } as MandateDraft;
+    const edit = (more: Partial<MandateDraft>): Promise<MandateOffer> =>
+      p.route('POST /mandates/pending', { body: { clientOpId: 'op-0001', draft: { ...draft, ...more } } });
+    const pendingId = body.selection?.pendingId ?? '';
+    const isRefused = { code: 'invalid_argument', message: /telling something private/ };
+    await assert.rejects(edit({ pendingId }), isRefused);
+    const mine = { ...add, tool: 'mcp:tickets' } as NonNullable<MandateDraft['add']>[number];
+    await assert.rejects(edit({ pendingId, add: [{ ...mine, coversDisclosure: true }] }), isRefused);
+    assert.throws(
+      () =>
+        p.tx((tx) =>
+          p.port('mandates').stage(tx, { ...draft, everyday: true, add: [mine] }, { labels: BOTH }),
+        ),
+      isRefused,
+      'nor this one, where it is not the question of a card',
+    );
+    // Nobody counts what a server is told, so it has no number that would promise it.
+    const number = { code: 'invalid_argument', message: /has no number/ };
+    await assert.rejects(edit({ pendingId, add: [{ ...mine, perDay: 7 }] }), number);
+    p.decide(action?.id ?? '', 'always');
+    // Another tool of the same server that only reads is not asked for again. One that acts is.
+    const again = await p.propose(w.ctx, reads('mcp:tickets:list'));
+    assert.equal(again.decision.answer, 'allow');
+    assert.equal((await p.propose(w.ctx, mcp(p.server))).decision.answer, 'ask');
   });
 
   await t.test('the card names what goes where', async (t) => {

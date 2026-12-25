@@ -2,11 +2,12 @@ import type { AuditSink } from '../ports.ts';
 import type { Condition, GrantBody, GrantChanged, JsonObject, SignedAuthority, Subject } from '@xinu/proto';
 import { canonicalJson, parseSignedBody } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
+import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { type Case, sameJson } from './case.ts';
 import { checkSigned } from './keys.ts';
-import { type Where, grantLimits, isHelperGated } from './registries.ts';
+import { type Where, grantLimits, isHelperGated, serverToolsRule } from './registries.ts';
 import { mcpServer } from './settings.ts';
 import { answers, overADay, subjectFits, termsFor } from './mandates/match.ts';
 import type { Grants } from './types.ts';
@@ -91,6 +92,7 @@ export function checkGrant(r: Reader, g: GrantRow, now: number): void {
     throw new XinuError('superseded', 'the account is another one since');
   if (account === null && body.binding !== 0)
     throw new XinuError('superseded', 'the grant names an account that its subject does not');
+  checkTool(r, body);
   const where = {
     tool: body.tool,
     operation: body.operation,
@@ -98,6 +100,19 @@ export function checkGrant(r: Reader, g: GrantRow, now: number): void {
   };
   const longest = body.mandateId === undefined ? longestGrant(where) : longestTerm(where);
   if (now - body.issuedAt > longest) throw new XinuError('approval_expired', 'the grant is too old');
+}
+/**
+ * What a permission says of the tool that it is for: "Always" was said of what the tool of a server was then (R-539).
+ * Undefined for our own tools, and for one about telling a server something. Null: nobody can sign for this tool now.
+ */
+export function toolDigestOf(r: Reader, w: Pick<GrantBody, 'tool' | 'operation'>): string | null | undefined {
+  const rule = serverToolsRule();
+  if (rule === null || w.operation === DISCLOSE || !w.tool.startsWith('mcp:')) return undefined;
+  return rule.digestOf(r, w.tool);
+}
+export function checkTool(r: Reader, body: Pick<GrantBody, 'tool' | 'operation' | 'toolDigest'>): void {
+  if (toolDigestOf(r, body) !== body.toolDigest)
+    throw new XinuError('superseded', 'the tool is another one than the one that this was signed for');
 }
 export const longestGrant = (w: Where): number => (isHelperGated(w) ? HELPER_GRANT_MS : GRANT_MS);
 export const longestTerm = (w: Where): number => (isHelperGated(w) ? HELPER_GRANT_MS : TERM_MS);
@@ -189,6 +204,15 @@ export function limitOf(c: Case): string | null {
   return null;
 }
 
+/**
+ * The server of a read that asks only because its arguments could tell that server something. Its grant is about telling
+ * that server, for all its tools (L28a, rule 22). A tool that also does something keeps a grant of its own.
+ */
+export const toldServer = (a: Pick<Action, 'tool' | 'facts' | 'decision'>): string | null =>
+  a.facts.effect === 'read' && a.decision.rules.some((r) => r.ruleId === 'tight.disclosure')
+    ? mcpServer(a.tool)
+    : null;
+
 /** Whether the owner has allowed telling things to this server. It allows nothing that the server does. */
 export function coversDisclosureTo(c: Case): boolean {
   const server = mcpServer(c.a.tool);
@@ -204,6 +228,8 @@ export interface OfMandates {
   suspendAll(t: Tx): void;
   signerGone(t: Tx, keyId: string): void;
   endBot(t: Tx, bot: string): void;
+  /** A tool of a server is another one now: a sheet that would allow what it was can no longer be signed (R-539). */
+  endTool(t: Tx, tool: string): void;
 }
 
 /** Ends grants, and says so in the log and to the clients. The trust feed reads the rows after the commit. */
@@ -252,6 +278,15 @@ export class StoredGrants implements Grants {
       .all([bot]);
     this.#endAll(t, rows.map(idOf), 'revoked', 'bot_removed');
     this.#waiting().endBot(t, bot);
+  }
+
+  endTool(t: Tx, tool: string, reason: string): void {
+    const rows = t
+      .prepare("SELECT id FROM grants WHERE tool = ? AND state <> 'revoked' ORDER BY id")
+      .all([tool]);
+    // First what waits: the end of a term draws the sheets again, with what the tool is now.
+    this.#mandates().endTool(t, tool);
+    this.#endAll(t, rows.map(idOf), 'revoked', reason);
   }
 
   /** Rule 19: a key is no longer in force. Its standing grants wait for a new signature, its task grants end. */

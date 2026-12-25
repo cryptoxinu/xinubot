@@ -222,7 +222,8 @@ export class Removals {
         ...(last === undefined ? {} : { tokens: last }),
         ...(entries === undefined ? {} : { entries }),
       };
-      await (suite === undefined ? d?.revoke?.(a, draftOf(slot)) : suite.revoke?.(a, draftOf(slot)));
+      const c = draftOf(slot);
+      await (suite === undefined ? d?.revoke?.(a, c, bundle.registration) : suite.revoke?.(a, c));
       return 'ended';
     } catch (e) {
       const reason = reasonOf(e);

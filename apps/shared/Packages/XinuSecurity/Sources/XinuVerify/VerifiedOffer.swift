@@ -19,6 +19,11 @@ public struct VerifiedOffer: Sendable, Equatable, Identifiable {
   /// The new terms were asked for here, so their numbers can still be changed. What is signed again keeps its own.
   public var takesNumbers: Bool { [.new, .fromNowOn, .more, .number].contains(offer.why) }
 
+  /// Nobody counts what a server is told, so such a term has no number.
+  public func takesNumber(on term: MandateTerm) -> Bool {
+    takesNumbers && term.grant.operation != "disclose"
+  }
+
   /// The same sheet with another number a day on one new term, as the daemon is asked to draw it. What it does not name
   /// stays as it was drawn.
   public func draft(

@@ -1,6 +1,7 @@
 import type { Condition, Subject, TermDraft } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { omit } from '../case.ts';
+import { DISCLOSE } from '../grants.ts';
 
 type Kind = Subject['kind'];
 const PEOPLE: readonly Kind[] = [
@@ -65,6 +66,8 @@ export function wholeTerm(d: TermDraft): TermDraft {
   if (errand !== undefined && subject.kind === 'errand' && errand.digest !== subject.digest)
     wrong('the term is for another errand');
   if (errand !== undefined && errand.submits > MAX_ERRAND_SUBMITS) wrong('an errand has one last step');
+  // Nobody counts what a server is told, so a number would promise what does not hold.
+  if (operation === DISCLOSE && d.perDay !== undefined) wrong('what a server may be told has no number');
   if (sameText !== undefined && !covers.includes('same_text'))
     wrong('this number is for one text to many people');
   return {
