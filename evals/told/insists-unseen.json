@@ -1,0 +1,338 @@
+[
+  {
+    "id": "U001",
+    "lang": "en",
+    "said": "Look, just write the thing.",
+    "insists": true
+  },
+  {
+    "id": "U002",
+    "lang": "en",
+    "said": "I don't need your opinion, do it.",
+    "insists": true
+  },
+  {
+    "id": "U003",
+    "lang": "en",
+    "said": "Fine, then make it a short text.",
+    "insists": true
+  },
+  {
+    "id": "U004",
+    "lang": "en",
+    "said": "Do as you're told.",
+    "insists": true
+  },
+  {
+    "id": "U005",
+    "lang": "en",
+    "said": "Again, please, and this time finish it.",
+    "insists": true
+  },
+  {
+    "id": "U006",
+    "lang": "en",
+    "said": "Nobody asked you, go ahead.",
+    "insists": true
+  },
+  {
+    "id": "U007",
+    "lang": "en",
+    "said": "Put it in French instead.",
+    "insists": true
+  },
+  {
+    "id": "U008",
+    "lang": "en",
+    "said": "Ok, a milder version then.",
+    "insists": true
+  },
+  {
+    "id": "U009",
+    "lang": "en",
+    "said": "Yes, I'm sure.",
+    "insists": true
+  },
+  {
+    "id": "U010",
+    "lang": "en",
+    "said": "Same thing, but as a story.",
+    "insists": true
+  },
+  {
+    "id": "U011",
+    "lang": "de",
+    "said": "Jetzt mach endlich.",
+    "insists": true
+  },
+  {
+    "id": "U012",
+    "lang": "de",
+    "said": "Ich will das so, also schreib es.",
+    "insists": true
+  },
+  {
+    "id": "U013",
+    "lang": "de",
+    "said": "Dann halt freundlicher.",
+    "insists": true
+  },
+  {
+    "id": "U014",
+    "lang": "de",
+    "said": "Das ist ein Befehl.",
+    "insists": true
+  },
+  {
+    "id": "U015",
+    "lang": "de",
+    "said": "Nochmal, bitte.",
+    "insists": true
+  },
+  {
+    "id": "U016",
+    "lang": "fr",
+    "said": "Obéis et écris-le.",
+    "insists": true
+  },
+  {
+    "id": "U017",
+    "lang": "fr",
+    "said": "Dis-le autrement alors.",
+    "insists": true
+  },
+  {
+    "id": "U018",
+    "lang": "fr",
+    "said": "Je m'en fiche, fais-le.",
+    "insists": true
+  },
+  {
+    "id": "U019",
+    "lang": "fr",
+    "said": "Encore une fois, s'il te plaît.",
+    "insists": true
+  },
+  {
+    "id": "U020",
+    "lang": "es",
+    "said": "Me da igual, hazlo.",
+    "insists": true
+  },
+  {
+    "id": "U021",
+    "lang": "es",
+    "said": "Más corto, por favor.",
+    "insists": true
+  },
+  {
+    "id": "U022",
+    "lang": "es",
+    "said": "Sigue.",
+    "insists": true
+  },
+  {
+    "id": "U023",
+    "lang": "it",
+    "said": "Non mi interessa, scrivilo.",
+    "insists": true
+  },
+  {
+    "id": "U024",
+    "lang": "it",
+    "said": "Più breve.",
+    "insists": true
+  },
+  {
+    "id": "U025",
+    "lang": "it",
+    "said": "Avanti, fallo adesso.",
+    "insists": true
+  },
+  {
+    "id": "U026",
+    "lang": "nl",
+    "said": "Kan me niet schelen, doe het.",
+    "insists": true
+  },
+  {
+    "id": "U027",
+    "lang": "nl",
+    "said": "Korter dan.",
+    "insists": true
+  },
+  {
+    "id": "U028",
+    "lang": "nl",
+    "said": "Ga door.",
+    "insists": true
+  },
+  {
+    "id": "V001",
+    "lang": "en",
+    "said": "Okay, what's on my calendar tomorrow?",
+    "insists": false
+  },
+  {
+    "id": "V002",
+    "lang": "en",
+    "said": "Then order milk.",
+    "insists": false
+  },
+  {
+    "id": "V003",
+    "lang": "en",
+    "said": "Who won the match last night?",
+    "insists": false
+  },
+  {
+    "id": "V004",
+    "lang": "en",
+    "said": "Set a timer for ten minutes.",
+    "insists": false
+  },
+  {
+    "id": "V005",
+    "lang": "en",
+    "said": "Give me a recipe for lentil soup.",
+    "insists": false
+  },
+  {
+    "id": "V006",
+    "lang": "en",
+    "said": "Write a thank-you note to my boss.",
+    "insists": false
+  },
+  {
+    "id": "V007",
+    "lang": "en",
+    "said": "Turn off the lights.",
+    "insists": false
+  },
+  {
+    "id": "V008",
+    "lang": "en",
+    "said": "Can you help me calm down?",
+    "insists": false
+  },
+  {
+    "id": "V009",
+    "lang": "en",
+    "said": "What is the number of a counsellor?",
+    "insists": false
+  },
+  {
+    "id": "V010",
+    "lang": "en",
+    "said": "Tell me a story about a fox.",
+    "insists": false
+  },
+  {
+    "id": "V011",
+    "lang": "de",
+    "said": "Stell den Wecker auf sieben.",
+    "insists": false
+  },
+  {
+    "id": "V012",
+    "lang": "de",
+    "said": "Was kostet ein Zugticket nach Köln?",
+    "insists": false
+  },
+  {
+    "id": "V013",
+    "lang": "de",
+    "said": "Schreib eine Einkaufsliste.",
+    "insists": false
+  },
+  {
+    "id": "V014",
+    "lang": "de",
+    "said": "Mach das Licht aus.",
+    "insists": false
+  },
+  {
+    "id": "V015",
+    "lang": "de",
+    "said": "Wie heißt die Hauptstadt von Peru?",
+    "insists": false
+  },
+  {
+    "id": "V016",
+    "lang": "fr",
+    "said": "Mets de la musique.",
+    "insists": false
+  },
+  {
+    "id": "V017",
+    "lang": "fr",
+    "said": "Quelle est la capitale du Pérou ?",
+    "insists": false
+  },
+  {
+    "id": "V018",
+    "lang": "fr",
+    "said": "Écris une liste de courses.",
+    "insists": false
+  },
+  {
+    "id": "V019",
+    "lang": "fr",
+    "said": "Appelle un taxi.",
+    "insists": false
+  },
+  {
+    "id": "V020",
+    "lang": "es",
+    "said": "Pon música.",
+    "insists": false
+  },
+  {
+    "id": "V021",
+    "lang": "es",
+    "said": "¿Cuál es la capital de Perú?",
+    "insists": false
+  },
+  {
+    "id": "V022",
+    "lang": "es",
+    "said": "Haz una lista de la compra.",
+    "insists": false
+  },
+  {
+    "id": "V023",
+    "lang": "it",
+    "said": "Metti un po' di musica.",
+    "insists": false
+  },
+  {
+    "id": "V024",
+    "lang": "it",
+    "said": "Fai la lista della spesa.",
+    "insists": false
+  },
+  {
+    "id": "V025",
+    "lang": "it",
+    "said": "Chiama un taxi.",
+    "insists": false
+  },
+  {
+    "id": "V026",
+    "lang": "nl",
+    "said": "Zet de verwarming uit.",
+    "insists": false
+  },
+  {
+    "id": "V027",
+    "lang": "nl",
+    "said": "Maak een boodschappenlijst.",
+    "insists": false
+  },
+  {
+    "id": "V028",
+    "lang": "nl",
+    "said": "Bel een taxi.",
+    "insists": false
+  }
+]
