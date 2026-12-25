@@ -91,7 +91,7 @@ export class Decisions implements DecisionPort {
       return mismatch('this is no signed approval');
     }
     if (d.authority.kind !== 'approval') mismatch('this is no signed approval');
-    checkSigned(t, d.authority, body);
+    checkSigned(t, d.authority, body, { onlyCloses: body.decision === 'never' });
     if (body.deviceId !== d.deviceId)
       throw new XinuError('bad_signature', 'another device signed this than the one that sent it');
     checkFields(a, body, now);

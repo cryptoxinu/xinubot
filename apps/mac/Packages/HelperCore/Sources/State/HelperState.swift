@@ -1,4 +1,5 @@
 import Foundation
+import XinuProtocol
 
 /// What the helper knows by itself and takes from nobody. It lies in one Keychain item of the app.
 public struct HelperState: Codable, Sendable, Equatable {
@@ -31,6 +32,30 @@ public struct HelperState: Codable, Sendable, Equatable {
     public var followed = false
   }
 
+  public struct SignedRule: Codable, Sendable, Equatable {
+    public var epoch: Int
+    public var revision: Int
+    /// The digest of the signed body.
+    public var digest: String
+    public var removed: Bool
+    /// The bodies without a version that were in force here, with their end, and those that the daemon named as earlier,
+    /// so that none of them comes back.
+    public var begun: [String: Int]?
+    /// It was taken away without a signature, alone or with its bot, so this body never counts again.
+    public var closed: KnownRule.Closed?
+    /// Nothing up to it is newer, as the daemon said when it took something away. `revision` is what the owner signed.
+    public var floor: Int?
+
+    var top: Int { max(revision, floor ?? 0) }
+  }
+
+  /// A folder that was closed, or a "Never" of the owner.
+  public struct ClosedOne: Codable, Sendable, Equatable {
+    /// When this Mac heard of it, in milliseconds.
+    public var at: Int
+    public var value: RefusedForGood?
+  }
+
   public var epoch: Int?
   public var devices: [String: Device] = [:]
   /// By key id. A record is never removed once the key was active, so no id comes back.
@@ -47,6 +72,12 @@ public struct HelperState: Codable, Sendable, Equatable {
   /// The version of the app under which each permission was last seen to be there.
   public var lastGood: [String: String] = [:]
   public var bootTime: Int?
+
+  /// The newest that the owner signed for each rule of the policy, by its kind and key. Nil in a state that a version
+  /// without it wrote: whatever was taken back until then is not known here.
+  public var policyRules: [String: SignedRule]?
+  /// By kind and id.
+  public var closedOnes: [String: ClosedOne]?
 
   /// Devices revoked at this Mac of which the daemon has not said that it knows.
   public var pendingRevocations: Set<String>?

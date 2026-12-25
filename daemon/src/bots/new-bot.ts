@@ -3,7 +3,8 @@ import type { idMaker } from '../ids.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { Registry } from '../registry.ts';
-import { dropBotItems, putBotItems } from '../policy/bot-items.ts';
+import { putBotItems } from '../policy/bot-items.ts';
+import { closeBot } from '../policy/closed.ts';
 import { type KeptSignature, itemLine, newBotLine } from '../policy/signed-items.ts';
 import type { Tx } from '../store/index.ts';
 import { readBot } from './bot-file.ts';
@@ -122,7 +123,7 @@ export function makeBot(
   const { slug, files } = bot;
   const { says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
   // Of a bot that had this name before nothing is left to this one.
-  dropBotItems(t, slug);
+  closeBot(t, slug);
   putBotItems(t, itemsOf(slug, says), {
     ...{ newId: () => o.newId('prp'), at: o.clock.now(), deviceId: m.deviceId },
     signed: { diff: m.text, ...m.signed },

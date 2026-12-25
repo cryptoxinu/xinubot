@@ -511,6 +511,281 @@ public struct DeviceEnrolParams: Codable, Sendable, Equatable {
   }
 }
 
+/// A rule as the policy keeps it, with the text that the owner signed. value null: the owner took it away. diff: the text whose digest was signed; a limit has none. action: of a bot that came by an approval. kind denial: the owner takes one "Never" back; key is its id and value is null. earlier: what was signed for this rule before it, when some of that was not told.
+public struct PolicyRule: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var key: String
+  public var value: JSONValue
+  public var signed: OwnerSigned
+  public var diff: String?
+  public var action: ActionContent?
+  public var earlier: SignedEarlier?
+
+  public init(kind: Kind, key: String, value: JSONValue, signed: OwnerSigned, diff: String? = nil, action: ActionContent? = nil, earlier: SignedEarlier? = nil) {
+    self.kind = kind
+    self.key = key
+    self.value = value
+    self.signed = signed
+    self.diff = diff
+    self.action = action
+    self.earlier = earlier
+  }
+
+  public enum Kind: OpenEnum {
+    case thingSetting
+    case textRule
+    case limit
+    case providerEntry
+    case botPermission
+    case denial
+    case unknown(String)
+
+    public static let known: [Self] = [.thingSetting, .textRule, .limit, .providerEntry, .botPermission, .denial]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "thing_setting": self = .thingSetting
+      case "text_rule": self = .textRule
+      case "limit": self = .limit
+      case "provider_entry": self = .providerEntry
+      case "bot_permission": self = .botPermission
+      case "denial": self = .denial
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .thingSetting: "thing_setting"
+      case .textRule: "text_rule"
+      case .limit: "limit"
+      case .providerEntry: "provider_entry"
+      case .botPermission: "bot_permission"
+      case .denial: "denial"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// current: from now on this is the newest that the owner signed for this kind and key. old: a newer one is known. refused: not signed so by a key that is in force here, or beyond what is kept here.
+public struct PolicyVerdict: Codable, Sendable, Equatable {
+  public var verdict: Verdict
+
+  public init(verdict: Verdict) {
+    self.verdict = verdict
+  }
+
+  public enum Verdict: OpenEnum {
+    case current
+    case old
+    case refused
+    case unknown(String)
+
+    public static let known: [Self] = [.current, .old, .refused]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "current": self = .current
+      case "old": self = .old
+      case "refused": self = .refused
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .current: "current"
+      case .old: "old"
+      case .refused: "refused"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What was taken away without a signature. It can only close. A rule: the one that is known counts no more, and the next that the owner signs counts again; key <bot>.* of kind bot_permission: all of a bot that is gone. earlier: what was signed for it until then, which never counts again, also when Xinu Host hears of it later. folder: the id of one that was closed. denial: the id of a "Never", with what it refuses in value.
+public struct PolicyClosed: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var key: String
+  public var value: RefusedForGood?
+  public var earlier: SignedEarlier?
+
+  public init(kind: Kind, key: String, value: RefusedForGood? = nil, earlier: SignedEarlier? = nil) {
+    self.kind = kind
+    self.key = key
+    self.value = value
+    self.earlier = earlier
+  }
+
+  public enum Kind: OpenEnum {
+    case thingSetting
+    case textRule
+    case limit
+    case providerEntry
+    case botPermission
+    case folder
+    case denial
+    case unknown(String)
+
+    public static let known: [Self] = [.thingSetting, .textRule, .limit, .providerEntry, .botPermission, .folder, .denial]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "thing_setting": self = .thingSetting
+      case "text_rule": self = .textRule
+      case "limit": self = .limit
+      case "provider_entry": self = .providerEntry
+      case "bot_permission": self = .botPermission
+      case "folder": self = .folder
+      case "denial": self = .denial
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .thingSetting: "thing_setting"
+      case .textRule: "text_rule"
+      case .limit: "limit"
+      case .providerEntry: "provider_entry"
+      case .botPermission: "bot_permission"
+      case .folder: "folder"
+      case .denial: "denial"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// All that the owner had signed up to a moment for one rule, or for all of a bot. epoch and revision: nothing up to them is newer; of a limit the revision is the end of its signature. The numbers count only under an epoch in which Xinu Host has seen the owner sign. bodies: the SHA-256 of the signed texts themselves, as far as the daemon still has them; some of them name no version.
+public struct SignedEarlier: Codable, Sendable, Equatable {
+  public var epoch: Int
+  public var revision: Int
+  public var bodies: [Sha256]
+
+  public init(epoch: Int, revision: Int, bodies: [Sha256]) {
+    self.epoch = epoch
+    self.revision = revision
+    self.bodies = bodies
+  }
+}
+
+/// subjectSha256: the SHA-256 of the key, a line break and the text of the subject as the daemon keeps it, so that a purge of the daemon leaves nobody's name here. bot: without one it is every bot.
+public struct RefusedForGood: Codable, Sendable, Equatable {
+  public var tool: String
+  public var operation: String
+  public var subjectSha256: Sha256
+  public var bot: String?
+
+  public init(tool: String, operation: String, subjectSha256: Sha256, bot: String? = nil) {
+    self.tool = tool
+    self.operation = operation
+    self.subjectSha256 = subjectSha256
+    self.bot = bot
+  }
+}
+
+public struct ClosedThing: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var key: String
+  public var value: RefusedForGood?
+
+  public init(kind: Kind, key: String, value: RefusedForGood? = nil) {
+    self.kind = kind
+    self.key = key
+    self.value = value
+  }
+
+  public enum Kind: OpenEnum {
+    case folder
+    case denial
+    case unknown(String)
+
+    public static let known: [Self] = [.folder, .denial]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "folder": self = .folder
+      case "denial": self = .denial
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .folder: "folder"
+      case .denial: "denial"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The newest that Xinu Host has seen for one kind and key. digest: the SHA-256 of the signed body, empty when none was signed. closed: it was taken away without a signature, alone (rule) or with its whole bot (bot), and counts no more.
+public struct KnownRule: Codable, Sendable, Equatable {
+  public var kind: String
+  public var key: String
+  public var epoch: Int
+  public var revision: Int
+  public var digest: String
+  public var removed: Bool
+  public var closed: Closed?
+
+  public init(kind: String, key: String, epoch: Int, revision: Int, digest: String, removed: Bool, closed: Closed? = nil) {
+    self.kind = kind
+    self.key = key
+    self.epoch = epoch
+    self.revision = revision
+    self.digest = digest
+    self.removed = removed
+    self.closed = closed
+  }
+
+  public enum Closed: OpenEnum {
+    case rule
+    case bot
+    case unknown(String)
+
+    public static let known: [Self] = [.rule, .bot]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "rule": self = .rule
+      case "bot": self = .bot
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .rule: "rule"
+      case .bot: "bot"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What Xinu Host remembers outside the reach of the daemon: the rules in force, the folders that were closed, the refusals for good, and the grants, keys and devices that have ended. remembers: false when it knows keys and no rule was ever kept with them, as after an older version of Xinu Host.
+public struct PolicyKnown: Codable, Sendable, Equatable {
+  public var remembers: Bool
+  public var rules: [KnownRule]
+  public var closed: [ClosedThing]
+  public var grants: [String]
+  public var keys: [String]
+  public var devices: [String]
+
+  public init(remembers: Bool, rules: [KnownRule], closed: [ClosedThing], grants: [String], keys: [String], devices: [String]) {
+    self.remembers = remembers
+    self.rules = rules
+    self.closed = closed
+    self.grants = grants
+    self.keys = keys
+    self.devices = devices
+  }
+}
+
 public struct CredentialEntry: Codable, Sendable, Equatable {
   public var accountId: AccountId
   public var fields: [String]
@@ -2100,6 +2375,9 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemKeyRetired = "system.key_retired"
   case systemGrantRevoked = "system.grant_revoked"
   case systemDeviceEnrol = "system.device_enrol"
+  case systemPolicyKnown = "system.policy_known"
+  case systemPolicySeen = "system.policy_seen"
+  case systemPolicyClosed = "system.policy_closed"
   case vaultSeal = "vault.seal"
   case vaultPutBack = "vault.put_back"
   case vaultForget = "vault.forget"
