@@ -94,6 +94,8 @@ export interface ForgetEntry {
   tombstoneId: string;
   at: number;
   refs: string[];
+  /** Begun by "This was not me": the files of `home/` keep every line. */
+  notMe?: true;
 }
 /** A message that was seen deleted at its service (L37a). `digests`: of its ids, as rows get new ones. */
 export interface ServiceDeleteEntry {

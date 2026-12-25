@@ -26,6 +26,8 @@ export const OPEN: Partial<Record<RouteId, 'refuses' | 'greets'>> = {
   'GET /pair/status': 'refuses',
   // The key of the daemon and its versions. It names nobody.
   'POST /hello': 'greets',
+  // Proofs that only the holder of a device's secret can read, and none before a restore.
+  'POST /pair/successor': 'greets',
   'POST /hooks/{hook}': 'refuses',
 };
 
@@ -216,8 +218,11 @@ async function strangers(
       ],
     ];
   }
-  const greeting = { nonce: d.nonce(), protocol: { min: 1, max: 1 } };
-  return [['no key', await heard(d.raw('POST', path, id === 'POST /hello' ? greeting : {}, unsigned))]];
+  const greeting: Partial<Record<RouteId, JsonObject>> = {
+    'POST /hello': { nonce: d.nonce(), protocol: { min: 1, max: 1 } },
+    'POST /pair/successor': { nonce: d.nonce() },
+  };
+  return [['no key', await heard(d.raw('POST', path, greeting[id] ?? {}, unsigned))]];
 }
 
 /** Whether another account of the same Mac could open it: each folder above it lets others in, and so does it. */
@@ -283,11 +288,24 @@ const OF_THE_MAC = new Set(
   }),
 );
 
+/**
+ * What the shell touches when it tries its sandbox at each start. It starts the sandbox of the Mac, and gives the job a
+ * link to the runtime under the name `node`: before a link the runtime asks for its whole permission, which has no path,
+ * and for reading and writing where the link leads. Nothing in it is of an owner.
+ */
+const BY_THE_SELF_CHECK = new Set([
+  'FileSystemRead /usr/bin/sandbox-exec',
+  'FileSystem ',
+  `FileSystemRead ${process.execPath}`,
+  `FileSystemWrite ${process.execPath}`,
+]);
+
 /** What either program touched beyond its own folder: noted by its runtime, or held open now. */
 export function sweepReach(as: Installation, other: Installation): Read[] {
   const beyond = [
     ...as.outside
       .filter((o) => o.permission !== 'FileSystemRead' || !OF_THE_MAC.has(o.resource))
+      .filter((o) => !BY_THE_SELF_CHECK.has(`${o.permission} ${o.resource}`))
       .map((o) => ({ path: o.resource, how: o.permission })),
     ...openFiles(as)
       .filter((path) => [other.folder, as.shared].some((f) => path.startsWith(f)))

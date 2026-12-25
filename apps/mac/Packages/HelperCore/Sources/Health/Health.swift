@@ -122,7 +122,9 @@ public func healthRows(_ i: HealthInputs) -> [HealthRow] {
   }
   rows += i.dates.notKnown.map { .init("dates.\($0)", "not_known", "\($0): not known.", .notice) }
   // Several may have one name, or that of a row above.
-  rows += i.reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
+  // Where Xinu Host keeps the link, its own row says it.
+  let reported = i.reported.filter { $0.component != "link" || i.link == nil }
+  rows += reported.enumerated().map { reportedRow($1, key: "reported \($0)") }
   return rows
 }
 

@@ -43,8 +43,8 @@ export interface MemoryRoutes {
 /** The memory sheet of the apps: what is known, who knows it, and how it goes. */
 export function mountMemory(o: MemoryRoutes): void {
   mount<RouteInput<unknown, MemorySearchQuery>, JsonObject>('GET /memory/search', {
-    prepare: async ({ query }) =>
-      query.places === undefined ? null : await o.purger().card(refsIn(query.refs)),
+    prepare: async ({ query }, c) =>
+      query.places === undefined ? null : await o.purger().card(refsIn(query.refs), c.deviceId),
     handle(t, { query }, _, card) {
       if (query.places !== undefined) return ok(card as JsonObject);
       const { space, bot, q, before } = query;

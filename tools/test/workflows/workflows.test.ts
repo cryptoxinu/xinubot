@@ -100,6 +100,9 @@ const bad: [string, string, Parts, string][] = [
   ],
   ['pull_request_target', 'ci.yml', { on: '[pull_request_target]' }, 'forbidden-trigger'],
   ['workflow_run', 'ci.yml', { on: '\n  workflow_run:\n    workflows: [ci]' }, 'forbidden-trigger'],
+  // Anybody can comment, and the run would have the cache of main.
+  ['a comment', 'other.yml', { on: '\n  issue_comment:' }, 'forbidden-trigger'],
+  ['an issue', 'other.yml', { on: '[push, issues]' }, 'forbidden-trigger'],
   ['a self-hosted label', 'ci.yml', { runsOn: 'self-hosted' }, 'runner-not-hosted'],
   ['a self-hosted label in a list', 'ci.yml', { runsOn: '[self-hosted, ubuntu-24.04]' }, 'runner-not-hosted'],
   ['a runner group', 'ci.yml', { runsOn: '{ group: mine }' }, 'runner-not-hosted'],
@@ -141,7 +144,7 @@ const bad: [string, string, Parts, string][] = [
   ],
   [
     'a secret outside a job',
-    'ci.yml',
+    'other.yml',
     { top: 'permissions: { contents: read }\nenv: { K: "${{ secrets.K }}" }' },
     'secret-not-allowed',
   ],
@@ -327,12 +330,33 @@ test('workflows.table: the jobs that read the history stay whole', () => {
     ['      - run: pnpm check:leaks', '      - run: pnpm check:leaks || true'],
     ['      - run: pnpm check:secrets', '      - run: pnpm check:secrets\n        continue-on-error: true'],
     ['      - run: pnpm check:secrets', '      - run: pnpm check:secrets\n        if: false'],
+    ['      - run: pnpm check:secrets', "      - run: pnpm check:secrets\n        shell: 'true {0}'"],
+    ['      - run: pnpm check:secrets', '      - run: pnpm check:secrets\n        working-directory: docs'],
+    ['      - run: pnpm check:secrets', '      - run: rm -rf docs\n      - run: pnpm check:secrets'],
+    ['  history:', '  history:\n    needs: work'],
+    ['  history:', '  history:\n    env: { PATH: docs }'],
+    ['  history:', '  history:\n    strategy: { matrix: { a: [1], exclude: [{ a: 1 }] } }'],
+    ['fetch-depth: 0', 'fetch-depth: 0\n          ref: main'],
+    ['jobs:', "defaults: { run: { shell: 'true {0}' } }\njobs:"],
+    ['jobs:', 'env: { PATH: docs }\njobs:'],
   ];
   for (const [from, to] of changes) {
     assert.ok(flow().includes(from));
     assert.deepEqual(rulesOf('ci.yml', flow().replace(from, to)), ['history-job-changed'], to);
   }
   assert.deepEqual(rulesOf('pushed.yml', flow()), ['history-job-changed']);
+  const leaks = '      - run: pnpm check:leaks';
+  const beside = flow().replace(leaks, `${leaks}\n      - run: pnpm evals:log-check`);
+  assert.deepEqual(rulesOf('ci.yml', beside), []);
+  const instead = flow().replace(leaks, '      - run: pnpm evals:log-check');
+  assert.deepEqual(rulesOf('ci.yml', instead), ['history-job-changed']);
+});
+
+test('workflows.table: a workflow says what starts it', () => {
+  for (const on of ['On: push', 'true: push'])
+    assert.deepEqual(rulesOf('other.yml', flow().replace(/on: \n {2}push:\n {2}pull_request:/, on)), [
+      'forbidden-trigger',
+    ]);
 });
 
 test('workflows.table: the real workflows pass', () => {

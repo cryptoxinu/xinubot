@@ -20,6 +20,12 @@ export interface ConfiguredProvider {
   slug: string;
   wire: Wire;
   baseUrl?: string;
+  /**
+   * In place of an address: the whole path of the socket at which a model on this Mac answers, in the compatible format
+   * under `/v1`. The socket and its folder belong to the account of this installation, and nobody else gets in. A
+   * server that can only listen on a port, as Ollama and LM Studio do, has an address and gets public data only.
+   */
+  socket?: string;
   auth?: 'api_key' | 'none';
   keyName?: string;
   models?: ConfiguredModel[];

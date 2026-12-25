@@ -126,6 +126,8 @@ const hostTrust =
     if (c.kind === 'key_retired') return retire(client, c.keyId, c.activates);
     if (c.kind === 'device_revoked') {
       await client.call('system.device_revoked', { deviceId: c.deviceId, keyIds: c.keyIds });
+    } else if (c.kind === 'device_vouched') {
+      await client.call('system.device_vouched', { deviceId: c.deviceId });
     } else if (c.kind === 'grant_revoked') {
       await client.call('system.grant_revoked', { grantId: c.grantId });
     } else {
@@ -202,6 +204,9 @@ export function helperModule(o: {
         async put(name, value) {
           await client.call('system.secret_put', { name, value: carried(name, value) });
         },
+        async aside(name, value, by) {
+          await client.call('system.secret_put', { name, value: carried(name, value), by });
+        },
       };
       const secretSource: SecretSource = {
         get: async (name) => (await client.call('system.secret_get', { name })).value,
@@ -245,7 +250,10 @@ export function helperModule(o: {
       h.provide('dates', dates);
       h.provide('hostStatus', hostStatus);
       h.provide('healthParts', healthParts);
-      answer(h, client, { port: () => port, shutdown: o.shutdown, parts: o.parts });
+      answer(h, client, {
+        ...{ port: () => port, shutdown: o.shutdown, parts: o.parts },
+        others: () => others.flatMap((rows) => rows()),
+      });
     },
     /** This part comes before every other that reads what the owner has signed. */
     async reconcile(h) {
@@ -298,7 +306,13 @@ export function helperModule(o: {
 function answer(
   h: Host,
   client: HostClient,
-  o: { port: () => number | null; shutdown: () => void; parts: () => Health[] },
+  o: {
+    port: () => number | null;
+    shutdown: () => void;
+    parts: () => Health[];
+    /** What the parts say of themselves beside whether they run. */
+    others: () => HealthComponent[];
+  },
 ): void {
   const by = 'host';
   const need = <K extends 'engine' | 'pairing' | 'devices'>(k: K) => {
@@ -319,9 +333,16 @@ function answer(
       state: state === 'ready' ? 'ok' : state,
       ...(reason === undefined ? {} : { detail: reason }),
     }));
+    components.push(...o.others().filter((row) => row.component === 'link'));
     return { serving: port !== null, port: port ?? 0, paused: read.paused, epoch, counts, components };
   });
-  client.handle('daemon.pairing_begin', ({ link }) => need('pairing').begin(link));
+  client.handle('daemon.pairing_begin', async ({ link }) => {
+    const pairing = need('pairing');
+    const begun = pairing.begin(link);
+    // A code that leads nowhere is not shown.
+    if (link !== undefined) await pairing.reachable(begun.pairingId);
+    return begun;
+  });
   client.handle('daemon.pairing_cancel', ({ pairingId }) => {
     need('pairing').cancel(pairingId);
     offers.delete(pairingId);

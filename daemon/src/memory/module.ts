@@ -19,6 +19,7 @@ import { memoryTool } from '../tools/memory/index.ts';
 import { sessionSearch } from '../tools/session-search/index.ts';
 import { readJson } from '../tools/stored.ts';
 import { TOLD, toldBy, underAnswer } from './after-run.ts';
+import { takeBackMemory } from './disowned.ts';
 import { EmbedderChild } from './embed/child.ts';
 import { VectorKeeper } from './embed/keeper.ts';
 import { CachedVectors, type TextVectors } from './embed/text-vectors.ts';
@@ -211,7 +212,7 @@ function build(h: Host, o: MemoryOptions) {
           const text = store().readTx((r) => home().view(r)?.read(`spaces/${space}/sharing.yaml`)) ?? null;
           return readSharing(text)[kind] === 'all';
         },
-        forget: (refs, reason, threadId) => forgetter.forget(refs, reason, threadId),
+        forget: (refs, reason, where) => forgetter.forget(refs, reason, where),
         note: (t, fact, pages, deviceId) => note(t, home(), fact, pages, deviceId),
         unread: (why) =>
           report('reader', why === null || why === 'failed' ? null : `nothing reads what you say: ${why}`),
@@ -282,6 +283,14 @@ function build(h: Host, o: MemoryOptions) {
       ),
     ),
   );
+  h.extend('devices', (d) => {
+    d.onDisowned((t, gone) => {
+      forgetSoon();
+      return takeBackMemory(t, { ledger, forgetter, home }, gone);
+    });
+    // What waited is read once the transaction of the caller has ended. After a stop the next start does it.
+    d.onVouched(() => void clock.setTimer(0, () => void comeIn().catch(failed('vouched'))));
+  });
   const contextOf = (runId: string) => h.port('spaceContext').of(runId);
   h.extend('toolRegistry', (r) => {
     r.register(
@@ -393,6 +402,26 @@ function build(h: Host, o: MemoryOptions) {
       .catch(failed('capture'))
       .finally(() => later(String(run['thread_id'])));
   }
+  /** Rounds of runs that ended while nobody listened, counted from the last one and not from today: a stop can be long. */
+  function missedRounds(t: Tx): void {
+    const missed = t
+      .prepare(
+        `SELECT r.id FROM runs r WHERE r.ended_at > min(?, (SELECT max(ended_at) FROM runs)) - ? AND NOT EXISTS (
+           SELECT 1 FROM chunks c WHERE c.kind = 'round' AND c.file_sha = r.id) ORDER BY r.id`,
+      )
+      .all([clock.now(), REDO_MS]);
+    for (const { id } of missed) {
+      const round = keepRound(t, { runId: String(id), newId, now: clock.now() });
+      if (round !== null) keeper.arrived(round);
+    }
+  }
+  /** What a device said and answered while the owner was still asked about it, which they have now called theirs. */
+  async function comeIn(): Promise<void> {
+    if (stopped) return;
+    store().tx(missedRounds);
+    await capture().redoAnswers();
+    await capture().redo();
+  }
   /** What was kept of a message whose words the owner has given to the vault since ("Save this") goes for good. */
   async function givenToVault(): Promise<void> {
     const refs = store().readTx((r) =>
@@ -465,14 +494,7 @@ function build(h: Host, o: MemoryOptions) {
         days.startFrom(typeof last === 'number' ? last : clock.now());
         readFiles(t);
         documents.tidy(t);
-        // Rounds of runs that ended while nobody listened, counted from the last one and not from today: a stop can be long.
-        const missed = t
-          .prepare(
-            `SELECT r.id FROM runs r WHERE r.ended_at > min(?, (SELECT max(ended_at) FROM runs)) - ? AND NOT EXISTS (
-               SELECT 1 FROM chunks c WHERE c.kind = 'round' AND c.file_sha = r.id) ORDER BY r.id`,
-          )
-          .all([clock.now(), REDO_MS]);
-        for (const { id } of missed) keepRound(t, { runId: String(id), newId, now: clock.now() });
+        missedRounds(t);
       });
       const lost = s.readTx((r) => {
         const view = home().view(r);

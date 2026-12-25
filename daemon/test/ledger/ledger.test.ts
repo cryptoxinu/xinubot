@@ -461,6 +461,36 @@ test('ledger.trust_lines: what ended stays ended in a copy from before, and a sw
   assert.equal(x.lines().filter((l) => l.kind === 'host_approval').length, 2, 'each time has its own line');
 });
 
+test('ledger.not_me: a tap has a line of its own with every device that it ended, also of one that was removed before', async (t) => {
+  const x = await ledgerLab(t);
+  const [first, second] = [x.p.device('a'), x.p.device('b')];
+  const both = [first.deviceId, second.deviceId];
+  x.p.port('devices').revoke(first.deviceId, 'owner');
+  const tap = (): void =>
+    x.p.tx((t) => {
+      x.ledger.deviceRevoked(t, first.deviceId, [first.keyId], both);
+      x.ledger.deviceRevoked(t, second.deviceId, [second.keyId], both);
+    });
+  tap();
+  tap();
+  // A plain line says no more than the one that is there.
+  x.p.tx((t) => x.ledger.deviceRevoked(t, second.deviceId, [second.keyId]));
+  const said = (): unknown[] =>
+    x.lines().map((l) => (l.kind === 'device' ? [l.deviceId, l.notMe] : [l.kind]));
+  const taps = both.map((id) => [id, both]);
+  assert.deepEqual(said(), [[first.deviceId, undefined], ...taps]);
+  assert.equal(x.ledger.proof(second.deviceId).keyId, x.ledger.proof(first.deviceId).keyId);
+
+  // A file that is lost is made anew from the database, which knows whose they were.
+  x.p.tx((t) =>
+    t
+      .prepare("UPDATE devices SET state = 'revoked', revoked_at = 5, disowned_at = 7 WHERE id IN (?, ?)")
+      .run(both),
+  );
+  await x.p.crash(() => rmSync(x.path));
+  assert.deepEqual(said().slice(-2), taps);
+});
+
 test('ledger.stopped: what the owner stopped stays stopped with an old copy, and what is signed again later stands', async (t) => {
   const x = await ledgerLab(t);
   const mandate = (state: string): void =>

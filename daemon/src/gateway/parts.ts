@@ -6,6 +6,7 @@ import type { Intake } from '../vault/intake.ts';
 import type { OwnerWords } from './accept.ts';
 import type { Mutations } from '../routes.ts';
 import type { Devices } from './devices.ts';
+import type { Newcomers } from './newcomers.ts';
 import type { Offers } from './offers.ts';
 import type { Owners } from './owners.ts';
 import type { OwnerSignedBodies } from './owner-signed.ts';
@@ -18,6 +19,7 @@ import type { Sync } from './sync.ts';
 export interface Parts {
   host: () => Host;
   devices: Devices;
+  newcomers: Newcomers;
   offers: Offers;
   owners: Owners;
   ownerSigned: OwnerSignedBodies;

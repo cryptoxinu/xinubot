@@ -262,6 +262,7 @@ export class ScriptedDevice {
       issuedAt?: number;
       life?: number;
       offerId?: string;
+      name?: string;
     } = {},
   ): PairingOffer {
     if (o.approve === true) this.approve = newKey();
@@ -270,7 +271,7 @@ export class ScriptedDevice {
       ...{
         v: 1,
         offerId: o.offerId ?? this.nonce(),
-        name: this.kind === 'phone' ? 'A phone' : 'A Mac',
+        name: o.name ?? (this.kind === 'phone' ? 'A phone' : 'A Mac'),
         kind: this.kind === 'phone' ? 'phone' : 'mac',
         signPub: this.sign.publicKey,
       },
