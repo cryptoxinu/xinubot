@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import fs, { existsSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import fs, {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  symlinkSync,
+  truncateSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -580,4 +589,58 @@ test('retention.rows: a row with a time ahead of now holds up none behind it (OA
   await night(x);
   assert.equal(count(x, 'policy_log'), 1);
   assert.equal(count(x, `audit_log WHERE body LIKE '%mail-%'`), 1);
+});
+
+test('retention.runs: a damaged step costs its own detail, and neither its run nor the night (OA-12)', async (t) => {
+  for (const which of ['the first step', 'the last step']) {
+    const x = await lab(t);
+    const { thread, run } = await talk(x);
+    await x.clock.advance(1_000);
+    const steps = rows(x, 'SELECT result_blob AS sha FROM steps WHERE session_id IS NOT NULL ORDER BY n');
+    const sha = String(steps.at(which === 'the first step' ? 0 : -1)?.['sha']);
+    const path = join(x.dir.blobs, sha);
+    truncateSync(path, statSync(path).size - 2);
+    await x.clock.jump(70 * DAY_MS);
+    await night(x);
+    assert.equal(count(x, 'steps'), 1, `${which}: the mark of the conversation is left`);
+    assert.equal(count(x, 'usage'), 0, which);
+    assert.notEqual(
+      rows(x, 'SELECT detail_gone_at AS at FROM runs WHERE id = ?', run)[0]?.['at'],
+      null,
+      which,
+    );
+    assert.ok(
+      x.f.lines.some((l) => l.includes('retention.file')),
+      'the log says so',
+    );
+    assert.deepEqual(rows(x, 'SELECT refs FROM blobs WHERE sha256 = ?', sha), [{ refs: 0 }]);
+    // The conversation goes on from its messages.
+    x.script.add(says('Still here.'));
+    await x.ask(thread, 'Are you there?');
+    assert.match(textOf(x.script.seen.at(-1)), /What do my notes say\?/);
+  }
+});
+
+test('retention.files: what was let go while the clock was ahead goes a day after it is right again (OA-11)', async (t) => {
+  const x = await lab(t);
+  const blobs = x.h.port('blobs');
+  const put = (text: string): string =>
+    x.tx(
+      (tx) =>
+        blobs.putIn(tx, Buffer.from(text), {
+          ...{ mediaType: 'text/plain', origin: 'agent', labels: NO_LABELS },
+        }).sha256,
+    );
+  const before = put('written before');
+  x.tx((tx) => blobs.addRef(tx, before));
+  x.clock.set(YEAR);
+  x.tx((tx) => blobs.dropRef(tx, before));
+  const ahead = put('written ahead');
+  x.clock.set(-YEAR);
+  const there = (): boolean[] => [before, ahead].map((sha) => existsSync(join(x.dir.blobs, sha)));
+  await night(x);
+  assert.deepEqual(there(), [true, true]);
+  await x.clock.jump(2 * DAY_MS + 1);
+  await night(x);
+  assert.deepEqual(there(), [false, false]);
 });
