@@ -11,6 +11,9 @@ final class AccessibilityUITests: DemoCase {
     "Do this once", "Not now", "3 need you", "Read to the end to go on.",
   ]
 
+  private static let item = "something in the vault"
+  private static let addresses = ["sam@example.com", "market.example"]
+
   /// The part of the screen that no bar of glass lies over. What slides under one is measured together with the glass.
   private var clear: ClosedRange<CGFloat> {
     let above = [element("header.back"), element("roster.you")]
@@ -40,17 +43,15 @@ final class AccessibilityUITests: DemoCase {
       switch issue.auditType {
       case .contrast where !element.isEnabled: return true
       // Its words are ink on grey. What is measured there is the face of the bot beside them.
-      case .contrast where element.identifier == "vault.bots": return true
+      case .contrast where screen == Self.item && element.label == "Poppy": return true
       case .dynamicType where Self.capped.contains(element.label): return true
       // The list of bots and the row of an approval show the beginning. The rest is one tap away.
       case .textClipped where element.label.count > 40 || element.identifier.hasPrefix("bot."):
         return true
-      // The second line of a thing in the vault, and an address in a sentence, go on where they are opened.
-      case .textClipped
-      where element.identifier.hasPrefix("vault.item.") || element.identifier == "vault.place":
-        return true
+      // The second line of a thing in the vault goes on where it is opened, and an address breaks in its pill.
+      case .textClipped where Self.addresses.contains(element.label): return true
       // An address is what it is.
-      case .sufficientElementDescription where element.label.hasSuffix(".example"): return true
+      case .sufficientElementDescription where Self.addresses.contains(element.label): return true
       default:
         XCTFail("\(screen): \(issue.compactDescription): \(element.label.prefix(60)) \(frame)")
         return true
@@ -130,7 +131,7 @@ final class AccessibilityUITests: DemoCase {
     start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "vault"])
     try audit("vault", with: Self.shop, without: .dynamicType)
     tap(Self.shop)
-    try audit("something in the vault", with: "vault.choice.1", without: .dynamicType)
+    try audit(Self.item, with: "vault.choice.1", without: .dynamicType)
     tap("vault.show")
     try audit("a value", with: "show.value.password", without: .dynamicType)
   }
@@ -153,6 +154,13 @@ final class AccessibilityUITests: DemoCase {
     }
     tap(Self.shop)
     for words in ["Northern Market", "market.example"] { measure(words) }
+    let place = see("vault.place")
+    heights["the pill of a place"] = place.frame.height
+    XCTAssertLessThanOrEqual(place.frame.maxX, app.frame.maxX)
+    while !place.isHittable { app.swipeUp() }
+    let picture = XCTAttachment(screenshot: app.screenshot())
+    picture.lifetime = .keepAlways
+    add(picture)
     tap("vault.show")
     for words in ["Password", "Only you can see this."] { measure(words) }
     return heights

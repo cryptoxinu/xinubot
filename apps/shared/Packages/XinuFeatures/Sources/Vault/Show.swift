@@ -51,7 +51,7 @@ struct ShownValues: View {
     VStack(spacing: Space.xl) {
       Spacer(minLength: 0)
       if let item {
-        Text(verbatim: item.title).exactly().font(Letters.message.medium)
+        Text(verbatim: item.title).exactly().font(Letters.message.medium).lineLimit(2)
           .foregroundStyle(Tint.text2).accessibilityAddTraits(.isHeader)
       }
       ViewThatFits(in: .vertical) {
@@ -64,6 +64,7 @@ struct ShownValues: View {
         Text("Hides in \(left) seconds").font(Letters.small).monospacedDigit()
           .foregroundStyle(Tint.text2).accessibilityIdentifier("show.left")
       }
+      .fixedSize(horizontal: false, vertical: true)
       Spacer(minLength: 0)
       VStack(spacing: Space.m) {
         if values.count == 1, let value = values.first {
@@ -79,6 +80,8 @@ struct ShownValues: View {
             .accessibilityIdentifier("show.pictures")
         }
       }
+      // The values scroll when the room is short, and these words are never cut.
+      .fixedSize(horizontal: false, vertical: true)
     }
     .multilineTextAlignment(.center)
     .foregroundStyle(Tint.ink)
