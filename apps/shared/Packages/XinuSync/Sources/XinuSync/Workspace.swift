@@ -574,28 +574,36 @@ public final class Workspace {
     try await now(Mutation(kind: .other, route: "POST /policy/pending/\(id)/decline"))
   }
 
-  /// Signs an owner's request and sends it to the one route that takes its kind.
+  /// Signs an owner's request and sends it to the one route that takes its kind. False: it was taken, and counts only as
+  /// soon as Xinu Host answers.
+  @discardableResult
   public func submit(
     _ body: OwnerBody, reason: String, ifStill isAsked: StillAsked = { true }
-  ) async throws {
+  ) async throws -> Bool {
     try await submit([body], reason: reason, ifStill: isAsked)
   }
 
   /// Several requests under one look at the face. They go one after the other, and the first that is refused ends it.
+  @discardableResult
   public func submit(
     _ bodies: [OwnerBody], reason: String, ifStill isAsked: StillAsked = { true }
-  ) async throws {
+  ) async throws -> Bool {
     let epoch = try await store.link().epoch
     let filled = try bodies.map { try fill($0, epoch: epoch) }
     let routes = try filled.map(Self.route)
     let signed = try await signing(ifStill: isAsked) {
       try await $0.sign(filled, reason: reason)
     }
+    var allCount = true
     for (route, authority) in zip(routes, signed) {
       var fields = route.body
       fields["authority"] = try json(authority)
-      try await now(Mutation(kind: .other, route: route.path, body: fields))
+      do {
+        let answer = try await now(Mutation(kind: .other, route: route.path, body: fields))
+        if case .object(let said) = answer, said["countsLater"] == .bool(true) { allCount = false }
+      } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }
+    return allCount
   }
 
   /// Who signs, when and in which epoch is set at the moment of signing.

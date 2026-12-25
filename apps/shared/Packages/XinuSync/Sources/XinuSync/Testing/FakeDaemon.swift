@@ -73,6 +73,8 @@
     public var broken: Broken?
     /// Those that are kept only with a signature: a rule, a recipe, a change of a bot. A plain fact needs none.
     public var signedProposals: Set<ProposalId> = []
+    /// Xinu Host is silent, so what the owner signs counts only when it answers.
+    public var countsLater = false
     /// A request whose path begins like this waits for `letGo`, as a large file on a slow line does.
     public var holds: String?
     private var held: [CheckedContinuation<Void, Never>] = []
@@ -585,11 +587,15 @@
           guard shown.contradicts == nil || replaces else { throw refusal(.conflict) }
         }
         resolve(card.id, by: device)
+        if countsLater, fields["authority"] != nil {
+          return try json(["countsLater": JSONValue.bool(true)])
+        }
       case ("policy", "confirm"):
         if let done = try change(words, fields, by: device) { return done }
         let grants: [SignedAuthority] = fields["grants"].flatMap(Lenient.decode) ?? []
         guard !grants.isEmpty else { throw refusal(.invalidArgument) }
         for grant in grants { try renew(grant, device) }
+        if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("automations", "enable"): _ = try owner(fields, [.automation], device)
       case ("memory", "purge"):
         guard case .purge(let signed) = try owner(fields, [.purge], device),

@@ -28,6 +28,8 @@ final class SigningModel {
   private(set) var isDone = false
   /// Why the last try did not go through.
   private(set) var problem: String?
+  /// What there is to know after it was taken. The sheet stays until the owner has read it.
+  private(set) var note: String?
   /// The end of what is shown now was on screen.
   private(set) var wasReadToTheEnd = false
   /// Goes up with everything that is new to read. The end of the sheet is a new one with it, so it has to come on
@@ -233,6 +235,7 @@ final class SigningModel {
   /// Why the button is grey, in the order in which the owner can do something about it.
   var hint: LocalizedStringResource? {
     if case .refused = content { return nil }
+    if isDone { return nil }
     if !workspace.canApprove { return "This device cannot approve. Pair it again to change that." }
     if !workspace.link.isLive { return "This needs a connection to your Mac." }
     if let approval, approval.expiresAt <= workspace.now() { return "This request expired." }
@@ -259,11 +262,13 @@ final class SigningModel {
         try await workspace.renew(
           card, reason: "Renew these permissions", ifStill: self.isStillAsked)
       case .limits(let limits):
-        try await workspace.submit(
+        let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
+        if !counts { self.note = Words.countsLater }
       case .owner(let body, _, _):
-        try await workspace.submit(
+        let counts = try await workspace.submit(
           body, reason: OwnerWords.title(body), ifStill: self.isStillAsked)
+        if !counts { self.note = Words.countsLater }
       case .loading, .refused: return
       }
     }
@@ -317,7 +322,7 @@ final class SigningModel {
     do {
       try await work()
       isDone = true
-      close()
+      if note == nil { close() }
     } catch WorkspaceError.notSigned {
       // A closed Face ID changes nothing.
     } catch WorkspaceError.askedNoLonger {

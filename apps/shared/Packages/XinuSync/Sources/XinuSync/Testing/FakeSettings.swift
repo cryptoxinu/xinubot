@@ -173,6 +173,7 @@
           $0.limits[body.limit, default: .init(0)].ceiling = body.ceilingMicro
           $0.note("limit")
         }
+        if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("secrets", let name):
         guard case .string(let value)? = fields["value"] else { throw refusal(.invalidArgument) }
         // As in the daemon: a good key gives way only to one that works.
@@ -206,6 +207,7 @@
           $0.policyVersion += 1
           $0.note("policy")
         }
+        if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("threads", "model"):
         let isStronger = fields["choice"] == .string("writing")
         return try plain([

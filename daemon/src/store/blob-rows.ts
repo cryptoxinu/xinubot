@@ -38,7 +38,15 @@ export function addRef(db: SqlDriver, sha256: string): void {
   if (done.changes === 0) fail('not_found', 'no such file');
 }
 
-export function dropRef(db: SqlDriver, sha256: string): void {
-  const done = db.prepare('UPDATE blobs SET refs = refs - 1 WHERE sha256 = ? AND refs > 0').run([sha256]);
+/**
+ * With its last reference a file begins its day anew, as an upload does: whoever looked it up a moment ago, or copies
+ * the files beside the rows, still finds it. When it was written stays as it is, since a purge goes by that.
+ */
+export function dropRef({ db, clock }: Pick<Open, 'db' | 'clock'>, sha256: string): void {
+  const done = db
+    .prepare(
+      'UPDATE blobs SET let_go_at = iif(refs = 1, ?1, let_go_at), refs = refs - 1 WHERE sha256 = ?2 AND refs > 0',
+    )
+    .run([clock.now(), sha256]);
   if (done.changes === 0) fail('conflict', 'the file has no reference to drop');
 }
