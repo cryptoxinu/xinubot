@@ -9,6 +9,7 @@ import { type TestContext, test } from 'node:test';
 import { RUNTIME_OPTIONS, checkRuntime } from '../../src/runtime-check.ts';
 import { startDaemon } from '../support/daemon-process.ts';
 import { freePort } from '../support/program.ts';
+import { shownOf } from '../support/shown.ts';
 import { codeIs, fake, tempRoot } from '../support/temp-store.ts';
 
 const MAIN = join(import.meta.dirname, '..', '..', 'src', 'main.ts');
@@ -80,14 +81,13 @@ void test('neither the identity key nor a provider key that was used is in a lin
   assert.deepEqual(used, [`Bearer ${key}`]);
   assert.equal((await d.logged('probe.failed'))['error'], 'tool_failed');
   const identity = d.helper.secrets.get('daemon.identity') ?? '';
-  const seen = spawnSync('/bin/ps', ['-Eww', '-o', 'command=', '-p', String(d.child.pid)], {
-    encoding: 'utf8',
-  });
-  assert.ok(process.platform !== 'darwin' || seen.stdout.includes('uses-provider-key.ts'));
+  const shown = shownOf(d.child.pid ?? 0);
+  assert.ok(shown('uses-provider-key.ts'), 'the daemon was seen');
   const diagnostics = d.lines().join('\n');
-  assert.match(diagnostics, /"commandLine"/);
-  for (const text of [seen.stdout, diagnostics]) {
-    assert.ok(!text.includes(identity) && !text.includes(key));
+  assert.ok(diagnostics.includes('"commandLine"'), 'there is a report');
+  for (const secret of [identity, key]) {
+    assert.ok(!shown(secret), 'a secret is in the list of processes');
+    assert.ok(!diagnostics.includes(secret), 'a secret is in the log or the report');
   }
 });
 
