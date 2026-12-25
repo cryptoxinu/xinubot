@@ -24,6 +24,7 @@ import type {
   Effects,
   EngineSignals,
   HostProbe,
+  LinkedRunsPort,
   PauseSwitch,
   Quotas,
   ResourceLeases,
@@ -34,8 +35,15 @@ import type {
 
 export { actionContent } from './freeze.ts';
 export { expectedBackAt } from './rows.ts';
+export { answerNow } from './word-waits.ts';
 export { onActionState, onArchive, registerDesktopTarget, registerEffect } from './registry.ts';
-export { registerResumeGuard, registerSystemJob, setAutomationGate } from './registry.ts';
+export {
+  type LinkHooks,
+  registerResumeGuard,
+  registerSystemJob,
+  setAutomationGate,
+  setLinkHooks,
+} from './registry.ts';
 export * from './types.ts';
 
 declare module '../host.ts' {
@@ -47,6 +55,7 @@ declare module '../host.ts' {
     signals: EngineSignals;
     budget: Budget;
     leases: ResourceLeases;
+    linkedRuns: LinkedRunsPort;
     quotas: Quotas;
     actionPurge: ActionPurge;
     bigPieces: BigPieces;
@@ -118,6 +127,7 @@ export function engineModule(o: { folder: string }): DaemonModule {
       h.provide('signals', e.signals);
       h.provide('budget', e.budget);
       h.provide('leases', e.leases);
+      h.provide('linkedRuns', e.linked);
       h.provide('quotas', e.quotas);
       h.provide('bigPieces', e.pieces);
       h.provide('actionPurge', e.purge);

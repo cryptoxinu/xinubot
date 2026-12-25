@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import { COVERED } from '../../src/memory/purge/accounts.ts';
+import { registerFacts } from '../../src/policy/registries.ts';
+import type { Tool } from '../../src/tools/types.ts';
+import { CANARY, columnsWith, plantFrom, tablesOfAccounts, traces } from '../support/canary.ts';
+import { FakeLedger } from '../support/fake-ledger.ts';
+import { calls, says } from '../support/loop-lab.ts';
+import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
+import { DEVICE } from '../support/temp-store.ts';
+
+const ACCOUNT = `acc_${'0'.repeat(25)}1`;
+const OTHER = `acc_${'0'.repeat(25)}2`;
+const FROM = `from:${ACCOUNT}`;
+
+/** A tool as a connector has one: what it brings names the account. */
+const mail: Tool = {
+  ...{ name: 'fixture_mail', description: 'Reads the newest mail.', load: 'always' },
+  operations: {
+    newest: {
+      schema: {
+        ...{ type: 'object', additionalProperties: false, required: ['account'] },
+        properties: { account: { type: 'string' } },
+      },
+      ...{ effect: 'read', labels: { returnsUntrusted: true, readsPrivate: true } },
+    },
+  },
+  run(_op, args, ctx) {
+    const { account } = args as { account: string };
+    const text = account === ACCOUNT ? `Orla writes: ${CANARY} is due.` : 'Ben writes: the pottery opens.';
+    const labels = { spaces: [ctx.space], private: true, untrusted: true, privateSources: [`${account}/t7`] };
+    return Promise.resolve({ content: [{ type: 'text', text }], origin: 'untrusted', labels });
+  },
+};
+const reads = (account: string): ReturnType<typeof calls> =>
+  calls({ name: 'fixture_mail', args: { op: 'newest', account } });
+
+async function begun(
+  t: TestContext,
+  more: Tool[] = [],
+): Promise<{ x: MemoryTest; ledger: FakeLedger; thread: string }> {
+  const ledger = new FakeLedger();
+  const tools = [mail, ...more];
+  const x = await memoryStart(t, {
+    tools,
+    extend(h) {
+      ledger.extend(h);
+      // Neither names an address or sends anything.
+      for (const { name } of tools) registerFacts(name, '*', []);
+    },
+  });
+  const thread = x.chat();
+  await x.tell(thread, 'What is new?', reads(ACCOUNT), says(`A bill: ${CANARY}.`));
+  assert.match(JSON.stringify(x.asked.filter((r) => r.output === undefined).at(-1)?.messages), /Orla writes/);
+  await x.tell(x.chat(), 'And at the other place?', reads(OTHER), says('The pottery opens.'));
+  return { x, ledger, thread };
+}
+async function forgetAll(x: MemoryTest): Promise<string> {
+  const p = x.port('purger');
+  const g = await p.gather([FROM]);
+  const id = x.tx((t) => p.begin(t, g, false));
+  await p.written(id);
+  await p.idle();
+  return id;
+}
+
+test('purge.account: every table that can name an account is known to the purge of one', async (t) => {
+  const x = await memoryStart(t);
+  assert.deepEqual(
+    tablesOfAccounts(x).filter((table) => !COVERED.includes(table)),
+    [],
+  );
+});
+
+test('purge.account: what was read there, and everything made with it, is gone from every byte', async (t) => {
+  const { x, ledger, thread } = await begun(t);
+  plantFrom(x, ACCOUNT);
+  const run = x.store.readTx((r) =>
+    String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([thread])?.['id']),
+  );
+  const actor = { kind: 'bot', bot: 'primary', runId: run } as const;
+  const own = 'bots/primary/notes/work-bills.md';
+  const shared = 'bots/primary/notes/work-orla.md';
+  x.put({ [shared]: '---\nspace: work\n---\nOrla is a potter.\n' });
+  x.tx((tx) => {
+    x.port('homeRepo').commitIn(tx, {
+      ...{ verb: 'edit', actor, origin: 'agent' },
+      files: [
+        { path: own, text: `---\nspace: work\n---\n# Bills\n\n${CANARY}: due in May.\n` },
+        { path: shared, text: `---\nspace: work\n---\nOrla is a potter.\nShe waits for ${CANARY}.\n` },
+      ],
+    });
+    x.port('auditLog').append(tx, { kind: 'search', body: { runId: run, query: CANARY } });
+  });
+  assert.ok(columnsWith(x).length > 25, columnsWith(x).join('\n'));
+
+  const id = await forgetAll(x);
+  assert.deepEqual(columnsWith(x), []);
+  assert.deepEqual(traces(x.dir.root), []);
+  assert.ok(x.port('auditLog').verify().ok);
+  assert.equal(x.file(own), '');
+  assert.equal(x.file(shared), '---\nspace: work\n---\nOrla is a potter.\n');
+
+  // What the owner said stays, and so does what came from elsewhere.
+  const said = (words: string): number =>
+    x.count('SELECT count(*) FROM messages WHERE instr(blocks, ?) > 0', words);
+  assert.deepEqual([said('What is new?'), said('The pottery opens.')], [1, 1]);
+  // The line for older copies names the account, and no word of it.
+  const [line] = ledger.purges();
+  assert.ok(line?.tombstoneId === id && line.refs.includes(FROM));
+  assert.doesNotMatch(JSON.stringify(line), /quokkatown/);
+
+  // The chat goes on without it, and is no chat about it any more.
+  const labels = (): string =>
+    x.store.readTx((r) =>
+      String(r.prepare('SELECT labels FROM threads WHERE id = ?').get([thread])?.['labels']),
+    );
+  assert.doesNotMatch(labels(), /acc_/);
+  const request = await x.tell(thread, 'And how are you?');
+  assert.doesNotMatch(request, /quokkatown/);
+});
+
+test('purge.account: an open question about a device stays, also when its card names the account', async (t) => {
+  const { x, thread } = await begun(t);
+  const labels = { spaces: [], private: true, untrusted: true, privateSources: [`${ACCOUNT}/t7`] };
+  const card = x.tx((tx) =>
+    tx.putCard({
+      ...{ kind: 'notice', threadId: thread, createdBy: 'engine', labels },
+      body: {
+        code: 'device_enrolled',
+        text: 'A Mac can now use Xinu Bot.',
+        actions: ['ack', 'not_me'],
+        device: { id: DEVICE, shownTo: [] },
+      },
+    }),
+  );
+  await forgetAll(x);
+  assert.equal(x.count("SELECT count(*) FROM cards WHERE id = ? AND state = 'open'", card), 1);
+  assert.equal(x.count("SELECT count(*) FROM events WHERE payload ->> '$.card.id' = ?", card), 1);
+  assert.deepEqual(columnsWith(x), []);
+});
+
+test('purge.account: neither a recall nor a search of old talks finds it, and nothing is left to count', async (t) => {
+  const { x } = await begun(t);
+  plantFrom(x, ACCOUNT);
+  const found = async (): Promise<string> => {
+    await x.tell(
+      ...([x.chat(), 'What does the ledger say?'] as const),
+      calls(
+        { name: 'memory', args: { op: 'search', query: 'What does the ledger say?' } },
+        { name: 'session_search', args: { op: 'search', query: 'ledger' } },
+      ),
+      says('That is all.'),
+    );
+    return JSON.stringify(x.asked.filter((r) => r.output === undefined).at(-1)?.messages);
+  };
+  assert.match(await found(), /quokkatown/);
+  await forgetAll(x);
+  assert.doesNotMatch(await found(), /quokkatown/);
+  const { items } = await x.port('purger').card([FROM], DEVICE);
+  assert.deepEqual(
+    items.map((i) => i.ref),
+    [FROM],
+  );
+});
+
+test('purge.account: an older copy of the database loses it too, also what the line does not name', async (t) => {
+  const { x, ledger } = await begun(t);
+  await forgetAll(x);
+  const [line] = ledger.purges();
+  assert.ok(line);
+  // A copy from before: the same account, and a row that the purge never saw.
+  x.tx((tx) => tx.prepare("DELETE FROM memory_audit WHERE op LIKE 'purge%'").run([]));
+  x.tx((tx) => tx.prepare('DELETE FROM tombstones').run([]));
+  plantFrom(x, ACCOUNT);
+  await x.port('purger').reapply(line);
+  assert.deepEqual(columnsWith(x), []);
+});
+
+test('purge.account: a run that still works with it is stopped, and another account keeps what is its own', async (t) => {
+  const gate = Promise.withResolvers<void>();
+  const isHere = Promise.withResolvers<void>();
+  const slow: Tool = {
+    ...{ name: 'slow', description: 'It takes its time.', load: 'always' },
+    operations: {
+      wait: {
+        schema: { type: 'object', properties: {}, additionalProperties: false },
+        ...{ effect: 'read', labels: { returnsUntrusted: false, readsPrivate: false } },
+      },
+    },
+    async run() {
+      isHere.resolve();
+      await gate.promise;
+      return { content: [{ type: 'text', text: 'Done.' }], origin: 'system' };
+    },
+  };
+  const { x } = await begun(t, [slow]);
+  const last = calls({ name: 'slow', args: { op: 'wait' } });
+  const working = x.tell(x.chat(), 'What is due?', reads(ACCOUNT), last, says(`It is ${CANARY}.`));
+  const stopped = assert.rejects(working, /cancelled/);
+  await isHere.promise;
+  await forgetAll(x);
+  gate.resolve();
+  await stopped;
+  assert.deepEqual(columnsWith(x), []);
+  assert.equal(x.count("SELECT count(*) FROM messages WHERE instr(blocks, 'The pottery opens.') > 0"), 1);
+  const { items } = await x.port('purger').card([`from:${OTHER}`], DEVICE);
+  assert.ok(items.some((i) => i.preview === 'The pottery opens.'));
+});

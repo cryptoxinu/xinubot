@@ -39,6 +39,7 @@ read `shared-mac.md` first.
 10. **Optional: a relay of your own.** Until then a free public one passes the sealed bytes when no direct way exists. Your
     own costs about a dollar or two a month in use: `relay/README.md` has the steps, and Settings, Connection the switch.
 11. **Go on with "Set up" on the phone:** spending limits, one model key, a first question, the backup, your accounts.
+    Google and Microsoft each need one registration of your own first: `connect-accounts.md`.
 
 ## After a restart
 

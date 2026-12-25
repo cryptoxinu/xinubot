@@ -280,7 +280,7 @@ void test('what the owner does at the Mac reaches the gateway and the engine', a
     wire: (h) => {
       h.provide('pairing', pairing);
       h.provide('engine', {
-        ...{ notify: no, steer: no, cancel: no, stopsRun: no },
+        ...{ notify: no, steer: no, cancel: no, underWay: no, stopsRun: no },
         pause: (by, back) => Promise.resolve(void done.push(`pause ${by} ${back ?? '-'}`)),
         resume: (by) => Promise.resolve(void done.push(`resume ${by}`)),
       });
@@ -421,6 +421,8 @@ void test('dates: one notice 14 days ahead for each date, again when it moves, a
     wire: (h) =>
       h.extend('dates', (dates) => {
         dates.register('works', () => rows);
+        const own = { kind: 'connection', name: 'Has a card of its own', at: 1, action: 'Sign in.' };
+        dates.register('quiet', () => [own], { announce: false });
         dates.register('broken', () => {
           throw new Error('no');
         });
@@ -452,6 +454,6 @@ void test('dates: one notice 14 days ahead for each date, again when it moves, a
   await pass(3);
   assert.equal(texts().length, 2);
   const read = d.host.port('dates').read();
-  assert.deepEqual([read.rows.length, read.notKnown], [1, ['broken']]);
+  assert.deepEqual([read.rows.map((r) => r.kind), read.notKnown], [['connection', 'build'], ['broken']]);
   assert.throws(() => d.host.port('dates').register('late', () => []), codeIs('conflict'));
 });

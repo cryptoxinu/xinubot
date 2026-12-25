@@ -7,4 +7,5 @@ Checklists and drills for running the system. They are written for the owner, in
 | `set-up-once.md` | One time, at the Mac that will run Xinu Bot, before pairing the phone |
 | `shared-mac.md` | When that Mac does other work too, such as builds |
 | `loss-export-retirement.md` | Printed and kept away from the Mac: a lost phone, Mac, host or provider key, restore, export, and leaving for good |
+| `connect-accounts.md` | Once, before the first Google or Microsoft 365 account is connected |
 | `local-models.md` | When a model on your own Mac should answer, and what it may read |

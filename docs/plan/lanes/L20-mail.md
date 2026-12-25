@@ -71,10 +71,10 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 
 ## In scope
 - **L20a.** `daemon/src/connectors/shared/`, which L21, L22 and L23 use without a second copy. Mail accounts with three
-  back ends: Gmail API, Microsoft Graph, IMAP; E5 picks one per account. Their descriptors for the Connections screen,
-  and the restore guard. The `mail` tool's reads, safe text extraction, thread context and the owner's own last mails
-  for drafts, the signature block, the sent-mail sampler, the list of people from the Sent mailbox. The fake mail
-  server without sending, and mail cases for the injection corpus.
+  back ends: Gmail API, Microsoft Graph, IMAP; E5 picks one per account. Their descriptors for the Connections screen.
+  The restore guard is L34's (part 5). The `mail` tool's reads, safe text extraction, thread context and the owner's
+  own last mails for drafts, the signature block, the sent-mail sampler, the list of people from the Sent mailbox. The
+  fake mail server without sending, and mail cases for the injection corpus.
 - **L20b.** `send` and `readBack` for mail, called by L13b's dispatcher, with SMTP beside IMAP. `label` and `archive`.
   The mail source for the `message` trigger, the waiting-mail gate, the 07:25 gather for the morning card and other
   mail digests, the `digest` card in the app. `latestCode`, switched off until L18b turns it on.
@@ -166,7 +166,7 @@ table and no signed body is added.
 
 **Modules** (R-101), neither core. `mail` (L20a) provides the port `mail` (the `MailConnector`, `sendFacts`,
 `grantLimit`, `checkDigest`) and requires the ports of L11, L12, L13a, L34 and L36a; in `wire` it registers descriptors,
-both suites (R-146) with `registerSuite` (L36 rule 50), guard, tool, `ThreadSource`, `TargetBuilder` and `PeopleSource`,
+both suites (R-146) with `registerSuite` (L36 rule 50), tool, `ThreadSource`, `TargetBuilder` and `PeopleSource`,
 and `work` runs the pollers. `mail-send` (L20b) provides `latestCode` and requires `mail` and the ports of L06, L07,
 L13b and L19; in `wire` it registers the `Sender`, L03's `registerDesktopTarget` for mail (account and addresses), the
 rules of rule 23, the trigger source, the gate and the digest gaps. While `mail` is off the tool answers `tool_failed`
@@ -176,7 +176,7 @@ and nothing is polled; while `mail-send` is off a mail draft cannot be sent and 
 | No. | Rule |
 |---|---|
 | 1 | **L20a.** An account belongs to one space. An account id from another space gives `not_found`, and no server is contacted. Without `account`, `search` covers every mail account of the run's space, also two of one provider. **Every message is named by its `MailRef`:** each result carries it, and `read`, `thread`, `label`, `archive` and the `thread` of a draft take it whole. An id the named account does not hold answers `not_found`, also when another account of the space holds it. No call looks an id up across accounts. |
-| 2 | **No real account before a tested backup** (R-118). L20a registers the `ConnectGuard` named `restore`, which answers what L34's `mayConnect()` answers: `restore_not_proven` until a verified set exists, the owner has typed the recovery key's groups back and the light test has passed; `drill_overdue` for a further account once 7 days have passed without the owner's drill. A model provider's key reads no account and passes. Only a test build may skip the guard, for the fake servers. After a restore a mail account is `needs_sign_in` with its positions gone (L34, rules 24 and 25); signing in again through L36 sets it back to `ok`, and the first poll records the position and fires nothing. |
+| 2 | **No real account before a tested backup** (R-118). L34 (its part 5) registers the `ConnectGuard` named `restore`, and this lane registers none. It answers what L34's `mayConnect()` answers: `restore_not_proven` until a verified set exists, the owner has typed the recovery key's groups back and the light test has passed; `drill_overdue` for a further account once 7 days have passed without the owner's drill. A model provider's key reads no account and passes. Only a test build may skip the guard, for the fake servers. After a restore a mail account is `needs_sign_in` with its positions gone (L34, rules 24 and 25); signing in again through L36 sets it back to `ok`, and the first poll records the position and fires nothing. |
 | 3 | **Connecting** is L36's flow (its rules 3 to 16 and 41 to 45). `proof` reads the newest subject in the inbox. `granted` answers `yes` only when every read scope of rule 5 came back; with no list of scopes it makes one cheap read. `catchUp` polls from the stored position (rule 10). |
 | 4 | **Tokens.** Each call asks L36's `token(account id)`, or L36's `credentials(account id)` for an app password, and holds the answer in memory for that call. Mail code never stores, renews or revokes a token. A token or an app password is in no event, card, log, error or chat. |
 | 5 | L20a asks for read scopes only (`use: read`), and `can.asks` stays empty until L20b. If a provider has no read-only form, `can.reads` says so on the sheet before the owner signs in. |

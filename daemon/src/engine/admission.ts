@@ -20,7 +20,9 @@ export class Admission {
     const { host } = this.#e;
     if (host.room === 'none') return false;
     if (host.room === 'low' && !(run.source === 'owner' && run.attended)) return false;
-    if (run.source !== 'owner') {
+    // What the owner waits for goes on: a bot that another one asked for them is part of their own run.
+    const awaited = run.source === 'owner' || (run.link !== undefined && run.attended);
+    if (!awaited) {
       if (this.#e.pieces.level !== 'calm') return false;
       if (host.tooBusy && this.#e.clock.now() - run.createdAt < PATIENCE_MS) return false;
     }

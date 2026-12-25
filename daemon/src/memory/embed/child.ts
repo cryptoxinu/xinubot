@@ -83,7 +83,11 @@ export class EmbedderChild implements Embedder {
     }
     // Set before the first wait, so that a second sign of a question does not start a second one.
     this.#starting = true;
-    void this.#start(this.#p.pinned).finally(() => (this.#starting = false));
+    void this.#start(this.#p.pinned).then(() => {
+      this.#starting = false;
+      // Told only now: one that is sent to rest and woken again on this word must start again.
+      if (this.#up) this.#p.woken();
+    });
   }
 
   async embed(texts: string[], signal: AbortSignal): Promise<Int8Array[]> {
@@ -159,7 +163,6 @@ export class EmbedderChild implements Embedder {
       this.#up = true;
       this.#p.report(null);
       this.#watch(child);
-      this.#p.woken();
     } catch (e) {
       log().error('memory.embedder', e);
       if (child === null) this.#failed.push(clock.elapsed());

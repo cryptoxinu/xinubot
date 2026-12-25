@@ -68,13 +68,16 @@
 
   public final class TestLinks: LinkOpener {
     public let opened = Mutex<[URL]>([])
+    /// What the owner does at the page of a service. Without it they close the window.
+    public let atThePage = Mutex<(@Sendable (URL) async throws -> URL)?>(nil)
     public init() {}
     public func browse(_ url: URL) -> Bool {
       opened.withLock { $0.append(url) }
       return true
     }
-    public func consent(_ url: URL, callbackScheme: String) throws -> URL {
-      throw CancellationError()
+    public func consent(_ url: URL, callbackScheme: String) async throws -> URL {
+      guard let owner = atThePage.withLock({ $0 }) else { throw CancellationError() }
+      return try await owner(url)
     }
     public func compose(_ request: ComposeRequest) -> ComposeResult { .failed }
   }
