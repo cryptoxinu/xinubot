@@ -94,7 +94,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
         onRestless: (t, s) => made.restless(t, s),
       });
       const changes = () => h.port('policyChanges');
-      const bots = (r: Reader) => h.port('botList').list(r as never);
+      const bots = (r: Reader) => h.port('botList').list(r);
       const sheets = new Sheets({ clock, changes, bots });
       const connections = () => h.port('connections');
       const calls = new McpCalls({

@@ -62,7 +62,8 @@ export class FakeDriver implements HouseDriver {
 
   /** Puts a device of one part into the house, or as many as are given. */
   has(n: number, part: FakePart, link: Paired['link'] = MATTER): this {
-    this.parts.set(prt(n), { ...part, device: dev(n) });
+    // Its own copy: what it tells later is not told of the next house.
+    this.parts.set(prt(n), { ...part, told: { ...part.told }, device: dev(n) });
     const at = this.links.get(link.id) ?? { link, devices: new Set() };
     at.devices.add(dev(n));
     this.links.set(link.id, at);
@@ -236,7 +237,7 @@ export const NO_DIALER: LocalDialer = {
 /** The house of `xinud` over a fake driver, on a clock that a test moves. */
 export async function fakeHouse(
   t: TestContext,
-  o: { mark?: string | null; confirmed?: boolean; has?: (d: FakeDriver) => void } = {},
+  o: { mark?: string | null; confirmed?: boolean; named?: true; has?: (d: FakeDriver) => void } = {},
 ) {
   let end = (): Promise<void> => Promise.resolve();
   // Before the store is closed, as in the daemon.
@@ -259,12 +260,15 @@ export async function fakeHouse(
   );
   const newId = idMaker(clock);
   /** What a phone that looks at the house was told live: the last word on each key, and how often there was one. */
-  const live = { last: new Map<string, HouseNow>(), count: 0 };
+  const live: { last: Map<string, HouseNow>; count: number; told: (now: HouseNow) => void } = {
+    ...{ last: new Map(), count: 0, told: () => undefined },
+  };
   const look = (key: string, make: () => HouseNow | null): void => {
     const now = make();
     if (now === null) return;
     live.last.set(key, now);
     live.count += 1;
+    live.told(now);
   };
   const make = (): House => new House({ host, clock, log: () => log, store: () => store, newId, live: look });
   const house = make();
@@ -275,6 +279,8 @@ export async function fakeHouse(
   if (driver.parts.size > 0) {
     await house.find();
     await clock.advance(31_000);
+    // By the owner. A name that a device gave itself stands in quotation marks.
+    if (o.named === true) store.tx((x) => x.prepare("UPDATE house_parts SET name_by = 'owner'").run([]));
   }
   end = house.end;
   return {

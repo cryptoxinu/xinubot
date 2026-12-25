@@ -76,7 +76,7 @@ test('house.state: a lock that says yes and nothing more is not said to be locke
   assert.deepEqual(now(), ['unlocked', 'told', asked], 'a motor takes longer than a lamp');
   await h.clock.advance(27_000);
   assert.equal((await h.house.ended(second))[0]?.words, 'The front door did not say that it is locked.');
-  assert.equal(h.part(1)?.reach, 'ok', 'it said yes, so it is there');
+  assert.equal(h.part(1)?.reach, 'unconfirmed', 'it said yes, and nobody knows whether it did it');
   assert.deepEqual(now(), ['unlocked', 'told', undefined]);
 });
 

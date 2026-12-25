@@ -61,6 +61,8 @@ export interface OwnerWords {
 }
 export interface Sinks {
   teaching: ((t: Tx, m: Teaching) => void) | null;
+  /** The places in a message that have their home elsewhere already: memory keeps nothing of them (R-374). */
+  elsewhere: ((r: Reader, messageId: string) => { start: number; end: number }[]) | null;
   ownerWords: ((t: Tx, m: OwnerWords) => void) | null;
   /** Promises that were just kept, of the owner or of the bot. */
   promises: ((t: Tx, g: Group, promises: Fact[]) => void) | null;
@@ -238,19 +240,22 @@ export class Capture {
     const results = store().tx((t) => {
       // Another start, or the turn that was held, may have been faster.
       if (!messages.every((m) => isUnread(t, m.id))) return [];
+      const mine = decisions.filter(
+        (d) => d.do !== 'keep' || !this.#isElsewhere(t, group, turn.words, d.quote),
+      );
       const steered = decisions.some((d) => d.do === 'forget' || d.do === 'audience');
-      const done = apply(t, ledger, group, decisions);
+      const done = apply(t, ledger, group, mine);
       for (const m of messages) {
-        const mine = done.results.filter((x) => x.messageId === m.id);
+        const kept = done.results.filter((x) => x.messageId === m.id);
         ledger.audit(t, {
           ...{ op: 'capture', target: m.id, origin: 'system', runId: m.runId },
           after: JSON.stringify({
             by: read.items === null ? 'code' : 'model',
-            ...{ refs: mine.map((x) => x.id), dropped: dropped + done.dropped },
+            ...{ refs: kept.map((x) => x.id), dropped: dropped + done.dropped },
           }),
         });
-        markRead(t, m, mine.length > 0 || steered);
-        this.#tell(t, group, m, mine);
+        markRead(t, m, kept.length > 0 || steered);
+        this.#tell(t, group, m, kept);
         this.#hand(t, group, m, decisions, turn.phrases);
       }
       this.#promised(t, group, done.results);
@@ -318,6 +323,17 @@ export class Capture {
             dayAt,
           }),
     };
+  }
+
+  #isElsewhere(r: Reader, g: Group, words: string, quote: string): boolean {
+    const from = words.indexOf(quote);
+    const { elsewhere } = this.#p.sinks;
+    if (elsewhere === null || from < 0) return false;
+    return g.messages.some((m) =>
+      elsewhere(r, m.id).some(
+        (x) => offsetOf(g, m) + x.start <= from && from + quote.length <= offsetOf(g, m) + x.end,
+      ),
+    );
   }
 
   #tell(t: Tx, g: Group, m: Said, results: readonly Result[]): void {

@@ -2,6 +2,7 @@ import type { HouseActOutcome, HouseState } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { setReach } from './adopting.ts';
 import { isSafer } from './classes.ts';
 import type { Ability, Kind, Limits, Value } from './model.ts';
 import { stateOf } from './model.ts';
@@ -96,7 +97,8 @@ export function recoverActs(t: Tx): CutOff[] {
   const rows = t.prepare("SELECT * FROM house_log WHERE result = 'sent' ORDER BY id DESC").all([]);
   return rows.map((row) => {
     const [part, ability] = [String(row['part_id']), row['ability'] as Ability];
-    const state = stateOf(readPart(t, part)?.state ?? [], ability);
+    const there = readPart(t, part);
+    const state = stateOf(there?.state ?? [], ability);
     if (state?.source === 'assumed') {
       const from = row['value_from'];
       const before: HouseState | undefined =
@@ -105,6 +107,8 @@ export function recoverActs(t: Tx): CutOff[] {
           : { ability, value: JSON.parse(String(from)) as Value, at: Number(row['at']), source: 'told' };
       putBack(t, part, ability, before);
     }
+    if (there !== null && isSafer(there.kind, ability, askedIn(row).asked, there.limits))
+      setReach(t, there.device, 'unconfirmed', Number(row['at']));
     const id = Number(row['id']);
     t.prepare("UPDATE house_log SET result = 'no_answer' WHERE id = ?").run([id]);
     return { row: id, card: row['card_id'] === null ? null : String(row['card_id']), at: Number(row['at']) };
