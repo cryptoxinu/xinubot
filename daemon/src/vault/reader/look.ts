@@ -2,13 +2,15 @@ import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
 import { isSecretField } from '../kinds.ts';
 import type { Before, Found } from '../recognise.ts';
+import { asksForSecret } from '../question.ts';
+import { isNumberOfAThing } from '../reference.ts';
 import { MOST_AFTER, isNamed, suspect } from '../suspect.ts';
 import { isMoment } from '../moment.ts';
-import { hasDigit, tokens } from '../text.ts';
+import { tokens } from '../text.ts';
 import { type Said, type Turn, valuesIn } from './ask.ts';
 import type { Asks, VaultReader } from './child.ts';
 import { held } from './hold.ts';
-import { isReference, marks, placesNamed } from './marks.ts';
+import { marks, placesNamed } from './marks.ts';
 import { MOST_PIECES, moved, pieces } from './pieces.ts';
 
 /** So long a message waits for the reader (rule 27). */
@@ -170,7 +172,10 @@ async function readOne(
   for (const f of marks(text, values, taken, before)) {
     const words = text.slice(f.start, f.end);
     // "What is the wifi?", "otterpoint": the whole answer. Looking at the word alone it doubts, as a word can be anything.
-    const isWhole = words === text.trim() && answer.some((v) => v.isSecret && v.value === words);
+    const isWhole =
+      words === text.trim() &&
+      tokens(words).length <= MOST_ALONE &&
+      answer.some((v) => v.isSecret && v.value === words);
     // Alone, a word of every day looks like no password. "Password of the boat: saltwater" has seen the sentence.
     const isShort = words.length < 3 && said.before === undefined;
     const isNamedSo = !isShort && answer.some((v) => v.isSecret && v.value.includes(words));
@@ -185,7 +190,7 @@ async function readOne(
   for (const f of o.found.filter((f) => isGuess(f) && isSecretField(f.kind, f.field)))
     if (
       isMoment(text.slice(f.start, f.end), `${before}\n${text}`) ||
-      (hasDigit(text.slice(f.start, f.end)) && isReference(words.filter((t) => t.end <= f.start))) ||
+      isNumberOfAThing(text, f, words) ||
       (!named.some((p) => overlaps(p, f)) && !(await isSure(f, SURE_OF.word, true)))
     )
       no.push(f);
@@ -211,7 +216,7 @@ async function readOne(
     }
   }
   // Asked for a secret, a person answers with it alone. What it is called stands in the question.
-  if (more.length === 0 && stay.length === 0 && isAskedFor(said)) {
+  if (more.length === 0 && stay.length === 0 && asksForSecret(said.before ?? []) === true) {
     const [whole] = marks(text, [text.trim().replace(LEADS_ON, '')], stay, before);
     if (whole !== undefined && (await isSure(whole, SURE_OF.answer, false))) more.push(whole);
   }
@@ -225,12 +230,10 @@ interface Read1 {
   drop: Found[];
   left: number;
 }
+/** A longer answer is asked about like any other place. */
+const MOST_ALONE = 6;
 /** "Its strong and steady" */
 const LEADS_ON = /^(?:(?:its|it['’]s|it is|thats|that['’]s|is|es ist|ist|es|c['’]est|è|é)\s+)(?=\S)/iu;
 /** The owner gave a secret, or a part of one, just before. */
 const isGiven = (before: readonly Turn[]): boolean =>
   before.some((x) => x.isBot !== true && (/\[vault: /.test(x.text) || isNamed(x.text)));
-const isAskedFor = ({ before = [] }: Said): boolean => {
-  const last = before.at(-1);
-  return last?.isBot === true && last.text.includes('?') && isNamed(last.text);
-};

@@ -11,6 +11,7 @@ import { endOfWords } from './doubt.ts';
 import { type Gathered, type Place, gather, heldBack, moreAfter } from './gather.ts';
 import type { SealedItem, Take } from './items.ts';
 import { Late, type Pending } from './late.ts';
+import { isAnotherAnswer } from './question.ts';
 import type { Turn } from './reader/ask.ts';
 import type { VaultReader } from './reader/child.ts';
 import { type Look, type LookInput, type Read, SecondLook } from './reader/look.ts';
@@ -164,8 +165,11 @@ export class Intake {
     const alone = texts.map((text) => (file === undefined ? read : readingOf(file.path, file.inForce))(text));
     // A message that gives something by itself is read with the one before it only when it puts that one right.
     const gives = alone.some((f) => f.length > 0);
+    const said = file === undefined ? this.#said(input) : [];
+    // "Which size?", "44": only a question for a secret makes a bare answer one, whatever was said before it.
+    const isAnother = !gives && isAnotherAnswer(texts.join(' '), said);
     const last =
-      file === undefined && (!gives || texts.some(isCorrection))
+      file === undefined && !isAnother && (!gives || texts.some(isCorrection))
         ? this.#o.store().readTx((r) => earlier(r, input.thread, this.#o.clock.now()))
         : undefined;
     const before = gives ? undefined : last;
@@ -178,9 +182,9 @@ export class Intake {
     // Without a find by code the whole of it is kept, so there is nothing more to look for.
     const isWhole = how.whole === true && !byCode.some((f) => f.length > 0);
     const look =
-      file !== undefined || isWhole
+      file !== undefined || isWhole || isAnother
         ? null
-        : (how.look ?? (await this.#look(input, { texts, found: byCode, closed: codes }, before)));
+        : (how.look ?? (await this.#look(input, { texts, found: byCode, closed: codes, said }, before)));
     const [more, drop] = look?.how === 'read' ? [look.more, look.drop] : [[], []];
     const found = texts.map((text, i) => {
       const own = withReader(
@@ -219,20 +223,22 @@ export class Intake {
     return { ...taken, late: { answer: look.answer, of: (read) => this.#lateOf(m, read) } };
   }
 
+  /** What was said just before: in the thread, or on the card that is answered. */
+  #said({ asked, thread }: TakeInput): Turn[] {
+    const now = this.#o.clock.now();
+    return asked === undefined
+      ? this.#o.store().readTx((r) => saidBefore(r, thread, { now }))
+      : [{ isBot: true, text: asked }];
+  }
+
   async #look(
     input: TakeInput,
-    m: Pick<LookInput, 'texts' | 'found' | 'closed'>,
+    m: Pick<LookInput, 'texts' | 'found' | 'closed' | 'said'>,
     open: Earlier | undefined,
   ): Promise<Look | null> {
-    const now = this.#o.clock.now();
-    const said: Turn[] =
-      input.asked === undefined
-        ? this.#o.store().readTx((r) => saidBefore(r, input.thread, { now }))
-        : [{ isBot: true, text: input.asked }];
     const look = await this.#second.look({
       ...m,
       ...(open === undefined ? {} : { open }),
-      said,
       isAnswer: input.asked !== undefined,
     });
     if (look !== null) this.#read[look.how] += 1;

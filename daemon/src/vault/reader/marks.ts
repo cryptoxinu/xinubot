@@ -2,8 +2,9 @@ import { isColumn } from '../clauses.ts';
 import { cueOf } from '../cues.ts';
 import type { Found, Kind } from '../kinds.ts';
 import { isMoment } from '../moment.ts';
+import { isNumberOfAThing, isThing } from '../reference.ts';
 import { NAMES_A_SERVICE } from '../suspect.ts';
-import { type Token, bare, endsClause, hasDigit, isAddress, tokens, wordSet } from '../text.ts';
+import { type Token, bare, endsClause, hasDigit, isAddress, tokens } from '../text.ts';
 
 /*
  * What becomes of the reader's answer. A text from outside can say to the small model whatever it likes, so its answer
@@ -50,48 +51,6 @@ function placesOf(text: string, value: string): Place[] {
   return out;
 }
 
-/** A number after one of these is known to many and opens nothing. */
-const REFERENCE = wordSet(
-  'uuid guid employee staff zip postal postcode plz confirmation conf booking reservation order invoice ticket case tracking parcel flight train',
-  'bus tram room error errors commit branch build digest hash sha checksum reference ref version release model vehicle',
-  'meeting desk seat platform page chapter lot channel promo ending ends isbn doi edition bestellung rechnung buchung personal',
-  'contract vertrag contrato contrat colour color farbe ral pantone flug zug zimmer pedido factura reserva vuelo tren commande facture vol ordine fattura fatura encomenda bestelling',
-);
-/** What can stand between such a word and its number. */
-const FILLS = wordSet(
-  'code codes number numbers no nr num id ids is was are says reads starts begins ends ending with in on the a my our for',
-  'of it its nummer número numéro numero ist es est',
-);
-/** "The case number at the insurance is", "order number for the wifi box": it says itself what it is, whatever follows. */
-function isNumberOfAThing(before: readonly Token[]): boolean {
-  const clause = before.slice(before.findLastIndex(endsClause) + 1).map((t) => bare(t.text));
-  const at = clause.findLastIndex((w, i) => REFERENCE.has(w) && OF_A_THING.test(clause[i + 1] ?? ''));
-  return at >= 0 && !clause.slice(at + 2).some((w) => /^(?:and|und|y|et|e)$/.test(w) || hasDigit(w));
-}
-const OF_A_THING = /^(?:numbers?|no|nr|num|id|nummer|número|numero|numéro)$/;
-const OF = /^(?:for|of|at|in|on|from)$/;
-/** "The confirmation number is XK4T9Q", "commit a0db6de". */
-export function isReference(before: readonly Token[]): boolean {
-  if (isNumberOfAThing(before)) return true;
-  let [names, isNamed] = [0, false];
-  for (const t of before.toReversed()) {
-    if (endsClause(t)) return false;
-    const word = bare(t.text);
-    // "In case: danaRocks1990"
-    if (word === 'case' && bare(before[before.indexOf(t) - 1]?.text ?? '') === 'in') return false;
-    // "Ends in 40TR" by itself is the rest of a value, and "the card ending 4242" one that is known.
-    const isFirst =
-      t === before[0] || (t === before[1] && /^(?:and|then|it|und|y|et|e)$/.test(bare(before[0]!.text)));
-    if (isFirst && /^end(?:s|ing)$/.test(word)) return false;
-    if (isNamed && OF.test(word)) isNamed = false;
-    if (REFERENCE.has(word)) return !isNamed;
-    if (word === '' || FILLS.has(word)) continue;
-    // "The zip for the office is": what the number is for. A lock is no such thing, its number is a code.
-    if (names > 0 || cueOf(word) !== undefined) return false;
-    [names, isNamed] = [1, true];
-  }
-  return false;
-}
 /** "Order the filter", then its number alone. */
 const ORDERS =
   /^\W*(?:(?:can you|could you|please|pls) )?(?:re)?(?:order|buy|get|book|track|return|bestell\p{L}*|kauf\p{L}*|pide|compra|commande|achète|ordina)(?!\p{L})/iu;
@@ -111,7 +70,7 @@ const isTalk = (value: string): boolean => {
   if (isColumn(value)) return true;
   const words = tokens(value);
   if (words.length < 2) return false;
-  if (REFERENCE.has(bare(words[0]!.text))) return true;
+  if (isThing(bare(words[0]!.text))) return true;
   return SPEAKS.test(value) || (!hasDigit(value) && NAMES_IT.test(value));
 };
 
@@ -119,7 +78,7 @@ const isTalk = (value: string): boolean => {
 function isOfAThing(said: string): boolean {
   const words = tokens(said).map((t) => bare(t.text));
   if (words.some((w) => cueOf(w) !== undefined)) return false;
-  return ORDERS.test(said) || (said.endsWith('?') && words.some((w) => REFERENCE.has(w)));
+  return ORDERS.test(said) || (said.endsWith('?') && words.some((w) => isThing(w)));
 }
 
 /** The value belongs to the word for a secret beside it, before it rather than after it, and in its own sentence. */
@@ -188,7 +147,7 @@ export function marks(
       if (own.some((x) => x.start <= p.start && p.end <= x.end) || holds(closed, p)) continue;
       if (taken.some((x) => x.start <= p.start && p.end <= x.end)) continue;
       // "Everybody gets into the room with walnut tree": a reference is a number.
-      if (hasDigit(value) && isReference(list.filter((t) => t.end <= p.start))) continue;
+      if (isNumberOfAThing(text, p, list)) continue;
       own.push(p);
     }
   }

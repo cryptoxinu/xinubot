@@ -16,6 +16,7 @@ import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
 import { cells, isDocument, isTold, unmarked } from './markup.ts';
 import { phrases } from './phrases.ts';
+import { isNumberOfAParcel } from './reference.ts';
 import { NUMBER_WORDS, bare, isAddress, isNumber, isOdd, isStrong, tokens } from './text.ts';
 import { company, names, pairs, words } from './words.ts';
 
@@ -244,8 +245,10 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
     .filter((f) => !isMoment(text.slice(f.start, f.end), text))
     .map((f) => withSigns(list, f))
     .map((f) => endOfWords(text, f));
-  const first = [...byForm, ...signed, ...pairs(list, isMarked), ...cards, ...byNet];
-  if (first.length === 0 && before !== undefined) first.push(...follows(said, before));
+  // The number of a parcel is none, whatever stands beside it.
+  const isOwn = (f: Found): boolean => !isNumberOfAParcel(said, f, list);
+  const first = [...byForm, ...[...signed, ...pairs(list, isMarked)].filter(isOwn), ...cards, ...byNet];
+  if (first.length === 0 && before !== undefined) first.push(...follows(said, before).filter(isOwn));
   let found = merge([...first, ...company(list, first, isMarked)]);
   const codes = signInCodes(text);
   // A value that a code of a sign-in is only a part of is no code of a sign-in.

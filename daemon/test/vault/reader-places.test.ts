@@ -105,6 +105,51 @@ test('reader.places: a sentence about a secret, the name of a column and where a
   }
 });
 
+test('intake.question: a bare answer to a question that asked for no secret is none, and the reader is not asked', async (t) => {
+  const { reader } = reads('', {});
+  reader.sure = () => 1;
+  const x = await vaultLab(t, { reader });
+  const ask = async (first: string, question: string, answer: string): Promise<string> => {
+    const thread = x.g.thread();
+    await x.say(thread, first);
+    bot(x, thread, question);
+    reader.asked.length = 0;
+    reader.answer = () => `code => ${answer}`;
+    return x.text((await x.say(thread, answer)).messageId);
+  };
+  for (const [first, question, answer] of [
+    ['order the shoes', 'Which size?', '44'],
+    ['the alarm code should change', 'For which day?', '1204'],
+    ['set a new wifi password for the guests', 'How many guests are there?', '1200'],
+    ['the door code is wrong', 'Which door do you mean?', 'garage'],
+    ['save the netflix password', 'What should I call it?', 'marigold'],
+  ] as const) {
+    assert.equal(await ask(first, question, answer), answer, question);
+    assert.equal(reader.asked.length, 0, question);
+  }
+  // The same words after a question for a secret go out.
+  for (const [question, answer] of [
+    ['What is the new code?', '1204'],
+    ['And the password?', 'marigold'],
+  ] as const)
+    assert.doesNotMatch(await ask('the alarm code should change', question, answer), new RegExp(answer));
+});
+
+test('intake.rest: a small word before the rest of a value hides nothing of it', async (t) => {
+  const { reader } = reads('', { '71': 1, kettle9: 1, 'yellow boat': 1 });
+  const x = await vaultLab(t, { reader });
+  for (const [first, second, rest] of [
+    ['the garage code is 4471', 'uh and then 71', '71'],
+    ['the wifi password is copper88', 'so, kettle9', 'kettle9'],
+    ['the wifi password is copper88', 'well after that yellow boat', 'yellow boat'],
+  ] as const) {
+    const thread = x.g.thread();
+    await x.say(thread, first);
+    const { messageId } = await x.say(thread, second);
+    assert.equal(x.text(messageId).includes(rest), false, second);
+  }
+});
+
 test('suspect: a long message goes to the reader for what it opens, and a short one of every day does not', () => {
   const told =
     'the trip was long and the kids slept all the way, tom came by with soup in the evening and i put it in the share, its still peppermint, what should we cook on sunday';

@@ -3,9 +3,9 @@ import { LINK, SAID_OF_IT, STILL, UNIT, cueOf } from '../cues.ts';
 import { isClockOrSize } from '../locks.ts';
 import { isOtherFigure, isPlainThing } from '../ordinary.ts';
 import { hasPhoneForm, isPhone } from '../phone.ts';
+import { isNumberOfAThing } from '../reference.ts';
 import { ONE_BY_ONE, isInWords, isNamed, isValueLike } from '../suspect.ts';
 import { type Token, bare, endsClause, hasDigit, isAddress, span, tokens } from '../text.ts';
-import { isReference } from './marks.ts';
 
 /*
  * What is held back from the cloud model while nobody has read the message: the parts of it that could be a value. The
@@ -46,7 +46,7 @@ function isOpen(text: string, list: readonly Token[], i: number, how: How): bool
     (how !== 'ask' && /\p{L}/u.test(said) && isPlainThing(said)) ||
     isPriceOrTown(said, list, i) ||
     isYear(said, list[i - 1]) ||
-    isReference(list.slice(0, i))
+    (hasDigit(t.text) && isNumberOfAThing(text, t, list))
   );
 }
 /** "Expires in 2027" */
@@ -82,7 +82,7 @@ const WHERE =
 const BREAKS = /^(?:and|but|or|so|then|und|aber|oder|y|pero|et|mais|e|ma|en|maar)$/;
 /** "And it ends in 40TR", "plus 88": what leads on to the rest of a value. */
 const REST =
-  /^(?:it|ends?|ending|starts?|begins?|in|with|plus|the|rest|last|first|second|other|part|half|ones?|two|endet|auf|hinten|der|die|das|termina|empieza|en|el|la|lo|finit|par|le)$/;
+  /^(?:u[hm]+m?|h?mm+|er|well|oh|ok|okay|right|yes|yeah|like|sorry|äh|ähm|also|pues|euh|after|that|next|it|ends?|ending|starts?|begins?|in|with|plus|the|rest|last|first|second|other|part|half|ones?|two|endet|auf|hinten|der|die|das|termina|empieza|en|el|la|lo|finit|par|le)$/;
 /** "Just say magnolia at the desk", "sag einfach Magnolie". */
 const TOLD = /^(?:say|says|sag|sagt|sagen|decir|decid|dis|dites|dire|dica|zeg)$/;
 /** What leads on to the value behind either: "is still", "lautet immer noch", "sag einfach". */

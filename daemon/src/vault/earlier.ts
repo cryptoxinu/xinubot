@@ -3,6 +3,7 @@ import type { SqlDriver } from '../store/index.ts';
 import { contextOf } from './followup.ts';
 import { gather } from './gather.ts';
 import { type Kind, KINDS } from './kinds.ts';
+import { questionIn } from './question.ts';
 import type { Turn } from './reader/ask.ts';
 import type { Before } from './recognise.ts';
 
@@ -75,11 +76,7 @@ export function saidBefore(
       .toWellFormed()
       .trim(),
   }));
-  // "It asks for a passphrase. Which one is it?": what is asked for can stand in the sentence before.
-  const asked =
-    texts[0]?.isOwner === false
-      ? (/(?:[^.!?\n]*[.!]\s+)?[^.!?\n]*\?\s*$/.exec(texts[0].text)?.[0].trim() ?? '')
-      : '';
+  const asked = texts[0]?.isOwner === false ? questionIn(texts[0].text) : '';
   const own = texts
     .flatMap((x) => (x.isOwner && x.text !== '' ? [{ text: x.text }] : []))
     .slice(0, MOST_SAID);
