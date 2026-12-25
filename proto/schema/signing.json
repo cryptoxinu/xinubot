@@ -574,8 +574,7 @@
         "deviceId": { "type": "string", "maxLength": 128 },
         "nonce": { "type": "string", "maxLength": 128 },
         "ownerPub": { "type": "string", "maxLength": 128 },
-        "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 },
-        "installation": { "type": "string", "maxLength": 22 }
+        "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 }
       }
     },
     "OwnerVaultChoice": {

@@ -9,6 +9,7 @@ import type {
 } from '@xinu/proto';
 import { systemClock } from '../../src/clock.ts';
 import { HelperClient } from '../../src/helper/client.ts';
+import type { HostAnswers } from '../../src/helper/ports.ts';
 import { createLogger } from '../../src/log.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { vaultModule } from '../../src/vault/module.ts';
@@ -64,8 +65,23 @@ export async function vaultLab(t: TestContext, o: GatewayOptions = {}): Promise<
   const client = new HelperClient({ transport: mac.transport, clock: systemClock, log });
   await client.open();
   t.after(() => client.close());
-  const helper = fakeModule('helper', { core: true, wire: (h) => h.provide('helper', client) });
+  /** The daemon that a restart brings answers in the place of the one before, on the one channel of the test. */
+  const latest = new Map<string, unknown>();
+  const answers: HostAnswers = {
+    handle(m, fn) {
+      if (!latest.has(m)) client.handle(m, (p) => (latest.get(m) as typeof fn)(p));
+      latest.set(m, fn);
+    },
+  };
+  const helper = fakeModule('helper', {
+    core: true,
+    wire(h) {
+      h.provide('helper', client);
+      h.provide('hostAnswers', answers);
+    },
+  });
   const p = await paired(t, { ...o, modules: [...(o.modules ?? []), helper, vaultModule()] });
+  client.serve();
   const { g } = p;
   const its = vaultOwner(p.phone, mac.vault);
   const { owner } = its;

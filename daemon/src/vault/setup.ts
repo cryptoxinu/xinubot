@@ -42,6 +42,12 @@ export function lockOf(r: Reader, recipient: string): { wrap: string; key: strin
 }
 export const wrapFor = (r: Reader, recipient: string): string | null => lockOf(r, recipient)?.wrap ?? null;
 
+/** The owner's key as the paper key opens it, if it was ever let in. */
+export function paperLock(r: Reader): { ownerPub: string; wrap: string } | null {
+  const [now, lock] = [ownerKeyOf(r), lockOf(r, PAPER)];
+  return now === null || lock === null ? null : { ownerPub: now.pub, wrap: lock.wrap };
+}
+
 /** Everybody who opens the vault now. Whoever holds the owner's key checks each `proof`. */
 export const holdersOf = (r: Reader): VaultHolder[] =>
   r

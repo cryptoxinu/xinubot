@@ -8,107 +8,12 @@ import XinuVaultBox
 
 @testable import HelperCore
 
-/// The helper with a phone that was paired here, and that phone with the owner's key.
-private struct Bench {
-  let host = SoftwareHostKey()
-  let vault = MemoryVault()
-  let clock = TestClock()
-  let phone = TestDevice("A")
-  let owner = OwnerKey()
-  let state: StateBox
-  let sealer: VaultSealer
-  let item = "itm_" + String(repeating: "0", count: 26)
-
-  init() throws {
-    state = try StateBox(storage: MemoryStorage())
-    sealer = VaultSealer(host: host, vault: vault, state: state, clock: clock)
-    let phone = phone
-    try state.change { state in
-      state.epoch = 7
-      state.devices[phone.id] = .init(name: "a", kind: "phone", signPub: phone.signPub)
-      state.keys[phone.approveId] = .init(
-        deviceId: phone.id, pub: phone.approvePub, state: .active, way: .host)
-    }
-  }
-
-  var hostPub: String { get throws { base64url(try host.publicKey().x963Representation) } }
-  var later: Int { clock.now().millis + 60_000 }
-
-  func sign(_ body: some Encodable, by key: P256.Signing.PrivateKey? = nil) throws -> OwnerSigned {
-    let text = try canonicalJson(body)
-    return .init(
-      body: text, keyId: phone.approveId, signature: try signature(text, key ?? phone.approve))
-  }
-  func setupBody(_ pub: String? = nil, nonce: String = "n-setup", epoch: Int = 7)
-    -> OwnerVaultSetup
-  {
-    .init(
-      expiresAt: later, epoch: epoch, deviceId: phone.id, nonce: nonce, ownerPub: pub ?? owner.pub,
-      wraps: [.init(deviceId: phone.id, vaultPub: "", wrap: "", proof: "")])
-  }
-  @discardableResult
-  func setUp(_ owner: OwnerSigned) async throws -> VaultKeysResult {
-    try fromJSON(
-      VaultKeysResult.self,
-      try await sealer.handle(.vaultSetup, try jsonValue(VaultSetupParams(owner: owner))))
-  }
-  /// For the owner's key as the daemon knows it, unless the test names another.
-  func seal(
-    _ value: String = "made-Up-9", known: [VaultKnown] = [], for ownerPub: String? = nil
-  ) async throws -> VaultSealed {
-    let field = JSONValue.object([
-      "name": .string("password"), "secret": .bool(true), "value": .string(value),
-    ])
-    let one: JSONObject = [
-      "item": .string(item), "kind": .string("wifi"), "fields": .array([field]),
-      "said": .array([.string(value)]), "known": try jsonValue(known),
-    ]
-    let answer = try await sealer.handle(
-      .vaultSeal,
-      .object([
-        "op": .string("op-1"), "space": .string("personal"), "items": .array([.object(one)]),
-        "ownerPub": .string(ownerPub ?? owner.pub),
-      ]))
-    return try #require(try fromJSON(VaultSealResult.self, answer).items.first)
-  }
-  func choiceBody(
-    _ choice: OwnerVaultChoice.Choice, _ scope: VaultScope, wrap: String? = nil, version: Int = 1,
-    nonce: String = "n-1", count: Int? = nil
-  ) -> OwnerVaultChoice {
-    .init(
-      expiresAt: later, epoch: 7, deviceId: phone.id, nonce: nonce, item: item, version: version,
-      count: count ?? next, choice: choice, places: scope.places, everyBot: scope.everyBot,
-      bots: scope.bots,
-      limit: scope.limit, hostWrap: wrap)
-  }
-  /// The number that the next choice for the item has.
-  var next: Int { state.now.chosen(item).count + 1 }
-  func choose(
-    _ choice: VaultChoice, _ scope: VaultScope, _ owner: OwnerSigned? = nil,
-    envelope: VaultEnvelope? = nil, open: [VaultSettleItem] = [], count: Int? = nil
-  ) async throws -> VaultChooseResult {
-    let signed = try owner.map {
-      try JSONDecoder().decode(OwnerVaultChoice.self, from: Data($0.body.utf8)).count
-    }
-    let params = VaultChooseParams(
-      item: item, choice: choice, count: count ?? signed ?? next, scope: scope, owner: owner,
-      envelope: envelope, open: open)
-    return try fromJSON(
-      VaultChooseResult.self, try await sealer.handle(.vaultChoose, try jsonValue(params)))
-  }
-  func opens(_ e: VaultEnvelope, _ wrap: VaultWrap) -> String? {
-    let header = VaultBox.header(e)
-    guard let key = try? VaultBox.unwrap(wrap, with: host, header) else { return nil }
-    return try? VaultBox.open(e, key).first?.value.text()
-  }
-}
-
 private let mara = VaultScope(
   places: [.site(.init(origin: "https://shop.example"))], everyBot: false, bots: ["mara"])
 
 @Suite("keys.setup") struct VaultSetupTests {
   @Test func theOwnersKeyComesOnceAndOnlySigned() async throws {
-    let b = try Bench()
+    let b = try OwnerBench()
     let body = b.setupBody()
     #expect(try await b.sealer.handle(.vaultKeys, .object([:])).fields["ownerPub"] == nil)
     // By another key, for another epoch, and of another kind.
@@ -132,7 +37,7 @@ private let mara = VaultScope(
   }
 
   @Test func aRevokedPhoneSetsUpNothing() async throws {
-    let b = try Bench()
+    let b = try OwnerBench()
     let signed = try b.sign(b.setupBody())
     try Enrolment(state: b.state).deviceRevoked(b.phone.id, keyIds: [])
     #expect(await lateCode { try await b.setUp(signed) } == .deviceRevoked)
@@ -142,7 +47,7 @@ private let mara = VaultScope(
 @Suite("keys.last_device") struct NobodyOpensTests {
   /// The daemon names the key that a device still holds. For another one nobody could open what is sealed.
   @Test func anItemForAKeyThatNoDeviceHoldsStaysOpenForThisMac() async throws {
-    let b = try Bench()
+    let b = try OwnerBench()
     try await b.setUp(b.sign(b.setupBody()))
     for other in [OwnerKey().pub, ""] {
       let sealed = try await b.seal(for: other)
@@ -155,15 +60,15 @@ private let mara = VaultScope(
 }
 
 @Suite("vault.choice") struct VaultChoiceTests {
-  private func ready() async throws -> (Bench, VaultEnvelope) {
-    let b = try Bench()
+  private func ready() async throws -> (OwnerBench, VaultEnvelope) {
+    let b = try OwnerBench()
     try await b.setUp(b.sign(b.setupBody()))
     let sealed = try await b.seal()
     #expect(sealed.hostWrap == nil)
     return (b, try #require(sealed.envelope))
   }
   private func always(
-    _ b: Bench, _ e: VaultEnvelope, _ scope: VaultScope = mara, nonce: String = "n-1"
+    _ b: OwnerBench, _ e: VaultEnvelope, _ scope: VaultScope = mara, nonce: String = "n-1"
   )
     async throws -> VaultWrap
   {

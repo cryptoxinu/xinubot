@@ -50,6 +50,8 @@ struct VaultSignature {
         (deviceId, nonce, expiresAt, epoch) = (b.deviceId, b.nonce, b.expiresAt, b.epoch)
       case .vaultChoice(let b):
         (deviceId, nonce, expiresAt, epoch) = (b.deviceId, b.nonce, b.expiresAt, b.epoch)
+      case .vaultRekey(let b):
+        (deviceId, nonce, expiresAt, epoch) = (b.deviceId, b.nonce, b.expiresAt, b.epoch)
       default: throw HelperFailure(.approvalMismatch, "the signature is not for the vault")
       }
     }
@@ -69,24 +71,12 @@ struct VaultSignature {
 }
 
 extension VaultSealer {
-  /// The public halves alone, and for an item what is chosen for it here.
-  func keys(of item: String? = nil) throws -> VaultKeysResult {
-    VaultKeysResult(
-      hostPub: base64url(try host.publicKey().x963Representation),
-      ownerPub: try ownerKey().map { base64url($0.x963Representation) },
-      chosen: item.map {
-        let its = state.now.chosen($0)
-        return VaultHeld(choice: its.choice, count: its.count)
-      })
-  }
-
   /// The owner's key, once. Another one comes only with every item sealed again for it.
   func setUp(_ p: VaultSetupParams) throws -> VaultKeysResult {
     try state.change { state in
       let signature = try VaultSignature(p.owner, .vaultSetup, state)
       guard case .vaultSetup(let body) = signature.body,
-        let point = bytes(ofBase64url: body.ownerPub),
-        let key = try? P256.KeyAgreement.PublicKey(x963Representation: point),
+        let key = Self.point(body.ownerPub),
         body.wraps.contains(where: { $0.deviceId == body.deviceId })
       else { throw HelperFailure(.invalidArgument, "this sets up no vault") }
       if let old = try ownerKey() {

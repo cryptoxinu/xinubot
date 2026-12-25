@@ -382,13 +382,6 @@ good(
   }),
 );
 good(
-  'owner, the vault set up again on another Mac',
-  'OwnerBody',
-  owner('vault_setup', {
-    ...{ ownerPub: publicKey, wraps: vaultWraps(1), installation: Buffer.alloc(16, 3).toString('base64url') },
-  }),
-);
-good(
   'owner, the key of the vault changed',
   'OwnerBody',
   owner('vault_rekey', {

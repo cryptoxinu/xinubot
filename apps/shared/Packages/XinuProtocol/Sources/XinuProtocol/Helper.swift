@@ -2160,12 +2160,16 @@ public struct VaultHeld: Codable, Sendable, Equatable {
   }
 }
 
-/// The first device after the paper key was typed at Xinu Host (rule 31).
+/// The first device after the paper key was typed at Xinu Host (rule 31). `ownerPub` and `wrap`: the owner's key as the paper key opens it.
 public struct VaultLetInParams: Codable, Sendable, Equatable {
   public var ask: VaultWord
+  public var ownerPub: String
+  public var wrap: String
 
-  public init(ask: VaultWord) {
+  public init(ask: VaultWord, ownerPub: String, wrap: String) {
     self.ask = ask
+    self.ownerPub = ownerPub
+    self.wrap = wrap
   }
 }
 
@@ -2183,12 +2187,10 @@ public struct VaultLetInResult: Codable, Sendable, Equatable {
 public struct VaultPaperResult: Codable, Sendable, Equatable {
   public var ownerPub: String?
   public var wrap: String?
-  public var installations: [String]?
 
-  public init(ownerPub: String? = nil, wrap: String? = nil, installations: [String]? = nil) {
+  public init(ownerPub: String? = nil, wrap: String? = nil) {
     self.ownerPub = ownerPub
     self.wrap = wrap
-    self.installations = installations
   }
 }
 

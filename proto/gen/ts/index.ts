@@ -479,7 +479,6 @@ export interface OwnerVaultSetup {
   nonce: string;
   ownerPub: string;
   wraps: OwnerKeyWrap[];
-  installation?: string;
 }
 
 /** `count`: one more than the choice of this item in force had, so that an older one never wins. `everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac. */
@@ -4385,9 +4384,11 @@ export interface VaultHeld {
   count: number;
 }
 
-/** The first device after the paper key was typed at Xinu Host (rule 31). */
+/** The first device after the paper key was typed at Xinu Host (rule 31). `ownerPub` and `wrap`: the owner's key as the paper key opens it. */
 export interface VaultLetInParams {
   ask: VaultWord;
+  ownerPub: string;
+  wrap: string;
 }
 
 export interface VaultLetInResult {
@@ -4399,7 +4400,6 @@ export interface VaultLetInResult {
 export interface VaultPaperResult {
   ownerPub?: string;
   wrap?: string;
-  installations?: string[];
 }
 
 /** The public halves that this Mac holds. Without `ownerPub` the vault is not set up, and without `recoveryPub` there is no paper key. */

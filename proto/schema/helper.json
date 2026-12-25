@@ -1232,11 +1232,15 @@
       }
     },
     "VaultLetInParams": {
-      "description": "The first device after the paper key was typed at Xinu Host (rule 31).",
+      "description": "The first device after the paper key was typed at Xinu Host (rule 31). `ownerPub` and `wrap`: the owner's key as the paper key opens it.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["ask"],
-      "properties": { "ask": { "$ref": "signing.json#/$defs/VaultWord" } }
+      "required": ["ask", "ownerPub", "wrap"],
+      "properties": {
+        "ask": { "$ref": "signing.json#/$defs/VaultWord" },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "wrap": { "type": "string", "maxLength": 512 }
+      }
     },
     "VaultLetInResult": {
       "type": "object",
@@ -1253,8 +1257,7 @@
       "additionalProperties": false,
       "properties": {
         "ownerPub": { "type": "string", "maxLength": 128 },
-        "wrap": { "type": "string", "maxLength": 512 },
-        "installations": { "type": "array", "items": { "type": "string", "maxLength": 22 }, "maxItems": 20 }
+        "wrap": { "type": "string", "maxLength": 512 }
       }
     },
     "VaultKeysResult": {

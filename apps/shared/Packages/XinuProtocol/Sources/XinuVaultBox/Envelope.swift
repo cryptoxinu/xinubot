@@ -54,6 +54,14 @@ public protocol VaultKeyHolder {
   func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient
 }
 
+/// One in memory: the owner's key for one gesture, and the key from paper.
+extension P256.KeyAgreement.PrivateKey: VaultKeyHolder {
+  public func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient {
+    try HPKE.Recipient(
+      privateKey: self, ciphersuite: VaultBox.suite, info: info, encapsulatedKey: encapsulated)
+  }
+}
+
 /// The form of an envelope (contracts, section 13.16). What it binds and what it seals are lists of byte strings, each
 /// after its length in four bytes, the highest first.
 public enum VaultBox {

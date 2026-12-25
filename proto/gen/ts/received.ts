@@ -3889,9 +3889,11 @@ export interface VaultHeld {
   count: number;
 }
 
-/** The first device after the paper key was typed at Xinu Host (rule 31). */
+/** The first device after the paper key was typed at Xinu Host (rule 31). `ownerPub` and `wrap`: the owner's key as the paper key opens it. */
 export interface VaultLetInParams {
   ask: VaultWord;
+  ownerPub: string;
+  wrap: string;
 }
 
 export interface VaultLetInResult {
@@ -3903,7 +3905,6 @@ export interface VaultLetInResult {
 export interface VaultPaperResult {
   ownerPub?: string;
   wrap?: string;
-  installations?: string[];
 }
 
 /** The public halves that this Mac holds. Without `ownerPub` the vault is not set up, and without `recoveryPub` there is no paper key. */

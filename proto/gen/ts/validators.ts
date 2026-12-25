@@ -8185,7 +8185,7 @@ return errors === 0;
 }
 
 const checkOwnerVaultSetup = validate136;
-const schema94 = {"type":"object","additionalProperties":false,"required":["v","kind","expiresAt","epoch","deviceId","nonce","ownerPub","wraps"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"vault_setup"},"expiresAt":{"type":"integer","minimum":0,"maximum":9007199254740991},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"deviceId":{"type":"string","maxLength":128},"nonce":{"type":"string","maxLength":128},"ownerPub":{"type":"string","maxLength":128},"wraps":{"type":"array","items":{"$ref":"#/$defs/OwnerKeyWrap"},"maxItems":50},"installation":{"type":"string","maxLength":22}}};
+const schema94 = {"type":"object","additionalProperties":false,"required":["v","kind","expiresAt","epoch","deviceId","nonce","ownerPub","wraps"],"properties":{"v":{"type":"integer","const":1},"kind":{"type":"string","const":"vault_setup"},"expiresAt":{"type":"integer","minimum":0,"maximum":9007199254740991},"epoch":{"type":"integer","minimum":0,"maximum":9007199254740991},"deviceId":{"type":"string","maxLength":128},"nonce":{"type":"string","maxLength":128},"ownerPub":{"type":"string","maxLength":128},"wraps":{"type":"array","items":{"$ref":"#/$defs/OwnerKeyWrap"},"maxItems":50}}};
 
 function validate136(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -8200,7 +8200,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(func2.call(schema94.properties, key0))){
+if(!((((((((key0 === "v") || (key0 === "kind")) || (key0 === "expiresAt")) || (key0 === "epoch")) || (key0 === "deviceId")) || (key0 === "nonce")) || (key0 === "ownerPub")) || (key0 === "wraps"))){
 validate136.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -8392,28 +8392,6 @@ var valid0 = _errs16 === errors;
 }
 else {
 var valid0 = true;
-}
-if(valid0){
-if(data.installation !== undefined){
-let data9 = data.installation;
-const _errs19 = errors;
-if(errors === _errs19){
-if(typeof data9 === "string"){
-if(data9.length > 22){
-validate136.errors = [{instancePath:instancePath+"/installation",schemaPath:"#/properties/installation/maxLength",keyword:"maxLength",params:{limit: 22},message:"must NOT have more than 22 characters"}];
-return false;
-}
-}
-else {
-validate136.errors = [{instancePath:instancePath+"/installation",schemaPath:"#/properties/installation/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-}
-var valid0 = _errs19 === errors;
-}
-else {
-var valid0 = true;
-}
 }
 }
 }
@@ -22994,7 +22972,7 @@ return errors === 0;
 
 const checkViewActionBlock = validate457;
 const schema187 = {"type":"object","additionalProperties":false,"required":["type","view","rev","action","label","ask","values","device"],"properties":{"type":{"type":"string","const":"view_action"},"view":{"$ref":"#/$defs/ViewId"},"rev":{"type":"integer","minimum":1,"maximum":9007199254740991},"action":{"$ref":"#/$defs/ViewActionId"},"label":{"type":"string","maxLength":40},"ask":{"type":"string","maxLength":400},"row":{"$ref":"#/$defs/RowId"},"rowTitle":{"type":"string","maxLength":200},"about":{"type":"string","maxLength":600},"values":{"maxSize":65536},"device":{"$ref":"#/$defs/DeviceId"}}};
-const func32 = sizeOf;
+const func31 = sizeOf;
 
 function validate457(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -23182,7 +23160,7 @@ var valid0 = true;
 if(valid0){
 if(data.values !== undefined){
 const _errs17 = errors;
-if(func32(data.values) > 65536){
+if(func31(data.values) > 65536){
 validate457.errors = [{instancePath:instancePath+"/values",schemaPath:"#/properties/values/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -26882,7 +26860,7 @@ var valid0 = true;
 if(valid0){
 if(data.value !== undefined){
 const _errs3 = errors;
-if(func32(data.value) > 500){
+if(func31(data.value) > 500){
 validate620.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -27701,7 +27679,7 @@ var valid0 = true;
 if(valid0){
 if(data.value !== undefined){
 const _errs3 = errors;
-if(func32(data.value) > 500){
+if(func31(data.value) > 500){
 validate634.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -32990,7 +32968,7 @@ var valid0 = true;
 if(valid0){
 if(data.value !== undefined){
 const _errs4 = errors;
-if(func32(data.value) > 500){
+if(func31(data.value) > 500){
 validate894.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -43910,7 +43888,7 @@ var valid0 = true;
 if(valid0){
 if(data.value !== undefined){
 const _errs4 = errors;
-if(func32(data.value) > 500){
+if(func31(data.value) > 500){
 validate1142.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -52053,7 +52031,7 @@ var valid0 = true;
 if(valid0){
 if(data.value !== undefined){
 const _errs4 = errors;
-if(func32(data.value) > 500000){
+if(func31(data.value) > 500000){
 validate1321.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -53757,7 +53735,7 @@ var valid0 = true;
 if(valid0){
 if(data.values !== undefined){
 const _errs7 = errors;
-if(func32(data.values) > 65536){
+if(func31(data.values) > 65536){
 validate1362.errors = [{instancePath:instancePath+"/values",schemaPath:"#/properties/values/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -54221,7 +54199,7 @@ var valid0 = true;
 if(valid0){
 if(data.answer !== undefined){
 const _errs3 = errors;
-if(func32(data.answer) > 200000){
+if(func31(data.answer) > 200000){
 validate1381.errors = [{instancePath:instancePath+"/answer",schemaPath:"#/properties/answer/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -56685,7 +56663,7 @@ vErrors = vErrors === null ? validate57.errors : vErrors.concat(validate57.error
 errors = vErrors.length;
 }
 else {
-if(func32(data2) > 1000000){
+if(func31(data2) > 1000000){
 validate1444.errors = [{instancePath:instancePath+"/input",schemaPath:"#/properties/input/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -57345,7 +57323,7 @@ var valid1 = true;
 const len0 = data1.length;
 for(let i0=0; i0<len0; i0++){
 const _errs5 = errors;
-if(func32(data1[i0]) > 100000){
+if(func31(data1[i0]) > 100000){
 validate1461.errors = [{instancePath:instancePath+"/items/" + i0,schemaPath:"#/properties/items/items/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -58975,7 +58953,7 @@ vErrors = vErrors === null ? validate57.errors : vErrors.concat(validate57.error
 errors = vErrors.length;
 }
 else {
-if(func32(data3) > 200000){
+if(func31(data3) > 200000){
 validate1503.errors = [{instancePath:instancePath+"/values",schemaPath:"#/properties/values/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -59205,7 +59183,7 @@ const schema477 = {"maxSize":1000000};
 function validate1514(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
 let errors = 0;
-if(func32(data) > 1000000){
+if(func31(data) > 1000000){
 validate1514.errors = [{instancePath,schemaPath:"#/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -60932,7 +60910,7 @@ vErrors = vErrors === null ? validate57.errors : vErrors.concat(validate57.error
 errors = vErrors.length;
 }
 else {
-if(func32(data1) > 200000){
+if(func31(data1) > 200000){
 validate1554.errors = [{instancePath:instancePath+"/automation",schemaPath:"#/properties/automation/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -62338,7 +62316,7 @@ var valid0 = true;
 if(valid0){
 if(data.definition !== undefined){
 const _errs13 = errors;
-if(func32(data.definition) > 1000000){
+if(func31(data.definition) > 1000000){
 validate1580.errors = [{instancePath:instancePath+"/definition",schemaPath:"#/properties/definition/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -64325,7 +64303,7 @@ vErrors = vErrors === null ? validate57.errors : vErrors.concat(validate57.error
 errors = vErrors.length;
 }
 else {
-if(func32(data1) > 20000){
+if(func31(data1) > 20000){
 validate1639.errors = [{instancePath:instancePath+"/entry",schemaPath:"#/properties/entry/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -68855,7 +68833,7 @@ var valid1 = true;
 if(valid1){
 if(data.value !== undefined){
 const _errs7 = errors;
-if(func32(data.value) > 500){
+if(func31(data.value) > 500){
 validate1756.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -71553,7 +71531,7 @@ var valid0 = true;
 if(valid0){
 if(data.value !== undefined){
 const _errs4 = errors;
-if(func32(data.value) > 100000){
+if(func31(data.value) > 100000){
 validate1818.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -72834,7 +72812,7 @@ var valid0 = true;
 if(valid0){
 if(data.value !== undefined){
 const _errs6 = errors;
-if(func32(data.value) > 1048576){
+if(func31(data.value) > 1048576){
 validate1851.errors = [{instancePath:instancePath+"/value",schemaPath:"#/properties/value/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -75948,7 +75926,7 @@ vErrors = vErrors === null ? validate57.errors : vErrors.concat(validate57.error
 errors = vErrors.length;
 }
 else {
-if(func32(data3) > 100000){
+if(func31(data3) > 100000){
 validate1917.errors = [{instancePath:instancePath+"/changes",schemaPath:"#/properties/changes/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -76551,7 +76529,7 @@ vErrors = vErrors === null ? validate57.errors : vErrors.concat(validate57.error
 errors = vErrors.length;
 }
 else {
-if(func32(data2) > 100000){
+if(func31(data2) > 100000){
 validate1926.errors = [{instancePath:instancePath+"/changes",schemaPath:"#/properties/changes/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }
@@ -81844,7 +81822,7 @@ return errors === 0;
 }
 
 const checkVaultLetInParams = validate2061;
-const schema727 = {"type":"object","additionalProperties":false,"required":["ask"],"properties":{"ask":{"$ref":"#/$defs/VaultWord"}}};
+const schema727 = {"type":"object","additionalProperties":false,"required":["ask","ownerPub","wrap"],"properties":{"ask":{"$ref":"#/$defs/VaultWord"},"ownerPub":{"type":"string","maxLength":128},"wrap":{"type":"string","maxLength":512}}};
 
 function validate2061(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -81852,14 +81830,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((data.ask === undefined) && (missing0 = "ask")){
+if((((data.ask === undefined) && (missing0 = "ask")) || ((data.ownerPub === undefined) && (missing0 = "ownerPub"))) || ((data.wrap === undefined) && (missing0 = "wrap"))){
 validate2061.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(key0 === "ask")){
+if(!(((key0 === "ask") || (key0 === "ownerPub")) || (key0 === "wrap"))){
 validate2061.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -81867,9 +81845,58 @@ break;
 }
 if(_errs1 === errors){
 if(data.ask !== undefined){
+const _errs2 = errors;
 if(!(validate149(data.ask, {instancePath:instancePath+"/ask",parentData:data,parentDataProperty:"ask",rootData}))){
 vErrors = vErrors === null ? validate149.errors : vErrors.concat(validate149.errors);
 errors = vErrors.length;
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.ownerPub !== undefined){
+let data1 = data.ownerPub;
+const _errs3 = errors;
+if(errors === _errs3){
+if(typeof data1 === "string"){
+if(data1.length > 128){
+validate2061.errors = [{instancePath:instancePath+"/ownerPub",schemaPath:"#/properties/ownerPub/maxLength",keyword:"maxLength",params:{limit: 128},message:"must NOT have more than 128 characters"}];
+return false;
+}
+}
+else {
+validate2061.errors = [{instancePath:instancePath+"/ownerPub",schemaPath:"#/properties/ownerPub/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs3 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.wrap !== undefined){
+let data2 = data.wrap;
+const _errs5 = errors;
+if(errors === _errs5){
+if(typeof data2 === "string"){
+if(data2.length > 512){
+validate2061.errors = [{instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/maxLength",keyword:"maxLength",params:{limit: 512},message:"must NOT have more than 512 characters"}];
+return false;
+}
+}
+else {
+validate2061.errors = [{instancePath:instancePath+"/wrap",schemaPath:"#/properties/wrap/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -81953,7 +81980,7 @@ return errors === 0;
 }
 
 const checkVaultPaperResult = validate2065;
-const schema729 = {"type":"object","additionalProperties":false,"required":[],"properties":{"ownerPub":{"type":"string","maxLength":128},"wrap":{"type":"string","maxLength":512},"installations":{"type":"array","items":{"type":"string","maxLength":22},"maxItems":20}}};
+const schema729 = {"type":"object","additionalProperties":false,"required":[],"properties":{"ownerPub":{"type":"string","maxLength":128},"wrap":{"type":"string","maxLength":512}}};
 
 function validate2065(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -81962,7 +81989,7 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "ownerPub") || (key0 === "wrap")) || (key0 === "installations"))){
+if(!((key0 === "ownerPub") || (key0 === "wrap"))){
 validate2065.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -82009,52 +82036,6 @@ var valid0 = _errs4 === errors;
 }
 else {
 var valid0 = true;
-}
-if(valid0){
-if(data.installations !== undefined){
-let data2 = data.installations;
-const _errs6 = errors;
-if(errors === _errs6){
-if(Array.isArray(data2)){
-if(data2.length > 20){
-validate2065.errors = [{instancePath:instancePath+"/installations",schemaPath:"#/properties/installations/maxItems",keyword:"maxItems",params:{limit: 20},message:"must NOT have more than 20 items"}];
-return false;
-}
-else {
-var valid1 = true;
-const len0 = data2.length;
-for(let i0=0; i0<len0; i0++){
-let data3 = data2[i0];
-const _errs8 = errors;
-if(errors === _errs8){
-if(typeof data3 === "string"){
-if(data3.length > 22){
-validate2065.errors = [{instancePath:instancePath+"/installations/" + i0,schemaPath:"#/properties/installations/items/maxLength",keyword:"maxLength",params:{limit: 22},message:"must NOT have more than 22 characters"}];
-return false;
-}
-}
-else {
-validate2065.errors = [{instancePath:instancePath+"/installations/" + i0,schemaPath:"#/properties/installations/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
-return false;
-}
-}
-var valid1 = _errs8 === errors;
-if(!valid1){
-break;
-}
-}
-}
-}
-else {
-validate2065.errors = [{instancePath:instancePath+"/installations",schemaPath:"#/properties/installations/type",keyword:"type",params:{type: "array"},message:"must be array"}];
-return false;
-}
-}
-var valid0 = _errs6 === errors;
-}
-else {
-var valid0 = true;
-}
 }
 }
 }
@@ -84874,7 +84855,7 @@ vErrors = vErrors === null ? validate57.errors : vErrors.concat(validate57.error
 errors = vErrors.length;
 }
 else {
-if(func32(data1) > 64000){
+if(func31(data1) > 64000){
 validate2134.errors = [{instancePath:instancePath+"/automation",schemaPath:"#/properties/automation/maxSize",keyword:"maxSize",params:{},message:"must pass \"maxSize\" keyword validation"}];
 return false;
 }

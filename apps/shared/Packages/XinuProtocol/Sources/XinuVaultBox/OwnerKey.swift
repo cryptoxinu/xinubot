@@ -52,8 +52,7 @@ public struct OwnerKey: VaultKeyHolder, Sendable {
   }
 
   public func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient {
-    try HPKE.Recipient(
-      privateKey: key, ciphersuite: VaultBox.suite, info: info, encapsulatedKey: encapsulated)
+    try key.recipient(encapsulated: encapsulated, info: info)
   }
 
   /// The fields of an item.

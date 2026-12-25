@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { PairOfKeys } from '../support/vault-keys.ts';
-import { vaultLab } from '../support/vault-lab.ts';
+import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
 import { askOf, vaultOwner } from '../support/vault-owner.ts';
 
 const WIFI = 'the wifi password at the cabin is quillmast7';
+const wrapOfPaper = (x: VaultLab): unknown =>
+  x.g.rows("SELECT wrap FROM vault_keys WHERE recipient = 'recovery'")[0]?.['wrap'];
 const asJson = (v: object): JsonObject => v as JsonObject;
 
 test('ask.other_device: a new Mac asks, the phone hears its key from Xinu Host and lets it in', async (t) => {
@@ -63,24 +65,56 @@ test('ask.forged: only the device itself asks for itself, and Xinu Host names no
 
 test('restore.paper_only: with no device left the key that was typed from paper lets one device in, once', async (t) => {
   const x = await vaultLab(t);
+  const { vault } = x.mac;
+  const list = async (d = x.phone): Promise<JsonObject> => d.call('GET', '/vault/items');
   await x.setUp();
+  assert.equal((await list())['paper'], 'none');
+  const paper = new PairOfKeys();
+  vault.recoveryPub = paper.pub;
+  await x.keys();
+  assert.equal((await list())['paper'], 'waits');
+  await x.letPaperIn();
+  assert.equal((await list())['paper'], 'ready');
   await x.say(x.g.thread(), WIFI);
   const [item] = x.items();
+
   const next = await x.add('mac');
   await next.change('POST', `/devices/${x.phone.id}/revoke`);
-  const { vault } = x.mac;
   const its = vaultOwner(next, vault, { owner: x.owner, chip: new PairOfKeys() });
   assert.deepEqual(await its.ask(), { opens: false });
-  assert.equal((await next.call('GET', '/vault/items'))['opens'], false, 'nobody has typed it');
+  assert.equal((await list(next))['opens'], false, 'nobody has typed it');
+  // The paper opens it still, so what comes now is sealed for the owner and is not lost.
+  await next.send(x.g.thread(), 'the door code of the shed is 447133');
+  assert.ok(x.items().every((i) => i.state === 'in_force'));
 
-  vault.opened = x.owner;
-  await its.ask();
-  assert.equal((await next.call('GET', '/vault/items'))['opens'], true);
-  assert.equal((await its.open(item?.id ?? ''))['password'], 'quillmast7');
-  assert.equal(vault.opened, null);
-  const third = await x.add('phone');
-  assert.deepEqual(await vaultOwner(third, vault, { owner: x.owner, chip: new PairOfKeys() }).ask(), {
-    opens: false,
+  // Xinu Host tells the daemon that the key was typed, and the device that waits is let in.
+  assert.deepEqual(await x.mac.call('daemon.vault_paper', {}), {
+    ownerPub: x.owner.pub,
+    wrap: wrapOfPaper(x),
   });
-  assert.equal((await third.call('GET', '/vault/items'))['opens'], false);
+  vault.paper = paper;
+  assert.deepEqual(await x.mac.call('daemon.vault_opened', {}), { ok: true });
+  assert.equal((await list(next))['opens'], true);
+  assert.equal((await its.open(item?.id ?? ''))['password'], 'quillmast7');
+  assert.equal(vault.paper, null);
+  const third = await x.add('phone');
+  await vaultOwner(third, vault, { owner: x.owner, chip: new PairOfKeys() }).ask();
+  assert.equal((await list(third))['opens'], false);
+});
+
+test('restore.paper_only: what no device had yet comes back on another Mac with the paper key', async (t) => {
+  const x = await vaultLab(t);
+  const { vault } = x.mac;
+  assert.deepEqual(await x.mac.call('daemon.vault_paper', {}), {});
+  const paper = new PairOfKeys();
+  vault.recoveryPub = paper.pub;
+  await x.say(x.g.thread(), WIFI);
+  x.mac.vault.newMac();
+  await x.setUp();
+  const states = (): string[] => x.items().map((i) => i.state);
+  assert.deepEqual(states(), ['provisional']);
+  vault.paper = paper;
+  await x.mac.call('daemon.vault_opened', {});
+  assert.deepEqual(states(), ['in_force']);
+  assert.equal((await x.open(x.items()[0]?.id ?? ''))['password'], 'quillmast7');
 });

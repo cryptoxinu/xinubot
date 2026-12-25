@@ -27,7 +27,7 @@ import { SPACES } from '../../bots/names.ts';
 import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
-import { asksIn, hostHas } from '../../vault/asks.ts';
+import { asksIn, hostHas, paperIs } from '../../vault/asks.ts';
 import { noAddress, wanted, writeChoice } from '../../vault/choice.ts';
 import type { Chosen } from '../../vault/choices.ts';
 import { chip } from '../../vault/chip.ts';
@@ -98,7 +98,7 @@ export function mountVaultItems(p: Parts): void {
       const items = listItems(t, (id) => seen.thread(id));
       const were = wereAlways(t, (id) => seen.thread(id));
       const [owner, lock] = [ownerKeyOf(t), lockOf(t, c.deviceId)];
-      const host = hostHas(t, owner?.pub);
+      const [host, paper] = [hostHas(t, owner?.pub), paperIs(t)];
       const asks = asksIn(t).map((x) => x.deviceId);
       return {
         status: 200,
@@ -107,6 +107,7 @@ export function mountVaultItems(p: Parts): void {
           ...(owner === null ? {} : { ownerPub: owner.pub }),
           ...(lock === null ? {} : { key: lock.key }),
           ...(host === null ? {} : { host }),
+          ...(paper === null ? {} : { paper }),
           ...(asks.length === 0 ? {} : { asks }),
           ...(were.length === 0 ? {} : { wereAlways: were }),
         },

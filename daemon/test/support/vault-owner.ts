@@ -49,6 +49,8 @@ export interface VaultOwner {
   held(): Promise<PairOfKeys>;
   /** The phone asks to be let in with its vault key, or with this one. */
   ask(by?: PairOfKeys): Promise<JsonObject>;
+  /** The phone lets the paper key in that Xinu Host names. */
+  letPaperIn(): Promise<JsonObject>;
   /** "Change the vault's key" up to the signature: a new key, and a new lock for each version, which wait. */
   prepareRekey(change?: JsonObject): Promise<NewKey>;
   /** The same to its end. */
@@ -117,6 +119,13 @@ export function vaultOwner(
       return PairOfKeys.of(chip.open(ownerWrap));
     },
     ask: (by = chip) => phone.change('POST', '/vault/ask', { ask: askOf(phone, by) }),
+    async letPaperIn() {
+      const { recoveryPub = '' } = (await x.keys()).heard;
+      const held = await x.held();
+      const { deviceId: forDevice, ...wrap } = held.letIn('recovery', recoveryPub);
+      const signed = phone.own({ kind: 'vault_device', ownerPub: held.pub, forDevice, ...wrap });
+      return phone.change('POST', '/vault/device', { authority: signed as unknown as JsonObject });
+    },
     async prepareRekey(change = {}) {
       const former = await x.held();
       const next = new PairOfKeys();

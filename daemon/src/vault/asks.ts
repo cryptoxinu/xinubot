@@ -1,12 +1,12 @@
-import type { VaultAsk, VaultWord } from '@xinu/proto';
+import type { VaultAsk, VaultKeysResult, VaultWord } from '@xinu/proto';
 import { keyIdOf } from '@xinu/proto/keys';
 import { parseVaultAsk, verifySignature } from '@xinu/proto/signing';
-import { metaOf } from '../backup/claim.ts';
+import { metaOf, putMeta } from '../backup/claim.ts';
 import { epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
-import type { SqlDriver, Tx } from '../store/index.ts';
-import { canApprove, dropWrap, isPoint, lockOf } from './setup.ts';
+import type { SqlDriver, Store, Tx } from '../store/index.ts';
+import { PAPER, canApprove, dropWrap, isPoint, lockOf } from './setup.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -54,11 +54,37 @@ export const asksIn = (r: Reader): { deviceId: string; ask: VaultWord }[] =>
     .all()
     .map((x) => ({ deviceId: String(x['device_id']), ask: JSON.parse(String(x['ask'])) as VaultWord }));
 
-/** What Xinu Host had of the vault when it was last asked: the owner's key or none. Null: nobody knows yet. */
-export const HOST_KEY = 'vault_host_key';
+/** What Xinu Host had of the vault when it was last asked: the owner's key and the paper key, each or none. */
+const HOST_KEY = 'vault_host_key';
+const HOST_PAPER = 'vault_host_paper';
+type Halves = Pick<VaultKeysResult, 'ownerPub' | 'recoveryPub'>;
+
+export function noteHost(store: Store, { ownerPub = '', recoveryPub = '' }: Halves, now: number): void {
+  const said = [
+    [HOST_KEY, ownerPub],
+    [HOST_PAPER, recoveryPub],
+  ] as const;
+  if (store.readTx((r) => said.every(([key, pub]) => metaOf(r, key) === pub))) return;
+  store.tx((t) => {
+    for (const [key, pub] of said) putMeta(t, key, pub, now);
+  });
+}
+/** After a restore nobody knows what the Xinu Host of now holds. */
+export function forgetHost(t: Tx, now: number): void {
+  for (const key of [HOST_KEY, HOST_PAPER]) putMeta(t, key, null, now);
+}
+
+/** Null: nobody knows yet. */
 export function hostHas(r: Reader, ownerPub: string | undefined): 'same' | 'none' | 'other' | null {
   const known = metaOf(r, HOST_KEY);
   if (known === null || (known === '' && ownerPub === undefined)) return null;
   if (known === '') return 'none';
   return known === ownerPub ? 'same' : 'other';
+}
+
+/** Whether the paper key of now opens the vault, or waits until a device lets it in. Null: nobody knows yet. */
+export function paperIs(r: Reader): 'ready' | 'waits' | 'none' | null {
+  const known = metaOf(r, HOST_PAPER);
+  if (known === null || known === '') return known === null ? null : 'none';
+  return lockOf(r, PAPER)?.key === keyIdOf(known) ? 'ready' : 'waits';
 }

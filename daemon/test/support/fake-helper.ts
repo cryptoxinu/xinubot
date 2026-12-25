@@ -233,7 +233,7 @@ export class FakeHelper {
       if (method === 'vault.keys')
         return this.vault.keys(p as unknown as HelperParams['vault.keys']) as unknown as Json;
       if (method === 'vault.let_in')
-        return this.vault.letIn((p as unknown as HelperParams['vault.let_in']).ask) as unknown as Json;
+        return this.vault.letIn(p as unknown as HelperParams['vault.let_in']) as unknown as Json;
       if (method === 'vault.setup')
         return this.vault.setUp((p as unknown as HelperParams['vault.setup']).owner) as unknown as Json;
       if (method === 'vault.rekey')

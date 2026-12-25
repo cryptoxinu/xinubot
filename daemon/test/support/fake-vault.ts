@@ -12,6 +12,7 @@ import type {
   VaultKeysParams,
   VaultKeysResult,
   VaultKnown,
+  VaultLetInParams,
   VaultLetInResult,
   VaultPutBackParams,
   VaultSealItem,
@@ -19,7 +20,6 @@ import type {
   VaultSealed,
   VaultSettleParams,
   VaultSettled,
-  VaultWord,
   VaultWrap,
 } from '@xinu/proto';
 import { keyIdOf, newKey } from '@xinu/proto/keys';
@@ -33,6 +33,19 @@ export function wrapOf(text: string, pub: string): VaultWrap {
 }
 export const textOf = (w: VaultWrap | undefined): string => `${w?.encapsulated ?? ''}.${w?.sealed ?? ''}`;
 const wrap = (key: Buffer, pub: string): VaultWrap => wrapOf(sealFor(pub, key.toString('base64url')), pub);
+/** The name of the vault that made it is bound in, as the header of the real one is. */
+const sealedText = (installation: string, fields: VaultField[]): string =>
+  JSON.stringify({ installation, fields });
+function fieldsIn(e: VaultEnvelope, key: Buffer): VaultField[] {
+  const held = JSON.parse(unlock(key, e.sealed)) as { installation: string; fields: VaultField[] };
+  if (held.installation !== e.installation) throw new VaultRefusal('it is of another vault');
+  return held.fields;
+}
+function withoutPaper(e: VaultEnvelope): VaultEnvelope {
+  const its = { ...e };
+  delete its.recovery;
+  return its;
+}
 const RANK = { never: 0, ask: 1, always: 2 } as const;
 
 const MOST_GUESSES = 20;
@@ -50,7 +63,7 @@ const titled = (title: string | undefined): { title?: string } => (title === und
 
 /** The vault of Xinu Host as `Seal.swift` has it, with keys that live in the test: nothing it gives holds a value. */
 export class FakeVault {
-  readonly #host = new PairOfKeys();
+  #host = new PairOfKeys();
   installation = randomBytes(16).toString('base64url');
   /** Comparisons with each item. The real one forgets them after an hour. */
   readonly #guesses = new Map<string, number>();
@@ -70,6 +83,15 @@ export class FakeVault {
     this.#guesses.clear();
   }
 
+  /** The database is on another Mac now, whose Xinu Host has other keys and has never seen it. */
+  newMac(): void {
+    this.restart();
+    this.#host = new PairOfKeys();
+    this.installation = randomBytes(16).toString('base64url');
+    this.ownerPub = null;
+    this.chosen.clear();
+  }
+
   /** For another key than the devices hold nobody could open it, so it stays open for this Mac until one is agreed. */
   seal({ space, items, ownerPub }: VaultSealParams): { items: VaultSealed[] } {
     this.seals += 1;
@@ -79,7 +101,7 @@ export class FakeVault {
 
   #seal(g: VaultSealItem, space: string, owner: string | null): VaultSealed {
     const opened = g.known.flatMap((k) =>
-      k.hostWrap === undefined || k.envelope.installation !== this.installation
+      k.hostWrap === undefined || !this.#opens(k.envelope, k.hostWrap)
         ? []
         : [{ k, ...this.#open(k.envelope, k.hostWrap) }],
     );
@@ -129,8 +151,9 @@ export class FakeVault {
       // A later version keeps the name of the first, as the row does.
       ...titled(of?.envelope.title ?? g.title),
       fields: fields.map(({ name, secret }) => ({ name, secret })),
-      sealed: lock(key, JSON.stringify(fields)),
+      sealed: lock(key, sealedText(this.installation, fields)),
       ...(owner === null ? {} : { owner: wrap(key, owner) }),
+      ...(owner !== null || this.recoveryPub === null ? {} : { recovery: wrap(key, this.recoveryPub) }),
     };
     this.#hold(item, version, key);
     return {
@@ -147,7 +170,15 @@ export class FakeVault {
   }
   #open(e: VaultEnvelope, by: VaultWrap): { key: Buffer; fields: VaultField[] } {
     const key = Buffer.from(this.#host.open(textOf(by)), 'base64url');
-    return { key, fields: JSON.parse(unlock(key, e.sealed)) as VaultField[] };
+    return { key, fields: fieldsIn(e, key) };
+  }
+  #opens(e: VaultEnvelope, by: VaultWrap): boolean {
+    try {
+      this.#open(e, by);
+      return true;
+    } catch {
+      return false;
+    }
   }
   /** What an envelope holds, as the Mac opens it with its wrap or the owner with their key. */
   read(e: VaultEnvelope, by: VaultWrap | PairOfKeys): Record<string, string> {
@@ -156,7 +187,7 @@ export class FakeVault {
       if (e.owner === undefined) throw new Error('it is not sealed for the owner');
       key = Buffer.from(by.open(textOf(e.owner)), 'base64url');
     } else ({ key } = this.#open(e, by));
-    const fields = JSON.parse(unlock(key, e.sealed)) as VaultField[];
+    const fields = fieldsIn(e, key);
     return Object.fromEntries(fields.map((f) => [f.name, f.value]));
   }
 
@@ -222,15 +253,15 @@ export class FakeVault {
     this.#used.add(body);
   }
 
-  /** The owner's key while the paper key that was typed at the Mac holds it open. */
-  opened: PairOfKeys | null = null;
-  letIn(ask: VaultWord): VaultLetInResult {
-    const key = this.opened;
+  /** The paper key, once it was typed at the Mac. */
+  paper: PairOfKeys | null = null;
+  letIn({ ask, wrap }: VaultLetInParams): VaultLetInResult {
     const { deviceId, vaultPub } = JSON.parse(ask.body) as VaultAsk;
-    if (key === null) throw new VaultRefusal('nobody has typed the paper key');
+    if (this.paper === null) throw new VaultRefusal('nobody has typed the paper key');
     if (!verifySignature(ask.body, ask.signature, this.signPubOf(deviceId) ?? ''))
       throw new VaultRefusal('another device', 'bad_signature');
-    this.opened = null;
+    const key = PairOfKeys.of(this.paper.open(wrap));
+    [this.paper, this.ownerPub] = [null, key.pub];
     return { ownerPub: key.pub, let: key.letIn(deviceId, vaultPub) };
   }
 
@@ -272,22 +303,31 @@ export class FakeVault {
     return this.settle({ items: p.open });
   }
 
+  /** What came from another Mac opens with the paper key alone, while it is here. */
+  #whole(e: VaultEnvelope, by: VaultWrap): { key: Buffer; fields: VaultField[] } | null {
+    if (this.#opens(e, by)) return this.#open(e, by);
+    if (e.recovery === undefined || this.paper === null) return null;
+    const key = Buffer.from(this.paper.open(textOf(e.recovery)), 'base64url');
+    return { key, fields: fieldsIn(e, key) };
+  }
+
   settle({ items }: VaultSettleParams): { items: VaultSettled[] } {
     const { ownerPub } = this;
     if (ownerPub === null) throw new VaultRefusal('there is no key of the owner');
     return {
       items: items.map(({ envelope, hostWrap, said }) => {
         const { item, version } = envelope;
-        if (envelope.installation !== this.installation) return { item, version };
-        const old = this.#open(envelope, hostWrap);
+        const old = this.#whole(envelope, hostWrap);
+        if (old === null) return { item, version };
         const key = randomBytes(32);
         const name = `${envelope.item} ${envelope.version}`;
         if (this.#undo.delete(name)) this.#hold(envelope.item, envelope.version, key);
         return {
           ...{ item, version },
           envelope: {
-            ...envelope,
-            ...{ sealed: lock(key, JSON.stringify(old.fields)), owner: wrap(key, ownerPub) },
+            ...withoutPaper(envelope),
+            ...{ sealed: lock(key, sealedText(envelope.installation, old.fields)) },
+            owner: wrap(key, ownerPub),
           },
           said: said.map((s) => lock(key, unlock(old.key, s))),
         };

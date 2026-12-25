@@ -10,6 +10,7 @@ import XinuVaultBox
 public final class VaultSealer: NamespaceHandling {
   static let ownerName = "vault.owner_pub"
   static let installationName = "vault.installation"
+  static let recoveryName = "vault.recovery_pub"
   /// A secret shorter than this shows none of its characters.
   static let shortestWithEnding = 8
   static let endingLength = 4
@@ -20,15 +21,21 @@ public final class VaultSealer: NamespaceHandling {
   let clock: any HostClock
   let undo: VaultUndo
   let guesses: VaultGuesses
+  let paper: VaultPaper
+  /// Without one no device believes this Mac who else opens the vault, so each wraps for itself alone.
+  let signer: (any HostSigning)?
   private let installation = Mutex<String?>(nil)
 
   public init(
-    host: any VaultHostKey, vault: any SecretVault, state: StateBox, clock: any HostClock
+    host: any VaultHostKey, vault: any SecretVault, state: StateBox, clock: any HostClock,
+    signer: (any HostSigning)? = nil
   ) {
     self.host = host
     self.vault = vault
     self.state = state
     self.clock = clock
+    self.signer = signer
+    paper = VaultPaper(clock: clock)
     undo = VaultUndo(clock: clock)
     guesses = VaultGuesses(clock: clock, vault: vault)
   }
@@ -55,8 +62,10 @@ public final class VaultSealer: NamespaceHandling {
       try markGone(p["item"]?.text ?? "")
       return .object(["ok": .bool(true)])
     case .vaultSettle: return try jsonValue(try settle(fromJSON(VaultSettleParams.self, params)))
-    case .vaultKeys: return try jsonValue(try keys(of: p["item"]?.text))
+    case .vaultKeys: return try jsonValue(try keys(fromJSON(VaultKeysParams.self, params)))
     case .vaultSetup: return try jsonValue(try setUp(fromJSON(VaultSetupParams.self, params)))
+    case .vaultRekey: return try jsonValue(try rekey(fromJSON(VaultSetupParams.self, params)))
+    case .vaultLetIn: return try jsonValue(try letIn(fromJSON(VaultLetInParams.self, params)))
     case .vaultChoose: return try jsonValue(try choose(fromJSON(VaultChooseParams.self, params)))
     default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
     }
@@ -71,7 +80,8 @@ public final class VaultSealer: NamespaceHandling {
     return key
   }
 
-  /// The random name of this vault, made once. It is bound into every envelope, so none of another vault is taken in.
+  /// The random name of this vault, made once and bound into every envelope that is sealed here. One of another vault
+  /// needs no look at the name: its way in opens nothing here, unless the owner made one for this Mac.
   func ownInstallation() throws -> String {
     try installation.withLock { held in
       if let held { return held }
@@ -138,9 +148,8 @@ public final class VaultSealer: NamespaceHandling {
     let owner = try ownerKey().flatMap { key in
       p["ownerPub"]?.text == base64url(key.x963Representation) ? key : nil
     }
-    let installation = try ownInstallation()
     let items = try (p["items"]?.items ?? []).map { item in
-      try seal(Given(item.fields), space: space, owner: owner, in: installation)
+      try seal(Given(item.fields), space: space, owner: owner)
     }
     // Before anybody hears what was equal: an answer that is not counted is a free guess.
     try guesses.keep()
@@ -148,13 +157,11 @@ public final class VaultSealer: NamespaceHandling {
   }
 
   private func seal(
-    _ given: Given, space: String, owner: P256.KeyAgreement.PublicKey?, in installation: String
+    _ given: Given, space: String, owner: P256.KeyAgreement.PublicKey?
   ) throws -> VaultSealed {
     var opened: [(known: VaultKnown, key: SymmetricKey, fields: [VaultFieldBytes])] = []
     for known in given.known
-    where known.envelope.space == space && known.envelope.kind == given.kind
-      && known.envelope.installation == installation
-    {
+    where known.envelope.space == space && known.envelope.kind == given.kind {
       guard let wrap = known.hostWrap else { continue }
       do {
         let key = try VaultBox.unwrap(wrap, with: host, VaultBox.header(known.envelope))
@@ -226,7 +233,10 @@ public final class VaultSealer: NamespaceHandling {
       installation: installation, item: item, version: version, space: space, kind: given.kind,
       title: title, fields: names,
       sealed: try VaultBox.seal(fields, key, header),
-      owner: try owner.map { try VaultBox.wrap(key, to: $0, header) })
+      owner: try owner.map { try VaultBox.wrap(key, to: $0, header) },
+      // Until it is sealed for the owner, the paper opens it on another Mac.
+      recovery: owner != nil
+        ? nil : try recoveryKey().map { try VaultBox.wrap(key, to: $0, header) })
     let hostWrap = forHost ? try VaultBox.wrap(key, to: try host.publicKey(), header) : nil
     let said = try VaultBox.sealSaid(given.said, key, header)
     undo.hold(key, item: item, version: version)
@@ -254,10 +264,9 @@ public final class VaultSealer: NamespaceHandling {
   func settle(_ items: [VaultSettleItem], for owner: P256.KeyAgreement.PublicKey) throws
     -> [VaultSettled]
   {
-    let installation = try ownInstallation()
-    return try items.map { one in
+    try items.map { one in
       do {
-        return try settle(one, for: owner, in: installation)
+        return try settle(one, for: owner)
       } catch is VaultBroken {
         return VaultSettled(item: one.envelope.item, version: one.envelope.version)
       }
@@ -265,23 +274,32 @@ public final class VaultSealer: NamespaceHandling {
   }
 
   private func settle(
-    _ one: VaultSettleItem, for owner: P256.KeyAgreement.PublicKey, in installation: String
+    _ one: VaultSettleItem, for owner: P256.KeyAgreement.PublicKey
   ) throws -> VaultSettled {
     let e = one.envelope
-    guard e.installation == installation else { throw VaultBroken() }
     let header = VaultBox.header(e)
-    let old = try VaultBox.unwrap(one.hostWrap, with: host, header)
+    let old = try key(of: one, header)
     let key = SymmetricKey(size: .bits256)
     let fields = try VaultBox.open(e, old)
     let said = try one.said.map {
       try VaultBox.sealSaid(try VaultBox.openSaid($0, old, header), key, header)
     }
     let envelope = VaultEnvelope(
-      installation: installation, item: e.item, version: e.version, space: e.space, kind: e.kind,
+      installation: e.installation, item: e.item, version: e.version, space: e.space, kind: e.kind,
       title: e.title, fields: e.fields,
       sealed: try VaultBox.seal(fields, key, header),
       owner: try VaultBox.wrap(key, to: owner, header))
     undo.replace(key, item: e.item, version: e.version)
     return VaultSettled(item: e.item, version: e.version, envelope: envelope, said: said)
+  }
+
+  /// What came from another Mac opens with the paper key alone, while it is held here.
+  private func key(of one: VaultSettleItem, _ header: Data) throws -> SymmetricKey {
+    do {
+      return try VaultBox.unwrap(one.hostWrap, with: host, header)
+    } catch is VaultBroken {
+      guard let wrap = one.envelope.recovery, let paper = paper.key else { throw VaultBroken() }
+      return try VaultBox.unwrap(wrap, with: paper, header)
+    }
   }
 }

@@ -3209,8 +3209,9 @@ the stored message and makes no second item. No state exists in which the messag
    opens for every program of the same account on that Mac, whoever signed it. So the Enclave ties the key to the
    machine and not to our program, and the stored form is guarded like a secret: a generic password in the helper's own
    Keychain access group, never a file, a log, an error or the database.
-   Each envelope names the installation that made it, bound into its header; the helper neither compares nor settles one
-   of another installation.
+   Each envelope names the installation that made it, bound into its header. The helper does not compare the name: a
+   wrap for the key of another Mac opens nothing here. After a restore an item of the Mac before opens here only once the
+   owner has signed "Always" for it again, with a wrap that their device made for this Mac, or through the paper key.
 3. **Set-up rides on the first signature after pairing** and has no screen of its own: the device makes the owner
    key, wraps it for itself, and signs `vault_setup` with the public half. A further approving device gets its wrap
    from one that has it, in the signature that enrols it (SEC-158).
@@ -3234,7 +3235,11 @@ the stored message and makes no second item. No state exists in which the messag
    puts every lock in force and deletes the old wraps. At each moment each version has exactly one lock that counts, and
    it is for the key that the devices hold; a stop at any point is finished or undone at the next start.
 8. **Nothing is sealed for a key that nobody opens** (2026-12-25). When no device that approves and no paper key opens
-   the vault, a new value stays open for the Mac, as before the set-up, and the owner is told in the same step.
+   the vault, a new value stays open for the Mac, as before the set-up, and the owner is told in the same step. Once a
+   paper key was made, such a value has a wrap for it too, so that it is not lost with the Mac.
+9. **The paper key at Xinu Host** (2026-12-25) stays in memory alone, for 30 minutes at most, and lets in one device:
+   one that was paired at this Mac, approves, and has signed its own question. Then it is gone. While a device of the
+   owner has given Xinu Host the owner's key, the paper opens no other one.
 
 **R-315. What lies where.**
 

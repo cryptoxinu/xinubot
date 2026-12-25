@@ -124,7 +124,7 @@ extension VaultSealer {
     try state.change { state in
       let body = try signed(p, owner, &state)
       guard let e = p.envelope, e.item == body.item, e.version == body.version, e.owner != nil,
-        e.installation == (try ownInstallation()), let text = body.hostWrap
+        let text = body.hostWrap
       else { throw HelperFailure(.approvalMismatch, "the permission is not for this item") }
       let given = try VaultWrap(text, for: base64url(try host.publicKey().x963Representation))
       let header = VaultBox.header(e)

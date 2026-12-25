@@ -1549,9 +1549,8 @@ public struct OwnerVaultSetup: Codable, Sendable, Equatable {
   public var nonce: String
   public var ownerPub: String
   public var wraps: [OwnerKeyWrap]
-  public var installation: String?
 
-  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, ownerPub: String, wraps: [OwnerKeyWrap], installation: String? = nil) {
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, ownerPub: String, wraps: [OwnerKeyWrap]) {
     self.v = 1
     self.kind = "vault_setup"
     self.expiresAt = expiresAt
@@ -1560,15 +1559,14 @@ public struct OwnerVaultSetup: Codable, Sendable, Equatable {
     self.nonce = nonce
     self.ownerPub = ownerPub
     self.wraps = wraps
-    self.installation = installation
   }
 
   private enum CodingKeys: String, CodingKey {
-    case v, kind, expiresAt, epoch, deviceId, nonce, ownerPub, wraps, installation
+    case v, kind, expiresAt, epoch, deviceId, nonce, ownerPub, wraps
   }
 
   public init(from decoder: any Decoder) throws {
-    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps", "installation"])
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps"])
     let values = try decoder.container(keyedBy: CodingKeys.self)
     self.v = try values.decode(Int.self, forKey: .v)
     try decoder.require(self.v == 1, "v")
@@ -1586,8 +1584,6 @@ public struct OwnerVaultSetup: Codable, Sendable, Equatable {
     try decoder.require(self.ownerPub.utf16.count <= 128, "ownerPub")
     self.wraps = try values.decode([OwnerKeyWrap].self, forKey: .wraps)
     try decoder.require(self.wraps.count <= 50, "wraps")
-    self.installation = try values.decodeIfPresent(String.self, forKey: .installation)
-    try decoder.require(self.installation == nil || (self.installation!.utf16.count <= 22), "installation")
   }
 }
 

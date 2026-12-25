@@ -1,8 +1,7 @@
 import type { NoticeCard, VaultChip } from '@xinu/proto';
-import { putMeta } from '../backup/claim.ts';
 import { putNotice } from '../engine/health.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
-import { HOST_KEY } from './asks.ts';
+import { forgetHost } from './asks.ts';
 import { chip } from './chip.ts';
 import { stopRekey } from './rekey.ts';
 
@@ -28,7 +27,7 @@ const PRIVATE_TALK = `SELECT h.id FROM vault_takes k
  */
 export function restoreVault(t: Tx, kind: 'restore' | 'rollback', now: number): void {
   stopRekey(t, now);
-  putMeta(t, HOST_KEY, null, now);
+  forgetHost(t, now);
   t.prepare('DELETE FROM vault_asks').run();
   if (kind === 'restore') {
     const were = t
