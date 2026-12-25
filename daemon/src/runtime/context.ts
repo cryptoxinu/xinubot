@@ -233,8 +233,10 @@ export class Contexts {
   ): boolean {
     const now = t.prepare('SELECT result_blob FROM steps WHERE id = ?').get([stepId])?.['result_blob'];
     if (now !== blob) return false;
-    const { reason: _, size: __, ...asked } = step;
-    this.swap(t, stepId, blob, this.blob({ ...asked, ref: null, output: null, declined }, labels));
+    const unanswered: StoredStep = { ...step, ref: null, output: null, declined };
+    delete unanswered.reason;
+    delete unanswered.size;
+    this.swap(t, stepId, blob, this.blob(unanswered, labels));
     return true;
   }
 

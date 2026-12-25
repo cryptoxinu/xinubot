@@ -9,7 +9,8 @@ test('told.curtain: a refusal in known words is never shown live, also while it 
     t,
     {
       main: [{ events: [{ text: DECLINES }, { text: ' Shall I soften it?' }, { stop: 'end' }] }],
-      second: [says(REVIEW)],
+      // It waits before its end, so that its pieces go out before the whole of it does.
+      second: [{ events: [{ text: REVIEW }, { stall_ms: 500 }, { text: ' Never again.' }, { stop: 'end' }] }],
     },
     { judge: [after(1_000, judgedAs('declined'))] },
   );

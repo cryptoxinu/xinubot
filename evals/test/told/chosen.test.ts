@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import { fixed, main, second, sign } from '../../../daemon/test/support/two-models.ts';
 import { ORDER, type Played, REVIEW, refuses, says, talks } from './talks.ts';
 
@@ -56,14 +56,10 @@ test('told.chosen for the talk: that model answers from then on', async (t) => {
 
 test('told.chosen for the talk with its switch to the model for writing: back again, the first one answers', async (t) => {
   const pen = {
-    id: 'C',
-    label: 'My other key',
-    slug: 'fake',
-    wire: 'anthropic',
-    model: 'pen',
-    role: 'writing',
-  };
-  const { d, id } = await declinedOnce(t, { main: 1, second: 0 }, [pen as never]);
+    ...{ id: 'C', label: 'My third key', slug: 'pens', model: 'pen' },
+    ...{ wire: 'google', role: 'writing' },
+  } as const;
+  const { d, id } = await declinedOnce(t, { main: 1, second: 0 }, [pen]);
   for (const choice of ['writing', null]) await d.phone.change('PUT', `/threads/${id}/model`, { choice });
   await d.ask(id, TIME);
   assert.equal(last(d), 'main');
