@@ -1,0 +1,86 @@
+import type { Effect } from '@xinu/proto';
+import { depthOf } from '../../engine/links.ts';
+import type { Run } from '../../engine/types.ts';
+import { mcpServer, names } from '../../policy/settings.ts';
+
+// What a run that another one began may use. The policy judges it afterwards like any other call: this only takes away.
+
+export interface Refusal {
+  reason: 'depth' | 'peer_reads_only' | 'child_tools';
+  text: string;
+}
+/** `by_call`: worked out from the arguments, so it may turn out to be any of the three. */
+export type KnownEffect = Effect | 'by_call';
+export interface KnownOperation {
+  tool: string;
+  operation: string;
+  effect: KnownEffect;
+}
+
+/** Whether this call begins a run, or tells one that did not begin with this run anything. */
+const beginsRuns = (tool: string, operation: string): boolean =>
+  tool === 'consult_bot' || tool === 'spawn_task' || (tool === 'task' && operation === 'handoff');
+/** Beside whatever writes: what a bot that was only asked something never touches (rule 6). */
+const NOT_FOR_A_PEER: ReadonlySet<string> = new Set([
+  ...['ask_owner', 'send_card', 'draft_message', 'browser', 'shell', 'computer', 'sign_in'],
+]);
+/** Only finds tools. What it finds is checked when it is called. */
+const ALWAYS = 'tool_search';
+/** Of an operation whose effect is worked out for each call: it may do everything but act outside. */
+const INSIDE = ':inside';
+
+/** Why this run may not make this call, or null. It holds for whichever way the tool was named. */
+export function refusedTo(
+  run: Pick<Run, 'link' | 'linkTools' | 'parentId'>,
+  call: { tool: string; operation: string; effect: Effect },
+): Refusal | null {
+  const { tool, operation, effect } = call;
+  if (depthOf(run) === 1 && beginsRuns(tool, operation))
+    return {
+      reason: 'depth',
+      text: 'this work was given to you by another run, so you cannot give it on; do it yourself or say what is missing (reason depth)',
+    };
+  if (run.link === 'consult' && (effect !== 'read' || NOT_FOR_A_PEER.has(tool)))
+    return {
+      reason: 'peer_reads_only',
+      text: 'you were only asked a question, so you can only read; answer with what you know (reason peer_reads_only)',
+    };
+  if (run.link !== 'spawn' || tool === ALWAYS) return null;
+  const mine = run.linkTools ?? [];
+  if (names(mine, tool, operation)) return null;
+  if (effect !== 'external_effect' && mine.includes(`${tool}.${operation}${INSIDE}`)) return null;
+  return {
+    reason: 'child_tools',
+    text: `${tool}.${operation} is not among the tools that you were given; say in your answer what is missing (reason child_tools)`,
+  };
+}
+
+/**
+ * The tools of a child (rule 5): what was asked for, as far as both the bot that asks and the bot that does the work have
+ * it. A list of a bot limits only what acts outside; null is any. `missing`: what was named and is not to be had.
+ */
+export function childTools(o: {
+  asked: readonly string[];
+  known: readonly KnownOperation[];
+  parent: readonly string[] | null;
+  bot: readonly string[] | null;
+}): { tools: string[]; missing: string[] } {
+  const outside = (tool: string, operation: string): boolean =>
+    [o.parent, o.bot].every((list) => list === null || names(list, tool, operation));
+  const tools = new Set<string>();
+  const missing: string[] = [];
+  for (const name of new Set(o.asked)) {
+    const found = o.known.flatMap(({ tool, operation, effect }) => {
+      if (name !== tool && name !== `${tool}.${operation}`) return [];
+      if (beginsRuns(tool, operation)) return [];
+      if (effect !== 'external_effect' && effect !== 'by_call') return [`${tool}.${operation}`];
+      if (outside(tool, operation)) return [`${tool}.${operation}`];
+      return effect === 'by_call' ? [`${tool}.${operation}${INSIDE}`] : [];
+    });
+    // The tools of a server are not known here, so they count as what acts outside.
+    if (mcpServer(name) !== null && outside(name, '')) found.push(name);
+    if (found.length === 0) missing.push(name);
+    for (const f of found) tools.add(f);
+  }
+  return { tools: [...tools].sort(), missing };
+}

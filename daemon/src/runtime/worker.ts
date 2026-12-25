@@ -16,7 +16,15 @@ import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
 import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
 import { type Entry, type Part, UNKNOWN, has, labelsOf, textPart, userEntry } from './history.ts';
-import { type Unread, entriesFromRows, leftOver, stoppedNote, taskOf, unread } from './input.ts';
+import {
+  type Unread,
+  entriesFromRows,
+  heardStranger,
+  leftOver,
+  stoppedNote,
+  taskOf,
+  unread,
+} from './input.ts';
 import { type OpeningParts, openingAfter } from './opening.ts';
 import { Progress, WAITING_FOR_MODEL } from './progress.ts';
 import type { PickModels, Picked } from './resolve-models.ts';
@@ -54,7 +62,8 @@ export class Worker implements RunWorker {
 
   async execute(ctx: RunContext): Promise<RunOutcome> {
     const { run } = ctx;
-    const screen = run.attended ? new Screen(this.#p, ctx) : null;
+    // What another run began is read by that run, and by the owner who opens it.
+    const screen = run.attended || run.link !== undefined ? new Screen(this.#p, ctx) : null;
     try {
       if (await this.#p.handlers.first(ctx)) return { state: 'succeeded' };
       return await this.#execute(ctx, screen);
@@ -79,7 +88,7 @@ export class Worker implements RunWorker {
     if (make === undefined) throw new XinuError('unsupported', 'this build has no such runtime');
     if ((await need('models')) === 'off')
       throw new XinuError('provider_error', whyOff('models') ?? 'The models are switched off.');
-    const [talk, vision] = [await pickModels('talk', run), await pickModels('vision', run)];
+    const [talk, vision] = [await pickModels(roleOf(run), run), await pickModels('vision', run)];
     const { chain } = talk;
     // Without them a mark stays a mark, and that is no reason not to answer.
     await this.#p
@@ -134,7 +143,7 @@ export class Worker implements RunWorker {
         begun = true;
         // A message that came with the last word of the answer still belongs to this run (rule 26).
         if (reader.waiting()) continue;
-        return { state: run.attended || this.#madeCard(run) ? 'succeeded' : 'nothing_to_do' };
+        return { state: this.#hasSpoken(run) ? 'succeeded' : 'nothing_to_do' };
       }
     } finally {
       progress.stop();
@@ -194,9 +203,14 @@ export class Worker implements RunWorker {
     { talk, vision }: { talk: Picked; vision: Picked },
   ): Promise<void> {
     try {
-      const role = background === true ? 'background' : seen && vision.wanted.length > 0 ? 'vision' : 'talk';
+      const own = seen && vision.wanted.length > 0 ? 'vision' : roleOf(ctx.run);
+      const role = background === true ? 'background' : own;
       const { wanted } =
-        role === 'background' ? await this.#p.pickModels(role, ctx.run) : role === 'vision' ? vision : talk;
+        background === true
+          ? await this.#p.pickModels('background', ctx.run)
+          : own === 'vision'
+            ? vision
+            : talk;
       this.#p.choice()?.answered(ctx, { role, ref, wanted, passed });
     } catch (e) {
       if (e instanceof LeaseLost || ctx.signal.aborted) throw e;
@@ -214,13 +228,15 @@ export class Worker implements RunWorker {
     return { state: 'failed', reason: typeof reason === 'string' ? reason : code };
   }
 
-  #madeCard(run: Run): boolean {
-    return (
-      this.#p
-        .store()
-        .readTx((r) => r.prepare('SELECT 1 AS n FROM cards WHERE run_id = ? LIMIT 1').get([run.id])) !==
-      undefined
-    );
+  /** Whether anybody has something of this run to read. The owner of an attended one has watched it. */
+  #hasSpoken(run: Run): boolean {
+    if (run.attended && run.link === undefined) return true;
+    return this.#p.store().readTx((r) => {
+      const card = r.prepare('SELECT 1 AS n FROM cards WHERE run_id = ? LIMIT 1').get([run.id]);
+      if (card !== undefined || run.link === undefined) return card !== undefined;
+      const said = "SELECT 1 AS n FROM messages WHERE run_id = ? AND thread_id = ? AND role = 'bot' LIMIT 1";
+      return r.prepare(said).get([run.id, run.threadId]) !== undefined;
+    });
   }
 
   // -- Which session
@@ -234,6 +250,10 @@ export class Worker implements RunWorker {
       return this.#open(ctx, 'purge', null);
     }
     if (current === null) return this.#open(ctx, 'new', null);
+    // Its steps hold what a stranger wrote as the owner's words, so it begins again from the messages.
+    const { startedAt } = current;
+    if (this.#p.store().readTx((r) => heardStranger(r, ctx.run.threadId, startedAt)))
+      return this.#open(ctx, 'purge', null);
     return this.#isOfBefore(current) || this.#wasQuiet(ctx.run, current)
       ? this.#open(ctx, 'idle', current)
       : current;
@@ -332,6 +352,9 @@ export class Worker implements RunWorker {
   }
 }
 
+/** The model that a run talks with: the one of its bot, or for a child that was given the small one, that. */
+const roleOf = (run: Run): 'background' | 'talk' => (run.tier === 'background' ? 'background' : 'talk');
+
 const FAILED = 'This could not be finished, because the model did not answer as it should.';
 const TOLD: Readonly<Partial<Record<ErrorBody['code'], string>>> = {
   context_too_long:
@@ -422,8 +445,8 @@ class Inbox {
   }
   /** The thread of a child knows the sources of what marks it from above. */
   #fromAbove(t: Tx): void {
-    const { parentId, threadId } = this.#run;
-    if (parentId === undefined) return;
+    const { parentId, threadId, link } = this.#run;
+    if (parentId === undefined || link === 'handoff') return;
     const parent = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([parentId]);
     if (parent !== undefined) this.#p.labels.inherit(t, threadId, String(parent['thread_id']));
   }

@@ -5,11 +5,16 @@ import XinuCompat
 public struct Sentence: Layout {
   private let gap: CGFloat
   private let line: CGFloat
+  private let alignment: HorizontalAlignment
 
   /// `line` is the height of one line, so that pills in it never touch those of the next.
-  public init(gap: CGFloat = Space.tight, line: CGFloat = Size.touch) {
+  public init(
+    gap: CGFloat = Space.tight, line: CGFloat = Size.touch,
+    alignment: HorizontalAlignment = .leading
+  ) {
     self.gap = gap
     self.line = line
+    self.alignment = alignment
   }
 
   private struct Line {
@@ -47,9 +52,10 @@ public struct Sentence: Layout {
   ) {
     var y = bounds.minY
     for line in lines(bounds.width, subviews) {
+      let start = alignment == .center ? (bounds.width - line.width) / 2 : 0
       for place in line.places {
         subviews[place.index].place(
-          at: CGPoint(x: bounds.minX + place.x, y: y + line.height / 2), anchor: .leading,
+          at: CGPoint(x: bounds.minX + start + place.x, y: y + line.height / 2), anchor: .leading,
           proposal: ProposedViewSize(place.size))
       }
       y += line.height

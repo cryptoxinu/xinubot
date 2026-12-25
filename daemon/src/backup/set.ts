@@ -9,6 +9,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
     'meta',
     'devices',
     'approval_keys',
+    'device_deeds',
     'push_tokens',
     'client_ops',
     'owner_state',
@@ -17,13 +18,24 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ],
   ...['threads', 'events', 'messages', 'cards', 'drafts', 'handoffs', 'sessions', 'blobs'],
   ...['runs', 'steps', 'leases', 'actions', 'approvals', 'outward_text', 'usage', 'reservations', 'prices'],
+  ...[
+    'grants',
+    'denials',
+    'policy_items',
+    'rule_changes',
+    'policy_log',
+    'contacts_sent',
+    'credits',
+    'breakers',
+  ],
   // The totals of what expired, and which message has which file.
   ...['usage_months', 'file_refs'],
-  ...['grants', 'denials', 'policy_items', 'policy_log', 'contacts_sent', 'credits', 'breakers'],
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // Which messages are still to be read: nothing works that out again after a restore.
   'memory_due',
+  // Since when the owner keeps something from a bot: without it an old yes would hold again.
+  'kept_back',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs'],
   ...['collections', 'records', 'record_history', 'accounts', 'telegram_messages', 'folders', 'cursors'],
   ...['model_choices', 'model_changes', 'views', 'view_revs', 'view_state'],

@@ -89,6 +89,8 @@ public final class Desk {
     case .thread(let id): go(.thread(id))
     case .inbox: go(.inbox)
     case .bot, .you, .mac, .device: go(.page(place))
+    // A page that has a place of its own in the window goes there.
+    case .surface(let route): if !take(route) { go(.page(place)) }
     }
   }
 
@@ -98,7 +100,7 @@ public final class Desk {
 
   var isInSettings: Bool {
     switch spot {
-    case .page(.you), .page(.mac), .page(.device): true
+    case .page(.you), .page(.mac), .page(.device), .page(.surface): true
     default: false
     }
   }

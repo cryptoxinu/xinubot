@@ -1,11 +1,8 @@
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
-import { providerAllowed } from '../models/policy-filter.ts';
 import type { Store } from '../store/index.ts';
 import type { Roster } from './roster.ts';
 import { providersOf } from './space-files.ts';
-
-export { providerAllowed };
 
 export interface SpaceAccount {
   id: string;

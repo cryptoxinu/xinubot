@@ -31,6 +31,7 @@ import {
   type Seen,
   type Turn,
 } from './scripted-provider/script.ts';
+import { STANDS_FOR_VENDORS } from './stands-for-vendors.ts';
 
 // No test of the loop pulls the plug, and waiting for the disk is three quarters of their time.
 fs.fsyncSync = () => undefined;
@@ -94,6 +95,8 @@ export interface LoopTest extends EngineTest {
 }
 
 export interface LoopOptions extends EngineOptions {
+  /** Answers by what is asked, before the list of turns does. */
+  answer?: (seen: Seen) => Turn | undefined;
   models?: ScriptModel[];
   tools?: Tool[];
   /** The first provider is a server on loopback, reached with the adapter that ships. */
@@ -121,7 +124,10 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     elapsed: () => test().clock.elapsed(),
     setTimer: (ms: number, fn: () => void) => test().clock.setTimer(ms, fn),
   };
-  const script = new ScriptedProvider({ models, turns }, clock);
+  const script = new ScriptedProvider(
+    { models, turns, ...(o.answer === undefined ? {} : { answer: o.answer }) },
+    clock,
+  );
   const providers = [...new Set(models.map((m) => m.provider))];
   const wire = o.wire_ ?? 'openai_compatible';
   const server =
@@ -188,6 +194,7 @@ export async function loopLab(t: TestContext, turns: Turn[], o: LoopOptions = {}
     };
   };
   const vendors = modelsModule({
+    ...STANDS_FOR_VENDORS,
     list: { vendors: [] },
     load: server === null ? load : loadAdapter,
   });

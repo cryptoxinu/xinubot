@@ -83,6 +83,9 @@
     /// Another device changes this just before a stream is open.
     public var changesWhileOpening: [String: JSONValue] = [:]
     public var script: Script?
+    /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
+    public var beside:
+      (@Sendable (_ method: String, _ path: String, _ body: JSONObject) throws -> Data?)?
     /// The bytes one message may have as it is sent.
     public var largestMessage = 1_000_000
     /// What it speaks, and what a client said of itself.
@@ -93,6 +96,9 @@
     public private(set) var seen: [Seen] = []
     /// Greetings carry nothing but a random number, so they are only counted.
     public private(set) var greetings = 0
+    /// Requests that came to an impostor after its greeting had shown what it is.
+    public private(set) var strayed = 0
+    private var isKnownAsImpostor = false
 
     private var devices: [String: String] = [:]
     private var policy = FakePolicy()
@@ -324,6 +330,9 @@
         Seen(
           method: request.method, path: path, nonce: nonce, body: try request.body.whole(),
           device: device))
+      // Who took a request answers it, also when another has the port by then.
+      let isGenuine = !impostor
+      if impostor, isKnownAsImpostor { strayed += 1 }
       if let holds, path.hasPrefix(holds) { await withCheckedContinuation { held.append($0) } }
       do {
         try check(request, path, nonce, device)
@@ -336,9 +345,9 @@
           lostRoutes[route, default: 0] -= 1
           throw TransportError.hostSilent
         }
-        return try signed(200, body, nonce)
+        return try signed(200, body, nonce, isGenuine)
       } catch let error as Refusal {
-        return try signed(409, JSONEncoder().encode(error.body), nonce)
+        return try signed(409, JSONEncoder().encode(error.body), nonce, isGenuine)
       }
     }
 
@@ -346,6 +355,7 @@
       let greeting = try JSONDecoder().decode(HelloRequest.self, from: request.body.whole())
       ranges.hello = greeting.protocol
       let nonce = greeting.nonce
+      isKnownAsImpostor = impostor
       let pair = impostor ? P256.Signing.PrivateKey() : pair
       let refused: HelloAnswer.Refused? =
         switch greeting.protocol.tooOld(against: range) {
@@ -372,8 +382,10 @@
       base64url(try pair.signature(for: Data(text.utf8)).rawRepresentation)
     }
 
-    private func signed(_ status: Int, _ body: Data, _ nonce: String) throws -> WireAnswer {
-      let genuine = !impostor && (status == 200 || refusalsAreSigned)
+    private func signed(
+      _ status: Int, _ body: Data, _ nonce: String, _ isGenuine: Bool
+    ) throws -> WireAnswer {
+      let genuine = isGenuine && (status == 200 || refusalsAreSigned)
       let text = Wire.answer(nonce: nonce, status: status, bodyDigest: sha256Hex(body))
       return WireAnswer(
         status: status, headers: genuine ? ["x-xinu-daemon-sig": try sign(text, pair)] : [:],
@@ -414,6 +426,8 @@
     private func answer(
       _ method: String, _ path: String, _ body: Data, _ device: String
     ) async throws -> Data {
+      let fields = (try? JSONDecoder().decode(JSONObject.self, from: body)) ?? [:]
+      if let answer = try beside?(method, path, fields) { return answer }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))
       let number = { (name: String) in

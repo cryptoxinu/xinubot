@@ -94,7 +94,7 @@ export class Installation {
   /** Where its own mark was found after it had been planted. */
   readonly seeded: Place[] = [];
   /** The things of this owner that the other one asks for by name. */
-  ids = { threadId: '', sha: '', runId: '', cardId: '', deviceId: '' };
+  ids = { threadId: '', sha: '', runId: '', cardId: '', deviceId: '', taskId: '' };
   readonly helperCalls: FakeHelper['calls'][] = [];
 
   constructor(t: TestContext, parent: string, id: Mark['id']) {
@@ -221,6 +221,7 @@ export class Installation {
       `--allow-fs-write=${this.folder}`,
       ...['--import', new URL('./watch.ts', import.meta.url).href],
       ...['--import', way.href],
+      ...['--import', new URL('../../support/vendor-here.ts', import.meta.url).href],
       ...(o.plant === undefined ? [] : ['--import', plant.href]),
       ...(o.flags ?? []),
       ...[this.main, '--data', o.data ?? this.dir.root, '--port', String(o.port ?? this.port)],

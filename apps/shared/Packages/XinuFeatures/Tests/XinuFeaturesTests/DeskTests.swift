@@ -105,6 +105,20 @@ import XinuSync
     #expect(!desk.take(SurfaceRoute(surface: "nobody", parameters: [:])))
   }
 
+  /// "Connections" on the page "You" has no place of its own, so it is a page there, with its way back.
+  @Test func aPageOfAnotherLaneLeadsBack() async throws {
+    let desk = try await desk()
+    desk.goToSettings()
+    let route = SurfaceRoute(surface: ConnectionsSurface.id)
+    desk.go(to: .surface(route))
+    #expect(desk.spot == .page(.surface(route)))
+    #expect(desk.isInSettings && desk.canGoBack)
+    desk.back()
+    #expect(desk.spot == .page(.you))
+    desk.go(to: .surface(SurfaceRoute(surface: "beside")))
+    #expect(desk.panel?.surface == "beside" && desk.spot == .page(.you))
+  }
+
   @Test func nothingMovesWhileADecisionIsOpen() async throws {
     let desk = try await desk()
     desk.togglePanel(Desk.computer)

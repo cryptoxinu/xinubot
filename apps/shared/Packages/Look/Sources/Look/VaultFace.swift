@@ -17,8 +17,20 @@ public struct VaultFace: View {
     self.isSmall = isSmall
   }
 
+  /// A service that is connected or could be: its first letter, on a ground that its name picks. White has 4.5 to 1 on
+  /// each of them.
+  public init(service name: String, isSmall: Bool = false) {
+    let sum = name.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
+    self.init(
+      .letter(name.first ?? "?", Self.grounds[Int(sum) % Self.grounds.count]), isSmall: isSmall)
+  }
+
+  private static let grounds: [UInt32] = [
+    0x337354, 0x8A4D2B, 0x2B669E, 0x9E2E4D, 0x545C6B, 0x735C1A,
+  ]
+
   public var body: some View {
-    let side: CGFloat = isSmall ? 32 : 44
+    let side = Compat.grown(isSmall ? 32 : 44)
     face
       .frame(width: side, height: side)
       .clipShape(.rect(cornerRadius: hasGround ? (isSmall ? Corner.tileSmall : Corner.face) : 0))

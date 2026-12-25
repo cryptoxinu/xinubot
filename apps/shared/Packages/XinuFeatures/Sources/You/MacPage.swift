@@ -9,7 +9,7 @@ struct MacPage: View {
   let roster: RosterModel
 
   /// On the Mac "This Mac" is the one with this window, and the bots may live on another.
-  static let title: LocalizedStringKey = Compat.isPhone ? "This Mac" : "Connection"
+  static let title: LocalizedStringKey = Compat.isPhone ? "This Mac" : "Your bots’ Mac"
 
   var body: some View {
     let trouble = LinkWords(workspace.link)

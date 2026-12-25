@@ -4,13 +4,14 @@ import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
 import { noteUnchecked } from './health.ts';
 import { LEASE_MS } from './lease.ts';
+import { RESTORE, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, isActive, isPaused, readRun, runsWhere } from './rows.ts';
-import { ALL_READ, endRun, endWork, queueNext } from './run-end.ts';
+import { ALL_READ, endRun, endWork, orAside, queueNext } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
-import { stopMessage } from './stop-words.ts';
+import { stopMessage, stoppedAllSince } from './stop-words.ts';
 
 /** Found at work this often, a run is what brings the daemon down. */
 const MAX_RECOVERIES = 3;
@@ -35,8 +36,9 @@ export function recover(e: Engine, t: Tx): Recovered {
 
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {
-    const by = cancelledBy(run) ?? (stopMessage(t, run.id, run.threadId) === null ? null : 'stop_word');
-    if (by !== null) cancelTree(e, t, run, by);
+    const by = cancelledBy(run) ?? stoppedBy(t, run);
+    if (by !== null)
+      orAside(e, t, run, () => void cancelTree(e, t, run, by), { state: 'cancelled', reason: by });
   }
   if (isPaused(t)) {
     cancelAll(e, t, 'pause');
@@ -44,11 +46,22 @@ export function recover(e: Engine, t: Tx): Recovered {
   }
   const runs: Run[] = [];
   for (const run of stillActive(e, t)) {
-    const next = run.state === 'running' ? takeOver(e, t, run) : null;
-    if (next !== null) runs.push(next);
+    if (run.state !== 'running') continue;
+    const next = orAside(e, t, run, () => takeOver(e, t, run));
+    if (next?.state === 'running') runs.push(next);
   }
   dropOrphans(e, t);
   return { runs, unconfirmed: inFlight.length };
+}
+
+/** A word of the owner that stops a run stops what it has left at work as well. */
+function stoppedBy(t: Tx, run: Run): string | null {
+  if (stopMessage(t, run.id, run.threadId) !== null) return 'stop_word';
+  const above = isBelow(run) && run.parentId !== undefined ? readRun(t, run.parentId) : null;
+  if (above === null) return null;
+  const isStopped =
+    stopMessage(t, above.id, above.threadId) !== null || stoppedAllSince(t, above.threadId, run.createdAt);
+  return isStopped ? 'parent' : null;
 }
 
 /** The active runs one after the other, each as it is when its turn comes: what was done to another may have ended it. */
@@ -70,7 +83,7 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   const down = typeof until === 'number' ? Math.max(0, now - (until - LEASE_MS)) : 0;
   const deadline = run.deadlineAt === undefined ? null : run.deadlineAt + down;
   if (deadline !== null && deadline <= now) {
-    endRun(e, t, run, { state: 'failed', reason: 'timeout' });
+    endRun(e, t, run, timeUp(run));
     return null;
   }
   endWork(e, t, run, 'goes_on');
@@ -104,6 +117,8 @@ function isHeldBack(t: Tx, a: Action): boolean {
   return notice !== undefined;
 }
 
+const active = (t: Tx): Run[] => runsWhere(t, "state IN ('queued', 'running', 'needs_owner')");
+
 /** What a restore does to runs and actions, inside its own transaction (R-044). */
 export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: string[] } {
   const waiting = actionsWhere(t, "state IN ('proposed', 'approved')");
@@ -118,7 +133,8 @@ export function epochChange(e: Engine, t: Tx): { expired: number; unconfirmed: s
        (SELECT thread_id FROM runs WHERE state IN ('queued', 'running', 'needs_owner'))`,
   );
   for (const { thread_id: threadId } of unread.all()) queueNext(e, t, String(threadId));
-  for (const run of runsWhere(t, "state IN ('queued', 'running', 'needs_owner')"))
-    endRun(e, t, run, { state: 'failed', reason: 'restore', readTo: ALL_READ });
+  // The news of a task leaves the words of the owner to a run that its end begins. That one reads them, and ends as well.
+  for (let left = active(t); left.length > 0; left = active(t))
+    for (const run of left) endRun(e, t, run, { state: 'failed', reason: RESTORE, readTo: ALL_READ });
   return { expired: waiting.length, unconfirmed: inFlight.map((a) => a.id) };
 }

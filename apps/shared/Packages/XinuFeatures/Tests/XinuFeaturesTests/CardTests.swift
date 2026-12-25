@@ -74,7 +74,7 @@ import XinuSync
 
   @Test func aNewDeviceCanBeDenied() {
     let body = Samples.notice(
-      "A device was added.", code: "device_enrolled", [.ack, NoticeAction(rawValue: "not_me")])
+      "A device was added.", code: "device_enrolled", [.ack, .notMe])
     #expect(ids(body) == ["ack", "not_me"])
     #expect(ids(Samples.notice("", code: "x", [NoticeAction(rawValue: "later")])) == [])
   }
@@ -87,6 +87,31 @@ import XinuSync
     #expect(ids(changed, CardStatus(state: .expired)) == [])
     let other = Samples.notice("A plan was changed.", code: "x", [.undo, .ack])
     #expect(ids(other, CardStatus(state: .resolved)) == [])
+  }
+
+  /// "3 connections need you." leads to them, and is not only answered.
+  @Test func aNoticeOfConnectionsOpensThePage() async {
+    for code in ["connections_need_you", "connection_moved"] {
+      let card = samples.card(Samples.notice("3 connections need you.", code: code, [.open, .ack]))
+      let actions = catalog.actions(card, CardStatus())
+      #expect(actions.map(\.id) == ["open", "ack"])
+      #expect(actions.map(\.style) == [.main, .plain])
+      let stage = Stage(host: HarnessHost(), catalog: catalog)
+      await stage.perform(actions[0].effect, card: card)
+      #expect(stage.surface?.surface == "connections")
+    }
+    let other = Samples.notice("Look at this.", code: "x", [.open])
+    let action = catalog.actions(samples.card(other), CardStatus()).first
+    guard case .answer? = action?.effect else {
+      Issue.record("another notice leads to Connections")
+      return
+    }
+  }
+
+  @Test func aWordThatWaitsCanBeAnsweredNow() {
+    let waits = Samples.notice("Your message waits.", code: "word_waits", [.answerNow])
+    #expect(ids(waits) == ["answer_now"])
+    #expect(ids(waits, CardStatus(state: .resolved)) == [])
   }
 
   @Test func aLostFileSaysSoAndNothingMore() {
