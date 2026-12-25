@@ -26,8 +26,8 @@ export function endTrust(
     return again(t, e.id);
   }
   if (e.kind === 'host_approval') by.policy.endHostApproval(t);
-  else if (e.kind === 'device') by.devices.endAgain(t, { deviceId: e.deviceId });
-  else by.devices.endAgain(t, { deviceId: e.deviceId, key: { id: e.keyId, why: e.why } });
+  else if (e.kind === 'device') by.devices.endAgain(t, { deviceId: e.deviceId, at: e.at });
+  else by.devices.endAgain(t, { deviceId: e.deviceId, at: e.at, key: { id: e.keyId, why: e.why } });
 }
 
 /**

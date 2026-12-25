@@ -3,6 +3,7 @@ import { parseSignedBody, sha256Hex } from '@xinu/proto/signing';
 import { attendedTime } from '../../engine/periods.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { restoresIn } from '../../restore/restored.ts';
 import type { Row, Tx } from '../../store/index.ts';
 import { sameJson } from '../case.ts';
 import { checkSigned } from '../keys.ts';
@@ -126,7 +127,8 @@ export const digestOf = (row: Row): string => sha256Hex(String(row['body']));
 
 /**
  * The device that signed this mandate, or one of these grants, and that was removed since: whoever held it may have
- * allowed what the owner never saw. Null when none was. A key that was only replaced says nothing of the kind.
+ * allowed what the owner never saw. Null when none was. A key that was only replaced says nothing of the kind, nor does a
+ * restore, which revokes every device.
  */
 export function goneSigner(r: Reader, id: string | null, grants: readonly string[]): GoneSigner | null {
   const row = r
@@ -135,9 +137,10 @@ export function goneSigner(r: Reader, id: string | null, grants: readonly string
          SELECT device_id FROM mandates WHERE id = ?1 AND state = 'suspended'
          UNION SELECT device_id FROM grants WHERE state = 'suspended' AND id IN (SELECT value FROM json_each(?2))) s
        JOIN devices d ON d.id = s.device_id
-       WHERE d.state = 'revoked' AND d.revoked_at IS NOT NULL ORDER BY at DESC LIMIT 1`,
+       WHERE d.state = 'revoked' AND d.revoked_at IS NOT NULL
+         AND d.revoked_at NOT IN (SELECT value FROM json_each(?3)) ORDER BY at DESC LIMIT 1`,
     )
-    .get([id, JSON.stringify(grants)]);
+    .get([id, JSON.stringify(grants), JSON.stringify(restoresIn(r).map((x) => x.at))]);
   return row === undefined ? null : { device: String(row['name']), removedAt: Number(row['at']) };
 }
 

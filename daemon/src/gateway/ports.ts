@@ -146,7 +146,10 @@ export interface DeviceService {
   revoke(deviceId: string, by: string): void;
   dropApproval(deviceId: string, keyId: string, by: string, hostInstalled?: true): void;
   /** A line of the ledger that this copy of the database may be too old to know (L34). An unknown id changes nothing. */
-  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void;
+  endAgain(
+    t: Tx,
+    o: { deviceId: string; at: number; key?: { id: string; why: 'dropped' | 'replaced' } },
+  ): void;
   /** In `wire`, through `Host.extend`: runs in the transaction that takes the trust away. */
   onRevoked(fn: OnRevoked): void;
   /**

@@ -224,6 +224,7 @@ export class Devices implements DeviceService {
   #endForGood(t: Tx, d: Device, by: string): void {
     const ledger = this.#h().optional('ledgerPort');
     if (ledger === null || ledger.revoked(d.id, '')) return;
+    t.prepare('UPDATE devices SET revoked_at = ? WHERE id = ?').run([this.#h().clock.now(), d.id]);
     const keyIds = t
       .prepare("SELECT key_id FROM approval_keys WHERE device_id = ? AND retired_why = 'revoked'")
       .all([d.id])
@@ -240,10 +241,16 @@ export class Devices implements DeviceService {
     );
   }
 
-  endAgain(t: Tx, o: { deviceId: string; key?: { id: string; why: 'dropped' | 'replaced' } }): void {
-    const { deviceId, key } = o;
+  endAgain(
+    t: Tx,
+    o: { deviceId: string; at: number; key?: { id: string; why: 'dropped' | 'replaced' } },
+  ): void {
+    const { deviceId, at, key } = o;
     if (key === undefined) {
-      if (this.find(t, deviceId) !== null) this.revokeIn(t, deviceId, 'ledger');
+      if (this.find(t, deviceId) === null) return;
+      this.revokeIn(t, deviceId, 'ledger');
+      // Since then, and not since the restore, which revoked every device: this one was removed.
+      t.prepare('UPDATE devices SET revoked_at = min(revoked_at, ?) WHERE id = ?').run([at, deviceId]);
       return;
     }
     const known = t

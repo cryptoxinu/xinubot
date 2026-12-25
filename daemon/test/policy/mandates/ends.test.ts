@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { GrantBody, MandateDraft } from '@xinu/proto';
+import { putMeta } from '../../../src/backup/claim.ts';
 import { epochOf } from '../../../src/engine/rows.ts';
 import { mint, putGrant } from '../../../src/policy/minting.ts';
 import { DAY, type MandateLab, SAM, mandateLab, reserve } from '../../support/mandate-lab.ts';
@@ -110,6 +111,23 @@ test('mandate.signer: what a removed device signed is offered alone, and says wh
   assert.equal(lab.view(id).state, 'suspended');
   await lab.confirm(lab.sign(of(id)));
   assert.equal(lab.view(id).state, 'in_force');
+});
+
+test('mandate.signer: a restore, which revokes every device, says nothing of who signed', async (t) => {
+  const { lab, id } = await signedByOther(t);
+  const { p } = lab;
+  const at = p.read((r) => r.prepare('SELECT max(revoked_at) AS at FROM devices').get()?.['at']);
+  p.tx((x) => {
+    putMeta(x, 'restored_from', JSON.stringify([{ kind: 'restore', set: 's', startedAt: 1, at }]), 1);
+    x.prepare("UPDATE mandates SET state_reason = 'restore' WHERE id = ?").run([id]);
+  });
+  upkeep(lab);
+  const { waiting } = await lab.all();
+  assert.deepEqual(
+    waiting.map((x) => [x.sheet.mandateId, x.why, x.signer]),
+    [[id, 'restore', undefined]],
+  );
+  assert.equal(open(lab).length, 1);
 });
 
 test('mandate.signer: "Not now" ends it', async (t) => {
