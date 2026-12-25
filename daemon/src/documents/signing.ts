@@ -141,8 +141,9 @@ function saysNothing(text: string): boolean {
   if (/^[\p{Lu}.]{1,5}$/u.test(text))
     return /^(NO|YES|NONE|NA|N\.A\.|TBD|TBA|TBC|OK|JA|NEIN|SI|OUI|NON|VOID)$/u.test(text);
   const kinds = words.map(kindOfWord);
-  // `Will Follow` says what is to come, and `Mark Fleming` may be somebody.
-  if (kinds.includes('word') && !kinds.includes('name')) return true;
+  // `Will Follow` says what is to come. `Mark Fleming` and `A. Kunde` may be somebody.
+  const isSaid = words.some((w, i) => kinds[i] === 'word' && w.replaceAll(/\P{L}/gu, '').length > 1);
+  if (isSaid && !kinds.includes('name')) return true;
   const said = kinds.filter((k) => k === 'word' || k === 'ending').length;
   return said === words.length || (words.length > 4 && said > 0);
 }
