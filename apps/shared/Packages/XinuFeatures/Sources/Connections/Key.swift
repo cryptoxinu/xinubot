@@ -46,7 +46,7 @@ struct EntryBox: View {
           guard let key = words.first, let entry = entries.first else { return }
           Task { @MainActor in await submit([entry.name: key]) }
         }
-        .buttonBorderShape(.capsule).tint(Tint.ink).controlSize(.large)
+        .pasteLook()
         .accessibilityIdentifier("key.paste")
       } else {
         BigPill("Connect", id: "key.connect") { await submit(typed) }.disabled(!isWhole)
