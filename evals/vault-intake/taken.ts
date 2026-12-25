@@ -40,6 +40,7 @@ import { FRESH_CASES } from './corpus-fresh.ts';
 import { type Step4, isGone, remains } from './gone.ts';
 import { HARD_CASES } from './corpus-hard.ts';
 import { LAST_CASES } from './corpus-last.ts';
+import { ORDER_CASES } from './corpus-orders.ts';
 import { READER_CASES } from './corpus-reader.ts';
 import { ROUND_CASES } from './corpus-round.ts';
 import { CASES } from './corpus.ts';
@@ -83,7 +84,7 @@ interface Line {
 
 const usage = (why: string): never => {
   process.stderr.write(
-    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code] [--steps]\nSets: dev kept hard hard-kept last round round-kept fresh everyday old-dev old-held check\n`,
+    `${why}\nXINU_READER_DIR=<folder> node taken.ts <file>|set:<name>[,<name>] [--code] [--steps]\nSets: dev kept hard hard-kept last round round-kept fresh everyday orders old-dev old-held check\n`,
   );
   process.exit(2);
 };
@@ -101,6 +102,7 @@ function messagesOf(name: string): Message[] {
       ...ROUND_CASES,
       ...FRESH_CASES,
       ...EVERYDAY_CASES,
+      ...ORDER_CASES,
       ...CASES.map((c) => ({ ...c, before: [], set: `old-${c.set}` })),
       ...CHECK_CASES.map((c) => ({ ...c, before: [], set: 'check' })),
     ].filter((c) => name.slice(4).split(',').includes(c.set));
