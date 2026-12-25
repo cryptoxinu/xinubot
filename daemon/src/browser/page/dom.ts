@@ -18,7 +18,7 @@ export interface Dom {
   id: string;
   className: unknown;
   childElementCount: number;
-  shadowRoot: unknown;
+  shadowRoot: DomTree | null;
   style: { cssText: string; setProperty(name: string, value: string, priority: string): void };
   innerText?: string;
   textContent: string | null;
@@ -34,6 +34,7 @@ export interface Dom {
   isContentEditable?: boolean;
   parentElement: Dom | null;
   ownerDocument: DomDocument;
+  getRootNode(): { host?: Dom };
   getAttribute(name: string): string | null;
   hasAttribute(name: string): boolean;
   closest(selector: string): Dom | null;
@@ -44,6 +45,11 @@ export interface Dom {
   checkVisibility(o: { opacityProperty: boolean; visibilityProperty: boolean }): boolean;
   querySelectorAll(selector: string): ArrayLike<Dom>;
   getBoundingClientRect(): { width: number; height: number; top: number; left: number };
+}
+/** A part of the page with a tree of its own. */
+export interface DomTree {
+  children: ArrayLike<Dom>;
+  querySelectorAll(selector: string): ArrayLike<Dom>;
 }
 export interface DomDocument {
   title: string;

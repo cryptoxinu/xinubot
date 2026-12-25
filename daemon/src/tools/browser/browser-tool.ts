@@ -9,6 +9,7 @@ import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import { mayDoByOpening } from '../../browser/write-words.ts';
 import type { Snapshot } from '../../browser/types.ts';
+import { siteOfLookup } from '../../policy/errand.ts';
 import type { Workspace } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store } from '../../store/index.ts';
@@ -21,7 +22,7 @@ import { NONE } from '../labels.ts';
 import type { PathGuard } from '../paths/guard.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { ACTION, REF, actIn } from './act-args.ts';
-import { risksOf, shownAct, targetOf } from './payload.ts';
+import { risksOf, shownAct, signedClass, targetOf } from './payload.ts';
 
 export const BROWSER_TOOL = 'browser';
 /** A tab can wait for a quarter of an hour in the line; then the page has its own time. */
@@ -145,11 +146,23 @@ export function browserTool(p: BrowserToolParts): Tool {
     const planned = text !== null && browser.isPlanned(o, origin, text);
     const leads = (act.kind === 'click' || act.kind === 'key') && now.url !== null ? now.url : null;
     const isPage = leads !== null && /^https?:/.test(leads);
+    const target = targetOf(now, { account, url });
+    const looksUp = op === 'act' && target['class'] === 'lookup';
+    const found = looksUp && act.kind === 'type' && (await p.addresses().holds(ctx.threadId, act.text));
     return {
-      ...{ subject: null, risks: risksOf(act, now.class), machine: 'host', account },
-      target: targetOf(now, { account, url }),
+      ...{ subject: looksUp ? (siteOfLookup(target)[0] ?? null) : null, risks: risksOf(act, now.class) },
+      ...{ machine: 'host', account, target },
       payload: shownAct({ act, now, url, files, downloads: op === 'download' }),
-      ...(text === null ? {} : { typed: { origin, text, ...(planned ? { planned: true as const } : {}) } }),
+      ...(text === null
+        ? {}
+        : {
+            typed: {
+              origin,
+              text,
+              ...(planned ? { planned: true as const } : {}),
+              ...(found ? { fromResults: true as const } : {}),
+            },
+          }),
       ...(isPage ? { address: await p.addresses().facts(ctx.threadId, leads) } : {}),
     };
   };
@@ -166,7 +179,7 @@ export function browserTool(p: BrowserToolParts): Tool {
       }
       const { url } = page;
       const seen = shownAct({ act, now, url, files: listed(files), downloads: op === 'download' });
-      if (now.class !== approved.target['class'] || !Buffer.from(seen).equals(approved.payload))
+      if (signedClass(now) !== approved.target['class'] || !Buffer.from(seen).equals(approved.payload))
         throw new XinuError(
           'approval_mismatch',
           'the page has changed since the owner was asked; take a new snapshot and ask again',

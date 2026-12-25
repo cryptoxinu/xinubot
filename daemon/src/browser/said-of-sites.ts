@@ -136,6 +136,27 @@ function ofPart(part: string): Word | null {
   return has(NOT, part.slice(0, at)) || has(IS_OUT, after) || NOT_SOON.test(after) ? 'forbids' : 'names';
 }
 
+/** What one message says of a site. `named`: puts its address where the owner calls it by another name. */
+export function wordInBlocks(
+  blocks: readonly MessageBlock[],
+  origin: string,
+  named: (text: string, origin: string) => string = (text) => text,
+): Word | null {
+  const text = blocks.map(textOf).join('\n');
+  const own = wordIn(text, origin);
+  if (own === 'forbids') return own;
+  const called = named(text, origin);
+  // A name stands for the house, whatever the address of its search begins with.
+  const words = called === text ? [] : (called.match(/https:\/\/[^\s/]+/g) ?? []);
+  const houses = new Set(words.flatMap((w) => URL.parse(w)?.origin ?? []));
+  const said = [...houses].filter((h) => isBelow(origin, h)).map((h) => wordIn(called, h));
+  return said.includes('forbids') ? 'forbids' : (own ?? said.find((w) => w !== null) ?? null);
+}
+const isBelow = (origin: string, house: string): boolean => {
+  const [a, b] = [URL.parse(origin)?.hostname, URL.parse(house)?.hostname];
+  return a !== undefined && b !== undefined && (a === b || a.endsWith(`.${b}`));
+};
+
 /**
  * The owner's last word on a site, in one talk or in a whole space. A doubt counts as "no": then nothing is connected,
  * and the owner is asked.

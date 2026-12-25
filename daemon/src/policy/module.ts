@@ -91,12 +91,15 @@ function build(h: Host, dir: DataDir) {
 
   const auditLog = new StoredAuditLog({ store, clock });
   const audit = auditLog;
-  const approvals = new Approvals({ store, clock, audit, labels, newId, blobs: dir.blobs });
+  const bots = new Bots(() => h.optional('botList'));
+  const approvals = new Approvals({
+    ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
+    botName: (t, bot) => bots.nameOf(t, bot),
+  });
   const checks = { clock, audit, log, labels, ...where };
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
   });
-  const bots = new Bots(() => h.optional('botList'));
   const grants: StoredGrants = new StoredGrants({ audit, now: () => clock.now(), waiting: () => changes });
   const renewal = new Renewal({ clock, audit, grants, bots, newId });
   const changes: PolicyChanges = new PolicyChanges({

@@ -28,6 +28,7 @@ export {
   setUnattendedGate,
 } from './registries.ts';
 
+export { siteOfLookup } from './errand.ts';
 export { purgeRule } from './closed.ts';
 export { blankDenial } from './untold.ts';
 

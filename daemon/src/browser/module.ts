@@ -9,7 +9,13 @@ import { registerSystemJob } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
 import { onCardAnswer } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { onPolicyChange, onPolicyConfirm, registerFacts } from '../policy/index.ts';
+import {
+  onPolicyChange,
+  onPolicyConfirm,
+  registerFacts,
+  registerSubjectRule,
+  siteOfLookup,
+} from '../policy/index.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 import { BROWSER_TOOL, browserTool, outlineLinks } from '../tools/browser/browser-tool.ts';
@@ -107,6 +113,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
       registerFacts(BROWSER_TOOL, 'open', ['address']);
       registerFacts(BROWSER_TOOL, '*', []);
+      registerSubjectRule(BROWSER_TOOL, 'act', null, siteOfLookup);
       registerFacts(SIGN_IN_TOOL, '*', []);
       registerLinks(BROWSER_TOOL, outlineLinks);
 

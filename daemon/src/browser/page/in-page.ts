@@ -1,4 +1,4 @@
-import type { Dom, DomDocument } from './dom.ts';
+import type { Dom, DomDocument, DomTree } from './dom.ts';
 
 /**
  * What runs in a page. Each function is sent there as text, so it uses nothing from outside itself. A page can change
@@ -11,6 +11,17 @@ export interface RawValue {
   /** `null`: a secret. Then only `isFilled` is told. */
   value: string | null;
   isFilled: boolean;
+}
+/** What a field asks for, as the page calls it. Code reads these words by its own lists (`page-words.ts`). */
+export interface RawAsk {
+  /** Its label or what stands in it while it is empty. */
+  label: string;
+  /** What the site calls it for itself. */
+  own: string;
+  token: string;
+  type: string;
+  /** Somebody wrote in it. */
+  isTyped: boolean;
 }
 export interface RawForm {
   /** False for the nearest part of the page with fields, when there is no form around the control. */
@@ -25,6 +36,8 @@ export interface RawForm {
   submits: string[];
   passwordFields: number;
   fields: RawValue[];
+  /** Its fields that a person sees. */
+  asks: RawAsk[];
 }
 export interface RawControl {
   tag: string;
@@ -46,6 +59,10 @@ export interface RawControl {
   isFilled: boolean;
   value: string;
   isChecked: boolean;
+  /** It stands in a calendar, a list or a menu that opened to choose from. */
+  inPicker: boolean;
+  /** Null for what takes no text and no choice of a list. */
+  ask: RawAsk | null;
   form: RawForm | null;
 }
 
@@ -117,6 +134,18 @@ export function readControl(el: Dom): RawControl {
     (tagOf(e) === 'button' && (e.type ?? 'submit') === 'submit') ||
     (tagOf(e) === 'input' && ['submit', 'image'].includes(e.type ?? ''));
 
+  const isSeen = (e: Dom): boolean =>
+    e.getBoundingClientRect().width > 1 &&
+    e.getBoundingClientRect().height > 1 &&
+    e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const typeOf = (e: Dom): string =>
+    e.isContentEditable === true ? 'textarea' : tagOf(e) === 'input' ? (e.type ?? '') : tagOf(e);
+  const askOf = (e: Dom): RawAsk => ({
+    ...{ label: labelOf(e), own: cut(`${e.name ?? ''} ${e.id}`, 200) },
+    ...{ token: cut(e.getAttribute('autocomplete'), 80), type: typeOf(e) },
+    isTyped: e.matches(TEXT) && valueOf(e) !== '' && valueOf(e) !== (e.defaultValue ?? ''),
+  });
+
   // What a press on something inside a button or a link really presses.
   const pressed = el.closest('button, a[href], area[href], input, select, textarea, summary, label') ?? el;
   const link = el.closest('a[href], area[href]');
@@ -170,6 +199,7 @@ export function readControl(el: Dom): RawControl {
                 .join(', ');
         return { label: labelOf(e), value: secret(e) ? null : value.slice(0, 2000), isFilled: value !== '' };
       }),
+      asks: shown.filter(isSeen).slice(0, 100).map(askOf),
     };
   }
 
@@ -183,6 +213,18 @@ export function readControl(el: Dom): RawControl {
   );
   const consent = el.closest(
     '[id*=cookie i], [class*=cookie i], [id*=consent i], [class*=consent i], [class*=gdpr i]',
+  );
+  /** Also over the edge of a part of the page that has a tree of its own. */
+  const around = (from: Dom, selector: string): Dom | null => {
+    for (let at: Dom | null = from; at !== null; at = at.getRootNode().host ?? null) {
+      const found = at.closest(selector);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  const picker = around(
+    el,
+    '[role=dialog], [role=listbox], [role=grid], [role=menu], dialog, [class*=calendar i], [class*=datepicker i], [class*=passenger i], [class*=traveler i], [class*=traveller i], [class*=guests i]',
   );
   const label = pressed.matches('label') ? pressed : null;
   const file = (e: Dom | null): boolean => e?.type === 'file';
@@ -219,6 +261,8 @@ export function readControl(el: Dom): RawControl {
     isFilled: filled !== '',
     value: secret(pressed) ? '' : filled.slice(0, 2000),
     isChecked: pressed.checked === true || el.getAttribute('aria-checked') === 'true',
+    inPicker: picker !== null,
+    ask: pressed.matches(TEXT) || tagOf(pressed) === 'select' ? askOf(pressed) : null,
     form,
   };
 }
@@ -375,7 +419,7 @@ export interface RawMoney {
   text: string;
   /** Fields for a card or a bank account. */
   fields: number;
-  /** The addresses of the frames in this document. */
+  /** The addresses of the frames that a person sees in this document. */
   frames: string[];
   /** Answers to a challenge that are in the page: what its frame puts there when it is solved. */
   solved: number;
@@ -383,25 +427,73 @@ export interface RawMoney {
   answers: number;
   /** Text fields that are none of a challenge. */
   textFields: number;
+  /** Every field that a person sees, at most three hundred. */
+  asks: RawAsk[];
+  hasMoreAsks: boolean;
 }
-/** What a document says of money and of challenges, as one text and some counts. */
+/** What a document says of money, of challenges and of what it asks for, as one text and some counts. */
 export function readMoney(): RawMoney {
   const doc: DomDocument = document;
-  const list = (s: string): Dom[] => Array.prototype.slice.call(doc.querySelectorAll(s)) as Dom[];
+  const list = (x: ArrayLike<Dom>): Dom[] => Array.prototype.slice.call(x) as Dom[];
+  /** The document, and every part of it with an open tree of its own. */
+  const trees: (DomDocument | DomTree)[] = [doc];
+  for (let i = 0; i < trees.length && i < 2000; i++)
+    for (const e of list(trees[i]?.querySelectorAll('*') ?? []))
+      if (e.shadowRoot !== null) trees.push(e.shadowRoot);
+  const all = (s: string): Dom[] => trees.flatMap((t) => list(t.querySelectorAll(s)));
+  const text = trees.flatMap((t) =>
+    'body' in t
+      ? [t.body?.innerText ?? '']
+      : list(t.children)
+          // What is not drawn gives its source as its text.
+          .filter((e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+          .map((e) => e.innerText ?? ''),
+  );
   const card =
     /(?:^|\b|_)(?:cc-?(?:num|number|csc|exp)|card.?(?:number|num|no|holder)|cvv|cvc|iban|account.?number|sort.?code)/i;
-  const inputs = list('input, select');
-  const answers = list(
+  const inputs = all('input, select');
+  const answers = all(
     '[name="cf-turnstile-response"], [name="g-recaptcha-response"], [name="h-captcha-response"], [name="fc-token"]',
   );
+  const isSeen = (e: Dom): boolean =>
+    e.getBoundingClientRect().width > 1 &&
+    e.getBoundingClientRect().height > 1 &&
+    e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  const cut = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const valueOf = (e: Dom): string => (e.isContentEditable === true ? cut(e.innerText) : (e.value ?? ''));
+  const askOf = (e: Dom): RawAsk => {
+    const by = (e.getAttribute('aria-labelledby') ?? '')
+      .split(/\s+/)
+      .map((id) => (id === '' ? '' : (e.ownerDocument.getElementById(id)?.textContent ?? '')))
+      .join(' ');
+    const own = list(e.labels ?? []).map((l) => l.innerText ?? '');
+    const tag = e.tagName.toLowerCase();
+    const type = e.isContentEditable === true ? 'textarea' : tag === 'input' ? (e.type ?? '') : tag;
+    const names = [e.getAttribute('aria-label'), by, own.join(' '), e.getAttribute('placeholder')].map(cut);
+    return {
+      ...{ label: names.find((n) => n !== '') ?? '', own: cut(`${e.name ?? ''} ${e.id}`) },
+      ...{ token: cut(e.getAttribute('autocomplete')), type },
+      isTyped: tag !== 'select' && valueOf(e) !== '' && valueOf(e) !== (e.defaultValue ?? ''),
+    };
+  };
+  const asks = all('input, textarea, select, [contenteditable=""], [contenteditable="true"]').filter(
+    (e) =>
+      !['hidden', 'submit', 'button', 'image', 'reset', 'checkbox', 'radio'].includes(e.type ?? '') &&
+      !answers.includes(e) &&
+      isSeen(e),
+  );
   return {
-    text: (doc.body?.innerText ?? '').slice(0, 300_000),
+    text: text.join('\n').slice(0, 300_000),
     fields: inputs.filter((e) =>
       card.test([e.name, e.id, e.getAttribute('autocomplete'), e.getAttribute('aria-label')].join(' ')),
     ).length,
-    frames: list('iframe').map((f) => f.src ?? ''),
+    frames: all('iframe')
+      .filter(isSeen)
+      .map((f) => f.src ?? ''),
     solved: answers.filter((e) => (e.value ?? '') !== '').length,
     answers: answers.length,
-    textFields: list('input:not([type=hidden]), textarea, select').filter((e) => !answers.includes(e)).length,
+    textFields: all('input:not([type=hidden]), textarea, select').filter((e) => !answers.includes(e)).length,
+    asks: asks.slice(0, 300).map(askOf),
+    hasMoreAsks: asks.length > 300,
   };
 }

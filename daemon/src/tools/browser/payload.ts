@@ -47,7 +47,14 @@ export function shownAct({ act, now, url, files, downloads }: Shown): Uint8Array
 }
 
 const RISKS: Readonly<Record<ControlClass, readonly Risk[]>> = {
-  ...{ read: [], write: [], order: ['purchase'], sign: ['sign'], password_change: ['password_change'] },
+  ...{
+    read: [],
+    lookup: [],
+    write: [],
+    order: ['purchase'],
+    sign: ['sign'],
+    password_change: ['password_change'],
+  },
   unclassified: ['unclassified_control'],
 };
 export const risksOf = (act: BrowserAct, c: ControlClass): Risk[] => [
@@ -56,9 +63,13 @@ export const risksOf = (act: BrowserAct, c: ControlClass): Risk[] => [
   ...(act.kind === 'upload' && c !== 'unclassified' ? (['unclassified_control'] as const) : []),
 ];
 
+/** A text or a choice for a search is done like a read, and what it tells the site is covered like a search (R-540). */
+export const signedClass = (now: Judged): ControlClass =>
+  now.class === 'read' && now.fillsSearch === true ? 'lookup' : now.class;
+
 /** What is signed beside the payload. */
 export const targetOf = (now: Judged, o: { account: string | null; url: string }): JsonObject => ({
   ...{ origin: now.origin, url: o.url, control: one(now.line?.name ?? '').slice(0, 200) },
-  ...{ role: now.line?.role ?? '', class: now.class },
+  ...{ role: now.line?.role ?? '', class: signedClass(now) },
   ...(o.account === null ? {} : { account: o.account }),
 });

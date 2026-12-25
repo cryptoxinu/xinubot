@@ -1,4 +1,5 @@
 import type { Case } from './case.ts';
+import type { Errand } from './errand.ts';
 import { type Outward, composedIn, isWithinLimits, learnedLimit, sourceOf, typedInto } from './composed.ts';
 import { disclosureOf } from './disclosure.ts';
 import { freeRule } from './free-list.ts';
@@ -21,7 +22,7 @@ export interface Tight {
 const EACH_ALONE = 'web_fetch';
 
 /** Step 7: what the labels of the context add. */
-export function tightenersOf(c: Case): Tight {
+export function tightenersOf(c: Case, errand: Errand | null = null): Tight {
   const { labels, risks, typed } = c.a;
   const marked = labels.untrusted || labels.private;
   const address = addressOf(c);
@@ -33,6 +34,18 @@ export function tightenersOf(c: Case): Tight {
   // It stays with the owner and can be taken back, so (a) and (c) add nothing (R-155). Addresses and typed text do.
   const isFree = freeRule(c) !== null;
   const disclosure = disclosureOf(c);
+  // Whether the owner's yes for this task is there is asked in one place, before any grant is looked for (R-540).
+  if (errand !== null) {
+    const outward = [address.outward, text === null ? null : { ...text, how: 'chosen' as const }];
+    return {
+      ...{ untrusted: false, control: false, address: address.answer },
+      ...{
+        typed: text === null ? 'none' : 'logged',
+        disclosure: disclosure === 'ask' ? 'logged' : disclosure,
+      },
+      outward: outward.filter((o) => o !== null && (o.characters > 0 || o.how === 'learned')) as Outward[],
+    };
+  }
   const over = text !== null && labels.untrusted && !labels.private && !isWithinLimits(c, text);
   return {
     untrusted: labels.untrusted && c.external && !isFree,

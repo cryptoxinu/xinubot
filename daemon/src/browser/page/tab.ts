@@ -14,10 +14,13 @@ import {
   classify,
   paymentFacts,
 } from '../classify.ts';
+import type { FormAsks, PageFacts } from '../lookup.ts';
+import { commitsIn, kindOf, sumsIn } from '../lookup-words.ts';
 import type { ChallengeSeen, FormFacts, FormField } from '../types.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { Guard, type GuardRules } from './guard.ts';
 import {
+  type RawAsk,
   type RawControl,
   type RawField,
   type RawMoney,
@@ -65,6 +68,8 @@ interface Look {
   known: Map<string, Known>;
   rows: { line: Line; text: string }[];
   money: PaymentFacts;
+  /** What it asks and says as a whole. */
+  page: PageFacts;
   challenge: ChallengeSeen | null;
   /** Something stands there that the outline does not hold. */
   hasUnread: boolean;
@@ -108,7 +113,7 @@ const stale = (): XinuError =>
 const originOf = (url: string): string => URL.parse(url)?.origin ?? 'null';
 /** How strict a class is, for the comparison of what was judged with what is there now. */
 const RANK: Readonly<Record<ControlClass, number>> = {
-  ...{ read: 0, write: 1, unclassified: 2, password_change: 3, sign: 3, order: 3 },
+  ...{ read: 0, lookup: 1, write: 2, unclassified: 3, password_change: 4, sign: 4, order: 4 },
 };
 export const isStricter = (now: ControlClass, then: ControlClass): boolean => RANK[now] > RANK[then];
 
@@ -311,13 +316,14 @@ export class Tab {
       frames: page.frames().filter((f) => isPaymentFrame(f.url())).length,
       unreadable: documents.unread,
     });
+    const about = pageFacts(documents, hasUnread);
     const known = new Map<string, Known>();
     const controls = lines.filter(isControl);
     await Promise.all(
       controls.map(async (line, i) => {
         const frame = line.frame === null ? page.mainFrame() : (frames.get(line.frame) ?? null);
         const raw = i < MOST_CONTROLS ? await this.#rawOf(line.ref ?? '') : null;
-        known.set(line.ref ?? '', this.#knownOf(line, raw, frame, money));
+        known.set(line.ref ?? '', this.#knownOf(line, raw, frame, { money, about }));
       }),
     );
     const guarded = new Set([...frames].filter(([, f]) => isChallengeFrame(f?.url() ?? '')).map(([r]) => r));
@@ -325,7 +331,7 @@ export class Tab {
       .filter((l) => l.frame === null || !guarded.has(l.frame))
       .map((line) => ({ line, text: shown(clean(line, known.get(line.ref ?? ''))) }));
     return {
-      ...{ id: randomUUID(), known, rows, money, guarded, hasUnread },
+      ...{ id: randomUUID(), known, rows, money, page: about, guarded, hasUnread },
       challenge: this.#challengeIn(frames, guarded, documents.said),
       frames: new Map([...frames].flatMap(([ref, f]) => (f === null ? [] : [[ref, originOf(f.url())]]))),
     };
@@ -382,7 +388,12 @@ export class Tab {
     return withDeadline(this.#p.clock, TELL_MS, work, stale).catch(() => null);
   }
 
-  #knownOf(line: Line, raw: RawControl | null, frame: Frame | null, money: PaymentFacts): Known {
+  #knownOf(
+    line: Line,
+    raw: RawControl | null,
+    frame: Frame | null,
+    { money, about }: { money: PaymentFacts; about: PageFacts },
+  ): Known {
     if (raw === null || frame === null) return { line, raw: null, facts: null, url: null };
     const at = frame.url();
     const origin = originOf(at);
@@ -397,7 +408,8 @@ export class Tab {
       ...{ isCalendar: raw.isCalendar, opensFileChooser: raw.opensFileChooser },
       // On a site where the owner is signed in, a dialog can ask for more than cookies.
       inNotice: raw.inConsent || (raw.inNotice && this.#p.isPublic),
-      isAccount: !this.#p.isPublic,
+      ...{ isAccount: !this.#p.isPublic, inPicker: raw.inPicker, page: about },
+      ...(raw.ask === null ? {} : { asksFor: raw.isSecret ? ('contact' as const) : kindOf(raw.ask) }),
       ...(f === null
         ? {}
         : {
@@ -408,7 +420,8 @@ export class Tab {
               ...{ hasTypedText: f.hasTypedText, submits: f.submits },
               allTypedPlanned:
                 f.typed.length > 0 && !f.hasTypedSecret && f.typed.every((x) => this.#p.isPlanned(origin, x)),
-              ...{ passwordFields: f.passwordFields, payment: money },
+              ...{ passwordFields: f.passwordFields, payment: money, asks: asksOf(f.asks) },
+              actionPath: URL.parse(f.action, at)?.pathname ?? '',
             },
           }),
     };
@@ -480,7 +493,8 @@ export class Tab {
       frames: this.page.frames().filter((f) => isPaymentFrame(f.url())).length,
       unreadable: documents.unread,
     });
-    const known = this.#knownOf(then.line, raw, frame, money);
+    const about = pageFacts(documents, this.#look.hasUnread);
+    const known = this.#knownOf(then.line, raw, frame, { money, about });
     this.#look.known.set(ref, known);
     const now = this.#judge(known, a);
     if (isStricter(now.class, then.class)) throw stale();
@@ -662,14 +676,15 @@ export class Tab {
   }
   /** What the controls are after an act, for the next one that is judged by the same snapshot. */
   async #again(look: Look): Promise<void> {
-    const money = look.money;
     await Promise.all(
       [...look.known].map(async ([ref, k]) => {
         const raw = await this.#rawOf(ref);
         const form = k.facts?.form;
         if (raw === null) return void look.known.delete(ref);
         // The frame of a line does not change within one snapshot, so its origin is taken over.
-        const next = this.#knownOf(k.line, raw, this.#frameAt(k), form?.payment ?? money);
+        const next = this.#knownOf(k.line, raw, this.#frameAt(k), {
+          ...{ money: form?.payment ?? look.money, about: k.facts?.page ?? look.page },
+        });
         look.known.set(ref, next);
       }),
     );
@@ -917,6 +932,25 @@ export class Tab {
   }
 }
 
+function asksOf(asks: readonly RawAsk[]): FormAsks {
+  const found: FormAsks = { contact: 0, mail: 0, long: 0, file: 0, code: 0, plain: 0 };
+  for (const a of asks) found[kindOf(a)] += 1;
+  return found;
+}
+function pageFacts(
+  { said, unread }: { said: readonly RawMoney[]; unread: number },
+  isClosed: boolean,
+): PageFacts {
+  const asks = said.flatMap((d) => d.asks).map((a) => ({ kind: kindOf(a), isTyped: a.isTyped }));
+  const text = said.map((d) => d.text).join('\n');
+  return {
+    contact: asks.filter((a) => a.kind === 'contact').length,
+    drafts: asks.filter((a) => a.kind === 'long' && a.isTyped).length,
+    payment: sum(said.map((d) => d.fields + d.frames.filter(isPaymentFrame).length)),
+    ...{ commits: commitsIn(text), sums: sumsIn(text) },
+    hasUnread: isClosed || unread > 0 || said.some((d) => d.hasMoreAsks),
+  };
+}
 const unique = (all: readonly string[]): string[] => [...new Set(all)];
 function fieldOf(ref: string, frameOrigin: string, f: RawField, raw: RawControl): FormField {
   const value = raw.isSecret

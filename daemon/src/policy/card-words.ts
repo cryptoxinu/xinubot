@@ -20,6 +20,7 @@ const OTHER_RULES: Readonly<Record<string, string>> = {
   unattended_cap: 'Nobody was there, so this asks.',
   cli_cap: 'A command line had a word in this chat, so everything with an effect outside asks.',
   'grant.limit': 'A grant fits, but its limit is reached.',
+  'errand.site': 'You did not name this site, so this asks once before anything is looked up there.',
   'tight.untrusted': 'This run has read something from outside that you did not write.',
   'tight.typed': 'This is more text than a bot may write to a site that you did not name.',
   'tight.disclosure': 'This could tell others something private.',
@@ -108,7 +109,13 @@ const sizeOf = (text: string): string => {
 export function wordsFor(
   r: Reader,
   a: Action,
-  o: { text: string | null; asked: readonly string[]; sources: ReturnType<LabelStore['read']>['sources'] },
+  o: {
+    text: string | null;
+    asked: readonly string[];
+    sources: ReturnType<LabelStore['read']>['sources'];
+    /** As the owner calls it. */
+    botName: string;
+  },
 ): Said {
   const source = o.sources.find((s) => s.label === 'untrusted');
   const others = [
@@ -126,11 +133,16 @@ export function wordsFor(
     if (ruleId === 'store.unknown') return `Nobody could tell who else can read ${name}, so this asks.`;
     return OTHER_RULES[ruleId] ?? floorSentence(ruleId);
   };
+  const { subject } = a.facts;
+  const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';
+  const site = isErrand ? (URL.parse(subject.origin)?.host ?? subject.origin) : '';
   return {
     summary: [
-      `${nameOf(a.tool)}: ${nameOf(a.operation)}.`,
+      isErrand
+        ? `Let ${nameOf(o.botName)} search on ${nameOf(site)}? This covers searching, filters and results there. Booking, paying and sending still ask.`
+        : `${nameOf(a.tool)}: ${nameOf(a.operation)}.`,
       ...peopleIn(receivers),
-      ...(o.text === null ? [] : [sizeOf(o.text)]),
+      ...(o.text === null || isErrand ? [] : [sizeOf(o.text)]),
       ...oddCharacters(o.text ?? '', { target: a.target, words: others }),
     ].join(' '),
     rule: [

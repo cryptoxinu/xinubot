@@ -36,6 +36,8 @@ export interface ApprovalParts {
   audit: AuditSink;
   labels: () => LabelStore;
   newId: ReturnType<typeof idMaker>;
+  /** The name of a bot, when somebody knows the bots. */
+  botName?: (t: Tx, bot: string) => string | null;
   /** The folder of the stored files. */
   blobs: string;
 }
@@ -211,7 +213,7 @@ export class Approvals {
       ...(a.account === undefined ? {} : { account: a.account }),
       ...{ digestInput: canonicalJson({ ...actionContent(a) }), expiresAt: a.expiresAt },
       ...{ epoch: a.epoch, policyVersion: a.policyVersion, floor: floor || offer.earlier.length > 0 },
-      ...wordsFor(t, a, { text, asked, sources }),
+      ...wordsFor(t, a, { text, asked, sources, botName: this.#o.botName?.(t, a.bot) ?? a.bot }),
       ...offer,
     };
   }

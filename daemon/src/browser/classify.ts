@@ -1,3 +1,5 @@
+import { type FormAsks, type PageFacts, lookupOf } from './lookup.ts';
+import type { AskKind } from './lookup-words.ts';
 import {
   isBooking,
   isJoin,
@@ -63,6 +65,9 @@ export interface FormOfControl {
   submits: string[];
   passwordFields: number;
   payment: PaymentFacts;
+  /** Where it is sent, without what stands behind the path. */
+  actionPath?: string;
+  asks?: FormAsks;
 }
 
 /** What code reads of a control. Everything in it is the page's word, so a doubt makes the class stricter. */
@@ -92,8 +97,16 @@ export interface ControlFacts {
   inNotice: boolean;
   /** The tab is one of a site where the owner is signed in. */
   isAccount?: boolean;
+  /** It stands in a calendar, a list or a menu that opened to choose from. */
+  inPicker?: boolean;
+  /** Of a field: what it asks for. */
+  asksFor?: AskKind;
+  /** Without it nothing counts as looking something up. */
+  page?: PageFacts;
 }
-export type ControlClass = 'read' | 'write' | 'order' | 'sign' | 'password_change' | 'unclassified';
+/** `lookup` goes out to the site and only looks something up: the owner's yes for the task covers it (R-540). */
+export type ControlClass =
+  'read' | 'lookup' | 'write' | 'order' | 'sign' | 'password_change' | 'unclassified';
 /** What the owner confirmed for a site, or what a task fixed for it. */
 export interface SiteRule {
   alwaysAsk?: boolean;
@@ -103,6 +116,8 @@ export interface SiteRule {
 export interface Classed {
   class: ControlClass;
   reason: string;
+  /** Text or a choice for a field that asks for nothing of the owner: a place, a day, a word to look for. */
+  fillsSearch?: true;
 }
 
 const is = (c: ControlClass, reason: string): Classed => ({ class: c, reason });
@@ -143,11 +158,24 @@ export function classify(a: BrowserAct, f: ControlFacts | null, site: SiteRule |
   if (site?.allow?.some((n) => same(n, f.name)) === true && same(f.name, f.visibleText))
     return is('read', 'the owner allowed this control');
 
+  const strict = ofChange(a, f, words, isField || !presses);
+  const isOpen = strict.class === 'write' || strict.reason === UNKNOWN;
+  const looks = isOpen && a.kind !== 'upload' && !f.opensFileChooser ? lookupOf(a, f, words) : null;
+  const found = looks === null ? strict : is(looks.class, looks.reason);
+  // Whoever wants to be asked on this site is asked for the text too, as it was before.
+  const fills =
+    isField && site?.alwaysAsk !== true && f.page !== undefined && FILLED.has(f.asksFor ?? 'contact');
+  return fills ? { ...found, fillsSearch: true } : found;
+}
+const FILLED: ReadonlySet<AskKind> = new Set<AskKind>(['plain', 'code']);
+const UNKNOWN = 'it is none of the known kinds';
+
+/** Without the lists of what only looks something up. */
+function ofChange(a: BrowserAct, f: ControlFacts, words: readonly string[], isFilled: boolean): Classed {
   // Many a site saves a choice at once, and there it would be the owner's own setting.
   if (f.isAccount === true && isChoice(a, f) && f.form?.isSearch !== true)
     return is('write', 'a choice on a signed-in site can be saved at once');
-  if (isField || !presses)
-    return a.kind === 'upload' ? is('write', 'it uploads') : is('read', 'it fills a field');
+  if (isFilled) return a.kind === 'upload' ? is('write', 'it uploads') : is('read', 'it fills a field');
   if (f.opensFileChooser) return is('write', 'it opens a choice of files');
   if (f.inNotice && saysNo(words)) return is('read', 'it says no to a notice, or shows what it offers');
   return ofPress(a, f, words);
@@ -177,7 +205,7 @@ function ofPress(a: BrowserAct, f: ControlFacts, words: readonly string[]): Clas
   if (form !== undefined && isPlannedSearch(f, form)) return is('read', 'a planned search');
   if (sends) return is('write', 'it sends a form');
   if (form?.hasTypedText === true) return is('write', 'it is pressed in a form with typed text');
-  return is('unclassified', 'it is none of the known kinds');
+  return is('unclassified', UNKNOWN);
 }
 
 /** A tick, a radio button, or one entry of a list. */

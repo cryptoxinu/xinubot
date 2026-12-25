@@ -2,6 +2,7 @@ import type { Json, MessageBlock } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { addressIn, ownParts, ownWords } from '../policy/named-sites.ts';
 import type { AddressFacts } from '../policy/types.ts';
+import { plainWords } from '../browser/write-words.ts';
 import { Registry } from '../registry.ts';
 import type { BlobStore, Store } from '../store/index.ts';
 import { type StoredCall, type StoredResult, readBlob, readJson } from '../tools/stored.ts';
@@ -37,6 +38,8 @@ export interface AddressRecord {
   handles(threadId: string): Promise<ReadonlySet<string>>;
   /** Every address, as it stood, that the owner wrote or a tool has read in this thread. */
   addresses(threadId: string): Promise<ReadonlySet<string>>;
+  /** Whether these words stood, one after the other, in something public that a tool has read in this thread. */
+  holds(threadId: string, words: string): Promise<boolean>;
 }
 
 const MAX_URL = 2048;
@@ -46,6 +49,8 @@ const MAX_FILE = 1_000_000;
 /** Of so many steps the links are kept in memory. What a step holds never changes. */
 const KEPT_STEPS = 5000;
 const MAX_LEVELS = 8;
+/** So many of the last results are looked through for a text. */
+const MOST_SEARCHED = 60;
 
 /** One spelling for one address: without the fragment, which no site hears of, and as `https`, as it is asked for. */
 export function plainAddress(url: string): URL | null {
@@ -160,6 +165,25 @@ export class StoredAddresses implements AddressRecord {
 
   async addresses(threadId: string): Promise<ReadonlySet<string>> {
     return new Set((await this.#given(threadId, { all: true })).map((l) => l.url));
+  }
+
+  async holds(threadId: string, words: string): Promise<boolean> {
+    const phrase = (plainWords(words) ?? []).join(' ');
+    if (phrase === '') return false;
+    const steps = this.#store().readTx((r) => threadsAbove(r, threadId).flatMap((id) => stepsIn(r, id)));
+    for (const s of steps.filter(({ tool }) => readers.get(tool) !== undefined).slice(-MOST_SEARCHED)) {
+      const said = await readJson<StoredCall>(this.#blobs(), s.blob).catch(() => null);
+      const result = said?.result;
+      if (result === undefined || result.isError || !result.labels.untrusted || result.labels.private)
+        continue;
+      // What stands in a field was typed there, and not said by the page.
+      const lines = result.content.flatMap((b) => (b.type === 'text' ? b.text.split('\n') : []));
+      const isField = (l: string): boolean =>
+        /^\s*(?:- )?(?:textbox|searchbox|combobox|spinbutton)\b/.test(l);
+      if (lines.some((l) => !isField(l) && ` ${(plainWords(l) ?? []).join(' ')} `.includes(` ${phrase} `)))
+        return true;
+    }
+    return false;
   }
 
   /** What stood in this thread since it was last emptied, and in those that gave it its task. */

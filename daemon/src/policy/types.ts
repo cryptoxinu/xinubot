@@ -70,6 +70,8 @@ export interface TypedText {
   text: string;
   /** Code fixed this very text for this site before a page was read, so it is the owner's order (R-378, point 3). */
   planned?: true;
+  /** It stood in a public result that this task has read, as the tool found in what is stored of it. */
+  fromResults?: true;
 }
 
 /** Kept in `actions.facts` and judged again at dispatch. */

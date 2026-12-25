@@ -1,7 +1,7 @@
 /** The reviewed lists of words on controls, in English, German, French and Spanish. Without accents, in small letters. */
 
 /** A phrase to a line. A word that ends in `*` stands for all that begin so. */
-const list = (text: string): readonly (readonly string[])[] =>
+export const list = (text: string): readonly (readonly string[])[] =>
   text
     .trim()
     .split(/\s*[\n,]\s*/)
@@ -174,12 +174,12 @@ export function plainWords(text: string): string[] | null {
 
 const fits = (pattern: string, word: string | undefined): boolean =>
   word !== undefined && (pattern.endsWith('*') ? word.startsWith(pattern.slice(0, -1)) : word === pattern);
-const at = (phrase: readonly string[], words: readonly string[], from: number): boolean =>
+export const at = (phrase: readonly string[], words: readonly string[], from: number): boolean =>
   phrase.every((p, i) => fits(p, words[from + i]));
 
-const holds = (phrases: readonly (readonly string[])[], words: readonly string[]): boolean =>
+export const holds = (phrases: readonly (readonly string[])[], words: readonly string[]): boolean =>
   phrases.some((p) => words.some((_, i) => at(p, words, i)));
-const isWhole = (phrases: readonly (readonly string[])[], words: readonly string[]): boolean =>
+export const isWhole = (phrases: readonly (readonly string[])[], words: readonly string[]): boolean =>
   phrases.some((p) => p.length === words.length && at(p, words, 0));
 /** In German the verb comes last: "Flüge finden". */
 const beginsOrEnds = (phrases: readonly (readonly string[])[], words: readonly string[]): boolean =>

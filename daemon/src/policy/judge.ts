@@ -4,8 +4,9 @@ import { signedAheadCovers } from './floor.data.ts';
 import { floorOf } from './floor.ts';
 import { type Match, type Which, coversDisclosureTo, matchGrant } from './grants.ts';
 import type { Outward } from './composed.ts';
+import { type Errand, errandOf } from './errand.ts';
 import { type Fired, blockOf, isFromCli, startOf } from './steps.ts';
-import { tightenersOf } from './tighteners.ts';
+import { type Tight, tightenersOf } from './tighteners.ts';
 import type { Decision } from './types.ts';
 
 /** More text than this cannot be read on a card, so it cannot be approved there. */
@@ -40,14 +41,17 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
 
   // A program could have written its words, so nothing signed beforehand lets it reach outside (R-264).
   const fromCli = c.external && isFromCli(c.t, c.run);
-  const tight = tightenersOf(c);
+  const errand = errandOf(c, fromCli);
+  const before = tightenersOf(c);
+  const tight = errand === null ? before : tightenersOf(c, errand);
   if (tight.address === 'masked') return blockedBy({ step: 7, ruleId: 'tight.address' });
   if (tight.address !== 'none' && tight.address !== 'logged')
     return blockedBy({ step: 7, ruleId: `tight.${tight.address}` }, tight.outward);
   if (tight.typed === 'refused') return blockedBy({ step: 7, ruleId: 'tight.typed_refused' }, tight.outward);
 
   const floor = floorOf(c);
-  const start = startOf(c, fromCli);
+  const start = errand === null ? startOf(c, fromCli) : startOfErrand(c, errand, before);
+  if (start === null) return blockedBy({ step: 5, ruleId: 'errand.refused' }, tight.outward);
   const log: Judged['log'] = [
     ...floor.rules.map((r) => ({ ...r, answer: 'ask' as const })),
     ...start.rules.map((r) => ({ ...r, answer: start.answer })),
@@ -95,7 +99,11 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
       covers: allowed || onFloor ? [] : covers,
       earlier: floor.copies.map((x) => x.id),
       ...(allowed && match.grant !== null ? { grantId: match.grant.id } : {}),
-      choices: allowed ? [] : choicesOf(c, { onFloor, uncovered }),
+      choices: allowed
+        ? []
+        : errand !== null && !onFloor
+          ? errandChoices(c)
+          : choicesOf(c, { onFloor, uncovered }),
       ...(c.a.store === undefined ? {} : { store: c.a.store }),
     },
     log,
@@ -103,6 +111,21 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
     outward: tight.outward,
   };
 }
+
+/**
+ * Step 5 of an act that only looks something up: the owner's yes for the task lets it go in every mode that reaches this
+ * step. Without one it asks where it would have asked, once for the site and not for each act. Null: the owner said no.
+ */
+function startOfErrand(c: Case, errand: Errand, before: Tight): ReturnType<typeof startOf> | null {
+  if (errand.yes !== null) return { answer: 'allow', rules: [{ step: 5, ruleId: `errand.${errand.yes}` }] };
+  const mode = startOf(c, false);
+  const isOver = before.typed === 'ask' || before.typed === 'refused';
+  if (mode.answer === 'allow' && !before.untrusted && !isOver && before.disclosure !== 'ask') return mode;
+  return errand.isRefused ? null : { answer: 'ask', rules: [{ step: 5, ruleId: 'errand.site' }] };
+}
+/** One card for the site: for this task, for good, or not. */
+const errandChoices = (c: Case): ApprovalDecision[] =>
+  shownText(c.a.payload) === null ? ['deny'] : ['task', 'always', 'never', 'deny'];
 
 /** What the owner can answer (rule 11). What cannot be shown whole can only be refused. */
 function choicesOf(c: Case, o: { onFloor: boolean; uncovered: boolean }): ApprovalDecision[] {

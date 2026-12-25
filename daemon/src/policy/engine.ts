@@ -12,6 +12,7 @@ import type { Approvals } from './approvals.ts';
 import { type SendKeys, caseOf, findAccount, handleOf, sendTargetOf } from './case.ts';
 import { noteLimit } from './flood.ts';
 import { ADDRESS_REFUSALS, countOutward } from './composed.ts';
+import { ERRAND_REFUSAL } from './errand.ts';
 import { type Judged, blockedBy, judge } from './judge.ts';
 import { joinLabels, labelsAround } from './labels.ts';
 import { repliedToRule } from './registries.ts';
@@ -134,7 +135,8 @@ export class StoredPolicy implements Policy {
   }
 
   refusalText(d: Decision): string | null {
-    return d.rules.map((r) => ADDRESS_REFUSALS[r.ruleId]).find((x) => x !== undefined) ?? null;
+    const said: Readonly<Record<string, string>> = { ...ADDRESS_REFUSALS, 'errand.refused': ERRAND_REFUSAL };
+    return d.rules.map((r) => said[r.ruleId]).find((x) => x !== undefined) ?? null;
   }
 
   authority(actionId: string): SignedAuthority | null {
