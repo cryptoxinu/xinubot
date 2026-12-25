@@ -425,7 +425,7 @@
     },
     "NoticeAction": {
       "type": "string",
-      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "not_me"]
+      "enum": ["ack", "undo", "undo_all", "keep", "raise", "open", "answer_now", "not_me"]
     },
     "NoticeCard": {
       "type": "object",

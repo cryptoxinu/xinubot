@@ -37,6 +37,7 @@ async function host(t: TestContext): Promise<Paired & { thread: string; send: Se
         ...{ runId, threadId, labels: () => NO_LABELS },
         commit: (fn) => g.host.store.tx(fn),
       }),
+      commit: (fn) => g.host.store.tx(fn),
     } as ToolContext;
     const { content }: ToolResult = await operations[op].run(args, ctx);
     const [first] = content;
