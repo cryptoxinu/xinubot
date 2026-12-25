@@ -1242,11 +1242,13 @@ public struct ProposalResolveAnswer: Codable, Sendable, Equatable {
   public var proposal: ProposalRecord
   public var commit: String?
   public var pendingId: String?
+  public var countsLater: Bool?
 
-  public init(proposal: ProposalRecord, commit: String? = nil, pendingId: String? = nil) {
+  public init(proposal: ProposalRecord, commit: String? = nil, pendingId: String? = nil, countsLater: Bool? = nil) {
     self.proposal = proposal
     self.commit = commit
     self.pendingId = pendingId
+    self.countsLater = countsLater
   }
 }
 

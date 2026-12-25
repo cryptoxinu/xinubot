@@ -197,7 +197,10 @@ function build(h: Host, { dir, free = freeAt }: BotsOptions) {
     knowledge: () => h.optional('knowledge'),
   });
   mountHome({ home: repo, edits, ends, words });
-  mountProposals({ store, queue, words });
+  mountProposals({
+    ...{ store, queue, words },
+    heard: async () => h.optional('hostRules')?.heard(),
+  });
   mountImports({ imports });
   registerSystemJob('bots.outside_edits', 'every@1m', () =>
     Promise.try(() => {

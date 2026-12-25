@@ -10,6 +10,7 @@ import type { Action, AutomationWork, DesktopTarget, EffectSpec, LimitName, Run 
 const specs = new Registry<string, EffectSpec>('effect');
 const hooks = new Registry<string, Hook>('action hook');
 const sweepers = new Registry<string, (runId: string) => Promise<void>>('archive hook');
+const enders = new Registry<string, (t: Tx, runId: string) => void>('end hook');
 const gates = new Registry<'automation', { fn: AutomationGate } & AutomationParts>('gate');
 const desktopTargets = new Registry<AccountKind, DesktopTarget>('desktop target');
 const mandateLimits = new Registry<string, OnMandateLimit>('hook of a balance');
@@ -124,6 +125,16 @@ export function onMandateLimit(fn: OnMandateLimit): void {
 }
 export const limitHooks = (): OnMandateLimit[] =>
   mandateLimits.keys().flatMap((k) => mandateLimits.get(k) ?? []);
+
+/**
+ * Runs in the transaction in which a run ends, when nothing goes on from its steps any more. One that throws is logged,
+ * and the run ends all the same.
+ */
+export function onRunEnd(fn: (t: Tx, runId: string) => void): void {
+  enders.add(`${enders.keys().length}`, fn);
+}
+export const endHooks = (): ((t: Tx, runId: string) => void)[] =>
+  enders.keys().flatMap((k) => enders.get(k) ?? []);
 
 /** Answers null, or why a run of this automation may not start. */
 export function setAutomationGate(fn: AutomationGate, parts: AutomationParts = {}): void {

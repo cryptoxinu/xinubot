@@ -93,7 +93,7 @@ CREATE TABLE held_firings (
   PRIMARY KEY (device_id, firing_id)
 ) STRICT;
 
--- The card `reminder`. See 0010 for how the table is made anew, and 0011 for what else it has.
+-- The card `reminder`. See 0010 for how the table is made anew, and 0011 and 0016 for what else it has.
 CREATE TABLE cards_next (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'crd_*' AND length(id) = 30),
   thread_id TEXT NOT NULL REFERENCES threads,
@@ -123,6 +123,7 @@ CREATE INDEX cards_open ON cards (state) WHERE state = 'open';
 CREATE INDEX cards_by_action ON cards (action_id) WHERE action_id IS NOT NULL;
 CREATE INDEX cards_by_kind ON cards (kind, created_at);
 CREATE INDEX cards_by_run ON cards (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX cards_by_file ON cards (json_extract(body, '$.blob')) WHERE kind = 'file';
 -- As 0011 has it: a trigger goes with its table.
 CREATE TRIGGER views_of_card AFTER DELETE ON cards BEGIN
   DELETE FROM views WHERE card_id = OLD.id AND kept_at IS NULL;

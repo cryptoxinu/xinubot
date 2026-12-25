@@ -127,3 +127,36 @@ test('migrate.forward: a store that is in use comes to the version of the mandat
     );
   });
 });
+
+test('migrate.forward: a table that is made anew keeps its indexes and triggers, and the totals of the months their rows', (t) => {
+  const shipped = shippedMigrations();
+  const mine = shipped.findIndex((m) => m.name.endsWith('_mandates.sql'));
+  const beside = (db: DatabaseSync): Map<string, unknown> =>
+    new Map(
+      rows(
+        db,
+        `SELECT name, tbl_name || ': ' || sql AS made FROM sqlite_schema
+         WHERE type IN ('index', 'trigger') AND sql IS NOT NULL`,
+      ).map((x) => [String(x['name']), x['made']]),
+    );
+  const old = tempStore(t, { migrations: shipped.slice(0, mine) });
+  const before = old.raw((db) => {
+    db.exec(
+      `INSERT INTO usage_months VALUES ('2027-01', 5, 'main', 'work', 'owner', '', 'p', 'm', '', '',
+         2, 10, 20, 30, 40, 50, 1, 1, 60, 0.5, 0.25, 7, 9)`,
+    );
+    return { beside: beside(db), months: rows(db, 'SELECT * FROM usage_months') };
+  });
+  assert.ok(before.beside.has('cards_by_file') && before.beside.has('views_of_card'));
+  tempStore(t, { dir: old.dir }).raw((db) => {
+    const after = beside(db);
+    assert.deepEqual(
+      [...before.beside].filter(([name, made]) => after.get(name) !== made),
+      [],
+    );
+    assert.deepEqual(
+      rows(db, 'SELECT * FROM usage_months'),
+      before.months.map((m) => ({ ...m, mandate: '', attended: 'unknown' })),
+    );
+  });
+});

@@ -16,6 +16,7 @@ import {
   shownTo,
   stretch,
 } from './usage.ts';
+import { foldedStretch, overrunOf } from './usage-months.ts';
 import { type Period, dayOf, dayStart, monthOf, ownerZone } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -78,7 +79,11 @@ function selected(
   const period = { name: '', from: from ?? month.from, to: to ?? month.to };
   if (period.from >= period.to) throw new XinuError('invalid_argument', 'the stretch ends before it begins');
   const all = { ...(deviceId === undefined ? ALL : shownTo(deviceId)), period };
-  const rows = [...stretch(r, 'usage', all), ...stretch(r, 'held', all)].filter(
+  const rows = [
+    ...stretch(r, 'usage', all),
+    ...stretch(r, 'held', all),
+    ...foldedStretch(r, period, deviceId),
+  ].filter(
     (x) =>
       (attended === undefined || x.attended === attended) && (mandate === undefined || x.mandate === mandate),
   );
@@ -138,11 +143,5 @@ function standing(
 function possibleOverrun(r: Reader): number {
   const open = held(r, ALL);
   if (open === 0) return 0;
-  const row = r
-    .prepare(
-      `SELECT max(CAST(u.cost_micro - v.amount_micro AS REAL) / v.amount_micro) AS n
-       FROM usage u JOIN reservations v ON v.id = u.reservation_id WHERE u.estimated = 0 AND v.amount_micro > 0`,
-    )
-    .get();
-  return Math.ceil(open * Math.max(LEAST_OVERRUN, Number(row?.['n'] ?? 0)));
+  return Math.ceil(open * Math.max(LEAST_OVERRUN, overrunOf(r)));
 }

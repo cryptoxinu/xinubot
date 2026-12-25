@@ -21,11 +21,11 @@ import {
   ofBot,
   ofMandate,
   ofTree,
-  ratioOf,
   settled,
   spent,
 } from './usage.ts';
 import { usageReport } from './report.ts';
+import { ratioOf, usedSince } from './usage-months.ts';
 import { limitHooks } from './registry.ts';
 import {
   type Doubt,
@@ -593,11 +593,8 @@ export function credit(
     )
     .get([provider]);
   if (typeof row?.['n'] !== 'number') return null;
-  const used = r
-    .prepare('SELECT ifnull(sum(cost_micro), 0) AS n FROM usage WHERE provider = ? AND created_at >= ?')
-    .get([provider, Number(row['first'])]);
   return {
-    ...{ loadedMicro: row['n'], leftMicro: row['n'] - Number(used?.['n']) },
+    ...{ loadedMicro: row['n'], leftMicro: row['n'] - usedSince(r, provider, Number(row['first'])) },
     lastLoadedAt: Number(row['last']),
   };
 }

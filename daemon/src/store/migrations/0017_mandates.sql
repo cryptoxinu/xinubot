@@ -94,6 +94,46 @@ UPDATE usage SET attended = CASE (SELECT r.attended FROM runs r WHERE r.id = usa
   WHEN 1 THEN 'yes' WHEN 0 THEN 'no' ELSE 'unknown' END;
 CREATE INDEX usage_of_mandate ON usage (mandate, created_at) WHERE mandate IS NOT NULL;
 
+-- The totals of the months keep both apart as well. See 0016 for what each column is.
+CREATE TABLE usage_months_next (
+  month TEXT NOT NULL,
+  from_at INTEGER NOT NULL,
+  bot TEXT NOT NULL,
+  space TEXT NOT NULL,
+  source TEXT NOT NULL,
+  automation TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  model TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  private_to TEXT NOT NULL,
+  mandate TEXT NOT NULL,
+  attended TEXT NOT NULL CHECK (attended IN ('yes', 'no', 'unknown')),
+  requests INTEGER NOT NULL,
+  input INTEGER NOT NULL,
+  cached_read INTEGER NOT NULL,
+  cache_write INTEGER NOT NULL,
+  output INTEGER NOT NULL,
+  cost_micro INTEGER NOT NULL,
+  estimated INTEGER NOT NULL,
+  assumed_free INTEGER NOT NULL,
+  assumed_free_micro INTEGER NOT NULL,
+  most_tokens_a_byte REAL,
+  most_overrun REAL,
+  dearest_search_micro INTEGER,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (month, from_at, bot, space, source, automation, provider, model, profile, private_to, mandate, attended)
+) STRICT;
+INSERT INTO usage_months_next (month, from_at, bot, space, source, automation, provider, model, profile, private_to,
+  mandate, attended, requests, input, cached_read, cache_write, output, cost_micro, estimated, assumed_free,
+  assumed_free_micro, most_tokens_a_byte, most_overrun, dearest_search_micro, created_at)
+SELECT month, from_at, bot, space, source, automation, provider, model, profile, private_to, '', 'unknown', requests,
+  input, cached_read, cache_write, output, cost_micro, estimated, assumed_free, assumed_free_micro, most_tokens_a_byte,
+  most_overrun, dearest_search_micro, created_at
+FROM usage_months;
+DROP TABLE usage_months;
+ALTER TABLE usage_months_next RENAME TO usage_months;
+CREATE INDEX usage_months_by_provider ON usage_months (provider, from_at);
+
 -- A standing grant counts only as a term of a mandate (R-162). What was signed before stays as it is, and one
 -- selection offers all of it again.
 UPDATE grants SET state = 'suspended', state_reason = 'no_mandate' WHERE scope = 'standing' AND state = 'in_force';
@@ -110,7 +150,7 @@ SELECT (SELECT max(seq) FROM events) + row_number() OVER (ORDER BY c.id), c.thre
 FROM cards c WHERE c.kind = 'grant_renewal' AND c.state = 'open' AND EXISTS (SELECT 1 FROM events);
 
 -- The card `mandate` takes the place of `grant_renewal`, whose old ones stay readable. See 0010 for how the table is
--- made anew, and 0011 for what else it has.
+-- made anew, and 0011 and 0016 for what else it has.
 CREATE TABLE cards_next (
   id TEXT PRIMARY KEY NOT NULL CHECK (id GLOB 'crd_*' AND length(id) = 30),
   thread_id TEXT NOT NULL REFERENCES threads,
@@ -141,6 +181,7 @@ CREATE INDEX cards_open ON cards (state) WHERE state = 'open';
 CREATE INDEX cards_by_action ON cards (action_id) WHERE action_id IS NOT NULL;
 CREATE INDEX cards_by_kind ON cards (kind, created_at);
 CREATE INDEX cards_by_run ON cards (run_id) WHERE run_id IS NOT NULL;
+CREATE INDEX cards_by_file ON cards (json_extract(body, '$.blob')) WHERE kind = 'file';
 -- As 0011 has it: a trigger goes with its table.
 CREATE TRIGGER views_of_card AFTER DELETE ON cards BEGIN
   DELETE FROM views WHERE card_id = OLD.id AND kept_at IS NULL;

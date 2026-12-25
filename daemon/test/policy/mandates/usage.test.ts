@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { UsageSelection } from '../../../src/engine/types.ts';
+import { foldUsage } from '../../../src/engine/usage-months.ts';
+import { monthOf } from '../../../src/engine/zone.ts';
 import { DAY, hold, mandateLab, spend } from '../../support/mandate-lab.ts';
 
 const DOLLAR = 1_000_000;
@@ -43,4 +45,19 @@ test('usage: what a stretch of time cost, with whom, and under which mandate', a
   assert.deepEqual([first.settledMicro, first.byMandate.map((x) => x.mandateId)], [3 * DOLLAR, [one]]);
   const later = report(start + 1000, p.clock.now() + 1000);
   assert.deepEqual([later.settledMicro, later.byMandate.map((x) => x.mandateId)], [4 * DOLLAR, [two]]);
+
+  // The detail of runs expires, and a mandate still says what it has cost.
+  const zone = p.port('budget').report(p.phone.deviceId).zone;
+  const month = monthOf(start, zone);
+  const whole = report(month.from, month.to);
+  p.tx((x) => {
+    for (const w of [there, alone, other])
+      foldUsage(x, w.ctx.run.id, { before: Infinity, zone, now: p.clock.now() });
+  });
+  assert.equal(
+    p.read((r) => r.prepare('SELECT count(*) AS n FROM usage').get()?.['n']),
+    0,
+  );
+  assert.deepEqual(report(month.from, month.to), whole);
+  assert.deepEqual(report(month.to, month.to + DAY).byMandate, []);
 });

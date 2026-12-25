@@ -20,6 +20,9 @@ export const systemClock: Clock = {
   },
 };
 
+/** For long work in slices: whatever else is ready in this process has its turn before the next one. */
+export const othersFirst = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
 /** Settles as `work` does, or throws what `late` makes when `ms` pass first. */
 export function withDeadline<T>(clock: Clock, ms: number, work: Promise<T>, late: () => Error): Promise<T> {
   return new Promise((resolve, reject) => {

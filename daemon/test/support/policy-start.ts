@@ -569,7 +569,7 @@ export async function policyStart(
       const prepared = await h.prepare?.({ params, query, body }, c);
       const { response } = tx((t) => h.handle(t, { params, query, body }, c, prepared));
       await h.after?.(response, c);
-      return response as T;
+      return (h.present === undefined ? response : tx((t) => h.present?.(t, response, c))) as T;
     },
     signedRoute(id, body, more = {}) {
       const { by = p.phone, params = {}, grants, beside } = more;
